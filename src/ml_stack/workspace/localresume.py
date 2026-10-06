@@ -62,6 +62,8 @@ def _owned(ws, token, name):
     if worker.effort != localeffort.AUTO and localeffort.clamp(worker.effort, worker.max_effort) != worker.effort:
         raise Denied("saved worker effort exceeds its execution limit")
     localloop.caps_of(worker)
+    if set(worker.extra.get("task_caps", {})) - set(localloop.Caps.__dataclass_fields__):
+        raise ValueError("saved task caps contain unknown limit names")
     localstart._output_tokens(worker.max_output_tokens)
     if type(worker.ctx) is not int or localprofile.parse_ctx(str(worker.ctx)) != worker.ctx:
         raise Denied("saved worker context is invalid")

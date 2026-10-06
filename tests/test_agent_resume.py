@@ -102,6 +102,20 @@ def test_resume_refuses_invalid_authority_before_process_changes(saved, failure,
     assert record.read_bytes() == before
 
 
+@pytest.mark.redteam
+@pytest.mark.parametrize("caps", [{"calls": 3, "typo_seconds": 1}, {"seconds": True},
+                                  {"calls": -1}, {"seconds": float("nan")}, ["calls"]])
+def test_malformed_saved_caps_refuse_before_permission_repair_or_spawn(saved, monkeypatch, caps):
+    ws, token, worker = saved
+    localagent.save(ws, replace(worker, extra={"task_caps": caps}))
+    record = ws.base / "local-agents" / f"{worker.name}.json"
+    before = record.read_bytes()
+    monkeypatch.setattr(windows_private, "restrict", lambda *a: pytest.fail("repaired unsafe settings"))
+    with pytest.raises(ValueError, match="saved task caps"):
+        localresume.resume(ws, token, worker.name, spawn=lambda *a, **k: pytest.fail("unsafe process"))
+    assert record.read_bytes() == before
+
+
 def test_cli_resume_uses_current_saved_token_without_person_credentials(saved, monkeypatch):
     ws, token, worker = saved
     parser = argparse.ArgumentParser()
