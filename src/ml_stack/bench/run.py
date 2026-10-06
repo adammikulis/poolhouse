@@ -310,7 +310,7 @@ def _served_by_the_sweep(args: Any, questions: Any, graph: Any, already: Any,
             say(f"    draft head: {head or 'none'} -- {chosen.why}"
                 + (f"\n      {chosen.note}" if chosen.note else ""))
         stem = ((str(getattr(args, "serve_label", "") or "")
-                 or str(model).rsplit("/", 1)[-1].removesuffix(".gguf")[:14])
+                 or Path(model).name.removesuffix(".gguf")[:14])
                 + ("-nodraft" if getattr(args, "no_draft", False) else "")
                 + str(getattr(args, "label_suffix", "") or ""))
         # both halves and every `--also` of each, asked of one load

@@ -19,7 +19,6 @@ from typing import Any
 from ml_stack import bench, lock
 from ml_stack.bench.askings import sampling_from
 from ml_stack.bench.counting import PER_QUESTION
-from ml_stack.bench.keep import _commit
 from ml_stack.bench.peer_runs import gather
 from ml_stack.bench.record import of
 from ml_stack.bench.score import derived
@@ -314,10 +313,9 @@ def fleet_planned(argv: Sequence[str], models: Sequence[str], *,
         raise Refused(f"error: --store {stores[-1]} is a graph store on this machine, and a "
                       f"peer cannot read it; each peer uses the store its own 'ml-stack-bench "
                       f"prepare' built, or none with --store ''")
-    mine = _commit()
+    mine = measuring.installed_commit()
     if not mine:
-        raise Refused("error: --fleet needs to know this checkout's commit, and git would "
-                      "not say")
+        raise Refused("error: --fleet cannot identify the installed ml-stack code")
     clients = _discovered(peers)
     ordered = sorted(clients.items())
     by_peer = {peer: name for name, peer in ordered}

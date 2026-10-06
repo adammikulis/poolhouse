@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from test_workspace_coordinator import installed_metadata as _wheel_fixture
 
 from ml_stack.bench.peer_runs import gather, import_runs
 from ml_stack.fleet.api import Daemon, make_handler
@@ -52,6 +53,7 @@ from tests.cluster_support import any_command
 
 G = 2**30
 COMMIT = "ab12cd3"
+installed_metadata = _wheel_fixture
 
 
 # -- a bench that is a script --------------------------------------------------------
@@ -517,7 +519,8 @@ def test_a_frozen_peer_installs_the_bench_after_accepting_the_job(boxes, tmp_pat
     from ml_stack.fleet.environment import Environment
 
     roomy, _ = boxes
-    environment = Environment(tmp_path / "managed")
+    environment = Environment(tmp_path / "managed",
+                              python_version=f"{sys.version_info.major}.{sys.version_info.minor}")
     environment.create()
     # what `_measures` imports: the bench's store reader, and the store itself
     stand_in = _wheel(tmp_path, "ml-stack", "0.0.1", ("graph", "store", "serve", "hub"),
@@ -526,6 +529,7 @@ def test_a_frozen_peer_installs_the_bench_after_accepting_the_job(boxes, tmp_pat
     monkeypatch.setenv("PIP_INDEX_URL", index)
     monkeypatch.setenv("PIP_NO_CACHE_DIR", "1")
     monkeypatch.setenv("PIP_DISABLE_PIP_VERSION_CHECK", "1")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
     roomy.runner.environment = environment
@@ -882,9 +886,10 @@ def test_a_detached_bench_is_told_the_home_whose_lock_the_daemon_watches(tmp_pat
         return subprocess.CompletedProcess(argv, 0, "log: " + str(home / "x.log"), "")
 
     monkeypatch.setattr(fb.subprocess, "run", run)
-    pid, log = fb.detach_bench(["run", "m.gguf"], tmp_path / "bench", Path("/env/bin/python"))
+    executable = tmp_path / "environment" / "python"
+    pid, log = fb.detach_bench(["run", "m.gguf"], tmp_path / "bench", executable)
     assert pid == 4242 and log == tmp_path / "bench" / "x.log"
-    assert seen["argv"][:3] == ["/env/bin/python", "-m", "ml_stack.bench"]
+    assert seen["argv"][:3] == [str(executable), "-m", "ml_stack.bench"]
     assert seen["env"]["MLSTACK_BENCH_HOME"] == str(tmp_path / "bench")
     assert "PATH" in seen["env"]                     # the rest of the environment came along
 
@@ -930,7 +935,7 @@ def test_fleet_planned_and_measure_spread_real_jobs_over_discovered_peers(boxes,
     from ml_stack.bench import ops, runs
 
     roomy, small = boxes
-    monkeypatch.setattr(ops, "_commit", lambda root=None: COMMIT)
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
     _discovery_stub(monkeypatch, {"roomy": roomy.peer, "small": small.peer})
     real_wait = sweeps_module.wait
     monkeypatch.setattr(sweeps_module, "wait",
@@ -965,7 +970,7 @@ def test_fleet_planned_refuses_before_dispatch_when_the_assigned_peer_is_on_anot
     from ml_stack.bench.ops import Refused as OpsRefused
 
     roomy, small = boxes
-    monkeypatch.setattr(ops, "_commit", lambda root=None: "ffffff (dirty)")
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: "ffffff (dirty)")
     _discovery_stub(monkeypatch, {"roomy": roomy.peer, "small": small.peer})
 
     with pytest.raises(OpsRefused) as caught:
@@ -974,12 +979,22 @@ def test_fleet_planned_refuses_before_dispatch_when_the_assigned_peer_is_on_anot
     assert any(line.startswith("plan:") for line in caught.value.said)
 
 
+@pytest.mark.redteam
+def test_fleet_planned_refuses_missing_code_identity_before_discovery(monkeypatch):
+    from ml_stack.bench import ops
+
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: "")
+    monkeypatch.setattr(ops, "_discovered", lambda _: pytest.fail("unidentified code reached discovery"))
+    with pytest.raises(ops.Refused, match="cannot identify the installed ml-stack code"):
+        ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"])
+
+
 def test_fleet_planned_refuses_a_named_peer_discovery_did_not_find(boxes, monkeypatch):
     from ml_stack.bench import ops
     from ml_stack.bench.ops import Refused as OpsRefused
 
     roomy, small = boxes
-    monkeypatch.setattr(ops, "_commit", lambda root=None: COMMIT)
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
     _discovery_stub(monkeypatch, {"roomy": roomy.peer, "small": small.peer})
 
     with pytest.raises(OpsRefused, match="lantern"):
@@ -993,7 +1008,7 @@ def test_fleet_planned_refuses_a_store_on_this_machine_and_passes_an_empty_one(b
     from ml_stack.bench.ops import Refused as OpsRefused
 
     roomy, _ = boxes
-    monkeypatch.setattr(ops, "_commit", lambda root=None: COMMIT)
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
     _discovery_stub(monkeypatch, {"roomy": roomy.peer})
 
     with pytest.raises(OpsRefused, match=r"--store /here/graph\.ladybug is a graph store"):
@@ -1008,7 +1023,7 @@ def test_fleet_planned_refuses_when_discovery_finds_nobody(monkeypatch):
     from ml_stack.bench import ops
     from ml_stack.bench.ops import Refused as OpsRefused
 
-    monkeypatch.setattr(ops, "_commit", lambda root=None: COMMIT)
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
     _discovery_stub(monkeypatch, {})
 
     with pytest.raises(OpsRefused, match="no peer answered discovery"):
@@ -1043,7 +1058,7 @@ def _free_port(kind: int = socket.SOCK_STREAM) -> int:
         return s.getsockname()[1]
 
 
-def _boot_daemon(tmp_path: Path, name: str, *, keyfile: Path, disco_port: int):
+def _boot_daemon(tmp_path: Path, name: str, *, keyfile: Path, disco_port: int, package: Path):
     """A real ``ml-stack-fleet`` daemon in a subprocess, once it answers /health: (proc,
     log, open log handle)."""
     from ml_stack.fleet.discovery import derive_token, load_cluster_key
@@ -1054,7 +1069,7 @@ def _boot_daemon(tmp_path: Path, name: str, *, keyfile: Path, disco_port: int):
     log = tmp_path / f"{name}.out"
     fh = log.open("wb")
     env = {**os.environ, "ML_STACK_DISCOVERY_PORT": str(disco_port),
-           "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+           "PYTHONPATH": str(package),
            "PYTHONUNBUFFERED": "1"}
     proc = subprocess.Popen(
         [sys.executable, "-m", "ml_stack.fleet.daemon", "--root", str(root / "traind"),
@@ -1086,7 +1101,8 @@ def _own_graph(where: Path) -> list[str]:
 
 
 @pytest.mark.slow
-def test_sweep_fleet_discovers_a_real_daemon_and_measures_on_it_for_real(tmp_path, monkeypatch):
+def test_sweep_fleet_discovers_a_real_daemon_and_measures_on_it_for_real(tmp_path, monkeypatch,
+                                                                     installed_metadata):
     """Nothing here is mocked: a real ``ml-stack-fleet`` daemon booted as a subprocess, found
     by real UDP discovery, given a real HTTP job that runs the real ``ml-stack-bench`` over a
     graph that is not the shipped community, on a llama-server-shaped process instead of a
@@ -1103,10 +1119,12 @@ def test_sweep_fleet_discovers_a_real_daemon_and_measures_on_it_for_real(tmp_pat
     from ml_stack.graph.cache import digest
     from ml_stack.testing.fakes import fake_llama_binary
 
+    monkeypatch.syspath_prepend(str(installed_metadata))
     keyfile = tmp_path / "cluster.key"
     create_cluster_key(keyfile, group="ml-stack")
     disco_port = _free_port(socket.SOCK_DGRAM)
-    booted = [_boot_daemon(tmp_path, name, keyfile=keyfile, disco_port=disco_port)
+    booted = [_boot_daemon(tmp_path, name, keyfile=keyfile, disco_port=disco_port,
+                           package=installed_metadata)
               for name in ("quill", "lantern")]
     try:
         monkeypatch.setenv("ML_STACK_CLUSTER_KEY", str(keyfile))
@@ -1157,7 +1175,7 @@ def _one_machine(boxes, tmp_path, monkeypatch, *, models):
     from ml_stack.bench import ops
 
     roomy, _ = boxes
-    monkeypatch.setattr(ops, "_commit", lambda root=None: COMMIT)
+    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
     _discovery_stub(monkeypatch, {"roomy": roomy.peer})
     monkeypatch.setattr(bench, "home_dir", lambda: roomy.home)
     real_wait = sweeps_module.wait
