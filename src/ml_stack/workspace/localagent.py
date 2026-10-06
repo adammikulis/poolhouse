@@ -138,7 +138,7 @@ def save(ws: Workspace, agent: Agent) -> None:
 
 def load(ws: Workspace, name: str) -> Agent | None:
     """The record of ``name``, or None when there is none or it is not one of ours."""
-    row = read_json(_paths(ws, check_name(name))["record"], None)
+    row = read_json(ws.base / "local-agents" / f"{check_name(name)}.json", None)
     if not isinstance(row, dict) or row.get("version") != 1 or row.get("name") != name:
         return None
     fields = {k: row[k] for k in Agent.__dataclass_fields__ if k in row}

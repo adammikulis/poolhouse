@@ -799,6 +799,15 @@ The complete paste binds the advertised Fleet coordinator and its workspace ID. 
 join command: its code alone cannot identify the correct authority. `--remote` refuses to create
 an invitation before hosting is active, and a workspace-bound join never falls back to a local registry.
 
+### Resuming a saved chat worker
+
+A stopped local chat worker can resume under its own current identity:
+`ml-stack-workspace agent resume WORKER --agent WORKER`. Resume retains its saved model,
+role, context, effort, execution limits and project. It accepts no launch overrides, creates
+no new identity, and leaves an already running worker in place. Native coding workers use
+their existing authorized task launch instead. Revoked, expired or mismatched credentials
+and changed project bindings refuse the resume.
+
 ### Model-family accounts and device provenance
 
 Completion credits and work reputation belong to a logical model-family account across

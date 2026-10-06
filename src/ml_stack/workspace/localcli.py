@@ -19,6 +19,7 @@ from ml_stack.workspace import (
     localloop,
     localmodel,
     localprofile as lp,
+    localresume,
     localstart as ls,
     plain,
     task_launch,
@@ -29,10 +30,10 @@ from ml_stack.workspace.service import Workspace
 
 __all__ = ["ACTIONS", "OPTIONS", "run"]
 
-ACTIONS = ("start", "stop", "list", "backlog", "schedule", "supersede-issue", "resume-issue")
+ACTIONS = ("start", "stop", "resume", "list", "backlog", "schedule", "supersede-issue", "resume-issue")
 READY_WAIT_S = 180.0
 OPTIONS = [
-    flag("action", choices=ACTIONS, help="start a local model as an agent, stop one, or list them"),
+    flag("action", choices=ACTIONS, help="start, stop, resume a saved chat worker, or list local agents"),
     flag("target", nargs="?", default="", metavar="NAME", help="stop: the agent to stop"),
     flag("--task", default="", help="existing assigned canonical task authorizing worker management"),
     flag("--model", default=localmodel.AUTO, metavar="auto|ID",
@@ -157,6 +158,19 @@ def run(args: argparse.Namespace, ws: Workspace) -> int:
     """Do the ``agent`` action; start and stop are for a person at a terminal."""
     if args.action == "list":
         return _list(ws)
+    if args.action == "resume":
+        if not args.target or not args.agent:
+            raise ValueError("agent resume requires the saved worker name and --agent its own identity")
+        parser = argparse.ArgumentParser(add_help=False)
+        for option in OPTIONS:
+            option.add_to(parser)
+        defaults = vars(parser.parse_args(["resume", args.target]))
+        if any(getattr(args, key, value) != value for key, value in defaults.items()
+               if key not in {"action", "target", "no_wait"}):
+            raise ValueError("agent resume uses saved settings; launch overrides are unavailable")
+        got = localresume.resume(ws, tokens.load(ws.base, args.agent), args.target)
+        say(f"{got.name}: {'already running' if got.already else 'resumed'} (pid {got.pid})")
+        return 0 if got.already or args.no_wait else _wait(ws, got.name, READY_WAIT_S)
     if args.action == 'schedule':
         if not args.target or not args.agent:
             raise ValueError('agent schedule requires a worker name and --agent registered-parent')
