@@ -47,6 +47,7 @@ from ml_stack.fleet.sweeps import (
     wait,
 )
 from ml_stack.http import Server
+from ml_stack.platform import process_group_kwargs
 from tests.cluster_support import any_command
 
 G = 2**30
@@ -74,7 +75,7 @@ def scripted_launch(*, seconds: float = 0.4, says: str = "kept as bench:tried:20
         with log.open("ab") as out:
             out.write(f"argv: {' '.join(line)}\n".encode())
             proc = subprocess.Popen([sys.executable, "-c", code], stdout=out,
-                                    stderr=subprocess.STDOUT, start_new_session=True)
+                                    stderr=subprocess.STDOUT, **process_group_kwargs())
         threading.Thread(target=proc.wait, daemon=True).start()
         return proc.pid, log
 
@@ -640,7 +641,8 @@ def test_a_job_stopped_while_preparing_stays_stopped_when_its_pid_arrives(tmp_pa
     job = runner.hold(DaemonJob(id="j1", name="bench", argv=["ml-stack-bench"],
                                 cwd=str(tmp_path)))
     runner.stop(job.id)
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                            **process_group_kwargs())
     try:
         job.pid = proc.pid
         runner.adopt(job)
