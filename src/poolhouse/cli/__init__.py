@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import importlib
 import sys
-from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from poolhouse.cli.registry import PREFIX, Command, registry
+from poolhouse.command import load
 from poolhouse.log import say, warn
 
 __all__ = ["PREFIX", "commands", "load", "main"]
@@ -25,12 +24,6 @@ PYPROJECT = Path(__file__).resolve().parents[3] / "pyproject.toml"
 def commands() -> dict[str, str]:
     """The declared command names and lazy targets, including runtime."""
     return {word: command.target for word, command in registry(PYPROJECT).items()}
-
-
-def load(target: str) -> Callable[..., int | None]:
-    """The callable ``module:attr`` names."""
-    module, _, attr = target.partition(":")
-    return getattr(importlib.import_module(module), attr or "main")
 
 
 def _parser(table: dict[str, Command]) -> argparse.ArgumentParser:

@@ -9,8 +9,7 @@ import sys
 from collections.abc import Callable
 from typing import cast
 
-from poolhouse.cli import load
-from poolhouse.command import flag
+from poolhouse.command import flag, load
 from poolhouse.errors import Error
 from poolhouse.guard.secrets import env_secrets, redact
 from poolhouse.log import say

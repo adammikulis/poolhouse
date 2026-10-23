@@ -15,6 +15,33 @@ uncovered = 51
 partial = 193
 
 [[group]]
+match = ["parser:decide/window.py"]
+status = "covered"
+count = 1
+tests = ["tests/test_model_metadata_hostile.py"]
+note = "Planted malformed and nonobject JSON and boolean, nonpositive and noninteger dimensions refuse before model access; no substitute dimensions or model answers are supplied."
+
+[[group]]
+match = ["parser:sandbox/run.py"]
+status = "n/a"
+count = 1
+note = "The discovered read parses the kernel-owned /proc/sys/kernel/pid_max integer for resource accounting, not product-written or member-supplied persisted data. Missing or malformed kernel metadata returns no ceiling."
+
+[[group]]
+match = ["spawn:app_bundle.py:tool", "spawn:runtime_identity.py:_tool", "spawn:runtime_identity.py:_probe", "spawn:fleet/shard_host.py:probe", "spawn:fleet/windows_firewall.py:powershell"]
+status = "covered"
+count = 5
+tests = ["tests/test_system_tool_boundaries.py"]
+note = "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
+
+[[group]]
+match = ["spawn:jobs.py:_start"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_spawn.py::test_a_hostile_argument_is_one_argv_item_and_never_reaches_a_shell", "tests/test_jobs.py::test_compute_detach_keeps_current_prefix_and_isolates_imports", "tests/test_jobs.py::test_source_compute_detach_constructs_only_the_trusted_source_path"]
+note = "Hostile arguments stay separate argv entries without a shell; actual detached child interpreters reject poisoned ambient import and loader settings and retain only the trusted source path."
+
+[[group]]
 match = ["parser:fleet/producer_devices.py", "handler:fleet/producer_devices.py:Devices.discover", "handler:fleet/producer_devices.py:Devices.inspect", "handler:fleet/producer_devices.py:Devices.control", "egress:fleet/producer_devices.py:Devices.request"]
 status = "covered"
 count = 5
@@ -397,7 +424,7 @@ tests = ["tests/test_local_coordination.py::test_docker_delivery_keeps_hostile_a
 note = "A private executable receives hostile arguments as literal argv without a shell or ambient credentials; failures redact child diagnostics and timeouts terminate the child. Exact resource ownership and isolation are checked before destructive operations."
 
 [[group]]
-match = ["spawn:workspace/codex_hooks.py:run"]
+match = ["spawn:workspace/codex_hook_cli.py:run"]
 status = "covered"
 count = 1
 tests = ["tests/test_codex_lifecycle.py::test_hostile_worker_arguments_are_single_argv_values_with_deadline",
@@ -773,7 +800,7 @@ tests = [
   "tests/test_coding_routes.py::test_cancel_stops_native_process_and_the_next_turn_can_start",
   "tests/test_coding_routes.py::test_launcher_refusal_is_failed_instead_of_a_completed_empty_turn",
   "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-  "tests/test_harness_rails.py::TestHarnessSession::test_a_fake_endpoint_cannot_verify_a_delegated_agents_model",
+  "tests/test_harness_rails.py::TestHarnessSession::test_a_canned_endpoint_cannot_verify_a_delegated_agents_model",
 ]
 note = "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
 
@@ -1881,3 +1908,19 @@ match = ["route:fleet/setup_routes.py:/ui/setup/pools", "route:fleet/setup_route
 status = "partial"
 tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_named_lan.py::test_prejoin_discovery_obeys_setup_boundary"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
+
+[[group]]
+match = ["route:fleet/shard_routes.py:/files/shards", "route:fleet/shard_routes.py:/files/shards/*", "route:fleet/shard_routes.py:/shards/v1/*"]
+status = "covered"
+count = 3
+tests = [
+  "tests/test_dev_shards_hostile.py::test_a_member_cannot_replace_read_or_stop_the_shard_of_another_while_it_waits_for_a_slot",
+  "tests/test_dev_shards_hostile.py::test_a_member_of_a_production_pool_only_cannot_send_to_a_device_that_also_holds_a_pool_in_dev_mode",
+  "tests/test_dev_shards.py::test_a_device_that_is_not_a_member_of_the_pool_cannot_ask",
+  "tests/test_dev_shards_hostile.py::test_a_tree_larger_than_a_shard_may_carry_or_sent_out_of_order_is_refused",
+  "tests/test_dev_shards_hostile.py::test_a_device_holds_a_bounded_number_of_shards_and_drops_what_nobody_finished",
+  "tests/test_dev_shards.py::test_a_request_that_names_a_command_or_leaves_its_shape_is_refused_and_nothing_runs",
+  "tests/test_dev_shards.py::test_a_tree_that_was_never_uploaded_or_does_not_match_its_digest_is_refused",
+]
+note = "The legacy TLS daemon refuses direct shard-file access, foreign shard ownership, nonmembers, production-only membership, oversized or out-of-order trees, replayed identifiers and malformed start requests. These attacks exercise the actual shard_routes implementation, independently of native node RPC."
+

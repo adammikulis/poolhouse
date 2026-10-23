@@ -11,18 +11,24 @@ elsewhere adds. A `Group` collects them and answers as ``main``.
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from poolhouse.cli import load
 from poolhouse.log import warn
 from poolhouse.redact.secrets import env_secrets, redact
 
 __all__ = ["SHARED", "Borrowed", "Command", "Group", "Option", "Options", "flag",
-           "option"]
+           "load", "option"]
+
+
+def load(target: str) -> Callable[..., int | None]:
+    """The callable ``module:attr`` names."""
+    module, _, attr = target.partition(":")
+    return getattr(importlib.import_module(module), attr or "main")
 
 
 @dataclass(frozen=True, slots=True)
