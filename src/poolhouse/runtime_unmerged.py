@@ -23,6 +23,10 @@ class Approval:
     branch: str
     actor: str
 
+    def check(self, primary: Path, commit: str) -> None:
+        """Raise `DeployError` unless this approval still covers `commit` of `primary`."""
+        validate(self, primary, commit)
+
 
 def validate(approval: Approval, primary: Path, commit: str) -> None:
     """Revalidate an exact source decision against its authenticated node."""

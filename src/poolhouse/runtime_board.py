@@ -1,12 +1,17 @@
-"""Post a failed or recovered runtime deploy to the board as the session of the deploying agent; a switch to a new build posts nothing."""
+"""Post a failed or recovered runtime deploy to the board as the session of the deploying agent; a switch to a new build posts nothing.
+
+The board is told on a best-effort basis: no session, no node and a refusal all return False, and nothing here decides
+whether a deploy may run.
+"""
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
-from poolhouse import hook_diagnostics
+from poolhouse import errors, hook_diagnostics
+from poolhouse.board import session
 from poolhouse.board.client import NodeError
-from poolhouse.board.session import Session
 from poolhouse.runtime_deploy import Outcome
 from poolhouse.workspace import board_cli
 from poolhouse.workspace.screen import Refused
@@ -14,6 +19,18 @@ from poolhouse.workspace.screen import Refused
 COMMIT = re.compile(r"[0-9a-f]{40}")
 LIMIT = 190
 SHORT = 7
+QUIET = (errors.Error, NodeError, Refused, OSError, ValueError, KeyError, TypeError, RuntimeError)
+
+
+def acting(checkout: Path, agent: str) -> session.Session | None:
+    """The session of the workspace agent `agent` on the board of `checkout`; None when there is no agent or the node does not know it."""
+    if not agent:
+        return None
+    try:
+        held = session.connect(agent=agent, cwd=checkout)
+        return held if held.whoami().name == agent else None
+    except QUIET:
+        return None
 
 
 def _text(outcome: Outcome, previous: str, verb: str) -> str:
@@ -33,15 +50,15 @@ def incident(outcome: Outcome, stage: str) -> str:
     return found[1] if found else ""
 
 
-def announce(outcome: Outcome, previous: str, who: Session | None, *, verb: str = "ensure") -> bool:
+def announce(outcome: Outcome, previous: str, who: session.Session | None, *, verb: str = "ensure") -> bool:
     """Post one `blocked` announcement for a recovery or failure as the session ``who``; True when the board took it."""
     if who is None or outcome.action not in {"recovered", "failed"} or not COMMIT.fullmatch(outcome.commit):
         return False
-    text = _text(outcome, previous, verb)
-    found = incident(outcome, verb)
-    text = f"{text} [diagnostic={found}]" if found else text
     try:
+        text = _text(outcome, previous, verb)
+        found = incident(outcome, verb)
+        text = f"{text} [diagnostic={found}]" if found else text
         board_cli.announced(who, "blocked", text[:LIMIT])
-    except (Refused, NodeError, OSError, ValueError):
+    except QUIET:
         return False
     return True

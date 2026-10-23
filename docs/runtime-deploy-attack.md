@@ -1,0 +1,64 @@
+# Runtime deploy: attack-first pass
+
+`poolhouse runtime ensure`, `rollback` and `restart-host` run for any process of the user: a person, an installer,
+a login unit, CI, an agent with no session. They are attributed in the activity log (`runtime.deploy`) and never
+refused for lack of a person, a lead agent or a registered session. This document is the break-it pass for that
+change. The structure it protects is in [install.md](install.md), "Following the source checkout".
+
+## Structure
+
+```
+runtime_cli                      the one boundary: attributes and audits the command, announces best-effort,
+   |                              moves the node, builds the review check an unmerged deploy needs
+   v
+runtime_deploy  runtime_bridges  the local layer: a Plan in, an Outcome out; serialised by the OS lock
+runtime_trust   runtime_source   `deploy.lock` alone; knows no session, board, authority or node
+runtime_git     runtime_store
+```
+
+`tests/test_runtime_layering.py` fails when a module of the local layer imports `poolhouse.board`,
+`poolhouse.authority`, `poolhouse.coordination` or a session module.
+
+## What an unreviewed agent can now do
+
+| Capability | Before | Now |
+|---|---|---|
+| `ensure` in the foreground | only a lead agent while `runtime.deploy` was delegated | any process of the user |
+| `rollback` | the same, and a registered agent | any process of the user |
+| `restart-host` | the same | any process of the user |
+| record the first source repository on a machine with none | a person, or a lead while delegated | any process of the user |
+| force a rebuild after a failure | an agent with `--force-build` | every `ensure` retries; nothing is refused |
+
+## Why admission and verification still stop it
+
+The gate never decided which code is built. These do, and they are unchanged:
+
+| Attacker goal | What stops it |
+|---|---|
+| Get its own code selected | `runtime_source.admit`: only a commit that is an ancestor of the development branch published at `origin` in the recorded primary checkout is built. An agent can already push that branch; a push is what the `post-merge` and `SessionStart` triggers (never gated) deploy. `ensure` adds no commit that a push does not. |
+| Get an unpublished commit selected | `--allow-unmerged` needs an exact reviewed approval: the live lead, both gates delegated, an independent standing accept of that exact commit (`runtime_unmerged.validate`, rechecked at selection and node replacement). A process with no session cannot construct one. |
+| Point the deploy at another repository | `runtime_trust.primary_for`: once a source is recorded, a worktree of that repository is the only source a process that is not a person at a terminal may name. |
+| Select a tree that was tampered with or is not ours | `runtime.verify` (isolated import, stamped commit, platform), the `created.json` record, the node checksum in `verified.json`; a tree below the source's epoch floor is rejected. |
+| Make a half-written launcher or bridge | launchers and bridges are snapshotted and written under `deploy.lock`; `runtime_bridges.install` refuses a file whose bytes or identity changed since the snapshot, and a failure before `selected.json` is published restores the originals. |
+| Redirect the state root | `runtime_trust.ignore_redirects` drops `POOLHOUSE_HOME`, `POOLHOUSE_CACHE` and the per-name variables from an agent-started process. |
+| Run a hostile ref or path | refs are resolved with `rev-parse --verify` and never begin with `-`; every process gets literal argv (`tests/test_redteam_runtime_deploy.py`). |
+
+## The remaining cases
+
+- **First use.** On a machine with no recorded source, the first `ensure --checkout PATH` records PATH's repository, for
+  anyone. There is nothing installed to protect before it, and the installer is that first call. An agent that runs it
+  before the person installs can choose the repository. Accepted risk: the agent could run that repository's code
+  directly; the runtime adds no capability, the record is audited with the caller, `runtime status` names the source, and
+  a person at a terminal can re-point it.
+- **Rollback.** Any process can select an earlier verified tree (at most the newest three beside the selection) and hold
+  the commit it left until the branch moves. The floor bounds it; the hold clears on the next commit; the record names the
+  caller. Accepted: it delays an update, it installs no code that was not a reviewed tip once.
+- **Denial.** A process can hold `deploy.lock` or the cutover boundary to delay a deploy. Unchanged; the refusal names
+  the holder. A recorded failure no longer delays the next attempt, so a forced failure buys the attacker no pause.
+- **A member advertising a build.** A pool member that advertises newer build numbers makes `build_update` fetch its own
+  `origin` and run `ensure`; no member's code is ever fetched. After a failure the retry waits by cause for at most five
+  minutes, so a member that changes its number cannot make the device rebuild in a loop.
+- **Compromised without knowing.** An injected instruction to deploy can only select what a push already deployed.
+- **Audit.** Every `ensure`, `rollback` and `restart-host`, refused ones included, writes a `runtime.deploy` record with
+  the commit, the command, the agent label and whether a person ran it. The record is best-effort and never gates.
+- **`pin` and `unpin`** keep the `runtime.deploy` gate: stopping a device's updates is a decision, not a deploy.

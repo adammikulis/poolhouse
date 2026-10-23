@@ -351,7 +351,7 @@ if not usable(python):
             try:
                 open(marker, 'w').close()
                 with os.fdopen(os.open(os.path.join(root, 'ensure.log'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), 'ab') as log:
-                    subprocess.Popen([sys.executable, '-P', '-m', 'poolhouse.runtime_cli', 'ensure', '--background', '--now'], cwd=source,
+                    subprocess.Popen([sys.executable, '-P', '-m', 'poolhouse.runtime_cli', 'ensure', '--background'], cwd=source,
                                      env={{**env, 'PYTHONPATH': os.path.join(source, 'src')}},
                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
             except OSError:

@@ -1,4 +1,8 @@
-"""Which commit a runtime deploy may build, who may redirect it, and the audit record every deploy command leaves."""
+"""Which repository a runtime deploy may build from, who the caller is, and the audit record every deploy command leaves.
+
+Nothing here refuses a command for lack of a person, a lead agent or a session: the commit and repository admission in
+`runtime_source` and `primary_for` decide what is built, and the audit record says who asked.
+"""
 
 from __future__ import annotations
 
@@ -7,19 +11,26 @@ import subprocess
 import sys
 from pathlib import Path
 
-from poolhouse import authority, home, person, runtime_git, runtime_store
+from poolhouse import home, person, runtime_git, runtime_store
 from poolhouse.activity import writer
-from poolhouse.board.session import AGENT_ENV
-from poolhouse.runtime_deploy import DeployError, floor_of
+from poolhouse.runtime_source import DeployError, floor_of
 
 KIND = "runtime.deploy"
-GATE = "runtime.deploy"
 DETAIL_LIMIT = 150
+UNATTENDED_MARKER = "POOLHOUSE_NONINTERACTIVE"
 
 
 def is_person() -> bool:
     """Whether stdin and stdout are terminals and no agent marker is set."""
     return not person.marked() and person.is_terminal(sys.stdin) and person.is_terminal(sys.stdout)
+
+
+def caller() -> str:
+    """"person" at a terminal, "agent" when an agent harness started the process, else "unattended" (an installer, a login unit, CI)."""
+    found = person.marked()
+    if not found:
+        return "person" if is_person() else "unattended"
+    return "unattended" if found == UNATTENDED_MARKER else "agent"
 
 
 def common_dir(path: Path) -> Path:
@@ -61,20 +72,17 @@ def recorded_primary() -> Path | None:
         return None
 
 
-def primary_for(supplied: Path, *, deploying: bool = True, delegated: bool = False) -> Path:
+def primary_for(supplied: Path, *, deploying: bool = True) -> Path:
     """The primary checkout to deploy from: the recorded one when `supplied` is a worktree of it.
 
-    A person may name another repository. A lead agent that passed the delegated `runtime.deploy` gate (``delegated``)
-    may record the first one on a machine with none; any other process that deploys must use the one already recorded.
+    With no source recorded, the first repository named is the source. Once one is recorded, only a person at a
+    terminal may name another repository.
     """
     recorded = recorded_primary()
     if recorded is not None and common_dir(supplied) == common_dir(recorded):
         return recorded
-    if is_person() or not deploying or (recorded is None and delegated):
+    if recorded is None or not deploying or is_person():
         return main_worktree(supplied)
-    if recorded is None:
-        raise DeployError("no source repository is recorded: a person, or a lead agent while `runtime.deploy` is delegated, "
-                          "runs `poolhouse runtime ensure --checkout PATH`")
     raise DeployError(f"{supplied} is not a worktree of the recorded repository {recorded}; only a person at a terminal may deploy another repository")
 
 
@@ -105,21 +113,8 @@ def ignore_redirects() -> list[str]:
     return [name for name in names if os.environ.pop(name, None)]
 
 
-def authorize(command: str) -> str:
-    """Who may run a deploy command here: "person" for a process no agent started, "delegated" for a lead agent
-    while the owner has delegated the `runtime.deploy` gate; HumanRequired for an agent while it is the person's.
-
-    A launcher or login unit carries no agent marker, so it is not gated; the `authority.use` row this writes for a
-    delegated pass names the agent.
-    """
-    if not person.marked():
-        return authority.PERSON
-    return authority.require(GATE, f"runtime {command}")
-
-
-def audit(command: str, commit: str, result: str, *, agent: str = "", detail: str = "", **passed: str) -> bool:
-    """Append a sealed activity record for one deploy command; True when it was written."""
-    who = agent or os.environ.get(AGENT_ENV, "")
-    return writer.record(KIND, actor=f"agent:{who}" if who else None, subject=commit, outcome=result,
-                         meta={"command": command, "agent": who, "person": is_person(), "authority": passed.get("via", ""),
+def audit(command: str, commit: str, result: str, *, agent: str = "", detail: str = "") -> bool:
+    """Append a sealed activity record for one deploy command, naming the caller; True when it was written. Never raises."""
+    return writer.record(KIND, actor=f"agent:{agent}" if agent else None, subject=commit, outcome=result,
+                         meta={"command": command, "agent": agent, "person": is_person(), "caller": caller(),
                                "detail": detail[:DETAIL_LIMIT]})
