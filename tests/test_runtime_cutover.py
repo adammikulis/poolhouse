@@ -186,7 +186,6 @@ def test_busy_landing_keeps_the_prepared_runtime_and_current_selection(source, m
         prepared.append(chosen)
         return chosen
 
-    monkeypatch.setattr(runtime_deploy, "acting", lambda _plan: None)
     monkeypatch.setattr(runtime_deploy, "smoke", lambda *_args: None)
     try:
         with pytest.raises(Busy):
