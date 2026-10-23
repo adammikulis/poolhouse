@@ -37,19 +37,6 @@ def pool_devices(state: Path | None = None) -> list[dict]:
             for m in pool.get("members", []) if m.get("status") == "active" and not m.get("self")]
 
 
-def choose(spec: str, devices: list[dict]) -> list[dict]:
-    """The devices ``spec`` names: ``all``, a name, or a fingerprint; ShardError when none or two match."""
-    if spec == "all":
-        if not devices:
-            raise ShardError("this pool has no other active device")
-        return devices
-    found = [d for d in devices if spec in (d["name"], d["fingerprint"])]
-    if len(found) != 1:
-        names = ", ".join(d["name"] for d in devices) or "none"
-        raise ShardError(f"{'no' if not found else 'two'} active pool device is called {spec!r} (devices: {names})")
-    return found
-
-
 class Shards:
     """One registered session's calls to the shard ops of the devices of its pool."""
 

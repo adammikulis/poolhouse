@@ -16,7 +16,7 @@
     scripts/test heavy     rewrite tests/heavy-modules.txt from the recorded test durations
     scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
     scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | cancel JOB
-    scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md);
+    scripts/test TIER [FILE...] --on SELECTOR [--split]   the same tier on other devices of the pool (docs/test-farm.md);
                            `poolhouse-test-devices` lists them
 
 A tier run is a background job that the command follows; Ctrl-C cancels it. A run that names test
@@ -670,8 +670,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
     parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
     parser.add_argument("--explain", action="store_true", help="quick: say what selected what")
-    parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
-    parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
+    parser.add_argument("--on", default="", help="run the tier on pool devices: NAME[,NAME...], all, all-but=NAME[,NAME...] or not-agent-hosts")
+    parser.add_argument("--split", action="store_true", help="--on: divide the test files (the tier's, when none are named) between the devices; a machine agents work on takes no share")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
@@ -689,6 +689,9 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.pop("DEV_TEST_AGENT", None)
     if not os.environ.get("DEV_TEST_JOB"):
         queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
+    if args.split and not args.on:
+        print("test: --split divides a run between devices; name them with --on (for example --on not-agent-hosts)", file=sys.stderr)
+        return 4
     if args.on:
         if refusal := testscope.tier_refusal(args.tier, rest, ROOT):
             print(f"test: {refusal}", file=sys.stderr)

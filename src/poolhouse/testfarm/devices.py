@@ -14,8 +14,8 @@ from poolhouse.command import Group, flag, option
 from poolhouse.log import say
 from poolhouse.workspace import testruns
 
-from . import report
-from .client import ShardError, choose
+from . import plan, report
+from .client import ShardError
 from .farm import Farm, open_farm
 from .ledger import Ledger
 
@@ -66,7 +66,7 @@ def run(args: argparse.Namespace) -> int:
     """List the devices; 1 when no node answers or no registered session is available."""
     try:
         shards = open_farm()
-        chosen = choose(args.device, shards.devices)
+        chosen = plan.pick(plan.parse(args.device), shards.devices)
         ledger = Ledger(reuse.reuse_base() / testruns.scope(Path.cwd()))
         rows = [describe(shards, device, ledger) for device in chosen]
     except (ShardError, NodeError) as exc:

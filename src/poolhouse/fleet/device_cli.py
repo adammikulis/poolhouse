@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 
 from poolhouse.command import Group, flag
+from poolhouse.fleet import device_roles
 from poolhouse.fleet.discovery import DiscoveryError, derive_token
 from poolhouse.fleet.members import _require_key
 from poolhouse.fleet.remote import Discovery, Member
@@ -62,6 +63,19 @@ def _schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _role(args: argparse.Namespace) -> int:
+    key = args.name or device_roles.SELF
+    if args.action == "clear":
+        say(f"{key}: mark removed" if device_roles.clear(key) else f"{key}: it had no mark")
+    elif args.action:
+        device_roles.mark(key, args.action)
+        say(f"{key}: marked as a place for {args.action}")
+    else:
+        marked = device_roles.load().get(key)
+        say(f"{key}: marked as a place for {marked}" if marked else f"{key}: no mark; a Mac counts as a place for agents, any other device for tests")
+    return 0
+
+
 TARGET = (flag("--name", default="", help="another device in this pool (default: this device)"),
           flag("--port", type=int, default=8770))
 COMMAND = Group("poolhouse device", "Availability and working hours for one selected pool device.",
@@ -75,6 +89,9 @@ COMMAND.add("resume", _resume, help="start taking work again", options=TARGET)
 COMMAND.add("schedule", _schedule, help="show working hours, mark busy/free hours, or clear them",
             options=[*TARGET, flag("action", nargs="?", choices=("busy", "free", "clear")),
                      flag("when", nargs="?", default="", help="hours, for example mon-fri 09:00-17:00")])
+COMMAND.add("role", _role, help="mark a device as a place agents work (it is spared test load) or a place tests run",
+            options=[flag("action", nargs="?", choices=(*device_roles.ROLES, "clear")),
+                     flag("--name", default="", help="another device, by name or fingerprint (default: this device)")])
 
 
 main = COMMAND.run

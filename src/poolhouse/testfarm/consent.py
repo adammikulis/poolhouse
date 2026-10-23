@@ -19,7 +19,8 @@ from poolhouse import features, node_launch
 from poolhouse.board import person, person_key, session as board_session
 from poolhouse.board.client import Client, NodeError
 from poolhouse.log import say
-from poolhouse.testfarm.client import ShardError, choose, pool_devices
+from poolhouse.testfarm.client import ShardError, pool_devices
+from poolhouse.testfarm.plan import find
 
 ACTIONS = ("on", "off", "status", "allow", "deny")
 FEATURE = "remote-tests"
@@ -37,7 +38,7 @@ def fingerprints(named: list[str]) -> list[str]:
     if "all" in named:
         raise ShardError("name the devices one by one: `all` is not a device")
     devices = pool_devices()
-    return [choose(name, devices)[0]["fingerprint"] if not FINGERPRINT.match(name) else name for name in named]
+    return [find(name, devices)["fingerprint"] if not FINGERPRINT.match(name) else name for name in named]
 
 
 def switch(action: str, python: str = "", repo: str = "", devices: list[str] | None = None) -> dict:

@@ -2,8 +2,9 @@
 
     scripts/test all tests/test_x.py --on "Windows PC"     those files on one device
     scripts/test quick --on all                            the files a change reaches, on every other device
+    scripts/test all tests/a.py --on "A,B"                 several devices; `all-but=A,B` is all but those
     scripts/test gate --on wsl-box                         the structural checks there
-    scripts/test full --on all --split                     divide the whole list between this machine and the devices
+    scripts/test full --on not-agent-hosts --split         divide the tier's files between the devices that are no place agents work
 
 The device that receives it (another device of the node's pool, or a member of a pool in dev mode) runs `scripts/test` on exactly
 this tree, on its own Python 3.13, and sends the result back, with the output as it is written; the printed lines are a local run's, with the device and its platform named. A file that passed on a
@@ -26,14 +27,15 @@ from pathlib import Path
 
 import affected
 import testreuse_key as keys
+import testscope
 
 from poolhouse import features
 from poolhouse.activity import reuse
 from poolhouse.activity.gate import tree_hash
-from poolhouse.fleet import shard_split
+from poolhouse.fleet import device_roles, shard_split
 from poolhouse.fleet.shard_spec import TEST_FILE
-from poolhouse.testfarm import report
-from poolhouse.testfarm.client import ShardError, choose
+from poolhouse.testfarm import plan, report
+from poolhouse.testfarm.client import ShardError
 from poolhouse.testfarm.consent import FEATURE
 from poolhouse.testfarm.farm import Farm, open_farm
 from poolhouse.testfarm.ledger import Ledger, key as ledger_key
@@ -41,7 +43,6 @@ from poolhouse.workspace import testruns
 
 NOT_RUN = 70
 TIERS = ("quick", "fast", "full", "slow", "all", "gate")
-SETUP_S = 3.0
 OPTION = re.compile(r"^-")
 
 
@@ -116,14 +117,18 @@ def reuse_passes(part: Part, run: Run) -> None:
 
 
 def send(run: Run, part: Part, root: Path, timeout: int) -> None:
-    """Send the part's files to its device and keep the result, or the reason it never ran."""
+    """Send the part's files to its device, a shard for each 200 of them, and keep the result, or the reason it never ran."""
+    done = []
     try:
-        began = time.monotonic()
-        shard = run.shards.send(part.fingerprint, root, run.tier, part.files, timeout)
-        print(f"test: {len(part.files) or 'every'} test files sent to {part.name} in {time.monotonic() - began:.1f}s", flush=True)
-        part.result = run.shards.wait(part.fingerprint, shard, timeout_s=timeout + 180)
+        for chunk in plan.chunks(part.files):
+            began = time.monotonic()
+            shard = run.shards.send(part.fingerprint, root, run.tier, chunk, timeout)
+            print(f"test: {len(chunk) or 'every'} test files sent to {part.name} in {time.monotonic() - began:.1f}s", flush=True)
+            done.append(run.shards.wait(part.fingerprint, shard, timeout_s=timeout + 180))
     except ShardError as exc:
         part.error = str(exc)
+    if done:
+        part.result = report.merge(done)
 
 
 def local(root: Path, tier: str, files: list[str]) -> int:
@@ -136,14 +141,15 @@ def history(root: Path) -> Path:
     return reuse.reuse_base() / testruns.scope(root) / "farm-durations.json"
 
 
-def divide(root: Path, parts: list[Part], files: list[str]) -> list[str]:
-    """Give each device (and this machine) a duration-balanced share of ``files``; this machine's share."""
+def divide(root: Path, parts: list[Part], members: list[plan.Member], files: list[str], named: tuple[str, list[str]], local_role: str) -> list[str]:
+    """Give each device that may take load (and this machine, when it is no agent host) a duration-balanced share of ``files``; this machine's share."""
     stay = {name for name in files if shard_split.local_only(root, name)}
-    targets = [shard_split.Target("local", 1), *(shard_split.Target(p.name, p.caps["platform"]["cpus"], SETUP_S) for p in parts)]
-    plan = shard_split.split(files, targets, shard_split.load(history(root)), stay)
+    share = shard_split.split(files, plan.targets(members, local_role, *named), shard_split.load(history(root)), stay)
     for part in parts:
-        part.files = plan.get(part.name, [])
-    return plan.get("local", [])
+        part.files = share.get(part.name, [])
+    if stay:
+        print(f"test: {len(stay)} test files name something only a Mac has and stay on this machine")
+    return share.get(plan.LOCAL, [])
 
 
 def record(run: Run, part: Part) -> None:
@@ -161,19 +167,26 @@ def record(run: Run, part: Part) -> None:
         print(f"test: board notice not sent: {exc}", file=sys.stderr)
 
 
-def ready(shards: Farm, devices: list[dict]) -> list[Part]:
-    """A part for each device that takes tests; the ones that do not are named with the reason."""
-    parts = []
-    for device in devices:
+def asker(shards: Farm) -> Callable[[dict], dict]:
+    """What a device says about taking tests; a device that does not answer declines with the reason."""
+    def ask(device: dict) -> dict:
         try:
-            caps = shards.capability(device["fingerprint"])
+            return shards.capability(device["fingerprint"])
         except ShardError as exc:
-            caps = {"accepts": False, "reason": f"did not answer: {exc}"}
-        if caps["accepts"]:
-            parts.append(Part(device, caps, []))
-        else:
-            print(f"test: {device['name']} does not take tests: {caps['reason']}", file=sys.stderr)
-    return parts
+            return {"accepts": False, "reason": f"did not answer: {exc}"}
+    return ask
+
+
+def explain(chosen: plan.Plan) -> None:
+    """Say which devices declined, which agent hosts were left out, and which are in without being named (a split gives those nothing)."""
+    for device, why in chosen.declined:
+        print(f"test: {device['name']} does not take tests: {why}", file=sys.stderr)
+    for member in chosen.spared:
+        print(f"test: {member.name} is a place agents work and is left out", file=sys.stderr)
+    hosts = [m.name for m in chosen.members if m.role == device_roles.AGENTS and not m.named]
+    if hosts:
+        print(f"test: {', '.join(hosts)}: a place agents work, in this run without being named; `--on {plan.SPARE_AGENTS}` leaves it out "
+              f"and a split gives it nothing", file=sys.stderr)
 
 
 def finish(run: Run, part: Part, sent: bool) -> int:
@@ -201,9 +214,12 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
         return refuse("the gate takes no files")
     if features.turned_off(FEATURE):
         return refuse(f"running tests on another device was turned off here (`poolhouse features disable {FEATURE}`); `poolhouse features enable {FEATURE}` turns it on")
+    if args.split and tier == "gate":
+        return refuse("the gate is one run and cannot be split; run it with --on DEVICE")
     try:
         shards = open_farm()
-        chosen = choose(args.on, shards.devices)
+        selector = plan.parse(args.on)
+        chosen = plan.pick(selector, shards.devices)
     except Exception as exc:  # noqa: BLE001 - no node, no session, no such device: one line and the status of a run that never started
         print(f"test: {exc}", file=sys.stderr)
         return NOT_RUN
@@ -215,15 +231,26 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
             print(f"quick: nothing differs from {args.base}; running nothing")
             return 0
         tier, files = picked
-    parts = ready(shards, chosen)
-    status = NOT_RUN if len(parts) < len(chosen) else 0
+    if args.split and tier != "gate" and not files:
+        files = plan.tier_files(root, tier)
+        print(f"test: --split divides the {len(files)} test files the {tier} tier covers")
+    marks = device_roles.load()
+    taking = plan.make(selector, chosen, asker(shards), marks)
+    explain(taking)
+    parts = [Part(m.device, m.caps, []) for m in taking.members]
+    status = NOT_RUN if taking.declined else 0
     if not parts:
-        return status
+        return status or refuse(f"every device {args.on} names is a place agents work; name one to put tests on it anyway: scripts/test {tier} --on NAME")
     content = lookups(root, tier, files, command_for) if files and tier != "gate" else {}
     run = Run(shards, Ledger(reuse.reuse_base() / testruns.scope(root)), tier, content)
-    mine = divide(root, parts, files) if args.split and files else []
+    mine = []
+    if args.split:
+        try:
+            mine = divide(root, parts, taking.members, files, (args.tier, list(rest)), plan.local_role(marks, testscope.agent_marked(), sys.platform))
+        except ShardError as exc:
+            return refuse(str(exc))
     for part in parts:
-        if not (args.split and files):
+        if not args.split:
             part.files = list(files)
             if reuse_on:
                 reuse_passes(part, run)

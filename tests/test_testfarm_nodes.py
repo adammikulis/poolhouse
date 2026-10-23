@@ -32,7 +32,8 @@ from testfarm_kit import (
 from poolhouse import features, features_cli, node_launch
 from poolhouse.fleet import shard_split, shard_tree
 from poolhouse.testfarm import consent, devices
-from poolhouse.testfarm.client import ShardError, Shards, choose
+from poolhouse.testfarm.client import ShardError, Shards
+from poolhouse.testfarm.plan import parse, pick
 
 pytest_plugins = ("testfarm_kit",)  # the `pool` fixture: two joined node processes
 pytestmark = pytest.mark.slow
@@ -239,13 +240,13 @@ def test_a_requester_cannot_name_who_asks_and_only_the_node_ops_exist(pool):
 def test_devices_are_chosen_by_name_or_fingerprint_and_a_shared_name_must_be_told_apart(pool):
     a, *_ = pool
     one = member(a)
-    assert choose(one["fingerprint"], [one]) == [one] and choose("all", [one]) == [one]
+    assert pick(parse(one["fingerprint"]), [one]) == [one] and pick(parse("all"), [one]) == [one]
     with pytest.raises(ShardError, match="no active pool device"):
-        choose("nobody", [one])
+        pick(parse("nobody"), [one])
     twin = {**one, "fingerprint": "e" * 64}
     with pytest.raises(ShardError, match="two active pool device"):
-        choose(one["name"], [one, twin])
-    assert choose(twin["fingerprint"], [one, twin]) == [twin]
+        pick(parse(one["name"]), [one, twin])
+    assert pick(parse(twin["fingerprint"]), [one, twin]) == [twin]
 
 
 def test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent(pool, tmp_path, monkeypatch):

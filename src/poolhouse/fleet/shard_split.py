@@ -14,10 +14,10 @@ LOCAL_ONLY = re.compile(r"""["']darwin["']|sandbox-exec|seatbelt|launchctl|osasc
 
 @dataclass(frozen=True)
 class Target:
-    """One device a run may use: its name, the workers it can spare and the fixed cost of using it."""
+    """One device a run may use: its name, the workers it can spare (none: it takes only files that must stay) and the fixed cost of using it."""
 
     name: str
-    workers: int
+    workers: float
     setup_s: float = 0.0
 
 
@@ -60,7 +60,8 @@ def split(files: list[str], targets: list[Target], history: dict[str, float],
           stay: set[str] = frozenset()) -> dict[str, list[str]]:
     """Give each file to the target that would finish it soonest, longest files first.
 
-    ``targets[0]`` is this machine; files in ``stay`` go there and still count toward its load.
+    ``targets[0]`` is this machine; files in ``stay`` go there and still count toward its load. A target with no workers takes
+    no other file, so a machine that must be spared keeps only what cannot run anywhere else.
     """
     plan: dict[str, list[str]] = {t.name: [] for t in targets}
     load_s = {t.name: t.setup_s for t in targets}
@@ -68,9 +69,9 @@ def split(files: list[str], targets: list[Target], history: dict[str, float],
     for name in files:
         if name in stay:
             plan[here.name].append(name)
-            load_s[here.name] += estimate(history, name) / max(1, here.workers)
+            load_s[here.name] += estimate(history, name) / max(1.0, here.workers)
     for name in sorted((f for f in files if f not in stay), key=lambda f: -estimate(history, f)):
-        best = min(targets, key=lambda t: load_s[t.name] + estimate(history, name) / max(1, t.workers))
+        best = min((t for t in targets if t.workers > 0), key=lambda t: load_s[t.name] + estimate(history, name) / t.workers)
         plan[best.name].append(name)
-        load_s[best.name] += estimate(history, name) / max(1, best.workers)
+        load_s[best.name] += estimate(history, name) / best.workers
     return {name: sorted(got) for name, got in plan.items() if got}

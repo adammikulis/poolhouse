@@ -53,3 +53,13 @@ def board_line(device: dict, tier: str, files: int, result: dict, tree: str) -> 
     return plain(f"test-result device={device['name']} fp={device['fingerprint'][:16]} tier={tier} files={files} exit={result['exit']} "
                  f"passed={n['passed']} failed={n['failed'] + n['error']} skipped={n['skipped']} wall_s={result['wall_s']:.0f} "
                  f"platform={result['platform']['system']}{'-wsl' if result['platform'].get('wsl') else ''} tree={tree[:12]}")
+
+
+def merge(results: list[dict]) -> dict:
+    """One result out of the results of a device's shards run one after another: files and failures joined, the worst exit, the times added."""
+    first = results[0]
+    failures = [f for r in results for f in r["failures"]][:200]
+    tests = sorted((t for r in results for t in r["tests"]), key=lambda row: -row[1])[:3000]
+    return {**first, "exit": max(r["exit"] for r in results), "files": {k: v for r in results for k, v in r["files"].items()},
+            "failures": failures, "tests": tests, "wall_s": sum(r["wall_s"] for r in results), "cpu_s": sum(r["cpu_s"] for r in results),
+            "output_tail": results[-1]["output_tail"]}

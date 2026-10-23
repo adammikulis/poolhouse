@@ -2,15 +2,48 @@
 
 `scripts/test TIER [FILE...] --on DEVICE` runs the tests on another device of the pool, so an agent on the Mac
 tests Windows, WSL, Linux or another Mac without anyone at that device. It is the entry point the local tiers
-use: same tier names, same printed lines, same content-keyed reuse, and `--on all` runs it on every other device.
+use: same tier names, same printed lines, same content-keyed reuse, and `--on all` runs it on every other device. `--on` takes a
+selector (below), and `--split` divides the files between the devices instead of sending every device the same list.
 
 ```
 scripts/test all tests/test_x.py --on "Windows PC"     those files on one device (name or fingerprint)
 scripts/test quick --on all                            the files the change reaches, on every other device
 scripts/test gate --on wsl-box                         the structural checks there
-scripts/test full --on all --split                     (a person) divide the list between this machine and the devices
+scripts/test all tests/a.py --on "Win PC,wsl-box"      several devices, named one by one
+scripts/test quick --on all-but=mac-studio             every other device except those named
+scripts/test full --on not-agent-hosts --split         (a person) divide the tier's files between the devices that are no place agents work
 poolhouse-test-devices                                  the devices: platform, free slots out of two, last result
+poolhouse-device role agents|workers|clear [--name D]   mark a device (default this one) as a place agents work, or a place tests run
 ```
+
+## Choosing the devices and sparing the machines agents work on
+
+`--on` is one of `NAME[,NAME...]` (each a name or a fingerprint; exactly those, in that order), `all`, `all-but=NAME[,NAME...]` or
+`not-agent-hosts`. A name that matches no device or two is refused with the devices there are. `src/poolhouse/testfarm/plan.py` is the one
+place that parses the selector, asks the chosen devices what they take and turns the answers into a plan; `scripts/test_on.py` only
+carries the plan out.
+
+A device is a place agents work (an agent host) or a place tests run (a worker). `poolhouse-device role agents|workers|clear [--name D]`
+records it on this machine (`fleet/device_roles.py`, `device-roles.json` under the state root, keyed by name or fingerprint, this machine
+under no name). A device with no record is an agent host when it is a Mac and a worker otherwise, and the sender is an agent host whenever
+an agent runs `scripts/test` on it (the same markers `scripts/testscope.py` reads), whatever its record. The sender cannot see which
+sessions run on another device, so a remote device's role is its record and its platform's default, never a guess from load.
+
+- `not-agent-hosts` leaves the agent hosts out, and says which.
+- `all`, `all-but=` and a plain list without `--split` send every chosen device the whole list; an agent host among them that nobody
+  named is called out on stderr, with the selector that leaves it out.
+- A device's weight in a `--split` is its cpu count times the share of its test slots that are free (`poolhouse-test-devices` shows
+  the slots); an agent host that was not named by `--on NAME` weighs nothing, and so does this machine when it is an agent host. Naming a
+  device is the person's order, so a named agent host takes its share. Test files that only run on a Mac (`shard_split.local_only`)
+  stay here whatever the weights, and are counted on stdout.
+- A split where no device is left with weight (all agent hosts, or no free slot) is refused with the command to run, for example
+  `scripts/test full --on NAME --split`.
+
+`--split` with no test file named divides the files the tier covers (`tests/test_*.py`; the `slow` tier: those that name the slow
+mark) by the durations recorded from earlier runs, and the tier's marker filter runs on each device as it does here. A device is sent at
+most 200 files in a shard, so a larger share is sent as several shards one after the other and their results are one result. An agent
+still cannot start a whole-suite tier without naming files (`scripts/test` refuses it, here and on a device), the gate cannot be split,
+and `--split` without `--on` is refused.
 
 The exit status is the worst of the runs; 70 means a device never ran its part (not in the pool, shards off,
 unreachable, refused, Python 3.13 missing). A refused or unreachable device is named on stderr with its reason.
@@ -41,7 +74,7 @@ the agent that asked. When the run ends the tree is deleted and the executor end
 off stops the next shard (a settings file that cannot be read counts as off); a run already going finishes or is cancelled by its sender.
 
 A member that is not in dev mode (a pool made with a passphrase or a recovery file) answers `accepts: false` with the sentence that says it
-takes tests only from devices a person named, and refuses an upload and a start with 403. Tests: `tests/test_dev_shards.py` (a real daemon
+takes tests only from devices a person named, and refuses an upload and a start with 403. Tests: `tests/test_testfarm_plan.py` (the selector, roles, weights, a split of a tier with no files, end to end over two real daemons), `tests/test_dev_shards.py` (a real daemon
 over pinned TLS, a real executor and pytest, every refusal), `tests/test_dev_shards_hostile.py` (another member's shard, a pool that is not in
 dev mode, the disk, the settings and the text a device sends back), `tests/test_dev_pool_join.py` (a device with no pool joins the pool it
 hears, then runs a shard there) and `tests/test_windows_firewall.py`.
@@ -82,7 +115,7 @@ removing a pool member (`member_remove`) refuses it at its next request. `poolho
 
 | step | where | what |
 | --- | --- | --- |
-| pick the devices | the Mac | the pool's other active members, from the local node; `all` or a name or a fingerprint |
+| pick the devices | the Mac | the pool's other active members, from the local node, by the `--on` selector; each chosen device is asked, and agent hosts get no share of a split |
 | ask what they take | the Mac's node to each device | `shard_caps`: accepts or why not, platform (a WSL Linux says `wsl`), free slots |
 | reuse | the Mac | a file that passed on that device with this content, platform and tier is not sent |
 | pack and upload | the Mac to the device | the working tree as a gzip tar (uncommitted edits travel), 256 KiB at a time, over the node's TLS |
