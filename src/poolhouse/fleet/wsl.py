@@ -6,7 +6,6 @@ import hashlib
 import ipaddress
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -15,31 +14,22 @@ from pathlib import Path
 from poolhouse.log import say, warn
 from poolhouse.platform import end_child, launch
 
-from . import discovery, runtime_wheel, windows_firewall, wsl_network, wsl_ui
+from . import (
+    discovery,
+    runtime_wheel,
+    windows_firewall,
+    wsl_command,
+    wsl_network,
+    wsl_ui,
+    wsl_window,
+)
+from .wsl_command import WSLError, command
 
 __all__ = ["WSLError", "command", "prepare", "start"]
 
 
-class WSLError(RuntimeError):
-    """The WSL application runtime could not start."""
-
-
-def command(*args: str) -> list[str]:
-    """A command in the selected WSL distribution."""
-    executable = shutil.which("wsl.exe")
-    if not executable:
-        raise WSLError("Install Ubuntu with WSL, then run poolhouse again.")
-    distro = os.environ.get("POOLHOUSE_WSL_DISTRO", "Ubuntu")
-    return [executable, "--distribution", distro, "--exec", *args]
-
-
 def _read(*args: str) -> str:
-    done = subprocess.run(command(*args), capture_output=True, text=True,
-                          encoding="utf-8", timeout=60)
-    if done.returncode:
-        detail = (done.stderr or done.stdout).strip().replace("\x00", "")
-        raise WSLError(f"WSL could not run {args[0]}: {detail}")
-    return done.stdout.strip()
+    return wsl_command.read(*args, argv=command)
 
 
 _CACHE_RUNTIME = """import pathlib, shutil, sys, tempfile
@@ -58,6 +48,8 @@ with tempfile.TemporaryDirectory(prefix='poolhouse-wsl-wheel-') as temporary:
 
 def prepare() -> str:
     """Check WSL and install the application in its Linux user environment."""
+    if wsl_window.installed():
+        return wsl_window.selected()["prefix"] + "/bin/python"
     probe = """import json, os, platform, shutil, sys
 print(json.dumps(dict(kernel=platform.release(), python=list(sys.version_info[:2]),
  bwrap=shutil.which('bwrap'), home=os.path.expanduser('~'), gpu=os.path.exists('/dev/dxg'))))
@@ -121,26 +113,14 @@ print(json.dumps(dict(kernel=platform.release(), python=list(sys.version_info[:2
 
 def replace_running(arguments: list[str], port: int, running: dict, expected: str, *, restart: str = 'idle') -> None:
     """Request replacement through the owned WSL daemon's loopback control."""
-    executable = _read("python3", "-c", "import os; print(os.path.expanduser('~/.local/share/poolhouse/runtime/bin/python'))")
-    root = ""
-    for index, arg in enumerate(arguments):
-        if arg.startswith("--root="):
-            root = arg.partition("=")[2]
-        elif arg == "--root" and index + 1 < len(arguments):
-            root = arguments[index + 1]
-    if root and not root.startswith("/"):
-        root = _read("wslpath", "-a", "-u", str(Path(root).expanduser().resolve()))
+    environment, root = wsl_window._locations(arguments)
+    executable = wsl_window.selected(environment)["prefix"] + "/bin/python"
     script = """import json, pathlib, sys
 from poolhouse.fleet.daemon_control import request_replacement
 from poolhouse.fleet.runtime_paths import default_root
 root = pathlib.Path(sys.argv[1]) if sys.argv[1] else default_root()
 request_replacement(root, int(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], restart=sys.argv[5])
 """
-    environment = []
-    for key in ("POOLHOUSE_HOME", "POOLHOUSE_CACHE"):
-        if value := os.environ.get(key):
-            translated = _read("wslpath", "-a", "-u", str(Path(value).expanduser().resolve()))
-            environment.append(key + "=" + translated)
     _read("env", *environment, executable, "-c", script, root, str(port), json.dumps(running), expected, restart)
 
 

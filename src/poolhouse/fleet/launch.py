@@ -10,6 +10,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from poolhouse import runtime, spawned
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
 
-from . import discovery, launch_open, wsl_network, wsl_registration, wsl_startup
+from . import discovery, launch_open, wsl_network, wsl_registration, wsl_startup, wsl_window
 from .daemon_control import ControlError, launch_of, request_replacement
 from .discovery import (
     DEFAULT_PORT as DISCOVERY_PORT,  # noqa: F401  (keeps ports in view)
@@ -158,14 +159,30 @@ def _wait_for_exit(port: int, seconds: float = 20.0) -> bool:
     return False
 
 
+@dataclass
+class _Window:
+    arguments: list[str]
+    failed: threading.Event
+
+
 def _open_when_ready(port: int, browser: bool, stopped: threading.Event,
-                     root: Path | None = None) -> None:
+                     root: Path | None = None, window: _Window | None = None) -> None:
     waiting = time.monotonic() + 20.0
     notified = False
     while not stopped.is_set():
-        if _health(port) is not None:
+        if (running := _health(port)) is not None:
             if browser:
-                webbrowser.open(launch_open.page_url(port, root))
+                try:
+                    url = (wsl_window.page_url(port, window.arguments if window else [], running) if sys.platform == "win32"
+                           else launch_open.page_url(port, root))
+                    if webbrowser.open(url) is False:
+                        warn("Poolhouse could not open its application window.")
+                        if window is not None:
+                            window.failed.set()
+                except WSLError as exc:
+                    warn(str(exc))
+                    if window is not None:
+                        window.failed.set()
             return
         if not notified and time.monotonic() >= waiting:
             say("Poolhouse is still starting; waiting for its web interface.")
@@ -190,7 +207,15 @@ def _reuse(running: dict[str, Any], known: argparse.Namespace, rest: list[str]) 
     say(notice(running.get("pool_mode") or (groups[0].mode if groups else "dev")))
     say(f"Poolhouse is already running as '{running.get('name', '?')}'.")
     if not known.no_browser:
-        webbrowser.open(launch_open.page_url(known.port, _root(rest)))
+        try:
+            url = (wsl_window.page_url(known.port, rest, running) if sys.platform == "win32"
+                   else launch_open.page_url(known.port, _root(rest)))
+            if webbrowser.open(url) is False:
+                warn("Poolhouse could not open its application window.")
+                return 1
+        except WSLError as exc:
+            warn(str(exc))
+            return 1
     say(f"  http://127.0.0.1:{known.port}/ui/")
     return 0
 
@@ -239,7 +264,12 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
             return 1
     if running is None:
         return None
-    expected = str(state().get("commit") or "")
+    try:
+        expected = (wsl_window.selected()["selected"] if sys.platform == "win32"
+                    else str(state().get("commit") or ""))
+    except WSLError as exc:
+        warn(str(exc))
+        return 1
     if known.restart or not same_commit(str(running.get("commit") or ""), expected):
         return _replace(known, rest, running, expected, release)
     return _reuse(running, known, rest)
@@ -270,12 +300,17 @@ def main(argv: list[str] | None = None, *,
             return 1
 
     stopped = threading.Event()
-    threading.Thread(target=_open_when_ready,
-                     args=(known.port, not known.no_browser, stopped, _root(rest)), daemon=True).start()
+    window = _Window(rest, threading.Event())
+    opener = threading.Thread(target=_open_when_ready,
+                              args=(known.port, not known.no_browser, stopped, _root(rest), window), daemon=True)
+    opener.start()
     arguments = _daemon_arguments(known, rest)
     if sys.platform == "win32":
         try:
-            return start(arguments, executable=linux_executable)
+            result = start(arguments, executable=linux_executable)
+            stopped.set()
+            opener.join()
+            return 1 if window.failed.is_set() else result
         except (WSLError, OSError) as exc:
             warn(str(exc))
             return 1

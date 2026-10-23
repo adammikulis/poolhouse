@@ -311,6 +311,7 @@ def test_status_reports_selection_and_build_state(world, capsys):
     assert runtime_cli.main(["status", "--checkout", str(repo), "--launchers", str(launchers), "--json"]) == 0
     record = json.loads(capsys.readouterr().out)
     assert record["selected"] == head and record["current"] and record["healthy"]
+    assert record["prefix"] == str(runtime.selected().prefix)
     assert runtime_cli.main(["status", "--checkout", str(repo), "--launchers", str(launchers)]) == 0
     assert "healthy" in capsys.readouterr().out
 

@@ -342,7 +342,7 @@ def node_line() -> str:
 def status_record(plan: runtime_deploy.Plan) -> dict:
     """The status as data: the selected commit, whether it is current and healthy, and the kept runtimes."""
     row = runtime_store.selection()
-    return {"selected": row.get("commit", ""), "wanted": plan.commit, "current": runtime_deploy.current(plan), "settled": runtime_deploy.settled(plan),
+    return {"selected": row.get("commit", ""), "prefix": row.get("prefix", ""), "wanted": plan.commit, "current": runtime_deploy.current(plan), "settled": runtime_deploy.settled(plan),
             "healthy": runtime_deploy.healthy(plan) is not None, "floor": plan.floor,
             "kept": [{"commit": c.commit, "prefix": str(c.prefix), "verified_at": runtime_store.verified_at(c.prefix)}
                      for c in runtime_store.candidates()],

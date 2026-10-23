@@ -23,6 +23,19 @@ from poolhouse.sandbox.policy import Limits, Net, Policy
 from poolhouse.serve import socket_relay
 
 
+@pytest.fixture(autouse=True)
+def uninstalled_wsl_runtime(monkeypatch):
+    from poolhouse.fleet import wsl_command, wsl_window
+
+    original, adapter = wsl_command.read, wsl._read
+
+    def read(*args, **kwargs):
+        return wsl._read(*args) if wsl._read is not adapter else original(*args, **kwargs)
+
+    monkeypatch.setattr(wsl_command, "read", read)
+    monkeypatch.setattr(wsl_window, "installed", lambda: False)
+
+
 def test_wsl_refuses_a_first_generation_distribution(monkeypatch):
     monkeypatch.setattr(wsl, "_read", lambda *args: json.dumps({
         "kernel": "microsoft", "python": [3, 12], "bwrap": "/usr/bin/bwrap", "home": "/home/test"}))
@@ -371,7 +384,7 @@ def test_wsl_gpu_is_visible_inside_the_network_denied_namespace(tmp_path):
 
 
 def test_replacement_control_uses_existing_wsl_runtime_before_install(monkeypatch):
-    from poolhouse.fleet import wsl
+    from poolhouse.fleet import wsl, wsl_window
     calls = []
     def read(*args):
         calls.append(args)
@@ -379,10 +392,11 @@ def test_replacement_control_uses_existing_wsl_runtime_before_install(monkeypatc
             return "/home/test/runtime/bin/python"
         return "/mnt/c/preview" if args[0] == "wslpath" else ""
     monkeypatch.setattr(wsl, "_read", read)
+    monkeypatch.setattr(wsl_window, "selected", lambda *_args: {"prefix": "/home/test/runtime"})
     monkeypatch.setattr(wsl, "prepare", lambda: pytest.fail("installed over running daemon"))
     wsl.replace_running(["--root", "C:/preview"], 8770,
                         {"launcher_control": "a" * 32}, "b" * 40)
-    assert calls[0][0] == "python3"
+    assert calls[0][0] == "wslpath"
     action = next(row for row in calls if row[0] == "env")
     assert "/home/test/runtime/bin/python" in action
     assert action[-5:] == ("/mnt/c/preview", "8770", '{"launcher_control": "' + "a" * 32 + '"}', "b" * 40, "idle")
@@ -390,9 +404,10 @@ def test_replacement_control_uses_existing_wsl_runtime_before_install(monkeypatc
 
 @pytest.mark.parametrize('restart', ['preserve'])
 def test_wsl_owned_restart_propagates_job_preserving_mode(monkeypatch, restart):
-    from poolhouse.fleet import wsl
+    from poolhouse.fleet import wsl, wsl_window
     calls = []
     monkeypatch.setattr(wsl, '_read', lambda *args: calls.append(args) or '/home/test/runtime/bin/python')
+    monkeypatch.setattr(wsl_window, 'selected', lambda *_args: {'prefix': '/home/test/runtime'})
     wsl.replace_running([], 8770, {'launcher_control': 'a' * 32}, 'b' * 40, restart=restart)
     action = next(row for row in calls if row[0] == 'env')
     assert action[-1] == restart
