@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 from typing import Any
+
+from poolhouse.guard.secrets import env_secrets, redact
+from poolhouse.log import warn
 
 MESSAGE_CHARS = 500
 DELIVERY_CHARS = 2000
@@ -31,6 +35,12 @@ def clean(text: object) -> str:
     value = _INVISIBLE.sub("", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
     return _TAG.sub(lambda m: "&lt;" + m.group(1) + "untrusted", value)
+
+
+def warning(reason: object) -> None:
+    """An advisory boundary warning without credentials or terminal controls."""
+    text, _ = redact(str(reason), env_secrets(os.environ))
+    warn(f'workspace lifecycle: {" ".join(clean(text).split())[:1000]}')
 
 
 def block(message: dict[str, Any]) -> str:

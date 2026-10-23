@@ -14,7 +14,7 @@ from node_kit import node_binary, workspace_node  # noqa: F401
 
 from poolhouse import node_health
 from poolhouse.board import session
-from poolhouse.workspace import codex_hooks as lifecycle, codex_native
+from poolhouse.workspace import codex_hook_cli as hook_cli, codex_hooks as lifecycle, codex_native
 
 IDS = {name: str(uuid.uuid4()) for name in ("native-root", "native-child", "native-nested", "child", "new-child", "unregistered-child")}
 
@@ -142,10 +142,10 @@ def test_stopped_daemon_warns_quickly_and_does_not_block_or_restart(node):
 
 def test_warning_redacts_credentials_and_malformed_event_is_advisory(monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", "secret-key-for-test")
-    lifecycle.warning("failed secret-key-for-test")
+    hook_cli.warning("failed secret-key-for-test")
     assert "secret-key-for-test" not in capsys.readouterr().err
     monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("[]"))
-    assert lifecycle.run(argparse.Namespace(assigned="", completion=False, worker=False)) == 0
+    assert hook_cli.run(argparse.Namespace(assigned="", completion=False, worker=False)) == 0
     assert "must be an object" in capsys.readouterr().err
 
 
@@ -215,7 +215,8 @@ def test_nested_ambient_notification_proves_native_parent_chain(node, monkeypatc
     lifecycle.handle(event("PostToolUse"), node=node.client)
 
 
-def test_stop_guard_uses_own_child_and_preserves_cleanup_check(node, monkeypatch):
+@pytest.mark.parametrize("stage", ["Stop", "SubagentStop"])
+def test_stop_guard_uses_own_child_and_preserves_cleanup_check(node, monkeypatch, stage):
     lifecycle.handle(event("SessionStart"), node=node.client)
     lifecycle.handle(event("SubagentStart", agent_id="native-child"), node=node.client)
     root_name = session.find("codex", IDS["native-root"], client=node.client)
@@ -223,15 +224,68 @@ def test_stop_guard_uses_own_child_and_preserves_cleanup_check(node, monkeypatch
     monkeypatch.setenv("CODEX_THREAD_ID", IDS["native-child"])
     checked = []
     monkeypatch.setattr(lifecycle.worktree_lifecycle, "require_clean", lambda base, owner, **kw: checked.append(owner))
-    assert lifecycle.completion(event("Stop"), root_name, node=node.client) == {}
+    fields = {"agent_id": "native-child"} if stage == "SubagentStop" else {}
+    assert lifecycle.completion(event(stage, **fields), root_name, node=node.client) == {}
     assert checked == [child_name]
 
 
 def test_completion_guard_failures_block_separately_from_advisory_notices(monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("[]"))
-    assert lifecycle.run(argparse.Namespace(assigned="", completion=True, worker=True)) == 0
+    assert hook_cli.run(argparse.Namespace(assigned="", completion=True, worker=True)) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["decision"] == "block"
+
+
+@pytest.mark.parametrize('stage', ['SubagentStop', 'PostToolUse'])
+def test_invalid_completion_event_never_checks_cleanup(node, monkeypatch, stage):
+    lifecycle.handle(event('SessionStart'), node=node.client)
+    checked = []
+    monkeypatch.setattr(lifecycle.worktree_lifecycle, 'require_clean', lambda *a, **kw: checked.append(a))
+    with pytest.raises(ValueError, match=r'child identifier|requires a native'):
+        lifecycle.completion(event(stage), node=node.client)
+    assert checked == []
+
+
+@pytest.mark.parametrize('dirty_child', [True, False])
+def test_child_completion_runner_blocks_own_dirty_scope(node, monkeypatch, capsys, tmp_path, dirty_child):
+    lifecycle.handle(event('SessionStart'), node=node.client)
+    lifecycle.handle(event('SubagentStart', agent_id='native-child'), node=node.client)
+    child_name = session.find('codex', IDS['native-child'], client=node.client)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    checkout = str(tmp_path / 'checkout')
+    dirty = {'path': checkout, 'branch': 'worker/change', 'reasons': ['checkout remains']}
+    monkeypatch.setattr(lifecycle.worktree_lifecycle, 'pending',
+                        lambda base, owner: [dirty] if owner != child_name or dirty_child else [])
+    actual_context = lifecycle.context
+    monkeypatch.setattr(lifecycle, 'context', lambda payload, assigned, supplied: actual_context(payload, assigned, node.client))
+    monkeypatch.setattr(sys, 'stdin', __import__('io').StringIO(json.dumps(
+        event('SubagentStop', agent_id='native-child', cwd=checkout))))
+    assert hook_cli.run(argparse.Namespace(assigned='', completion=True, worker=True)) == 0
+    output = capsys.readouterr().out
+    if dirty_child:
+        result = json.loads(output)
+        assert result['decision'] == 'block'
+        assert 'checkout remains' in result['reason']
+    else:
+        assert output == ''
+
+
+def test_hook_dispatch_does_not_load_workspace_command_tables(monkeypatch):
+    from poolhouse.workspace import cli
+
+    called = []
+    monkeypatch.setattr(hook_cli, 'run', lambda args: called.append(args) or 0)
+    assert cli.main(['codex-stop', '--worker']) == 0
+    assert len(called) == 1 and called[0].worker and called[0].completion
+
+
+def test_native_hook_frontend_import_leaves_node_and_models_unloaded():
+    done = subprocess.run([sys.executable, '-c',
+        'import sys; from poolhouse.workspace import cli; '
+        'assert not {"poolhouse.workspace.cli_commands", "poolhouse.board", "poolhouse.serve"} & sys.modules.keys()'],
+        capture_output=True, text=True, timeout=hook_cli.WAIT,
+        env={**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'src')})
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("completion,stage", [(False, 'PostToolUse'), (True, 'Stop'), (False, 'SessionEnd')])
@@ -245,12 +299,12 @@ def test_hostile_worker_arguments_are_single_argv_values_with_deadline(monkeypat
         raise subprocess.TimeoutExpired(command, kwargs['timeout'])
 
     monkeypatch.setattr(sys, "stdin", __import__("io").StringIO(payload))
-    monkeypatch.setattr(lifecycle.subprocess, "run", timed_out)
-    assert lifecycle.run(argparse.Namespace(assigned=hostile, completion=completion, worker=False)) == 0
+    monkeypatch.setattr(hook_cli.subprocess, "run", timed_out)
+    assert hook_cli.run(argparse.Namespace(assigned=hostile, completion=completion, worker=False)) == 0
     assert captured['command'] == [sys.executable, '-m', 'poolhouse.workspace.cli',
                                    'codex-stop' if completion else 'codex-hook', '--worker', '--assigned', hostile]
     assert captured['input'] == payload
-    assert captured['timeout'] == (2.0 if stage == 'SessionEnd' else lifecycle.WAIT)
+    assert captured['timeout'] == (2.0 if stage == 'SessionEnd' else hook_cli.WAIT)
     assert not captured.get('shell', False)
     output = capsys.readouterr()
     if completion:
@@ -272,8 +326,8 @@ def test_session_end_timeout_reaps_its_owned_worker(monkeypatch, capsys):
             raise
 
     monkeypatch.setattr(sys, 'stdin', __import__('io').StringIO(json.dumps(event('SessionEnd'))))
-    monkeypatch.setattr(lifecycle.subprocess, 'run', sleeping_worker)
-    assert lifecycle.run(argparse.Namespace(assigned='', completion=False, worker=False)) == 0
+    monkeypatch.setattr(hook_cli.subprocess, 'run', sleeping_worker)
+    assert hook_cli.run(argparse.Namespace(assigned='', completion=False, worker=False)) == 0
     assert len(stopped) == 1
     with pytest.raises(ProcessLookupError):
         os.kill(stopped[0], 0)

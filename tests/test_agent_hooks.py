@@ -83,6 +83,7 @@ def test_codex_hooks_keep_other_settings_and_replace_fixed_actor_notifications(m
     data = tomllib.loads(text)
     assert data["model"] == "gpt-6.1-sol" and data["agents"] == {"max_threads": 32}
     assert commands(data, "Stop") == ["poolhouse-workspace codex-hook", "poolhouse-workspace codex-stop"]
+    assert commands(data, "SubagentStop") == ["poolhouse-workspace codex-hook", "poolhouse-workspace codex-stop"]
     assert commands(data, "UserPromptSubmit") == ["poolhouse-workspace codex-hook"]
     assert commands(data, "PostToolUse") == ["poolhouse-workspace codex-hook"]
     for event, _, _ in agent_hooks.CODEX_EVENTS:
@@ -98,6 +99,14 @@ def test_codex_hooks_write_the_post_hook_when_no_launcher_hook_nudges(machine):
     assert data["features"] == {"hooks": True}
     assert data["hooks"]["PostToolUse"][0]["matcher"] == ".*"
     assert commands(data, "PostToolUse") == ["poolhouse-workspace codex-hook"]
+
+
+def test_codex_hooks_report_missing_child_completion_guard_as_stale(machine):
+    path = machine / 'config.toml'
+    agent_hooks.install_codex(path)
+    data = tomllib.loads(path.read_text())
+    data['hooks']['SubagentStop'][0]['hooks'] = data['hooks']['SubagentStop'][0]['hooks'][:1]
+    assert agent_hooks._problems('codex', data, agent_hooks.CODEX_EVENTS) == ['SubagentStop stale']
 
 
 def test_codex_turns_the_hooks_feature_on_and_replaces_an_earlier_notify_nudge(machine):

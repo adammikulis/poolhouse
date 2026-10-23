@@ -26,14 +26,19 @@ def parse_arguments(arguments: list[str]):
 
 
 @functools.cache
-def _positional(arguments: tuple[str, ...]) -> tuple[str, ...]:
+def _paths(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     config = parse_arguments(list(arguments))
     try:
-        return tuple(config.args)
+        return tuple(config.args), tuple(config.known_args_namespace.file_or_dir)
     finally:
         config._ensure_unconfigure()
 
 
 def positional(arguments: list[str]) -> list[str]:
     """The test paths and node ids among the pytest arguments; the same arguments are parsed once per process."""
-    return list(_positional(tuple(arguments)))
+    return list(_paths(tuple(arguments))[0])
+
+
+def explicit(arguments: list[str]) -> list[str]:
+    """Only the explicitly supplied test paths and node ids, excluding defaults and option values."""
+    return list(_paths(tuple(arguments))[1])

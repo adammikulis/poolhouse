@@ -11,7 +11,7 @@ from pathlib import Path
 
 from poolhouse import runtime
 from poolhouse.files import read_json, write_json
-from poolhouse.serve.process import running_within
+from poolhouse.procscan import running_within
 
 KEEP = 3
 UNVERIFIED_GRACE_S = 3600.0

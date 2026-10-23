@@ -11,11 +11,21 @@ generator being spent, cannot be resumed; this module reads one process at a tim
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 from typing import Any
 
 import psutil
 
 logger = logging.getLogger(__name__)
+
+
+def running_within(path: Path) -> list[int]:
+    """Pids of live processes whose executable, working directory or arguments lie inside ``path``."""
+    base = str(path)
+    return [int(info["pid"]) for _proc, info in readable(["pid", "exe", "cwd", "cmdline"])
+            if any(word == base or word.startswith(base + os.sep)
+                   for word in [info.get("exe") or "", info.get("cwd") or "", *(info.get("cmdline") or [])])]
 
 #: what reading one process can raise when it is gone, forbidden or half-torn-down
 UNREADABLE = (psutil.Error, OSError, SystemError)

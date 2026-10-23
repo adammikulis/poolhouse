@@ -42,5 +42,13 @@ def copy_checkout(key: str, build: Callable[[Path], None], dest: Path, primary: 
     listed = git.run(["worktree", "list", "--porcelain"], cwd=template / primary).stdout
     linked = [line[len("worktree "):] for line in listed.splitlines() if line.startswith("worktree ")][1:]
     moved = [str(dest / Path(path).resolve().relative_to(template.resolve())) for path in linked]
+    for source, target in zip(linked, moved, strict=True):
+        gitfile = Path(source) / '.git'
+        gitdir = Path(gitfile.read_text().strip().removeprefix('gitdir: '))
+        if not gitdir.is_absolute():
+            gitdir = gitfile.parent / gitdir
+        copied = dest / gitdir.resolve().relative_to(template.resolve())
+        (Path(target) / '.git').write_text(f'gitdir: {copied}\n')
+        (copied / 'gitdir').write_text(str(Path(target) / '.git') + '\n')
     if moved:
         git.run(["worktree", "repair", *moved], cwd=dest / primary)

@@ -5,6 +5,7 @@ import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -34,6 +35,34 @@ def test_existing_node_selector_and_option_values_are_preserved():
     module = runner()
     module.testselectors.validate(['-k', 'test_missing', '-m', 'not slow',
                                   'tests/test_test_selectors.py::test_missing_explicit_path_is_rejected_before_broker'], ROOT)
+
+
+@pytest.mark.parametrize('explicit', [True, False])
+def test_recorded_job_scope_uses_the_runner_parser(tmp_path, monkeypatch, explicit):
+    module = runner()
+    root = tmp_path / 'project'
+    (root / 'tests').mkdir(parents=True)
+    (root / 'tests' / 'test_hook.py').write_text('def test_hook(): pass\n')
+    (root / 'tests' / 'test_other.py').write_text('def test_other(): pass\n')
+    monkeypatch.setattr(module, 'ROOT', root)
+    monkeypatch.setenv('POOLHOUSE_AGENT', 'fixture-agent')
+    argv = ['all', 'tests/test_hook.py', '--background'] if explicit else ['all', '--base', 'tests/test_hook.py']
+    saved = []
+
+    class Reached(Exception):
+        pass
+
+    def reached(*args):
+        raise Reached
+
+    jobs = SimpleNamespace(read=lambda *a: {'argv': argv}, mark_running=reached,
+                           write=lambda *a: saved.append(a))
+    if explicit:
+        with pytest.raises(Reached):
+            module.run_job(jobs, 'fixture-job', SimpleNamespace(task=''))
+    else:
+        assert module.run_job(jobs, 'fixture-job', SimpleNamespace(task='')) == 4
+        assert saved[0][2]['exit'] == 4 and 'whole suite' in saved[0][2]['detail']
 
 
 def test_xdist_empty_explicit_node_is_an_error_even_for_quick(monkeypatch):
@@ -74,7 +103,7 @@ def test_a_test_path_in_the_checkout_reaches_the_runner_spelled_from_its_root(mo
     named = 'tests/test_test_selectors.py' + ('::test_x' if spelled.endswith('::test_x') else '')
     assert named in calls[0] and (spelled == named or spelled not in calls[0])
     assert calls[0][calls[0].index('-k') + 1] == 'not slow and absolute', 'a word that is no path is left as it was'
-    assert judged == ([None] if '::' in named else [['tests/test_test_selectors.py']])
+    assert judged == [['tests/test_test_selectors.py']]
 
 
 def test_a_test_path_outside_the_checkout_is_refused_before_the_broker(tmp_path):
@@ -105,6 +134,20 @@ def test_no_gate_step_writes_to_the_tree():
     for name, command in steps:
         assert not {'--write', '--update', '--fix'} & set(command), (name, command)
     assert [part for part in dict(steps)['command reference'] if part.startswith('--')] == ['--check']
+
+
+def test_gate_plans_prerequisites_for_exact_structure_selectors_and_extra_paths(monkeypatch):
+    module = runner()
+    planned = []
+    monkeypatch.setattr(module, 'build_node', lambda files: planned.append(files) or 4)
+    args = SimpleNamespace(full=True, base='HEAD', workers=0)
+    assert module.gate(args, ['tests/test_codex_lifecycle.py']) == 4
+    assert len(planned) == 1
+    assert set(planned[0]) == {
+        'tests/test_layers.py', 'tests/test_budgets.py', 'tests/test_no_data_files.py',
+        'tests/test_affected_scripts.py', 'tests/test_budget_floors.py', 'tests/test_budget_ratchet.py',
+        'tests/test_redteam_human_floor.py', 'tests/test_requests_floor.py', 'tests/test_onboard_human.py',
+        'tests/test_cli_reference.py', 'tests/test_codex_lifecycle.py'}
 
 
 def test_a_stale_command_table_fails_the_check_and_leaves_the_page_alone(tmp_path):

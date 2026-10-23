@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from poolhouse import procscan
+
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -158,8 +160,8 @@ def test_a_process_that_cannot_be_read_is_left_out_of_the_command_lines(monkeypa
 
 
 def test_a_process_that_cannot_be_read_is_not_among_those_running_within_a_folder(monkeypatch):
-    process = _unreadable_among_readable(monkeypatch)
-    assert process.running_within(Path("/opt/x")) == [8] and process.running_within(Path("/opt/y")) == []
+    _unreadable_among_readable(monkeypatch)
+    assert procscan.running_within(Path("/opt/x")) == [8] and procscan.running_within(Path("/opt/y")) == []
 
 
 def test_unknown_process_attributes_remain_visible_to_conservative_idle_checks(monkeypatch):

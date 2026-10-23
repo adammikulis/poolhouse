@@ -285,14 +285,6 @@ def every_server() -> list[dict]:
     return sorted(out, key=lambda r: r["port"])
 
 
-def running_within(path: Path) -> list[int]:
-    """Pids of live processes whose executable, working directory or arguments lie inside ``path``."""
-    base = str(path)
-    return [int(info["pid"]) for _proc, info in readable(["pid", "exe", "cwd", "cmdline"])
-            if any(word == base or word.startswith(base + os.sep)
-                   for word in [info.get("exe") or "", info.get("cwd") or "", *(info.get("cmdline") or [])])]
-
-
 readable = procscan.readable
 
 

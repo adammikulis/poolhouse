@@ -139,16 +139,17 @@ def test_validation_and_classification_of_the_same_arguments_parse_them_once(mon
     parsed = []
     real = testoptions.parse_arguments
     monkeypatch.setattr(testoptions, "parse_arguments", lambda arguments: parsed.append(arguments) or real(arguments))
-    testoptions._positional.cache_clear()
+    testoptions._paths.cache_clear()
     arguments = ["--slow", "-n", "2", "tests/test_testphases.py"]
     try:
         testselectors.validate(arguments, ROOT)
         assert testclass.selectors(arguments) == ["tests/test_testphases.py"]
         assert len(parsed) == 1
         assert testoptions.positional(arguments) == ["tests/test_testphases.py"]
+        assert testoptions.explicit(arguments) == ["tests/test_testphases.py"]
         assert len(parsed) == 1
     finally:
-        testoptions._positional.cache_clear()
+        testoptions._paths.cache_clear()
 
 
 WHERE = (

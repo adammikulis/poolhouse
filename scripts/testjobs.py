@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 
+import testargs
 import testreuse_store as storage
 import testscope
 
@@ -43,8 +44,7 @@ class Busy(Refused):
 
 def is_full(argv: list[str], root: Path) -> bool:
     """Whether a job runs a whole tier: a tier name with no test path in its arguments."""
-    return bool(argv) and argv[0] in FULL_TIERS and not any(
-        not a.startswith("-") and (root / a.split("::")[0]).exists() for a in argv[1:])
+    return bool(argv) and argv[0] in FULL_TIERS and not testscope.named_files(testargs.pytest_arguments(argv), root)
 
 
 def node_id(classname: str, name: str, root: Path) -> str:
@@ -167,7 +167,7 @@ class Jobs:
         """
         key, follower = extra.get("key"), extra.get("follower")
         extra = {k: v for k, v in extra.items() if k not in ("key", "follower")}
-        if refusal := testscope.tier_refusal(argv[0], argv[1:], root) if argv else "":
+        if refusal := testscope.runner_refusal(argv, root):
             raise Refused(refusal)
         if not (isinstance(owner, dict) and isinstance(owner.get("id"), str) and owner["id"]):
             raise Refused("this run has no workspace identity, so it is not queued: run it as the session the harness gave you "

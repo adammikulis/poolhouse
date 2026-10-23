@@ -101,7 +101,7 @@ def codex_hooks(with_post: bool = True, with_features: bool = False, assigned: s
         out += [f"[[hooks.{event}]]", *([f'matcher = "{matcher}"'] if matcher else []), "",
                 f"[[hooks.{event}.hooks]]", 'type = "command"', f'command = "{command("codex", hook)}{" --assigned " + assigned if assigned else ""}"',
                 f"timeout = {3 if event == 'SessionEnd' else 5}", "additionalContextLimit = 4000", ""]
-        if event == "Stop":
+        if event in ("Stop", "SubagentStop"):
             out += [f"[[hooks.{event}.hooks]]", 'type = "command"',
                     f'command = "poolhouse-workspace codex-stop{" --assigned " + assigned if assigned else ""}"',
                     "timeout = 5", ""]
@@ -186,7 +186,7 @@ def _problems(agent: str, data: dict, events: tuple[tuple[str, str, str], ...]) 
         if not have:
             out.append(f"{event} missing")
         elif have != ([command(IDS[agent], hook), "poolhouse-workspace codex-stop"]
-                      if agent == "codex" and event == "Stop" else [command(IDS[agent], hook)]):
+                      if agent == "codex" and event in ("Stop", "SubagentStop") else [command(IDS[agent], hook)]):
             out.append(f"{event} stale")
     if agent == "codex" and (data.get("features") or {}).get("hooks") is not True:
         out.append("the hooks feature is off")

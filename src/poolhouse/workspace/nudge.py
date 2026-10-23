@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -12,16 +11,8 @@ from typing import Any
 from poolhouse import private_counters
 from poolhouse.board import credentials
 from poolhouse.board.session import Session
-from poolhouse.guard.secrets import env_secrets, redact
-from poolhouse.log import warn
 from poolhouse.workspace import nudge_fence
-
-
-def warning(reason: object) -> None:
-    """An advisory boundary warning without credentials or terminal controls."""
-    text, _ = redact(str(reason), env_secrets(os.environ))
-    warn(f'workspace lifecycle: {" ".join(nudge_fence.clean(text).split())[:1000]}')
-
+from poolhouse.workspace.nudge_fence import warning as warning
 
 URGENT = ("question", "task", "handoff", "blocked")
 UNCHANGING = frozenset({"status", "blocked", "done"})

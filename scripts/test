@@ -47,17 +47,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
-
-_status, _text = envcheck.report(["dev", "gate"] if sys.argv[1:2] == ["gate"] else ["dev"])
-if _status:
-    raise SystemExit(_text)
-
+import _testbootstrap as _testbootstrap
 import affected
 import gaterun
 import gatescope
 import queue_doctor
 import testapp
+import testargs
 import testcommand
 import testextras
 import testhistory
@@ -78,9 +74,9 @@ import testslots_runner
 import testtime
 
 from poolhouse.activity import reuse
-from poolhouse.devbranch import development_branch
 from poolhouse.activity.gate import Run, record_run, tree_hash
 from poolhouse.board.tasks import Tasks
+from poolhouse.devbranch import development_branch
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,9 +88,9 @@ HEAVY_FILE = ROOT / "tests" / "heavy-modules.txt"
 FULL: list[str] = []
 TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all": ["--slow"], "quick": FULL}
 RECORD_WORKERS = 3
-FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
+FOREGROUND = testargs.FOREGROUND
 BUSY_EXIT = 6
-JOB_COMMANDS = ("submit", "status", "wait", "result", "cancel", "subscribe", "_job")
+JOB_COMMANDS = testargs.JOB_COMMANDS
 NO_REUSE_COST = ("test: --no-reuse runs every named file again, including the ones with a stored pass, at the full cost of "
                  "their run and its fixed overhead; leave it off except to watch a mutated test fail (docs/test-execution.md)")
 REUSE: dict = {"on": True, "session": None, "agent": {"id": "", "source": "none"}, "events": testboard.Events()}
@@ -462,11 +458,11 @@ def gate(args: argparse.Namespace, rest: list[str]) -> int:
     if reason:
         print(f"gate: skipped: {reason}; `--full` runs it anyway")
         return 0
-    if failed := build_node():
+    named = gate_steps(args.workers, rest)
+    if failed := build_node(testscope.command_prerequisites([command for _, command in named], ROOT, args.workers)):
         return failed
     held = gaterun.Gate(ROOT, gatescope.base_ref(ROOT, args.base), gaterun.steps_folder(reuse.reuse_base(), testruns.scope(ROOT)),
                         REUSE["on"])
-    named = gate_steps(args.workers, rest)
     outcomes = held.run(gate_lanes(args, named))
     order = [name for name, _ in named]
     failed = [o.name for o in sorted(outcomes, key=lambda o: order.index(o.name)) if o.status]
@@ -556,7 +552,7 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     """Run a recorded job in this detached process and record how it ended."""
     spec = jobs.read(job, "spec.json")
     me = {"pid": os.getpid(), "started": testreuse_store.process_start(os.getpid())}
-    if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
+    if refusal := testscope.runner_refusal(spec["argv"], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
         jobs.write(job, "status.json", {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
         return 4
@@ -648,32 +644,11 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
+
 def main(argv: list[str] | None = None) -> int:
     """Parse the tier and run it."""
     argv = sys.argv[1:] if argv is None else argv
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
-    parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
-    parser.add_argument("--allow-increase", action="store_true",
-                        help="ratchet --update: record a higher time (refused for an agent)")
-    parser.add_argument("--over", type=float, default=12.0, help="heavy: seconds per module")
-    parser.add_argument("-n", "--workers", type=int, default=0,
-                        help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially")
-    parser.add_argument("--background", action="store_true",
-                        help="admit this run as background: interactive runs go first and it runs at lower CPU priority")
-    parser.add_argument("--no-reuse", action="store_true",
-                        help="execute every named test file again, stored pass or not; only for watching a mutated test fail")
-    parser.add_argument("--timeout", type=float, default=3600.0, help="wait: seconds to wait")
-    parser.add_argument("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow")
-    parser.add_argument("--base", default=BASE, help="branch quick diffs against")
-    parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
-    parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    parser.add_argument("--explain", action="store_true", help="quick: say what selected what")
-    parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
-    parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
-    parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
-    parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
+    parser = testargs.argument_parser(BASE, __doc__)
     args, rest = parser.parse_known_args(argv)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse
@@ -722,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))
-    if args.tier != "gate" and (failed := build_node(testreuse_run.selectors(command, ROOT))):
+    if args.tier != "gate" and (failed := build_node(testscope.command_prerequisites([command], ROOT, args.workers))):
         return failed
     if args.tier == "quick":
         return quick(args, rest)

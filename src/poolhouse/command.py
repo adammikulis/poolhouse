@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
+from poolhouse.cli import load
 from poolhouse.log import warn
 from poolhouse.redact.secrets import env_secrets, redact
 
@@ -122,7 +124,18 @@ class Group:
         self.options = tuple(options)
         self.handler = run
         self.kwargs = kwargs
-        self.commands: list[Command | Borrowed] = []
+        self._commands: list[Command | Borrowed] = []
+        self.fallback = ''
+
+    @property
+    def complete(self) -> Group:
+        """The complete command group, loading its declared target when needed."""
+        return cast(Group, load(self.fallback)) if self.fallback else self
+
+    @property
+    def commands(self) -> list[Command | Borrowed]:
+        """The complete group's command declarations."""
+        return self.complete._commands
 
     def command(self, name: str, *, help: str, options: Options = (),
                 **kwargs: Any) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
@@ -136,15 +149,18 @@ class Group:
     def add(self, name: str, fn: Callable[..., int | None], *, help: str,
             options: Options = (), **kwargs: Any) -> None:
         """Register a handler written elsewhere as the subcommand ``name``."""
-        self.commands.append(Command(name, help, fn, options, dict(kwargs)))
+        self._commands.append(Command(name, help, fn, options, dict(kwargs)))
 
     def borrow(self, add: Callable[[Any], argparse.ArgumentParser],
                fn: Callable[..., int | None], *, options: Options = ()) -> None:
         """Register a subcommand whose parser ``add`` puts on the subparsers itself."""
-        self.commands.append(Borrowed(add, fn, options))
+        self._commands.append(Borrowed(add, fn, options))
 
-    def parser(self) -> argparse.ArgumentParser:
+    def parser(self, commands: Sequence[Command | Borrowed] | None = None) -> argparse.ArgumentParser:
         """The parser these commands build."""
+        if commands is None and self.fallback:
+            return self.complete.parser()
+        commands = self.commands if commands is None else commands
         prog = self.prog
         if prog.startswith("poolhouse-"):
             prog = "poolhouse " + prog[len("poolhouse-"):].replace("-", " ")
@@ -154,9 +170,9 @@ class Group:
                                      **self.kwargs)
         for one in self.options:
             one.add_to(ap)
-        if self.commands:
+        if commands:
             sub = ap.add_subparsers(dest="cmd", required=True)
-            for command in self.commands:
+            for command in commands:
                 child = (command.add(sub) if isinstance(command, Borrowed)
                          else sub.add_parser(command.name, help=command.help,
                                              **command.kwargs))
@@ -167,7 +183,11 @@ class Group:
 
     def run(self, argv: Sequence[str] | None = None) -> int:
         """Parse ``argv`` and run the command it names; returns its exit code."""
-        args = self.parser().parse_args(None if argv is None else list(argv))
+        words = list(sys.argv[1:] if argv is None else argv)
+        if self.fallback and not (words and any(
+                isinstance(command, Command) and command.name == words[0] for command in self._commands)):
+            return self.complete.run(words)
+        args = self.parser(self._commands if self.fallback else None).parse_args(words)
         handler = getattr(args, "run", None) or self.handler
         if handler is None:
             raise SystemExit(2)
@@ -177,3 +197,5 @@ class Group:
             warn("error: " + redact(str(error), env_secrets(os.environ))[0])
             return 2
         return int(result or 0)
+
+    __call__ = run
