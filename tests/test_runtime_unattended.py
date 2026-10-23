@@ -107,7 +107,7 @@ def test_a_deploy_that_fails_before_it_builds_is_tried_again_after_the_fault_is_
 
 
 def test_a_foreground_ensure_waits_for_a_build_that_is_running_and_then_has_nothing_left_to_do(unattended, capsys):
-    repo, launchers, fake = unattended
+    repo, launchers, _ = unattended
     head = commit(repo, "a")
     runtime_deploy.prepare_root()
     taken = threading.Event()
