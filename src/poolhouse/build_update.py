@@ -28,6 +28,7 @@ from poolhouse.lock import held_by
 KIND = "runtime.update"
 PIN_ENV = "POOLHOUSE_BUILD_PINNED"
 OFF_ENV = "POOLHOUSE_BUILD_UPDATE"
+# Seconds before the same failure is tried again: BACKOFF_S, doubling with each repeat up to BACKOFF_MAX_S.
 BACKOFF_S = 15.0
 BACKOFF_MAX_S = 300.0
 EVERY_S = 120.0

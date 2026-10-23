@@ -12,8 +12,8 @@ from pathlib import Path
 
 from poolhouse import runtime_deploy
 
-MAX_ROUNDS = 8
-LOG_CAP = 262144
+MAX_ROUNDS = 8  # builds one refresh makes before it leaves the rest of a long burst to the next trigger
+LOG_CAP = 262144  # bytes of ensure.log before it is emptied in place
 
 Retarget = Callable[[], runtime_deploy.Plan | None]
 

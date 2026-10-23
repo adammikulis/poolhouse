@@ -12,6 +12,7 @@ from pathlib import Path
 from poolhouse.lock import Busy, held_by, only_one
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
+# Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
 BOUNDARY_WAIT_S = 5.0
 BOUNDARY_WAIT_MAX_S = 10.0
 

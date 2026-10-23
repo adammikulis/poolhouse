@@ -47,9 +47,13 @@ The gate never decided which code is built. These do, and they are unchanged:
 
 - **First use.** On a machine with no recorded source, the first `ensure --checkout PATH` records PATH's repository, for
   anyone. There is nothing installed to protect before it, and the installer is that first call. An agent that runs it
-  before the person installs can choose the repository. Accepted risk: the agent could run that repository's code
-  directly; the runtime adds no capability, the record is audited with the caller, `runtime status` names the source, and
-  a person at a terminal can re-point it.
+  before the person installs can choose the repository, and deleting the record puts a machine back in the same state.
+  Accepted risk: the agent could run that repository's code directly; the runtime adds no capability, the record is audited
+  with the caller, `runtime status` names the source, and a person at a terminal can re-point it.
+- **Outside the sandbox.** The three commands are excluded from the agent sandbox because they write `~/.poolhouse`
+  (docs/agent-sandbox.md). They build the commit pinned by `git archive` from the recorded repository, which a push already
+  deploys through the hooks; admission is the control, not the sandbox. Accepted: a build runs that repository's build
+  steps unsandboxed.
 - **Rollback.** Any process can select an earlier verified tree (at most the newest three beside the selection) and hold
   the commit it left until the branch moves. The floor bounds it; the hold clears on the next commit; the record names the
   caller. Accepted: it delays an update, it installs no code that was not a reviewed tip once.
