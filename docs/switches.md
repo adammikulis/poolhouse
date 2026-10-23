@@ -61,7 +61,7 @@ Counts: A 32, B 35, C 120, D 6 (a variable name counts once, a row naming no var
 
 Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONINTERACTIVE` mark an agent (`person.AGENT_MARKERS`); a command could run
 `env -u CLAUDECODE`, so every person-only action also needs a controlling terminal (`person.controlling_terminal`), which an agent's shell does not have.
-`poolhouse node join --yes` and `--force-build` are an ordered agent's on the owner's instruction, and are audited by the authority registry.
+`poolhouse node join --yes` is an ordered agent's on the owner's instruction, and is audited by the authority registry.
 
 ## C: plain config
 

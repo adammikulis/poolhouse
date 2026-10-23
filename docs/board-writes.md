@@ -34,7 +34,7 @@ Ranked by rows per day over the whole period.
 | 1 | test file claim and end: `testboard.BoardEvents.claimed` and `.finished`, one `test-run` and one `test-result` per test file | 17,669 | 2,400 | 2,477 | `scripts/test subscribe --key` | no | cut |
 | 2 | landing queue: `beat`, `state`, `request`, `cancel` rows and their `audit land.*` copies (the old lander) | 14,939 | 2,030 | 0 | the lander runner | no | removed 2026-10-17; `landing.rs` keeps the names as retired |
 | 3 | test job start and end: `job_started`, `job_done`, two rows per background job | 8,896 | 1,209 | 1,317 | followers of the thread, task watchers | no | cut; the end of a job is one row only when a task watcher follows it |
-| 4 | install claims: `runtime_deploy.owning`, acquire and release for the new tree, the launchers and the selection of every build | 8,033 | 1,091 | 85 | the claim check of the hooks | no | cut to the launchers and the selection of a switch that happens (4 rows); the node writes none (device-only) |
+| 4 | install claims of a runtime deploy, for the new tree, the launchers and the selection of every build | 8,033 | 1,091 | 85 | the claim check of the hooks | no | none: a deploy holds the OS lock `deploy.lock` and writes no board row (`tests/test_runtime_quiet.py`) |
 | 5 | branch and worktree claims: `claim`, `task_worktrees`, the harness hooks | 2,110 | 287 | 151 | the claim check, `scripts/worktrees` | yes, a refusal | branch claims kept; worktree claims cut (device-only) |
 | 6 | edit and area claims: `harness_claims.reserve` (one area claim per file the generic harness edits) and `claim area` | 1,792 | 243 | 0 | the claim check of the hooks | yes, a refusal | cut (device-only) |
 | 7 | identity rows: register, the model recorded at a subagent's stop, retire | 995 | 135 | 224 | every node (replicated state) | yes | one row at registration and one at the end; the end carries the audit |
@@ -63,7 +63,7 @@ Each cut has a test that failed before it.
 | `runtime_board.announce` posts `blocked` for a failed or recovered deploy only; a switch, a superseded build and a backed-off build post nothing | 14 (11 milestones, 3 blocked) | 3 (the blocked lines) |
 | `claude-subagent-stop` warns on stderr when its done post is refused | 25 | 0 |
 | The subagent definitions no longer tell a subagent to announce `joined` | 22 | 0 |
-| A runtime build takes its install claims after the build, its smoke and a free landing boundary, for the launchers and the selection only (`runtime_deploy.build_and_switch`; `tests/test_runtime_quiet.py`) | 6 rows for every build, a failed or deferred one included (72 a day on 2026-10-19) | 4 rows for a switch, 0 for a failed or deferred build, 0 for a runtime that is current |
+| A runtime deploy takes the OS lock `deploy.lock` and no install claim (`runtime_deploy.build_and_switch`; `tests/test_runtime_quiet.py`) | 6 rows for every build, a failed or deferred one included (72 a day on 2026-10-19) | 0 rows for every outcome |
 | `claude-subagent-stop` records the transcript model only when it differs from the model registered at start (`spawn` returns it, `subagent_records` keeps it; `tests/test_claude_workspace_hooks.py`) | about 35 | 0 for a subagent on its parent's model |
 
 The Rust cuts (`fix/fewer-board-writes-3`; `app/poolhouse-node/tests/board_rows.rs`, `tests/test_board_row_counts.py`):

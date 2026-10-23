@@ -76,7 +76,7 @@ writes anything except the lock file and a refusal row (Audit); a refusal at any
       `AGENT_ENV` set to `NAME` in the mapping it is given. `admit` is `authority.require` without the `_log` call: it makes
       the same checks, returns `delegated` only for a lead agent while the gate is delegated, and writes no row;
       `require` calls it and appends its `authority.use` row as before, so every other gate is unchanged.
-   3. `autostart_agent.live_lead(NAME)` asks the node, as `runtime_deploy.acting` does (`runtime_deploy.py:111-119`:
+   3. `autostart_agent.live_lead(NAME)` asks the node, as `runtime_board.acting` does (`runtime_board.py`:
       `session.connect(agent=NAME)` then `whoami()`): the node answers for the token, the record has no parent, the session
       is not retired, and `NAME` holds no `/`. A token file left on disk by an ended or revoked session, a token the node
       does not know and an unreachable node are all refused (the check fails closed). The cost is one node call. The verb

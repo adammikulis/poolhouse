@@ -152,6 +152,7 @@ def test_a_process_an_agent_started_runs_the_same_build_and_a_success_is_not_a_f
     done = build_update.update_once(pool=pool(), steps=calls.steps())
     assert done.action == "updated" and calls.log == ["fetch", "ensure"]
     assert runtime_store.read_state()["update"]["fails"] == 0 and runtime_store.read_state()["update"]["next_at"] == 0.0
+    calls.selected = OLD
     assert build_update.update_once(pool=pool(9, theirs=11), steps=calls.steps()).action == "updated"
 
 

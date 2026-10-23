@@ -32,6 +32,7 @@ def lead(world, monkeypatch):  # noqa: F811
     runtime_store.write_state({"checkout": str(repo), "launchers": str(launchers)})
     RECORDS.clear()
     monkeypatch.setattr(writer, "record", lambda kind, **said: RECORDS.append(SimpleNamespace(kind=kind, **said)) or True)
+    monkeypatch.setattr(runtime_cli.node_launch, "swap", lambda **kw: {"action": "idle", "detail": "no node runs in this test"})
     fake = {"build": builder()}
     real = runtime_deploy.ensure
     monkeypatch.setattr(runtime_deploy, "ensure", lambda plan, **kw: real(plan, builder=fake["build"], **kw))
@@ -50,7 +51,7 @@ def test_an_agent_s_ensure_deploys_and_is_audited_with_the_agent_and_asks_no_aut
     repo, _, _ = lead
     monkeypatch.setenv(AGENT_ENV, "runtime-agent")
     head = commit(repo, "a")
-    assert runtime_cli.main(["ensure"]) == 0, capsys.readouterr().err
+    assert runtime_cli.main(["ensure"]) == 0, capsys.readouterr().out
     assert selected() == head
     [entry] = deploys()
     assert (entry.outcome, entry.meta["command"], entry.meta["agent"]) == ("switched", "ensure", "runtime-agent")
@@ -118,12 +119,13 @@ def test_dev_delegates_the_deploy_gate_and_prod_keeps_it_with_the_person(tmp_pat
     assert authority.state_of("runtime.deploy") == authority.DELEGATED
 
 
-def test_restart_host_asks_no_authority_and_is_audited(lead, capsys):
+def test_restart_host_asks_no_authority_and_is_audited(lead, capsys, monkeypatch):
     repo, _, _ = lead
     commit(repo, "a")
     runtime_cli.main(["ensure"])
     authority.set_state(["ALL"], authority.PERSON, by="lead")
-    assert runtime_cli.main(["restart-host", "--port", "1"]) == 0
+    monkeypatch.setattr(runtime_cli.runtime_host, "restart", lambda port, root, **kw: runtime_deploy.Outcome("not-running", "a" * 40, "nothing answers"))
+    assert runtime_cli.main(["restart-host", "--port", "8770"]) == 0
     assert "not-running" in capsys.readouterr().out
     last = deploys()[-1]
     assert (last.outcome, last.meta["command"], last.meta["caller"]) == ("not-running", "restart-host", "agent")
