@@ -1,10 +1,10 @@
 {
- "surfaces": 937,
+ "surfaces": 951,
  "by_status": {
-  "covered": 612,
+  "covered": 621,
   "partial": 193,
   "uncovered": 51,
-  "n/a": 81,
+  "n/a": 86,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 5,
    "uncovered": 0,
-   "n/a": 21,
+   "n/a": 22,
    "unmapped": 0
   },
   "context": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 5,
    "uncovered": 0,
-   "n/a": 22,
+   "n/a": 25,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -79,14 +79,14 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 91,
+   "covered": 92,
    "partial": 0,
    "uncovered": 47,
-   "n/a": 0,
+   "n/a": 1,
    "unmapped": 0
   },
   "route": {
-   "covered": 139,
+   "covered": 142,
    "partial": 57,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 104,
+   "covered": 109,
    "partial": 59,
    "uncovered": 0,
    "n/a": 4,
@@ -823,6 +823,16 @@
    "id": "cli:poolhouse-store",
    "kind": "cli",
    "source": "poolhouse.graph.store_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "n/a",
+   "tests": [],
+   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
+  },
+  {
+   "id": "cli:poolhouse-test",
+   "kind": "cli",
+   "source": "poolhouse.testfarm.cli:command",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -4811,9 +4821,9 @@
    "note": "approval decide, phone add and phone remove refuse a process an agent started and one with no terminal; the node accepts a decision only from the signature of a key it holds over the text it wrote, once, and a session never decides (app/poolhouse-node/tests/approvals.rs, phone_endpoint.rs, push_out.rs)"
   },
   {
-   "id": "human:workspace/cli.py:_chat",
+   "id": "human:workspace/cli_commands.py:_chat",
    "kind": "human",
-   "source": "workspace/cli.py:_chat",
+   "source": "workspace/cli_commands.py:_chat",
    "trust": "an agent process or a member",
    "attacker": "an agent or a forged grant takes an action only a person may take",
    "status": "covered",
@@ -5419,9 +5429,39 @@
    "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
+   "id": "listener:runtime_identity.py:adopt",
+   "kind": "listener",
+   "source": "runtime_identity.py:adopt",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:sandbox/cli.py:test",
    "kind": "listener",
    "source": "sandbox/cli.py:test",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/netforward.py:forward_then_run",
+   "kind": "listener",
+   "source": "sandbox/netforward.py:forward_then_run",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:sandbox/netrelay.py:Relay.__init__",
+   "kind": "listener",
+   "source": "sandbox/netrelay.py:Relay.__init__",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -6472,6 +6512,18 @@
    "status": "uncovered",
    "tests": [],
    "note": "files the product wrote for itself (stores, caches, snapshots, case files) are read back; a hand-edited or planted file is not tried"
+  },
+  {
+   "id": "parser:decide/window.py",
+   "kind": "parser",
+   "source": "decide/window.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_model_metadata_hostile.py"
+   ],
+   "note": "Planted malformed and nonobject JSON and boolean, nonpositive and noninteger dimensions refuse before model access; no substitute dimensions or model answers are supplied."
   },
   {
    "id": "parser:files.py",
@@ -7571,6 +7623,16 @@
    "note": "files the product wrote for itself (stores, caches, snapshots, case files) are read back; a hand-edited or planted file is not tried"
   },
   {
+   "id": "parser:sandbox/run.py",
+   "kind": "parser",
+   "source": "sandbox/run.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "n/a",
+   "tests": [],
+   "note": "The discovered read parses the kernel-owned /proc/sys/kernel/pid_max integer for resource accounting, not product-written or member-supplied persisted data. Missing or malformed kernel metadata returns no ceiling."
+  },
+  {
    "id": "parser:scrape/seen.py",
    "kind": "parser",
    "source": "scrape/seen.py",
@@ -7968,7 +8030,7 @@
     "tests/test_coding_routes.py::test_cancel_stops_native_process_and_the_next_turn_can_start",
     "tests/test_coding_routes.py::test_launcher_refusal_is_failed_instead_of_a_completed_empty_turn",
     "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-    "tests/test_harness_rails.py::TestHarnessSession::test_a_fake_endpoint_cannot_verify_a_delegated_agents_model"
+    "tests/test_harness_rails.py::TestHarnessSession::test_a_canned_endpoint_cannot_verify_a_delegated_agents_model"
    ],
    "note": "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
   },
@@ -7987,7 +8049,7 @@
     "tests/test_coding_routes.py::test_cancel_stops_native_process_and_the_next_turn_can_start",
     "tests/test_coding_routes.py::test_launcher_refusal_is_failed_instead_of_a_completed_empty_turn",
     "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-    "tests/test_harness_rails.py::TestHarnessSession::test_a_fake_endpoint_cannot_verify_a_delegated_agents_model"
+    "tests/test_harness_rails.py::TestHarnessSession::test_a_canned_endpoint_cannot_verify_a_delegated_agents_model"
    ],
    "note": "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
   },
@@ -10010,6 +10072,60 @@
    "note": "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
   },
   {
+   "id": "route:fleet/shard_routes.py:/files/shards",
+   "kind": "route",
+   "source": "fleet/shard_routes.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_dev_shards_hostile.py::test_a_member_cannot_replace_read_or_stop_the_shard_of_another_while_it_waits_for_a_slot",
+    "tests/test_dev_shards_hostile.py::test_a_member_of_a_production_pool_only_cannot_send_to_a_device_that_also_holds_a_pool_in_dev_mode",
+    "tests/test_dev_shards.py::test_a_device_that_is_not_a_member_of_the_pool_cannot_ask",
+    "tests/test_dev_shards_hostile.py::test_a_tree_larger_than_a_shard_may_carry_or_sent_out_of_order_is_refused",
+    "tests/test_dev_shards_hostile.py::test_a_device_holds_a_bounded_number_of_shards_and_drops_what_nobody_finished",
+    "tests/test_dev_shards.py::test_a_request_that_names_a_command_or_leaves_its_shape_is_refused_and_nothing_runs",
+    "tests/test_dev_shards.py::test_a_tree_that_was_never_uploaded_or_does_not_match_its_digest_is_refused"
+   ],
+   "note": "The legacy TLS daemon refuses direct shard-file access, foreign shard ownership, nonmembers, production-only membership, oversized or out-of-order trees, replayed identifiers and malformed start requests. These attacks exercise the actual shard_routes implementation, independently of native node RPC."
+  },
+  {
+   "id": "route:fleet/shard_routes.py:/files/shards/*",
+   "kind": "route",
+   "source": "fleet/shard_routes.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_dev_shards_hostile.py::test_a_member_cannot_replace_read_or_stop_the_shard_of_another_while_it_waits_for_a_slot",
+    "tests/test_dev_shards_hostile.py::test_a_member_of_a_production_pool_only_cannot_send_to_a_device_that_also_holds_a_pool_in_dev_mode",
+    "tests/test_dev_shards.py::test_a_device_that_is_not_a_member_of_the_pool_cannot_ask",
+    "tests/test_dev_shards_hostile.py::test_a_tree_larger_than_a_shard_may_carry_or_sent_out_of_order_is_refused",
+    "tests/test_dev_shards_hostile.py::test_a_device_holds_a_bounded_number_of_shards_and_drops_what_nobody_finished",
+    "tests/test_dev_shards.py::test_a_request_that_names_a_command_or_leaves_its_shape_is_refused_and_nothing_runs",
+    "tests/test_dev_shards.py::test_a_tree_that_was_never_uploaded_or_does_not_match_its_digest_is_refused"
+   ],
+   "note": "The legacy TLS daemon refuses direct shard-file access, foreign shard ownership, nonmembers, production-only membership, oversized or out-of-order trees, replayed identifiers and malformed start requests. These attacks exercise the actual shard_routes implementation, independently of native node RPC."
+  },
+  {
+   "id": "route:fleet/shard_routes.py:/shards/v1/*",
+   "kind": "route",
+   "source": "fleet/shard_routes.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_dev_shards_hostile.py::test_a_member_cannot_replace_read_or_stop_the_shard_of_another_while_it_waits_for_a_slot",
+    "tests/test_dev_shards_hostile.py::test_a_member_of_a_production_pool_only_cannot_send_to_a_device_that_also_holds_a_pool_in_dev_mode",
+    "tests/test_dev_shards.py::test_a_device_that_is_not_a_member_of_the_pool_cannot_ask",
+    "tests/test_dev_shards_hostile.py::test_a_tree_larger_than_a_shard_may_carry_or_sent_out_of_order_is_refused",
+    "tests/test_dev_shards_hostile.py::test_a_device_holds_a_bounded_number_of_shards_and_drops_what_nobody_finished",
+    "tests/test_dev_shards.py::test_a_request_that_names_a_command_or_leaves_its_shape_is_refused_and_nothing_runs",
+    "tests/test_dev_shards.py::test_a_tree_that_was_never_uploaded_or_does_not_match_its_digest_is_refused"
+   ],
+   "note": "The legacy TLS daemon refuses direct shard-file access, foreign shard ownership, nonmembers, production-only membership, oversized or out-of-order trees, replayed identifiers and malformed start requests. These attacks exercise the actual shard_routes implementation, independently of native node RPC."
+  },
+  {
    "id": "route:fleet/studio_destinations.py:/ui/studio/*",
    "kind": "route",
    "source": "fleet/studio_destinations.py:route",
@@ -11194,7 +11310,7 @@
     "tests/test_coding_routes.py::test_cancel_stops_native_process_and_the_next_turn_can_start",
     "tests/test_coding_routes.py::test_launcher_refusal_is_failed_instead_of_a_completed_empty_turn",
     "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-    "tests/test_harness_rails.py::TestHarnessSession::test_a_fake_endpoint_cannot_verify_a_delegated_agents_model"
+    "tests/test_harness_rails.py::TestHarnessSession::test_a_canned_endpoint_cannot_verify_a_delegated_agents_model"
    ],
    "note": "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
   },
@@ -11370,6 +11486,18 @@
    "status": "n/a",
    "tests": [],
    "note": "fixed git argv over the checkout scripts/test is run in, in a throwaway index; no model, member or file name reaches it"
+  },
+  {
+   "id": "spawn:app_bundle.py:tool",
+   "kind": "spawn",
+   "source": "app_bundle.py:tool",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_system_tool_boundaries.py"
+   ],
+   "note": "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
   },
   {
    "id": "spawn:bench/keep.py:_commit.git",
@@ -12147,6 +12275,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:fleet/shard_host.py:probe",
+   "kind": "spawn",
+   "source": "fleet/shard_host.py:probe",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_system_tool_boundaries.py"
+   ],
+   "note": "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
+  },
+  {
    "id": "spawn:fleet/shard_run.py:checkout",
    "kind": "spawn",
    "source": "fleet/shard_run.py:checkout",
@@ -12272,6 +12412,18 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:fleet/windows_firewall.py:powershell",
+   "kind": "spawn",
+   "source": "fleet/windows_firewall.py:powershell",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_system_tool_boundaries.py"
+   ],
+   "note": "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
   },
   {
    "id": "spawn:fleet/wsl.py:_read",
@@ -12450,17 +12602,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:jobs.py:detach",
+   "id": "spawn:jobs.py:_start",
    "kind": "spawn",
-   "source": "jobs.py:detach",
+   "source": "jobs.py:_start",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
     "tests/test_redteam_spawn.py::test_a_hostile_argument_is_one_argv_item_and_never_reaches_a_shell",
-    "tests/test_redteam_mcp.py::test_a_hostile_model_name_is_one_argument_never_a_shell_line"
+    "tests/test_jobs.py::test_compute_detach_keeps_current_prefix_and_isolates_imports",
+    "tests/test_jobs.py::test_source_compute_detach_constructs_only_the_trusted_source_path"
    ],
-   "note": ""
+   "note": "Hostile arguments stay separate argv entries without a shell; actual detached child interpreters reject poisoned ambient import and loader settings and retain only the trusted source path."
   },
   {
    "id": "spawn:leasetable.py:Table._start",
@@ -12610,18 +12763,6 @@
     "tests/test_net_scan.py"
    ],
    "note": ""
-  },
-  {
-   "id": "spawn:node_app.py:_tool",
-   "kind": "spawn",
-   "source": "node_app.py:_tool",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds"
-   ],
-   "note": "Poolhouse.app is built, signed and launched with argv lists only (codesign, security, openssl, open, the bundle executable); a hostile path or member address is one argument, and the certificate name, bundle id and requirement are constants"
   },
   {
    "id": "spawn:node_binary.py:build",
@@ -12981,6 +13122,30 @@
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
   {
+   "id": "spawn:runtime_identity.py:_probe",
+   "kind": "spawn",
+   "source": "runtime_identity.py:_probe",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_system_tool_boundaries.py"
+   ],
+   "note": "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
+  },
+  {
+   "id": "spawn:runtime_identity.py:_tool",
+   "kind": "spawn",
+   "source": "runtime_identity.py:_tool",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_system_tool_boundaries.py"
+   ],
+   "note": "Actual POSIX plumbing children receive hostile executable paths and argv literally; bundle tools and shard probes preserve nonzero refusal contracts; deadline expiry kills and reaps their children and the PowerShell transport child. A wrong runtime prefix refuses. The PowerShell test proves argument transport only, not script semantics; the runtime probe uses Linux plumbing, not native Mac identity proof. Native platform acceptance remains separate."
+  },
+  {
    "id": "spawn:runtime_launchers.py:entrypoints",
    "kind": "spawn",
    "source": "runtime_launchers.py:entrypoints",
@@ -13034,6 +13199,20 @@
    "id": "spawn:sandbox/denial_log.py:DenialLog._probe",
    "kind": "spawn",
    "source": "sandbox/denial_log.py:DenialLog._probe",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_redteam.py",
+    "tests/test_pdf_engine.py",
+    "tests/test_net_scan.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "spawn:sandbox/netforward.py:forward_then_run",
+   "kind": "spawn",
+   "source": "sandbox/netforward.py:forward_then_run",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -13417,9 +13596,9 @@
    "note": "Origin URLs are read with a fixed argv, timeout and checkout directory; hostile URL syntax does not become a repository"
   },
   {
-   "id": "spawn:workspace/codex_hooks.py:run",
+   "id": "spawn:workspace/codex_hook_cli.py:run",
    "kind": "spawn",
-   "source": "workspace/codex_hooks.py:run",
+   "source": "workspace/codex_hook_cli.py:run",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
