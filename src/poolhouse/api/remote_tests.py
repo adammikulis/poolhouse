@@ -16,8 +16,9 @@ from poolhouse import errors, features
 from poolhouse.api import _node
 from poolhouse.fleet.shard_spec import TEST_FILE
 from poolhouse.testfarm import report
-from poolhouse.testfarm.client import ShardError, Shards, choose, pool_devices
+from poolhouse.testfarm.client import ShardError, Shards, pool_devices
 from poolhouse.testfarm.consent import FEATURE
+from poolhouse.testfarm.plan import find
 
 __all__ = ["Device", "Result", "devices", "run"]
 
@@ -83,7 +84,7 @@ def run(tier: str, *, on: str, root: str | Path = ".", files: tuple[str, ...] = 
         raise errors.Error("name test files as tests/NAME.py; the gate takes none")
     if not features.enabled(FEATURE):
         raise errors.Error(f"remote tests are off here; a person turns them on with `poolhouse features enable {FEATURE}`")
-    chosen = choose(on, pool_devices())[0]
+    chosen = find(on, pool_devices())
     session = Shards(_node.session())
     caps = session.capability(chosen["fingerprint"])
     if not caps["accepts"]:
