@@ -116,7 +116,8 @@ def reached(rest: list[str], bodies: list[str], shell, interpreters: Mapping[str
     verb, args = rest[0].rsplit("/", 1)[-1], rest[1:]
     flag = interpreters.get(verb)
     if flag is not None:
-        texts = [*(args[args.index(flag) + 1:][:1] if flag in args else []), *bodies]
+        asked = (lambda word: word == flag) if flag else re.compile(r"-[a-z]*c").fullmatch
+        texts = [*next(([args[i + 1]] for i in range(len(args) - 1) if asked(args[i])), []), *bodies]
         scripts = [a for a in args if not a.startswith("-")]
         if scripts and not shell.guarded(scripts[:1]):
             texts.append(script_text(shell.here / scripts[0]))
@@ -134,6 +135,8 @@ def reached(rest: list[str], bodies: list[str], shell, interpreters: Mapping[str
             if language == "shell":
                 if why := run(text):
                     return why, ""
+                if "<<" in flatten(text):  # a here-string or an inner heredoc is data the rules do not check
+                    return "", found.group(0)
             elif named := (python_reaches(text, mention) if language == "python" else found.group(0)):
                 return "", named
     return "", ""
