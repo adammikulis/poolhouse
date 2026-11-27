@@ -34,7 +34,10 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   `POOLHOUSE_` variable, commits or pushes, or names `lead-review` is stamped; any other runs as sent. A stamped command refused
   that way runs when it is sent again exactly as the refusal shows it.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
-  subagent stopping a task, `gh workflow run` of a workflow that only checks, and code that merely names git's settings.
+  subagent stopping a task, `gh workflow run` of a workflow that only checks, and a command that only names a protected path:
+  `echo` that prints it to no file or pipe, a search pattern, text posted with `gh`, `git`, `scripts/lead-review` or the
+  workspace, and shell or Python code that mentions git's hooks or the person folder without reading or writing them (comments,
+  `print`, comparisons). Code in another language that names one is still refused, since what it opens cannot be told.
 - The guards read the text of a command, so they stop the forms their tests list and no more: expansions, `eval`, base64, heredocs
   and a program an agent writes and runs are past them, and the lead's session id can be read from the process environment and the
   harness's files. The closure is the isolated launcher's sandbox (`docs/design-isolated-launcher.md`, L1 to L5; the agent
