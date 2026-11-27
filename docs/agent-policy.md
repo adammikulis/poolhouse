@@ -839,9 +839,12 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
   worse than not mentioning it.
 - Six checks refuse a change; the main agent runs them once for the consolidated batch. A branch that lowers a number
   runs `scripts/budgets --update` and commits the file (`--update` refuses to raise; `tests/test_budgets.py` fails when
-  a number rises or falls unrecorded). `scripts/hooks/budgets-only-fall` refuses a staged `budgets.json` whose numbers
-  rose, whatever wrote it: an agent is refused outright, and `POOLHOUSE_BUDGET_RISE=yes` is for the owner's own commit;
-  `ci.yml` runs the same check with `--against` the pull request's base.
+  a number rises or falls unrecorded). A commit is never stopped for a quality check: the pre-commit and commit-msg hooks
+  report a budget that grew, a `budgets.json` number that rose (`scripts/hooks/budgets-only-fall`) and a guard, authority or
+  red-team test that lost strength (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the
+  `gates` job of `ci.yml`, a required check on the development branch and on `main`, runs `scripts/budgets` over the tree and
+  the other two with `--against` the pull request's base. A data file, a real person's name and a commit on `main` still stop
+  a commit.
 - The size gates carry no number: `deep-files` (900 lines of Python) and `deep-components` (500 lines of the HTML,
   JavaScript and CSS a page is assembled from) are `HARD = True`, take no line in `budgets.json` and fail on a single
   finding; a file over the limit is a file to split, never an allowance to record. `mutation-survivors: 0`

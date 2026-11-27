@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Refuse a commit whose staged files add a site to any budgeted metric.
+"""Say when staged files add a site to any budgeted metric, with exit status 1; the pre-commit hook reports it and lets the commit
+through, and the pull request's gates job decides before the work merges.
 
 A budget only ever falls. Staged content is compared against HEAD's, file by file, so
 this reads only what is being committed.
