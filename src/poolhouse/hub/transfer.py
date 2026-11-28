@@ -6,8 +6,8 @@ Files land in the standard Hugging Face hub cache (`poolhouse.hub.hfstore`: ``bl
 ``pull`` takes ``hf:owner/repo/file.gguf`` (every shard of that build comes down),
 ``hf:owner/repo:Q4_K_M`` or a folder-less file reference. Safetensors references
 retrieve the complete snapshot folder; GGUF references return the first file.
-A transfer interrupted by a cancel, a dropped connection or a crash continues from the
-bytes already on disk.
+A dropped or stalled connection is taken up again within the same pull (`poolhouse.net.download`); a pull
+ended by a cancel, a crash or a connection that stays down continues from the bytes already on disk.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ from poolhouse.units import human_bytes
 logger = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
+_UNFETCHED = (OSError, remote.RemoteError, http.ServerError, net.Blocked)
+"""What fetching a model's vision projector fails with without failing the pull of the model."""
 MARGIN = 256 * 1024 * 1024
 """Free space left over after a download."""
 
@@ -183,6 +185,12 @@ class _Meter:
         self.report(Progress(self.ref, phase, one.path, self.index, self.count,
                              self.base + got, self.total, got, one.size, speed))
 
+    def without(self, one: RemoteFile, last: RemoteFile) -> None:
+        """Leave ``one``, which could not be had, out of the pull, and report it done at ``last``, the file that was."""
+        self.total, self.count = self.total - one.size, self.count - 1
+        self.index = self.count - 1
+        self.send("done", last, 0, force=True)
+
 
 def _kind(path: str) -> str:
     low = path.lower()
@@ -208,8 +216,11 @@ def _fetch(parsed: remote.Ref, one: RemoteFile, final: Path, meter: _Meter) -> N
     cancel = meter.cancel
     url, auth = _url(parsed, one), remote.token()
     meter.resumed += _staged(url, final)
+    def phase(name: str) -> None:
+        meter.send(name, one, _staged(url, final) if name == "waiting" else one.size, force=True)
+
     hooks = net.Hooks(cancel=cancel, progress=lambda done, _t: meter.send("downloading", one, done),
-                      phase=lambda name: meter.send(name, one, one.size, force=True))
+                      phase=phase)
     want = _want(parsed, one, auth, meter.note)
     try:
         try:
@@ -276,7 +287,7 @@ def pull(ref: str, dest: str | Path | None = None, on_progress: Report | None = 
     (bytes that are not the listed sha256, deleted and fetched once more first), `DigestChanged`, `NotAllowed` or
     `Cancelled`; a cancelled or failed pull leaves ``<file>.part`` for the next pull to continue. ``trust`` says who
     asked (`admission.Trust`, the process's by default); nobody is asked. The vision projector the same commit
-    lists comes with a GGUF build; one that cannot be fetched is said in the log.
+    lists comes with a GGUF build, counted in the same progress; one that cannot be fetched is said in the log.
     """
     run = _Run(on_progress, cancel, admission.checked(trust))
     run.check()
@@ -297,22 +308,32 @@ def pull(ref: str, dest: str | Path | None = None, on_progress: Report | None = 
                                                    for name in names):
             raise
         return _snapshot_files(parsed, files, dest, run)
-    folder = _bring(parsed, chosen, dest, run)
-    if not chosen[0].companion:
-        _projector(parsed, chosen[0].name, dest, run)
+    seeing = None if chosen[0].companion else _projector(parsed, chosen[0].name, run)
+    every = chosen if seeing is None else [*chosen, seeing]
+    meter = _Meter(parsed.text, sum(f.size for f in every), len(every), run.report)
+    folder = _bring(parsed, chosen, dest, run, meter)
+    if seeing is not None:
+        try:
+            _bring(parsed, [seeing], dest, run, meter)
+        except _UNFETCHED as exc:
+            _no_projector(parsed, exc)
+            meter.without(seeing, chosen[-1])
     return folder / chosen[0].path
 
 
-def _projector(parsed: remote.Ref, model: str, dest: str | Path | None, run: _Run) -> None:
-    """Fetch the projector of ``model`` that ``parsed``'s commit lists, if any; the model stands without it."""
+def _projector(parsed: remote.Ref, model: str, run: _Run) -> RemoteFile | None:
+    """The vision projector of ``model`` that ``parsed``'s commit lists, or None; the model stands without it."""
     try:
         listed = remote.listing(parsed.repo, parsed.commit, check=run.check)
-        names = [one.name for one in listed if one.path.lower().endswith(".gguf")]
-        found = remote.projector([one for one in listed if naming.projector_fits(one.name, model, names)])
-        if found is not None:
-            _bring(parsed, [found], dest, run)
-    except (OSError, remote.RemoteError, http.ServerError, net.Blocked) as exc:
-        logger.warning("the vision projector of %s was not fetched, so it reads no pictures until it is pulled again: %s", parsed.repo, exc)
+    except _UNFETCHED as exc:
+        _no_projector(parsed, exc)
+        return None
+    names = [one.name for one in listed if one.path.lower().endswith(".gguf")]
+    return remote.projector([one for one in listed if naming.projector_fits(one.name, model, names)])
+
+
+def _no_projector(parsed: remote.Ref, why: Exception) -> None:
+    logger.warning("the vision projector of %s was not fetched, so it reads no pictures until it is pulled again: %s", parsed.repo, why)
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,8 +363,9 @@ def _admitted(parsed: remote.Ref, chosen: list[RemoteFile], run: _Run) -> tuple[
 
 
 def _bring(parsed: remote.Ref, chosen: list[RemoteFile], dest: str | Path | None,
-           run: _Run) -> Path:
-    """Fetch what is missing of ``chosen`` and return the folder the files can be read from."""
+           run: _Run, meter: _Meter | None = None) -> Path:
+    """Fetch what is missing of ``chosen`` and return the folder the files can be read from. ``meter`` counts them among the files of a pull
+    reported as one; without it they are the whole pull."""
     run.check()
     folder, targets = _targets(parsed, chosen, dest)
     root = folder.resolve()
@@ -358,10 +380,9 @@ def _bring(parsed: remote.Ref, chosen: list[RemoteFile], dest: str | Path | None
         folder, targets = _targets(parsed, chosen, dest)
     run.check()
     _space(targets[0].final.parent, sum(_remaining(parsed, t) for t in targets))
-    meter = _Meter(parsed.text, sum(f.size for f in chosen), len(chosen), run.report)
+    meter = meter or _Meter(parsed.text, sum(f.size for f in chosen), len(chosen), run.report)
     meter.cancel, meter.note = run.cancel, note
-    for index, target in enumerate(targets):
-        meter.index = index
+    for target in targets:
         target.final.parent.mkdir(parents=True, exist_ok=True)
         with lock.held(_lock_for(target.final), check=run.check):
             if not _present(target.final, target.file):
@@ -370,8 +391,9 @@ def _bring(parsed: remote.Ref, chosen: list[RemoteFile], dest: str | Path | None
         if target.link:
             hfstore.link(target.link, target.final)
         meter.base += target.file.size
-        meter.send("done" if index == len(chosen) - 1 else "downloading", target.file, 0,
+        meter.send("done" if meter.index == meter.count - 1 else "downloading", target.file, 0,
                    force=True)
+        meter.index += 1
     run.check()
     if dest is None:
         hfstore.point_ref(parsed.repo, parsed.revision, folder.name)

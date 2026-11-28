@@ -1,0 +1,13 @@
+title = "Delete the idle port reading nothing calls"
+row = "Functions and one protocol"
+task = """
+Nothing calls `ports_idle` of src/poolhouse/serve/reclaim.py. Confirm with `git grep -n -w -e ports_idle -- src tests scripts docs ':!docs/cards'`
+(only the definition and its entry in `__all__`), then delete the whole function with its docstring, and take `"ports_idle"` out of `__all__`. Keep
+`_recorded`, `Idleness` and every import: the rest of the module uses them. Leave no blank lines at the end of the file. This is a removal: change no
+test, and report it as exempt from fail first.
+"""
+read = ["src/poolhouse/serve/reclaim.py:36-60", "src/poolhouse/serve/reclaim.py:165-257"]
+write = ["src/poolhouse/serve/reclaim.py"]
+check = "scripts/test all tests/test_serve_limits.py"
+closes = true
+memory = false

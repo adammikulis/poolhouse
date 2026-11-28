@@ -82,9 +82,8 @@ def held_to(base_url: str) -> dict[str, str]:
     what the person's own ``NO_PROXY`` says."""
     made = {**dict.fromkeys(CLOUD, "0"), "ANTHROPIC_UNIX_SOCKET": ""}
     if urlsplit(base_url).hostname in serverkeys.LOOPBACK:
-        named = [os.environ.get("NO_PROXY", ""), os.environ.get("no_proxy", ""), _own_setting("NO_PROXY"), _own_setting("no_proxy"), *serverkeys.LOOPBACK]
-        direct = ",".join(dict.fromkeys(entry.strip() for each in named for entry in each.split(",") if entry.strip()))
-        made.update(NO_PROXY=direct, no_proxy=direct)
+        made.update(serverkeys.unproxied(os.environ.get("NO_PROXY", ""), os.environ.get("no_proxy", ""), _own_setting("NO_PROXY"),
+                                         _own_setting("no_proxy")))
     return made
 
 
@@ -114,9 +113,13 @@ def launch(argv: Sequence[str] | None = None, *, say: Callable[[str], None] = sa
     args = parser().parse_args(ours)
     provenance.told(args.lease_for)
     args.session_factory = session_factory
-    binary = args.claude or harnessing.binary_for("claude")
+    try:
+        binary = args.claude or harnessing.installed_binary("claude")
+    except (ImportError, RuntimeError, OSError) as why:
+        say(f"error: no `claude` on PATH, and it could not be installed: {why}")
+        return 2
     if not binary:
-        say("error: no `claude` on PATH; install Claude Code or pass --claude PATH")
+        say("error: no `claude` on PATH; pass --claude PATH")
         return 2
     if not harnessing.checked(args, "claude", say, interactive=not printing(extra)):
         return 2

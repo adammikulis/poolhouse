@@ -11,6 +11,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -18,7 +19,7 @@ import pytest
 
 from poolhouse.fleet.serving import Serving
 from poolhouse.http import MOST_BODY, build_request
-from poolhouse.isolation import Lease, ModelBridge
+from poolhouse.isolation import Lease, ModelBridge, model_bridge
 from tests.test_fleet_serving import Running
 from tests.test_redteam_isolation_bridge import (
     ALIAS,
@@ -27,8 +28,11 @@ from tests.test_redteam_isolation_bridge import (
     LEASE,
     Upstream,
     asked,
+    heard,
+    sent,
     status_of,
     talk,
+    until,
 )
 
 
@@ -161,6 +165,8 @@ SHAPES = {
     "chat untyped video": (CHAT, lambda at: user({"video": at})),
     "messages untyped audio in a tool result": (MESSAGES, lambda at: tool_result({"input_audio": {"data": at}})),
     "chat typed image field": (CHAT, lambda at: user({"type": "image", "image": at})),
+    "chat url under a url": (CHAT, lambda at: user({"type": "image_url", "url": {"url": at}})),
+    "messages url under a url": (MESSAGES, lambda at: user({"type": "video_url", "url": {"url": at}})),
 }
 
 
@@ -266,8 +272,8 @@ def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_besid
     answer = talk(bridged.port, asked("POST", CHAT, bridged.token, json.dumps(body).encode()), patience=20)
     assert status_of(answer) == 200, answer[:300]
     assert relayed.post(f"/infer{CHAT}", body).status == 200
-    for sent in fetching.posted():
-        assert json.loads(sent.partition(b"\r\n\r\n")[2])["messages"] == body["messages"]
+    for passed in fetching.posted():
+        assert json.loads(passed.partition(b"\r\n\r\n")[2])["messages"] == body["messages"]
     assert len(fetching.posted()) == 2
     screenshot = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": shot.partition(",")[2]}}
     answer = talk(bridged.port, asked("POST", MESSAGES, bridged.token, json.dumps({"model": ALIAS, **tool_result(screenshot)}).encode()), patience=20)
@@ -280,21 +286,35 @@ def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_besid
     assert status_of(talk(bridged.port, head)) == 413
 
 
-def test_a_request_with_a_picture_is_read_only_with_a_slot_and_a_busy_model_still_answers_429():
+def test_a_request_with_a_picture_is_read_only_with_a_slot_and_a_busy_model_still_answers_429(monkeypatch):
+    read: list[int] = []
+    pin = model_bridge.pin
+    monkeypatch.setattr(model_bridge, "pin", lambda body, *args, **kwargs: read.append(len(body)) or pin(body, *args, **kwargs))
     hold = threading.Event()
     held = Upstream(hold)
-    made = ModelBridge(held.base_url, Lease(ALIAS, 4096, 1), key=KEY, idle=3.0)
+    made = ModelBridge(held.base_url, Lease(ALIAS, 4096, 1), key=KEY, idle=1.0)
     made.start()
     try:
-        first = threading.Thread(target=talk, args=(made.port, asked("POST", MESSAGES, made.token, BODY)), kwargs={"patience": 20}, daemon=True)
-        first.start()
+        first = sent(made.port, asked("POST", MESSAGES, made.token, BODY))
         assert held.entered.wait(5)
-        body = json.dumps({"model": ALIAS, **user({"type": "image_url", "image_url": {"url": picture(2 << 20)}})}).encode()
-        answer = talk(made.port, asked("POST", CHAT, made.token, body), patience=20)
-        assert status_of(answer) == 429 and b"Retry-After:" in answer and len(held.requests) == 1, answer[:300]
+        content = user({"type": "image_url", "image_url": {"url": picture(2 << 20)}})
+        request = asked("POST", CHAT, made.token, json.dumps({"model": ALIAS, **content}).encode())
+        leaves = sent(made.port, request[:4096])
+        assert until(lambda: made.busy() == 2)
+        answers: list[bytes] = []
+        stays = threading.Thread(target=lambda: answers.append(talk(made.port, request, patience=20)), daemon=True)
+        stays.start()
+        assert until(lambda: made.busy() == 3)
+        leaves.close()
+        time.sleep(1.5)   # longer than the idle limit
+        assert read == [len(BODY)] and len(held.requests) == 1 and not answers, "no picture is read while it waits, and none is refused"
+        hold.set()
+        stays.join(20)
+        assert (status_of(heard(first)), [status_of(each) for each in answers]) == (200, [200])
+        assert held.body(1)["messages"] == content["messages"] and len(held.requests) == 2, "the one that left never reached the server"
+        assert until(lambda: made.busy() == 0)
     finally:
         hold.set()
-        first.join(10)
         made.stop()
         held.close()
 

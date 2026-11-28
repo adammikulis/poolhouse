@@ -19,16 +19,16 @@ from typing import Any
 
 from poolhouse import errors, home, serverkeys
 from poolhouse.client import families, wait_for_health
+from poolhouse.ownership import listens_on, recorded_servers
 from poolhouse.platform import end_child, process_group_kwargs
 from poolhouse.serve import confined as confinement, exit_guard, grant, kvcache, projector, startup
 from poolhouse.serve.binary import child_env, require_binary, vetted
+from poolhouse.serve.contextsize import trained_context
 from poolhouse.serve.downloads import LLAMA_FLAGS, clean_env, unlisted_flag
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
-from poolhouse.serve.leases import recorded_servers
 from poolhouse.serve.logs import prune, tail
 from poolhouse.serve.policy import Policy, default as default_policy
 from poolhouse.serve.ports import DEFAULT_HOST, port_is_free, reclaim_port
-from poolhouse.serve.process import listens_on
 
 logger = logging.getLogger(__name__)
 
@@ -182,46 +182,6 @@ def _load_mode(spec: ServerSpec) -> str:
     if spec.mlock:
         return "mlock" if no_mmap else "mmap+mlock"
     return "none" if no_mmap else ""
-
-
-_CONTEXT_SUFFIX = {"": 1, "k": 1_000, "m": 1_000_000}
-
-
-def parse_context(text: str | int) -> int:
-    """A context size the way a person names it: ``32768``, ``256k``, ``1m``.
-
-    ``k`` and ``m`` are the plain decimal multipliers a model card's own round figures
-    use -- 1,000 and 1,000,000 -- not a file size's binary kibi/mebi, so ``1m`` is
-    1,000,000 tokens, not 1,048,576.
-    """
-    if isinstance(text, int):
-        return text
-    raw = str(text).strip().lower()
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([km]?)", raw)
-    if not match:
-        raise ValueError(f"not a context size: {text!r} (want e.g. 32768, 256k, 1m)")
-    number, suffix = match.groups()
-    return int(float(number) * _CONTEXT_SUFFIX[suffix])
-
-
-def trained_context(model: str | Path) -> int:
-    """The context this model trained at, off its own GGUF header.
-
-    0 when that cannot be read -- an ``hf:`` reference not yet on disk, or a header that
-    does not name one -- which is unknown, not zero: a caller asking whether a context is
-    beyond it must treat 0 as no opinion rather than as a real training length.
-    """
-    if isinstance(model, str) and model.startswith("hf:"):
-        return 0
-    path = Path(model)
-    if not path.is_file():
-        return 0
-    try:
-        from poolhouse.serve.layout import layout
-
-        return layout(path).context_length
-    except Exception:  # noqa: BLE001 - an unreadable header names no trained length
-        return 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -456,6 +416,26 @@ class ServerBackend(ABC):
     """One way of putting a model behind an HTTP endpoint."""
 
     name: str
+    #: whether the engine chooses and starts its own drafter, so no llama.cpp draft head is planned for it
+    drafts_itself: bool = False
+    #: whether a running server's slots can be grown by saving them and starting it again (`ServerManager.escalate`)
+    escalates: bool = True
+    #: whether the engine renders a system message after the first by itself, so no replacement chat template is given to it
+    renders_late_system: bool = False
+    #: whether the model server was asked to run confined; None leaves it to the person's setting (`confined.wanted`)
+    sandboxed: bool | None = None
+
+    def sandboxing(self, sandboxed: bool | None) -> ServerBackend:
+        """This engine's backend for a manager asked to run its model servers ``sandboxed``: itself unless the engine answers it."""
+        return self
+
+    def estimate_bytes(self, spec: ServerSpec) -> int | None:
+        """What serving ``spec`` takes of this device's memory, for an engine that says; None for the estimate read off a GGUF."""
+        return None
+
+    def fit(self, spec: ServerSpec) -> tuple[ServerSpec, str] | None:
+        """``spec`` with its context answered and a line saying how, for an engine that fits its own; None for the GGUF fit."""
+        return None
 
     @abstractmethod
     def start(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0) -> ServerInfo:
@@ -772,12 +752,12 @@ class LlamaServerBackend(ServerBackend):
     def start(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0,
               **starting: bool) -> ServerInfo:
         grant.require(lease, Lease)
-        token = _PINNED.set((self, self.binary))   # per start and per thread
-        try:
-            with self.preparing(spec, lease):
+        with self.preparing(spec, lease):   # a backend may install its binary here, so it is found only inside
+            token = _PINNED.set((self, self.binary))   # per start and per thread
+            try:
                 return self._start_native(spec, lease=lease, timeout=timeout, **starting)
-        finally:
-            _PINNED.reset(token)
+            finally:
+                _PINNED.reset(token)
 
     def _start_native(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0,
               **starting: bool) -> ServerInfo:
@@ -795,12 +775,11 @@ class LlamaServerBackend(ServerBackend):
             if not model.is_file():
                 raise ServerFailed(f"no model file at {model}")
 
+        claim_port(spec, lease)   # before a key is issued: a start on a port a keyed server holds must leave that server's key
         spec = replace(spec, api_key=serverkeys.issue(spec.port))
         argv = self.command(spec)
         if starting.get("check_flags", True):
             argv = self.checked(argv)
-
-        claim_port(spec, lease)
 
         if starting.get("preflight", True):
             from poolhouse.hub import room

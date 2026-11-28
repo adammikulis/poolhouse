@@ -22,16 +22,17 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   by hand, `poolhouse-serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
   section 1, "The owner's `main`"; `POOLHOUSE_PUSH_MAIN=yes` opens nothing), and a force push, a remote ref deletion, `--all` or `--tags`
   pushes, past any `NAME=value` written in front of the command.
-- The edit guard refuses, at the moment it is written, the writes docs/agent-policy.md, section 5, "The gates" lists. It reads the two
-  limits from the checkers.
+- The edit guard reports, beside the edit as it is made, what docs/agent-policy.md, section 5, "The gates" lists, and lets the
+  edit through. It reads the two limits from the checkers. It refuses a write of a protected path, of the person folder, and of a
+  file on `main`, judged by the path as named and by the path a link resolves to.
 - A subagent's Bash and Monitor commands are stamped in the hook: its own board name and native id are set, and the names by
   which the harness names the session that started it (`CLAUDE_CODE_SESSION_ID`, `POOLHOUSE_SESSION_ID`,
   `POOLHOUSE_SESSION_HARNESS`, `CODEX_THREAD_ID`) are removed, so a program that drops the subagent's own marker has no
   identity instead of the lead's. A command of a subagent that sets one of those names to a value, another session's name or a
   token is refused (an empty value, and the name inside an argument such as a `grep` pattern, are not an assignment). In the
   auto permission mode, which refuses a command a hook changed, only a command that runs a poolhouse program or module, names a
-  `POOLHOUSE_` variable, or commits or pushes is stamped; any other runs as sent. A stamped command refused that way runs when it
-  is sent again exactly as the refusal shows it.
+  `POOLHOUSE_` variable, commits or pushes, or names `lead-review` is stamped; any other runs as sent. A stamped command refused
+  that way runs when it is sent again exactly as the refusal shows it.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
   subagent stopping a task, `gh workflow run` of a workflow that only checks, and code that merely names git's settings.
 - The guards read the text of a command, so they stop the forms their tests list and no more: expansions, `eval`, base64, heredocs

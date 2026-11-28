@@ -13,8 +13,9 @@ from pathlib import Path
 
 from poolhouse.isolation.serving import IDLE_SECONDS
 from poolhouse.isolation.spec import HARNESSES
+from poolhouse.loopback_window import ENV as WINDOW_PORTS
 
-__all__ = ["ALWAYS", "BY_HARNESS", "INTERACTIVE", "MODEL_VARS", "OFFLINE", "SHELL", "SHELL_BOUNDS", "SHELL_DEFAULT_S", "SHELL_MAX_S", "WINDOW",
+__all__ = ["ALWAYS", "BY_HARNESS", "DERIVED", "INTERACTIVE","MODEL_VARS", "OFFLINE", "SHELL", "SHELL_BOUNDS", "SHELL_DEFAULT_S", "SHELL_MAX_S", "WINDOW",
            "Inputs", "allowed", "environment"]
 
 SHELL = "/bin/zsh" if Path("/bin/zsh").exists() else "/bin/bash"
@@ -34,9 +35,12 @@ OUTPUT_CAP = "BASH_MAX_OUTPUT_LENGTH"
 """The characters of one command's output the model is given: the served window's count of tokens, so at the four bytes a token the session
 bridge allows a frame it is about a quarter of the window, and one command cannot fill it."""
 
-ALWAYS = ("PATH", "HOME", "TMPDIR", "SHELL", "LANG", "POOLHOUSE_AGENT", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_NOSYSTEM")
+ALWAYS = ("PATH", "HOME", "TMPDIR", "TMPPREFIX", "SHELL","LANG", "POOLHOUSE_AGENT", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_NOSYSTEM")
 """Set for every harness. ``POOLHOUSE_AGENT`` marks the tools the harness runs; no person check relies on it (3.5). ``GIT_CONFIG_NOSYSTEM``
 keeps git from the system's configuration: Homebrew's lies in its `etc`, which no session reads, and git ends with an error when it cannot."""
+DERIVED = ("PYTHONPATH", WINDOW_PORTS)
+"""Set only where the launcher derives the value from what it made, and never from anyone's environment: ``PYTHONPATH`` names the launch's own
+``sitecustomize`` and the working copy's source ahead of a linked environment's installed packages, and the other the box's window of ports."""
 INTERACTIVE = ("TERM", "COLORTERM", "NO_COLOR")
 """Taken from the person's terminal, and only in an interactive launch."""
 MODEL_VARS = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -89,13 +93,19 @@ class Inputs:
     interactive: bool = False
     terminal: Mapping[str, str] = field(default_factory=dict)
     extras: Mapping[str, str] = field(default_factory=dict)
+    sources: Sequence[str] = ()
+    """The folders Python of the box imports from first: the launch's `sitecustomize` and the working copy (`environments.sources`)."""
+    window: str = ""
+    """The setting of the box's window of loopback ports (`isolation.ports.PortBridge.setting`)."""
+    temp: str = ""
+    """The session's ``TMPDIR`` (`Spec.temp`); empty where the agent home's holds the temporary files."""
 
 
 def allowed(harness: str, interactive: bool = False) -> frozenset[str]:
     """Every variable name a launch of ``harness`` may have; a name outside it never reaches the process."""
     if harness not in HARNESSES:
         raise ValueError(f"no coding harness called {harness}")
-    return frozenset((*ALWAYS, *(INTERACTIVE if interactive else ()), *BY_HARNESS[harness]))
+    return frozenset((*ALWAYS, *DERIVED, *(INTERACTIVE if interactive else ()), *BY_HARNESS[harness]))
 
 
 def _claude(inputs: Inputs) -> dict[str, str]:
@@ -130,8 +140,14 @@ def environment(inputs: Inputs) -> dict[str, str]:
     """The environment of a launch: the always set, the terminal names of an interactive launch and the harness's own table. Nothing is
     read from the process environment, so no variable of the launcher, the person's shell or a project reaches the harness."""
     names = allowed(inputs.harness, inputs.interactive)
-    made = {"PATH": os.pathsep.join(inputs.path), "HOME": inputs.home, "TMPDIR": str(Path(inputs.home) / "tmp"), "SHELL": SHELL,
+    temporary = inputs.temp or str(Path(inputs.home) / "tmp")
+    made = {"PATH": os.pathsep.join(inputs.path), "HOME": inputs.home, "TMPDIR": temporary, "SHELL": SHELL,
+            "TMPPREFIX": str(Path(temporary) / "zsh"),   # zsh makes its here-documents beside this name, in the shared /tmp unless told
             "LANG": "en_US.UTF-8", "POOLHOUSE_AGENT": "1", "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+    if inputs.sources:
+        made["PYTHONPATH"] = os.pathsep.join(inputs.sources)
+    if inputs.window:
+        made[WINDOW_PORTS] = inputs.window
     if inputs.interactive:
         made.update({name: inputs.terminal[name] for name in INTERACTIVE if inputs.terminal.get(name)})
     made.update({"claude": _claude, "codex": _codex, "pi": _pi, "opencode": _opencode}[inputs.harness](inputs))

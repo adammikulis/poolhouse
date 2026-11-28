@@ -4,7 +4,12 @@ A parent-run HTTP/1.1 service on a loopback port of its own, one per session. It
 every other path 404 itself, so llama-server's slot, props, tool, metrics and adapter routes are not reachable; it reads the request with
 the strict reader of `wire` and writes the request upstream itself, so the session's bytes are never the server's; it pins the model to
 the leased alias; and it swaps the session's token for the server's key, which never leaves the parent. The server's own port is in no
-profile. Responses pass through as bytes, never parsed for anything but their framing.
+profile. Responses pass through as bytes, never parsed for anything but their framing. No more requests are with the server than it has slots:
+the others wait their turn, each for as long as its client stays, and a client that goes away leaves the line or frees its slot at once. A
+request longer than its text may be (one that carries media) is read only in its turn, so one whose client has gone leaves the line then.
+
+Each prompt, as it goes to the server, is compared with those before it (`prompt_watch`): one that rewrites history the server has read is said,
+and `ModelBridge.look` tells that, whether a compaction is being asked for and, from the server's ``/slots``, how far it is in reading.
 """
 
 from __future__ import annotations
@@ -20,13 +25,13 @@ import socket
 import threading
 import time
 import traceback
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from poolhouse.http import MOST_BODY
-from poolhouse.isolation import wire
+from poolhouse import http
+from poolhouse.isolation import prompt_watch, wire
 from poolhouse.isolation.gate import check_on
 from poolhouse.isolation.serving import IDLE_SECONDS, Server, tell
 from poolhouse.media import inline
@@ -40,22 +45,30 @@ FORWARDED = ("content-type", "accept", "anthropic-version", "user-agent")
 """The request fields that reach the server; every other is dropped, and the server's key is added."""
 COMMON = ("model", "messages", "max_tokens", "stream", "temperature", "top_p", "tools", "tool_choice", "stop", "seed")
 FIELDS: dict[str, tuple[str, ...]] = {
-    "/v1/messages": (*COMMON, "system", "stop_sequences", "top_k", "thinking", "metadata"),
-    "/v1/messages/count_tokens": ("model", "messages", "system", "tools", "tool_choice", "thinking"),
+    "/v1/messages": (*COMMON, "system", "stop_sequences", "top_k", "thinking", "metadata", "chat_template_kwargs"),
+    "/v1/messages/count_tokens": ("model", "messages", "system", "tools", "tool_choice", "thinking", "chat_template_kwargs"),
     "/v1/chat/completions": (*COMMON, "max_completion_tokens", "stream_options", "parallel_tool_calls", "response_format", "frequency_penalty",
-                             "presence_penalty", "n", "reasoning_effort", "logprobs", "top_logprobs"),
+                             "presence_penalty", "n", "reasoning_effort", "logprobs", "top_logprobs", "chat_template_kwargs"),
     "/v1/responses": ("model", "input", "instructions", "max_output_tokens", "stream", "temperature", "top_p", "tools", "tool_choice",
-                      "parallel_tool_calls", "reasoning", "text"),
+                      "parallel_tool_calls", "reasoning", "text", "chat_template_kwargs"),
 }
 """The only top-level fields of a request that reach the server, by route: what the three message routes of the harnesses take. Every other field
 is dropped, a slot (`id_slot`, `slot_id`), an adapter (`lora`) and the server's own cache switch (`cache_prompt`) among them, and none is added by
 being unknown to a list kept here (the list is the allow-list, never a deny-list)."""
-MOST_MEDIA = MOST_BODY
+MOST_MEDIA = http.MOST_BODY
 """The bytes of pictures, sounds and videos a request may carry beside its text, which is held to four bytes a token of the window."""
-SLOT_WAIT_SECONDS = 2.0
-"""How long a request waits for a slot before it is answered 429 with `Retry-After`: the time one parallel request of a harness may overlap another's
-end. A bounded wait on the server's own capacity, never on a person."""
-RETRY_AFTER = 2
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+SWITCHES: dict[str, tuple[object, ...]] = {"enable_thinking": (True, False), "preserve_thinking": (True, False), "reasoning_effort": EFFORTS}
+"""The only values of `chat_template_kwargs` that reach the server, by name: the template's thinking switches, which a harness turns thinking off
+by. A template reads any name it is given, so every other is dropped."""
+PROMPTS = frozenset({"/v1/messages", "/v1/chat/completions", "/v1/responses"})
+"""The routes whose body holds a prompt."""
+PROGRESS_EVERY_S = 10.0
+"""Seconds between two reads of the server's ``/slots`` while a request is with it: the reply is made between two batches of its work."""
+REWRITES = 50
+"""The rewrites of one session that are kept, the newest."""
+LEFT = 499
+"""The status counted for a request whose client went away before it was answered; nothing is written to it."""
 ANSWERED = ("content-type", "content-length", "cache-control")
 """The response fields passed on; the transfer coding is passed on only as `chunked`."""
 BEARER = re.compile(r"[Bb][Ee][Aa][Rr][Ee][Rr] +(\S+)")
@@ -68,7 +81,6 @@ MESSAGES = {
     "type": "The body must be sent as application/json.",
     "auth": "The token is not this session's.",
     "route": "No such route.",
-    "busy": "The model is answering as many requests as it has room for; ask again in a moment.",
     "down": "The model server did not answer.",
     "length": "A request with a body states its length.",
     "empty": "This route takes no body.",
@@ -78,9 +90,10 @@ MESSAGES = {
 
 def pin(body: bytes, alias: str, route: str, most: int | None = None) -> bytes:
     """``body`` as the server gets it: one JSON object with each field once (a duplicate would be read one way here and another there), no
-    constant that is not a number (`NaN`, `Infinity`), only the fields ``route`` takes (`FIELDS`, an allow-list), its `model` set to ``alias``
-    when empty or absent and refused when it names another, and no picture, sound, video or file named by anything but its own bytes (a URL the
-    server fetched would be a request made from the one process that has the network). ``most`` bounds the bytes that are not media."""
+    constant that is not a number (`NaN`, `Infinity`), only the fields ``route`` takes (`FIELDS`, an allow-list) and of the template's own only the
+    `SWITCHES`, its `model` set to ``alias`` when empty or absent and refused when it names another, and no picture, sound, video or file named by
+    anything but its own bytes (a URL the server fetched would be a request made from the one process that has the network). ``most`` bounds the
+    bytes that are not media."""
     try:
         found = inline.parsed(body)
         if not isinstance(found, dict):
@@ -89,6 +102,13 @@ def pin(body: bytes, alias: str, route: str, most: int | None = None) -> bytes:
             raise wire.Refusal(400, MESSAGES["pinned"])
         found = {name: value for name, value in found.items() if name in FIELDS[route]}
         found["model"] = alias
+        if "chat_template_kwargs" in found:
+            asked = found.pop("chat_template_kwargs")
+            # the type is matched too: 1 equals True, and a template would read it as another thing
+            switches = {name: value for name, value in (asked.items() if isinstance(asked, dict) else ())
+                        if isinstance(value, (bool, str)) and value in SWITCHES.get(name, ())}
+            if switches:
+                found["chat_template_kwargs"] = switches
         carried = inline.inline_bytes(found)
         if most is not None and len(body) - carried > most:
             raise wire.Refusal(413, MESSAGES["long"])
@@ -127,8 +147,65 @@ class Totals:
     seconds: float = 0.0
 
 
+class _Turns:
+    """The model server's slots, handed to requests in the order they asked for one. A request waits for its turn for as long as its client stays:
+    nothing else ends the wait but the bridge's stop, and the server is never asked for more than it has slots."""
+
+    def __init__(self, slots: int) -> None:
+        self._free, self._closed = max(1, slots), False
+        self._line: deque[socket.socket] = deque()
+        """For each request that waits, the oldest first, the socket a byte written to ends its wait."""
+        self._lock = threading.Lock()
+
+    def take(self, client: socket.socket, *, unread: bool = False) -> bool:
+        """Wait for a slot; False when ``client`` has gone, or the bridge has stopped, before there was one for it. With ``unread`` the client's
+        body is still on the way, so nothing of it is read while waiting: a client that has gone is found out when its body is read, in its turn."""
+        with self._lock:
+            if self._closed:
+                return False
+            if self._free:
+                self._free -= 1
+                return True
+            woken, wake = socket.socketpair()
+            self._line.append(wake)
+        with woken, wake:
+            stayed = False
+            try:
+                stayed = bool(woken.recv(1)) if unread else _next(client, woken) is not None
+            finally:
+                given = self._leave(wake, stayed)
+        return given
+
+    def _leave(self, wake: socket.socket, stayed: bool) -> bool:
+        """Take one request out of the wait; whether it goes on with a slot. One given a slot as its client went hands it on."""
+        with self._lock:
+            if wake in self._line:
+                self._line.remove(wake)
+                return False
+            if self._closed:
+                return False
+        if not stayed:
+            self.release()
+        return stayed
+
+    def release(self) -> None:
+        with self._lock:
+            if self._line:
+                self._line.popleft().send(b"1")
+            else:
+                self._free += 1
+
+    def close(self) -> None:
+        """End every wait, with no slot."""
+        with self._lock:
+            self._closed = True
+            while self._line:
+                self._line.popleft().send(b"0")
+
+
 class ModelBridge:
-    """The bridge of one session: ``start()`` binds a loopback port and ``token`` is what the harness holds; the server's key stays here."""
+    """The bridge of one session: ``start()`` binds a loopback port and ``token`` is what the harness holds; the server's key stays here.
+    ``watch`` compares the session's prompts; for a conversation that goes on from another bridge the caller sets that one's before `start`."""
 
     def __init__(self, upstream: str, lease: Lease, *, key: str = "", events: Callable[[str, dict[str, object]], None] | None = None,
                  idle: float = IDLE_SECONDS) -> None:
@@ -138,10 +215,20 @@ class ModelBridge:
         self.alias, self.window, self.limit, self.idle, self.events = lease.alias, int(lease.window), int(lease.window) * 4, idle, events
         self.token = secrets.token_urlsafe(32)
         self._key = key
-        self._slots = threading.BoundedSemaphore(max(1, int(lease.slots)))
+        self._turns = _Turns(int(lease.slots))
         self._totals = Totals(Counter(), Counter())
         self._lock = threading.Lock()
         self._busy = 0
+        self.watch = prompt_watch.Watch()
+        self._upstream_url = upstream.rstrip("/")
+        self._served = self._compacting = self._compactions = 0
+        self._rewrites: list[str] = []
+        self._markers: tuple[str, ...] = ()
+        """What tells the newest request that is with the server from another's in its ``/slots``; held only while it is there."""
+        self._progress: prompt_watch.Progress | None = None
+        self._asked_at: float | None = None
+        self._upstreams: set[socket.socket] = set()
+        self._stopped = False
         self._server = Server(socket.AF_INET, ("127.0.0.1", 0), self._connection,
                               stopped=lambda: tell(self.events, "model-bridge", "isolation.service_stopped"))
         self.port = 0
@@ -155,12 +242,43 @@ class ModelBridge:
         return self.port
 
     def stop(self) -> None:
+        """End every wait for a slot and every request that is with the server, and stop serving."""
+        self._turns.close()
+        with self._lock:
+            self._stopped = True
+            for upstream in self._upstreams:
+                with contextlib.suppress(OSError):
+                    upstream.shutdown(socket.SHUT_RDWR)
         self._server.stop()
 
     def busy(self) -> int:
         """How many requests are with the model server now, those that wait for one of its slots among them."""
         with self._lock:
             return self._busy
+
+    def look(self) -> prompt_watch.Look:
+        """What is known now of the requests: whether all of them wait for a slot, whether one with the server asks for a compaction's summary,
+        how far the server is in reading it, as last heard (the question is put again from a thread of its own, so this never waits), and every
+        rewrite seen."""
+        with self._lock:
+            now = time.monotonic()
+            if self._served and (self._asked_at is None or now - self._asked_at >= PROGRESS_EVERY_S):
+                self._asked_at = now
+                threading.Thread(target=self._ask_progress, daemon=True).start()
+            return prompt_watch.Look(bool(self._busy) and not self._served, bool(self._compacting), self._progress if self._served else None,
+                                     tuple(self._rewrites), self._compactions)
+
+    def _ask_progress(self) -> None:
+        """Keep what the server's ``/slots`` says of the request it is at work on; a server that does not say leaves it unknown."""
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        options = http.Options(headers=headers, timeout=self.idle, follow_redirects=False)   # the key goes to the server and nowhere it names
+        try:
+            found = http.request_json(f"{self._upstream_url}/slots", method="GET", options=options)
+        except (OSError, ValueError, RuntimeError):
+            return
+        with self._lock:
+            if self._served:
+                self._progress = prompt_watch.progress(found, self._markers)
 
     def summary(self) -> dict[str, object]:
         """What was served, for the end-of-session record: counts by route and status, the bytes answered and the routes refused."""
@@ -214,32 +332,45 @@ class ModelBridge:
         if post and not JSON_TYPE.fullmatch((head.one("content-type") or "").strip()):
             raise wire.Refusal(400, MESSAGES["type"])
         media = length > self.limit   # past the text's own bound, a body is read only once it holds a slot: the slots bound what is held at once
-        body = b"" if media or not post else self._pinned(sock, buffer, length, path)
-        with self._slot() as free:
-            if not free:
-                if media:
-                    _drain(sock, length - len(buffer))
-                raise wire.Refusal(429, MESSAGES["busy"], (("Retry-After", str(RETRY_AFTER)),))
-            return self._relay(sock, head, path, self._pinned(sock, buffer, length, path) if media else body)
+        body = None if media else self._pinned(sock, buffer, length, path) if post else b""
+        with self._lock:
+            self._busy += 1
+        try:
+            if not self._turns.take(sock, unread=media):
+                return LEFT, 0
+            try:
+                if body is None:
+                    body = self._pinned(sock, buffer, length, path)
+                with self._watched(path, body):
+                    return self._relay(sock, head, path, body)
+            finally:
+                self._turns.release()
+        finally:
+            with self._lock:
+                self._busy -= 1
 
     def _pinned(self, sock: socket.socket, buffer: bytearray, length: int, path: str) -> bytes:
         return pin(wire.read_body(sock, buffer, length), self.alias, path, most=self.limit)
 
     @contextlib.contextmanager
-    def _slot(self) -> Iterator[bool]:
-        """Whether one of the server's slots came free in time, held for as long as the block runs; the request counts as busy meanwhile."""
+    def _watched(self, path: str, body: bytes) -> Iterator[None]:
+        """The block while the request has its slot: its prompt is compared, in the order the server is asked, and counted as being read."""
+        seen = self.watch.sent(path, body) if path in PROMPTS else prompt_watch.Seen()
         with self._lock:
-            self._busy += 1
+            self._served += 1
+            self._compacting += seen.compaction
+            self._compactions += seen.compaction
+            self._markers = seen.markers
+            if seen.rewrite:
+                self._rewrites = [*self._rewrites, seen.rewrite][-REWRITES:]
         try:
-            free = self._slots.acquire(timeout=min(self.idle, SLOT_WAIT_SECONDS))
-            try:
-                yield free
-            finally:
-                if free:
-                    self._slots.release()
+            yield
         finally:
             with self._lock:
-                self._busy -= 1
+                self._served -= 1
+                self._compacting -= seen.compaction
+                if not self._served:
+                    self._progress, self._asked_at, self._markers = None, None, ()
 
     def _models(self) -> dict[str, object]:
         """The one model of this session as the lease names it: its alias and its window, and nothing the server would say of itself (the path
@@ -273,19 +404,30 @@ class ModelBridge:
         except OSError:
             raise wire.Refusal(502, MESSAGES["down"]) from None
         with upstream:
-            upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
-            upstream.settimeout(None)
-            return self._pass(client, upstream)
+            with self._lock:
+                if self._stopped:
+                    return LEFT, 0
+                self._upstreams.add(upstream)
+            try:
+                upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
+                upstream.settimeout(None)
+                return self._pass(client, upstream)
+            finally:
+                with self._lock:
+                    self._upstreams.discard(upstream)
 
     def _pass(self, client: socket.socket, upstream: socket.socket) -> tuple[int, int]:
-        raw, ended = bytearray(), False
+        """Pass the server's answer on as it comes. The client is watched from the first byte awaited, which for a long prompt is minutes: once it
+        has gone the connection to the server is closed, so the server stops working for it and the slot is free."""
+        raw = bytearray()
         while (end := raw.find(b"\r\n\r\n")) < 0:
-            if len(raw) > wire.MAX_HEAD or not (more := upstream.recv(65536)):
-                ended = True
-                break
+            if len(raw) > wire.MAX_HEAD:
+                raise wire.Refusal(502, MESSAGES["down"])
+            if (more := _next(client, upstream)) is None:
+                return LEFT, 0
+            if not more:
+                raise wire.Refusal(502, MESSAGES["down"])
             raw.extend(more)
-        if ended:
-            raise wire.Refusal(502, MESSAGES["down"])
         status, fields = _answer_head(bytes(raw[:end]))
         rest = bytes(raw[end + 4:])
         sent = wire.send(client, _compose(status, fields))
@@ -297,18 +439,8 @@ class ModelBridge:
                 if not wire.send(client, rest):
                     break
                 sent += len(rest)
-            if remaining == 0:
+            if remaining == 0 or not (rest := _next(client, upstream)):
                 break
-            with selectors.DefaultSelector() as watch:
-                watch.register(upstream, selectors.EVENT_READ)
-                watch.register(client, selectors.EVENT_READ)
-                ready = {key.fileobj for key, _ in watch.select()}
-            if client in ready and not _discard(client):
-                break
-            if upstream in ready:
-                rest = upstream.recv(65536)
-                if not rest:
-                    break
         return status, sent
 
 
@@ -335,11 +467,17 @@ def _compose(status: int, fields: dict[str, str]) -> bytes:
     return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
 
 
-def _drain(sock: socket.socket, left: int) -> None:
-    """Read and drop the ``left`` bytes of a refused request still on the way, so that its sender reads the answer and not a reset."""
-    with contextlib.suppress(OSError):
-        while left > 0 and (more := sock.recv(65536)):
-            left -= len(more)
+def _next(client: socket.socket, source: socket.socket) -> bytes | None:
+    """What ``source`` says next (empty at its end), waited for as long as ``client`` stays; None once the client has gone."""
+    with selectors.DefaultSelector() as watch:
+        watch.register(source, selectors.EVENT_READ)
+        watch.register(client, selectors.EVENT_READ)
+        while True:
+            ready = {key.fileobj for key, _ in watch.select()}
+            if client in ready and not _discard(client):
+                return None
+            if source in ready:
+                return source.recv(65536)
 
 
 def _discard(sock: socket.socket) -> bool:

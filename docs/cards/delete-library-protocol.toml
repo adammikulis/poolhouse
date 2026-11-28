@@ -1,0 +1,14 @@
+title = "Delete the library provider protocol nothing names"
+row = "Functions and one protocol"
+task = """
+Nothing names the class `LibraryProvider` of src/poolhouse/studio/library.py. Confirm with `git grep -n -w -e LibraryProvider -- src tests scripts
+docs ':!docs/cards'` (only the definition), then delete the whole class with its docstring, and the import line `from typing import Protocol`, which
+only it used. Keep `LocalLibrary`, `PoolLibrary` and the module's docstring. This is a removal: change no test, and report it as exempt from fail
+first.
+"""
+read = ["src/poolhouse/studio/library.py:1-30"]
+write = ["src/poolhouse/studio/library.py"]
+check = "scripts/test all tests/test_studio_contracts.py"
+step = 5
+closes = true
+memory = false

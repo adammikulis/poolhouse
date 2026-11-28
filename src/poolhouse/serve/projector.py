@@ -75,8 +75,9 @@ def reuses(spec: ServerSpec) -> bool:
 
 
 def _open(spec: ServerSpec) -> bool:
-    """Whether ``spec`` leaves the projector to the default: it named none, declined none, and serves a llama.cpp model that generates."""
-    return spec.vision and not spec.mmproj and not spec.embedding and not spec.reranking and not is_mlx(spec.model)
+    """Whether ``spec`` leaves the projector to the default: it named none, declined none, and serves a llama.cpp model that generates (another
+    engine takes no projector of llama.cpp's)."""
+    return spec.vision and not spec.mmproj and not spec.engine and not spec.embedding and not spec.reranking and not is_mlx(spec.model)
 
 
 def counted(spec: ServerSpec) -> bool:
@@ -124,9 +125,9 @@ def chosen(spec: ServerSpec, records: Mapping[int, Mapping[str, Any]] | None = N
 
 def counted_as(asked: ServerSpec, seen: Chosen, spare: bool) -> ServerSpec:
     """The spec a start is admitted and compared by: without a projector held beside its estimate (picked by default, or ``spare`` on the server
-    being relaunched), else the one it starts; ``asked`` when it starts none."""
+    being relaunched), else the one it starts; with the pictures the lease ``asked`` for when it starts none."""
     if not seen.spec.mmproj:
-        return asked
+        return replace(seen.spec, mmproj=asked.mmproj, vision=asked.vision)
     return replace(seen.spec, mmproj=None) if seen.picked or spare else seen.spec
 
 

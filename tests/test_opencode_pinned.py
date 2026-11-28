@@ -1,7 +1,7 @@
 """The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config, plugin and serve script, inside the real confinement.
 
-It runs where the release is kept under the account's state root (read, and copied into the test's own directory; nothing there is written) and each
-test skips with that reason elsewhere. NOT A MODEL: the model side is the suite's canned server (`poolhouse.testing.canned`), whose model id
+It runs where the release is kept under the account's state root, or in the folder ``POOLHOUSE_TEST_OPENCODE`` names (read, and copied into the
+test's own directory; nothing there is written) and each test skips with that reason elsewhere. NOT A MODEL: the model side is the suite's canned server (`poolhouse.testing.canned`), whose model id
 (CANNED-NOT-A-MODEL) and every reply are marked. It asks for the tool calls a test names and no model behaviour is under test; the lead is the test
 node's.
 """
@@ -27,6 +27,8 @@ from delegate_kit import agent_names, started
 
 from poolhouse import (
     delegate_confined,
+    delegate_record,
+    delegate_resume,
     delegate_run,
     delegate_store as store,
     harnessid,
@@ -38,8 +40,11 @@ from poolhouse import (
     procscan,
     serverkeys,
 )
-from poolhouse.serve.process import kill_process_tree
+from poolhouse.isolation import preflight, prompt_watch
+from poolhouse.ownership import cmdline_digest, lease_file
+from poolhouse.serve.process import kill_process_tree, started_at
 from poolhouse.testing import canned
+from poolhouse.testing.registry import record_server
 
 pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
 
@@ -50,7 +55,8 @@ SAID = canned.marked("done")
 @pytest.fixture
 def release(_real_home, tmp_path):
     """The pinned release as a copy of the test's own (the binary, and the ripgrep kept beside it)."""
-    kept = _real_home.state / "tools" / "opencode" / opencode_install.VERSION / "bin"
+    named = os.environ.get("POOLHOUSE_TEST_OPENCODE")
+    kept = Path(named) if named else _real_home.state / "tools" / "opencode" / opencode_install.VERSION / "bin"
     if not all((kept / name).is_file() for name in ("opencode", "rg")):
         pytest.skip(f"the pinned OpenCode {opencode_install.VERSION} is not installed in {kept}, so the real binary cannot be run")
     copy = tmp_path / "release" / "bin"
@@ -111,13 +117,13 @@ def delegated(lead_node, release, served, monkeypatch, request):
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     before = signal.getsignal(signal.SIGTERM)
 
-    def run(asked, *words):
-        served.turns = turns(asked)
-        assert started("--task", "PLUMBING: call the tools", "--project", str(project), *words) == 0
+    def run(asked, *words, resumes=0, turns_of=None):
+        served.turns = turns(asked) if turns_of is None else list(turns_of)
+        assert started("--task", "PLUMBING: call the tools", "--project", str(project), *words, resumes=resumes) == 0
         [name] = agent_names(node, lead)
         node.session(lead).post(name, "status", "PLUMBING word from the lead")
         status = delegate_run.run(name)
-        return SimpleNamespace(status=status, row=store.result(name), log=store.log_file(name).read_text(errors="replace"), heard=heard)
+        return SimpleNamespace(name=name, status=status, row=store.result(name), log=store.log_file(name).read_text(errors="replace"), heard=heard)
 
     yield SimpleNamespace(project=project, run=run)
     signal.signal(signal.SIGTERM, before)
@@ -168,7 +174,8 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
                          ("edit", {"path": "made.py", "oldString": "x = 1", "newString": "x = 2"}),
                          ("shell", {"command": "cat made.py; sleep 30", "timeout": 1000, "background": True}),
                          ("grep", {"pattern": "x = 2"})], "--edit")
-    assert ran.status == 0 and ran.row["state"] == "done", (ran.row, ran.log[-4000:])
+    assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, ran.log[-4000:])
+    assert [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]] == [("denied.txt", "bash", "rules")], ran.row
     asked, ended = judged(ran)
     assert [name for name, _ in asked] == ["Bash", "Write", "Edit", "Bash", "Grep"], ran.heard
     assert ended == [call for _, call in asked][1:], "a denied call never ran, so nothing ended it"
@@ -179,6 +186,204 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
     assert ran.row["applied"] == ["made.py"] and (delegated.project / "made.py").read_text() == "x = 2\n"
     assert not (delegated.project / "denied.txt").exists(), "the refused command never ran"
     assert not (delegated.project / "PROJECT-PLUGIN-RAN").exists(), "the project's own plugin never ran"
+
+
+def test_the_writes_the_box_refuses_the_pinned_release_leave_the_delegate_partial_and_a_failing_command_does_not_count(delegated, served):
+    """The refusals are read from the release's own tool events: the scripted last words say nothing of them."""
+    ran = delegated.run([("write", {"path": "made.py", "content": "x = 1\n"}),
+                         ("write", {"path": ".claude/settings.local.json", "content": "{}\n"}),
+                         ("shell", {"command": "mkdir .claude"}),
+                         ("shell", {"command": "grep nothing-there made.py"}),
+                         ("edit", {"path": "made.py", "oldString": "not there", "newString": "x = 2"})], "--edit")
+    assert ran.row["applied"] == ["made.py"], (ran.row, ran.log[-4000:])
+    assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, offered(served)[1], ran.log[-4000:])
+    assert [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]] == [
+        (".claude/settings.local.json", "write", "sandbox"), (".claude", "bash", "sandbox")], (ran.row, offered(served)[1])
+    assert '2 writes refused by the sandbox: ".claude/settings.local.json", ".claude"' in ran.row["detail"], ran.row
+
+
+@pytest.mark.parametrize("words", [(), ("--edit",)], ids=["reading", "editing"])
+def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_box(delegated, served, monkeypatch, words):
+    """The server refuses one request after the first tool call (PLUMBING, not a model), so the harness ends with an error; the next attempt runs in a
+    box of its own, whose stage is another folder, and continues the same conversation there."""
+    heard, original = delegate_confined.Hooks.heard, delegate_resume.waited
+
+    def broken(self, event, payload, said):
+        if event == "post" and "tool_use_id" in payload and not served.refused_once:
+            served.refuse[canned.CHAT] = 400
+        heard(self, event, payload, said)
+
+    def mended(model, say):
+        served.refused_once, served.refuse = True, {}
+        served.turns = turns([("write", {"path": "made.py", "content": "x = 1\n"})] if words else [])
+        return original(model, say)
+
+    served.refused_once = False
+    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
+    monkeypatch.setattr(delegate_resume, "waited", mended)
+    ran = delegated.run([("glob", {"pattern": "**/*"})], *words, resumes=1)
+    phases = store.graded(ran.name)["run"]["phases"]
+    assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, False)], (phases, ran.log[-4000:])
+    assert ran.status == 0 and ran.row["state"] == "done" and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
+    assert "DirectoryAccessDenied" not in ran.log, ran.log[-4000:]
+    last = offered(served)[0][-1]["messages"]
+    assert [each["role"] for each in last].count("tool") == 1 + len(words), "the first attempt's tool call and its result are in the conversation taken up"
+    if words:
+        assert (delegated.project / "made.py").read_text() == "x = 1\n", "a file the continued conversation wrote by its relative path is published"
+    assert any("interrupted from outside the task" in str(each["content"]) for each in last), last[-3:]
+    assert rewritten(offered(served)[0]) == [], "the next box asks with the prompt the first one did, so the server reads only what is new"
+
+
+def rewritten(requests):
+    """The requests that are not the one before with more at its end: ``(number, first thing that differs)``, what a server would read again."""
+    found = []
+    for number in range(1, len(requests)):
+        before, after = requests[number - 1], requests[number]
+        if after["tools"] != before["tools"]:
+            found.append((number, tools_in(before), tools_in(after)))
+        elif after["messages"][: len(before["messages"])] != before["messages"]:
+            said = [*after["messages"], *[None] * len(before["messages"])]
+            found.append((number, next((one, two) for one, two in zip(before["messages"], said, strict=False) if one != two)))
+    return found
+
+
+def test_a_box_that_finds_something_else_than_the_first_one_did_keeps_the_prompt_and_is_watched_with_it(delegated, served, monkeypatch):
+    """The preflight of each box says something of its own (PLUMBING, not a model): the system prompt keeps the first box's words, the model is told
+    what is new at the end of the conversation, and every box's requests are compared with the ones before."""
+    heard, original, boxes, watched = delegate_confined.Hooks.heard, delegate_resume.waited, [], []
+    sent = prompt_watch.Watch.sent
+
+    def broken(self, event, payload, said):
+        if event == "post" and "tool_use_id" in payload and not served.refused_once:
+            served.refuse[canned.CHAT] = 400
+        heard(self, event, payload, said)
+
+    def mended(model, say):
+        served.refused_once, served.refuse = True, {}
+        served.turns = turns([])
+        return original(model, say)
+
+    def found(_self):
+        boxes.append(None)
+        return f"PLUMBING finding number {len(boxes)}."
+
+    def seen_by(self, route, body):
+        watched.append(self)
+        return sent(self, route, body)
+
+    served.refused_once = False
+    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
+    monkeypatch.setattr(delegate_resume, "waited", mended)
+    monkeypatch.setattr(preflight.Findings, "words", found)
+    monkeypatch.setattr(prompt_watch.Watch, "sent", seen_by)
+    ran = delegated.run([("glob", {"pattern": "**/*"})], resumes=1)
+    assert ran.status == 0 and len(boxes) == 2, (ran.row, ran.log[-4000:])
+    requests = offered(served)[0]
+    assert rewritten(requests) == [], "the second box asks with the first one's prompt"
+    assert "PLUMBING finding number 1." in system_of(requests[-1]) and "number 2" not in system_of(requests[-1])
+    assert "PLUMBING finding number 2." in str(requests[-1]["messages"][-1]["content"]), requests[-1]["messages"][-3:]
+    assert len(watched) >= 3 and all(each is watched[0] for each in watched), "one conversation, one watch"
+
+
+def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
+    """The second continuation takes up a conversation last held in the first one's box, whose folder is gone with that box (the refusals are
+    PLUMBING, not a model)."""
+    heard, original, mends = delegate_confined.Hooks.heard, delegate_resume.waited, []
+
+    def broken(self, event, payload, said):
+        if event == "post" and "tool_use_id" in payload and len(mends) < 2:
+            served.refuse[canned.CHAT] = 400
+        heard(self, event, payload, said)
+
+    def mended(model, say):
+        mends.append(served.refuse.clear())
+        served.turns = turns([("glob", {"pattern": "*"})] if len(mends) < 2 else [])
+        return original(model, say)
+
+    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
+    monkeypatch.setattr(delegate_resume, "waited", mended)
+    ran = delegated.run([("glob", {"pattern": "**/*"})], "--edit", resumes=2)
+    phases = store.graded(ran.name)["run"]["phases"]
+    assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, True), (2, False)], (phases, ran.log[-4000:])
+    assert ran.status == 0 and ran.row["state"] == "done", (ran.row, ran.log[-4000:])
+    assert "Location not found" not in ran.log and "DirectoryAccessDenied" not in ran.log, ran.log[-4000:]
+    assert [each["role"] for each in offered(served)[0][-1]["messages"]].count("tool") == 2, "both earlier calls are in the one conversation"
+    assert rewritten(offered(served)[0]) == [], "each box asks with the prompt the first one did"
+
+
+def test_the_pinned_release_gives_up_on_a_replys_head_only_where_the_config_names_a_time(delegated, served, monkeypatch):
+    """A request waits at the bridge for its turn with no head sent, and this release gives a head 300 s unless told otherwise. Here the config's
+    switch is read: set to half a second against a server that answers after two (PLUMBING, not a model), the run gives up."""
+    made, frames = opencode.config, served.frames
+
+    def hurried(setup):
+        held = json.loads(made(setup))
+        assert held["provider"][setup.provider]["options"]["headerTimeout"] is False, "a delegate's request waits as long as it takes"
+        held["provider"][setup.provider]["options"]["headerTimeout"] = 500
+        return json.dumps(held)
+
+    def late(body):
+        time.sleep(2)
+        return frames(body)
+
+    monkeypatch.setattr(opencode, "config", hurried)
+    monkeypatch.setattr(served, "frames", late)
+    ran = delegated.run([("glob", {"pattern": "*"})])
+    assert ran.status == 1 and "Timed out waiting for response headers" in ran.row["error"], (ran.row, ran.log[-4000:])
+
+
+SUMMARY = "## Objective\n- PLUMBING summary"
+
+
+def summarizes(request):
+    last = request["messages"][-1]
+    return last["role"] == "user" and "into a structured summary" in json.dumps(last["content"])
+
+
+def test_no_request_of_a_long_run_on_the_pinned_release_rewrites_what_the_server_has_read_before_its_one_compaction(delegated, served,
+                                                                                                                    monkeypatch):
+    """A window of 32,768 tokens compacts at 16,768 and, left alone, this release would write a summary beside the run from about 9,000 on, with
+    another tool list. The canned server reports the prompt tokens named here (PLUMBING, not a model). Every request up to the compaction, the
+    compaction's own among them, is the one before it with more at its end, so a server reads only what is new."""
+    made = served.frames
+
+    def frames(body):
+        if not summarizes(body):
+            return made(body)
+        served.turns.insert(0, canned.Turn(text=(SUMMARY,)))
+        with served.unmarked():   # a summary must begin with its template's heading
+            return made(body)
+
+    monkeypatch.setattr(served, "frames", frames)
+    sizes = (1_000, 12_000, 20_000, 3_000, 3_500)
+    asked = [canned.Turn(calls=(("glob", json.dumps({"pattern": f"{n}*"})),), prompt_tokens=size, completion_tokens=10)
+             for n, size in enumerate(sizes)]
+    ran = delegated.run([], "--edit", turns_of=asked)
+    assert ran.status == 0 and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
+    requests = [each for each in served.bodies if each.get("tools")]
+    compactions = [number for number, each in enumerate(requests) if summarizes(each)]
+    assert compactions == [3], (compactions, len(requests), ran.log[-4000:])
+    for number in range(1, compactions[0] + 1):
+        before, after = requests[number - 1], requests[number]
+        assert after["tools"] == before["tools"], (number, tools_in(before), tools_in(after))
+        assert after["messages"][: len(before["messages"])] == before["messages"], number
+    assert requests[-1]["tools"] == requests[0]["tools"] and "PLUMBING summary" in json.dumps(requests[4]["messages"])
+    rewrites = [each for each in delegate_record.read(ran.name)[0] if each["kind"] == "rewrite"]
+    assert not rewrites, "a conversation this short costs nothing worth saying to read again"
+
+
+ASKS_ITS_SERVER = """socket=$(sed -n '1s/^[^"]*"//; 1s/".*$//p' "$HOME/bin/poolhouse-server.js" 2>/dev/null)
+asked() { /usr/bin/curl -s -o /dev/null -w 'server=%{http_code}\\n' "$@" http://127.0.0.1:4096/api/info; }
+if [ -n "$socket" ]; then asked --unix-socket "$socket"; else asked; fi
+echo "preload=${BUN_INSPECT_PRELOAD-unset}\""""
+"""A shell of the box asks the run's own server where it is: on the box's socket where the launch gave one (macOS), else on the box's loopback."""
+
+
+def test_the_pinned_releases_server_answers_inside_its_box_and_its_shell_inherits_no_preload(delegated, served):
+    ran = delegated.run([("shell", {"command": ASKS_ITS_SERVER})], "--edit")
+    assert ran.status == 0 and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
+    [result] = offered(served)[1]
+    assert "server=401" in result and "preload=unset" in result, (result, ran.log[-4000:])
 
 
 def test_a_plugin_the_pinned_release_cannot_load_is_named_in_the_delegates_log_and_the_run_fails(delegated, monkeypatch):
@@ -273,6 +478,7 @@ def at_home(release, served, tmp_path, monkeypatch):
     served.api_key = serverkeys.issue(served.port)
     serverkeys.write_key_file(served.port, served.api_key)   # as the start of a leased server does
     serverkeys.bind(served.port, os.getpid())
+    record_server(lease_file(), served.port, model="m.gguf", pid=os.getpid(), started=started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
     monkeypatch.setattr(opencode, "alias_of", lambda *_: canned.CANNED_MODEL_ID)
     monkeypatch.setattr(opencode.harnessing, "window_of", lambda _: 32768)
     project = repository(tmp_path / "project").resolve()
@@ -403,7 +609,8 @@ def test_a_delegate_on_a_platform_with_no_sandbox_runs_the_pinned_release_on_the
     outside = tmp_path / "outside.txt"
     ran = delegated.run([("write", {"path": "made.py", "content": "x = 1\n"}), ("write", {"path": str(outside), "content": "x"}),
                          ("shell", {"command": "cat made.py"})], "--edit")
-    assert ran.status == 0 and ran.row["state"] == "done", (ran.row, ran.log[-4000:])
+    assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, ran.log[-4000:])
+    assert [(each["path"], each["by"]) for each in ran.row["refused_writes"]] == [(str(outside), "rules")], ran.row
     assert [name for name, _ in judged(ran)[0]] == ["Write", "Write", "Bash"], (ran.heard, ran.log[-4000:])
     results = offered(served)[1]
     assert "poolhouse: " in results[1] and not outside.exists() and "x = 1" in results[2], (results, ran.log[-4000:])

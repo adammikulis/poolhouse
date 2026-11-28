@@ -144,6 +144,7 @@ def test_a_preflight_that_refuses_the_default_projector_leaves_the_server_starti
     info = leased(manager, model)
     stop(manager, info)
     assert info.mmproj == "" and "--mmproj" not in argv_of(binary)
+    assert recorded(tmp_path, info.port)["spare_mb"] == 0, "memory is kept beside the budget for no projector that is not loaded"
 
 
 @pytest.mark.parametrize("asked", [None, "auto"])
@@ -170,6 +171,24 @@ def test_a_relaunch_keeps_the_projector_a_server_runs_and_never_adds_one(cache):
     assert projector.counted_as(again, projector.chosen(again), True).mmproj is None, "sized as it was admitted"
     blind = projector.kept(replace(asked, mmproj="auto"), {"mmproj": False})
     assert blind.mmproj is None and not blind.vision
+
+
+def test_a_start_with_no_projector_is_admitted_by_the_head_it_starts_with():
+    from poolhouse.serve import projector
+
+    asked = ServerSpec(model="m.gguf", context=512, draft="asked.gguf", mmproj="auto")
+    counted = projector.counted_as(asked, projector.Chosen(replace(asked, draft="other.gguf", mmproj=None)), False)
+    assert (counted.draft, counted.mmproj, counted.vision) == ("other.gguf", "auto", True)
+
+
+def test_another_engine_is_given_no_projector_of_llama_cpps(cache):
+    from poolhouse.serve import projector
+
+    model, _ = seeing(cache)
+    spec = ServerSpec(model=str(model), context=512, engine="strata")
+    seen = projector.chosen(spec)
+    assert seen.spec.mmproj is None and not seen.picked and not projector.counted(spec)
+    assert projector.said(spec, {"mmproj": False}, adopted=False) == ""
 
 
 def test_a_server_whose_pictures_differ_from_what_is_asked_is_not_shared(cache):

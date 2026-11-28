@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -28,8 +29,11 @@ from harness_kit import checkouts
 from poolhouse import (
     delegate,
     delegate_confined,
+    delegate_record,
+    delegate_refusals,
     delegate_run,
     delegate_store as store,
+    harness,
     harnessing,
     home,
     isolation,
@@ -53,9 +57,14 @@ import json, os, socket, subprocess, sys, time
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 args = sys.argv[1:]
 if args[0] == "serve":
-    held = socket.socket()
-    held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    held.bind(("127.0.0.1", int(args[args.index("--port") + 1])))
+    preload = os.environ.get("BUN_INSPECT_PRELOAD")
+    if preload:   # the box binds no address: the server listens where the preload's first line puts OpenCode's own
+        held = socket.socket(socket.AF_UNIX)
+        held.bind(open(preload).readline().split('"')[1])
+    else:
+        held = socket.socket()
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind(("127.0.0.1", int(args[args.index("--port") + 1])))
     held.listen()
     while True:
         connection = held.accept()[0]
@@ -141,7 +150,64 @@ if "mode:reads" in task:
     shown = open("source.py").read() if os.path.exists("source.py") else "nothing"
     ended(f"{{CANNED}} write={{written}} | shell-refused={{shelled and not os.path.exists('shelled.txt')}} | edit={{edit}}| heard={{heard}} | rg={{found}} | file={{shown}} | shell={{'shell' in cfg}} | "
           f"tools={{','.join(cfg['tools'])}} | permissions={{json.dumps(config['agents'][config['default_agent']]['permissions'])}}")
+def reported(tool, call, status, inputs, **more):
+    hook("post", {{"tool_use_id": call}})
+    event("tool_use", part={{"id": call, "tool": tool, "state": {{"status": status, "input": inputs, **more}}}})
+
+
+def really_writes(path, content):
+    call = asked("write", file_path=path)[0]
+    inputs = {{"path": path, "content": content}}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            handle.write(content)
+    except OSError as why:
+        return reported("write", call, "error", inputs, error="Unable to write " + path)   # the words of the release for any failed write
+    return reported("write", call, "completed", inputs, output="written")
+
+
+def really_shells(command):
+    call, decision = asked("shell", command=command)
+    if decision != "deny":
+        done = subprocess.run([*cfg["shell"]["argv"], "30", cfg["shell"]["program"], command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True)
+        reported("shell", call, "completed", {{"command": command}}, output=done.stdout)
+
+
 os.makedirs("src", exist_ok=True)
+if "mode:refused" in task:
+    step()
+    if "mode:refused-beside" in task:
+        really_writes(cfg["root"] + "/src/feature.py", "x = 1\\n")
+    if "tool:git" in task:   # as a model deletes a file: `git rm` is refused, a plain `rm` is not
+        really_shells("git rm -q source.py")
+        really_shells("rm source.py")
+    if "tool:write" in task:
+        really_writes(cfg["root"] + "/.claude/settings.local.json", "{{}}\\n")
+    if "tool:shell" in task:
+        really_shells("mkdir .claude")
+    if "tool:redirect" in task:
+        really_shells("cd src && echo x > ../.git/planted")
+    if "tool:wrapped" in task:
+        really_shells("sh -c 'echo x > .git/wrapped'")
+    if "tool:outside" in task:
+        really_writes({project!r} + "/direct.py", "x = 1\\n")
+    finish()
+    ended(CANNED + " done and landed")
+if "mode:ordinary-failures" in task:
+    step()
+    really_writes(cfg["root"] + "/src/feature.py", "x = 1\\n")
+    call = asked("edit", file_path=cfg["root"] + "/src/feature.py")[0]
+    reported("edit", call, "error", {{"path": "src/feature.py"}}, error="Could not find oldString in the file")
+    call = asked("edit", file_path=cfg["root"] + "/.claude/settings.json")[0]
+    reported("edit", call, "error", {{"path": ".claude/settings.json"}}, error="Could not find oldString in the file")
+    really_shells("grep nothing-there src/feature.py")
+    really_shells("echo 'Operation not permitted' > src/said.txt; cat src/said.txt; exit 1")
+    really_shells("python3 -c 'import sys; print(\\"PermissionError: Operation not permitted .claude\\"); sys.exit(1)'")
+    really_shells("test -d .claude || echo no settings here; mkdir -p src/deep; false")
+    finish()
+    ended(CANNED + " the tests fail")
 if "mode:shell-writes-nothing" in task:
     step()
     shell("echo x > .venv/planted")
@@ -173,6 +239,31 @@ if "mode:edits-nothing" in task:
     tool("edit", file_path=cfg["root"] + "/src/none.py")
     finish()
     ended(CANNED + " done and landed")
+if "mode:card" in task:   # tests/test_delegate_cards.py: a session card's delegate, with its lead's two tools and the project memory's two
+    talk = subprocess.Popen(server, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def said(number, method, **params):
+        talk.stdin.write(json.dumps({{"jsonrpc": "2.0", "id": number, "method": method, "params": params}}) + "\\n")
+        talk.stdin.flush()
+        return json.loads(talk.stdout.readline())["result"]
+
+    def lead(number, name, **arguments):
+        return said(number, "tools/call", name=name, arguments=arguments)["content"][0]["text"]
+
+    step("working the card")
+    said(1, "initialize")
+    recalled = lead(2, "recall", query="junk")
+    proposed = lead(3, "remember", fact="the root module is at the top")
+    answer = lead(4, "ask", question="which junk is meant?")
+    lead(5, "note", text="removing junk.txt")
+    os.remove("junk.txt")
+    command = task.split("exactly as written, with no pipe after it:\\n    ")[1].split("\\n")[0]
+    check = asked("shell", command=command)[0]
+    status = subprocess.run(["/bin/sh", "-c", command], check=False).returncode
+    hook("post", {{"tool_use_id": check}})
+    event("tool_use", part={{"id": check, "tool": "shell", "state": {{"status": "completed", "input": {{"command": command}}, "metadata": {{"exit": status}}}}}})
+    finish()
+    ended(f"{{CANNED}} offered={{','.join(cfg['tools'])}} | recalled={{recalled}} | proposed={{proposed}} | answer={{answer}} | ")
 open("src/feature.py", "w").write("def feature():\\n    return 1\\n")
 if "mode:clean" in task:
     ended(CANNED + " done")
@@ -235,6 +326,7 @@ if "mode:patient" in task:
 if "linger" in task:
     step(CANNED + " changing a file, then lingering")
     finish()
+    event("text", part={{"text": CANNED + " waiting to be stopped"}})
     open("src/pending.py", "w").write("x = 1\\n")
     open("home", "w").write(os.environ["HOME"])
     open("pid", "w").write(str(os.getpid()))
@@ -307,7 +399,7 @@ def editing(lead_node, detached, confinable, from_a_terminal, monkeypatch, tmp_p
     (release / "rg").chmod(0o755)
 
     @contextlib.contextmanager
-    def leased(_model, _say):
+    def leased(_model, _say, adopt_only=False):
         yield f"http://127.0.0.1:{server.server_port}", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
     monkeypatch.setattr(delegate_confined, "leased", leased)
@@ -424,7 +516,8 @@ def test_a_stopped_edit_delegate_ends_its_confined_processes_publishes_nothing_m
         deadline = time.time() + 120
         while time.time() < deadline:
             found = [each for each in confinable.glob("**/pid") if (each.parent / "src" / "pending.py").exists()]
-            if found and found[0].read_text().isdigit() and (found[0].parent / "home").exists() and store.status(name).get("turns"):
+            read = any("waiting to be stopped" in str(row.get("text")) for row in delegate_record.read(name)[0])   # the step is taken in
+            if read and found and found[0].read_text().isdigit() and (found[0].parent / "home").exists():
                 pid_of.append(int(found[0].read_text()))
                 home_of.append(Path((found[0].parent / "home").read_text()))
                 os.kill(os.getpid(), signal.SIGTERM)
@@ -508,7 +601,10 @@ def test_the_model_sees_only_the_delegates_tools_and_opencode_is_bounded_by_its_
     assert rendering.files["session/bounded.py"] == delegate_confined.BOUNDED
     brief = agent["system"]
     assert "You have no shell" not in brief and "name every test you could not run" in brief
-    for limit in ("no network", "no localhost port", "no Poolhouse node", "no nested sandbox", "no real model", "at most 600s"):
+    # Owner-order: "No agent should be inhibited from doing their work that is given them." The brief says what the box allows and refuses.
+    told = ("GPU compute", "headless", "loopback", "any network beyond this computer", "no other program can listen", "sandbox-exec") \
+        if sys.platform == "darwin" else ("no network", "no localhost port", "no Poolhouse node", "no nested sandbox", "no real model")
+    for limit in (*told, "at most 600s"):
         assert limit in brief, limit
     assert "lead_ask(question)" in brief and "lead_note(text)" in brief and set(session_verbs.LEAD) == {"ask", "note"}
     reading = rendered(tmp_path, edit=False)
@@ -652,6 +748,81 @@ def test_a_shell_call_that_writes_counts_as_trying_to_change_files_and_one_that_
     assert run.row["state"] == state and run.row["applied"] == [], run.row
 
 
+@pytest.mark.parametrize(("tools", "refused"), [
+    ("tool:write", [".claude/settings.local.json"]), ("tool:shell", [".claude"]), ("tool:outside", ["direct.py"]),
+    ("tool:wrapped tool:write", [".claude/settings.local.json", ".git/wrapped"])], ids=["write", "shell", "outside", "beside-one-to-git"])
+def test_a_write_the_box_refuses_beside_an_applied_one_ends_partial_and_the_result_and_the_notice_say_it(editing, tools, refused):
+    """Decided from the harness's tool events and the box's own limits: the stand-in's last words claim all of it was done."""
+    run = ran(editing, f"refused-beside {tools}")
+    assert run.row["applied"] == ["src/feature.py"] and run.row["refused"] == [], run.row
+    assert run.status == 1 and run.row["state"] == "partial" == store.status(run.name)["state"], run.row
+    assert sorted((each["path"], each["by"]) for each in run.row["refused_writes"]) == [(each, "sandbox") for each in refused], run.row
+    said = f"{'1 write' if len(refused) == 1 else f'{len(refused)} writes'} refused by the sandbox: "
+    assert said in run.row["detail"] and said in run.told and "partial: " in run.told, (run.row["detail"], run.told)
+    assert all(f'"{each}"' in run.row["detail"] for each in refused), run.row["detail"]
+    assert not (run.project / ".claude").exists() and not (run.project / ".git" / "wrapped").exists() and not (run.project / "direct.py").exists()
+
+
+@pytest.mark.parametrize(("tool", "refused", "applied"), [
+    ("tool:git", ".git", ["source.py", "src/feature.py"]), ("tool:redirect", ".git/planted", ["src/feature.py"]),
+    ("tool:wrapped", ".git/wrapped", ["src/feature.py"])], ids=["git-rm", "redirect", "wrapped"])
+def test_a_refused_write_to_gits_own_folder_beside_applied_work_leaves_the_run_done_and_is_still_said(editing, tool, refused, applied):
+    run = ran(editing, f"refused-beside {tool}")
+    assert sorted(run.row["applied"]) == applied and run.row["refused"] == [], run.row
+    assert run.status == 0 and run.row["state"] == "done" == store.status(run.name)["state"], run.row
+    assert [(each["path"], each["by"]) for each in run.row["refused_writes"]] == [(refused, "sandbox")], run.row
+    said = f'1 write refused by the sandbox: "{refused}"'
+    assert said in run.row["detail"] and said in run.told and "done: " in run.told, (run.row["detail"], run.told)
+    assert "not every change" not in run.row["detail"], run.row["detail"]
+    assert not (run.project / ".git" / "planted").exists() and not (run.project / ".git" / "wrapped").exists()
+
+
+def test_a_run_whose_only_write_the_box_refused_ends_unapplied(editing):
+    run = ran(editing, "refused tool:write tool:shell")
+    assert run.status == 1 and run.row["state"] == "unapplied", run.row
+    assert [each["path"] for each in run.row["refused_writes"]] == [".claude/settings.local.json", ".claude"], run.row
+    assert "2 writes refused by the sandbox" in run.told and "nothing was applied to the project" in run.told, run.told
+
+
+def test_commands_and_edits_that_merely_fail_are_no_refused_write(editing):
+    """A search with no match, a command that exits nonzero, one that prints the system's refusal words and an edit that finds nothing to replace."""
+    run = ran(editing, "ordinary-failures")
+    assert run.row["state"] == "done" and run.row["refused_writes"] == [] and "refused by" not in run.told, run.row
+
+
+def test_a_delegate_in_the_worktree_made_for_it_is_confined_there_and_its_change_is_committed_to_its_branch(editing):
+    node, lead, project = editing
+
+    def said_by(*words):
+        argv = ["git", "-C", str(project), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *words]
+        return subprocess.run(argv, check=True, capture_output=True, text=True).stdout
+
+    said_by("add", "-A")
+    said_by("commit", "--allow-empty", "-qm", "start")
+    assert started("--task", "mode:clean", "--project", str(project), "--edit", tree=True) == 0
+    [name] = agent_names(node, lead)
+    tree = Path(store.load(name).workdir)
+    assert tree != project and tree.is_dir()
+    assert delegate_run.run(name) == 0, store.result(name)
+    row = store.result(name)
+    assert row["applied"] == ["src/feature.py"] and row["tree"]["branch"] == f"delegate/{name}", row
+    assert said_by("show", "--name-only", "--format=", row["tree"]["commit"]).split() == ["src/feature.py"]
+    assert not tree.exists() and not (project / "src").exists()
+
+
+def test_a_worktree_delegate_whose_git_rm_was_refused_is_done_and_its_deletion_is_committed(editing):
+    node, lead, project = editing
+    assert started("--task", "mode:refused mode:refused-beside tool:git", "--project", str(project), "--edit", tree=True) == 0
+    [name] = agent_names(node, lead)
+    assert delegate_run.run(name) == 0, store.result(name)
+    row = store.result(name)
+    changed = subprocess.run(["git", "-C", str(project), "show", "--name-status", "--format=", row["tree"]["commit"]], check=True,
+                             capture_output=True, text=True).stdout.split()
+    assert changed == ["D", "source.py", "A", "src/feature.py"], row
+    assert row["state"] == "done" and "a review is waiting for you" in row["detail"], row
+    assert '1 write refused by the sandbox: ".git"' in row["detail"] and (project / "source.py").exists(), row
+
+
 def test_a_harness_that_ends_while_its_child_holds_the_pipe_ends_the_run_and_the_child(editing):
     began = time.monotonic()
     run = ran(editing, "orphan")
@@ -673,3 +844,22 @@ def test_the_wait_for_the_model_and_for_the_lead_is_not_counted_as_no_progress(e
     row = store.result(name)
     assert "model=200" in row["text"] and "main.py" in row["text"], row
     assert row["model_seconds"] >= 3, "the time the model server had the turn"
+
+
+def test_an_edit_run_that_could_not_test_does_not_end_as_plainly_done():
+    applied = isolation.workspace.Published(applied=("src/app.py",))
+    tested = harness.Answer("done", harness.Usage(), published=applied)
+    untested = harness.Answer("done", harness.Usage(), published=applied, untested="`python -m pytest` failed")
+    assert delegate_run.ended(tested) == "done" and delegate_run.ended(untested) == "partial"
+
+
+def test_only_the_sandboxs_refusal_of_a_write_to_gits_own_folder_beside_applied_work_is_not_counted():
+    def ended(path, by="sandbox", applied=("src/app.py",)):
+        published = isolation.workspace.Published(applied=applied)
+        refused = (delegate_refusals.Refused(path, "shell", by),)
+        return delegate_run.ended(harness.Answer("done", harness.Usage(), published=published, refused_writes=refused, tried=True))
+
+    assert [ended(".git"), ended(".git/planted")] == ["done", "done"]
+    assert ended(".git", applied=()) == "unapplied", "nothing was applied"
+    assert ended(".git", by="rules") == "partial", "what the tool rules refuse is not explained by the sandbox's design"
+    assert [ended(each) for each in (".gitignore", ".claude", "sub/.git", "/elsewhere/.git")] == ["partial"] * 4

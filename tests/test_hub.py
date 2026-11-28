@@ -285,6 +285,71 @@ def test_a_partly_downloaded_build_says_so(monkeypatch, capsys):
     assert "1/3 downloaded" in said and "ON THIS MACHINE" not in said
 
 
+def files_rows(capsys) -> dict[str, str]:
+    """`poolhouse-models files maker/thing-GGUF`, one line per build."""
+    import poolhouse.hub as hub
+
+    capsys.readouterr()
+    assert hub.main(["files", "maker/thing-GGUF"]) == 0
+    return {line.split()[1]: line for line in capsys.readouterr().out.splitlines()
+            if line.split()[1:2] and line.split()[1].startswith("thing-")}
+
+
+def test_a_file_the_repository_has_since_replaced_says_so_until_it_is_fetched_again(tmp_path, monkeypatch, capsys):
+    """A repository republished a build under the same name and the listing said the old bytes were on this machine. The files
+    are pulled from a local Hub, which then serves another size for one build and other bytes of the same size for one shard."""
+    import poolhouse.hub as hub
+    from poolhouse.hub import hfstore
+
+    repo = "maker/thing-GGUF"
+    held = {"thing-Q3.gguf": gguf(300), "thing-Q4.gguf": gguf(400),
+            "thing-Q5/thing-Q5-00001-of-00002.gguf": gguf(500), "thing-Q5/thing-Q5-00002-of-00002.gguf": gguf(600)}
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(hub, "room", lambda: 110 * 2**30)
+    with fake_hub({repo: dict(held)}) as server:
+        server.point(monkeypatch)
+        for name in held:
+            hub.fetch(f"hf:{repo}/{name}")
+        assert all("ON THIS MACHINE" in row and "DIFFERS" not in row for row in files_rows(capsys).values())
+
+        newer = next(n for n in range(1, 99) if server.commit(repo, n) > server.commit(repo, 0))
+        server.repos[repo]["thing-Q4.gguf"] = gguf(450)
+        server.repos[repo]["thing-Q5/thing-Q5-00002-of-00002.gguf"] = gguf(599) + b"\1"
+        server.moved[repo] = newer
+        rows = files_rows(capsys)
+        assert "DIFFERS" not in rows["thing-Q3.gguf"]
+        assert (f"ON THIS MACHINE, DIFFERS from the repository (thing-Q4.gguf: {len(gguf(400)):,} bytes here, "
+                f"{len(gguf(450)):,} served)") in rows["thing-Q4.gguf"]
+        other = "thing-Q5-00002-of-00002.gguf: same size, other content"
+        if hfstore.held_digest(hub.located("thing-Q5-00002-of-00002.gguf")):
+            assert f"DIFFERS from the repository (1 of 2 files; {other})" in rows["thing-Q5"]
+        else:  # a cache with no links (Windows without symlinks) names no content: only sizes are compared
+            assert "DIFFERS" not in rows["thing-Q5"]
+
+        hub.fetch(f"hf:{repo}/thing-Q4.gguf")
+        assert hub.located("thing-Q4.gguf").read_bytes() == gguf(450), "a bare name gets the bytes refs/main names"
+        assert hub.on_disk()["thing-Q4.gguf"] == len(gguf(450))
+        assert "DIFFERS" not in files_rows(capsys)["thing-Q4.gguf"]
+
+
+def test_a_newer_snapshot_missing_a_shard_does_not_displace_the_complete_build(tmp_path, monkeypatch):
+    import poolhouse.hub as hub
+    from poolhouse.hub import hfstore
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    root = tmp_path / "models--maker--thing-GGUF"
+    old, new = "a" * 40, "b" * 40
+    names = [f"thing-0000{i}-of-00002.gguf" for i in (1, 2)]
+    for commit, present in ((old, names), (new, names[:1])):
+        for name in present:
+            (root / "snapshots" / commit).mkdir(parents=True, exist_ok=True)
+            (root / "snapshots" / commit / name).write_bytes(commit.encode())
+    hfstore.point_ref("maker/thing-GGUF", "main", new)
+    assert hub.located(names[0]).parent.name == old
+    (root / "snapshots" / new / names[1]).write_bytes(new.encode())
+    assert hub.located(names[0]).parent.name == new
+
+
 def test_on_disk_resolves_symlinks_because_a_cache_is_made_of_them(tmp_path, monkeypatch):
     """A Hub cache is symlinks into blobs/, so `ls -l` reports 79 bytes for a 46G
     shard. Reading that as "not downloaded" is the same mistake wearing a different hat."""
@@ -403,12 +468,23 @@ class TestDraftForBorrows:
         held_readmes(monkeypatch, held)
         return hub
 
-    def test_a_head_whose_readme_warns_is_withheld_by_default(self, monkeypatch, tmp_path):
+    def test_mainline_takes_the_head_that_carries_its_own_embeddings(self, monkeypatch, tmp_path):
+        """A README written before a publisher re-exported its heads still says mainline cannot
+        load them; the file's own name says which head borrows, so the sentence decides nothing."""
         hub = self._repo(monkeypatch, tmp_path,
                          note="These do not work on mainline ggml-org/llama.cpp yet.")
 
+        own = "hf:maker/thing-GGUF/MTP/mtp-thing-Q8_0.gguf"
+        assert hub.draft_for("maker/thing-GGUF") == own
+        assert hub.draft_for("maker/thing-GGUF", borrows=False) == own
+
+    def test_a_repository_of_borrowing_heads_offers_mainline_none(self, monkeypatch, tmp_path):
+        hub = self._repo(monkeypatch, tmp_path)
+        monkeypatch.setattr(hub, "files", lambda repo, **kw: [
+            one for one in self.SHELVES.get(repo, []) if one[0] != "MTP/mtp-thing-Q8_0.gguf"])
+
         assert hub.draft_for("maker/thing-GGUF") == ""
-        assert hub.draft_for("maker/thing-GGUF", borrows=False) == ""
+        assert hub.draft_for("maker/thing-GGUF", borrows=True).endswith("mtp-thing-shared-Q8_0.gguf")
 
     def test_the_same_head_is_offered_when_the_binary_can_borrow(self, monkeypatch, tmp_path):
         hub = self._repo(monkeypatch, tmp_path,
@@ -417,13 +493,6 @@ class TestDraftForBorrows:
         found = hub.draft_for("maker/thing-GGUF", borrows=True)
         # the recommended shared-Q8_0 head is preferred over its shared-BF16 sibling
         assert found == "hf:maker/thing-GGUF/MTP/mtp-thing-shared-Q8_0.gguf"
-
-    def test_a_head_with_no_warning_is_offered_either_way(self, monkeypatch, tmp_path):
-        hub = self._repo(monkeypatch, tmp_path, note="")   # no MTP/README.md at all
-
-        assert hub.draft_for("maker/thing-GGUF", borrows=False) != ""
-        assert hub.draft_for("maker/thing-GGUF", borrows=False) == \
-            hub.draft_for("maker/thing-GGUF", borrows=True)
 
 
 class TestFetch:
@@ -655,8 +724,11 @@ class TestChooseHead:
             (where / "BUILD.json").write_text(json.dumps(manifest))
         return binary
 
-    def test_mainline_is_refused_a_head_whose_readme_names_a_fork(self, monkeypatch, tmp_path):
+    def test_mainline_is_refused_a_head_that_borrows_its_targets_embeddings(
+            self, monkeypatch, tmp_path):
         hub = self._hub(monkeypatch, tmp_path, notes={"maker/flash-GGUF": self.FORK_ONLY})
+        monkeypatch.setitem(self.SHELVES, "maker/flash-GGUF", [
+            one for one in self.SHELVES["maker/flash-GGUF"] if one[0] != "MTP/mtp-flash-Q8_0.gguf"])
         mainline = self._binary(tmp_path / "current",
                                 {"commit": "abc1234", "repo": "ggml-org/llama.cpp"})
 
@@ -665,7 +737,7 @@ class TestChooseHead:
         assert chosen.path == ""
         assert chosen.spec_type == ""
         assert chosen.borrows is False
-        assert chosen.why.startswith("withheld: the repository's README says it needs a fork")
+        assert chosen.why.startswith("withheld: this head borrows its target's embeddings")
         assert chosen.note == self.FORK_ONLY
 
         # a brew bottle or anything on PATH has no manifest at all, and is mainline too
@@ -756,8 +828,8 @@ class TestChooseHead:
         assert hub.repo_of("flash-UD-IQ4_XS.gguf") == "maker/flash-GGUF"
         assert hub.repo_of(str(snapshot / "flash-UD-IQ4_XS-00001-of-00002.gguf")) == \
             "maker/flash-GGUF"
-        withheld = hub.choose_head("flash-UD-IQ4_XS.gguf", binary=mainline)
-        assert withheld.path == "" and withheld.why.startswith("withheld")
+        own = hub.choose_head("flash-UD-IQ4_XS.gguf", binary=mainline)
+        assert own.path == "hf:maker/flash-GGUF/MTP/mtp-flash-Q8_0.gguf"
         given = hub.choose_head("flash-UD-IQ4_XS.gguf", binary=fork)
         assert given.path == "hf:maker/flash-GGUF/MTP/mtp-flash-shared-Q8_0.gguf"
 
@@ -803,7 +875,7 @@ class TestChooseHead:
         out = capsys.readouterr().out
         assert "draft head shipped with it: hf:maker/flash-GGUF/MTP/mtp-flash-shared-Q8_0.gguf" in out
         assert f"  {self.FORK_ONLY}" in out
-        assert "this build (mainline): withheld" in out
+        assert "this build (mainline): hf:maker/flash-GGUF/MTP/mtp-flash-Q8_0.gguf" in out
         assert "--build forkname (fork): hf:maker/flash-GGUF/MTP/mtp-flash-shared-Q8_0.gguf" in out
 
 
@@ -944,8 +1016,8 @@ class TestHeadsOnThisMachine:
         monkeypatch.setattr(hub, "forks", lambda *a, **k: (False, ["mended"]))
         found = hub.heads_for(root / "quince-9b-UD-Q4_K_XL.gguf")
         assert [(h.name, h.build) for h in found] == [
-            ("mtp-quince-9b-shared-Q4_K_M.gguf", "mended"), ("mtp-quince-9b-Q8_0.gguf", "")]
-        assert "needs --build mended" in found[0].said()
+            ("mtp-quince-9b-Q8_0.gguf", ""), ("mtp-quince-9b-shared-Q4_K_M.gguf", "mended")]
+        assert "needs --build mended" in found[1].said()
 
     def test_a_borrowing_head_is_left_out_when_no_build_here_loads_it(self, tmp_path,
                                                                      monkeypatch):

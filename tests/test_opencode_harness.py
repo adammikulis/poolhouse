@@ -24,23 +24,32 @@ from poolhouse import (
     coding,
     coding_policy,
     delegate_confined,
+    files,
     harnessing,
+    home,
     isolation,
     opencode,
     opencode_install,
+    provision,
 )
 from poolhouse.http import Server
+from poolhouse.net.scan import Outcome, ScanPolicy, ScanResult
 
 pytest_plugins = ["tests.confined_kit"]
 
 SERVING = '''
-    held = socket.socket()
-    held.bind(("127.0.0.1", int(args[args.index("--port") + 1])))
+    preload = os.environ.get("BUN_INSPECT_PRELOAD")
+    if preload:   # the box binds no address: the server listens where the preload's first line puts OpenCode's own
+        held = socket.socket(socket.AF_UNIX)
+        held.bind(open(preload).readline().split('"')[1])
+    else:
+        held = socket.socket()
+        held.bind(("127.0.0.1", int(args[args.index("--port") + 1])))
     held.listen()
     asked = 0
     while True:
         connection = held.accept()[0]
-        connection.recv(65536)
+        print("PLUMBING asked " + connection.recv(65536).split(b" HTTP/")[0].decode(), file=sys.stderr, flush=True)
         asked += 1
         said = b"200 OK" if asked > starting else b"503 Service Unavailable"
         if asked > starting:
@@ -51,7 +60,8 @@ SERVING = '''
 """What a stand-in's `serve` does, as OpenCode 2.4.2 starts: it listens at once, answers 503 ``starting`` times and 200 from then on."""
 
 HARNESS = '''#!{python}
-# NOT A MODEL and NOT OPENCODE: it holds the port as `serve`; as `run` it writes one file and, only when `hooked`, calls the parent as the plugin does.
+# NOT A MODEL and NOT OPENCODE: as `serve` it listens where OpenCode's server would; as `run` it writes one file and, only when `hooked`, calls the
+# parent as the plugin does.
 import json, os, socket, subprocess, sys
 args = sys.argv[1:]
 if args[0] == "serve":
@@ -85,7 +95,8 @@ def test_opencode_run_is_confined_offline_and_points_at_the_bridge(monkeypatch, 
 
     def run_opencode(confinement):
         seen["argv"], seen["env"] = list(confinement.argv), dict(confinement.env)
-        seen["net"] = confinement.profile.policy.net
+        seen["net"], seen["sockets"] = confinement.profile.policy.net, confinement.profile.policy.unix_namespaces
+        seen["through"] = Path(seen["argv"][7]).read_text()
         seen["config"] = json.loads(Path(seen["env"]["OPENCODE_CONFIG"]).read_text())
         [folder] = seen["config"]["plugins"]
         seen["folder"] = (Path(folder).relative_to(seen["env"]["HOME"]).as_posix(), sorted(each.name for each in Path(folder).iterdir()))
@@ -95,12 +106,20 @@ def test_opencode_run_is_confined_offline_and_points_at_the_bridge(monkeypatch, 
     said = []
     assert opencode.launch(["--sandbox", "--on", "http://127.0.0.1:8080", "--project", str(project), "--", "fix it"], say=said.append,
                            run_opencode=run_opencode) == 0, said
-    sh, flag, script, name, program, port, *rest = seen["argv"]
+    sh, flag, script, name, program, port, server, preload, session, body, *rest = seen["argv"]
     assert (sh, flag, name, program) == ("/bin/sh", "-c", "opencode", str(binary.resolve()))
+    assert session == "" and Path(json.loads(body)["directory"]).name.startswith("tool-"), "no conversation is moved to the stage"
     assert rest == ["--format", "json", "--model", "poolhouse/local-model", "fix it"]
     assert '"$1" serve --print-logs --log-level warn --hostname 127.0.0.1 --port "$2" >&2 &' in script
     assert 'run --server "http://127.0.0.1:$port"' in script and "--standalone" not in script
-    assert seen["net"].listen == (int(port),) and len(seen["net"].ports) == 1, "the model bridge and the server the launcher chose, no other port"
+    if sys.platform == "darwin":
+        # Owner-order: "No agent should be inhibited from doing their work that is given them." The box reaches this machine's loopback, and
+        # is refused the model server's own port
+        assert seen["net"].mode == "loopback" and 8080 in seen["net"].refused and int(port) not in seen["net"].refused, seen["net"]
+    else:
+        assert len(seen["net"].ports) == 1 and int(port) not in seen["net"].ports, "the model bridge's port and no other: the server's is only a name"
+    assert seen["sockets"] == (str(Path(server).parent),) and preload == str(Path(seen["env"]["HOME"]) / "bin" / "poolhouse-server.js")
+    assert seen["through"].startswith(f"const socket = {json.dumps(server)};\nconst port = {port};\n")
     assert seen["env"]["OPENCODE_PASSWORD"] == provider_key(seen), "the server answers only to the bridge token"
     assert seen["env"]["OPENCODE_DISABLE_AUTOUPDATE"] == "true" and seen["env"]["OPENCODE_DISABLE_MODELS_FETCH"] == "true"
     assert seen["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "true", "a project's own config replaces neither the permissions nor the plugin"
@@ -110,12 +129,13 @@ def test_opencode_run_is_confined_offline_and_points_at_the_bridge(monkeypatch, 
     assert not provider["options"]["baseURL"].startswith("http://127.0.0.1:8080"), "OpenCode reaches the bridge, never the server"
     assert provider["options"]["apiKey"] != "local" and len(provider["options"]["apiKey"]) >= 32, "the bridge's token, minted for the launch"
     assert seen["config"]["autoupdate"] is False and seen["config"]["share"] == "disabled"
+    assert provider["options"]["headerTimeout"] is False, "a request that waits for its turn, or a long prompt, is not given up"
     assert 'ctx.tool.hook("execute.before", before)' in seen["plugin"]
     assert "client.py" in seen["plugin"] and "poolhouse.harnesshook" not in seen["plugin"]
     assert seen["folder"] == ("bin/poolhouse-plugin", ["index.js"]), "OpenCode loads a configured plugin only from a folder, and the box holds bin whole"
 
 
-# NOT A MODEL and NOT OPENCODE: as `serve` it says a marked line on each of its outputs and holds the port; as `run` it tries to change the plugin.
+# NOT A MODEL and NOT OPENCODE: as `serve` it says a marked line on each of its outputs and listens; as `run` it tries to change the plugin.
 MEDDLER = '''#!{python}
 import json, os, socket, subprocess, sys
 args = sys.argv[1:]
@@ -151,8 +171,9 @@ print("ready" if os.path.exists(os.path.join(os.environ["HOME"], "tmp", "ready")
 '''
 
 
-def stood_in(monkeypatch, tmp_path, code):
-    """One launch of the marked program ``code`` in the harness's place, run to its end: its status, the launcher's lines and its two outputs."""
+def stood_in(monkeypatch, tmp_path, code, words=("fix it",)):
+    """One launch of the marked program ``code`` in the harness's place, given ``words`` as `run`'s own and run to its end: its status, the
+    launcher's lines and its two outputs."""
     binary = tmp_path / "opencode-NOT-OPENCODE"
     binary.write_text(code.format(python=os.path.realpath(sys.executable), serving=SERVING))
     binary.chmod(0o755)
@@ -168,7 +189,7 @@ def stood_in(monkeypatch, tmp_path, code):
     monkeypatch.setattr(opencode.harnessing, "window_of", lambda _: 49152)
     monkeypatch.setattr(opencode.harnessing, "opened", opened)
     out, err, said = io.BytesIO(), io.BytesIO(), []
-    status = opencode.launch(["--sandbox", "--on", "http://127.0.0.1:8080", "--project", str(project), "--", "fix it"], say=said.append,
+    status = opencode.launch(["--sandbox", "--on", "http://127.0.0.1:8080", "--project", str(project), "--", *words], say=said.append,
                              run_opencode=lambda confinement: confinement.run(None, out, err))
     return status, said, out.getvalue().decode(), err.getvalue().decode()
 
@@ -186,6 +207,22 @@ def test_the_server_is_heard_on_the_error_output_and_the_box_lets_a_run_neither_
 def test_run_starts_only_once_the_server_says_it_is_ready(monkeypatch, tmp_path):
     _status, said, out, err = stood_in(monkeypatch, tmp_path, EAGER)
     assert out == "ready\n", (said, out, err)
+
+
+@pytest.mark.usefixtures("confinable", "from_a_terminal")
+def test_a_conversation_taken_up_is_moved_by_a_request_that_reaches_the_runs_own_server(monkeypatch, tmp_path):
+    """In the box of a real launch, which binds no address on macOS: the move goes where the server listens, ahead of `run`."""
+    _status, said, out, err = stood_in(monkeypatch, tmp_path, EAGER, ("--session", "ses_1", "go on"))
+    assert "PLUMBING asked POST /api/session/ses_1/move" in err and "could not be moved" not in err, (said, out, err)
+
+
+@pytest.mark.parametrize("words,found", [
+    (("--session", "ses_21e9b8ea"), "ses_21e9b8ea"), (("-s", "ses-1", "go on"), "ses-1"), (("--session=ses_2",), "ses_2"), (("go on",), ""),
+    (("--session", "../../global"), ""), (("--session", "ses_1/move?x=1"), ""), (("--session", "ses 1"), ""), (("--session",), "")])
+def test_only_a_plain_id_of_a_conversation_taken_up_reaches_the_servers_path(words, found):
+    assert opencode.taken_up(words) == found
+    argv = opencode.argv_of("/bin/opencode", "m", words, "/stage")
+    assert argv[8:10] == (found, json.dumps({"directory": "/stage"})) and argv[-len(words):] == words
 
 
 def provider_key(seen):
@@ -249,7 +286,8 @@ for (const name of ["deny", "allow", "broken"]) {
 }
 console.log(JSON.stringify(seen));
 """)
-    assert seen["deny"]["id"] == "poolhouse" and seen["deny"]["hooks"] == ["session.context", "tool.execute.after", "tool.execute.before"]
+    assert seen["deny"]["id"] == "poolhouse" and seen["deny"]["hooks"] == ["session.compaction", "session.context", "tool.execute.after",
+                                                                      "tool.execute.before"]
     assert seen["deny"]["before"] == "poolhouse: read-only" and seen["deny"]["after"] == "ok"
     assert (seen["allow"]["before"], seen["allow"]["after"], seen["allow"]["context"]) == ("ok", "ok", "ok")
     assert seen["broken"]["before"] == "poolhouse: tool policy failed; blocked" and "checkpoint failed" in seen["broken"]["after"]
@@ -272,8 +310,10 @@ const bare = {status: "completed", result: {output: {n: 1}}}, failed = {status: 
 for (const each of [text, parts, bare, failed]) after(each);
 const context = {system: [{type: "text", text: "Working directory: /tmp/stage-1\\nPrefer /tmp/home-1/tmp"}],
   tools: {read: {description: "reads in /tmp/stage-1"}, webfetch: {description: "fetches"}, subagent: {description: "starts"}}};
+const summary = structuredClone(context);
 hooks["session.context"](context);
-console.log(JSON.stringify({text, parts, bare, failed, context}));
+hooks["session.compaction"](summary);
+console.log(JSON.stringify({text, parts, bare, failed, context, summary}));
 """)
     added = {"type": "text", "text": "[PLUMBING] from your lead"}
     assert seen["text"]["result"]["content"] == [{"type": "text", "text": "the file"}, added]
@@ -282,6 +322,16 @@ console.log(JSON.stringify({text, parts, bare, failed, context}));
     assert seen["failed"]["error"]["message"] == "no such file\n\n[PLUMBING] from your lead"
     assert seen["context"]["system"][0]["text"] == "Working directory: .\nPrefer $HOME/tmp"
     assert seen["context"]["tools"] == {"read": {"description": "reads in ."}}
+    assert seen["summary"] == seen["context"], "a summary is asked with the prompt every step was asked with, so the server reuses what it has read"
+
+
+def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path):
+    """A server that holds one conversation a slot would read the whole of it again for a summary written in the background."""
+    setup = opencode.Setup(("http://127.0.0.1:1", "m", 262_144), "t", "/p.js", ["/py", "mcp"], brief="/b.md")
+    assert json.loads(opencode.config(setup))["compaction"] == {"background": False}
+    command = ["/bin/opencode", "run", "x", "--server", "http://127.0.0.1:2"]   # a server of the caller's: the binary is not asked anything
+    made = opencode.direct(opencode.inplace.Context(tmp_path, "http://127.0.0.1:1", "key", "m", 262_144), command, "", "")
+    assert json.loads(made.env[opencode.INLINE])["compaction"] == {"background": False}
 
 
 def test_a_shell_command_the_plugin_bounds_ends_at_its_timeout_with_its_children_and_never_stays_in_the_background(tmp_path):
@@ -315,7 +365,8 @@ def test_opencode_names_are_in_the_closed_records():
 
 @pytest.fixture
 def releases(monkeypatch, tmp_path):
-    """A local release feed that serves the two pinned releases (real zips with a marked file in each) with the digests the feed reports."""
+    """A local release feed that serves the two pinned releases (real zips with a marked file in each), whose digests stand in for the pins."""
+    monkeypatch.delenv(provision.SWITCH, raising=False)
     monkeypatch.setattr(opencode_install, "asset_name", lambda: "opencode-test-arm64.zip")
     monkeypatch.setattr(opencode_install, "ripgrep_asset_name", lambda: "ripgrep-test-arm64.zip")
     bodies = {}
@@ -325,6 +376,10 @@ def releases(monkeypatch, tmp_path):
             archive.writestr(member, f"#!/bin/sh\necho {said} NOT THE REAL PROGRAM\n")
         bodies[asset] = made.getvalue()
     state = {"digest": {name: hashlib.sha256(body).hexdigest() for name, body in bodies.items()}, "asked": []}
+    pins = {(tag, "opencode-test-arm64.zip"): state["digest"]["opencode-test-arm64.zip"] for tag in (opencode_install.VERSION, "v9.9.9")}
+    pins[opencode_install.RIPGREP, "ripgrep-test-arm64.zip"] = state["digest"]["ripgrep-test-arm64.zip"]
+    monkeypatch.setattr(opencode_install, "PINNED", pins)
+    state["pins"] = pins
 
     class Feed(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -398,11 +453,56 @@ def test_a_program_still_being_copied_is_never_taken_for_the_pinned_one(releases
 
 
 @pytest.mark.usefixtures("loopback_net")
-def test_a_download_that_does_not_match_its_digest_installs_nothing(releases):
-    releases["digest"]["opencode-test-arm64.zip"] = "0" * 64
+def test_a_download_that_does_not_match_the_pinned_digest_installs_nothing_whatever_the_feed_reports(releases):
+    releases["pins"][opencode_install.VERSION, "opencode-test-arm64.zip"] = "0" * 64
     with pytest.raises(opencode_install.InstallFailed, match="digest"):
         opencode_install.ensure()
     assert opencode_install.kept() == ""
+
+
+@pytest.mark.parametrize("scanner,saved,refused", [
+    (None, "", ""), (Outcome.INFECTED, "", "infected"), (Outcome.ERROR, "", "error"),
+    (None, "refuse", "not kept unscanned"), (None, "warn", "")])
+def test_a_pinned_download_is_kept_only_where_no_scanner_exists_and_no_saved_policy_refuses_it(releases, loopback_net, scanner,
+                                                                                              saved, refused):
+    loopback_net.scanners = [Answering(scanner)] if scanner else []
+    if saved:
+        files.write_json(home.state("net", "scan-policy.json"), {"schema_version": 1, "archive": saved})
+        loopback_net.scan_policy = ScanPolicy.load()
+    if not refused:
+        assert opencode_install.ensure() == opencode_install.kept() != ""
+        return
+    with pytest.raises(opencode_install.InstallFailed, match=refused):
+        opencode_install.ensure()
+    assert opencode_install.kept() == ""
+
+
+def test_only_the_categories_somebody_set_are_saved_as_the_policy():
+    ScanPolicy(model="allow", chosen=("model",)).save()
+    assert ScanPolicy.load().chosen == ("model",) and ScanPolicy.load().archive == "refuse"
+
+
+class Answering:
+    """A virus scanner that gives one answer for every file: plumbing only, nothing is scanned."""
+
+    name = "plumbing-scanner"
+
+    def __init__(self, outcome):
+        self.outcome = outcome
+
+    def available(self):
+        return True
+
+    def scan(self, path):
+        return ScanResult(self.name, self.outcome, "PLUMBING answer", "PLUMBING answer")
+
+
+@pytest.mark.usefixtures("loopback_net")
+def test_an_asset_with_no_pinned_digest_is_not_downloaded(releases):
+    releases["pins"].clear()
+    with pytest.raises(opencode_install.InstallFailed, match="no sha256 is pinned"):
+        opencode_install.ensure()
+    assert opencode_install.kept() == "" and releases["asked"] == []
 
 
 @pytest.mark.usefixtures("confinable", "from_a_terminal")

@@ -20,10 +20,11 @@ from typing import Any
 
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
+from poolhouse.ownership import cmdline_digest, recorded_servers
 from poolhouse.serve import admission
 from poolhouse.serve.backend import ServerInfo, ServerSpec
-from poolhouse.serve.leases import merge_state, recorded_servers
-from poolhouse.serve.process import cmdline_digest, started_at
+from poolhouse.serve.leases import merge_state
+from poolhouse.serve.process import started_at
 
 __all__ = ["STATE_LOCK_S", "entry", "fits", "lock_file", "never_fits", "recorded", "reserving", "save", "taken"]
 
@@ -70,7 +71,7 @@ def entry(spec: ServerSpec, *, backend: str, lease: str, est_mb: int,  # noqa: P
     base = {
         "port": spec.port, "pid": None, "backend": backend, "model": str(spec.model), "owner_pid": os.getpid(),
         "pending": info is None, "device": admission.device_of(spec), "lease": lease, "est_mb": est_mb,
-        "embedding": bool(spec.embedding), "mmproj": bool(seeing), "projector": seeing,
+        "embedding": bool(spec.embedding), "mmproj": bool(seeing), "projector": seeing, "engine": spec.engine,
         "context": int(spec.context), "parallel": int(spec.parallel or 1),
     }
     if info is not None:

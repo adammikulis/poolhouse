@@ -4,15 +4,17 @@
 
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
+use std::net::{Shutdown, TcpStream};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, AsRawSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::Storage::FileSystem::{LockFileEx, MoveFileExW, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
-use windows_sys::Win32::System::IO::OVERLAPPED;
+use windows_sys::Win32::Storage::FileSystem::{LockFileEx, MoveFileExW, FILE_FLAG_OPEN_REPARSE_POINT, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
+use windows_sys::Win32::System::IO::{CancelIoEx, OVERLAPPED};
 
 use crate::error::Result;
 
@@ -75,6 +77,15 @@ pub fn sync_dir(_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// End ``stream`` both ways: a read another thread is waiting in returns.
+pub fn hang_up(stream: &TcpStream) -> std::io::Result<()> {
+    let ended = stream.shutdown(Shutdown::Both);
+    // A shutdown refuses later receives and leaves one that is already waiting in place, so that one is cancelled.
+    // SAFETY: the socket is open while `stream` is borrowed; a null OVERLAPPED cancels every transfer this process has on it.
+    unsafe { CancelIoEx(stream.as_raw_socket() as usize as HANDLE, std::ptr::null()) };
+    ended
+}
+
 /// Move ``from`` over ``to`` in one step and write it through to disk. ``MoveFileExW`` refuses a target that is open, and a board's
 /// log is replaced while the node holds it: the standard library's rename then takes its place with POSIX semantics, and the flush
 /// of the moved file writes the new name through.
@@ -96,6 +107,12 @@ pub fn replace_file(from: &Path, to: &Path) -> Result<()> {
 /// Files made under a private directory inherit its owner-only ACL, so nothing is set per file.
 pub fn private_file(options: &mut OpenOptions) -> &mut OpenOptions {
     options
+}
+
+/// The regular file at ``path`` opened to read, never through a link or another reparse point; None for anything else.
+pub fn open_regular(path: &Path) -> Option<File> {
+    let file = OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
 }
 
 /// Open the append-only log at ``path``. It is opened for writing at a position, not for

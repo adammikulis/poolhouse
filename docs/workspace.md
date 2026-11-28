@@ -33,7 +33,13 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
    does not hold it, with no step for anyone; `poolhouse-workspace project list` shows the projects of this computer and
    `project remove PROJECT` (the project's id, or a folder of it, one that no longer exists too) forgets one at once, for the
    same callers. A delegate, a local agent of a board and what the process table shows below either do neither
-   (docs/design-isolated-launcher.md, 8.3, which names what that check does not see).
+   (docs/design-isolated-launcher.md, 8.3, which names what that check does not see). A project the person chose or shared in the
+   app is registered when they press **Join workspace as person** on its Tasks or Board page, and by nothing else there: reading
+   a page registers nothing. The folder must still be the one recorded (no link), the top of its own git worktree with the git
+   identity it had when chosen, in storage only the account writes. A folder the app only found is shared first, in Projects.
+   The app joins a repository with its own `.git` directory and a linked worktree of one whose record names the folder
+   back as written; for a submodule, a separate git directory or a worktree of a bare repository it says to start work from
+   a terminal agent there. How a launch registers any of them is the same with or without the app.
 
 The token is a bearer secret kept in `<state>/client/<board>/<name>.token` (mode 0600 in a 0700 directory; the node
 state is `~/.poolhouse/node`, moved by `POOLHOUSE_HOME`). The node knows a process by the lineage that registered
@@ -270,7 +276,7 @@ answered or acknowledged handoffs; automatic SubagentStop does not retire its ch
 thread, which closes the request whether or not it was read ([docs/node.md](node.md), "Replies, threads and held text");
 any other message to a retired session is refused.
 
-There is no sync command: the node dials the members of the pool each cycle and swaps the boards both hold in both
+There is no sync command: the node dials the members of the pool each cycle and swaps the boards both hold and share in both
 directions ([docs/node.md](node.md), its section on the pool). Every entry is in the device's signed log at once.
 `outbox` lists what you sent with a `sync` field: `provisional` until every device that has synced the board holds
 it, `synced` after, and `synced` at once when no other device is a member. A row from another device appears as an

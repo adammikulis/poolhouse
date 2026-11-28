@@ -1,6 +1,7 @@
 //! The Unix side: modes, `flock`, `SO_PEERCRED` and the socket.
 
 use std::fs::{self, File, OpenOptions};
+use std::net::{Shutdown, TcpStream};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -51,6 +52,11 @@ pub fn owner_only(path: &Path) -> bool {
 pub fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()?;
     Ok(())
+}
+
+/// End ``stream`` both ways: a read another thread is waiting in returns.
+pub fn hang_up(stream: &TcpStream) -> std::io::Result<()> {
+    stream.shutdown(Shutdown::Both)
 }
 
 /// Move ``from`` over ``to`` in one step.
@@ -177,6 +183,12 @@ impl Lock {
         if !matches(&self._file.metadata()?,&again.metadata()?) {return Err(invalid());}
         Ok(dir)
     }
+}
+
+/// The regular file at ``path`` opened to read, never through a link and without waiting on a pipe or a device; None for anything else.
+pub fn open_regular(path: &Path) -> Option<File> {
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
 }
 
 fn flock(path: &Path, blocking: bool) -> Result<Option<Lock>> {

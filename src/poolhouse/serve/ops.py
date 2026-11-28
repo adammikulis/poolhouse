@@ -17,17 +17,20 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, hub, limits as limits_mod
+from poolhouse import caller, home, hub, limits as limits_mod
 from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.counters import Speculative, read_speculative
 from poolhouse.client.health import serving_params
 from poolhouse.fleet.serving import Serving
 from poolhouse.hub import naming
 from poolhouse.log import warn
+from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import (
     broker_wire,
     chat_template as chat_template_mod,
+    engines,
     fit as fit_mod,
+    inuse,
     kvcache,
     measuring as measuring_mod,
     preflight as preflight_mod,
@@ -44,7 +47,7 @@ from poolhouse.serve.backend import (
 )
 from poolhouse.serve.binary import BinaryNotFound
 from poolhouse.serve.fitted import fitted
-from poolhouse.serve.leases import lease_file, orphaned, recorded_servers
+from poolhouse.serve.leases import orphaned
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.mlx_tree import report_for
 from poolhouse.serve.mlxref import is_mlx
@@ -83,11 +86,12 @@ class Drafting:
     metrics: bool | None = None          # whether the server answers /metrics
     counted: Speculative | None = None   # its counters since it came up
     note: str = ""                       # why multi-token prediction is on or off, from its lease
+    own: str = ""                        # the drafter of an engine that starts its own, as it reported it
 
     @property
     def loaded(self) -> bool:
-        """Whether a draft head was named on the server's command line."""
-        return bool(self.head or self.spec_type)
+        """Whether the server drafts: a head named on its command line, or an engine's own drafter."""
+        return bool(self.head or self.spec_type or self.own)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,7 @@ class Snapshot:
     device: str = ""
     kv_cache: str = ""
     kv_notes: tuple[str, ...] = ()
+    engine: str = ""                      # the engine the lease record names, "" for a server with no record
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,10 +257,21 @@ def look(port: int, records: dict[int, dict], served: Mapping[int, Any] | None =
         warmup_s=_float_or_none(entry.get("warmup_s")),
         log=str(entry["log"]) if entry.get("log") else None,
         iq_warning=str(entry["iq_warning"]) if entry.get("iq_warning") else None,
-        drafting=(drafting_of(url, (served or {}).get(port) or {}, params,
-                              str(entry.get("mtp_note") or ""))
-                  if served is not None and port in served else None),
+        drafting=_drafting(url, entry, params, served),
+        engine=str(entry.get("backend") or ""),
     )
+
+
+def _drafting(url: str, entry: Mapping[str, Any], params: Any, served: Mapping[int, Any] | None) -> Drafting | None:
+    """What the server on the port drafts with: an engine with its own drafter says so on its record; a llama-server's
+    command line says so, when it is among ``served``."""
+    engine = engines.ENGINES.get(str(entry.get("backend") or ""))
+    if engine is not None and engine.drafts_itself:
+        return Drafting(own=str(entry.get("mtp") or ""), note=str(entry.get("mtp_note") or ""))
+    port = int(url.rsplit(":", 1)[-1])
+    if served is None or port not in served:
+        return None
+    return drafting_of(url, served.get(port) or {}, params, str(entry.get("mtp_note") or ""))
 
 
 def judge(manager: ServerManager, snapshot: Snapshot, spec: ServerSpec) -> Snapshot:
@@ -438,7 +454,7 @@ def _head_for(spec: ServerSpec, manager: ServerManager) -> tuple[str, list[str]]
     notes = [f"draft head: {chosen.path} -- {chosen.why} (serving with {build_said})"
              if chosen.path else f"no draft head served -- {chosen.why}"]
     if chosen.note:
-        hint = "" if chosen.borrows else " Serve with --build NAME to use one."
+        hint = "" if chosen.borrows or chosen.path else " Serve with --build NAME to use one."
         notes.append(f"  {chosen.note}{hint}")
     return chosen.path, notes
 
@@ -724,6 +740,9 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
                       "stop it.", "  stop it the way it was started.")
     owner = _int_or_none(entry.get("owner_pid"))
     pid = _int_or_none(entry.get("pid"))
+    # a person's `down` stops the server; an agent's never takes one from under whoever holds it
+    if caller.marked() and (used := inuse.held_by(port, entry, lease_file())):
+        raise Refused(f"{url} is left running: {used}.", "  it stops once they let go.")
     if owner is not None and owner == broker_wire.running():
         broker_wire.stop(port, force=True)
         return Stopped(port, url, pid, pid_exists(pid), owner), withdraw(root, port)
@@ -741,7 +760,8 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
 def orphans(*, root: str | Path | None = None) -> list[tuple[Stopped, str]]:
     """Stop every recorded server whose leasing process has gone; leave every other."""
     records = recorded_servers(lease_file())
-    found = [(port, entry) for port, entry in sorted(records.items()) if orphaned(entry)]
+    found = [(port, entry) for port, entry in sorted(records.items())
+             if orphaned(entry) and not inuse.why_in_use(port, entry, lease_file())]
     manager = ServerManager(state_file=lease_file())
     out = []
     for port, entry in found:

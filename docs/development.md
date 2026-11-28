@@ -184,7 +184,7 @@ python scripts/test all tests/<affected-file>.py -n 1
 Agents test their own changes through `scripts/test`, which defaults to one worker and uses
 shared broker admission. Explicit `-n 0` requests an automatic pool; explicit worker ceilings
 remain effective. The main agent runs shared structural/security gates once per consolidated
-integration batch before publication. The full suite runs on GitHub for pull requests, `main` and nightly (a development push runs only the `gates` job); an agent never runs it.
+integration batch before publication. The full suite runs on GitHub for pull requests into `main`, `main` and nightly (docs/landing.md, "The CI run"); an agent never runs it.
 
 | tier | what it runs | about |
 |---|---|---|
@@ -203,6 +203,7 @@ integration batch before publication. The full suite runs on GitHub for pull req
 | `scripts/gaterun.py` | not a command: the library `scripts/test gate` uses to run the gate steps in parallel lanes |
 | `scripts/mutation-check-quick` | check, in a throwaway worktree, that `scripts/test quick` fails when a function in a named module is mutated; it writes into `src/` |
 | `scripts/preflight` | learn what this machine lacks for a purpose (`dev`, `gate`, `build`, `runtime`) and the command that closes the gap |
+| `scripts/prose_to_code.py` | list the agent guidance that is still prose, what enforces each sentence and what changed since the last run; the `/prose-to-code` skill runs it and judges the open ones |
 | `scripts/status` | learn whether anything is stuck: the verdict, the test broker, test jobs and GitHub runs of the development branch |
 | `scripts/sync-dev` | in a plain clone (a VS Code task, cron, a timer): fetch and fast-forward the current checkout when it is the development branch and clean |
 | `scripts/primary_sync.py` | fast-forward the primary checkout of a worktree layout to `origin/<dev>`; the push hook and `scripts/worktrees sweep` start it |
@@ -278,10 +279,3 @@ A test that needs a model's HTTP server and tests no model behaviour (ports, que
 must parse); the header, the model id and the metadata stay. The `model-replies` gate refuses a model-shaped reply
 built anywhere else under `tests/`, and `scripts/gates/model_replies.txt` lists the files that still build them and
 only shrinks.
-
-## Commit history by type
-
-`python3 scripts/commit_types_chart.py [--branch 0.2dev] [--bucket day|week|month] [--out commit-types.png]`
-draws the share of each commit type (feat, fix, chore, and the rest) over time as a 100% stacked
-area chart from `git log`, with no network. It writes the PNG to the current directory by default.
-Needs the `plot` extra (matplotlib).

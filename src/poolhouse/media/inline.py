@@ -112,7 +112,7 @@ def _held(part: dict) -> bool:
 
 def _text(text: str, field: str, owner: str) -> int:
     """The length of ``text`` when it is a media part's bytes, 0 when it is something else; `Refused` when it names a place."""
-    if field in LOCATIONS or (field == "url" and owner in KINDS | UNTYPED):
+    if field in LOCATIONS or (field == "url" and owner in KINDS | UNTYPED | {"url"}):   # `{"url": {"url": ...}}` names a place too
         if not text.startswith("data:"):
             raise Refused(REFUSAL)
     elif field in CARRIERS or (field == "data" and owner in CARRIERS):

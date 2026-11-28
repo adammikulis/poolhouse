@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import harnessing, hub
+from poolhouse import harnessing, hub, provision
 from poolhouse.claude import DEFAULT_PORT, DEFAULT_SLOTS, alias_of, environment
 from poolhouse.guard import start
 from poolhouse.guard.hooks import sdk_guard, sdk_hooks
@@ -46,14 +46,13 @@ def confined_bash() -> dict[str, Any]:
 
 
 def sdk() -> Any:
-    """The SDK module. Every full install carries it, so its absence is a defect of this install."""
+    """The SDK module. Every full install carries it; one that lacks it installs it the first time it is used."""
     try:
-        import claude_agent_sdk
+        return provision.module("claude_agent_sdk", "claude")
     except ImportError as why:
         raise ImportError(
-            "this poolhouse install is defective: it lacks the Claude Agent SDK (claude-agent-sdk, "
-            "which bundles the Claude Code binary) that every full install carries") from why
-    return claude_agent_sdk
+            "this poolhouse install is defective: it lacks the Claude Agent SDK (claude-agent-sdk, which bundles the "
+            f"Claude Code binary) that every full install carries, and it could not be installed: {why}") from why
 
 
 @dataclass
@@ -87,6 +86,14 @@ class Answer:
     """For a run in the confinement, what its publications came to (`isolation.workspace.Published`); None for a run that publishes nothing."""
     tried: bool = False
     """Whether the run called a tool that changes files."""
+    untested: str = ""
+    """For a delegate in the confinement, why the preflight could not start the project's tests there; empty when it could, or had none."""
+    refused_writes: tuple[Any, ...] = ()
+    """For a delegate that edits, the writes it was refused (`delegate_refusals.Refused`)."""
+    wrote: bool = False
+    """For a delegate with no sandbox, whether any writing call went through."""
+    review: Any = None
+    """For a delegate whose work was self-checked, what that came to (`delegate_review.Outcome`); None for one that was not."""
 
 
 class Harness:
@@ -183,7 +190,8 @@ def session(model: str, *, want: harnessing.Want | None = None, offline: bool = 
     if config is None:
         leasing = say if leases.already_up(found, want.port) is None else (lambda _line: None)
         config = harnessing.config_for(found, want, leasing)
-        if not harnessing.admitted(found, config.serving.context, say, kv=config.serving.cache_type):
+        if not config.serving.engine and not harnessing.admitted(found, config.serving.context, say,
+                                                                 kv=config.serving.cache_type):
             raise ValueError("the model configuration exceeds this device's wired-memory limit")
         if patched is not None:
             leasing("this model's template refuses a system message after the first; serving "

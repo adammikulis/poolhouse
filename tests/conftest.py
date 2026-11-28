@@ -52,6 +52,8 @@ os.environ.setdefault("POOLHOUSE_GUARD_JUDGE", "off")
 sys.path.insert(0, str(REPO / "src"))
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["POOLHOUSE_RUNTIME_ENSURE"] = "off"
+# no test, and no command a test starts, installs a package or downloads a tool at first use (`poolhouse.provision`)
+os.environ["POOLHOUSE_INSTALL_AT_NEED"] = "off"
 sys.path.insert(0, str(REPO / "scripts"))
 
 
@@ -89,6 +91,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
+import testsecrets  # noqa: E402
 import testslots  # noqa: E402
 import walkbound  # noqa: E402
 from daemon_guard import daemons_stop_with_the_test  # noqa: E402,F401  (an autouse fixture)
@@ -96,18 +99,21 @@ from environ_guard import (  # noqa: E402,F401  (autouse fixtures)
     environment_is_restored,
     nodes_stop_with_this_process,
 )
-from machine_guard import signals_refused  # noqa: E402,F401  (an autouse fixture)
+from machine_guard import installed_ports, signals_refused  # noqa: E402,F401  (an autouse fixture)
 from network_guard import nothing_beyond_loopback  # noqa: E402,F401  (an autouse fixture)
 from signal_guard import signal_handlers_are_restored  # noqa: E402,F401  (an autouse fixture)
 from system_guard import no_system_probes  # noqa: E402,F401  (an autouse fixture)
 from testoptions import pytest_addoption  # noqa: E402,F401  (the suite's tier options)
 
+from poolhouse import loopback_window, sandbox  # noqa: E402
 from poolhouse.http import Server  # noqa: E402
 from poolhouse.testing import live  # noqa: E402
 from poolhouse.testing.fakes import (  # noqa: E402
     LLAMA_SERVER_HELP as LLAMA_SERVER_HELP,
     fake_binary as fake_binary,
 )
+
+loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
 testslots.pin_slots_dir()
 """The machine-wide slot directory, fixed before the session moves ``HOME`` so every worker and
@@ -546,6 +552,7 @@ def _no_real_cache_or_ports(monkeypatch, tmp_path):
 
 
 from real_machine_guard import _keyring_never_resolves_a_real_backend  # noqa: E402, F401
+from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (without `scripts/test` too)
 
 REAL_KEYSTORES = (("macOS", "Keyring"), ("SecretService", "Keyring"), ("Windows", "WinVaultKeyring"),
                   ("kwallet", "DBusKeyring"), ("libsecret", "Keyring"))
@@ -731,6 +738,8 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
+    testsecrets.withhold_credentials()
+    testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()
     config.addinivalue_line(
         "markers",
@@ -755,7 +764,8 @@ def _call_site() -> str:
 
 @pytest.fixture(autouse=True)
 def _no_real_ports(request):
-    """No test binds a privileged or 8080-8099 port, or connects to one on loopback: the call is refused, and the test fails.
+    """No test binds a privileged or 8080-8099 port, or connects on loopback to 8080-8099 or to a port the machine's model servers and installed
+    Poolhouse services listen on: the call is refused, and the test fails.
 
     2026-09-03: a test started a fake server on the default port through the real
     backend and killed the real Flash-Next that had been reading textbooks for
@@ -768,6 +778,7 @@ def _no_real_ports(request):
         yield []
         return
 
+    installed_ports()   # read before the test can replace what lists the processes
     violations: list[str] = []
     real_bind = socket.socket.bind
     real_connect = socket.socket.connect
@@ -788,7 +799,7 @@ def _no_real_ports(request):
         def go(self, address):
             if isinstance(address, tuple) and len(address) >= 2:
                 host, port = address[0], address[1]
-                if host in ("127.0.0.1", "localhost", "::1", "") and port in _GUARDED_PORTS:
+                if host in ("127.0.0.1", "localhost", "::1", "") and (port in _GUARDED_PORTS or port in installed_ports()):
                     refuse(f"connect to {host}:{port}")
             return real(self, address)
         return go
@@ -1284,15 +1295,21 @@ def seatbelt_modules() -> frozenset[str]:
                      if line.split("#")[0].strip())
 
 
+NO_NESTED_BOX = "this module starts its own Seatbelt box, which a process already in one cannot do (sandbox_apply is refused)"
+
+
 def pytest_collection_modifyitems(config, items) -> None:
     """Mark the modules in ``heavy-modules.txt`` and ``seatbelt-modules.txt``, skip the live tests nobody switched on, leave
     the slow tests out unless --slow, the scans out unless --gate, the redteam out unless --redteam, real_model out unless --real-model."""
     heavy, seatbelt = heavy_modules(), seatbelt_modules()
+    boxed = sandbox.confined()
     for item in items:
         if Path(str(item.fspath)).name in heavy:
             item.add_marker(pytest.mark.heavy)
         if (Path(str(item.fspath)).as_posix().removeprefix(Path(__file__).parent.as_posix() + "/")) in seatbelt:
             item.add_marker(pytest.mark.seatbelt)
+            if boxed:
+                item.add_marker(pytest.mark.skip(reason=NO_NESTED_BOX))
         reason = live.skip_reason((m.name for m in item.iter_markers()), os.environ)
         if reason:
             item.add_marker(pytest.mark.skip(reason=reason))
