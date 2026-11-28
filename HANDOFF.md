@@ -8,8 +8,6 @@ A row's sessions for the local model are cards in [docs/cards](docs/cards/README
 
 ## 1. Speed of the local model (active)
 
-The local delegate takes no work until rows 1 to 4 here are landed and installed, or measured and dropped.
-
 | Order | Item | Next | Where |
 |---|---|---|---|
 | 1 | A long delegate run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long delegate task as the live proof | #113 |
@@ -91,10 +89,16 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Item | State | Where |
 |---|---|---|
 | Lead agents installing login units | Decided, not built; open findings are in the document | `docs/agent-login-unit-install.md` |
+| The first source repository of the runtime deploy is any process's choice | With no recorded source (or a checkout that has vanished) the sandbox-excluded `poolhouse runtime ensure --checkout PATH` records PATH and builds it outside the sandbox, build backend and smoke included, and a held `runtime.deploy` gate no longer closes that (it did before the gate left `ensure`). The installers run `ensure` under `POOLHOUSE_NONINTERACTIVE`, which is an agent marker, so refusing marked processes would stop an unattended install: decide what makes the first source the installer's or a person's (a path the installer passes and the account confirms, or a build of it inside the sandbox's confinement), and test that a process an agent started cannot choose it (`docs/runtime-deploy-attack.md`, "First use", states the gap) | `src/poolhouse/runtime_trust.py` (`primary_for`), `docs/runtime-deploy-attack.md` |
+| Nothing prunes scratch clones registered as projects | Follow-up from #170: the limit is 256 projects; remove the projects whose folder is gone, and say what happens when the limit is reached, with a test | `src/poolhouse/board/place.py`, `src/poolhouse/workspace/board_cli.py` |
+| Any workspace command in an unknown repository hosts a board that syncs to pool devices under the folder's name | Follow-up from #170: decide whether a repository the person did not add is hosted and synced by default, and test the answer | `src/poolhouse/workspace/board_cli.py`, `tests/test_board_first_command.py` |
+| Outside a project a subagent is still refused and Codex has no device session | Follow-up from #170: `session.device` serves a session with no project, but not these two; give each a device session or refuse it with the reason, with tests | `src/poolhouse/board/session.py`, `tests/test_board_first_command.py` |
+| A session with no agent name gets a different name on the pool board | Follow-up from #170: use one name for one session on every board, with a test | `src/poolhouse/board/session.py`, `src/poolhouse/board/founding.py` |
 | A refused or shut-down pool is deleted after 3 days; a compromised pool is sealed read-only and never restorable | Not built | `docs/design-phone-free-pools.md` |
 | Session credential sandbox | Finish and prove it | `docs/agent-sandbox.md` |
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
+| `serve()` resolves a draft head or projector asked for as `auto` | `serve(model, draft="auto")` and `mmproj="auto"` hand the word to llama-server, which fails to open a file of that name (issue #40, item 2): resolve both before the lease, with a test | `src/poolhouse/serve/manager.py` |
 | Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata sandbox and Windows install check | `POOLHOUSE_SANDBOX_SERVE` is refused for this engine, Windows runs it unconfined, and no CI job installs it | `src/poolhouse/serve/confined.py` |
 | Strata engine choice in the app and delegates | Both serve llama.cpp unless a Strata server is already up, which a session or delegate then takes; no start control in the app, no `poolhouse-delegate start --engine` | `src/poolhouse/fleet/serving.py` |

@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import node_binary, node_join, runtime
+from poolhouse import node_binary, node_join, node_launch
 from poolhouse.board.terminal import terminal_id
 from poolhouse.node_health import call
 
@@ -103,18 +103,18 @@ def step_platform(c: Check) -> Step:
 
 
 def step_binary(c: Check) -> Step:
-    if c.binary is None and runtime.selection_prefix() is None:
-        root = Path(__file__).resolve().parents[2]
-        try:
-            c.binary = node_binary.build(root)
-        except (OSError, node_binary.NodeBinaryError) as exc:
-            return Step("binary", False, str(exc)[:200], "install Rust (https://rustup.rs) and run: cargo build --release -p poolhouse-node (in app/), then pass --binary app/target/release/poolhouse-node")
+    """A node binary for this device: the one given, else the selected runtime's, else one built from this checkout (`node_launch.provide`)."""
     if c.binary is not None:
         try:
             node_join.pin_binary(c.state, c.binary)
         except OSError as exc:
             return Step("binary", False, str(exc), "pass --binary with the poolhouse-node you built")
-    return Step("binary", True, str(c.binary or "the selected runtime's node"))
+        return Step("binary", True, str(c.binary))
+    try:
+        node_launch.provide(c.state)
+    except (OSError, node_binary.NodeBinaryError) as exc:
+        return Step("binary", False, str(exc)[:300], "install Rust from https://rustup.rs if that is what is missing, then run this again")
+    return Step("binary", True, "the node chosen for this device, or the selected runtime's")
 
 
 def step_node(c: Check) -> Step:

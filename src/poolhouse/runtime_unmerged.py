@@ -22,6 +22,10 @@ class Approval:
     branch: str
     actor: str
 
+    def check(self, primary: Path, commit: str) -> None:
+        """Raise `DeployError` unless this approval still covers `commit` of `primary`."""
+        validate(self, primary, commit)
+
 
 def current_actor(primary: Path, client: board.client.Client | None = None):
     """The authenticated main agent of this exact source project, without starting a node."""

@@ -131,7 +131,7 @@ print(f"{cap.cpu_slots - cap.cpu_slots_leased} of {cap.cpu_slots} slots free, {c
 ## ph.board: one board per project, shared by every device
 
 A board belongs to a project (the repository a directory belongs to) and syncs to every device of the pool.
-`ph.board(...)` is `ph.board.connect(...)`. Connecting, identity lookup and script registration do not create projects. Project creation belongs to explicit project setup; an existing project is inferred from the current directory without extra arguments.
+`ph.board(...)` is `ph.board.connect(...)`. Connecting, identity lookup and script registration do not create projects. Project creation belongs to explicit project setup; an existing project is inferred from the current directory without extra arguments. The one exception is the `poolhouse-workspace` command line: the first command run in a git repository the node does not hold registers it as a project (and the harness's native session on it), so no setup step comes before it. What belongs to the device (the tests it takes or sends) needs no project at all: it runs as the session's own session on the device's board.
 
 | Name | Contract |
 |---|---|

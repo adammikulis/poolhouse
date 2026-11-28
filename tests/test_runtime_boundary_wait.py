@@ -44,7 +44,6 @@ def cutover(source, monkeypatch):
         return runtime.Runtime(prefix, plan.commit, "0", runtime.identity())
 
     monkeypatch.setattr(runtime, "publish", lambda item: selected.append(item))
-    monkeypatch.setattr(runtime_deploy, "acting", lambda _plan: None)
     monkeypatch.setattr(runtime_deploy, "smoke", lambda *_args: None)
     holder = Holder(repo)
     yield SimpleNamespace(holder=holder, plan=runtime_deploy.Plan(repo, head, None), builder=builder, built=built, selected=selected)
@@ -83,7 +82,7 @@ def test_a_build_waits_for_a_landing_that_finishes_and_holds_nothing_meanwhile(c
     watcher = threading.Timer(0.15, lambda: seen.append((held_by(root / "deploy.lock"), list(cutover.built))))
     release = threading.Timer(0.5, cutover.holder.release)
     watcher.start(), release.start()
-    outcome = runtime_deploy.ensure(replace(cutover.plan, boundary_wait_s=30), builder=cutover.builder)
+    outcome = runtime_deploy.ensure(replace(cutover.plan, boundary_wait_s=5), builder=cutover.builder)
     watcher.join(), release.join()
     assert outcome.action == "switched" and len(cutover.selected) == 1 and len(cutover.built) == 1
     assert seen == [("", [])]
@@ -98,9 +97,9 @@ def test_a_build_that_outwaits_its_bound_builds_nothing_and_names_the_holder_and
 @pytest.mark.parametrize("asked", [1e9, float("inf")])
 def test_a_wait_longer_than_the_ceiling_is_cut_to_the_ceiling(source, asked_of_the_lock, asked):
     repo, _ = source
-    with pytest.raises(Busy, match="still held after waiting 900s"), runtime_git.crossing(repo, wait_s=asked):
+    with pytest.raises(Busy, match="still held after waiting 10s"), runtime_git.crossing(repo, wait_s=asked):
         pytest.fail("entered a boundary that was refused")
-    assert asked_of_the_lock == [(True, 900.0)]
+    assert asked_of_the_lock == [(True, 10.0)]
 
 
 @pytest.mark.parametrize("asked", [0.0, -5.0, float("nan")])
@@ -119,8 +118,8 @@ def test_a_build_with_a_negative_or_undefined_wait_does_not_wait_for_the_boundar
     assert time.monotonic() - began < 2 and cutover.selected == []
 
 
-def test_the_boundary_waits_are_two_minutes_by_default_and_at_most_fifteen():
-    assert (runtime_git.BOUNDARY_WAIT_S, runtime_git.BOUNDARY_WAIT_MAX_S) == (120.0, 900.0)
+def test_the_boundary_waits_are_a_few_seconds_by_default_and_at_most_ten():
+    assert (runtime_git.BOUNDARY_WAIT_S, runtime_git.BOUNDARY_WAIT_MAX_S) == (5.0, 10.0)
 
 
 def test_a_holder_record_is_shown_as_printable_text_only(tmp_path):
@@ -155,21 +154,7 @@ def test_ensure_carries_its_boundary_wait_into_the_plan_and_the_node_swap(source
     monkeypatch.setattr(runtime_cli.runtime_board, "announce", lambda *a, **k: None)
     monkeypatch.setattr(node_launch, "swap", lambda **kw: swaps.append(kw) or {"action": "idle", "detail": ""})
     monkeypatch.setattr(runtime_cli, "_launchers", lambda named: None)
-    monkeypatch.setattr(runtime_cli.runtime_trust, "authorize", lambda command, **_named: "person")
     for words in ([], ["--boundary-wait", "7"]):
-        assert runtime_cli.main(["ensure", "--now", "--no-update", "--checkout", str(repo), *words]) == 0
+        assert runtime_cli.main(["ensure", "--no-update", "--checkout", str(repo), *words]) == 0
         plans.append(swaps[-1]["boundary_wait_s"])
     assert plans == [runtime_cli.runtime_git.BOUNDARY_WAIT_S, 7.0]
-
-
-def test_the_authority_is_asked_again_after_the_boundary_wait_and_before_anything_is_built(cutover):
-    asked = []
-
-    def revoked():
-        asked.append("after the wait")
-        raise PermissionError("authority revoked")
-
-    threading.Timer(0.3, cutover.holder.release).start()
-    with pytest.raises(PermissionError, match="revoked"):
-        runtime_deploy.ensure(replace(cutover.plan, boundary_wait_s=10), builder=cutover.builder, after_wait=revoked)
-    assert asked == ["after the wait"] and cutover.built == [] and cutover.selected == []

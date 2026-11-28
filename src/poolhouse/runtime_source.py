@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
-from poolhouse import caller, runtime_git, runtime_unmerged
+from poolhouse import caller, runtime_git
 from poolhouse.runtime_git import COMMIT as COMMIT, DeployError as DeployError, git as git
 
 FLOOR = "packaging/runtime-floor"
+
+
+@runtime_checkable
+class Reviewed(Protocol):
+    """An independent approval of one exact unmerged commit, built by the caller that holds the review."""
+
+    commit: str
+
+    def check(self, primary: Path, commit: str) -> None:
+        """Raise `DeployError` unless the approval still covers `commit` of `primary`."""
 
 
 class Unpublished(DeployError):
@@ -29,7 +40,7 @@ def resolve_commit(checkout: Path, ref: str = "HEAD") -> str:
     return commit
 
 
-def admit(checkout: Path, commit: str, *, allow_unmerged: bool | runtime_unmerged.Approval = False) -> None:
+def admit(checkout: Path, commit: str, *, allow_unmerged: bool | Reviewed = False) -> None:
     """Require published source or exact reviewed deployment authority."""
     runtime_git.primary(checkout)
     branch = git(checkout, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
@@ -39,9 +50,9 @@ def admit(checkout: Path, commit: str, *, allow_unmerged: bool | runtime_unmerge
         raise DeployError("the primary checkout must be on its development branch")
     if allow_unmerged:
         if caller.marked():
-            if not isinstance(allow_unmerged, runtime_unmerged.Approval):
+            if not isinstance(allow_unmerged, Reviewed):
                 raise DeployError("an agent needs an exact reviewed runtime approval")
-            runtime_unmerged.validate(allow_unmerged, checkout, commit)
+            allow_unmerged.check(checkout, commit)
         return
     for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
         published = resolve_commit(checkout, ref)
@@ -61,5 +72,3 @@ def parse_epoch(text: str) -> int:
 def floor_of(checkout: Path, commit: str) -> int:
     """The lowest runtime epoch the source at `commit` accepts."""
     return parse_epoch(git(checkout, "show", f"{commit}:{FLOOR}", check=False))
-
-
