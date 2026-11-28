@@ -129,11 +129,13 @@ def stand_ins(folder: Path, monkeypatch, open_prs: tuple[str, ...] = (), claims:
     return log
 
 
-def orphan(cwd: Path, environment: dict[str, str] | None = None) -> psutil.Process:
-    """A sleeping process in ``cwd`` whose parent has exited, as a server a finished test run left behind."""
-    code = ("import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], "
+def orphan(cwd: Path, environment: dict[str, str] | None = None, *words: str) -> psutil.Process:
+    """A sleeping process in ``cwd`` whose parent has exited, as a server a finished test run left behind; ``words`` are
+    further words of its command line."""
+    code = ("import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', *sys.argv[1:]], "
             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid)")
-    done = subprocess.run([sys.executable, "-c", code], cwd=cwd, env=environment, capture_output=True, text=True, check=True)
+    done = subprocess.run([sys.executable, "-c", code, *words], cwd=cwd, env=environment, capture_output=True, text=True,
+                          check=True)
     process = psutil.Process(int(done.stdout))
     end = time.monotonic() + 10
     while process.ppid() != 1 and time.monotonic() < end:

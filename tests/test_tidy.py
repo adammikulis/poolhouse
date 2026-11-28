@@ -124,6 +124,18 @@ def test_an_orphan_no_test_started_is_never_stopped(project):
         end(left)
 
 
+def test_only_a_node_fixtures_state_folder_marks_a_process_as_a_tests(project):
+    path = project.tree("agent-node")
+    plain = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+    started = [orphan(path, plain, word) for word in
+               ("/tmp/mlx/node", "/tmp/mlx-community/model", "/tmp/mlab12cd_9/node", "/private/tmp/mlab12cd_9/node")]
+    try:
+        assert {each.pid for each in leftovers.found(path)} == {each.pid for each in started[2:]}
+    finally:
+        for each in started:
+            end(each)
+
+
 def test_a_process_of_a_running_test_is_left_alone(project):
     path = project.tree("busy")
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=path)

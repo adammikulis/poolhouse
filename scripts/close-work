@@ -160,6 +160,9 @@ class Closing:
         keep = [str(path)] if running else []
         if not clean:
             return keep
+        if not free or self.occupied():    # before the mark: a finished tree is the tidy's to take
+            self.left(f"{path} was not removed: another agent holds or works in it")
+            return [str(path)]
         if not running:    # a running agent's tree is finished by its stop, not while it still works there
             trees.finish(primary, path, self.agent)
         row = next(row for row in trees.rows(primary, 0.0) if row["path"] == str(path))
@@ -169,9 +172,6 @@ class Closing:
         if running:
             self.say("tree: the harness holds it while you run; it and its branch are removed when this agent stops")
             return keep
-        if not free or self.occupied():
-            self.left(f"{path} was not removed: another agent holds or works in it")
-            return [str(path)]
         os.chdir(primary)
         try:
             done = trees.close(primary, path, ("landed", ""))

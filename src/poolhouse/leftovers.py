@@ -8,6 +8,7 @@ test run works in the checkout and none is above the process. This process and t
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import psutil
@@ -18,7 +19,8 @@ __all__ = ["found", "own", "stop"]
 
 RUNNERS = ("pytest", "py.test")
 VARIABLES = ("PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_VERSION")
-FOLDERS = ("/tmp/ml", "/private/tmp/ml")  # noqa: S108 - where the node fixtures keep a test node's state
+NODE_STATE = re.compile(r"(?:/private)?/tmp/ml[a-z0-9_-]{8,}/node(?:/|$)")
+"""A test node's state folder as the node fixtures make it: `ml`, `mkdtemp`'s eight characters or more, then `node`."""
 PYTEST_FOLDER = "pytest-of-"
 GRACE_S = 5.0
 
@@ -42,7 +44,7 @@ def _runs_tests(command: list[str]) -> bool:
 
 
 def _from_a_test(process: psutil.Process, command: list[str]) -> bool:
-    if any(PYTEST_FOLDER in word or word.startswith(FOLDERS) for word in command):
+    if any(PYTEST_FOLDER in word or NODE_STATE.match(word) for word in command):
         return True
     try:
         environment = process.environ()

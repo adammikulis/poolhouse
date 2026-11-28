@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 import pytest
-from close_work_kit import DEV, ENV, REPO, Project, commit, stand_ins
+from close_work_kit import DEV, ENV, REPO, Project, commit, end, gone, orphan, stand_ins
 
 from poolhouse import delegate_tree, tidy, trees
 from poolhouse.workspace import codex_hooks
@@ -105,6 +105,18 @@ def test_close_work_leaves_a_tree_another_agent_claims(project, stubs, tmp_path,
     done = close(project, project.root, str(path), POOLHOUSE_WORKSPACE_AGENT="claude-me")
     assert done.returncode == 3 and path.exists() and "claude-other holds" in done.stdout, done.stdout + done.stderr
     assert "release" not in log.read_text() and "theirs" in project.branches()
+    assert not trees.finished(project.root), "a tree another agent holds must not be marked for the tidy to take"
+
+
+def test_close_work_does_not_finish_a_tree_another_process_works_in(project, stubs):
+    path = project.landed("busy")
+    left = orphan(path, {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")})
+    try:
+        done = close(project, project.root, str(path))
+        assert done.returncode == 3 and path.exists() and not gone(left), done.stdout + done.stderr
+        assert not trees.finished(project.root), "a tree in use must not be marked for the tidy to take"
+    finally:
+        end(left)
 
 
 def test_close_work_from_outside_leaves_a_running_helpers_locked_tree(project, stubs):
@@ -185,8 +197,10 @@ def test_a_git_merge_starts_the_tidy(project, tmp_path):
     assert done.returncode == 0 and "-m poolhouse.tidy --background" in log.read_text()
 
 
-def test_the_skill_only_invokes_the_command_and_claude_reads_the_same_file():
+def test_the_skill_only_invokes_the_command_and_claude_is_pointed_at_it_without_a_link():
     skill = REPO / ".agents" / "skills" / "close-work" / "SKILL.md"
-    linked = REPO / ".claude" / "skills" / "close-work" / "SKILL.md"
-    assert linked.read_text() == skill.read_text() and "scripts/close-work" in skill.read_text()
+    pointer = REPO / ".claude" / "skills" / "close-work" / "SKILL.md"
+    assert not pointer.parent.is_symlink() and not pointer.is_symlink(), "the wheel build refuses a link (poolhouse.safenames)"
+    assert pointer.read_text().split("---\n")[1] == skill.read_text().split("---\n")[1], "one name and description for both"
+    assert ".agents/skills/close-work/SKILL.md" in pointer.read_text() and "scripts/close-work" in skill.read_text()
     assert not (REPO / ".agents" / "skills" / "worktree-cleanup").exists()
