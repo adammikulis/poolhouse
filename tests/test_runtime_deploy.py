@@ -1,4 +1,4 @@
-"""Continuous runtime deploy: build, smoke, atomic switch, recovery, rollback, collection, claims and the board."""
+"""Continuous runtime deploy: build, smoke, atomic switch, recovery, rollback and collection on a machine with no board; the board is told best-effort."""
 
 from __future__ import annotations
 
@@ -24,8 +24,7 @@ from poolhouse import (
     runtime_launchers,
     runtime_store,
 )
-from poolhouse.board import place, session as board_session
-from poolhouse.board.client import Denied, Quota
+from poolhouse.board import place
 from poolhouse.board.session import AGENT_ENV
 from poolhouse.fleet import runtime_wheel
 from poolhouse.lock import only_one
@@ -52,8 +51,24 @@ def commit(repo, name, text="x"):
 
 
 @pytest.fixture
-def world(request, tmp_path, monkeypatch):
-    """A source checkout, a launcher directory and a board whose agent `runtime-agent` is the one deploying.
+def world(tmp_path, monkeypatch):
+    """A source checkout and a launcher directory on a machine with no board, no node and no agent."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.delenv("POOLHOUSE_RUNTIME_ENSURE", raising=False)
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "dev")
+    (repo / "src" / "poolhouse").mkdir(parents=True)
+    (repo / "src" / "poolhouse" / "__init__.py").write_text("")
+    launchers = tmp_path / "bin"
+    launchers.mkdir(mode=0o700)
+    return repo, launchers, tmp_path
+
+
+@pytest.fixture
+def board_world(request, world, monkeypatch):
+    """`world` on a board whose agent `runtime-agent` is the one deploying.
 
     The node's folder is made at the real path of /tmp, which on macOS is a symbolic link a runtime path may not hold."""
     made = tempfile.mkdtemp
@@ -63,27 +78,18 @@ def world(request, tmp_path, monkeypatch):
 
     monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
     workspace_node = request.getfixturevalue("workspace_node")
-    monkeypatch.setenv("PIP_NO_INDEX", "1")
-    monkeypatch.delenv("POOLHOUSE_RUNTIME_ENSURE", raising=False)
     monkeypatch.setitem(NODE, "binary", workspace_node.binary)
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "dev")
-    (repo / "src" / "poolhouse").mkdir(parents=True)
-    (repo / "src" / "poolhouse" / "__init__.py").write_text("")
-    launchers = tmp_path / "bin"
-    launchers.mkdir(mode=0o700)
     monkeypatch.delenv("POOLHOUSE_BOARD", raising=False)
-    workspace_node.board = place.resolve(workspace_node.client, repo)
+    workspace_node.board = place.resolve(workspace_node.client, world[0])
     monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
     monkeypatch.setenv(AGENT_ENV, workspace_node.member("runtime-agent").name)
-    monkeypatch.chdir(repo)
-    return repo, launchers, tmp_path
+    monkeypatch.chdir(world[0])
+    return world
 
 
 @pytest.fixture
-def agent(world, workspace_node):
-    """The member of the board that deploys in ``world``."""
+def agent(board_world, workspace_node):
+    """The member of the board that deploys in `board_world`."""
     return workspace_node.members["runtime-agent"]
 
 
@@ -126,7 +132,7 @@ def builder(hook_code=0, log=None, epoch=0):
 
 
 def plan_for(repo, launchers, **kw):
-    return runtime_deploy.Plan(repo, runtime_deploy.resolve_commit(repo), launchers, wait_s=kw.pop("wait_s", 2), **kw)
+    return runtime_deploy.Plan(repo, runtime_deploy.resolve_commit(repo), launchers, **kw)
 
 
 def launcher_output(launchers):
@@ -228,7 +234,7 @@ def test_runtimes_below_the_floor_are_replaced_and_rejected(world):
     (repo / "packaging").mkdir()
     head = commit(repo, "packaging/runtime-floor", "2\n")
     assert runtime_deploy.floor_of(repo, head) == 2 and runtime_deploy.floor_of(repo, old) == 0
-    plan = runtime_deploy.Plan(repo, head, launchers, floor=2, wait_s=2)
+    plan = runtime_deploy.Plan(repo, head, launchers, floor=2)
     assert runtime_deploy.healthy(plan) is None
     outcome = runtime_deploy.ensure(plan, builder=builder(epoch=2))
     assert outcome.action == "switched" and runtime_store.selection()["commit"] == head
@@ -268,36 +274,6 @@ def test_collection_keeps_the_newest_verified_and_never_a_tree_a_process_runs_in
     assert prefixes[0].exists() and prefixes[4].exists() and prefixes[5].exists()
 
 
-def owner_of(session, target):
-    """The name of the session that holds the install claim on ``target``, or None."""
-    return next((c.owner for c in session.claims("install") if c.key == str(target)), None)
-
-
-def test_a_live_owner_of_the_install_claim_blocks_and_a_dead_owner_is_recovered(world, workspace_node, agent, tmp_path):
-    deployer = workspace_node.session(agent)
-    other = workspace_node.session(workspace_node.member("someone-else"))
-    gone = workspace_node.session(workspace_node.member("gone"))
-    target = tmp_path / "launchers"
-    target.mkdir()
-    other.claim("install", str(target), ttl_s=600, pid=os.getpid())
-    with pytest.raises(runtime_deploy.DeployError, match=f"claimed by {other.name}"), \
-            runtime_deploy.owning([target], wait_s=0.2, who=deployer):
-        pass
-    other.release("install", str(target))
-    holder = subprocess.Popen(["sleep", "60"])
-    try:
-        gone.claim("install", str(target), ttl_s=600, pid=holder.pid)
-        with pytest.raises(runtime_deploy.DeployError, match=f"claimed by {gone.name}"), \
-                runtime_deploy.owning([target], wait_s=0.2, who=deployer):
-            pass
-    finally:
-        holder.kill()
-        holder.wait()
-    with runtime_deploy.owning([target], wait_s=5, who=deployer):
-        assert owner_of(deployer, target) == deployer.name
-    assert owner_of(deployer, target) is None
-
-
 def test_two_ensures_do_not_build_twice(world):
     repo, launchers, _ = world
     commit(repo, "a")
@@ -324,8 +300,8 @@ def announced(session):
     return [sent.entry.text for sent in session.outbox() if sent.entry.channel == "#announcements"]
 
 
-def test_outcomes_reach_the_board_as_announcements_and_failures_as_incidents(world, workspace_node, agent):
-    repo, launchers, _ = world
+def test_outcomes_reach_the_board_as_announcements_and_failures_as_incidents(board_world, workspace_node, agent):
+    repo, launchers, _ = board_world
     commit(repo, "a")
     me = workspace_node.session(agent)
     first = runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
@@ -580,7 +556,7 @@ def test_discarding_a_tree_unlaunches_it_even_when_deletion_fails(world, monkeyp
     assert prefix.exists() and not (prefix / "verified.json").exists() and runtime_store.rejected(prefix)
 
 
-def test_board_text_carries_only_full_hex_commits(world, workspace_node, agent):
+def test_board_text_carries_only_full_hex_commits(board_world, workspace_node, agent):
     me = workspace_node.session(agent)
     good = runtime_deploy.Outcome("recovered", "a" * 40)
     assert runtime_board.announce(good, "x; rm -rf /", me)
@@ -590,9 +566,9 @@ def test_board_text_carries_only_full_hex_commits(world, workspace_node, agent):
     assert len(announced(me)) == 1
 
 
-def test_a_switch_to_a_new_build_writes_no_announcement(world, workspace_node, agent):
+def test_a_switch_to_a_new_build_writes_no_announcement(board_world, workspace_node, agent):
     me = workspace_node.session(agent)
-    for action in ("switched", "superseded", "backoff", "busy", "held", "current"):
+    for action in ("switched", "superseded", "busy", "held", "current"):
         assert not runtime_board.announce(runtime_deploy.Outcome(action, "a" * 40), "b" * 40, me)
     assert announced(me) == []
 
@@ -617,7 +593,7 @@ def test_status_and_a_tracker_ensure_need_no_recorded_launcher_directory(world, 
     head = commit(repo, "a")
     assert runtime_cli.main(["status", "--checkout", str(repo)]) == 0
     assert not runtime.directory().exists()
-    outcome = runtime_deploy.ensure(runtime_deploy.Plan(repo, head, None, wait_s=2), builder=builder())
+    outcome = runtime_deploy.ensure(runtime_deploy.Plan(repo, head, None), builder=builder())
     assert outcome.action == "switched" and runtime_store.selection()["commit"] == head
     assert not list(launchers.iterdir())
 
@@ -635,78 +611,6 @@ def test_tests_cannot_write_launchers_outside_the_state_root_or_the_temporary_di
     with pytest.raises(OSError, match="outside the state root"):
         runtime_launchers.install(real.parent, chosen)
     assert not real.exists()
-
-
-def test_the_install_claim_is_held_by_the_acting_agent_and_rollback_needs_one(world, agent, monkeypatch):
-    repo, launchers, _ = world
-    commit(repo, "a")
-    seen = []
-    real = runtime_deploy.owning
-
-    def spy(paths, **kwargs):
-        seen.append(kwargs["who"].name if kwargs["who"] else None)
-        return real(paths, **kwargs)
-
-    monkeypatch.setattr(runtime_deploy, "owning", spy)
-    runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
-    assert seen and all(owner == agent.name for owner in seen)
-    commit(repo, "b")
-    runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
-    monkeypatch.delenv(AGENT_ENV)
-    with pytest.raises(runtime_deploy.DeployError, match="authenticated agent"):
-        runtime_deploy.rollback(plan_for(repo, launchers))
-
-
-def test_without_an_agent_ensure_and_recovery_run_unclaimed_and_post_nothing(world, monkeypatch):
-    repo, launchers, _ = world
-    commit(repo, "a")
-    runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
-    second = commit(repo, "b")
-    monkeypatch.delenv(AGENT_ENV)
-    seen = []
-    real = runtime_deploy.owning
-
-    def spy(paths, **kwargs):
-        seen.append(kwargs["who"])
-        return real(paths, **kwargs)
-
-    monkeypatch.setattr(runtime_deploy, "owning", spy)
-    assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "switched"
-    import shutil
-    shutil.rmtree(runtime_store.selection()["prefix"])
-    assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder(hook_code=3)).action == "recovered"
-    assert seen and all(who is None for who in seen)
-    assert not runtime_board.announce(runtime_deploy.Outcome("recovered", second), "", runtime_deploy.acting(plan_for(repo, launchers)))
-
-
-def test_the_acting_session_is_the_workspace_agent_and_collides_with_its_harness_claim(world, workspace_node, agent):
-    repo, launchers, _ = world
-    commit(repo, "a")
-    who = runtime_deploy.acting(plan_for(repo, launchers))
-    assert who.name == agent.name
-    target = world[2] / "area"
-    target.mkdir()
-    who.claim("install", str(target), ttl_s=600)
-    other = workspace_node.session(workspace_node.member("somebody-else"))
-    with runtime_deploy.owning([target], wait_s=0.1, who=who):
-        assert owner_of(who, target) == who.name
-        with pytest.raises(runtime_deploy.DeployError), runtime_deploy.owning([target], wait_s=0.1, who=other):
-            pass
-
-
-def test_the_acting_session_is_only_one_the_node_knows_on_the_board_of_the_checkout(world, workspace_node, agent, monkeypatch):
-    repo, launchers, _ = world
-    commit(repo, "a")
-    got = runtime_deploy.acting(plan_for(repo, launchers))
-    assert (got.name, got.board) == (agent.name, workspace_node.board)
-    assert runtime_deploy.acting(plan_for(repo, launchers, agent="no-such-agent")) is None
-    helper = workspace_node.member("helper", parent=agent)
-    assert runtime_deploy.acting(plan_for(repo, launchers, agent=helper.name)) is None
-    monkeypatch.setenv("POOLHOUSE_BOARD", "another-board")
-    assert runtime_deploy.acting(plan_for(repo, launchers)).name == agent.name
-    monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
-    workspace_node.session(helper).retire()
-    assert runtime_deploy.acting(plan_for(repo, launchers, agent=helper.name)) is None
 
 
 def test_a_symlinked_family_directory_is_never_listed_collected_or_deleted(world, tmp_path):
@@ -760,21 +664,6 @@ def test_a_failed_first_switch_restores_the_original_launcher_bytes_and_removes_
     assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "failed"
     assert (launchers / "poolhouse-workspace").read_text() == "original"
     assert [p.name for p in launchers.iterdir()] == ["poolhouse-workspace"]
-
-
-def test_a_commit_that_failed_is_not_rebuilt_for_ten_minutes_unless_forced_by_an_agent(world, monkeypatch):
-    repo, launchers, _ = world
-    commit(repo, "a")
-    built = []
-    assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder(hook_code=3, log=built)).action == "failed"
-    again = runtime_deploy.ensure(plan_for(repo, launchers), builder=builder(log=built))
-    assert again.action == "backoff" and len(built) == 1 and again.ok
-    assert runtime_deploy.ensure(plan_for(repo, launchers), force_build=True, builder=builder(log=built)).action == "switched"
-    runtime_store.write_state({"last_failure": {"commit": "f" * 40, "at": time.time(), "detail": "x"}})
-    commit(repo, "b")
-    monkeypatch.delenv("POOLHOUSE_WORKSPACE_AGENT")
-    with pytest.raises(runtime_deploy.DeployError, match="authenticated agent"):
-        runtime_deploy.ensure(plan_for(repo, launchers), force_build=True, builder=builder())
 
 
 def test_an_unset_state_root_is_refused_while_a_test_runs(world, monkeypatch, tmp_path):
@@ -854,13 +743,13 @@ def test_foreign_trees_survive_ensure_rollback_recovery_and_collection(world):
     assert all(not runtime_store.ours(prefix) for prefix in foreign)
 
 
-def test_a_tree_this_tool_created_is_marked_before_anything_else_and_stale_unverified_ones_are_collected(world, agent):
+def test_a_tree_this_tool_created_is_marked_before_anything_else_and_stale_unverified_ones_are_collected(world):
     repo, launchers, _ = world
     head = commit(repo, "a")
-    runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
+    runtime_deploy.ensure(plan_for(repo, launchers, agent="runtime-agent"), builder=builder())
     prefix = Path(runtime_store.selection()["prefix"])
     marker = json.loads((prefix / "created.json").read_text())
-    assert marker["tool"] == "poolhouse-runtime" and marker["command"] == "ensure" and marker["agent"] == agent.name
+    assert marker["tool"] == "poolhouse-runtime" and marker["command"] == "ensure" and marker["agent"] == "runtime-agent"
     assert marker["pid"] == os.getpid()
     ours = runtime.directory() / head / ("e" * 32)
     ours.mkdir(parents=True)
@@ -869,44 +758,7 @@ def test_a_tree_this_tool_created_is_marked_before_anything_else_and_stale_unver
     assert ours in runtime_store.collect({prefix})
 
 
-def test_install_reservation_holds_many_exact_paths_and_preserves_preheld_claim(workspace_node, tmp_path):
-    parent = workspace_node.member("reservation-parent")
-    who = workspace_node.session(workspace_node.member("reservation-child", parent=parent))
-    paths = [tmp_path / f"command-{n}" for n in range(43)]
-    who.claim("install", str(paths[0]), ttl_s=600, pid=os.getpid())
-    with pytest.raises(RuntimeError, match="body failed"), runtime_deploy.owning(paths, wait_s=0, who=who) as held:
-        assert held == frozenset(paths)
-        assert all(owner_of(who, path) == who.name for path in paths)
-        raise RuntimeError("body failed")
-    assert owner_of(who, paths[0]) == who.name
-    assert all(owner_of(who, path) is None for path in paths[1:])
-
-
-def test_install_reservation_foreign_board_conflict_takes_no_partial_claims(workspace_node, tmp_path):
-    who = workspace_node.session(workspace_node.member("reservation-local"))
-    made = board_session.register(workspace_node.client, "other-board",
-                                  board_session.Native("claude-sonnet-5-5", "claude-code", "reservation-foreign"))
-    foreign = board_session.Session(workspace_node.client, "other-board", made.token, made.name)
-    blocked, free = tmp_path / "blocked", tmp_path / "free"
-    foreign.claim("install", str(blocked), ttl_s=600, pid=os.getpid())
-    with pytest.raises(runtime_deploy.DeployError, match="other-board"), \
-            runtime_deploy.owning([free, blocked], wait_s=0, who=who):
-        pytest.fail("conflicted reservation entered")
-    assert owner_of(who, free) is None
-    assert owner_of(foreign, blocked) == foreign.name
-
-
-@pytest.mark.parametrize("error", [Denied("denied", "not authorized"), Quota("quota", "not admitted")])
-def test_install_reservation_never_enters_after_admission_refusal(workspace_node, tmp_path, monkeypatch, error):
-    who = workspace_node.session(workspace_node.member("reservation-refused"))
-    monkeypatch.setattr(board_session.Session, "reserve", lambda *args, **kwargs: (_ for _ in ()).throw(error))
-    with pytest.raises(type(error), match="not "), \
-            runtime_deploy.owning([tmp_path / "command"], wait_s=0, who=who):
-        pytest.fail("refused reservation entered")
-    assert not who.claims("install")
-
-
-@pytest.mark.parametrize("phase", ["settle", "build", "publish"])
+@pytest.mark.parametrize("phase", ["queued", "build", "publish"])
 def test_automatic_refresh_preserves_a_new_foreground_selection(world, monkeypatch, phase):
     repo, launchers, tmp = world
     first = commit(repo, "automatic-first")
@@ -938,15 +790,9 @@ def test_automatic_refresh_preserves_a_new_foreground_selection(world, monkeypat
             return result
         monkeypatch.setattr(runtime_launchers, "install", install_then_change)
     monkeypatch.setattr(runtime_deploy, "_recovered", lambda *a: pytest.fail("automatic refresh must not recover"))
-    if phase == "settle":
-        now = [0.0]
-
-        def sleep(seconds):
-            now[0] += seconds
-            runtime.publish(manual)
-        outcome = runtime_coalesce.coalesced(lambda: plan,
-                    lambda planned: runtime_deploy.ensure(planned, builder=build),
-                    runtime_coalesce.Pace(1, 1, lambda: now[0], sleep))
+    if phase == "queued":
+        runtime.publish(manual)
+        outcome = runtime_coalesce.following(plan, lambda: None, lambda planned: runtime_deploy.ensure(planned, builder=build))
     else:
         outcome = runtime_deploy.ensure(plan, builder=build)
     assert outcome.action == "superseded" and outcome.commit == desired

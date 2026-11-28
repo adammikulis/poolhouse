@@ -1,12 +1,12 @@
-"""A runtime deploy writes no board row: install claims are taken for the paths a cutover changes, after the build, the smoke and the
-boundary have all succeeded, and the node keeps them in its own table; a deploy that finds nothing to do takes none."""
+"""A runtime deploy writes no board row: it never touches the board, whatever its outcome, so a board that is present holds
+the same rows before and after."""
 
 from __future__ import annotations
 
 import pytest
-from test_runtime_deploy import agent, builder, commit, plan_for, world  # noqa: F401
+from test_runtime_deploy import agent, board_world, builder, commit, plan_for, world  # noqa: F401
 
-from poolhouse import runtime, runtime_deploy, runtime_git, runtime_store
+from poolhouse import runtime_deploy, runtime_git
 
 pytestmark = pytest.mark.slow
 pytest_plugins = ["node_kit"]
@@ -18,21 +18,8 @@ def rows(me) -> dict[str, int]:
     return {kind: len(me.read_all(kind=kind)) for kind in KINDS}
 
 
-def claimed_paths(monkeypatch) -> list:
-    """The paths every install claim of a deploy asks for, in order."""
-    seen: list = []
-    real = runtime_deploy.owning
-
-    def spy(paths, **kwargs):
-        seen.append(list(paths))
-        return real(paths, **kwargs)
-
-    monkeypatch.setattr(runtime_deploy, "owning", spy)
-    return seen
-
-
-def test_an_ensure_with_nothing_to_do_writes_no_row(world, workspace_node, agent):  # noqa: F811
-    repo, launchers, _ = world
+def test_an_ensure_with_nothing_to_do_writes_no_row(board_world, workspace_node, agent):  # noqa: F811
+    repo, launchers, _ = board_world
     commit(repo, "a")
     me = workspace_node.session(agent)
     assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "switched"
@@ -42,8 +29,8 @@ def test_an_ensure_with_nothing_to_do_writes_no_row(world, workspace_node, agent
     assert rows(me) == before
 
 
-def test_a_cutover_that_finds_the_boundary_held_claims_nothing_and_the_next_one_claims_once_and_writes_no_row(world, workspace_node, agent, monkeypatch):  # noqa: F811
-    repo, launchers, _ = world
+def test_a_cutover_that_finds_the_boundary_held_writes_no_row_and_the_next_one_switches(board_world, workspace_node, agent):  # noqa: F811
+    repo, launchers, _ = board_world
     commit(repo, "a")
     me = workspace_node.session(agent)
     runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
@@ -53,14 +40,12 @@ def test_a_cutover_that_finds_the_boundary_held_claims_nothing_and_the_next_one_
         for _ in range(3):
             assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "busy"
     assert rows(me) == before
-    asked = claimed_paths(monkeypatch)
     assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "switched"
-    assert len(asked) == 1 and len(asked[0]) == 2
     assert rows(me) == before
 
 
-def test_a_build_that_fails_its_smoke_writes_no_row(world, workspace_node, agent):  # noqa: F811
-    repo, launchers, _ = world
+def test_a_build_that_fails_its_smoke_writes_no_row(board_world, workspace_node, agent):  # noqa: F811
+    repo, launchers, _ = board_world
     commit(repo, "a")
     me = workspace_node.session(agent)
     runtime_deploy.ensure(plan_for(repo, launchers), builder=builder())
@@ -68,14 +53,3 @@ def test_a_build_that_fails_its_smoke_writes_no_row(world, workspace_node, agent
     before = rows(me)
     assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder(hook_code=3)).action == "failed"
     assert rows(me) == before
-
-
-def test_the_install_claims_cover_the_paths_the_cutover_changes_and_not_the_new_tree(world, agent, monkeypatch):  # noqa: F811
-    repo, launchers, _ = world
-    head = commit(repo, "a")
-    asked = claimed_paths(monkeypatch)
-    assert runtime_deploy.ensure(plan_for(repo, launchers), builder=builder()).action == "switched"
-    [paths] = asked
-    assert launchers in paths and runtime.directory() / "selected.json" in paths
-    assert not [path for path in paths if (runtime.directory() / head) in path.parents]
-    assert runtime_store.selection()["commit"] == head
