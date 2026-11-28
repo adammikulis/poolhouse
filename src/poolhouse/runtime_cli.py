@@ -165,6 +165,14 @@ def _audited(args: argparse.Namespace, command: str, commit: str, result: str, d
     runtime_trust.audit(command, commit, result, agent=who, detail=detail)
 
 
+def _node_on_selection() -> None:
+    """Start the node again when it advertises another build than the selected runtime's: a node keeps the build it was started
+    with, and a selection that needs no build would otherwise leave it behind its pool."""
+    if node_launch.behind():
+        moved = node_launch.swap()
+        say(f"node {moved['action']}: {moved['detail']}")
+
+
 def _ensure(args: argparse.Namespace) -> int:
     if getattr(args, "hook_refresh", False) and session_identity.is_live_child(
             cwd=_checkout(args.checkout), asserted_name=args.agent):
@@ -175,6 +183,8 @@ def _ensure(args: argparse.Namespace) -> int:
         raise runtime_deploy.DeployError("--allow-unmerged builds in the foreground")
     if args.allow_unmerged:
         _revived(args)
+    else:
+        _node_on_selection()
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
         _caught_up(args)
     plan = _planned(args)

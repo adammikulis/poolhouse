@@ -94,7 +94,7 @@ asks the account's Keychain for a key (the updater step's activity log did, and 
 | `direct-message` | a message to a session on another device reaches only that session |
 | `claim-pool-wide` | a branch claimed on one device is refused to every other device naming the holder, and can be taken once released |
 | `lease-queues` | an area held on one device queues the same request from another, and grants it when the holder lets go |
-| `build-stale` | one device on an older build shows `catching up` and takes no work; every other device shows it `older`, and nobody else is flagged |
+| `build-stale` | one device on an older build shows `catching up` and still grants its own sessions' leases; every other device shows it `older`, and nobody else is flagged |
 | `build-wire` | a device on another wire version is shown as needing an update with the command that fixes it |
 | `build-update` | the real updater on a stale device fetches a newer build from a local git origin (git is real; only the compile is replaced), moves the node onto it, and the pool then shows it current |
 | `join-order` | a chain forwards, a chain backwards and a star on the last device all end as one pool with one board |

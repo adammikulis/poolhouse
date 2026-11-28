@@ -1,7 +1,9 @@
 """Keep this device on the newest build its pool runs, automatically and without asking.
 
-A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no work.
-This brings it current at a safe boundary: never while a lease is held or queued or a runtime build runs. A source
+A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no test
+shard from another device, while its own sessions' work goes on. This brings it current without waiting for that work:
+a held or queued lease is on the node's disk and a model server is the serve broker's, so only a test shard run here
+for another device, which ends with the node, and a runtime build that is already running make it wait. A source
 checkout fast-forwards its development branch from its own origin and runs `runtime ensure` (build, health check, node
 swap, rollback); a release install takes the signed update path. A failed update selects the previous runtime again and
 waits before the same failure is tried again (15 seconds doubling to 5 minutes); a different failure, or a success, ends
@@ -76,12 +78,27 @@ def checkout_of() -> Path | None:
     return Path(str(named)) if named and (Path(str(named)) / ".git").exists() else None
 
 
+def selected_build() -> tuple[str, int]:
+    """The selected runtime's commit and order, which a node started now advertises; ("", 0) when the selection names no commit."""
+    commit = str(runtime_store.selection().get("commit", ""))
+    return (commit, count(commit, checkout_of())) if runtime.COMMIT.fullmatch(commit) else ("", 0)
+
+
 def node_args() -> list[str]:
     """The flags that tell a starting node which build it is: the selected runtime's commit and order, and whether it is pinned."""
-    commit = str(runtime_store.selection().get("commit", ""))
-    commit = commit if runtime.COMMIT.fullmatch(commit) else ""
-    args = ["--build-id", commit, "--build-seq", str(count(commit, checkout_of()))] if commit else []
+    commit, seq = selected_build()
+    args = ["--build-id", commit, "--build-seq", str(seq)] if commit else []
     return [*args, *(["--pinned"] if pinned() else [])]
+
+
+def advertises_other(said: dict) -> bool:
+    """Whether the node that answered ``said`` advertises another build than the selected runtime's. A node keeps the build it was
+    started with, so such a node has to be started again, also when its binary is the selected one. An order that cannot be told
+    (0) is not compared."""
+    commit, seq = selected_build()
+    if not commit or "build" not in said:
+        return False
+    return said["build"] != commit or (seq > 0 and said.get("build_seq") != seq)
 
 
 def newest(pool: dict) -> dict | None:
@@ -92,10 +109,10 @@ def newest(pool: dict) -> dict | None:
 
 
 def in_the_way(pool: dict) -> str:
-    """Why this device cannot be interrupted now, or ''."""
-    leases = pool.get("leases") or {}
-    if leases.get("held") or leases.get("queued"):
-        return f"a lease is held or queued ({leases.get('held', 0)} held, {leases.get('queued', 0)} queued)"
+    """Why this device cannot be updated now, or ''. A held or queued lease does not count: it is on the node's disk and survives
+    the node's restart. A test shard run here for another device ends with the node, and a stale device takes no new one."""
+    if shards := (pool.get("leases") or {}).get("shards"):
+        return f"{shards} test shard(s) run here for another device"
     lock = runtime.directory() / "deploy.lock"
     return f"a runtime build is running ({holder})" if lock.exists() and (holder := held_by(lock)) else ""
 
@@ -211,7 +228,7 @@ def _catch_up(steps: Steps, target: int, held: dict, now: float) -> Result:
         if code == 0:
             stage = "ensure"
             code, text = steps.ensure(checkout)
-    if code == 0 and (checkout is None or steps.selected() != previous):
+    if code == 0 and (checkout is None or steps.selected() != previous or count(steps.selected(), checkout) >= target):
         return _record(Result("updated", text[-200:], target), "", 0, 0.0, now)
     if previous and steps.selected() != previous:
         steps.rollback(previous)

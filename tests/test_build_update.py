@@ -1,4 +1,4 @@
-"""A device on an older build than its pool updates itself at a safe boundary, never mid-lease, and a pinned one is left alone."""
+"""A device on an older build than its pool updates itself, with its leases held, and a pinned one is left alone."""
 
 import subprocess
 from pathlib import Path
@@ -17,9 +17,9 @@ def member(seq, *, name="member", state="newer", fix="", me=False):
             "build_state": state, "fix": fix, "wire": 1}
 
 
-def pool(mine=5, *, theirs=9, held=0, queued=0, wire_fix=""):
+def pool(mine=5, *, theirs=9, held=0, queued=0, shards=0, wire_fix=""):
     return {"build": {"build": OLD, "build_seq": mine, "wire": 1, "state": "catching up" if theirs > mine else "current"},
-            "leases": {"held": held, "queued": queued},
+            "leases": {"held": held, "queued": queued, "shards": shards},
             "members": [member(mine, name="me", state="self", me=True), member(theirs, fix=wire_fix)]}
 
 
@@ -75,12 +75,25 @@ def test_the_update_runs_when_nothing_holds_a_lease_and_moves_the_selected_runti
 
 
 @pytest.mark.parametrize(("held", "queued"), [(1, 0), (0, 1)])
-def test_the_update_waits_while_a_lease_is_held_or_queued_and_runs_when_it_is_free(held, queued):
+def test_a_held_or_queued_lease_does_not_make_the_update_wait_because_it_survives_the_restart(held, queued):
     calls = Calls()
-    waiting = build_update.update_once(pool=pool(held=held, queued=queued), steps=calls.steps())
-    assert waiting.action == "waiting" and "lease" in waiting.detail and calls.log == []
+    assert build_update.update_once(pool=pool(held=held, queued=queued), steps=calls.steps()).action == "updated"
+    assert calls.log == ["fetch", "ensure"]
+
+
+def test_the_update_waits_while_a_test_shard_runs_here_for_another_device_and_runs_when_it_ended():
+    calls = Calls()
+    waiting = build_update.update_once(pool=pool(held=1, shards=1), steps=calls.steps())
+    assert waiting.action == "waiting" and "shard" in waiting.detail and calls.log == []
     assert build_update.update_once(pool=pool(), steps=calls.steps()).action == "updated"
     assert calls.log == ["fetch", "ensure"]
+
+
+def test_a_runtime_that_already_is_the_pools_build_is_not_recorded_as_a_failed_update(monkeypatch):
+    calls = Calls(switches=False)
+    monkeypatch.setattr(build_update, "count", lambda commit, checkout: 9)
+    assert build_update.update_once(pool=pool(theirs=9), steps=calls.steps()).action == "updated"
+    assert calls.selected == OLD and calls.log == ["fetch", "ensure"]
 
 
 def test_a_failed_health_check_selects_the_previous_runtime_again_and_backs_off_before_trying_again():
