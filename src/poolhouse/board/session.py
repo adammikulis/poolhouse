@@ -18,7 +18,7 @@ from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
-           "Sent", "Session", "connect", "find", "register", "revive"]
+           "Sent", "Session", "connect", "device", "find", "register", "revive"]
 
 AGENT_ENV = "POOLHOUSE_WORKSPACE_AGENT"
 SUBAGENT_ENV = "POOLHOUSE_SUBAGENT"
@@ -593,6 +593,18 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
     return actor
+
+
+def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
+    """The session for what belongs to this device and to no project (the tests it takes or sends, its pool): the caller's session on the project
+    its directory is in, else its own session on the device's board (`place.DEVICE`), which the harness's native session id registers by itself the
+    first time. No project is added and no directory needs to be one."""
+    node = client or Client()
+    try:
+        place.at_path(node, cwd or Path.cwd())
+    except Denied:
+        return connect(board=place.DEVICE, client=node)
+    return connect(cwd=cwd, client=node)
 
 
 def connect(*, token_file: str = "", agent: str = "", board: str = "", cwd: Path | None = None,
