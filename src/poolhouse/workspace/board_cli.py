@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import node_launch
-from poolhouse.board import credentials, person, person_key, session
+from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
 from poolhouse.command import flag
@@ -96,7 +96,8 @@ def connect(args: argparse.Namespace, *, notification: bool = False) -> Session 
             return None
         return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
     node = Client(state, person=person_key.provider(state, acting=person.acting(state)))
-    return session.connect(token_file=args.token_file, agent=args.agent, board=args.board, client=node)
+    board = place.resolve(node, Path.cwd(), args.board)  # the first command in a repository the node does not hold yet registers it as a project
+    return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
 
 
 def narrowed(s: Session, result: Any, named: str) -> Any:

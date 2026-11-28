@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import socket
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 import real_node_guard
-from conftest import changed_files, file_mtimes, truncated_logs
+from conftest import changed_files, file_mtimes, link_or_copy, truncated_logs
 
 from poolhouse.home import account_roots
 
@@ -226,3 +227,28 @@ def test_the_account_s_own_state_is_what_the_whole_run_refuses():
     assert real_node_guard.inside(str(account_roots()[0] / "node" / "node.sock"))
     assert not real_node_guard.inside(str(Path(os.environ["POOLHOUSE_HOME"]) / "node" / "node.sock"))
     assert socket.socket.connect.__module__ != "_socket", "the refusal is installed on every socket of this process"
+
+
+def test_a_folder_is_copied_where_the_account_may_not_make_a_link(tmp_path, monkeypatch):
+    """Windows without Developer Mode refuses `symlink_to` with WinError 1314: the run goes on with a copy of the folder."""
+    source = tmp_path / "extension"
+    (source / "fts").mkdir(parents=True)
+    (source / "fts" / "fts.lbug_extension").write_bytes(b"machine code")
+
+    def refused(self, target, target_is_directory=False):
+        raise OSError(errno.EPERM, "A required privilege is not held by the client", str(target))
+    monkeypatch.setattr(Path, "symlink_to", refused)
+    link_or_copy(source, tmp_path / "home" / ".lbdb" / "extension")
+    copy = tmp_path / "home" / ".lbdb" / "extension"
+    assert not copy.is_symlink()
+    assert (copy / "fts" / "fts.lbug_extension").read_bytes() == b"machine code"
+
+
+def test_a_folder_is_linked_where_the_account_may(tmp_path, monkeypatch):
+    source = tmp_path / "extension"
+    source.mkdir()
+    (source / "vector").write_bytes(b"x")
+    made = []
+    monkeypatch.setattr(Path, "symlink_to", lambda self, target, target_is_directory=False: made.append((self, target, target_is_directory)))
+    link_or_copy(source, tmp_path / "home" / ".lbdb" / "extension")
+    assert made == [(tmp_path / "home" / ".lbdb" / "extension", source, True)]
