@@ -6,6 +6,12 @@ A branch named below without a pull request is on GitHub and unmerged, except on
 
 A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-delegate cards`; a card has no place or state of its own.
 
+## 0. A faulty test cannot end the user's programs (active)
+
+| Item | Next | Where |
+|---|---|---|
+| The kernel refuses an ordinary test run any signal to a process outside its own sandbox | A run-ending check signalled 216 of one computer's 570 processes, its browser and system agents among them. Add `(deny signal)` with `(allow signal (target self) (target same-sandbox))` to the profiles tests run under, a delegate's fenced runs among them, with a test that a signal to an outside process is refused; modules that apply a sandbox themselves need their own answer | `scripts/testwritedeny.py`, `src/poolhouse/isolation/test_fence.py` |
+
 ## 1. Speed of the local model (active)
 
 The local delegate takes no work until rows 1 to 4 here are landed and installed, or measured and dropped.

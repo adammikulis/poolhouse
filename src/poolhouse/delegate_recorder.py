@@ -16,6 +16,7 @@ from typing import Any
 from poolhouse import delegate_candidate, delegate_record, delegate_store as store, delegate_testrun
 from poolhouse.errors import Denied
 from poolhouse.guard import shellscan
+from poolhouse.isolation import test_run
 from poolhouse.log import say
 from poolhouse.redact.secrets import env_secrets
 
@@ -138,12 +139,17 @@ class Pass:
         """What names the files of this attempt as they are now (`delegate_candidate.stamp`); None where that cannot be told."""
         self._stamps: dict[str, str] = {}
         """The files as each test command found them, by the command."""
+        self._runs: test_run.Runs | None = None
+        """The launcher's own test runs for this attempt's box (`isolation.test_run`), the only evidence of a test run where there are any."""
+        self._marks: dict[str, int] = {}
+        """How many of those runs there were when each test command was asked."""
         self._lock = threading.RLock()
 
     @_never_ends_a_run
     def boxed(self, box: Any) -> None:
         """The confinement of this attempt is proved: its tokens are never written, and what its preflight found is recorded."""
         self._files = lambda: delegate_candidate.stamp(delegate_candidate.made(box))
+        self._runs = next((each for each in box.made.services if isinstance(each, test_run.Runs)), None)
         self.recorder.hide(*env_secrets(box.env), *(str(getattr(each, "token", "")) for each in box.made.services))
         lacks, untested = str(box.made.lacks), str(box.untested)
         self.recorder.add("preflight", ok=not untested and "The preflight " not in lacks, untested=untested, lacks=lacks, phase=self.ask.phase)
@@ -171,8 +177,11 @@ class Pass:
         if tool == "shell" and not denied:
             self.recorder.shells.add((self.ask.phase, self.ask.round))
             command = str(arguments.get("command") or "")
-            if self.ask.phase != "review" and delegate_testrun.read(command, "", None):   # the box waits for the hook: the test has not started
-                self._stamps[command] = self._stamped()
+            if delegate_testrun.read(command, "", None):   # the box waits for the hook: the test has not started
+                if self.ask.phase != "review":
+                    self._stamps[command] = self._stamped()
+                if self._runs is not None:
+                    self._marks[command] = len(self._runs.since(0))
         self.recorder.add("call", tool=tool, denied=denied, **told)
         with self._lock:
             if not denied:
@@ -267,19 +276,35 @@ class Pass:
         self.recorder.add("result", tool=tool, status=str(state.get("status") or ""), exit=exit_status, seconds=_seconds(state, began), output=output,
                          **told)
         command = str(arguments.get("command") or "")
-        verb, job = delegate_testrun.job(command, output) if tool in SHELL else ("", "")
+        if tool in SHELL:
+            self._tested(command, output, exit_status)
+        with self._lock:
+            self._show()
+
+    def _tested(self, command: str, output: str, exit_status: int | None) -> None:
+        """Record the test run the shell line ``command`` was. Where the launcher runs this box's tests (`isolation.test_run`), only what the
+        launcher's own run of it said counts, and a line it ran no test for records none; elsewhere what the line printed, when it is its tests'
+        own (`_own`)."""
+        mark = self._marks.pop(command, None)
+        made = self._runs.since(mark) if self._runs is not None and mark is not None else None
+        if made is not None:
+            if not made:
+                return   # the box printed a test run the launcher never made
+            output, exit_status = made[-1].output, made[-1].exit
+        verb, job = delegate_testrun.job(command, output)
         if verb == "submit":   # it printed a job's id, no result: the job's files are the ones it was submitted with
             with self.recorder.lock:
                 self.recorder.submitted[job] = self._stamps.pop(command, "")
-        elif tool in SHELL and (test := delegate_testrun.read(command, output, exit_status)) and _own(command, test):
-            with self.recorder.lock:
-                files = self.recorder.submitted.get(job, "") if verb in ("wait", "result") else self._stamps.pop(command, "")
-            test = {**test, "setup": self.recorder.clean(test["setup"]), "command": self.recorder.clean(command, 300), "phase": self.ask.phase,
-                    "files": files}
-            self.recorder.add("test", **test)
-            store.note(self.recorder.name, tests={**test, "at": time.time()})
-        with self._lock:
-            self._show()
+            return
+        test = delegate_testrun.read(command, output, exit_status)
+        if not test or (made is None and not _own(command, test)):
+            return
+        with self.recorder.lock:
+            files = self.recorder.submitted.get(job, "") if verb in ("wait", "result") else self._stamps.pop(command, "")
+        test = {**test, "setup": self.recorder.clean(test["setup"]), "command": self.recorder.clean(command, 300), "phase": self.ask.phase,
+                "files": files, **({"launcher": made[-1].digest, "output": output} if made else {})}
+        self.recorder.add("test", **test)
+        store.note(self.recorder.name, tests={**test, "at": time.time()})
 
     def _finished(self, part: Mapping[str, Any]) -> None:
         """A step is over: what it spent, how fast it was written and how much of its prompt the server reused."""

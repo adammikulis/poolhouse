@@ -330,7 +330,7 @@ def tested(name: str, files: str) -> str:
         elif kind == "test" and row.get("phase") != "review":
             command = str(row.get("command") or "")
             runs.pop(command, None)
-            runs[command] = (row, output)
+            runs[command] = (row, str(row["output"]) if "output" in row else output)   # the launcher's own run's output, where it made one
     return "\n\n".join(_run(*each, files) for each in list(runs.values())[-TESTS_SHOWN:])
 
 

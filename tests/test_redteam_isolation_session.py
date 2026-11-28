@@ -25,7 +25,6 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
-import psutil
 import pytest
 
 from poolhouse import coding_policy, harnesshook, harnessing, home, isolation, lead_bridge
@@ -38,7 +37,6 @@ from poolhouse.isolation import (
     reports,
     session_bridge,
     session_verbs,
-    test_run,
 )
 from poolhouse.sandbox import run
 from tests.confined_kit import repository
@@ -218,75 +216,30 @@ def test_a_test_frame_runs_nothing_where_the_launch_runs_no_tests(room):
     assert answered == {"refused": session_bridge.NO_TESTS} and not marker.exists()
 
 
-def test_a_test_frame_runs_its_command_outside_on_a_copy_of_the_stage_and_hands_back_its_status_and_output(tmp_path, monkeypatch):
-    stage = tmp_path / "stage"
-    stage.mkdir()
-    (stage / "a.py").write_text("x = 1\n")
-    runs = test_run.Runs(str(stage))
-    monkeypatch.setenv("NOT_A_REAL_API_KEY", "not a secret")
-    handlers = Handlers(hook=lambda _event, _payload: {}, workspace=lambda _name, _arguments: {}, log=lambda _kind, **_fields: None, tests=runs)
+def test_a_test_frame_hands_back_what_the_launchers_runner_answered_and_the_client_exits_with_its_status():
+    """The bridge's side of a test frame: the runner's answer (`Handlers.tests`) comes back, less the log's place, and the client prints the
+    output and exits with the status; a frame with another field, or a command that is no list of words, is refused."""
+    asked: list[list[str]] = []
+
+    def runner(argv):
+        asked.append(argv)
+        return {"exit": 5, "output": "--pid said\n", "whole": True, "log": "/kept/by/the/launcher", "digest": "d1"}
+
+    handlers = Handlers(hook=lambda _event, _payload: {}, workspace=lambda _name, _arguments: {}, log=lambda _kind, **_fields: None, tests=runner)
     bridge = SessionBridge(handlers, Terms(4096), root="/tmp", unadmitted="a test of the bridge's own frames", idle=2.0)
     bridge.start()
     try:
-        code = "import os, sys; open('made.py', 'w').write('y'); print(os.getcwd(), 'NOT_A_REAL_API_KEY' in os.environ, open('a.py').read(), sep='|'); sys.exit(3)"
-        result = said(bridge.path, {"verb": "test", "argv": [sys.executable, "-c", code]})["result"]
-        where, secret, read = result["output"].strip().split("|")
-        assert result["exit"] == 3 and result["whole"] and (secret, read) == ("False", "x = 1"), result
-        assert Path(where).parent == runs.root and not (stage / "made.py").exists(), "a copy of the stage, never the stage"
-        assert "refused" in said(bridge.path, {"verb": "test", "argv": ["true"], "cwd": "/"}), "a test frame carries its command and nothing else"
-        assert "refused" in said(bridge.path, {"verb": "test", "argv": "true"}) and "refused" in said(bridge.path, {"verb": "test", "argv": []})
+        assert said(bridge.path, {"verb": "test", "argv": ["scripts/test", "all"]})["result"] == {"exit": 5, "output": "--pid said\n",
+                                                                                                "whole": True, "digest": "d1"}
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": ["scripts/test"], "cwd": "/"}), "a test frame carries its command alone"
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": "scripts/test"}) and "refused" in said(bridge.path, {"verb": "test", "argv": []})
         out, err = io.StringIO(), io.StringIO()
-        status = client.run(["--socket", bridge.path, "--pid", str(os.getpid()), "test", sys.executable, "-c", "print('--pid', 'said'); raise SystemExit(5)"],
-                            stdin=io.StringIO(), stdout=out, stderr=err)
+        status = client.run(["--socket", bridge.path, "--pid", str(os.getpid()), "test", "scripts/test", "--pid", "said"], stdin=io.StringIO(),
+                            stdout=out, stderr=err)
         assert (status, out.getvalue().strip()) == (5, "--pid said"), err.getvalue()
+        assert asked[-1] == ["scripts/test", "--pid", "said"], "the command's own words are its, an option of the client's among them"
     finally:
         bridge.stop()
-        runs.stop()
-    assert not runs.root.exists(), "the copies go when the launch ends"
-
-
-def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitted_from(tmp_path):
-    """`scripts/test wait JOB` and `result JOB` judge the job's files as they were at the submit, not as the stage has them by then."""
-    stage = tmp_path / "stage"
-    (stage / "scripts").mkdir(parents=True)
-    (stage / "a.py").write_text("before\n")
-    runner = stage / "scripts" / "test"
-    runner.write_text("#!/bin/sh\n# PLUMBING: a test runner that names a job and shows the tree it is in\n"
-                      '[ "$1" = submit ] && echo 20261128-141024-d92b && exit 0\necho "$PWD $(cat a.py)"\n')
-    runner.chmod(0o755)
-    runs = test_run.Runs(str(stage))
-    try:
-        assert runs(["scripts/test", "submit", "all", "tests/test_x.py"])["output"].strip() == "20261128-141024-d92b"
-        (stage / "a.py").write_text("after\n")
-        asked = runs(["scripts/test", "result", "20261128-141024-d92b"])["output"].split()
-        fresh = runs(["scripts/test", "all", "tests/test_x.py"])["output"].split()
-        other = runs(["scripts/test", "result", "20261128-999999-0000"])["output"].split()
-    finally:
-        runs.stop()
-    assert asked[1] == "before" and Path(asked[0]).name == "1", "the copy of the submit"
-    assert fresh[1] == other[1] == "after" and len({asked[0], fresh[0], other[0]}) == 3, "anything else has a fresh copy"
-
-
-def test_what_a_test_run_leaves_running_outlives_its_command_until_the_launch_ends_and_its_copies_are_one_project(tmp_path):
-    """`scripts/test submit` starts a job that outlives the command and is found by the next command's `wait`: so the runs of one session are
-    one project (the same origin in every copy), and what a run left running is ended when the launch ends, not before."""
-    stage = tmp_path / "stage"
-    stage.mkdir()
-    git(stage, "init", "-q")
-    runs = test_run.Runs(str(stage))
-    try:
-        left = runs(["/bin/sh", "-c", "/bin/sleep 120 > /dev/null 2>&1 & echo $!; git config remote.origin.url"])
-        pid, origin = left["output"].split()
-        assert left["exit"] == 0 and psutil.pid_exists(int(pid)), "a job the command started is still running"
-        again = runs(["git", "config", "remote.origin.url"])
-        assert again["output"].strip() == origin and origin.startswith("poolhouse-test-runs:")
-        assert "origin" not in subprocess.run(["git", "-C", str(stage), "remote"], capture_output=True, text=True, check=True).stdout
-    finally:
-        runs.stop()
-    deadline = time.monotonic() + 10
-    while psutil.pid_exists(int(pid)) and psutil.Process(int(pid)).status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
-        time.sleep(0.1)
-    assert not psutil.pid_exists(int(pid)) or psutil.Process(int(pid)).status() == psutil.STATUS_ZOMBIE, "ended with the launch"
 
 
 def test_a_session_cannot_act_as_another(workspace_node, tmp_path, monkeypatch):

@@ -470,7 +470,8 @@ runs on the same served model in a new session with none of the worker's convers
 and, for a delegate that edits, the change, its size and the test runs the launcher saw the work make (the last of each command, at most three, with
 the end of its output and whether the changed files are still as that run found them, compared by their content; a shell line records a test run
 only when what it prints and exits with is the tests' own: beside them only `cd`, `export`, `set`, `test`, `true`, `mkdir` and a pipe into `head`,
-`tail` or `tee`), else the answer; it reads the project with the change in it, and is told to assume the work
+`tail` or `tee`; where the launcher runs the box's tests, only its own run counts, with its output and exit status, and a line it ran
+nothing for records none), else the answer; it reads the project with the change in it, and is told to assume the work
 is wrong and prove it, in proportion to the change: search for missed references, check every claim, look for weakened or deleted tests and unrelated
 edits, and run the affected tests where no result it was given settles them, never the whole suite for a change that does not reach it. This is what
 it is asked, not a bound on it. It has
