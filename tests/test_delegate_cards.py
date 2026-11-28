@@ -176,7 +176,9 @@ def test_a_check_that_nests_a_sandbox_and_binds_a_port_is_run_by_the_launcher_ou
     (root / "scripts").mkdir()
     (root / "scripts" / "test").write_text(RUNNER, encoding="utf-8")
     (root / "scripts" / "test").chmod(0o755)
-    git(root, "add", "HANDOFF.md", "AGENTS.md", "docs", "junk.txt", "left.txt", "scripts/test")
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "tests" / "seatbelt-modules.txt").write_text("test_x.py\n", encoding="utf-8")   # the module nests a sandbox, as the project declares
+    git(root, "add", "HANDOFF.md", "AGENTS.md", "docs", "junk.txt", "left.txt", "scripts/test", "tests/seatbelt-modules.txt")
     git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "cards")
     done = work(root, "HEAD", {"junk.txt": None})
     [found] = cards.load(root)[0]

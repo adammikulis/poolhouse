@@ -19,6 +19,7 @@ import psutil
 import pytest
 
 from poolhouse import delegate_confined, delegate_record, delegate_recorder, delegate_review
+from poolhouse.activity import reuse
 from poolhouse.isolation import test_fence, test_run
 from tests.isolation_world import git
 from tests.sandbox_kit import seatbelt  # noqa: F401  (a fixture)
@@ -289,7 +290,7 @@ def test_a_delegates_record_takes_a_test_run_only_from_what_the_launcher_ran(tmp
     """What the box prints is the session's to write: where the launcher runs the tests, a line it ran nothing for records no test run, and one
     it did run records what its own run said."""
     name, command = a_run("child-launcher"), "scripts/test all tests/x.py"
-    runs = test_run.Runs(str(project(tmp_path, 'echo "== 1 failed in 0.1s =="; exit 1\n')))
+    runs = test_run.Runs(str(project(tmp_path, '# a box hands its command over through $POOLHOUSE_TESTS\necho "== 1 failed in 0.1s =="; exit 1\n')))
     try:
         going = delegate_recorder.of(name).of_pass(WORK)
         going.boxed(SimpleNamespace(env={}, untested="", made=SimpleNamespace(lacks="", services=[runs])))
@@ -306,6 +307,15 @@ def test_a_delegates_record_takes_a_test_run_only_from_what_the_launcher_ran(tmp
     assert [(each["exit"], each["failed"], each["passed"]) for each in found] == [(1, 1, 0)], found
     shown = delegate_review.tested(name, "the-files")
     assert "1 failed" in shown and "9 passed" not in shown, shown
+
+
+def test_a_runs_results_and_jobs_are_kept_in_the_run_where_the_fence_lets_it_write(tmp_path, monkeypatch):
+    """The project's runner keeps its results and background jobs beside the test broker's folder, which a fenced run does not write: without a
+    folder of its own it ends before any test."""
+    fence = test_fence.Fence(tmp_path / "run")
+    for name, value in test_fence.environment(fence, tmp_path / "copy", "m").items():
+        monkeypatch.setenv(name, value)
+    assert reuse.reuse_base().is_relative_to(fence.root), reuse.reuse_base()
 
 
 def test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy(tmp_path):
@@ -333,6 +343,6 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "not a real token")
     fence = test_fence.Fence(tmp_path / "run")
     made = test_fence.environment(fence, tmp_path / "copy", "m")
-    assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "PYTHONPATH",
-                         "PYTHONDONTWRITEBYTECODE", test_run.MARKER}, sorted(made)
+    assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
+                         "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made

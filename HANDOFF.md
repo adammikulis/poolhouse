@@ -6,10 +6,11 @@ A branch named below without a pull request is on GitHub and unmerged, except on
 
 A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-delegate cards`; a card has no place or state of its own.
 
-## 0. A faulty test cannot end the user's programs (active)
+## 0. A delegate runs every test it is assigned, safely (active)
 
 | Item | Next | Where |
 |---|---|---|
+| A delegate runs any test it is assigned, however it asks | Owner order, 2026-11-28. Open: `pytest` called directly in the box does not reach the launcher, so a test that opens a listener fails there; a module that nests a sandbox runs only when `tests/seatbelt-modules.txt` names it, and unfenced; fenced runs have no outside network, no write to `/tmp` and no model or build cache of the account's; add a check that runs the whole suite as a delegate does | `src/poolhouse/isolation/test_run.py`, `src/poolhouse/isolation/test_fence.py` |
 | The kernel refuses an ordinary test run any signal to a process outside its own sandbox | A run-ending check signalled 216 of one computer's 570 processes, its browser and system agents among them. Add `(deny signal)` with `(allow signal (target self) (target same-sandbox))` to the profiles tests run under, a delegate's fenced runs among them, with a test that a signal to an outside process is refused; modules that apply a sandbox themselves need their own answer | `scripts/testwritedeny.py`, `src/poolhouse/isolation/test_fence.py` |
 
 ## 1. Speed of the local model (active)

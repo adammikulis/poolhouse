@@ -140,7 +140,7 @@ class Pass:
         self._stamps: dict[str, str] = {}
         """The files as each test command found them, by the command."""
         self._runs: test_run.Runs | None = None
-        """The launcher's own test runs for this attempt's box (`isolation.test_run`), the only evidence of a test run where there are any."""
+        """The launcher's own test runs for this attempt's box (`isolation.test_run`), the evidence of every test run it made."""
         self._marks: dict[str, int] = {}
         """How many of those runs there were when each test command was asked."""
         self._lock = threading.RLock()
@@ -282,22 +282,22 @@ class Pass:
             self._show()
 
     def _tested(self, command: str, output: str, exit_status: int | None) -> None:
-        """Record the test run the shell line ``command`` was. Where the launcher runs this box's tests (`isolation.test_run`), only what the
-        launcher's own run of it said counts, and a line it ran no test for records none; elsewhere what the line printed, when it is its tests'
-        own (`_own`)."""
+        """Record the test run the shell line ``command`` was: what the launcher's own run of it said, where it made one
+        (`isolation.test_run`); else what the line printed, when that is its tests' own (`_own`). A line naming a test entry point that hands
+        every run to the launcher, which made none, records none."""
         mark = self._marks.pop(command, None)
-        made = self._runs.since(mark) if self._runs is not None and mark is not None else None
-        if made is not None:
-            if not made:
-                return   # the box printed a test run the launcher never made
+        made = self._runs.since(mark) if self._runs is not None and mark is not None else []
+        if made:
             output, exit_status = made[-1].output, made[-1].exit
+        elif mark is not None and self._runs.forwards and test_run.ENTRY in command:
+            return   # the box printed a run the launcher never made
         verb, job = delegate_testrun.job(command, output)
         if verb == "submit":   # it printed a job's id, no result: the job's files are the ones it was submitted with
             with self.recorder.lock:
                 self.recorder.submitted[job] = self._stamps.pop(command, "")
             return
         test = delegate_testrun.read(command, output, exit_status)
-        if not test or (made is None and not _own(command, test)):
+        if not test or (not made and not _own(command, test)):
             return
         with self.recorder.lock:
             files = self.recorder.submitted.get(job, "") if verb in ("wait", "result") else self._stamps.pop(command, "")

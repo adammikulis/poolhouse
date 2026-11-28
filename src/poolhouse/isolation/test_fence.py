@@ -60,9 +60,9 @@ class Fence:
 
 
 def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
-    """The environment of a run in ``copy``: `PASSED` as the launcher has them, the run's own home, temporary folder and Poolhouse state, the
-    shared test broker's folder, the copy's source first on ``PYTHONPATH`` and its environment's programs first on ``PATH``. ``marker`` is set
-    in every process of the run, which is how the launcher finds them all to end them."""
+    """The environment of a run in ``copy``: `PASSED` as the launcher has them, the run's own home, temporary folder, Poolhouse state and test
+    results and jobs, the shared test broker's folder, the copy's source first on ``PYTHONPATH`` and its environment's programs first on
+    ``PATH``. ``marker`` is set in every process of the run, which is one way the launcher knows them (`isolation.test_run`)."""
     out = {name: os.environ[name] for name in PASSED if name in os.environ}
     pyenv = home.user_home() / ".pyenv"
     if "PYENV_ROOT" not in out and pyenv.is_dir():   # its shims look for it under the home, which is the run's own
@@ -70,6 +70,7 @@ def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
     programs = [os.path.realpath(copy / each / "bin") for each in (".venv", "venv") if (copy / each / "bin").is_dir()]   # a linked one's own path
     out.update({"PATH": os.pathsep.join([*programs, out.get("PATH", os.defpath)]), "HOME": str(fence.home), "TMPDIR": str(fence.temp),
                 "POOLHOUSE_HOME": str(fence.state), "POOLHOUSE_CACHE": str(fence.state / "cache"), "DEV_TEST_SLOTS_DIR": str(fence.slots),
+                "DEV_TEST_REUSE_DIR": str(fence.root / "test-reuse"),   # else beside the broker's folder, which a run does not write
                 "PYTHONPATH": str(copy / "src"), "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_TEST_RUN": marker})
     return out
 

@@ -155,6 +155,12 @@ def _nesting(stage: Path) -> frozenset[str]:
     return frozenset(line.split("#")[0].strip() for line in listed.read_text(encoding="utf-8").splitlines()) - {""}
 
 
+def _forwards(stage: Path) -> bool:
+    """Whether the project's test entry point, as the stage holds it now, hands a box's command to the launcher: it names `ENV`."""
+    entry = stage / ENTRY
+    return entry.is_file() and not entry.is_symlink() and ENV in entry.read_text(encoding="utf-8", errors="replace")
+
+
 def _marked(token: str, since: float) -> list[psutil.Process]:
     """The running processes that are positively of the runs ``token`` names, which began at ``since``: this account's, begun since then, and
     either under their fence's profile (`test_fence.marked`, whatever it runs) or, from a pass without it, holding the token in their
@@ -201,6 +207,8 @@ class Runs:
         sweep()
         self.stage = Path(stage)
         self.nesting = _nesting(self.stage)
+        self.forwards = _forwards(self.stage)
+        """Whether a box's ``scripts/test`` is run by this launcher, so that one it never ran did not happen as printed."""
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
         self.fence = test_fence.Fence(self.root)
         self.marker = f"{os.getpid()}-{secrets.token_hex(8)}"
