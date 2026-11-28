@@ -80,13 +80,17 @@ def snapshots(specimen, root):
 def test_returning_to_an_older_snapshot_runs_its_own_artifact_and_reuses_dependencies(site, tmp_path):  # noqa: F811
     first, second = snapshots(site, tmp_path / 'shared')
     assert 'snapshot-a' in compile_snapshot(first)
-    dependency = {path.name: path.stat().st_mtime_ns for path in first.target.glob('debug/deps/libitoa-*.rlib')}
+    def dependency_times():
+        return {path.name: path.stat().st_mtime_ns for folder in testnode.artifact_folders(first.target, 'itoa')
+                for path in folder.glob('libitoa-*.rlib')}
+
+    dependency = dependency_times()
     assert dependency
     assert 'snapshot-b' in compile_snapshot(second)
     restored = testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
     assert restored == first
     assert 'snapshot-a' in compile_snapshot(restored)
-    assert {path.name: path.stat().st_mtime_ns for path in first.target.glob('debug/deps/libitoa-*.rlib')} == dependency
+    assert dependency_times() == dependency
 
 
 def test_concurrent_snapshots_run_their_own_workspace_artifacts(site, tmp_path):  # noqa: F811
