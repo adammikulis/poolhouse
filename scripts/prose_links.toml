@@ -109,4 +109,4 @@ note = "the protection check reads that GitHub push protection is on; terminal o
 match = "budgets only fall"
 verdict = "partly"
 evidence = ["scripts/hooks/pre-commit::budgets-only-fall", ".github/workflows/ci.yml::budgets-only-fall --against"]
-note = "a raised budget is refused at commit and in CI; the rest of a sentence that holds these words is not covered"
+note = "a raised budget is reported at commit and fails the pull request in CI; the rest of a sentence that holds these words is not covered"

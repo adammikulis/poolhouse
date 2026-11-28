@@ -34,7 +34,8 @@ def object_view(checkout: Path, directory: Path, *, branch: str = "runtime-sourc
     directory.mkdir(parents=True, exist_ok=True)
     git(directory, "init", "--quiet", "--template=", f"--initial-branch={branch}")
     objects = Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
-    (directory / ".git/objects/info/alternates").write_text(str(objects) + "\n")
+    # Bytes, not text: text mode writes CRLF on Windows, and git reads the CR as part of the path.
+    (directory / ".git/objects/info/alternates").write_bytes(str(objects).encode() + b"\n")
 
 
 def git(checkout: Path, *words: str, check: bool = True) -> str:
