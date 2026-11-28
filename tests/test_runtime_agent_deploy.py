@@ -79,16 +79,30 @@ def test_the_gate_being_the_person_s_refuses_nothing_and_the_selection_moves(lea
     assert [entry.outcome for entry in deploys()] == ["switched"]
 
 
-def test_rollback_needs_no_agent_and_asks_no_authority(lead, monkeypatch):
+def test_a_person_rolls_back_without_an_agent_and_asks_no_authority(lead, monkeypatch):
     repo, _, _ = lead
     monkeypatch.delenv(AGENT_ENV, raising=False)
     first = commit(repo, "a")
     runtime_cli.main(["ensure"])
     commit(repo, "b")
     runtime_cli.main(["ensure"])
+    second = selected()
     authority.set_state(["ALL"], authority.PERSON, by="lead")
-    assert runtime_cli.main(["rollback"]) == 0 and selected() == first
+    monkeypatch.delenv("CLAUDECODE")  # nothing marks this process as an agent's
+    assert runtime_cli.main(["rollback"]) == 0 and selected() == first != second
     assert [e.meta["command"] for e in deploys()].count("rollback") == 1
+
+
+def test_an_agent_started_process_that_cannot_be_authenticated_cannot_roll_back(lead, monkeypatch):
+    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    commit(repo, "a")
+    runtime_cli.main(["ensure"])
+    commit(repo, "b")
+    runtime_cli.main(["ensure"])
+    now = selected()
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
 
 
 def test_a_failed_smoke_under_an_agent_s_deploy_leaves_the_selection_alone(lead):

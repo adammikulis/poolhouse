@@ -325,6 +325,9 @@ def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
 def _rollback(args: argparse.Namespace) -> int:
     previous = str(runtime_store.selection().get("commit", ""))
     plan = plan_from(args)
+    # A rollback selects an older build, so a process an agent started proves who it is first; a first install never needs one.
+    if caller.marked() and runtime_board.acting(plan.checkout, plan.agent) is None:
+        raise runtime_deploy.DeployError("rollback requires an authenticated agent")
     outcome = runtime_deploy.rollback(plan, args.to)
     _audited(args, "rollback", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="rollback to")
