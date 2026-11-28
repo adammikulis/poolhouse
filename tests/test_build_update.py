@@ -17,9 +17,9 @@ def member(seq, *, name="member", state="newer", fix="", me=False):
             "build_state": state, "fix": fix, "wire": 1}
 
 
-def pool(mine=5, *, theirs=9, held=0, queued=0, shards=0, wire_fix=""):
+def pool(mine=5, *, theirs=9, wire_fix="", **leases):
     return {"build": {"build": OLD, "build_seq": mine, "wire": 1, "state": "catching up" if theirs > mine else "current"},
-            "leases": {"held": held, "queued": queued, "shards": shards},
+            "leases": {"held": 0, "queued": 0, "shards": 0, **leases},
             "members": [member(mine, name="me", state="self", me=True), member(theirs, fix=wire_fix)]}
 
 
