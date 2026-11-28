@@ -64,13 +64,13 @@ def _entry(root: Path, ident: str) -> dict[str, Any]:
     return entry
 
 
-def _number(root: Path, branch: str, dev: str, said: tuple[str, str], shell: Run) -> str:
-    """The open pull request of ``branch`` into ``dev``, opened with the title and description ``said`` when there is none."""
+def _number(root: Path, branch: str, dev: str, text: tuple[str, str], shell: Run) -> str:
+    """The open pull request of ``branch`` into ``dev``, opened with the title and description ``text`` when there is none."""
     code, said = shell(["gh", "pr", "list", "--head", branch, "--base", dev, "--state", "open", "--json", "number"], root)
     found = json.loads(said) if code == 0 and said.startswith("[") else []
     if found:
         return str(found[0]["number"])
-    code, said = shell(["gh", "pr", "create", "--base", dev, "--head", branch, "--title", said[0], "--body", said[1]], root)
+    code, said = shell(["gh", "pr", "create", "--base", dev, "--head", branch, "--title", text[0], "--body", text[1]], root)
     if code:
         raise ValueError(f"the pull request of {branch} was not opened: {_first(said)}")
     return said.strip().rstrip("/").rsplit("/", 1)[-1]
