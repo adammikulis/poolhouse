@@ -35,7 +35,6 @@ from poolhouse.serve.ops import Refused
 from poolhouse.serve.profile import ASK, WORKLOADS, profile_for, resolved
 from poolhouse.serve.quant_guard import BlockedQuant
 from poolhouse.serve.serving import split_cache_type
-from poolhouse.serve.weights import DEFAULT_TIMEOUT_S
 from poolhouse.units import human_bytes, parse_duration
 
 __all__ = ["OPTIONS_BUILD", "OPTIONS_DOWN", "OPTIONS_ESCALATE", "OPTIONS_UP",
@@ -45,7 +44,6 @@ _SPEC = ServerSpec(model="")
 DEFAULT_PORT = _SPEC.port
 DEFAULT_CONTEXT = _SPEC.context
 DEFAULT_PARALLEL = _SPEC.parallel
-DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_S
 
 
 def from_profile(args: argparse.Namespace, model: str,
