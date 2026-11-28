@@ -393,7 +393,8 @@ def result(args: argparse.Namespace) -> int:
     return 0 if row["state"] == "done" else 1
 
 
-@COMMANDS.command("stop", help="end the agent, and its confined processes, and remove what it made", options=[flag("name")])
+@COMMANDS.command("stop", help="end the agent, and its confined processes, and remove what it made", options=[
+    flag("name"), flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")])
 def stop(args: argparse.Namespace) -> int:
     """End the process if it runs (its confinement ends every process of the session and publishes nothing more), the session if it still stands,
     and remove the scratch folder of a delegate that had no project."""
@@ -401,11 +402,13 @@ def stop(args: argparse.Namespace) -> int:
     if rec is None:
         raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
     here = store.folder(rec.name)
+    if not store.finished(rec.name):
+        store.ask_stop(rec.name, delegate_record.cleaned(args.why, 300))
     if jobs.alive(JOB, home=here) and jobs.stop(JOB, home=here, say=say) and jobs.alive(JOB, home=here):
         say(f"{rec.name} is still ending: nothing was removed and it is not marked stopped; run stop again once `status` shows it has ended")
         return 1
     if not store.finished(rec.name):
-        store.set_status(rec.name, "stopped", "stopped by the lead")
+        store.set_status(rec.name, "stopped", store.stop_why(rec.name))
     if not store.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own
         store.keep(rec.name, run={"state": store.status(rec.name).get("state", "stopped"), "ended": time.time()})
     with contextlib.suppress(Denied, NodeError, ValueError, OSError):

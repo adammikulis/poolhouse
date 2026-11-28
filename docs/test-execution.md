@@ -274,6 +274,11 @@ The estimate travels with the lease (`DEV_TEST_ESTIMATE_S`). Queued requests are
 estimated work first: the order key is the estimate minus the seconds waited, so a longer run arriving
 at about the same time as a shorter one goes behind it and a long wait outweighs a large estimate. A
 request that has waited `DEV_TEST_BACKGROUND_WAIT_S` (default 600) is granted ahead of the ordering.
+A run asks for a permit for each test, so its waiting ages the run: a request is published with the
+estimate counted for at most that bound, less the longest the run's requests have waited in a row (the
+first permit's wait included, requests waiting side by side counted once). Shorter runs therefore pass
+a long run for at most the bound in all, not once per test; after that its requests compete by their
+own wait, and a short run that has waited longer than its own estimate still goes ahead of them.
 A run takes every worker that is free (or its `--want`, when given): no class and no queued run holds
 another to a share of the budget, and the queue order prevents starvation. Nothing is held or delayed to
 a time of day. While a lease written by older code (`version` below 2) is live, every lease keeps

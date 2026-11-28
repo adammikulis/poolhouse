@@ -173,7 +173,7 @@ class _InPlace:
                 if rec.edit and not outcome.accepted:
                     outcome = replace(outcome, where=self._kept_patch())
         except (SystemExit, KeyboardInterrupt) as stop:
-            why = delegate_confined.STOPPED_WHY
+            why = store.stop_why(rec.name)
             said = getattr(stop, "answer", None) if self.last is None else replace(self.last, is_error=True, why=why)
             said = said or harness.Answer("", harness.Usage(), is_error=True, why=why)
             raise delegate_confined.Stopped(self._came_to(said, None)) from stop
@@ -189,6 +189,10 @@ class _InPlace:
             return delegate_candidate.diff(self.before.edits())
         except (OSError, ValueError) as why:
             return f"the change is not shown: {why}"
+
+    def stamp(self) -> str:
+        """Nothing: with no sandbox a call has run before the launcher hears of it, so what a test run found is not known."""
+        return ""
 
     def run_pass(self, ask: delegate_review.Pass) -> delegate_review.Ran:
         """A pass, continued when it is broken off."""
@@ -215,11 +219,11 @@ class _InPlace:
             delegate_recorder.of(self.rec.name).hide(bridge.token, serverkeys.for_url(url) or "")
             _written(self.rec, own, (reached, bridge.token), ask, (folder, self.paths))
             if ask.session:
-                delegate_resume.carry_conversation(self.scratch / "data", own / "data")
+                delegate_resume.carry_conversation(delegate_resume.held_at(self.scratch, ask), own / "data")
             answer, broke = self._followed(ask, own, folder, hooks, bridge)
-            if broke:
-                shutil.rmtree(self.scratch / "data", ignore_errors=True)
-                delegate_resume.carry_conversation(own / "data", self.scratch / "data")
+            ran = delegate_review.Ran(answer, hooks.calls, broke)
+            if delegate_resume.keeps(ask, ran):
+                answer = delegate_resume.hold(delegate_resume.held_at(self.scratch, ask), own / "data", ran, self.say).answer
         except delegate_confined.Stopped as stop:
             self.used.append(stop.answer.spent)
             delegate_review.noted(self.rec.name, ask, delegate_review.Ran(stop.answer, hooks.calls), began)
@@ -277,7 +281,7 @@ class _InPlace:
                 return opencode.UNGUARDED
             if ask.max_turns is not None and stream.reason == "tool-calls" and stream.finished >= ask.max_turns:
                 return f"the run reached its limit of {ask.max_turns} turn(s) with more to do, so it was ended"
-            return ""
+            return stream.circles.why
 
         taken_up = ("--session", ask.session) if ask.session else ()
         argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "delegate")
@@ -295,7 +299,7 @@ class _InPlace:
             why = f"{type(error).__name__}: {error}"
             self.say(why)
         except (SystemExit, KeyboardInterrupt) as stop:
-            raise delegate_confined.Stopped(stream.answer(status, delegate_confined.STOPPED_WHY)) from stop
+            raise delegate_confined.Stopped(stream.answer(status, store.stop_why(rec.name))) from stop
         finally:
             running.close()
         drain()

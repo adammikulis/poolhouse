@@ -159,6 +159,8 @@ def differences(spec: ServerSpec, entry: Mapping[str, Any], mismatches: list[str
     (from `serving_mismatch`) and then the recorded settings that were asked for and are not
     the server's. Empty when it can serve ``spec`` as it is, by any of its `servings`."""
     other = engine_difference(spec.engine, entry)
+    if spec.private != str(entry.get("private") or ""):
+        other = "private: " + ("the server is for someone else alone" if entry.get("private") else "a server of its own was asked for")
     found = [_unlike(spec, one) for one in servings(entry)]
     return [*mismatches, *([other] if other else []), *next((one for one in found if not one), found[0])]
 

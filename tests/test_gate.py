@@ -376,6 +376,16 @@ def test_turn_yields_only_its_new_actual_ticket_and_reentrant_keeps_owner(server
     assert gate.snapshot().get('gpu', []) == []
 
 
+def test_the_line_names_the_port_each_turn_asks_and_marks_poolhouses_own_check(servers):
+    (one,) = servers(1, hold_s=0.01)
+    with gate.turn(one.url):
+        assert [(row["port"], row["check"]) for row in gate.snapshot()["gpu"]] == [(one.port, False)]
+    with gate.own_check(), gate.turn(one.url):
+        assert [(row["port"], row["check"]) for row in gate.snapshot()["gpu"]] == [(one.port, True)]
+    with gate.turn(one.url):
+        assert [row["check"] for row in gate.snapshot()["gpu"]] == [False], "the mark ends with its block"
+
+
 def test_turn_bypasses_never_claim_new_ticket(servers):
     (one,) = servers(1, hold_s=0.01)
     with gate.turn('http://127.0.0.1:1/v1/chat/completions') as unknown:

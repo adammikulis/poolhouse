@@ -62,7 +62,12 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
-  subagent stopping a task, `gh workflow run` of a workflow that only checks, and code that merely names git's settings.
+  subagent stopping a task, `gh workflow run` of a workflow that only checks, and a command that only names a protected path:
+  `echo` that prints it to no file, pipe, substitution or function, a search pattern, text posted with `gh`, `git`,
+  `scripts/lead-review` or the workspace, and `sh`, `bash`, `zsh`, `dash`, `ksh` or `python` code that mentions git's hooks or the
+  person folder without reading or writing them (comments, `print` to the terminal, comparisons). Shell code that hands such a
+  name on (a loop, `read`, `xargs`, a substitution, a here-string or heredoc), code in another language or another shell and a
+  sourced file that names one are still refused, since what they open cannot be told.
 - The guards read the text of a command, so they stop the forms their tests list and no more: expansions, `eval`, base64, heredocs
   and a program an agent writes and runs are past them, and the lead's session id can be read from the process environment and the
   harness's files. The closure is the isolated launcher's sandbox (`docs/design-isolated-launcher.md`, L1 to L5; the agent
