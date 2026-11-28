@@ -6,6 +6,8 @@ lead reads the fact and grades, and only then is the fact saved. The model side 
 from __future__ import annotations
 
 import dataclasses
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -153,6 +155,15 @@ print("NESTED", nested, "BOUND", server.getsockname()[1] > 0, "ARGS", sys.argv[1
 print("1 passed in 0.01s")
 sys.exit(nested)
 """
+
+
+def test_this_repositorys_scripts_test_in_a_box_hands_its_whole_command_to_the_launcher():
+    """`POOLHOUSE_TESTS` is the client's command the box has; `scripts/test` runs it with its own words and nothing of its own first."""
+    script = Path(__file__).resolve().parent.parent / "scripts" / "test"
+    env = {"PATH": "/usr/bin:/bin", "POOLHOUSE_TESTS": json.dumps(["/bin/echo", "CLIENT"])}
+    ran = subprocess.run([sys.executable, str(script), "all", "tests/test_x.py::test_y", "--no-reuse"], env=env, capture_output=True, text=True,
+                         timeout=60, check=False)
+    assert (ran.returncode, ran.stdout.strip()) == (0, "CLIENT scripts/test all tests/test_x.py::test_y --no-reuse"), ran.stderr
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the box that refuses a nested sandbox and every bind is macOS's")

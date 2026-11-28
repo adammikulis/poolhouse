@@ -37,6 +37,7 @@ from poolhouse.isolation import (
     reports,
     session_bridge,
     session_verbs,
+    test_run,
 )
 from poolhouse.sandbox import run
 from tests.confined_kit import repository
@@ -207,6 +208,40 @@ def test_a_read_only_session_tells_its_lead_and_does_nothing_else_in_the_workspa
                             ("claim", {"kind": "port", "key": "9"}), ("note_add", {"kind": "fact", "title": "t", "body": "b"})):
         assert "refused" in said(room.path, {"verb": "workspace", "name": name, "arguments": arguments}), name
     assert len(room.inbox()) == 1 and not room.node.session(room.confined).claims()
+
+
+def test_a_test_frame_runs_nothing_where_the_launch_runs_no_tests(room):
+    """A read-only launch has no `Handlers.tests`: its test frame is refused and nothing runs."""
+    marker = room.stage / "RAN"
+    answered = said(room.path, {"verb": "test", "argv": ["/usr/bin/touch", str(marker)]})
+    assert answered == {"refused": session_bridge.NO_TESTS} and not marker.exists()
+
+
+def test_a_test_frame_runs_its_command_outside_on_a_copy_of_the_stage_and_hands_back_its_status_and_output(tmp_path, monkeypatch):
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "a.py").write_text("x = 1\n")
+    runs = test_run.Runs(str(stage))
+    monkeypatch.setenv("NOT_A_REAL_API_KEY", "not a secret")
+    handlers = Handlers(hook=lambda _event, _payload: {}, workspace=lambda _name, _arguments: {}, log=lambda _kind, **_fields: None, tests=runs)
+    bridge = SessionBridge(handlers, Terms(4096), root="/tmp", unadmitted="a test of the bridge's own frames", idle=2.0)
+    bridge.start()
+    try:
+        code = "import os, sys; open('made.py', 'w').write('y'); print(os.getcwd(), 'NOT_A_REAL_API_KEY' in os.environ, open('a.py').read(), sep='|'); sys.exit(3)"
+        result = said(bridge.path, {"verb": "test", "argv": [sys.executable, "-c", code]})["result"]
+        where, secret, read = result["output"].strip().split("|")
+        assert result["exit"] == 3 and result["whole"] and (secret, read) == ("False", "x = 1"), result
+        assert Path(where).parent == runs.root and not (stage / "made.py").exists(), "a copy of the stage, never the stage"
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": ["true"], "cwd": "/"}), "a test frame carries its command and nothing else"
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": "true"}) and "refused" in said(bridge.path, {"verb": "test", "argv": []})
+        out, err = io.StringIO(), io.StringIO()
+        status = client.run(["--socket", bridge.path, "--pid", str(os.getpid()), "test", sys.executable, "-c", "print('--pid', 'said'); raise SystemExit(5)"],
+                            stdin=io.StringIO(), stdout=out, stderr=err)
+        assert (status, out.getvalue().strip()) == (5, "--pid said"), err.getvalue()
+    finally:
+        bridge.stop()
+        runs.stop()
+    assert not runs.root.exists(), "the copies go when the launch ends"
 
 
 def test_a_session_cannot_act_as_another(workspace_node, tmp_path, monkeypatch):

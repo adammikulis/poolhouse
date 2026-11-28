@@ -292,5 +292,5 @@ class SessionBridge:
             return {"error": TEST_FAILED.format(kind=type(error).__name__)}
         self._count("test")
         with contextlib.suppress(*FAILURES):
-            self.handlers.log("isolation.test_run", subject="test", outcome="ran", meta={"command": digest(argv), "exit": result.get("exit")})
-        return {"result": result}
+            self.handlers.log("isolation.test_run", subject="test", outcome="ran", meta={"command": digest(argv), "exit": result.get("exit"), "log": result.get("log", "")})
+        return {"result": {key: value for key, value in result.items() if key != "log"}}

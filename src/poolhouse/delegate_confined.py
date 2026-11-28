@@ -129,7 +129,8 @@ SHELL_WORK = """\
 {limits} The project's environments (its main checkout's where this copy has none) and the .git folder are read-only: git status, diff, log and
 show work, and git commands that write to it (add, rm, mv and commit among them) are refused, so delete and move files with ordinary
 commands{committed}. A command ends at its timeout ({default}s unless you give another as `timeout`, in milliseconds, at most {most}s) and never
-runs in the background. A test that needs what the sandbox refuses cannot run here: in your result, name every test you could not run and why.
+runs in the background. `scripts/test` is run for you outside the sandbox, on a copy of your working copy as it is then, and prints that run's
+own output and exits with its status: run every test through it, whatever the test needs (its own sandbox, a port, a node, the GPU, a browser).
 When your turn ends your changes are applied to the project; only changes to .git, to a coding tool's settings, to credential files and
 links that lead out of the project are refused and kept aside for {lead}.
 """

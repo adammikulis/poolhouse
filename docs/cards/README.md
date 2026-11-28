@@ -12,7 +12,7 @@ lands it deletes it. Where each run stands is kept under Poolhouse's state, and 
 | `row` | The first words of its HANDOFF.md row |
 | `read` | Files to read, or `path:first-last` lines of one |
 | `write` | Files it may change. Work that changes anything else, beside the edits that land the card, is sent back |
-| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. It must run inside the delegate's sandbox |
+| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. Its `scripts/test` is run outside the delegate's sandbox, on a copy of its work |
 | `creates` | Files and test selectors the work itself makes |
 | `step`, `after` | Order within the row, and cards that must land first |
 | `closes` | Landing it finishes the row |
@@ -29,9 +29,9 @@ sent back to be split.
 
 Security work (attack passes, access and trust rules, keys, guard code, confinement, runtime verification), checks and rules, the test runner and
 its configuration, the code that judges a card, pull request work (review, accept, merge, branches other than the delegate's own), anything that needs
-the graphics device while it serves, a phone, a Windows computer or the Rust toolchain, work that lives on an unmerged branch, and rows that still
-need a decision. Those are the lead's. `cards check` refuses a card that changes one of those files (`poolhouse.cards.GUARD_CODE`, any
-`conftest.py`) or whose check cannot run in the sandbox; the rest is the lead's judgement.
+a phone or a Windows computer, work that lives on an unmerged branch, and rows that still need a decision. Those are the lead's. `cards check`
+refuses a card that changes one of those files (`poolhouse.cards.GUARD_CODE`, any `conftest.py`); the rest is the lead's judgement. A check may
+name any test: the delegate's `scripts/test` is run by its launcher outside the sandbox, on a copy of its working copy (`poolhouse.isolation.test_run`).
 
 ## Working them
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from poolhouse import platform
+from poolhouse import home as state_home, platform
 from poolhouse.isolation.environment import TESTS as ENV
 
 __all__ = ["ENV", "OUTPUT", "SECRET", "Runs", "command_of"]
@@ -31,8 +32,11 @@ __all__ = ["ENV", "OUTPUT", "SECRET", "Runs", "command_of"]
 OUTPUT = 64_000
 """The characters of a run's output that are handed back: its end, where every test runner prints its summary."""
 MOST_WORDS, MOST_CHARS = 4096, 200_000
-SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_KEY|_KEY$|^KEY$|AUTH|COOKIE|SESSION", re.IGNORECASE)
-"""A variable of the launcher's environment whose name says it holds a secret, which a run never has."""
+SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_KEY|_KEY$|^KEY$|AUTH|COOKIE|SESSION|_SOCK$|GPG_|AGENT_INFO", re.IGNORECASE)
+"""A variable of the launcher's environment whose name says it holds a secret or reaches one (an SSH or GPG agent's socket), which a run never
+has."""
+MOST_SECONDS = 4 * 3600.0
+"""The longest a run goes on, past which it is ended with everything it started: longer than a whole tier set takes on this computer."""
 NOT_PASSED = (ENV, "POOLHOUSE_AGENT", "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_TESTRUNUID")
 """What the launcher's own environment holds that would change a run: a box's marks and the variables of a pytest the launcher itself runs in."""
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
@@ -86,6 +90,9 @@ class Runs:
     def __init__(self, stage: str) -> None:
         self.stage = Path(stage)
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix="poolhouse-tests-")))
+        self.logs = state_home.state("isolation") / "test-runs"
+        """Where the whole output of every run is kept, by name in the activity record (`isolation.test_run`), for the lead to read."""
+        self.logs.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.Lock()
         self._count = 0
         self._running: set[subprocess.Popen[bytes]] = set()
@@ -102,19 +109,29 @@ class Runs:
         """Run ``argv`` in a fresh copy of the stage: its exit status, the end of what it printed, and whether that end is all of it."""
         words = command_of(list(argv))
         copy = self._copy()
-        with tempfile.TemporaryFile() as out:
+        log = self.logs / f"{os.getpid()}-{copy.name}-{secrets.token_hex(4)}.log"
+        with log.open("w+b") as out:
+            log.chmod(0o600)
             process = platform.start_process(words, cwd=copy, env=_environment(copy), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
             with self._lock:
                 self._running.add(process)
             try:
-                status = process.wait()
+                status: int | None = process.wait(timeout=MOST_SECONDS)
+            except subprocess.TimeoutExpired:
+                status = None
             finally:
+                with contextlib.suppress(OSError):   # what the run left in its group (a broker it detached is in a group of its own)
+                    platform.terminate_process_group(process, force=True)
+                process.wait()
                 with self._lock:
                     self._running.discard(process)
-            size = out.tell()
+            if status is None:
+                out.write(f"\npoolhouse: the run was ended after {MOST_SECONDS:.0f}s\n".encode())
+            out.flush()
+            size = out.seek(0, os.SEEK_END)
             out.seek(max(size - OUTPUT * 4, 0))
             text = out.read().decode("utf-8", errors="replace")
-        return {"exit": status, "output": text[-OUTPUT:], "whole": size <= OUTPUT and len(text) <= OUTPUT}
+        return {"exit": 124 if status is None else status, "output": text[-OUTPUT:], "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": str(log)}
 
     def stop(self) -> None:
         """End every run still going and remove the copies: the launch's services stop so when it ends."""
