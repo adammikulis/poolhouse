@@ -134,6 +134,8 @@ def ended(text):
 
 if "mode:unguarded" not in task:
     hook("post", {{"loaded": True}})
+if "You were ended:" in task:   # a run ended for going nowhere, asked in the same session where it is
+    ended(CANNED + " asked where I am: the change is half made")
 if "mode:reads" in task:
     step()
     written = "refused"
@@ -709,6 +711,7 @@ def test_a_failed_edit_run_publishes_nothing_keeps_the_patch_and_names_its_place
     assert run.status == 1 and run.row["state"] == "failed" and why in run.row["error"], run.row
     assert not (run.project / "src").exists(), "a failed run publishes nothing"
     assert CANNED in run.row["text"] and "NOT ENDED" not in run.row["text"], "what the agent had said is kept"
+    assert ("asked where I am" in run.row["text"]) == (why == "no progress"), "one ended for going nowhere is asked, once, where it is"
     [patch] = run.row["patches"]
     assert b"src/feature.py" in Path(patch).read_bytes() and patch in run.row["text"] and run.row["applied"] == []
 
