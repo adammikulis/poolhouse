@@ -51,10 +51,32 @@ def _environment(copy: Path) -> dict[str, str]:
     """The launcher's environment for a run in ``copy``: no secret, no mark of a box, the copy's source first on ``PYTHONPATH`` and its own
     environment's programs first on ``PATH``."""
     out = {name: value for name, value in os.environ.items() if not SECRET.search(name) and name not in NOT_PASSED}
-    programs = [str(copy / each / "bin") for each in (".venv", "venv") if (copy / each / "bin").is_dir()]
+    programs = [os.path.realpath(copy / each / "bin") for each in (".venv", "venv") if (copy / each / "bin").is_dir()]   # a linked one's own path
     out["PATH"] = os.pathsep.join([*programs, out.get("PATH", os.defpath)])
     out["PYTHONPATH"] = os.pathsep.join(each for each in (str(copy / "src"), out.get("PYTHONPATH", "")) if each)
     return out
+
+
+def _given_back(copy: Path) -> None:
+    """Write into ``copy`` the committed files a stage is not given (`history.give` marks them skip-worktree: a credential's name, a control
+    name), as its own index holds them, so a test that reads one (a contract schema named for credentials) finds it. They are in the stage's
+    ``.git``, which the box reads, so nothing the session could not read is added; a file the session deleted is not marked and stays gone."""
+    if not (copy / ".git").exists():
+        return
+    listed = subprocess.run(["git", "-C", str(copy), "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120).stdout
+    for row in listed.split(b"\0"):
+        tag, _, rest = row.partition(b" ")
+        meta, _, name = rest.partition(b"\t")
+        if tag != b"S" or not name:
+            continue
+        mode, blob = meta.split(b" ")[:2]
+        target = copy / os.fsdecode(name)
+        if target.exists() or target.is_symlink() or mode not in (b"100644", b"100755"):
+            continue
+        data = subprocess.run(["git", "-C", str(copy), "cat-file", "blob", blob.decode()], check=True, capture_output=True, timeout=120).stdout
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        target.chmod(0o755 if mode == b"100755" else 0o644)
 
 
 class Runs:
@@ -73,6 +95,7 @@ class Runs:
             self._count += 1
             copy = self.root / str(self._count)
         subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
+        _given_back(copy)
         return copy
 
     def __call__(self, argv: Sequence[str]) -> Mapping[str, Any]:
