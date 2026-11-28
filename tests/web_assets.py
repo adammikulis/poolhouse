@@ -76,6 +76,7 @@ def shell_answers(theme="dark"):
                          "name": CANNED_NAME, "group": CANNED_GROUP, "version": "CANNED", "autostart": {}, "schedule": {},
                          "machine": {}},
         "/ui/features": {"features": []},
+        "/ui/signature": {"applies": False},
         "/ui/fleet": fleet_answer(),
         "/ui/pool": pool_answer(),
         "/ui/setup/jobs": {"jobs": []},
