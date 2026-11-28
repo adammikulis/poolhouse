@@ -83,7 +83,7 @@ a day in the 7.49-day tally.
 | Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `task_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
 | Landing locks and history, primary sync | `<git-common>/land/*.lock`, `landings.jsonl`, `primary-sync.*` (`land_steps.py`, `primary_sync.py`) | `land` and `sync` jobs; `landings.jsonl` stays (S7) |
 | CI watcher | `<git-common>/ci-watch/<sha>.json` (`ci_watch.py`) | `ci` jobs (S7) |
-| Install claims of a runtime switch | claims (`runtime_deploy.owning`; was 1,083 a day, now 4 rows a switch) | an `install` hold in the local table (S1, S4) |
+| Install claims of a runtime switch | none: the deploy holds the OS lock `deploy.lock` | no row |
 | Serve broker | `broker.json`, `broker-leases.json`, `lease-history.ladybug`, `servers.json` | stay, except `cores` and the broker's claims (S5) |
 | Detached commands | `jobs.py` | `detach` jobs (S10) |
 | Hook posts: subagent `done` (`claude-subagent-stop`), `stop_jobs`, `stop_landed`, `queue_notice`, `ci_watch` task messages | `#announcements` or direct messages | local mail to the parent or owner on this device (S3) |
@@ -385,7 +385,7 @@ post with one `idem`, an ask).
 - **S4 The local job table.** design-job-log slices 2 and 3 without the chain: `local/jobs.json` (open jobs) and a bounded ended
   history, written atomically on change; ops, kinds, idempotency, dead-worker rules, confined path claims and who may end as in
   that document; callers move (`leasetable.py`, `api/leases.py`, `api/pool.py`, `gate.py`, `board/session.py`,
-  `harness_claims.py`, `runtime_deploy.owning`, the serve broker); a job's branch or area claim writes its S1 row. Tests: port
+  `harness_claims.py`, the serve broker); a job's branch or area claim writes its S1 row. Tests: port
   `lease.rs`, `lease_parties.rs`, `claims.rs`, `claims_foreign.rs`, `test_leasetable.py`, `test_board_claims.py`,
   `test_workspace_claim_output.py`; new: a stranger cannot end a job, an ancestor can, `once` never returns another actor's job,
   a claim of `/` or of a planted `~/.git` home is refused, a sleep gap ends no job, a restart folds to the same table. Cost: start

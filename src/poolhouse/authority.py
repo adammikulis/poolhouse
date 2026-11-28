@@ -71,7 +71,7 @@ MEANS: dict[str, str] = {
     "activity.export": "export the activity log",
     "autostart.install": "install or roll back the login units that keep Poolhouse running",
     "chat.policy": "change what the chat refuses",
-    "runtime.deploy": "deploy a new runtime build on this device",
+    "runtime.deploy": "pin or unpin this device's runtime build, and with runtime.deploy-unmerged deploy a source commit that is not on the development branch",
     "github.release": "publish a reviewed development tip or prerelease through the repository App",
     "runtime.deploy-unmerged": "deploy an independently reviewed exact source commit on this device",
     "isolation.grant": "launch a coding agent with a wider reach than the default (a folder, a toolchain, a host, a file to publish, in place)",

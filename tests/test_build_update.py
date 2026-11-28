@@ -1,7 +1,6 @@
 """A device on an older build than its pool updates itself at a safe boundary, never mid-lease, and a pinned one is left alone."""
 
 import subprocess
-import types
 from pathlib import Path
 
 import pytest
@@ -146,27 +145,65 @@ def test_a_release_install_takes_the_signed_update_path(monkeypatch):
     assert build_update.update_once(pool=pool(), steps=calls.steps()).action == "updated" and calls.log == ["release"]
 
 
-def test_a_process_an_agent_started_asks_for_the_background_build_and_is_tried_again_after_a_wait(monkeypatch):
-    monkeypatch.setenv("CLAUDECODE", "1")
-    calls = Calls(switches=False)
-    started = build_update.update_once(pool=pool(), steps=calls.steps())
-    assert started.action == "started" and runtime_store.read_state()["update"]["fails"] == 1
+def test_a_process_an_agent_started_runs_the_same_build_and_a_success_is_not_a_failure(monkeypatch):
+    monkeypatch.setattr(build_update.caller, "marked", lambda *a: "CLAUDECODE")
+    calls = Calls()
+    done = build_update.update_once(pool=pool(), steps=calls.steps())
+    assert done.action == "updated" and calls.log == ["fetch", "ensure"]
+    assert runtime_store.read_state()["update"]["fails"] == 0 and runtime_store.read_state()["update"]["next_at"] == 0.0
+    calls.selected = OLD
+    assert build_update.update_once(pool=pool(9, theirs=11), steps=calls.steps()).action == "updated"
 
 
-def test_the_build_command_asks_for_the_background_build_only_when_an_agent_started_the_process(monkeypatch, tmp_path):
-    """The command line the updater spawns: the foreground build for a process with no agent marker, the background one for an agent."""
-    spawned = []
+def test_the_ensure_command_is_never_asked_to_run_in_the_background(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(build_update.caller, "marked", lambda *a: "CLAUDECODE")
+    monkeypatch.setattr(build_update.subprocess, "run", lambda argv, **kw: seen.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    assert build_update.rebuild(tmp_path)[0] == 0
+    assert seen[0][-3:] == ["--no-update", "--checkout", str(tmp_path)] and "--background" not in seen[0]
 
-    def run(argv, **_options):
-        spawned.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "built", "")
 
-    monkeypatch.setattr(build_update, "subprocess", types.SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError))
-    assert build_update.rebuild(tmp_path) == (0, "built")
-    assert "--background" not in spawned[-1] and spawned[-1][2:5] == ["poolhouse.runtime_cli", "ensure", "--no-update"]
-    monkeypatch.setenv("CLAUDECODE", "1")
-    build_update.rebuild(tmp_path)
-    assert spawned[-1][-1] == "--background" and spawned[-1][2:5] == ["poolhouse.runtime_cli", "ensure", "--no-update"]
+def test_the_same_failure_waits_in_doubling_steps_but_never_past_five_minutes_whatever_the_pool_advertises():
+    calls = Calls(ensure_code=1)
+    waits = []
+    for seq in (9, 12, 15, 40, 90, 200, 500, 900):
+        started = calls.clock
+        assert build_update.update_once(pool=pool(theirs=seq), steps=calls.steps()).action == "failed"
+        waits.append(runtime_store.read_state()["update"]["next_at"] - started)
+        calls.clock = runtime_store.read_state()["update"]["next_at"] + 1
+    assert waits[:4] == [15.0, 30.0, 60.0, 120.0] and max(waits) == build_update.BACKOFF_MAX_S == 300.0
+    assert runtime_store.read_state()["update"]["fails"] == 8
+
+
+def test_a_member_that_changes_its_number_gets_no_retry_inside_the_wait():
+    calls = Calls(ensure_code=1)
+    assert build_update.update_once(pool=pool(theirs=9), steps=calls.steps()).action == "failed"
+    log = list(calls.log)
+    assert build_update.update_once(pool=pool(theirs=10), steps=calls.steps()).action == "waiting" and calls.log == log
+
+
+def test_a_different_failure_starts_the_wait_over_and_a_success_ends_it():
+    calls = Calls(ensure_code=1)
+    for _ in range(3):
+        build_update.update_once(pool=pool(), steps=calls.steps())
+        calls.clock = runtime_store.read_state()["update"]["next_at"] + 1
+    assert runtime_store.read_state()["update"]["fails"] == 3
+    steps = calls.steps()
+    calls.selected = OLD
+    other = build_update.Steps(fetch=lambda checkout: (1, "could not fetch dev: no route to host"), ensure=steps.ensure,
+                               rollback=steps.rollback, release=steps.release, selected=steps.selected, now=steps.now)
+    assert build_update.update_once(pool=pool(), steps=other).action == "failed"
+    assert runtime_store.read_state()["update"]["fails"] == 1
+    calls.clock = runtime_store.read_state()["update"]["next_at"] + 1
+    calls.ensure_code = 0
+    assert build_update.update_once(pool=pool(), steps=calls.steps()).action == "updated"
+    assert runtime_store.read_state()["update"]["next_at"] == 0.0
+
+
+def test_the_cause_of_a_failure_ignores_the_numbers_and_paths_that_differ_between_attempts():
+    one = build_update._cause("ensure", "build failed: /tmp/poolhouse-runtime-ab12cd34/source exited 1 at 1792706168")
+    two = build_update._cause("ensure", "build failed: /var/tmp/poolhouse-runtime-ff00aa11/source exited 2 at 1792709999")
+    assert one == two and one != build_update._cause("fetch", "build failed: /tmp/x exited 1")
 
 
 def test_an_incompatible_member_is_shown_with_the_exact_fix_in_status_doctor_and_members():

@@ -38,6 +38,7 @@ Refusal shape: `X is refused to an agent (CLAUDECODE is set): <why>. To do it, r
 `sentinel.quarantine`, `sentinel.policy`, `memory.admin`, `reputation.admin`, `activity.export`,
 `autostart.install`, `chat.policy`, `runtime.deploy`, `runtime.deploy-unmerged`, `github.release`, `isolation.grant`, `workspace.setup`, `workspace.model`,
 `workspace.agents`. `prod` keeps only `workspace.setup`, `workspace.model` and `workspace.agents` delegated.
+`runtime.deploy` gates `poolhouse runtime pin` and `unpin` and, with `runtime.deploy-unmerged`, a reviewed unmerged deploy; `ensure` of a published tip and `restart-host` take no gate: they run for any process, attributed in the activity log, and what `ensure` builds is decided by admission. `rollback` takes no gate either, but a process an agent started must be a live lead the node authenticates; holding `runtime.deploy` back does not stop an agent from `ensure`, `restart-host` or naming the first source repository.
 
 A session registered while a live sibling runs it spends no grant until that sibling's lineage ends, which needs nobody (`grants/mod.rs`, `lineage_refusal`); `rebind` takes it over at once and is not a protected action.
 
