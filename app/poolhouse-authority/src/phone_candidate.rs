@@ -43,8 +43,8 @@ fn scalar(bytes: &[u8]) -> Option<([u8; 32], &[u8])> {
     (out != [0; 32]).then_some((out, tail))
 }
 
-/// An uncompressed point on P-256. ring checks a peer's key in full before it agrees with it, so the
-/// answer is that agreement's, with a key made for this call and thrown away.
+/// An uncompressed point on P-256. ring checks the other side's public key in full before it agrees a
+/// secret with it, so the answer is that agreement's, with a key made for this call and thrown away.
 pub(crate) fn p256_point(bytes: &[u8]) -> bool {
     use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
     EphemeralPrivateKey::generate(&ECDH_P256, &ring::rand::SystemRandom::new())
