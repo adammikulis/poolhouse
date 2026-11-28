@@ -7,7 +7,6 @@ The ``/ui/*`` paths are handed to `fleet.routes` through the `fleet.ui.UI` it wa
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -55,6 +54,7 @@ from .files import (
     FILE_CHUNK,
     Fetcher,
     file_digest,
+    handle_digest,
     remember_digest,
 )
 from .framing import (
@@ -122,15 +122,6 @@ class Daemon:
     member_jobs: Any = None
     """`poolhouse.isolation.member_jobs`, handed in by the daemon's command: the box another device's job runs in. None runs no other
     device's job."""
-
-
-def _digest_of(handle: Any) -> str:
-    """sha256 of an open file, read in fixed pieces from its start."""
-    handle.seek(0)
-    digest = hashlib.sha256()
-    while chunk := handle.read(FILE_CHUNK):
-        digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _count(text: str, fallback: int, most: int = 1_000_000) -> int:
@@ -218,7 +209,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header(DIGEST_HEADER, file_digest(target) if handle is None else _digest_of(handle))
+            self.send_header(DIGEST_HEADER, file_digest(target) if handle is None else handle_digest(handle))
             if ranged:
                 self.send_header("Content-Range", f"bytes {start}-{last}/{size}")
             self.end_headers()
@@ -460,9 +451,9 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 except Malformed as bad:
                     self._send(bad.status, {"error": bad.message})
                     return
-                if member and member_view.in_output(relpath):
+                if member and member_view.in_home(relpath) and member_view.linkless():
                     try:
-                        handle = member_view.open_output(files_root, member, relpath)
+                        handle = member_view.open_mine(files_root, member, relpath)
                     except DaemonError:
                         self._send(404, {"error": "not found"})
                         return
@@ -584,7 +575,9 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                             self._send(503, {"error": why})
                             return
                         shared = files_root / member_view.SHARED
-                        confine = lambda job_id: member_jobs.confine(mine, job_id, shared=shared)  # noqa: E731
+                        # The owner's token, the other members' files and the measuring store, wherever ``--root`` puts them.
+                        hidden = (runner.root, files_root, *((bench.home,) if bench is not None else ()))
+                        confine = lambda job_id: member_jobs.confine(mine, job_id, shared=shared, hidden=hidden)  # noqa: E731
                     job = runner.submit(req.get("name", ""), command(argv or []), str(mine), by=submitter(self), confine=confine)
                 except (DaemonError, ValueError) as e:
                     self._send(400, {"error": str(e)})
@@ -761,10 +754,17 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if not parsed.path.startswith("/files/"):
                 self._send(404, {"error": "no such route"})
                 return
+            relpath, member = parsed.path[len("/files/"):], self._requester()
+            complete = self.headers.get("X-Poolhouse-Complete", "1") == "1"
+            want = self.headers.get(DIGEST_HEADER, "").strip().lower()
             try:
-                target = member_view.file_path(files_root, runner.jobs, parsed.path[len("/files/"):], self._requester(),
-                                               write=True)
+                target = member_view.file_path(files_root, runner.jobs, relpath, member, write=True)
                 offset, _ = content_range(self.headers.get("Content-Range", ""), len(body))
+                if member and member_view.linkless():   # a member's home, written without following a link a job planted
+                    status, answer, headers = member_view.upload(files_root, member, relpath, body, offset=offset, complete=complete,
+                                                                 want=want)
+                    self._send(status, answer, headers=headers)
+                    return
             except DaemonError as e:
                 self._send(400, {"error": str(e)})
                 return
@@ -784,8 +784,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if offset:
                     fh.seek(offset)
                 fh.write(body)
-            if self.headers.get("X-Poolhouse-Complete", "1") == "1":
-                want = self.headers.get(DIGEST_HEADER, "").strip().lower()
+            if complete:
                 got = file_digest(partial) if want else ""
                 if want and not secrets.compare_digest(got, want):
                     partial.unlink(missing_ok=True)

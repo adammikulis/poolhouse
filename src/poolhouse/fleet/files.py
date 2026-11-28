@@ -3,6 +3,7 @@ GET asks for, and the `Fetcher` that pulls one from a member."""
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 import re
@@ -12,7 +13,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from poolhouse.files import sha256_file
 
@@ -42,6 +43,15 @@ def file_digest(path: Path) -> str:
             _DIGESTS.pop(next(iter(_DIGESTS)))
         _DIGESTS[key] = digest
     return digest
+
+
+def handle_digest(handle: BinaryIO) -> str:
+    """sha256 of an open file, read in fixed pieces from its start."""
+    handle.seek(0)
+    digest = hashlib.sha256()
+    while chunk := handle.read(FILE_CHUNK):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def remember_digest(path: Path, digest: str) -> None:

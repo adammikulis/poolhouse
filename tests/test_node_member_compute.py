@@ -17,13 +17,13 @@ from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
 from poolhouse import http, node_health
 from poolhouse.board.service_binding import Keeper
-from poolhouse.fleet import chat, chat_routes, roster, service_pool, tls
+from poolhouse.fleet import api, chat, chat_routes, roster, service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
-from poolhouse.isolation import member_jobs
+from poolhouse.isolation import member_jobs, toolchain
 from poolhouse.testing.canned import CannedServer, marked
 
 OWNERS = "owners-own-text"
@@ -174,6 +174,7 @@ def test_a_members_job_runs_in_a_box_that_reaches_nothing_of_the_owners(used, tm
         "out = pathlib.Path(os.environ['POOLHOUSE_OUT'])\n"
         "(out / 'mine.txt').write_text('mine')\n"
         f"(out / 'owners').symlink_to({str(owners)!r})\n"
+        f"(out / 'victim.part').symlink_to({str(owners)!r})\n"
         "print('|'.join(said))\n")
     job = used.member.submit([sys.executable, "-c", probe, str(used.model.port)], name="probe")
     done, log = finished(used.member, job, tmp_path)
@@ -189,6 +190,118 @@ def test_a_members_job_runs_in_a_box_that_reaches_nothing_of_the_owners(used, tm
     assert not (tmp_path / "owners").exists()
     with pytest.raises(MemberError):
         used.member.push(tmp_path / "mine.txt", f"out/{job['id']}/pushed.txt")
+    # however the out folder is spelled, an upload there is refused, so the link the job planted at victim.part is never written through
+    for spelling in ("out", "./out", "Out", "OUT", "x/../out"):
+        for asked in (f"{spelling}/{job['id']}/victim", f"{spelling}/{job['id']}/pushed.txt"):
+            with pytest.raises(MemberError):
+                used.member.push(tmp_path / "mine.txt", asked)
+        with pytest.raises(MemberError):
+            used.member._json("POST", "/fetch", {"member": "a", "relpath": "shared/x", "to": f"{spelling}/{job['id']}/victim"})
+    assert owners.read_text() == OWNERS
+    assert not list((used.files / "members").glob("*/*/*/pushed.txt"))
+    with pytest.raises(MemberError):
+        used.member.pull(f"Out/{job['id']}/owners", tmp_path / "owners-again")
+    assert not (tmp_path / "owners-again").exists()
+
+
+def test_an_upload_follows_no_link_on_its_way(used, tmp_path):
+    """However a link came to be in a member's home, the daemon's upload goes nowhere through it."""
+    sent = tmp_path / "sent.txt"
+    sent.write_text("sent")
+    used.member.push(sent, "first.txt")   # makes the member's home
+    [mine] = (used.files / "members").iterdir()
+    owners = used.files / "owner.txt"
+    (mine / "in.txt.part").symlink_to(owners)
+    (mine / "sub").symlink_to(used.files)
+    for asked in ("in.txt", "sub/owner.txt", "sub/new.txt"):
+        with pytest.raises(MemberError):
+            used.member.push(sent, asked)
+    assert owners.read_text() == OWNERS and not (used.files / "new.txt").exists()
+    (mine / "in.txt.part").unlink()
+    used.member.push(sent, "in.txt")
+    assert (mine / "in.txt").read_text() == "sent" and owners.read_text() == OWNERS
+
+
+def test_a_name_swapped_for_a_link_after_the_check_is_not_read(used, tmp_path, monkeypatch):
+    """A running job may change a name in its out folder at any moment; the swap here lands between the daemon's check and its open."""
+    sent = tmp_path / "sent.txt"
+    sent.write_text("sent")
+    used.member.push(sent, "first.txt")   # makes the member's home
+    [mine] = (used.files / "members").iterdir()
+    named = mine / "out" / "x" / "result.txt"
+    named.parent.mkdir(parents=True)
+    asked_range = api.requested_range
+
+    def swapped(header):
+        named.unlink()
+        named.symlink_to(used.files / "owner.txt")
+        return asked_range(header)
+
+    monkeypatch.setattr(api, "requested_range", swapped)
+    for spelling in ("out", "./out", "Out"):
+        named.unlink(missing_ok=True)
+        named.write_text("mine")
+        with pytest.raises(MemberError):
+            used.member.pull(f"{spelling}/x/result.txt", tmp_path / "taken")
+        assert not (tmp_path / "taken").exists(), spelling
+
+
+def test_a_link_a_job_left_where_its_out_folder_belongs_leads_the_daemon_nowhere(used, tmp_path):
+    """The daemon makes the next job's folders in the member's home, unboxed: through such a link it would make them anywhere."""
+    elsewhere = used.files / "elsewhere"
+    elsewhere.mkdir()
+    probe = (
+        "import os, pathlib, shutil\n"
+        "out = pathlib.Path(os.environ['POOLHOUSE_OUT']).parent\n"
+        "shutil.rmtree(out)\n"
+        f"out.symlink_to({str(elsewhere)!r})\n"
+        "print('replaced')\n")
+    done, log = finished(used.member, used.member.submit([sys.executable, "-c", probe], name="replace"), tmp_path)
+    assert done["state"] == "done" and "replaced" in log, log
+    [mine] = (used.files / "members").iterdir()
+    assert (mine / "out").is_symlink()
+    write = "import os, pathlib; pathlib.Path(os.environ['POOLHOUSE_OUT'], 'next.txt').write_text('next')"
+    job = used.member.submit([sys.executable, "-c", write], name="next")
+    done, log = finished(used.member, job, tmp_path)
+    assert list(elsewhere.iterdir()) == []
+    assert done["state"] == "done", log
+    assert used.member.pull(f"out/{job['id']}/next.txt", tmp_path / "next.txt").read_text() == "next"
+
+
+def test_a_members_job_reads_nothing_the_daemon_keeps_wherever_its_root_is(used, tmp_path, monkeypatch):
+    """A ``--root`` outside the home folder and Poolhouse's state is in no private tree of the system: the system's own list is cut here to
+    the trees that do not hold this root, and the box still refuses the owner's token, the owner's files and another member's."""
+    root = used.runner.root.resolve()
+    system = toolchain.private_trees()
+    monkeypatch.setattr(toolchain, "private_trees", lambda: tuple(each for each in system if not root.is_relative_to(each)))
+    token = used.runner.root / "token"
+    token.write_text(OWNERS)
+    another = used.files / "members" / "another"
+    another.mkdir(parents=True)
+    (another / "theirs.txt").write_text(OWNERS)
+    (used.files / "shared").mkdir()
+    (used.files / "shared" / "for-all.txt").write_text("for-all")
+    kept = [str(token), str(another / "theirs.txt"), str(used.files / "owner.txt")]
+    probe = (
+        "import pathlib\n"
+        "said = []\n"
+        f"for path in {kept!r}:\n"
+        "    try: said.append('read ' + pathlib.Path(path).read_text()[:20])\n"
+        "    except OSError: said.append('refused')\n"
+        f"said.append(pathlib.Path({str(used.files / 'shared' / 'for-all.txt')!r}).read_text())\n"
+        "print('|'.join(said))\n")
+    done, log = finished(used.member, used.member.submit([sys.executable, "-c", probe], name="elsewhere"), tmp_path)
+    assert done["state"] == "done", log
+    assert "refused|refused|refused|for-all" in log and OWNERS not in log, log
+
+
+def test_a_box_names_resolved_paths_when_the_root_is_reached_through_a_link(tmp_path):
+    (tmp_path / "real" / "files" / "members" / "me").mkdir(parents=True)
+    (tmp_path / "real" / "files" / "shared").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    files = tmp_path / "link" / "files"
+    box = member_jobs.policy(files / "members" / "me", "j1", shared=files / "shared").validated()
+    assert str((tmp_path / "real" / "files" / "members" / "me" / "out").resolve()) in box.write
 
 
 def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):

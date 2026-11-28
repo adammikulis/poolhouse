@@ -1244,9 +1244,11 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   other devices reach it at the certificate the node vouches for. A device in no pool binds nothing.
 * A member sees only its own jobs, transfers and files, and the `shared` folder the owner fills; `/slots` is cut to capacity numbers.
 * A member's job (`POST /jobs`) runs in a box (`isolation.member_jobs`): it reads the member's folder, Poolhouse's code and the
-  interpreter, writes only its `out` folder, reaches no network and nothing of the owner's home or Poolhouse's state. The daemon reads
-  that folder without following links and never writes it. Where no box can be made (Windows today) no member's job runs. A queued
-  member job is not started again after a restart.
+  interpreter and the `shared` folder, writes only its `out` folder, reaches no network and nothing of the owner's home, Poolhouse's
+  state or the daemon's own root, wherever `--root` puts it (its token, the other members' folders, the measuring home beside it).
+  Where no box can be made (Windows today) no member's job runs. A queued member job is not started again after a restart.
+* The daemon, which is not boxed, opens a member's files without following a link and writes nothing into `out` but a new job's own
+  folders. An upload or a fetch into `out` is refused however the folder is spelled (`./out`, `Out`).
 * A member may not run a bench job (the bench starts a model server and writes the measuring store, neither boxed yet), change when
   the device works (`/availability`), or name a download source.
 * The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no

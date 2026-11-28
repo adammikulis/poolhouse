@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from poolhouse import home as state_home
-from poolhouse.fleet.member_view import OUT
+from poolhouse.fleet.member_view import OUT, job_folder
 from poolhouse.isolation import toolchain
 from poolhouse.isolation.profile import interpreter_programs, interpreter_reads
 from poolhouse.sandbox import Net, Policy, SandboxUnavailable, backend
@@ -43,21 +44,26 @@ def _code() -> tuple[str, ...]:
     return tuple(dict.fromkeys(each for each in found if not person.is_relative_to(each)))
 
 
-def policy(member_home: Path, job_id: str, *, shared: Path | None = None) -> Policy:
+def policy(member_home: Path, job_id: str, *, shared: Path | None = None, hidden: Sequence[Path] = ()) -> Policy:
     """The box job ``job_id`` of the member whose folder is ``member_home`` runs in; ``shared`` is the folder the owner shares with every
-    member, which it reads."""
-    member_home = Path(member_home)
+    member, which it reads. ``hidden`` is where the daemon keeps what is not this member's (its root, which holds the owner's token, its
+    files root, which holds the other members' folders, and its measuring home): private wherever ``--root`` puts them, since outside the
+    home folder and Poolhouse's state no other private tree holds them. The member's own home and the shared folder, granted, are longer
+    and so still read."""
+    member_home = Path(os.path.realpath(member_home))   # a box names resolved paths only; ``--root`` may pass through a link
+    job_folder(member_home, OUT, job_id, ".tmp")
     out = member_home / OUT / job_id
     temporary = out / ".tmp"
-    temporary.mkdir(parents=True, exist_ok=True)
-    reads = (*_code(), *([str(shared)] if shared is not None and shared.is_dir() else ()))
+    granted = [str(Path(os.path.realpath(shared.parent)) / shared.name)] if shared is not None and shared.is_dir() else []
+    reads = (*_code(), *granted)
     opened = sys.platform == "darwin"
     env = {"PATH": SEARCH_PATH, "HOME": str(member_home), "TMPDIR": str(temporary), "PYTHONUNBUFFERED": "1",
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": _package_root(), "POOLHOUSE_JOB_ID": job_id,
            "POOLHOUSE_JOB_DIR": str(out), "POOLHOUSE_FILES_ROOT": str(member_home), "POOLHOUSE_OUT": str(out)}
+    private = (*toolchain.private_trees(), *toolchain.tool_credentials(), *(os.path.realpath(each) for each in hidden))
     return Policy(f"member-job-{job_id}", read=(str(member_home), *reads), write=(str(member_home / OUT),), exec=interpreter_programs(),
                   net=Net.deny(), env=env, limits=Limits(wall_seconds=None, output_bytes=None), open=opened,
-                  private=(*toolchain.private_trees(), *toolchain.tool_credentials()) if opened else ())
+                  private=private if opened else ())
 
 
 @dataclass(frozen=True)
@@ -76,9 +82,9 @@ class Confined:
         return chosen.wrap(command, self.box.validated()).argv
 
 
-def confine(member_home: Path, job_id: str, *, shared: Path | None = None) -> Confined:
+def confine(member_home: Path, job_id: str, *, shared: Path | None = None, hidden: Sequence[Path] = ()) -> Confined:
     """The `Confined` start of job ``job_id`` for the member whose folder is ``member_home``."""
-    box = policy(member_home, job_id, shared=shared)
+    box = policy(member_home, job_id, shared=shared, hidden=hidden)
     return Confined(box, dict(box.env))
 
 
