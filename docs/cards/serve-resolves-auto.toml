@@ -1,0 +1,21 @@
+title = "serve() resolves a draft head or projector asked for as auto"
+row = "`serve()` resolves a draft head"
+task = """
+`poolhouse.serve.serve(model, draft="auto")` (src/poolhouse/serve/manager.py) puts the word in the `ServerSpec`, and llama-server is started with
+`-md auto` and fails to open a file of that name; `mmproj="auto"` does the same with `--mmproj`. `poolhouse-serve up` answers both with
+`ops.resolve_spec`. In `serve()`, when either is "auto" (any case), resolve before `manager.lease`: take `draft`, `mmproj` and `spec_type` from
+`resolve_spec(spec, manager=manager).spec`, say its notes through `say` when one is given, and change nothing else of the spec. A spec that asks for
+neither is leased exactly as today. `ops` imports this module, so load it with `poolhouse.lazy.load("poolhouse.serve.ops")`, with no import statement
+inside a function. Change `serve()` only; leave `ServerManager` alone.
+
+Write tests/test_serve_auto_head.py first and watch it fail. It is plumbing only, say so in its docstring: a manager object that records the spec
+`lease` is given (with `release`, `detach` and `backend.binary = None`), model and projector files in `tmp_path`, no server and no network. Cases:
+`mmproj="auto"` leases the `mmproj-*.gguf` beside the model, and none when there is none; `draft="auto"` with no head beside a local model leases
+`draft=None`, never "auto"; a named path is passed unchanged.
+"""
+read = ["src/poolhouse/serve/manager.py:805-855", "src/poolhouse/serve/ops.py:378-500", "src/poolhouse/lazy.py"]
+write = ["src/poolhouse/serve/manager.py", "tests/test_serve_auto_head.py"]
+creates = ["tests/test_serve_auto_head.py"]
+check = "scripts/test all tests/test_serve_auto_head.py"
+closes = true
+memory = false
