@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from itertools import pairwise
 from pathlib import Path
 
@@ -58,6 +59,8 @@ class Computer:
         self.asked.append(words)
         self.only_existing.append(sessions._ONLY_EXISTING.is_set())
         if words[0] != "start":
+            if not self.stopped:   # `stop` marks the run it ended
+                store.set_status(words[1], "stopped")
             return self.stopped
         if self.refuses:
             return 2
@@ -84,7 +87,7 @@ class Computer:
             self.start, status=self.status, servers=lambda: self.servers, live=lambda _entry: True, measuring=lambda: self.measured,
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
             sandbox=lambda: self.no_sandbox, family=lambda pid: {pid, *self.below}, lead_gone=lambda _release: self.gone, recheck=self.recheck,
-            clock=lambda: self.now, sleep=lambda _s: None, idle_s=idle_s)
+            clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
 
 
 @pytest.fixture
@@ -178,22 +181,113 @@ def test_a_model_that_is_used_claimed_or_not_served_with_room_starts_no_card(roo
     assert (kind, computer.asked) == ("waiting", []) and said in text
 
 
-def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_the_model_has_to_stay_unused_a_while(root):
+def canary(pid: int = 6) -> dict:
+    """The broker's own check of a served model, as a holder or a waiting ask in its status."""
+    return {"pid": pid, "label": "sentinel-canary"}
+
+
+def checked_turn(running: bool) -> dict:
+    """A request of Poolhouse's own check in the node's request line."""
+    return {"pid": 6, "running": running, "port": 8080, "check": True}
+
+
+def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_a_card_starts_at_once(root):
     release(root)
     computer = Computer()
-    computer.holders = [{"pid": 5, "label": "poolhouse-serve up Qwen.gguf"}, {"pid": 6, "label": "sentinel-canary"},
-                        {"pid": 900, "label": "poolhouse-serve up"}]
-    host = computer.host(idle_s=600)
+    computer.holders = [{"pid": 5, "label": "poolhouse-serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse-serve up"}]
+    assert cards_run.step(root, computer.host(idle_s=600))[0] == "launched"
+
+
+def test_the_next_card_starts_as_soon_as_the_one_before_it_is_settled_with_no_wait_between_them(root):
+    release(root, tiers=("5",))
+    computer = Computer()
+    slept: list[tuple[int, int]] = []
+
+    class Enough(Exception):
+        pass
+
+    def sleep(_seconds: float, pid: int = 0) -> None:
+        slept.append((len(computer.asked), pid))
+        if len(slept) > 3 or len(computer.asked) > 1:
+            raise Enough
+        if computer.asked:
+            ended("run-1")
+
+    host = dataclasses.replace(computer.host(idle_s=600), sleep=sleep)
+    with pytest.raises(Enough):
+        cards_run.run(root, host, lambda _line: None)
+    assert [words[words.index("--card") + 1] for words in computer.asked] == ["junk-card", "left-card"]
+    assert slept == [(1, 4242), (2, 4242)], "after each start a pause the delegate's end cuts short, and none between a settled card and the next"
+
+
+def test_the_runners_pause_ends_with_the_delegates_process_and_lasts_its_time_otherwise():
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+    began = time.monotonic()
+    cards_run.rest(60, child.pid)
+    assert time.monotonic() - began < 30
+    child.wait()
+    for pid in (os.getpid(), 0, child.pid):   # one that goes on, none, and one already gone: none makes the runner look without pause
+        began = time.monotonic()
+        cards_run.rest(0.2, pid)
+        assert time.monotonic() - began >= 0.19, pid
+
+
+def test_after_someone_else_used_the_model_a_card_waits_a_short_while_from_when_they_were_last_seen(root):
+    release(root)
+    computer = Computer()
+    host = computer.host(idle_s=cards_run.IDLE_S)
+    assert cards_run.IDLE_S == 60
+    computer.holders = [{"pid": 77, "label": "the app's chat"}]
     assert cards_run.step(root, host)[0] == "waiting"
-    computer.now += 599
-    assert cards_run.step(root, host)[0] == "waiting"
-    computer.processing = True
+    computer.holders = []
+    computer.now += cards_run.IDLE_S - 1
+    kind, text = cards_run.step(root, host)
+    assert kind == "waiting" and "left unused" in text, text
+    computer.processing = True   # a request with no lease is somebody's too
     assert cards_run.step(root, host)[0] == "waiting"
     computer.processing = False
-    computer.now += 599
+    computer.now += cards_run.IDLE_S - 1
     assert cards_run.step(root, host)[0] == "waiting", "the use in between starts the wait again"
-    computer.now += 600
+    computer.now += 1
     assert cards_run.step(root, host)[0] == "launched"
+
+
+@pytest.mark.parametrize("seen", [
+    {"holders": [canary()], "processing": True},
+    {"holders": [canary()], "waiting": 1},
+    {"queue": [canary()], "processing": True},
+    {"requests": {"gpu": [checked_turn(True), checked_turn(False)]}, "processing": True},
+])
+def test_poolhouses_own_canary_is_waited_out_and_counts_as_nobodys_use(root, seen):
+    release(root)
+    computer = Computer()
+    host = computer.host(idle_s=600)
+    for name, value in seen.items():
+        setattr(computer, name, value)
+    assert cards_run.step(root, host)[0] == "waiting" and computer.asked == []
+    computer.holders, computer.queue, computer.requests, computer.processing, computer.waiting = [], [], {}, False, 0
+    assert cards_run.step(root, host)[0] == "launched", "no wait follows a check of Poolhouse's own"
+
+
+@pytest.mark.parametrize("seen", [
+    {"waiting": 1},   # the server's count of waiting requests names nobody: the delegate's own second request is one
+    {"waiting": 1, "processing": True, "holders": [canary()]},
+    {"waiting": 1, "queue": [canary()]},
+    {"waiting": 1, "requests": {"gpu": [checked_turn(True)]}},
+    {"requests": {"gpu": [checked_turn(False)]}},
+    # its own two requests, and another server's request, whose holder would be seen
+    {"waiting": 2, "requests": {"gpu": [{"pid": 4243, "running": True, "port": 8080}, {"pid": 4242, "running": False, "port": 8080},
+                                        {"pid": 77, "running": True, "port": 8081}]}},
+])
+def test_a_delegate_is_stopped_for_neither_its_own_requests_nor_poolhouses_canary_nor_one_nobody_is_named_for(root, seen):
+    release(root)
+    computer = Computer()
+    computer.below = {4243}
+    cards_run.step(root, computer.host())
+    for name, value in seen.items():
+        setattr(computer, name, value)
+    assert cards_run.step(root, computer.host()) == ("running", "junk-card: running as run-1")
+    assert [words[0] for words in computer.asked] == ["start"]
 
 
 def test_a_runner_that_finds_no_broker_starts_one_as_other_callers_do_and_loads_no_model(root, monkeypatch):
@@ -236,8 +330,11 @@ def test_the_runner_gives_the_model_up_to_someone_else_and_the_card_is_ready_aga
     assert cards_run.step(root, host)[0] == "running"
     computer.holders.append({"pid": 77, "label": "the app's chat"})
     kind, text = cards_run.step(root, host)
-    assert kind == "waiting" and "the app's chat" in text and computer.asked[-1] == ["stop", "run-1"]
+    assert kind == "waiting" and "the app's chat" in text
+    assert computer.asked[-1] == ["stop", "run-1", "--why", "stopped by the card runner, since port 8080 is in use by the app's chat"]
     assert states(root)["junk-card"] == "ready"
+    computer.holders = []
+    assert cards_run.step(root, host)[0] == "launched", "with no wait asked for, the model they left is taken at once"
 
 
 @pytest.mark.parametrize(("came", "kind", "state"), [("stopped", "waiting", "ready"), ("done", "settled", "review")])
@@ -259,9 +356,10 @@ def test_a_delegate_still_ending_when_stopped_keeps_its_card_until_it_has_ended(
     ({"claim_waiters": [{"pid": 77, "name": "gpu-training", "info": {"purpose": "a training run"}}]}, "a training run"),
     ({"claims": {"gpu-model-start:x": {"pid": 77, "info": {"purpose": "another model"}}}}, "another model"),
     ({"requests": {"gpu": [{"pid": 77, "running": False}]}}, "waits for the gpu"),
+    ({"requests": {"gpu": [{"pid": 77, "running": True, "port": 8080}]}}, "answering a request of pid 77"),
     ({"measured": object()}, "a measurement"),
 ])
-def test_the_runner_yields_to_whoever_waits_for_the_model_or_the_device(root, change, said):
+def test_the_runner_yields_to_whoever_asks_or_waits_for_the_model_or_the_device_and_leaves_it_to_them_a_while(root, change, said):
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())
@@ -269,8 +367,14 @@ def test_the_runner_yields_to_whoever_waits_for_the_model_or_the_device(root, ch
     assert cards_run.step(root, computer.host())[0] == "running"
     for name, value in change.items():
         setattr(computer, name, value)
-    kind, text = cards_run.step(root, computer.host())
-    assert kind == "waiting" and said in text and computer.asked[-1] == ["stop", "run-1"]
+    host = computer.host(idle_s=60)
+    kind, text = cards_run.step(root, host)
+    assert kind == "waiting" and said in text and computer.asked[-1][:2] == ["stop", "run-1"]
+    computer.claims, computer.claim_waiters, computer.queue, computer.requests, computer.measured = {}, [], [], {}, None
+    computer.now += 59
+    assert cards_run.step(root, host)[0] == "waiting", "they were seen less than a minute ago"
+    computer.now += 1
+    assert cards_run.step(root, host)[0] == "launched", "the minute counts from when they were last seen, not from this look"
 
 
 def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):

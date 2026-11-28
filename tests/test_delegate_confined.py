@@ -506,7 +506,8 @@ def test_a_read_only_delegate_reads_a_read_only_stage_with_no_editing_tool_and_i
     assert project.exists() and (plain / "source.py").exists() and not (plain / ".git").exists() and workdir.exists() is (folder == "project")
 
 
-def test_a_stopped_edit_delegate_ends_its_confined_processes_publishes_nothing_more_keeps_the_patch_and_reports_its_counts(editing, confinable):
+def test_a_stopped_edit_delegate_ends_its_confined_processes_publishes_nothing_more_keeps_the_patch_and_reports_its_counts(
+        editing, confinable, monkeypatch):
     node, lead, project = editing
     assert started("--task", "linger over the feature", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
@@ -520,7 +521,10 @@ def test_a_stopped_edit_delegate_ends_its_confined_processes_publishes_nothing_m
             if read and found and found[0].read_text().isdigit() and (found[0].parent / "home").exists():
                 pid_of.append(int(found[0].read_text()))
                 home_of.append(Path((found[0].parent / "home").read_text()))
-                os.kill(os.getpid(), signal.SIGTERM)
+                # The run goes on in this process, so `stop` is given it as the delegate's: it signals it and finds it still ending.
+                monkeypatch.setattr(delegate.jobs, "alive", lambda _kind, home: os.getpid())
+                monkeypatch.setattr(delegate.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
+                delegate.main(["stop", name, "--why", "stopped by the card runner, since a chat asks"])
                 return
             time.sleep(0.05)
 
@@ -533,6 +537,7 @@ def test_a_stopped_edit_delegate_ends_its_confined_processes_publishes_nothing_m
     assert not home_of[0].exists() and not list(confinable.glob("**/pending.py")), "the home and the stage are gone"
     row = store.result(name)
     assert (row["state"], row["turns"], row["input_tokens"]) == ("stopped", 1, 10), row
+    assert row["error"] == "stopped by the card runner, since a chat asks", row
     assert "pending.py" in "".join(Path(each).read_text() for each in row["patches"]) and row["patches"][0] in row["detail"], row
     assert project.exists()
 

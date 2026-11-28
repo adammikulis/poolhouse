@@ -5,8 +5,10 @@ It is held until a lead releases it, runs only the cards that release recorded, 
 card only in a sandbox and only for a lead that is live, which it never registers again. It starts each from the project's own folder with the
 default reach, which widens nothing, so a runner detached from its lead's session, one the node places in no session, starts it as an attached one
 does. It never loads a model, never starts while anything else holds, uses or waits for one and stops its delegate when someone else comes for the
-model. An ended run waits for review only when its commit stays within the card and the card's check passes on it, run again by this process
-(`cards_check`). It grades, accepts, pushes and merges nothing: finished work waits for the lead, whose grade accepts or rejects it
+model. The next card starts as soon as the model is free; only after someone else was seen with it does the runner leave it to them for `IDLE_S`
+more. Poolhouse's own canary check is nobody's use, and a delegate is stopped only for what names somebody else: the server's count of waiting
+requests names nobody. An ended run waits for review only when its commit stays within the card and the card's check passes on it, run again by this
+process (`cards_check`). It grades, accepts, pushes and merges nothing: finished work waits for the lead, whose grade accepts or rejects it
 (`cards_ledger.graded`).
 """
 
@@ -19,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import psutil
 
@@ -47,17 +50,19 @@ from poolhouse.serve.reclaim import busy_now
 from poolhouse.workspace import nudge_fence
 
 __all__ = ["IDLE_S", "Host", "Standing", "broker_status", "card_digest", "digest", "family", "held", "lead_gone", "listing", "needs", "outcome",
-           "queued", "run", "standing", "stated", "step", "tier_number", "watch"]
+           "pause", "queued", "rest", "run", "standing", "stated", "step", "tier_number", "watch"]
 
-IDLE_S = 600.0
-"""The seconds a served model is seen unused before a card is started on it."""
+IDLE_S = 60.0
+"""The seconds a model someone else was seen using is left to them before a card starts: a minute covers the gap between one client's calls, so a
+card is not started only to be stopped and its work lost. A model nobody else was seen with is taken at once."""
 POLL_S = 10.0
 OVERSIZE = cards.COMPACTS_AT * 9 // 10
 """A run whose context came this near the compaction point did not fit its session."""
-UNUSING = ("poolhouse-serve up ", "sentinel-canary")
+CANARY = "sentinel-canary"
+"""The label of the broker's lease for its canary check of a served model."""
+UNUSING = ("poolhouse-serve up ", CANARY)
 """How a holder that is nobody's use of the model is labelled: a `poolhouse-serve up` that waits on its server asks it nothing, and the broker's
-canary check asks one question of a server that is idle. A server left up holds itself (its holder's process is the server's), which is no use
-either."""
+canary check is Poolhouse's own. A server left up holds itself (its holder's process is the server's), which is no use either."""
 DEFERRED = "llamacpp:requests_deferred"
 UNAVAILABLE = (BrokerError, OSError, RuntimeError, ValueError)
 CARD_MODEL = "Qwen3.8-Flash-Next"
@@ -102,6 +107,19 @@ def broker_status() -> dict[str, Any]:
     return broker_wire.status(start=True)
 
 
+def rest(seconds: float, pid: int = 0) -> None:
+    """Wait ``seconds``, or only until process ``pid`` ends where one is named; one already gone cuts nothing short."""
+    if pid:
+        try:
+            psutil.Process(pid).wait(timeout=seconds)
+            return
+        except psutil.TimeoutExpired:
+            return
+        except (psutil.Error, OSError):
+            pass
+    time.sleep(seconds)
+
+
 @dataclass(slots=True)
 class Host:
     """What the runner asks of this computer, and how it starts and stops a delegate (`poolhouse-delegate`'s own command line)."""
@@ -119,10 +137,11 @@ class Host:
     lead_gone: Callable[[dict[str, Any]], str] = lead_gone
     recheck: Callable[[Path, cards.Card, str, str, Path], str] = cards_check.rerun
     clock: Callable[[], float] = time.monotonic
-    sleep: Callable[[float], None] = time.sleep
+    sleep: Callable[[float, int], None] = rest
     model: str = CARD_MODEL
     idle_s: float = IDLE_S
-    quiet_since: float | None = None
+    used_at: float | None = None
+    """When someone else was last seen holding, asking or waiting for the model or the device."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,8 +308,34 @@ def _serving(host: Host) -> tuple[str, str]:
     return "", ""
 
 
-def _others(status: dict[str, Any], mine: set[int]) -> str:
-    """Who besides the processes ``mine`` holds a server, claims the device or waits for either; empty for nobody."""
+def _own_check(asking: dict[str, Any]) -> bool:
+    """Whether ``asking`` (a holder, a waiting ask or a request) is Poolhouse's own canary check of a served model, which is nobody's use of it."""
+    return bool(asking.get("check")) or str(asking.get("label") or "").startswith(CANARY)
+
+
+def _checking(status: dict[str, Any]) -> bool:
+    """Whether a canary check of Poolhouse's own holds, asks or waits for a model now."""
+    asking = [*(status.get("queue") or []), *(one for server in status.get("servers") or [] for one in server.get("holders") or []),
+              *(turn for turns in (status.get("requests") or {}).values() for turn in turns)]
+    return any(map(_own_check, asking))
+
+
+def _requests(status: dict[str, Any], mine: set[int], port: int | None) -> str:
+    """Whose request, of a process not in ``mine``, waits in the node's request line or runs on the server at ``port``; empty for nobody's."""
+    for device, turns in (status.get("requests") or {}).items():
+        for turn in turns:
+            if turn.get("pid") in mine or _own_check(turn):
+                continue
+            if not turn.get("running"):
+                return f"a request waits for the {device}"
+            if port and turn.get("port") == port:
+                return f"port {port} is answering a request of pid {turn.get('pid')}"
+    return ""
+
+
+def _others(status: dict[str, Any], mine: set[int], port: int | None = None) -> str:
+    """Who besides the processes ``mine`` holds a server, claims the device, waits for either or has a request on the server at ``port``; empty for
+    nobody."""
     for name, claim in (status.get("claims") or {}).items():
         purpose = str((claim.get("info") or {}).get("purpose") or name)
         if purpose != "resident decision" and claim.get("pid") not in mine:
@@ -299,11 +344,10 @@ def _others(status: dict[str, Any], mine: set[int]) -> str:
         if waiter.get("pid") not in mine:
             return f"the device is waited for: {(waiter.get('info') or {}).get('purpose') or waiter.get('name')}"
     for ask in status.get("queue") or []:
-        if ask.get("pid") not in mine:   # whatever asks and waits wants the model, a `poolhouse-serve up` of another one too
+        if ask.get("pid") not in mine and not _own_check(ask):   # whatever else waits wants the model, a `poolhouse-serve up` of another one too
             return f"a model is waited for by {ask.get('label') or ask.get('pid')}"
-    for device, turns in (status.get("requests") or {}).items():
-        if any(not turn.get("running") and turn.get("pid") not in mine for turn in turns):
-            return f"a request waits for the {device}"
+    if why := _requests(status, mine, port):
+        return why
     for server in status.get("servers") or []:
         if server.get("loading"):
             return "a model is loading"
@@ -314,39 +358,55 @@ def _others(status: dict[str, Any], mine: set[int]) -> str:
     return ""
 
 
+def _taken(host: Host, why: str) -> tuple[str, str]:
+    """Not free, since ``why``: someone else has the model or the device, so the time it is left to them counts from now."""
+    host.used_at = host.clock()
+    return why, ""
+
+
 def _not_free(host: Host) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty."""
     if live := [name for name in store.names() if delegate_record.state_of(name)[0] in delegate_record.LIVE]:
-        return f"{live[0]} is running; one delegate at a time", ""
+        return _taken(host, f"{live[0]} is running; one delegate at a time")
     try:
         if host.measuring() is not None:
-            return "a measurement holds the device", ""
-        if why := _others(host.status(), set()):
-            return why, ""
+            return _taken(host, "a measurement holds the device")
+        status = host.status()
+        if why := _others(status, set()):
+            return _taken(host, why)
         model, url = _serving(host)
         if model and not host.takes(model):
             return f"the server of {model} is not one a delegate takes as it stands, and the runner never starts another", ""
+        if not model:
+            return f"{host.model} is not being served with room for a card's session; the runner never loads a model", ""
+        busy, waiting = host.busy(url), host.queued(url)
+        if busy is False and not waiting:
+            return "", model
+        why = "the model is answering a request, or does not say"
+        # A request nobody holds a lease for is somebody's, unless Poolhouse's own check held the model before or after it was seen.
+        if (busy or waiting) and not (_checking(status) or _checking(host.status())):
+            return _taken(host, why)
+        return why, ""
     except UNAVAILABLE as why:
         return f"the model broker could not be asked: {why}", ""
-    if not model:
-        return f"{host.model} is not being served with room for a card's session; the runner never loads a model", ""
-    if host.busy(url) is not False or host.queued(url):
-        return "the model is answering a request, or does not say", ""
-    return "", model
+
+
+def _delegate_pid(name: str) -> int:
+    """The process recorded as running delegate ``name``; 0 for none."""
+    return int(jobs.recorded(delegate_record.JOB, home=delegate_record.folder(name)).get("pid") or 0)
 
 
 def _intruder(host: Host, name: str) -> str:
-    """Why delegate ``name`` must give the model up: someone else holds it or waits for it or for the device; empty while nobody does."""
-    mine = host.family(int(jobs.recorded(delegate_record.JOB, home=delegate_record.folder(name)).get("pid") or 0))
+    """Why delegate ``name`` must give the model up: a process outside its family holds a server, claims the device, waits for either or has a
+    request on the card model's server; empty while none does. The server's own count of waiting requests stops nothing: the delegate's second
+    request and Poolhouse's canary wait there too."""
+    mine = host.family(_delegate_pid(name))
     try:
         if host.measuring() is not None:
             return "a measurement holds the device"
-        if why := _others(host.status(), mine):
-            return why
-        _model, url = _serving(host)
+        return _others(host.status(), mine, urlsplit(_serving(host)[1]).port)
     except UNAVAILABLE:
         return ""
-    return "a request waits for the model's slot" if url and host.queued(url) else ""
 
 
 def _record(root: Path, ident: str, **fields: Any) -> None:
@@ -360,11 +420,11 @@ def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, st
     """Stop the delegate of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
     again; the card is ready once the run has ended."""
     name = str(each.entry.get("delegate"))
-    if host.start(["stop", name]) == 1:
+    host.used_at = host.clock()
+    if host.start(["stop", name, "--why", f"stopped by the card runner, since {why}"]) == 1:
         _record(root, each.card.id, yielding=why)
         return "running", f"{each.card.id}: {name} is still ending, asked to stop since {why}"
     _record(root, each.card.id, state="", why=f"it gave the model up: {why}", delegate="", yielding="")
-    host.quiet_since = None
     return "waiting", f"{each.card.id}: stopped {name}, since {why}; the card is ready again"
 
 
@@ -428,7 +488,6 @@ def _launch(root: Path, host: Host, each: Standing, model: str) -> tuple[str, st
                                "settled")
     _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory,
             attempts=int(each.entry.get("attempts") or 0) + 1)
-    host.quiet_since = None
     return "launched", f"{card.id}: started {new[-1]} for {lead}"
 
 
@@ -446,13 +505,18 @@ def step(root: Path, host: Host) -> tuple[str, str]:
         return "idle", "no card is ready"
     why, model = _not_free(host)
     if why:
-        host.quiet_since = None
         return "waiting", f"waiting: {why}"
-    host.quiet_since = host.clock() if host.quiet_since is None else host.quiet_since
-    if host.clock() - host.quiet_since < host.idle_s:
-        return "waiting", f"waiting: the model has to be unused for {delegate_record.span(host.idle_s)} first"
+    if host.used_at is not None and host.clock() - host.used_at < host.idle_s:
+        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {delegate_record.span(host.idle_s)}"
     with sessions.only_existing():
         return _launch(root, host, ready[0], model)
+
+
+def pause(root: Path, host: Host) -> None:
+    """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's delegate ends, so its end is seen at once."""
+    entries = cards_ledger.read(root)["cards"].values()
+    name = next((str(entry.get("delegate")) for entry in entries if entry.get("state") == "running"), "")
+    host.sleep(POLL_S, _delegate_pid(name) if name else 0)
 
 
 def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = False) -> int:
@@ -472,7 +536,8 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
                     listing(root)
                 if once and kind in ("settled", "held", "idle"):
                     return 0
-                host.sleep(POLL_S)
+                if kind != "settled":   # a settled card leaves the model free: the next one starts now
+                    pause(root, host)
     except lock.Busy as why:
         say(f"a card runner already runs on this device ({why})")
         return 1

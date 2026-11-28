@@ -173,7 +173,7 @@ class _InPlace:
                 if rec.edit and not outcome.accepted:
                     outcome = replace(outcome, where=self._kept_patch())
         except (SystemExit, KeyboardInterrupt) as stop:
-            why = delegate_confined.STOPPED_WHY
+            why = store.stop_why(rec.name)
             said = getattr(stop, "answer", None) if self.last is None else replace(self.last, is_error=True, why=why)
             said = said or harness.Answer("", harness.Usage(), is_error=True, why=why)
             raise delegate_confined.Stopped(self._came_to(said, None)) from stop
@@ -295,7 +295,7 @@ class _InPlace:
             why = f"{type(error).__name__}: {error}"
             self.say(why)
         except (SystemExit, KeyboardInterrupt) as stop:
-            raise delegate_confined.Stopped(stream.answer(status, delegate_confined.STOPPED_WHY)) from stop
+            raise delegate_confined.Stopped(stream.answer(status, store.stop_why(rec.name))) from stop
         finally:
             running.close()
         drain()
