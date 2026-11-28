@@ -60,7 +60,7 @@ def test_the_check_stops_at_the_first_failing_step_and_says_what_to_change(home,
     assert node_join_check.walk(check, lines.append) is False
     joined = "\n".join(lines)
     assert lines[0].startswith("PASS  platform") and lines[1].startswith("FAIL  binary")
-    assert "fix: " in lines[1] and "cargo build --release -p poolhouse-node" in lines[1]
+    assert "fix: " in lines[1] and "is not a file" in lines[1] and "cargo" not in lines[1]
     assert [line.split()[0] for line in lines] == ["PASS", "FAIL", *["SKIP"] * (len(node_join_check.STEPS) - 2)], joined
     assert node_join_check.summary(check).startswith("NOT READY")
 

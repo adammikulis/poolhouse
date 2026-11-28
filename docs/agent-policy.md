@@ -159,7 +159,10 @@ automatically and at once: nothing prompts, asks a phone or waits.
   open to everyone; loosening one (`person` to `delegated`) is refused to an agent with the reason and runs directly for a
   process with no agent marker. Each flip is audited (who, gates, from, to).
 - Default preset `dev`: every delegable gate delegated, enforcement `open`. `prod` leaves workspace setup, model
-  recording and local agent verbs delegated, makes every other gate `person`, enforcement `strict`.
+  recording and local agent verbs delegated, makes every other gate `person`, enforcement `strict`. The `runtime.deploy` gate covers
+  `poolhouse runtime pin` and `unpin` and, with `runtime.deploy-unmerged`, `ensure --allow-unmerged`; it does not stand in front of
+  `ensure` of a published tip, `restart-host` or the first source repository, so a held gate does not stop an agent from those
+  (docs/runtime-deploy-attack.md); a `rollback` from an agent-started process needs a live lead session the node authenticates.
   `POOLHOUSE_AUTHORITY_FLOOR=person` reads every gate as `person`; it only tightens, and the test suite sets it.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page

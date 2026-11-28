@@ -274,8 +274,10 @@ function Install-Dev {
     Push-Location $src
     try { & (Join-Path $script:bin "pip.exe") install --quiet ".[$extras]"; if ($LASTEXITCODE -ne 0) { throw "could not install $src" } }
     finally { Pop-Location }
-    & (Join-Path $script:bin "python.exe") -c 'import sys; from pathlib import Path; from poolhouse.fleet.runtime_wheel import install_checkout; code, note = install_checkout(Path(sys.argv[1]), timeout=1800); print(note); raise SystemExit(code)' $src
+    & (Join-Path $script:bin "python.exe") -m poolhouse.runtime_cli ensure --checkout $src --no-update
     if ($LASTEXITCODE -ne 0) { throw "could not install the committed runtime from $src" }
+    $selected = (& (Join-Path $script:bin "python.exe") -m poolhouse.runtime_cli status --json --checkout $src | Out-String | ConvertFrom-Json)
+    if (-not $selected.healthy) { throw "no runtime is selected after installing $src" }
     Show-PathHint $script:bin
     Open-Firewall
 }
