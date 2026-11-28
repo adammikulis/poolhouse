@@ -14,10 +14,9 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
 import pytest
 
-from poolhouse import caller, runtime, schedule_record as record
+from poolhouse import caller, procscan, runtime, schedule_record as record
 from poolhouse.schedule import cli, spawn, who
 
 REPO = Path(__file__).resolve().parents[1]
@@ -67,8 +66,8 @@ def started(monkeypatch):
 
 def processes(job: str) -> list:
     out = []
-    for process in psutil.process_iter(["cmdline"]):
-        words = process.info.get("cmdline") or []
+    for process, info in procscan.readable(["cmdline"]):
+        words = info.get("cmdline") or []
         if "poolhouse.schedule.cli" in words and "hold" in words and job in words:
             out.append(process)
     return out

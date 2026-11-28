@@ -5,9 +5,9 @@ One process holds a job at a time (`record.RUNNER_LOCK`). It belongs to no termi
 any of them leaves it running; one that only waits moves to a newly selected runtime that has scheduled jobs by starting its
 successor, and keeps the job when the successor does not take it. A time that passes without a start is recorded as
 ``missed`` with why, never dropped. A job whose process ended while it ran is failed, and nothing of it is run a second time.
+Of a job that repeats, only the run ends so (`Runner._ran`).
 
-A disk that refuses a write ends nothing: a change of the record is held here and written with the next, a job is not started
-until its start is recorded, and an end that cannot be written is told at once and written when there is room.
+A disk that refuses a write ends nothing: the change is held and written with the next, and nothing starts unrecorded.
 """
 
 from __future__ import annotations
@@ -29,7 +29,8 @@ from poolhouse.schedule.device import Device
 from poolhouse.schedule.power import SOON_S, Awake
 from poolhouse.serve.process import kill_process_tree, started_at
 
-__all__ = ["GAP_S", "HANDOVER_BEFORE_S", "POLL_S", "SETTLE_S", "STEP_WAIT_S", "Runner", "World", "hold"]
+__all__ = ["GAP_S", "HANDOVER_BEFORE_S", "LOG_MOST", "POLL_S", "RUNS", "SETTLE_S", "STEP_WAIT_S", "Runner", "World", "following",
+           "hold"]
 
 POLL_S = 15.0
 GAP_S = 180.0
@@ -40,6 +41,10 @@ HANDOVER_BEFORE_S = 300.0
 """A job due sooner than this keeps its process: none is started anew just before the time."""
 SETTLE_S = 7 * 86400.0
 """How long the process of an ended job stays to write what the disk refused."""
+RUNS = 20
+"""How many past runs of a job that repeats are kept."""
+LOG_MOST = 8 * 1024 * 1024
+"""Past this size the log of a job that repeats keeps only its newer half."""
 STEPS = {"bench": execute.bench, "delegate": execute.delegate, "remove-model": execute.remove}
 Change = Callable[[dict[str, Any]], object]
 
@@ -57,6 +62,19 @@ class World:
     runs: Callable[[Any], bool] = spawn.runs_jobs
 
 
+def following(at: float, every: float, window: float, now: float) -> float:
+    """When a job due at ``at`` and each ``every`` seconds after is due next, once its run for ``at`` is over at ``now``: the
+    newest of those times that has come since and may still start, else the one after. Times passed by are not made up."""
+    due = at + max(0.0, (now - at) // every) * every
+    return due if due > at and now <= due + window else due + every
+
+
+def _unfinished(job: dict[str, Any], why: str) -> None:
+    for one in job["results"].values():
+        if one["state"] == "running":
+            one.update(state="failed", why=one["why"] or why)
+
+
 class Runner:
     """The job ``job`` as its process drives it."""
 
@@ -66,6 +84,7 @@ class Runner:
         self.awake = awake or Awake()
         self._log: Any = None
         self._owed: list[Change] = []
+        self._born: Any = None
 
     def say(self, line: str) -> None:
         if self._log is not None:
@@ -115,21 +134,27 @@ class Runner:
         """Drive the job as far as this process takes it: the state it ended in, or ``handover`` when a successor should wait."""
         with (record.folder(self.job) / "log").open("ab", buffering=0) as self._log:
             try:
-                job = self.read()
-                if job["state"] in record.ENDED:
-                    self._notice(job)
-                    return job["state"]
-                if job["state"] == "running":
-                    return self._interrupted(job)
-                outcome = self._wait()
-                return self._run_steps() if outcome == "running" else outcome
+                self._born = self.world.selection()
+                while (outcome := self._once()) == "waiting":  # a job that repeats, on to its next time
+                    pass
+                return outcome
             finally:
                 self.awake.release()
+
+    def _once(self) -> str:
+        """One run of the job, or what is left of one: what `run` returns, or ``waiting`` when the job goes on to another."""
+        job = self.read()
+        if job["state"] in record.ENDED:
+            self._notice(job)
+            return job["state"]
+        if job["state"] == "running":
+            return self._interrupted(job)
+        outcome = self._wait()
+        return self._run_steps() if outcome == "running" else outcome
 
     # -- waiting ---------------------------------------------------------------------------
 
     def _wait(self) -> str:
-        born = self.world.selection()
         while True:
             job = self.read()
             if job["state"] in record.ENDED:
@@ -142,8 +167,11 @@ class Runner:
                 return self._end("missed", self._missed(job, now))
             early = job["at"] - now
             if early > 0:
-                self.awake.hold("waiting" if early < SOON_S else "")
-                if early > HANDOVER_BEFORE_S and (chosen := self.world.selection()) != born and self.world.runs(chosen):
+                # a job that repeats waits for ever, so it keeps nothing awake, and moves between two runs however close
+                every = job.get("every") or 0.0
+                self.awake.hold("waiting" if early < SOON_S and not every else "")
+                margin = min(HANDOVER_BEFORE_S, every / 2) if every else HANDOVER_BEFORE_S
+                if early > margin and (chosen := self.world.selection()) != self._born and self.world.runs(chosen):
                     return "handover"
                 self._checked("")
                 self.world.sleep(min(POLL_S, early))
@@ -315,13 +343,14 @@ class Runner:
     # -- ending ----------------------------------------------------------------------------
 
     def _end(self, state: str, why: str) -> str:
+        """End the job as ``state``. Of a job that repeats, unless cancelled, only the run ends: ``waiting`` is returned."""
+        if state != "cancelled" and self.read().get("every"):
+            return self._ran(state, why)
         now = self.world.clock()
 
         def end(job: dict[str, Any]) -> None:
             job.update(state=state, why=why, ended=now, child=None)
-            for one in job["results"].values():
-                if one["state"] == "running":
-                    one.update(state="failed", why=one["why"] or why)
+            _unfinished(job, why)
 
         self.device.give_back()
         self.keep(end)
@@ -331,6 +360,38 @@ class Runner:
         self._notice(job)
         self._settle()
         return state
+
+    def _ran(self, state: str, why: str) -> str:
+        """Keep what this run came to, set the next time, and tell whoever scheduled the job when the outcome changed."""
+        now = self.world.clock()
+
+        def next_run(job: dict[str, Any]) -> None:
+            _unfinished(job, why)
+            past = {"at": job["at"], "started": job["started"], "ended": now, "state": state, "why": why, "results": job["results"]}
+            window = job["latest"] - job["at"]
+            at = following(job["at"], job["every"], window, now)
+            job.update(runs=[*job.get("runs", []), past][-RUNS:], state="waiting", why="", at=at, latest=at + window,
+                       started=0.0, checked=0.0, results={}, child=None)
+
+        self.device.give_back()
+        self.keep(next_run)
+        job = self.read()
+        self._audit("schedule.end", state=state, why=why, scheduled_by=job["by"].get("who", ""))
+        self.say(f"run {state}" + (f": {why}" if why else "") + f"; the next is due {record.when(job['at'])}")
+        if state != job.get("told", "done"):
+            if error := self.world.tell({**job, **job["runs"][-1], "next": job["at"]}):
+                self.say(f"the notice was not sent; it is said at the next run that ends the same way: {error}")
+            else:
+                self.keep(lambda kept: kept.update(told=state))
+        self._trim()
+        return "waiting"
+
+    def _trim(self) -> None:
+        with contextlib.suppress(OSError):
+            if (record.folder(self.job) / "log").stat().st_size > LOG_MOST:
+                newer = record.log_tail(self.job, LOG_MOST // 2).encode()
+                self._log.truncate(0)
+                self._log.write(newer)
 
     def _settle(self) -> None:
         """Stay until the record holds everything of an ended job, for `SETTLE_S` at most."""

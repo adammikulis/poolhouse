@@ -1,11 +1,11 @@
 # Scheduled jobs
 
-A scheduled job is one or more of Poolhouse's own commands run later on this computer, once it is free. It has a start time
-and a latest start, it outlives the terminal and the agent that made it, and what it came to is kept and told to whoever
-scheduled it.
+A scheduled job is one or more of Poolhouse's own commands run later on this computer, once it is free: once, or again and
+again (`--every`). It has a start time and a latest start, it outlives the terminal and the agent session that made it, and what
+it came to is kept and told to whoever scheduled it.
 
 ```
-poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--name N] [--code DIR] [--python PATH] [--max-hours 24] [--dry-run]
+poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours 24] [--dry-run]
 poolhouse schedule list
 poolhouse schedule show ID [--json]
 poolhouse schedule cancel ID
@@ -22,6 +22,24 @@ while the selected runtime has no scheduled jobs (`poolhouse runtime ensure` dep
 name what holds the device at that moment, such as a held server, as `blocking now:` lines; the job is still scheduled, and
 runs only if that is gone by its latest start. `show ID --json` says `"held": true` and the `holder` (pid and interpreter)
 while a process holds the job.
+
+## A job that repeats
+
+`--every 15m` or `--every 24h` (at least `1m`) makes the job due at `--at` and each such span after it, until it is cancelled.
+
+- A run may start until `--window` after its time; the window is the whole span unless given, and no longer than it.
+- Each run ends `done`, `failed` or `missed` and is kept in the job's `runs` (the last 20); the job is then `waiting` again. A
+  failed run does not stop the next. `cancel` ends the job.
+- One run at a time. Times that pass during a long run, or while the computer sleeps or is off, are not made up one by one: the
+  sleep or the shutdown is one `missed` run, and the newest time still inside its window runs at once.
+- A run cut off by a restart is `failed` and is not run again; the next time runs.
+- Whoever scheduled it is told when the outcome changes (the first run that fails, the first that passes again) and when it is
+  cancelled, not at every run.
+- Its name is its identity: adding a job with `--every` cancels the older repeating jobs of the same name once the new one is
+  held (a run in progress is stopped). Adding it again is how it is changed; `list --json` shows what is there.
+- A new code copy and interpreter are taken only when it is added again (below). The span is a length of time, so a `24h` job
+  moves by an hour against the clock when daylight saving changes.
+- While it waits it keeps nothing awake. Its log keeps the newer half once past 8 MiB.
 
 ## The job file
 
@@ -78,22 +96,25 @@ hold no reservation: a delegate leases its model like any other.
 `show` and the app say why a job is waiting. A job that has not started by its latest start ends `missed`, with why: the
 device was not free, or nothing checked it (the computer was asleep or off, or no process of the job was running).
 
-States: `waiting`, `running`, then `done`, `failed`, `missed` or `cancelled`. Every step records `ok`, `failed` or `skipped`
-with why. Output is in the job's `log`.
+States: `waiting`, `running`, then `done`, `failed`, `missed` or `cancelled`; a job that repeats goes from `running` back to
+`waiting` and ends only `cancelled`. Every step records `ok`, `failed` or `skipped` with why. Output is in the job's `log`.
 
 ## What it survives
 
-- Closing the terminal, the agent or the app, and restarting the daemon: the job's process belongs to none of them.
+- Closing the terminal, ending the agent session or closing the app, and restarting the daemon: the job's process belongs to
+  none of them.
 - An update: a process that waits starts its successor on the newly selected runtime, when that has scheduled jobs and the
-  start is more than 5 minutes away, and keeps the job if the successor does not take it; a running job is left running.
+  start is more than 5 minutes away (for a job that repeats, more than half its span, if that is less), and keeps the job if
+  the successor does not take it; a running job is left running.
 - A full disk: a change to the record that cannot be written is held and written with the next. A job is not started until its
   start is recorded, a running step is not stopped for it, and an end that cannot be written is told at once and written when
   there is room.
 - A restart of the computer: the daemon starts a process again for every job that has not ended, as does any
-  `poolhouse schedule` command. A job that was running when its process ended is `failed`; nothing is run twice. With
+  `poolhouse schedule` command. A job that was running when its process ended is `failed` (of a job that repeats, that run);
+  nothing is run twice. With
   autostart enabled the daemon starts at login. **With autostart not enabled, a job waiting across a restart or a log out is
   picked up only once Poolhouse is open again or a `poolhouse schedule` command runs, and one whose latest start has passed
-  by then is reported missed.** `add` says which of the two applies.
+  by then is reported missed** (a job that repeats goes on from its next time). `add` says which of the two applies.
 - Sleep: while a step runs the computer is kept from idle sleep; while a job due within 12 hours waits, it is kept awake on
   mains power. A computer that sleeps anyway (a closed lid on battery, or idle sleep more than 12 hours before the start)
   misses the time, and the job says so. Nothing wakes a sleeping computer, and no system setting is changed.
@@ -119,7 +140,7 @@ A stored job is a command that runs later with the account's reach.
   for the authority registry); reading a job's record and log stays allowed.
 - A job's process keeps only the variables naming the account, the search path, the model cache and Poolhouse's state, so it
   carries no session's token and nothing that changes what code is loaded.
-- Every creation (with a digest of the steps and the commit), start, end, cancel and refusal is in the authority audit log
+- Every creation (with a digest of the steps and the commit), start, end of a run, cancel and refusal is in the authority audit log
   with who asked (`authority-audit.jsonl`).
 
 Not covered: **the stored records and code copies are not sealed.** The runner trusts what it reads there and does not check it

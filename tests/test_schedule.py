@@ -598,3 +598,56 @@ def test_a_delegate_step_passes_words_the_delegate_command_takes_and_reads_the_n
     found = execute.STARTED.search(capsys.readouterr().out)
     assert found and (found[1] or found[2]) == "claude-5e11ed"
     assert "done" not in delegate_record.LIVE
+
+
+# -- recurring jobs -------------------------------------------------------------------------
+
+DELEGATE = "delegate --model m --task x\n"
+
+
+def repeated(tmp_path: Path, name: str, every: float, *, window: float = 0.0, begin=lambda _job: None) -> str:
+    at = time.time() + 60
+    return cli.add_job(job_file(tmp_path, DELEGATE), cli.Asked(at, at + (window or every), name=name, every=every),
+                       identity=ME, cwd=tmp_path, begin=begin)["id"]
+
+
+def test_a_recurring_job_may_start_until_the_next_is_due_and_says_how_often_it_runs(tmp_path, terminal, monkeypatch, capsys):
+    monkeypatch.setattr(spawn, "start", lambda _job: None)  # no process: this is of what the command takes and says
+    monkeypatch.setattr(spawn, "taken", lambda _job, **_asked: True)
+    monkeypatch.setattr(spawn, "ensure", lambda **_asked: [])
+    monkeypatch.chdir(tmp_path)
+    file = job_file(tmp_path, DELEGATE)
+    assert cli.main(["add", str(file), "--at", "+30m", "--every", "2h"]) == 0
+    [kept] = record.jobs()
+    assert kept["every"] == 7200 and kept["latest"] - kept["at"] == pytest.approx(7200)
+    assert record.view(kept)["repeats"] == "every 2h"
+    assert "every 2h" in capsys.readouterr().out
+    assert cli.main(["list"]) == 0
+    assert "every 2h" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("every", "window", "why"), [(30.0, 30.0, "at least 1m"), (600.0, 1200.0, "no longer than --every")])
+def test_a_period_a_job_cannot_keep_is_refused(tmp_path, every, window, why):
+    with pytest.raises(ValueError, match=why):
+        repeated(tmp_path, "sweep", every, window=window)
+    assert record.jobs() == []
+
+
+def test_adding_a_recurring_job_again_replaces_the_one_of_that_name(tmp_path):
+    once = scheduled(tmp_path, DELEGATE, name="sweep")["id"]
+    first, other = repeated(tmp_path, "sweep", 7200), repeated(tmp_path, "upkeep", 7200)
+    second = repeated(tmp_path, "sweep", 14400)
+    states = {one["id"]: one["state"] for one in record.jobs()}
+    assert states == {once: "waiting", first: "cancelled", other: "waiting", second: "waiting"}
+    assert second in record.load(first)["why"]
+
+
+def test_a_recurring_job_that_no_process_takes_leaves_the_one_it_would_replace(tmp_path):
+    first = repeated(tmp_path, "sweep", 7200)
+
+    def untaken(_job):
+        raise ValueError("was not scheduled")
+
+    with pytest.raises(ValueError, match="was not scheduled"):
+        repeated(tmp_path, "sweep", 7200, begin=untaken)
+    assert record.load(first)["state"] == "waiting" and not record.load(first)["cancel"]

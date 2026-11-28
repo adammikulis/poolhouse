@@ -413,3 +413,163 @@ def test_the_notice_says_how_the_job_ended_and_how_to_read_it():
                            "results": {"1": {"state": "ok"}, "2": {"state": "skipped"}}})
     assert "ended missed: asleep" in said and "1 ok, 1 skipped" in said
     assert "poolhouse schedule show s-20261128-0a0b0c0d" in said
+
+
+# -- recurring jobs -------------------------------------------------------------------------
+
+def repeating(clock: Clock, *, at: float, every: float = 3600.0, window: float = 600.0) -> dict:
+    made = job([bench(1, REPORT)], at=at, latest=at + window)
+    return record.update(made["id"], lambda kept: kept.update(every=every))
+
+
+def outcomes(monkeypatch, made: dict, clock: Clock, *said: str) -> list[float]:
+    """The bench step of each run comes to the next of ``said``; the run after the last cancels the job. When each ran."""
+    ran: list[float] = []
+
+    def step(_run, _step):
+        ran.append(clock.now)
+        if len(ran) > len(said):
+            record.cancel(made["id"], "user tester")
+            return "failed", "cancelled"
+        return said[len(ran) - 1], "" if said[len(ran) - 1] == "ok" else "exit 1"
+
+    monkeypatch.setitem(runner.STEPS, "bench", step)
+    return ran
+
+
+def test_a_recurring_job_runs_once_a_period_keeps_each_run_and_ends_only_when_cancelled(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1)
+    ran = outcomes(monkeypatch, made, clock, "ok", "ok")
+    told = Told()
+    assert drive(made, broker, clock, told) == "cancelled"
+    kept = record.load(made["id"])
+    assert [one["state"] for one in kept["runs"]] == ["done", "done"] and kept["runs"][0]["results"]["1"]["state"] == "ok"
+    assert [made["at"] + n * 3600 <= at < made["at"] + n * 3600 + 600 for n, at in enumerate(ran)] == [True, True, True], ran
+    assert [one["state"] for one in told.jobs] == ["cancelled"] and not broker.claims
+    assert [row["state"] for row in events("schedule.end")] == ["done", "done", "cancelled"]
+
+
+def test_a_recurring_job_is_told_when_its_runs_start_failing_and_when_they_pass_again(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1)
+    outcomes(monkeypatch, made, clock, "failed", "failed", "ok", "ok")
+    told = Told()
+    assert drive(made, broker, clock, told) == "cancelled"
+    assert [one["state"] for one in told.jobs] == ["failed", "done", "cancelled"]
+    assert [one["state"] for one in record.load(made["id"])["runs"]] == ["failed", "failed", "done", "done"]
+    assert "repeats every 1h" in notice.message(told.jobs[0])
+
+
+def test_a_notice_of_a_recurring_run_that_was_not_sent_is_said_again_at_the_next(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1)
+    outcomes(monkeypatch, made, clock, "failed", "failed", "failed")
+    errors = iter(["the node did not answer", "", ""])
+    told: list[str] = []
+
+    def tell(job_):
+        told.append(job_["state"])
+        return next(errors)
+
+    assert drive(made, broker, clock, tell) == "cancelled"
+    assert told == ["failed", "failed", "cancelled"]
+
+
+def test_the_log_of_a_job_that_repeats_keeps_its_newer_half(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1)
+    outcomes(monkeypatch, made, clock, "ok")
+    (record.folder(made["id"]) / "log").write_text("oldest\n" + "x" * 5000 + "\nnewer\n", encoding="utf-8")
+    monkeypatch.setattr(runner, "LOG_MOST", 2000)
+    assert drive(made, broker, clock) == "cancelled"
+    kept = (record.folder(made["id"]) / "log").read_text(encoding="utf-8")
+    assert len(kept) < 3000 and "oldest" not in kept and "newer" in kept and "job cancelled" in kept
+
+
+def test_periods_that_passed_with_the_computer_off_are_one_missed_run_and_the_job_goes_on(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 10 * 3600 - 60)
+    ran = outcomes(monkeypatch, made, clock, "ok")
+    first = clock.now
+    assert drive(made, broker, clock) == "cancelled"
+    runs = record.load(made["id"])["runs"]
+    assert [one["state"] for one in runs] == ["missed", "done"] and "asleep or off" in runs[0]["why"]
+    assert ran[0] == pytest.approx(first, abs=1), "the period that is still open runs at once"
+    assert runs[1]["at"] == pytest.approx(made["at"] + 10 * 3600)
+
+
+def test_a_run_cut_off_by_a_restart_is_kept_failed_and_only_the_next_one_runs(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 60)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    record.update(made["id"], lambda kept: kept.update(
+        state="running", started=clock.now - 30, results={"1": {"state": "running", "why": "", "seconds": 0}},
+        child={"pid": gone.pid, "started": clock.now - 30}))
+    ran = outcomes(monkeypatch, made, clock, "ok")
+    assert drive(made, broker, clock) == "cancelled"
+    runs = record.load(made["id"])["runs"]
+    assert [one["state"] for one in runs] == ["failed", "done"] and runs[0]["results"]["1"]["state"] == "failed"
+    assert ran[0] >= made["at"] + 3600, "the run that was cut off is not run again"
+
+
+def test_a_process_told_to_stop_during_a_recurring_run_leaves_the_job_waiting_for_the_next(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1)
+
+    def stopped(_run, _step):
+        raise SystemExit(143)
+
+    monkeypatch.setitem(runner.STEPS, "bench", stopped)
+    with pytest.raises(SystemExit):
+        drive(made, broker, clock)
+    kept = record.load(made["id"])
+    assert kept["state"] == "waiting" and kept["at"] == made["at"] + 3600 and kept["runs"][0]["state"] == "failed"
+    assert not broker.claims
+
+
+def test_a_recurring_job_moves_to_a_newly_selected_runtime_after_a_run_however_short_its_period(device_broker, monkeypatch,
+                                                                                                tmp_path):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now - 1, every=120.0, window=120.0)
+    old, new = installed(tmp_path, "old", schedules=True), installed(tmp_path, "new", schedules=True)
+    selected = [old]
+    ran: list[float] = []
+
+    def deployed(_run, _step):
+        ran.append(clock.now)
+        if len(ran) > 1:
+            record.cancel(made["id"], "user tester")
+        selected[0] = new
+        return "ok", ""
+
+    monkeypatch.setitem(runner.STEPS, "bench", deployed)
+    assert drive(made, broker, clock, selection=lambda: selected[0]) == "handover"
+    kept = record.load(made["id"])
+    assert len(ran) == 1 and kept["state"] == "waiting" and kept["at"] == made["at"] + 120
+
+
+def test_a_waiting_recurring_job_does_not_keep_the_computer_awake(device_broker, monkeypatch):
+    broker, _process = device_broker
+    clock = Clock()
+    made = repeating(clock, at=clock.now + 3600)
+    outcomes(monkeypatch, made, clock)
+    held: list[tuple[str, str]] = []
+
+    class Held(NoSleepAssertion):
+        def hold(self, how):
+            held.append((record.load(made["id"])["state"], how))
+
+    world = runner.World(clock=clock, sleep=clock.sleep, tell=Told(), selection=lambda: None, look_s=0.05)
+    device = Device(made["id"], wire=Wire(broker, os.getpid()), measuring=lambda: None)
+    assert runner.Runner(made["id"], world, device=device, awake=Held()).run() == "cancelled"
+    assert held[:5] == [("waiting", "")] * 5 and ("running", "running") in held

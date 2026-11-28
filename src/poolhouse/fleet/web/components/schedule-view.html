@@ -55,7 +55,8 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
     card.state.textContent=job.state;card.state.dataset.live=String(job.state==='running');card.state.dataset.bad=String(BAD.includes(job.state));
     card.cancel.hidden=ENDED.includes(job.state);card.cancel.disabled=!!job.cancel;card.cancel.textContent=job.cancel&&!ENDED.includes(job.state)?'Cancelling…':'Cancel';
     const times=job.ended?`Started ${job.started||'never'}, ended ${job.ended}`:job.state==='running'?`Started ${job.started}`:`Starts ${job.starts}, latest start ${job.latest_start}`;
-    card.when.textContent=`${times} · scheduled by ${job.by||'this computer'} · ${job.id}`;
+    const again=job.repeats?` · repeats ${job.repeats}${job.last_run?', last run '+job.last_run:''}`:'';
+    card.when.textContent=`${times}${again} · scheduled by ${job.by||'this computer'} · ${job.id}`;
     card.why.textContent=job.why?`${job.state==='waiting'?'Waiting: ':''}${job.why}`:'';card.why.hidden=!job.why;
     card.steps.replaceChildren(...job.steps.map(step=>E('li',{'data-state':step.state},`${step.words}: ${step.state}${step.why?' · '+step.why:''}`)));
     if(this.list.children[index]!==card.node)this.list.insertBefore(card.node,this.list.children[index]||null);

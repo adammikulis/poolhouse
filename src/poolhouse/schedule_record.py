@@ -7,6 +7,9 @@ is a command that runs later, so a record or folder another account can write, a
 A job is ``waiting`` until its process finds the device free between ``at`` and ``latest``, then ``running``; it ends ``done``,
 ``failed``, ``missed`` (the time passed and it never started) or ``cancelled``. Nothing is deleted when it ends. Who may create
 one is `poolhouse.schedule.who`'s; this module only keeps them.
+
+A job with ``every`` (seconds; 0 for a job that runs once) repeats: what each run came to goes to ``runs``, and the job is
+``waiting`` again for its next time until it is cancelled.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from poolhouse.lock import held_by, only_one
 from poolhouse.platform import private_dir, private_file
 
 __all__ = ["ENDED", "ID", "RUNNER_LOCK", "STATES", "Refused", "alive", "cancel", "create", "folder", "interpreters", "jobs",
-           "load", "log_tail", "root", "update", "view", "when"]
+           "load", "log_tail", "period", "root", "update", "view", "when"]
 
 STATES = ("waiting", "running", "done", "failed", "missed", "cancelled")
 ENDED = ("done", "failed", "missed", "cancelled")
@@ -77,8 +80,9 @@ def create(record: dict[str, Any], prepare: Callable[[Path], None] | None = None
         where.mkdir()
         private_dir(where)
     record.update(id=job, state="waiting", why="", checked=0.0, started=0.0, ended=0.0, results={}, cancel=None,
-                  notice={"sent": 0.0, "error": ""})
+                  notice={"sent": 0.0, "error": ""}, runs=[], told="done")
     record.setdefault("runner", None)
+    record.setdefault("every", 0.0)
     made = False
     try:
         (where / "work").mkdir(mode=0o700)
@@ -169,6 +173,13 @@ def when(at: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else ""
 
 
+def period(seconds: float) -> str:
+    """How often a job with ``every`` of ``seconds`` runs, "" for one that runs once."""
+    if not seconds:
+        return ""
+    return f"every {seconds / 3600:g}h" if not seconds % 3600 else f"every {seconds / 60:g}m"
+
+
 def log_tail(job: str, most: int = LOG_TAIL) -> str:
     """The last of what the job's steps printed."""
     try:
@@ -193,8 +204,12 @@ def view(record: dict[str, Any]) -> dict[str, Any]:
     steps = [{"n": step["n"], "kind": step["kind"], "words": step["words"], **unrun, **results.get(str(step["n"]), {})}
              for step in record.get("steps") or []]
     by = record.get("by") or {}
+    every, runs = record.get("every") or 0.0, record.get("runs") or []
+    last = runs[-1] if runs else None
+    last_run = f"{last['state']}, due {when(last['at'])}" + (f": {last['why']}" if last["why"] else "") if last else ""
     runner = (record.get("runner") or {}) if held else {}
     return {"id": record["id"], "name": record.get("name", ""), "state": state, "why": why, "held": held,
+            "every": every, "repeats": period(every), "last_run": last_run, "runs": runs,
             "holder": {"pid": runner.get("pid"), "python": runner.get("python", "")} if runner else None,
             "at": record.get("at", 0.0), "latest": record.get("latest", 0.0), "starts": when(record.get("at", 0.0)),
             "latest_start": when(record.get("latest", 0.0)), "started": when(record.get("started", 0.0)),

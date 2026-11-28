@@ -29,6 +29,9 @@ def message(job: dict[str, Any]) -> str:
     said = f"Scheduled job {job['id']}{name}, due {record.when(job['at'])}, ended {job['state']}"
     said += f": {job['why']}" if job.get("why") else ""
     said += f". Steps: {tally}" if tally else ""
+    if job.get("next"):
+        said += (f". It repeats {record.period(job['every'])}, next due {record.when(job['next'])}; you are told again when what "
+                 f"its runs come to changes")
     return f"{said}. `poolhouse schedule show {job['id']}` shows it."[:LIMIT]
 
 

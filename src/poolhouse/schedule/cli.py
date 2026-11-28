@@ -1,6 +1,6 @@
 """``poolhouse schedule``: add, list, show and cancel scheduled jobs (docs/scheduled-jobs.md).
 
-    poolhouse schedule add FILE --at "2026-11-28 23:07" [--window 3h] [--name N] [--code DIR] [--dry-run]
+    poolhouse schedule add FILE --at "2026-11-28 23:07" [--every 24h] [--window 3h] [--name N] [--code DIR] [--dry-run]
     poolhouse schedule list        poolhouse schedule show ID        poolhouse schedule cancel ID
 
 ``add`` and ``cancel`` are decided by `poolhouse.schedule.who`: an agent session in no sandbox, or the person.
@@ -38,6 +38,7 @@ COMMANDS = Group("poolhouse schedule",
 main = COMMANDS.run
 WINDOW = "1h"
 MAX_HOURS = 24.0
+MIN_EVERY_S = 60.0
 _SPAN = re.compile(r"(\d+(?:\.\d+)?)([mh])")
 
 
@@ -138,7 +139,8 @@ def _delegate_gates(found: list[dict[str, Any]], identity: Mapping[str, Any]) ->
 @dataclass(frozen=True)
 class Asked:
     """What `add` is asked beyond the file: the window it may start in, its name, the code and interpreter of its bench steps
-    (this Poolhouse's when empty), the session told how it ended and the longest it may run."""
+    (this Poolhouse's when empty), the session told how it ended, the longest it may run, and ``every``, the seconds between the
+    times of a job that repeats (0: it runs once)."""
 
     at: float
     latest: float
@@ -147,6 +149,25 @@ class Asked:
     python: str = ""
     notify: str = ""
     max_hours: float = MAX_HOURS
+    every: float = 0.0
+
+
+def _check_period(asked: Asked) -> None:
+    if not asked.every:
+        return
+    if asked.every < MIN_EVERY_S:
+        raise ValueError("--every is at least 1m")
+    if asked.latest - asked.at > asked.every + 1:
+        raise ValueError("--window is no longer than --every: a run may start until the next one is due")
+
+
+def _replace(made: Mapping[str, Any], by: str) -> None:
+    """Cancel each older job that repeats under the name of ``made``, which does from now on what they did."""
+    for one in record.jobs():
+        if (one["id"] != made["id"] and one.get("every") and one.get("name") == made["name"] and one["state"] not in record.ENDED
+                and one["created"] <= made["created"]):
+            record.cancel(one["id"], f"{by}, replaced by {made['id']}")
+            say(f"{made['id']} replaces {one['id']}, which is cancelled")
 
 
 def _unrunnable() -> str:
@@ -170,7 +191,7 @@ def _said_blockers() -> None:
 def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = None, cwd: Path | None = None,
             begin: Callable[[str], None] = spawn.begin) -> dict[str, Any]:
     """Schedule the job of ``file``, decided now for this caller (`who.admit`), audited, and held by its own process before this
-    returns; `ValueError` when no process holds it (`spawn.begin`)."""
+    returns; `ValueError` when no process holds it (`spawn.begin`). One that repeats then replaces the older ones of its name."""
     identity = who.admit("scheduling a job") if identity is None else identity
     here = (cwd or Path.cwd()).resolve()
     if why := _unrunnable():
@@ -179,10 +200,12 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
         raise ValueError(f"the latest start, {record.when(asked.latest)}, has passed")
     if not 0 < asked.max_hours <= 168:
         raise ValueError("--max-hours is more than 0 and at most 168")
+    _check_period(asked)
     found = steps.parse(file.read_text(encoding="utf-8"), base=here)
     _delegate_gates(found, identity)
     board, agent = _told(identity, asked.notify, here)
-    job = {"name": asked.name or file.stem, "at": asked.at, "latest": asked.latest, "max_hours": asked.max_hours,
+    job = {"name": asked.name or file.stem, "at": asked.at, "latest": asked.latest, "every": asked.every,
+           "max_hours": asked.max_hours,
            "created": time.time(), "steps": found,
            "by": {"who": identity["who"], "sessions": identity.get("sessions") or [], "board": board, "agent": agent,
                   "cwd": str(here)}, "code": {}, "pins": {}, "child": None, "env": spawn.stored()}
@@ -190,8 +213,10 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
     digest = hashlib.sha256(json.dumps(made["steps"], sort_keys=True).encode()).hexdigest()
     caller.record("schedule.create", job=made["id"], by=identity["who"], agent=agent, at=record.when(asked.at),
                   latest=record.when(asked.latest), steps=[step["words"] for step in made["steps"]], steps_sha256=digest,
-                  commit=made["code"].get("commit", ""))
+                  every=record.period(asked.every), commit=made["code"].get("commit", ""))
     begin(made["id"])
+    if asked.every:
+        _replace(made, identity["who"])
     return made
 
 
@@ -205,7 +230,8 @@ def _listed(job: Mapping[str, Any]) -> None:
 @COMMANDS.command("add", help="schedule the job a file describes", options=[
     flag("file", help="the job file: bench queue lines, `delegate` and `remove-model` lines"),
     flag("--at", required=True, help="when it may start: 2026-11-28 23:07, 23:07, +30m or now"),
-    flag("--window", default=WINDOW, help="how long after --at it may still start (default: %(default)s)"),
+    flag("--window", default="", help=f"how long after its time it may still start (default: {WINDOW}, or --every)"),
+    flag("--every", default="", metavar="SPAN", help="run again this often (90m, 24h) until cancelled; replaces the job of its name"),
     flag("--name", default="", help="what to call it (default: the file's name)"),
     flag("--code", default="", metavar="DIR", help="the source checkout whose bench the job runs (default: this one)"),
     flag("--python", default="", metavar="PATH", help="the interpreter of the bench steps (default: this one)"),
@@ -217,14 +243,17 @@ def add(args: argparse.Namespace) -> int:
     """Check a job file and schedule it."""
     file = Path(args.file).expanduser()
     at = moment(args.at, time.time())
-    latest = at + span(args.window)
+    every = span(args.every) if args.every else 0.0
+    latest = at + (span(args.window) if args.window else every or span(WINDOW))
+    repeats = f", {record.period(every)}" if every else ""
     if args.dry_run:
+        _check_period(Asked(at, latest, every=every))
         here = Path.cwd().resolve()
         job: dict[str, Any] = {"steps": steps.parse(file.read_text(encoding="utf-8"), base=here)}
         with tempfile.TemporaryDirectory(prefix="poolhouse-schedule-") as held:
             (Path(held) / "work").mkdir()
             _prepare(job, checkout=args.code, python=args.python or sys.executable, cwd=here)(Path(held))
-            say(f"{file}: {len(job['steps'])} step(s), start {record.when(at)}, latest start {record.when(latest)}")
+            say(f"{file}: {len(job['steps'])} step(s), start {record.when(at)}, latest start {record.when(latest)}{repeats}")
             _listed(job)
         found = job.get("code") or {}
         if found.get("copied"):
@@ -236,8 +265,8 @@ def add(args: argparse.Namespace) -> int:
         _said_blockers()
         say("nothing was scheduled: --dry-run")
         return 0
-    made = add_job(file, Asked(at, latest, args.name, args.code, args.python, args.notify, args.max_hours))
-    say(f"scheduled {made['id']} ({made['name']}): start {record.when(at)}, latest start {record.when(latest)}")
+    made = add_job(file, Asked(at, latest, args.name, args.code, args.python, args.notify, args.max_hours, every))
+    say(f"scheduled {made['id']} ({made['name']}): start {record.when(at)}, latest start {record.when(latest)}{repeats}")
     _listed(made)
     if holder := record.view(record.load(made["id"]) or made)["holder"]:
         say(f"held by pid {holder['pid']} ({holder['python']}); `poolhouse schedule show {made['id']} --json` says \"held\": true "
@@ -260,6 +289,8 @@ def listing(args: argparse.Namespace) -> int:
         say("no job is scheduled")
     for row in rows:
         say(f"{row['id']}  {row['state']:<9}  start {row['starts'] or '-':<16}  {row['name']}"
+            + (f"  ({row['repeats']})" if row["repeats"] else "")
+            + (f"\n    last run {row['last_run']}" if row["last_run"] else "")
             + (f"\n    {row['why']}" if row["why"] else ""))
     return 0
 
@@ -283,6 +314,8 @@ def show(args: argparse.Namespace) -> int:
         say(f"  held by pid {holder['pid']} ({holder['python']})")
     if row["started"] or row["ended"]:
         say(f"  started {row['started'] or '-'}, ended {row['ended'] or '-'}")
+    if row["repeats"]:
+        say(f"  runs {row['repeats']}" + (f"; last run {row['last_run']}" if row["last_run"] else ""))
     for step in row["steps"]:
         say(f"  {step['n']:>2}  {step['state']:<8} {step['words']}" + (f": {step['why']}" if step["why"] else ""))
     say(f"  output: {row['log']}")

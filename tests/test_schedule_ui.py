@@ -92,6 +92,22 @@ def test_the_routes_keep_the_pages_own_checks_and_answer_no_other_computer_or_pa
 
 
 @pytest.mark.slow
+def test_the_page_says_how_often_a_job_repeats_and_how_its_last_run_ended(serving, playwright):
+    job = waiting()
+    record.update(job, lambda kept: kept.update(every=7200.0, runs=[{"state": "failed", "why": f"exit 1 {HOSTILE}", "at": 1.0,
+                                                                     "started": 1.0, "ended": 2.0, "results": {}}]))
+    with playwright.chromium.launch(headless=True) as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        ticket, _ = serving.ui.sessions.mint_ticket("launch-secret")
+        page.goto(f"http://127.0.0.1:{serving.port}/ui/?launch_ticket={ticket}#schedule")
+        card = page.locator(f"schedule-view [data-job='{job}']")
+        expect(card).to_contain_text("repeats every 2h, last run failed")
+        expect(card).to_contain_text("exit 1")
+        assert page.locator("schedule-view img").count() == 0 and page.title() != "owned"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_page_shows_when_a_job_starts_why_it_waits_and_cancels_it(serving, playwright, width):
     job = waiting()
