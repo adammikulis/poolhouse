@@ -1,6 +1,6 @@
 {
  "campaign": "qwen3.8-flash-next-adaptive-mtp",
- "note": "Adaptive MTP draft depth against fixed depth 4 on Qwen3.8-Flash-Next, run by `python -m poolhouse.bench engines --config docs/experiments/engines-qwen3.8-adaptive-mtp.json`. The named builds are llama.cpp 6d8a8886f with one patch each, from docs/experiments/llama-patches/<name>: `poolhouse-serve build --name <name> --repo ggml-org/llama.cpp --ref 6d8a8886fa44a4a404c58ace93052ea680193981` with POOLHOUSE_LLAMA_PATCHES naming that folder. Model, head, levels and text are those of engines-qwen3.8-flash.json.",
+ "note": "Adaptive MTP draft depth against fixed depth 4 on Qwen3.8-Flash-Next, run by `python -m poolhouse.bench engines --config docs/experiments/engines-qwen3.8-adaptive-mtp.json`. The named builds are llama.cpp 6d8a8886f with one patch each, from docs/experiments/llama-patches/<name>: `poolhouse-serve build --name <name> --repo ggml-org/llama.cpp --ref 6d8a8886fa44a4a404c58ace93052ea680193981` with POOLHOUSE_LLAMA_PATCHES naming that folder. Model, head, levels and text are those of engines-qwen3.8-flash.json. Both actions are run with `--quiet-only --wait 5 --cpu-wait 120`: `tune --repeats 3` for decode by kind of work, then `run --repeats 1 --first-round N` once per round.",
  "levels": [4096, 32768, 131072, 204800],
  "agent_levels": [32768, 131072],
  "generate": 256,

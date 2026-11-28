@@ -93,6 +93,10 @@ class Deadline(RuntimeError):
     """The campaign's hard end has passed; the session stops where it is."""
 
 
+class Busy(RuntimeError):
+    """The machine is not quiet enough for a timing: a ``--quiet-only`` campaign loads and sends nothing, and stops."""
+
+
 def arms_of(config: Mapping[str, Any], device: str, only: str = "") -> list[Arm]:
     """The arms of ``device`` in the campaign, narrowed to ``only`` (names, comma separated, order kept)."""
     held = {}
@@ -238,14 +242,17 @@ def moment(clock: str, now: datetime | None = None) -> float | None:
     return (at if at > now else at + timedelta(days=1)).timestamp()
 
 
-def settled(minutes: float) -> list[str]:
-    """Waits up to ``minutes`` for a quiet machine; what was still busy afterwards."""
+def settled(minutes: float, only_quiet: bool = False) -> list[str]:
+    """Waits up to ``minutes`` for a quiet machine; what was still busy afterwards, which is `Busy` when
+    ``only_quiet``."""
     until = time.monotonic() + minutes * 60
     while True:
         found = quiet.look()
         if found.ok:
             return []
         if time.monotonic() >= until:
+            if only_quiet:
+                raise Busy("; ".join(found.reasons))
             return list(found.reasons)
         warn(f"waiting for a quiet machine: {found.reasons[0]}")
         time.sleep(30)
@@ -295,8 +302,10 @@ def checks(args: Any, url: str, keep: Callable[[dict[str, Any]], None]) -> None:
 
 
 def opened(args: Any, pids: Sequence[int]) -> gpuwatch.Span:
-    """A watch opened once the processor is free, or after the wait allowed for one request."""
-    gpuwatch.cpu_free(args.cpu_wait)
+    """A watch opened once the processor is free, or after the wait allowed for one request; a processor still busy
+    then is `Busy` under ``--quiet-only``."""
+    if not gpuwatch.cpu_free(args.cpu_wait) and args.quiet_only:
+        raise Busy(f"the processor stayed busy for {args.cpu_wait:.0f} s")
     return gpuwatch.watch(pids, platform=sys.platform)
 
 
@@ -311,7 +320,8 @@ def measure(args: Any, config: Mapping[str, Any], arm: Arm, turn: int) -> None:
     session = f"{arm.name}-r{turn}-{int(time.time())}"
     rows: list[dict[str, Any]] = []
     text = frozen(config, levels)
-    busy = settled(args.wait)
+    busy = settled(args.wait, args.quiet_only)
+    quieted: Busy | None = None
     system.note_start()
     with held_arm(args, arm, files) as (url, pids, record):
         def keep(row: dict[str, Any]) -> None:
@@ -339,13 +349,16 @@ def measure(args: Any, config: Mapping[str, Any], arm: Arm, turn: int) -> None:
             if turn == args.first_round and not args.no_checks:
                 checks(args, url, keep)
             record["completed"] = True
-        except (ServerError, Deadline) as exc:
+        except (ServerError, Deadline, Busy) as exc:
             record["completed"], record["stopped"] = False, f"{type(exc).__name__}: {exc}"[:400]
+            quieted = exc if isinstance(exc, Busy) else None
             warn(f"{session} stopped: {record['stopped']}")
     record["system"] = system.record()
     appended(where / "sessions.jsonl", record)
     if rows:
         save(args.kept, rows, kind=KIND, label=f"{config['campaign']}:{arm.name}", server=record)
+    if quieted:
+        raise quieted
 
 
 @contextlib.contextmanager
@@ -365,6 +378,13 @@ def measuring(words: Sequence[str]) -> Iterator[None]:
             signal.signal(signal.SIGTERM, previous)
 
 
+def stopped_busy(config: Mapping[str, Any], noted: Mapping[str, Any], why: Busy) -> int:
+    """The exit code of a campaign a busy machine ended, with the arm it stopped at kept in the sessions."""
+    warn(f"{noted['arm']}: stopped, the machine is busy: {why}")
+    appended(campaign_dir(config) / "sessions.jsonl", {**noted, "completed": False, "stopped": f"Busy: {why}"[:1500]})
+    return 3
+
+
 def campaign(args: Any, config: Mapping[str, Any], arms: Sequence[Arm]) -> int:
     """``run``: every arm once per round, the order turned each round."""
     plan_files.required(config, [k for arm in arms for k in (arm.model, arm.head) if k])
@@ -381,6 +401,8 @@ def campaign(args: Any, config: Mapping[str, Any], arms: Sequence[Arm]) -> int:
                     return 0
                 try:
                     measure(args, config, arm, turn)
+                except Busy as exc:
+                    return stopped_busy(config, {"arm": arm.name, "round": turn}, exc)
                 except (RuntimeError, OSError, ValueError) as exc:      # an arm that cannot load; the others go on
                     warn(f"{arm.name} round {turn} failed: {type(exc).__name__}: {exc}")
                     appended(campaign_dir(config) / "sessions.jsonl", {
@@ -434,11 +456,13 @@ def tune(args: Any, config: Mapping[str, Any], arms: Sequence[Arm]) -> int:
                     return 0
                 try:
                     files = plan_files.required(config, [k for k in (trial.model, trial.head) if k])
-                    settled(args.wait)
+                    settled(args.wait, args.quiet_only)
                     with held_arm(args, trial, files) as (url, pids, record):
                         say(f"\ntune {arm.name}: {setting}")
                         _tune_load(args, where, Loaded(url, pids, arm.name, setting, depths), text)
                     appended(where / "sessions.jsonl", {**record, "tune": setting, "completed": True})
+                except Busy as exc:
+                    return stopped_busy(config, {"arm": arm.name, "tune": setting}, exc)
                 except (RuntimeError, OSError, ValueError) as exc:      # a drafter a build will not load is a result
                     warn(f"{arm.name} {setting} failed: {type(exc).__name__}: {exc}")
                     appended(where / "sessions.jsonl", {"arm": arm.name, "tune": setting, "completed": False,
@@ -593,6 +617,8 @@ def add_arguments(sub: Any) -> argparse.ArgumentParser:
     one.add_argument("--wait", type=float, default=5.0, metavar="MIN", help="minutes to wait for a quiet machine")
     one.add_argument("--cpu-wait", type=float, default=120.0, metavar="S",
                      help="seconds to wait before each request for the processor to be free (default: %(default)s)")
+    one.add_argument("--quiet-only", action="store_true",
+                     help="load and send nothing on a machine still busy after --wait or --cpu-wait: stop, exit 3")
     one.add_argument("--start", default="", metavar="HH:MM", help="begin at this, the next time the clock reads it")
     one.add_argument("--until", default="", metavar="HH:MM", help="start no new session after this")
     one.add_argument("--hard-until", default="", metavar="HH:MM", help="end a session at this")

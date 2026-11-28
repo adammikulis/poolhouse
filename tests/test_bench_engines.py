@@ -107,6 +107,18 @@ def test_the_adaptive_campaign_compares_each_drafting_against_depth_four_on_one_
     assert held["files"]["iq2"] == CAMPAIGN["files"]["iq2"] and held["files"]["full-q4"] == CAMPAIGN["files"]["full-q4"]
 
 
+def test_a_quiet_only_campaign_sends_nothing_on_a_busy_machine(monkeypatch):
+    monkeypatch.setattr(engines.gpuwatch, "cpu_free", lambda limit: False)
+    monkeypatch.setattr(engines.gpuwatch, "watch", lambda pids, platform: "watched")
+    assert engines.opened(SimpleNamespace(cpu_wait=0, quiet_only=False), []) == "watched"
+    with pytest.raises(engines.Busy, match="stayed busy"):
+        engines.opened(SimpleNamespace(cpu_wait=0, quiet_only=True), [])
+    monkeypatch.setattr(engines.quiet, "look", lambda: SimpleNamespace(ok=False, reasons=("load is high",)))
+    assert engines.settled(0) == ["load is high"]
+    with pytest.raises(engines.Busy, match="load is high"):
+        engines.settled(0, only_quiet=True)
+
+
 def test_gpu_time_is_summed_per_process_from_apples_listing():
     text = ('+-o AGXDeviceUserClient\n {\n "AppUsage" = ({"accumulatedGPUTime"=5},{"accumulatedGPUTime"=7})\n'
             ' "IOUserClientCreator" = "pid 41, llama-server"\n }\n'
