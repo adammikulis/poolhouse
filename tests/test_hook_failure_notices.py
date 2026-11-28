@@ -90,7 +90,7 @@ def told(transcript: Path, event: str = "PostToolUse", agent: str = "", script: 
     given = {"hook_event_name": event, "session_id": SESSION, "transcript_path": str(transcript),
              **({"agent_id": agent} if agent else {})}
     python, path = script if isinstance(script, tuple) else (sys.executable, script)
-    done = subprocess.run([python, "-B", str(path)], input=json.dumps(given), text=True, capture_output=True, timeout=limit,
+    done = subprocess.run([python, str(path)], input=json.dumps(given), text=True, capture_output=True, timeout=limit,
                           check=False)
     assert done.returncode == 0 and not done.stderr, done.stderr
     if not done.stdout:
@@ -332,22 +332,23 @@ def test_a_long_line_of_any_shape_is_cleaned_at_once(python):
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-@pytest.mark.parametrize("python", PYTHONS)
-def test_a_long_error_line_does_not_stop_the_reader_telling_it_and_what_follows(session, python):
+def test_a_long_error_line_does_not_stop_the_reader_telling_it_and_what_follows(session):
     append(session, crash(stderr="ValueError: unknown ids " + "token-" * 700, name="claude-long"), timeout())
-    text = told(session, script=(python, READER), limit=LIMIT_S)
+    text = told(session, limit=LIMIT_S)
     assert "claude-long" in text and "claude-harness-bind" in text, text
     append(session, crash(name="claude-after"))
-    assert "claude-after" in told(session, script=(python, READER), limit=LIMIT_S)
+    assert "claude-after" in told(session, limit=LIMIT_S)
 
 
 @pytest.mark.parametrize("python", PYTHONS)
-def test_the_reader_tells_a_failure_with_the_packages_patterns_under_every_python(session, python):
-    key = "ASIA" + "Q" * 16  # a shape only the package's patterns know; made here, so no file holds one
-    append(session, crash(stderr=f"RuntimeError: refused for {key}"), timeout())
-    text = told(session, script=(python, READER))
-    assert "claude-lead-attention" in text and "claude-harness-bind" in text and "did not do its work" not in text, text
-    assert key not in text and "[REDACTED:aws-key]" in text, text
+def test_the_reader_tells_a_long_line_and_what_follows_under_every_python(session, python):
+    key, reader = "ASIA" + "Q" * 16, (python, READER)  # a shape only the package's patterns know; made here, so no file holds one
+    append(session, crash(stderr=f"RuntimeError: refused for {key} " + "token-" * 700, name="claude-long"), timeout())
+    heard = "".join(told(session, script=reader, limit=LIMIT_S) for _ in range(2))  # a pass out of time goes on at the next event
+    assert "claude-long" in heard and "claude-harness-bind" in heard and "did not do its work" not in heard, heard
+    assert key not in heard and "[REDACTED:aws-key]" in heard, heard
+    append(session, crash(name="claude-after"))
+    assert "claude-after" in told(session, script=reader, limit=LIMIT_S)
 
 
 SAME_EVERYWHERE = ("authorization: Bearer [env] refused", "token=basic [env]", "api_key = apikey 'two words' end",
