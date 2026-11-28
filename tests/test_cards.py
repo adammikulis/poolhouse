@@ -87,6 +87,14 @@ def test_a_check_of_a_test_the_box_could_not_run_is_a_card_since_its_launcher_ru
     assert "good-card" not in cards.problems(root), cards.problems(root)
 
 
+def test_every_test_module_of_this_repository_is_a_check_a_card_may_name():
+    """The gate of the owner's order "It needs to be able to run all tests": no module of the tree is refused as a delegate's check for what it
+    needs of the computer, since its `scripts/test` runs outside the box. A module a new rule refuses is named here."""
+    modules = sorted(path.relative_to(REPO).as_posix() for path in (REPO / "tests").rglob("test_*.py"))
+    held = cards.Card("every-module", "t", "r", "t", "scripts/test all " + " ".join(modules), ("junk.txt",))
+    assert len(modules) > 1000 and cards._check_problems(REPO, held) == []
+
+
 def test_a_card_is_sized_from_what_it_reads_and_one_past_the_cap_has_to_be_split(root):
     card(root, "small-card")
     small = cards.estimate(root, cards.load(root)[0][0])
