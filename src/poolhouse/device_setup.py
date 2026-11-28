@@ -147,11 +147,11 @@ def prepare(needs: Needs) -> Prepared:
 
 
 def binary_of(needs: Needs, repo: Path) -> Path | None:
-    """The node binary for this device, building it when it is not already there."""
+    """The node binary to pin for this device: the selected runtime's or one found in the repository; None where the join check builds it."""
     if needs.source.kind == "missing":
         raise node_join.PoolError(RUST_FIX)
     if needs.source.kind == "build":
-        return node_binary.build(repo)
+        return None  # the join check builds it and chooses it (`node_launch.provide`)
     return Path(needs.source.path)
 
 
