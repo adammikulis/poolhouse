@@ -1,0 +1,22 @@
+title = "A workspace command loads the local agent code only when it runs it"
+row = "A workspace command a hook runs"
+task = """
+src/poolhouse/workspace/cli.py imports `localcli` (the `agent` command) and `localroute` (`board-serve`) at the top, so every `poolhouse-workspace`
+command, hooks included, loads about 165 modules it does not use; both must go for any to be saved. `localroute` is used only in `_board_serve`: load
+it there with `poolhouse.lazy.load`. For `agent`, move `OPTIONS` and the two functions it parses with (`_limit`, `_seconds`) from localcli.py into a
+new module src/poolhouse/workspace/localoptions.py that imports only what the options name, and give cli.py a small handler that loads
+`poolhouse.workspace.localcli` when the command runs. Keep no second copy and no re-export: run `git grep -n 'localcli.OPTIONS'` and take `OPTIONS`
+out of localcli's `__all__`. Add no import statement inside a function (a check counts those). `agent --help` and every option's default stay the
+same.
+
+Write tests/test_workspace_cli_imports.py first and watch it fail, with `sys.executable -c` subprocesses: after `import poolhouse.workspace.cli`,
+neither `poolhouse.workspace.localcli` nor `poolhouse.workspace.localroute` is in `sys.modules`, and `len(sys.modules)` is under 800 (about 900
+today); parsing `['agent', 'list']` and `['agent', 'start']` with `cli.COMMANDS.parser()` gives the defaults it gives today (`--model auto`,
+`--profile coding`, `--harness pi`). Agent tests start the node and cannot run in your sandbox: say so, and your lead runs them.
+"""
+read = ["src/poolhouse/lazy.py"]
+write = ["src/poolhouse/workspace/cli.py", "src/poolhouse/workspace/localcli.py", "src/poolhouse/workspace/localoptions.py", "tests/test_workspace_cli_imports.py"]
+creates = ["src/poolhouse/workspace/localoptions.py", "tests/test_workspace_cli_imports.py"]
+check = "scripts/test all tests/test_workspace_cli_imports.py"
+step = 3
+memory = false

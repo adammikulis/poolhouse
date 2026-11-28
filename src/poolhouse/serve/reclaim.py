@@ -50,7 +50,6 @@ __all__ = [
     "TRUST_S",
     "Idleness",
     "busy_now",
-    "ports_idle",
     "reclaim_idle",
     "state_path",
     "watching",
@@ -248,10 +247,3 @@ def watching(*, older_than: float, every: float = EVERY_S,
     finally:
         done.set()
         thread.join(timeout=max(1.0, min(every, 5.0)))
-
-
-def ports_idle(seconds: float = 0.0, *, servers: Callable[[], Mapping[int, Mapping[str, Any]]] = _recorded,
-               idleness: Idleness | None = None) -> dict[int, float]:
-    """One reading of how long each recorded server has been idle. For a person looking."""
-    return {port: idle for port, idle in (idleness or Idleness()).look(dict(servers())).items()
-            if idle >= seconds}
