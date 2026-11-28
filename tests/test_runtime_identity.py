@@ -542,13 +542,12 @@ def test_a_runtime_switched_to_from_software_that_is_not_installed_says_it_is_no
     chosen = unbound_world(tmp_path, monkeypatch)
     plan = runtime_deploy.Plan(tmp_path, "b" * 40, tmp_path / "bin")
     monkeypatch.setattr(runtime_deploy, "healthy", lambda _plan: None)
-    monkeypatch.setattr(runtime_deploy, "_recovered", lambda _plan, _who: (None, []))
-    monkeypatch.setattr(runtime_deploy, "acting", lambda _plan: None)
+    monkeypatch.setattr(runtime_deploy, "_recovered", lambda _plan: (None, []))
     monkeypatch.setattr(runtime_deploy, "build_and_switch", lambda *a, **k: chosen)
     for name in ("_note", "_reject_below_floor"):
         monkeypatch.setattr(runtime_deploy, name, lambda *a, **k: None)
     monkeypatch.setattr(runtime_deploy.runtime_store, "collect", lambda keep: None)
-    outcome = runtime_deploy._ensured(plan, False, False, runtime_deploy.build)
+    outcome = runtime_deploy._ensured(plan, False, runtime_deploy.build)
     assert outcome.action == "switched" and "NOT bound to the Poolhouse executable" in outcome.detail
     assert f"{tmp_path / 'bin' / 'poolhouse'} runtime ensure" in outcome.detail
 
