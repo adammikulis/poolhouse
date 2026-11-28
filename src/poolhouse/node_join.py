@@ -52,7 +52,7 @@ def network_args() -> list[str]:
 def pin_binary(state: Path, binary: Path) -> None:
     """Make the node of ``state`` run ``binary`` (recorded with its checksum, checked at every start)."""
     if not binary.is_file():
-        raise PoolError(f"{binary} is not a file; build it with: cargo build --release -p poolhouse-node (in app/)")
+        raise PoolError(f"{binary} is not a file")
     node_supervise.point(state, binary, node_binary.sha256(binary))
 
 
@@ -80,7 +80,7 @@ def start(state: Path, *, port: int = DEFAULT_PORT, binary: Path | None = None,
     try:
         return ensure_node(state, extra=[*network_args(), *(extra or [])])
     except (NodeUnavailable, node_binary.NodeBinaryError) as exc:
-        raise PoolError(f"{exc}; build the node with: cargo build --release -p poolhouse-node (in app/), then pass --binary") from exc
+        raise PoolError(str(exc)) from exc
 
 
 def others(shown: dict) -> list[dict]:
