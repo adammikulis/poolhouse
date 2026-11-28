@@ -1,0 +1,14 @@
+title = "Delete two unread constants of decider training"
+row = "Constants and test helpers nothing reads"
+task = """
+Nothing reads `SMALL_DATA` or `GROUP_KEY` of src/poolhouse/train/decider.py. Confirm with `git grep -n -w -e SMALL_DATA -e GROUP_KEY -- src tests
+scripts docs ':!docs/cards'` (only the two definitions), then delete `SMALL_DATA = 500`, the docstring line right under it that begins "Training cases
+under which", and `GROUP_KEY = "id"`. Leave the usual blank lines between `__all__` and `DECIDER_TARGETS`. No import changes. This is a removal:
+change no test, and report it as exempt from fail first.
+"""
+read = ["src/poolhouse/train/decider.py:25-70"]
+write = ["src/poolhouse/train/decider.py"]
+check = "scripts/test all tests/test_train_decider_data.py tests/test_decide_window.py"
+step = 4
+closes = true
+memory = false

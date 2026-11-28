@@ -49,8 +49,8 @@ TOKEN is the verdict token the message gives you, as a JSON string. Reject with 
 only when you tried to prove it wrong and could not: an accept has an empty findings list and at least one check you made yourself.
 """
 SHELL = """\
-shell runs in a throwaway copy of the project with the change applied, in a sandbox with no network: run the tests you can, and say which you
-could not. What you write there is thrown away: you cannot change the project or the work.
+shell runs in a throwaway copy of the project with the change applied, in a sandbox that reaches no network beyond this computer: run the
+tests you can, and say which you could not. What you write there is thrown away: you cannot change the project or the work.
 """
 NO_SHELL = "You have no shell and no tool that changes a file: you cannot change the project or the work.\n"
 CHECK = """\
@@ -150,7 +150,8 @@ def spent(usages: Sequence[harness.Usage]) -> harness.Usage:
 
 def served(found: str, alias: str, serving: Any) -> dict[str, Any]:
     """What a run's model is and how it is served, for its record: the file, the name the server answers to and the settings."""
-    settings = {name: getattr(serving, name, None) for name in ("slot_context", "slots", "cache_type", "draft", "spec_type", "mtp", "extra_args")}
+    settings = {name: getattr(serving, name, None)
+                for name in ("engine", "slot_context", "slots", "cache_type", "draft", "spec_type", "mtp", "extra_args")}
     return {"file": found, "alias": alias, "settings": {name: value for name, value in settings.items() if value not in (None, "", ())}}
 
 
