@@ -80,7 +80,8 @@ def problem(path: Path) -> str:
             str(path), win32security.SE_FILE_OBJECT,
             win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
         user = _user()
-        if descriptor.GetSecurityDescriptorOwner() != user:
+        # what an elevated process creates is owned by the Administrators group (TokenOwner), which `validate` accepts too
+        if descriptor.GetSecurityDescriptorOwner() not in (user, _creates_as()):
             return "belongs to another user"
         acl = descriptor.GetSecurityDescriptorDacl()
         if acl is None:
