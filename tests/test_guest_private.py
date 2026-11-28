@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -28,6 +29,13 @@ def test_a_private_server_is_started_with_nothing_that_keeps_content(monkeypatch
         raise be.ServerFailed("stop here")
 
     monkeypatch.setattr(be, "launch", launch)
+    boxed = []
+
+    def confine(argv, env, binary, *, writable=()):
+        boxed.append(list(argv))
+        return SimpleNamespace(argv=list(argv), env=dict(env), cwd=None, outlive=lambda process: None, refusals=lambda: "")
+
+    monkeypatch.setattr(be.confinement, "confine", confine)
     spec = be.ServerSpec(model=weights, port=8123, private="guest-1", slot_save_path=str(tmp_path / "slots"),
                          spec_type="ngram-mod", lookup_dynamic=str(tmp_path / "lookup.bin"), extra_args=("-v",))
     with broker_grant(), pytest.raises(be.ServerFailed):
@@ -39,6 +47,7 @@ def test_a_private_server_is_started_with_nothing_that_keeps_content(monkeypatch
     assert str(seen["log_path"]) == os.devnull
     assert not [name for name in seen["env"] if name.startswith("LLAMA_")]
     assert not (tmp_path / "slots").exists()
+    assert boxed == [argv]   # boxed although this backend was not asked to box its servers
 
 
 def test_a_private_server_is_never_shared_in_either_direction():

@@ -809,7 +809,8 @@ class LlamaServerBackend(ServerBackend):
         env = private.environment(self.environment(extra_env or None), spec.private)
         evidence = startup.capture(spec, self.binary, argv, environment=env)
         confined = None
-        if confinement.wanted(self.sandboxed):
+        # A guest's server reads what someone outside the pool sends: it always runs boxed, reaching nothing of the owner's files.
+        if spec.private or confinement.wanted(self.sandboxed):
             confined = confinement.confine(
                 argv, env, self.binary, writable=[spec.slot_save_path] if spec.slot_save_path else [])
             argv, env = confined.argv, confined.env
