@@ -605,11 +605,12 @@ class Reader:
 
     def command(self, text: str, depth: int = 0, fed: bool = False) -> str:
         """Why ``text``, a command line, may not run; an empty string when it may. ``fed``: the names it prints go to another
-        command (it is the body of a substitution)."""
+        command (it is the body of a substitution). Where a line sends on what it prints, so does the code it runs (`sent`)."""
         text, bodies = _heredocs(text)
         if len(text) > MOST_COMMAND:
             raise TooComplex(f"a command of {len(text)} characters")
-        flat, subs = _substitutions(_flatten(text))
+        line = _flatten(text)
+        flat, subs = _substitutions(line)
         for inner in subs:
             if depth < DEPTH and (why := self.command(inner, depth + 1, fed=True)):
                 return why
@@ -617,7 +618,7 @@ class Reader:
         commands = _commands(words)
         before = self.fed, self.sent, self.clear
         self.fed = fed or any(word.rsplit("/", 1)[-1] == "xargs" for one in commands for word in one)
-        self.sent = any(word in ("|", "|&") or WRITES_TO_A_FILE.match(word) for word in words)
+        self.sent = self.sent or fed or mentions.diverts(line, words)
         self.clear = mentions.clear(flat)
         try:
             for one in commands:
@@ -641,8 +642,8 @@ class Reader:
             return ""
         if shell.repository() and any(GIT_ENV.match(name) for name in assigned):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
-        shells = None if not self.clear else SHELLS if depth < DEPTH else frozenset()
-        opened = mentions.operands(rest, not (self.sent or self.fed), shells)
+        shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
+        opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:]):
@@ -695,8 +696,8 @@ class Reader:
             return _fetch(rest, shell)
         if why := _writes(verb, args, shell):
             return why
-        interpreters = {**INLINE, **dict.fromkeys((*SHELLS, "source", "."), "")}
-        why, named = mentions.reached(rest, bodies, shell, interpreters, lambda text: self.inside(text, depth))
+        interpreters = {**INLINE, **dict.fromkeys((*SHELLS, "source", "."), "-c")}
+        why, named = mentions.reached(self, rest, bodies, interpreters, depth)
         return why or (f"code run from a shell reaches {named}: {REFUSED}; use the file tools for anything else." if named else "")
 
 

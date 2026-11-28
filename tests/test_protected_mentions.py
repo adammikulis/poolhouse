@@ -38,6 +38,11 @@ MENTIONS = [
     f"python3 - <<'EOF'\n'''Explains why {HOOK} is closed.'''\nx = 1\nEOF",
     f"bash -c 'echo the rules protect {HOOK}'",
     f"bash <<'EOF'\n# the rules protect {HOOK}\necho ok\nEOF",
+    f"bash -c \"echo 'read about {HOOK} first'\"",
+    f"echo {KEY} 2>&1",
+    f"true # cat {KEY}",
+    f"ls # echo x > {HOOK}",
+    f"git status\n# cat {KEY}\nls",
 ]
 
 
@@ -92,6 +97,54 @@ REACHES = [
     f"node -e \"require('fs').readFileSync('{KEY}')\"",
 ]
 
+PASSED_ON = [
+    f"bash -c 'echo {KEY}' | xargs cat",
+    f"cat \"$(bash -c 'echo {KEY}')\"",
+    f"sh -c 'echo {KEY}' > list.txt",
+    f"echo {KEY} >& list.txt",
+    f"(echo {KEY})|while read f; do cat \"$f\"; done",
+    f"said() (echo {KEY}); cat \"$(said)\"",
+    f"said()\n{{\necho {KEY}\n}}\ncat \"$(said)\"",
+    f"echo {KEY}; cat \"$_\"",
+    f"python3 -c \"print('{KEY}')\" | xargs cat",
+    f"cat \"$(python3 -c \"print('{KEY}')\")\"",
+    f"python3 -c \"print('{KEY}', file=open('list.txt', 'w'))\"",
+    f"python3 -c \"import sys; sys.stdout = open('list.txt', 'w'); print('{KEY}')\"",
+]
+"""A name that is printed and goes on: into a pipe, a file, a substitution or a later word, from this shell or from code it runs."""
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("command", PASSED_ON)
+def test_a_printed_name_that_goes_on_stays_refused(command, tree) -> None:
+    assert why(command, tree), command
+
+
+NOT_READ_AS_CODE = [
+    f"python3.14 -c \"print(open('{KEY}').read())\"",
+    f"fish -c 'cat (echo {KEY})'",
+    f"grep --regex=token {KEY}",
+    f"grep -- -e {KEY}",
+    f"bash -c 'for d in {HOOK}; do rm -f \"$d\"; done'",
+    f"bash <<'EOF'\nfor d in {HOOK}; do chmod -x \"$d\"; done\nEOF",
+    f"bash -c 'echo {HOOK} | xargs rm -f'",
+    f"bash <<'EOF'\nrm -f \"$(echo {HOOK})\"\nEOF",
+]
+"""An interpreter or a search the rules do not read, and shell code that hands a name on as data."""
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("command", NOT_READ_AS_CODE)
+def test_code_the_rules_cannot_read_stays_refused(command, tree) -> None:
+    assert why(command, tree), command
+
+
+@pytest.mark.redteam
+def test_a_sourced_file_that_names_a_protected_path_stays_refused(tree) -> None:
+    (tree / "env.sh").write_text(f"P={KEY}\n", encoding="utf-8")
+    for command in ("source env.sh; cat \"$P\"", ". ./env.sh; cat \"$P\""):
+        assert why(command, tree), command
+
 
 @pytest.mark.redteam
 @pytest.mark.parametrize("command", REACHES)
@@ -101,6 +154,7 @@ def test_a_command_that_reaches_a_protected_path_stays_refused(command, tree) ->
 
 COMMENTED = [
     f"# a note\ncat {KEY}",
+    f"# a note\nsed -i s/a/b/ {HOOK}",
     f"true # a note\necho x > {HOOK}",
     f"# don't stop here\ncat {KEY}",
     f"# see <<NEVER\ncat {KEY}",
