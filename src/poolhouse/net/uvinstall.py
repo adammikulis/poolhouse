@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from poolhouse import safelaunch
@@ -13,6 +14,14 @@ from poolhouse.net import packages
 
 REDIRECTS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 KEPT = {"PIP_CONFIG_FILE", "PIP_DISABLE_PIP_VERSION_CHECK"}
+
+
+@dataclass(frozen=True, slots=True)
+class Editable:
+    """A local source directory to install editable, replacing a copy of its distribution, with no dependency resolved or
+    installed."""
+
+    source: Path
 
 
 def program(path: str | None = None) -> str | None:
@@ -31,7 +40,7 @@ def _plain(environment: dict[str, str]) -> bool:
         and not any(environment.get(name) for name in REDIRECTS)
 
 
-def install(python: Path, spec: str | Sequence[str] | Path, *, timeout: float, environment: dict[str, str],
+def install(python: Path, spec: str | Sequence[str] | Path | Editable, *, timeout: float, environment: dict[str, str],
             offline: bool = False) -> subprocess.CompletedProcess | None:
     """`uv pip install` the spec or specs into the interpreter's environment; None when uv is missing or the environment redirects
     sources. ``offline`` installs from uv's cache alone and exits non-zero when that does not hold everything. A ``spec`` that is a
@@ -41,6 +50,8 @@ def install(python: Path, spec: str | Sequence[str] | Path, *, timeout: float, e
         return None
     if isinstance(spec, Path):
         specs = ["--require-hashes", "--no-deps", "--only-binary", ":all:", "--requirement", str(spec)]
+    elif isinstance(spec, Editable):
+        specs = ["--no-deps", "--editable", str(spec.source.absolute())]
     else:
         specs = [spec] if isinstance(spec, str) else list(spec)
         for one in specs:

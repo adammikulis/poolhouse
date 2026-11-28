@@ -29,6 +29,7 @@ from functools import partial
 from importlib.metadata import PackageNotFoundError, packages_distributions, requires, version
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -37,8 +38,8 @@ from poolhouse import lazy, lock, safelaunch
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
 
-__all__ = ["SWITCH", "Unavailable", "download_refusal", "ensure", "module", "nothing_installed", "refusal", "requirements",
-           "target"]
+__all__ = ["LOCK", "SWITCH", "Unavailable", "download_refusal", "editable", "ensure", "module", "nothing_installed", "refusal",
+           "requirements", "target"]
 
 SWITCH = "POOLHOUSE_INSTALL_AT_NEED"
 """``off`` stops every first-use install and download; nothing turns one on that is not otherwise allowed."""
@@ -202,23 +203,35 @@ def _beating(what: str) -> Iterator[None]:
         thread.join()
 
 
-def _install(python: Path, locked: Path) -> subprocess.CompletedProcess:
-    """Install the releases ``locked`` lists, and nothing else, into ``python``'s environment, each file held to its digest:
-    from the package cache alone first, then from the index."""
+def _install(python: Path, source: Any) -> subprocess.CompletedProcess:
+    """Install into ``python``'s environment, from the package cache alone first, then from the index: for a ``source`` that
+    is a requirements file, the releases it lists and nothing else, each file held to its digest; for an
+    `uvinstall.Editable`, its directory editable with no dependency."""
     uv = lazy.load("poolhouse.net.uvinstall", "install")
     environment = lazy.load("poolhouse.runtime", "installer_environment")()
-    cached = uv(python, locked, timeout=INSTALL_S, environment=environment, offline=True)
+    cached = uv(python, source, timeout=INSTALL_S, environment=environment, offline=True)
     if cached is not None and not cached.returncode:
         return cached
     if refused := download_refusal():
         raise Unavailable(f"they are not in this device's package cache, and {refused}")
     if cached is not None:
-        return uv(python, locked, timeout=INSTALL_S, environment=environment)
-    if not _present("pip"):
+        return uv(python, source, timeout=INSTALL_S, environment=environment)
+    locked = isinstance(source, Path)
+    if not locked or not _present("pip"):   # another environment's pip is not seen from here; ensurepip keeps one it has
         with safelaunch.empty_directory() as nowhere:
             subprocess.run([safelaunch.absolute(python), "-I", "-m", "ensurepip"], capture_output=True, timeout=INSTALL_S,
                            check=False, env=environment, cwd=nowhere)
-    return lazy.load("poolhouse.net.packages", "run")(python, ["install"], timeout=INSTALL_S, env=environment, locked=locked)
+    if locked:
+        return lazy.load("poolhouse.net.packages", "run")(python, ["install"], timeout=INSTALL_S, env=environment, locked=source)
+    return lazy.load("poolhouse.net.packages", "editable")(python, source.source, timeout=INSTALL_S, env=environment)
+
+
+def editable(python: Path, checkout: Path) -> subprocess.CompletedProcess:
+    """Install ``checkout`` editable into ``python``'s environment, in place of a copy of its distribution there: no dependency
+    is resolved or installed. Only what building it needs may be fetched, when downloads are allowed. Raises `Unavailable`."""
+    if refused := _held_back():
+        raise Unavailable(refused)
+    return _install(python, lazy.load("poolhouse.net.uvinstall", "Editable")(checkout))
 
 
 def _being_written(held: Path, modules: tuple[str, ...]) -> bool:

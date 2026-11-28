@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import os
 import subprocess
 import tempfile
@@ -108,6 +109,24 @@ def run(python, args, *, timeout, env=None, locked: Path | None = None):
             raise Refused("unsupported pip command")
         environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
         return _pip(python, args, environment, timeout)
+    if locked is not None and args[0] != "install":
+        raise Refused("a locked requirements file is only installed")
+    with _admitted(python, args, environment, timeout) as (words, admitted):
+        if locked is not None:
+            words += ["--require-hashes", "--no-deps", "--only-binary=:all:", "--requirement", str(locked)]
+        return _pip(python, words, admitted, timeout)
+
+
+def editable(python, source: Path, *, timeout, env=None):
+    """Pip installing ``source``, a local source directory the caller chose, editable with no dependency, its configured
+    package sources (what building it needs comes from them) admitted as `run` admits them."""
+    with _admitted(python, ["install"], dict(os.environ if env is None else env), timeout) as (words, admitted):
+        return _pip(python, [*words, "--no-deps", "--editable", str(source.absolute())], admitted, timeout)
+
+
+@contextlib.contextmanager
+def _admitted(python, args, environment, timeout):
+    """The words and environment of an install, wheel or download once every package source it would use is admitted."""
     configured = _config(python, args[0], environment, timeout)
     for name in ("requirement", "constraint", "build-constraint", "editable", "target", "prefix", "root"):
         if configured.get(name):
@@ -150,10 +169,6 @@ def run(python, args, *, timeout, env=None, locked: Path | None = None):
         for value in entries:
             rewritten.extend(["--" + name, value])
     rewritten.extend(remaining[1:])
-    if locked is not None:
-        if rewritten[0] != "install":
-            raise Refused("a locked requirements file is only installed")
-        rewritten.extend(["--require-hashes", "--no-deps", "--only-binary=:all:", "--requirement", str(locked)])
     with tempfile.TemporaryDirectory(prefix="poolhouse-pip-") as temporary:
         guarded = git.environment("https", Path(temporary))
         for name in list(environment):
@@ -163,4 +178,4 @@ def run(python, args, *, timeout, env=None, locked: Path | None = None):
                 environment.pop(name, None)
         environment.update({name: value for name, value in guarded.items() if name.startswith("GIT_")})
         environment.update(PIP_CONFIG_FILE=os.devnull, PIP_DISABLE_PIP_VERSION_CHECK="1")
-        return _pip(python, rewritten, environment, timeout)
+        yield rewritten, environment

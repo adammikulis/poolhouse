@@ -20,6 +20,7 @@ from poolhouse import (
     runtime_age,
     runtime_await,
     runtime_board,
+    runtime_checkout_env,
     runtime_coalesce,
     runtime_deploy,
     runtime_git,
@@ -157,6 +158,24 @@ def _ensure(args: argparse.Namespace) -> int:
         runtime_trust.refresh()
     else:
         args.via = runtime_trust.authorize("ensure", cwd=_checkout(args.checkout))
+    try:
+        return _updated(args)
+    finally:   # after the update, so a command run from the copy this replaces has already imported what it needs
+        _repair_checkout_environments()
+
+
+def _repair_checkout_environments() -> None:
+    """Replace each copy of Poolhouse in the recorded checkout's own environments (`runtime_checkout_env`). Each repair, made or
+    not, is one line; one that fails does not change the command's result."""
+    primary = runtime_trust.recorded_primary()
+    if primary is None or (caller.marked() and session_identity.is_live_child(cwd=primary)):
+        return
+    for done in runtime_checkout_env.repair(primary):
+        (say if done.ok else warn)(f"poolhouse runtime: {done.line}")
+
+
+def _updated(args: argparse.Namespace) -> int:
+    """The runtime half of an admitted ensure: bring the selection to the checkout's commit, here or in a detached process."""
     if args.allow_unmerged and args.background:
         raise runtime_deploy.DeployError("--allow-unmerged builds in the foreground")
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
