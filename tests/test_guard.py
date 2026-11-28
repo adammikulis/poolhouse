@@ -53,6 +53,12 @@ def test_a_credential_after_punctuation_is_still_found(text, kept):
     assert redact(text)[0] == kept
 
 
+@pytest.mark.parametrize("name", ["api_key", "client_secret", "access_token"])
+def test_a_url_inside_an_assigned_secret_does_not_leave_part_of_the_value(name):
+    """The address pattern runs first: begun inside a word, it took the secret's name and left the rest of its value shown."""
+    assert redact(f"set {name}://u:hunter22@.abcdefgh12345 now")[0] == "set [REDACTED:assigned-secret] now"
+
+
 def policy(**over) -> ToolPolicyRail:
     rail = ToolPolicyRail(**over)
     rail.bind({s["function"]["name"]: s["function"]["parameters"] for s in SCHEMAS})

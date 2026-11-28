@@ -265,6 +265,29 @@ def test_a_long_transcript_is_read_in_bounded_passes_and_only_once(session, tmp_
     assert kept["offsets"][str(session)] == session.stat().st_size
 
 
+def test_an_ordinary_tool_call_costs_only_what_was_added_since_and_loads_no_package(session, tmp_path):
+    """What the reader costs every tool call is counted in work, not in time: an interpreter, the new bytes and no package."""
+    reader, state = load("hook_failures"), tmp_path / "state"
+    event = {"hook_event_name": "PostToolUse", "session_id": SESSION, "transcript_path": str(session)}
+    append(session, "x" * 100_000 + "\n")
+    append(child(session), "x" * 100_000 + "\n")
+    reader.pending(event, state)[1]()
+    added = success() * 3
+    append(session, added)
+    read, real = [], reader.new_lines
+    reader.new_lines = lambda *given: read.append((out := real(*given))[3]) or out
+    text, commit = reader.pending(event, state)
+    commit()
+    assert text == "" and sum(read) == len(added), read
+    append(session, success())
+    done = subprocess.run([sys.executable, "-X", "importtime", str(HOOKS / "claude-hook-failures")], input=json.dumps(event),
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0 and done.stdout == "", done.stderr
+    loaded = {line.rsplit("|", 1)[-1].strip() for line in done.stderr.splitlines() if line.startswith("import time:")}
+    assert "hook_failures" in loaded
+    assert not {name for name in loaded if name.split(".")[0] in ("poolhouse", "subprocess", "asyncio", "socket")}, loaded
+
+
 def test_the_milestone_post_ends_within_the_hooks_limit(monkeypatch):
     monkeypatch.syspath_prepend(str(HOOKS))
     import milestones
@@ -282,7 +305,7 @@ def test_the_milestone_post_ends_within_the_hooks_limit(monkeypatch):
 
 
 UNITS = ("token-", "-token", "a-", "a.", "eyJ-", "x ", "password=", "'", "--token ", "sk-", "a://a:", "-----BEGIN ",
-         "poolhouse-ws1.", "workspace a ")
+         "poolhouse-ws1.", "workspace a ", '"', "a'", "'a ", " b'", "'a'a ")
 """Units that made a pattern backtrack, or could: a line of one of them repeated."""
 LIMIT_S = 10.0
 """What the settings give the hook."""
@@ -350,6 +373,58 @@ def test_an_environment_value_that_holds_the_home_folder_is_not_told(session, mo
     assert "bad options [env] and [env] under ~/.poolhouse" in text and "Zq9" not in text, text
 
 
+SPLIT = {"SYNTHETIC_API_KEY": "Zq9vault-first-line\nZq9vault-second-line", "SYNTHETIC_SPACED": "Zq9vault two  spaces",
+         "SYNTHETIC_PIN": "Zq9vaultPinValue"}
+"""Environment values that folding a text onto one line, or cutting it, would leave nothing to match."""
+
+
+@pytest.mark.parametrize("said", [
+    "RuntimeError: refused " + SPLIT["SYNTHETIC_API_KEY"],
+    "RuntimeError: refused " + SPLIT["SYNTHETIC_SPACED"],
+    "RuntimeError: refused" + " " * 3966 + SPLIT["SYNTHETIC_PIN"] + " end",
+    "RuntimeError: refused Zq9vault\x1b[31mPinValue",
+], ids=["two lines", "two spaces", "at the first cut", "colour codes inside"])
+def test_environment_values_are_taken_out_before_a_text_is_cut_or_folded(monkeypatch, said):
+    for name, value in SPLIT.items():
+        monkeypatch.setenv(name, value)
+    reader = load("hook_failures")
+    for told_line in (reader.error_line(said), reader.clean(said)):
+        assert "Zq9" not in told_line and "[env]" in told_line, told_line
+
+
+def test_a_credential_that_a_cut_falls_in_is_left_out_with_its_word():
+    reader = load("hook_failures")
+    said = "ValueError: bad" + " " * (reader.RAW - 25) + "ghq7Zq9vaultpass00 end"
+    assert reader.clean(said) == "ValueError: bad ...", reader.clean(said)
+    frames = "Traceback (most recent call last):\n" + "  File \"x\", line 1\n" * 4000
+    cut = "word=Zq9vaultpass99 " + "x " * 100
+    said = frames + "RuntimeError: " + "y " * ((reader.SAID - len(cut)) // 2) + "pass" + cut
+    said += "z" * (reader.SAID - len(said[said.index(cut):]))
+    assert "Zq9" not in reader.error_line(said), reader.error_line(said)
+
+
+def test_a_log_is_not_read_from_the_middle_of_a_line(session, tmp_path):
+    reader = load("hook_failures")
+    folder = tmp_path / "state" / "attention"
+    folder.mkdir(parents=True)
+    rest = "workspace Attention: the end of a longer line\n"
+    (folder / f"{SESSION}.log").write_text("synthetic start of that line " + rest + "\n" * (reader.SAID - len(rest)))
+    assert told(session) == ""
+
+
+@pytest.mark.parametrize("said", [
+    "ValueError: bad '" + "private words " * 100 + "' end",
+    "ValueError: bad \"" + "private words " * 400 + "\" end",
+    "ValueError: bad value 'private words of a file\nmore of them'",
+    "ValueError: can't parse 'private words of a file'",
+    "ValueError: bad b'private words of a file",
+    "ValueError: bad 'the user's private words'",
+], ids=["cut", "cut twice", "two lines", "apostrophe before", "bytes never closed", "apostrophe inside"])
+def test_quoted_content_is_not_told_however_its_quotes_fall(said):
+    line = load("hook_failures").error_line(said)
+    assert line.startswith("ValueError: ") and "private" not in line and "'...'" in line, line
+
+
 @pytest.mark.parametrize("line, secret", [
     ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA"),
     ("sent Basic dXNlcjpwYXNzd29yZA== to the proxy", "dXNlcjpwYXNzd29yZA"),
@@ -383,7 +458,7 @@ def test_an_error_line_is_quoted_and_cannot_close_or_open_a_tag(session):
     (crash(stderr="JSON validation failed: invalid\n\nThe hook's output was: {\n  trailing tool content\n"),
      '"JSON validation failed: invalid"'),
     (crash(stderr="line 3: nothing-here: command not found\ntrailing tool content"), "command not found\""),
-])
+], ids=["reported", "traceback", "bad output", "plain"])  # a record holds the time it was made, which differs between workers
 def test_only_the_error_line_is_told_not_what_follows_it(session, given, wanted):
     append(session, given)
     text = told(session)

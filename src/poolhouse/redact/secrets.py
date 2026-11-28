@@ -9,7 +9,9 @@ from poolhouse.macauth import PREFIX
 
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # Each is searched in linear time, on any text: a repetition is bounded or possessive, and a run of characters is entered only at
-    # its start. What the group `keep` holds is punctuation in front of the credential, which `redact` leaves in place.
+    # its start. What the group `keep` holds is what stands in front of the credential in its run, which `redact` leaves in place.
+    # They run in this order and an earlier one that takes more of a line can leave a later one nothing to match, with part of its
+    # value still shown, so each begins only where a word does.
     ("workspace-token", re.compile(r"\bpoolhouse-ws1\.[A-Za-z0-9._/-]{1,512}\.[A-Za-z0-9_-]{8,}")),
     ("pool-token", re.compile(rf"\b{re.escape(PREFIX)}[A-Za-z0-9_-]{{8,}}")),
     ("private-key", re.compile(
@@ -24,7 +26,7 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
                        r"\beyJ[A-Za-z0-9_-]{8,}+\.eyJ[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}\b")),
     ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
     ("url-password", re.compile(
-        r"(?i)(?<![a-z0-9+.-])(?P<keep>[0-9+.-]*+)[a-z][a-z0-9+.-]*+://[^\s/:@]++:[^\s/@]{3,}+@")),
+        r"(?i)(?<![a-z0-9+.-])(?P<keep>(?:(?!\b[a-z])[a-z0-9+.-])*+)\b[a-z][a-z0-9+.-]*+://[^\s/:@]++:[^\s/@]{3,}+@")),
     ("assigned-secret", re.compile(
         r"(?i)(?<![\w.-])(?P<keep>[.-]*+)(?=[\w.-]*?(?:api[_-]?key|secret|token|passw(?:or)?d|passphrase))[\w.-]++"
         r"\s*+[:=]\s*+[\"']?[^\s\"',;]{8,}+")),

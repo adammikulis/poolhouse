@@ -6,8 +6,9 @@ session's transcript (the lead reads its own and every subagent's, a subagent on
 event, the kind of failure, one cleaned and quoted error line, a count and two times are told: never a hook's output, a tool's input
 or result, an environment value or a token. The standard library alone is needed, so a broken package cannot silence it.
 
-Whatever a hook printed may be of any length and shape, so a line is cut before any pattern reads it, every pattern takes linear
-time, and a pass that has taken its time keeps how far it got and goes on at the next event.
+Whatever a hook printed may be of any length and shape. Environment values are taken out first, from the text as it was printed,
+since one that is cut or folded onto one line matches nothing. Then a line is cut, at a word, before any pattern reads it, every
+pattern takes linear time, and a pass that has taken its time keeps how far it got and goes on at the next event.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ LINE = 200
 CUT = 1000
 """The characters of a line the patterns are given."""
 RAW = 4000
-"""The characters of a line that environment values are looked for in, before it is cut to `CUT`."""
+"""The characters of a line that are folded into one, before it is cut to `CUT`."""
 SAID = 32_768
 """The characters kept of each end of what a hook printed."""
 SPOOL_ROW = 32_768
@@ -65,7 +66,9 @@ ASSIGNED = re.compile(r"\b([A-Z][A-Z0-9_]{2,}+)=(?!\[)\S++")
 IN_URL = re.compile(r"://[^/\s@]++@")
 DOTTED = re.compile(r"(?<![\w.+-])[\w.+-]++")
 LONG = re.compile(r"(?<![\w+-])(?=[\w+-]*?\d)(?=[\w+-]*?[A-Za-z])[\w+-]{24,}+")
-QUOTED = re.compile(r"'([^']*+)'|\"([^\"]*+)\"")
+QUOTED = re.compile(r"""(?:(?<!\w)|(?<=\b[bBrRfFuU])|(?<=\b[rR][bBfF])|(?<=\b[bBfF][rR]))'((?:[^']++|'(?=\w))*+)(?:'|\Z)"""
+                    r"""|"([^"]*+)(?:"|\Z)""")
+"""What a quote opens, to its end or to the end of the line: an apostrophe inside a word opens nothing."""
 NAMEABLE = re.compile(r"[\w.~/\[\]-]{0,120}+")
 PLAIN = str.maketrans({"<": "(", ">": ")", '"': "'"})
 """A told line stands in double quotes and can neither end them nor open or close a tag."""
@@ -99,14 +102,26 @@ def _needles(environment: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str],
     return tuple(sorted(found.items(), key=lambda item: len(item[0]), reverse=True))
 
 
-def clean(line: object) -> str:
-    """``line`` as one short line with environment values, tokens and quoted content taken out."""
-    text = ANSI.sub("", str(line)[:RAW])
-    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+def _without_values(text: str) -> str:
+    """``text`` with environment values taken out and the home folder written `~`."""
     for value, mark in _needles(tuple(os.environ.items())):
         text = text.replace(value, mark)
-    if len(text) > CUT:  # the word the cut falls in goes too: half a credential matches no pattern
-        text = text[:CUT].rpartition(" ")[0] + " ..."
+    return text
+
+
+def _cut(text: str, limit: int) -> str:
+    """``text``, or its first ``limit`` characters without the word the cut falls in: half a credential matches no pattern."""
+    if len(text) <= limit:
+        return text
+    words = text[:limit].rsplit(None, 1)
+    return (words[0] if len(words) == 2 else "") + " ..."
+
+
+def clean(line: object) -> str:
+    """``line`` as one short line with environment values, tokens and quoted content taken out."""
+    text = ANSI.sub("", _cut(_without_values(str(line)), RAW))
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    text = _cut(_without_values(text), CUT)  # again: a value that colour codes had split reads whole now
     with contextlib.suppress(Exception):  # the patterns below stand alone when the package cannot be loaded
         if str(SOURCE) not in sys.path:
             sys.path.append(str(SOURCE))
@@ -146,34 +161,37 @@ def _name(text: object) -> str:
 
 
 def _ends(text: str) -> str:
-    """``text``, or its two ends when it is long: an error is named at the start of a report or at the end of a traceback."""
-    return text if len(text) <= 2 * SAID else text[:SAID] + "\n" + text[-SAID:]
+    """``text``, or its two ends when it is long: an error is named at the start of a report or at the end of a traceback. A word
+    or a line that a cut falls in is left out."""
+    return text if len(text) <= 2 * SAID else _cut(text, SAID) + "\n" + text[-SAID:].partition("\n")[2]
 
 
-def error_line(said: object) -> str:
-    """The line that says what went wrong, and nothing printed after it: the exception of the last traceback, else the first line
-    that names an exception, else the first line."""
-    lines = _ends(str(said or "")).splitlines()
+def error_line(said: object, reported: bool = False) -> str:
+    """The line that says what went wrong, and nothing printed after it: the first line of a ``reported`` problem, else the
+    exception of the last traceback, else the first line that names an exception, else the first line."""
+    lines = _ends(_without_values(str(said or ""))).splitlines()
+    if reported:
+        lines = lines[:1]
     headers = [number for number, line in enumerate(lines) if TRACE in line]
     if headers:  # the frames of a traceback are indented; its exception is the first line after them that is not
         chosen = next((line for line in lines[headers[-1] + 1:] if line.strip() and not line[0].isspace()), "")
     else:
         written = [line.strip() for line in lines if line.strip()]
         chosen = next((line for line in written if EXCEPTION.match(line[:300])), written[0] if written else "")
-    return clean(chosen[:RAW].strip().removeprefix(PREFIX).strip())
+    return clean(chosen.strip().removeprefix(PREFIX).strip())
 
 
 def classify(att: dict) -> tuple[str, str] | None:
     """``(what happened, error line)`` of a hook record of the harness that is a failure; None for any other."""
     kind = att.get("type")
-    stderr = _ends(str(att.get("stderr") or ""))
+    stderr = str(att.get("stderr") or "")
     if kind == "hook_cancelled":
         limit = att.get("timeoutMs")
         if att.get("timedOut"):
             return (f"timed out (limit {limit / 1000:g} s)" if isinstance(limit, (int, float)) else "timed out"), ""
         return "was cancelled before it finished (a time limit or an interrupt)", ""
     if kind in ("hook_non_blocking_error", "hook_error_during_execution"):
-        said = stderr or _ends(str(att.get("content") or ""))
+        said = stderr or str(att.get("content") or "")
         code = att.get("exitCode")
         if "JSON" in said and TRACE not in said:
             return "printed bad output", error_line(said)
@@ -182,7 +200,7 @@ def classify(att: dict) -> tuple[str, str] | None:
     if kind != "hook_success":
         return None
     if found := REPORTED.search(stderr):
-        return "reported a problem and went on", error_line(stderr[found.start():] if TRACE in found[0] else found[0])
+        return "reported a problem and went on", error_line(stderr[found.start():], reported=TRACE not in found[0])
     out = str(att.get("stdout") or "").strip()
     if out.startswith("{") and len(out) < BAD_OUTPUT_UNDER:
         try:
@@ -315,16 +333,19 @@ def from_log(state: Path, session: str, seen: dict, now: float) -> list[dict]:
         if stamp == seen.get("log") or now - stamp > RECENT_S or log.with_suffix(".running").exists():
             return []
         with log.open("rb") as handle:
-            handle.seek(max(0, log.stat().st_size - SAID))
+            skipped = handle.seek(max(0, log.stat().st_size - SAID))
             text = handle.read(SAID).decode("utf-8", "replace")
     except OSError:
         return []
+    if skipped:  # the read began inside a line, which may hold the end of a credential
+        text = text.partition("\n")[2]
     seen["log"] = stamp
     found = REPORTED.search(text)
     if not found:
         return []
     crashed = TRACE in text
-    judged = ("crashed" if crashed else "reported a problem and went on", error_line(text if crashed else found[0]))
+    line = error_line(text) if crashed else error_line(text[found.start():], reported=True)
+    judged = ("crashed" if crashed else "reported a problem and went on", line)
     return [_failure("claude-lead-attention background check", "background", judged, now_text(stamp))]
 
 
