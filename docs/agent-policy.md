@@ -58,7 +58,10 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
   list. A test run, a process one starts (`POOLHOUSE_TEST_PROCESS`, which only takes access away) and any other run of a
   checkout, export, worktree or development-linked (editable) install get `RealRootRefused`, whatever folder their files are in; name scratch folders with
   `POOLHOUSE_HOME` and `POOLHOUSE_CACHE`. A real-model test names the downloaded llama.cpp build, tool or classifier it
-  reads with `home.machine_asset`. A path opened without `poolhouse.home` is held back only by the write denial of
+  reads with `home.machine_asset`. A hook or script of the repository starts a `poolhouse-` command as
+  `home.installed_command` names it, so the installed copy answers whatever PATH finds first. A copy installed into an
+  environment under `site-packages` counts as installed wherever that environment is, a checkout's own `.venv` included.
+  A path opened without `poolhouse.home` is held back only by the write denial of
   `scripts/test`, which the `seatbelt` modules run without.
 - No test calls a paid or quota-limited API or a public endpoint on its own, whatever keys or logins the machine holds:
   such a test is marked `live_api` or `live_net` and skipped unless `POOLHOUSE_LIVE_API=1` or `POOLHOUSE_LIVE_NET=1` is

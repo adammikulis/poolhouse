@@ -27,9 +27,9 @@ from poolhouse.files import promote
 if os.name == "posix":
     import pwd
 
-__all__ = ["CACHE_ENV", "ENTRY_POINT", "OVERRIDES", "ROOT_ENV", "RealRootRefused", "account_roots", "cache", "device_id", "expand",
-           "guarded", "home", "machine_asset", "machine_id", "moved", "named_cache", "named_home", "real_roots", "state", "under_test",
-           "user_home", "using_real_roots"]
+__all__ = ["CACHE_ENV", "ENTRY_POINT", "OVERRIDES", "ROOT_ENV", "RealRootRefused", "account_roots", "cache", "checked", "device_id",
+           "expand", "guarded", "home", "installed_command", "machine_asset", "machine_id", "moved", "named_cache", "named_home",
+           "real_roots", "state", "under_test", "user_home", "using_real_roots"]
 
 ROOT_ENV = "POOLHOUSE_HOME"
 """Moves the state root."""
@@ -164,30 +164,49 @@ def _is_installed_copy() -> bool:
     return bool(getattr(sys, "frozen", False)) or _PACKAGE.parent.name in ("site-packages", "dist-packages")
 
 
+def _from_a_test() -> bool:
+    """Whether this is a test run, or a process one started."""
+    return under_test() or TEST_PROCESS_ENV in os.environ or "PYTEST_CURRENT_TEST" in os.environ
+
+
 def _root_refusal() -> str:
     """Why this process may not use the account's own roots; empty when it may."""
     if _is_entry_point():
         return ""
     if under_test():
         _mark_test_process()
-    if under_test() or TEST_PROCESS_ENV in os.environ or "PYTEST_CURRENT_TEST" in os.environ:
+    if _from_a_test():
         return "this is a test run, or a process one started"
     if _is_installed_copy():
         return ""
     return "this is Poolhouse run from source, not the installed one"
 
 
-def _allowed_path(path: Path) -> Path:
-    """``path``, unless it lies in one of the account's own roots and this process may not use them."""
-    why = _root_refusal()
-    if not why:
-        return path
+def _in_an_account_root(path: Path) -> bool:
     real = os.path.realpath(path)
-    for root in _refused_roots():
-        if _same_or_inside(real, os.path.realpath(root)):
-            raise RealRootRefused(f"{path} is the account's own Poolhouse folder and is refused: {why}. Name scratch folders with "
-                                  f"{ROOT_ENV} and {CACHE_ENV}.")
+    return any(_same_or_inside(real, os.path.realpath(root)) for root in _refused_roots())
+
+
+def checked(path: Path) -> Path:
+    """``path``, unless it lies in one of the account's own roots and this process may not use them. What `state` and `cache` answer is
+    checked here, and so is a path somebody put together another way before it is opened."""
+    why = _root_refusal()
+    if why and _in_an_account_root(path):
+        raise RealRootRefused(f"{path} is the account's own Poolhouse folder and is refused: {why}. Name scratch folders with "
+                              f"{ROOT_ENV} and {CACHE_ENV}.")
     return path
+
+
+def installed_command(name: str) -> str:
+    """What starts the installed Poolhouse's command ``name``: its file in the state root's ``bin``, else ``name`` for PATH to find. A
+    program of this repository starts Poolhouse's commands this way, so they run as the installed software, which reads the account's state;
+    the PATH of whatever Python started the program may lead first to a copy run from source, which may not. A test run, and a process one
+    started, is never handed the account's own command."""
+    found = named_home() / "bin" / (f"{name}.exe" if os.name == "nt" else name)
+    with contextlib.suppress(OSError):  # a folder this process may not look into holds no command it can start
+        if found.is_file() and not (_from_a_test() and _in_an_account_root(found)):
+            return str(found)
+    return name
 
 
 def machine_asset(*parts: str) -> Path:
@@ -233,7 +252,7 @@ def guarded(*parts: str) -> Path:
     environment moves or blocks what the installed launch gate reads."""
     if _REAL.get() and not under_test():
         path = account_roots()[0].joinpath(*parts)
-        return path if _is_installed_copy() else _allowed_path(path)
+        return path if _is_installed_copy() else checked(path)
     return state(*parts)
 
 
@@ -251,7 +270,7 @@ def named_cache() -> Path:
 
 def home() -> Path:
     """The directory this machine keeps poolhouse's state in."""
-    return _allowed_path(named_home())
+    return checked(named_home())
 
 
 def state(*parts: str) -> Path:
@@ -259,13 +278,13 @@ def state(*parts: str) -> Path:
     named = OVERRIDES.get(parts[0]) if parts else None
     moved = os.environ.get(named) if named else None
     if moved:
-        return _allowed_path(expand(moved).joinpath(*parts[1:]))
-    return _allowed_path(named_home().joinpath(*parts))
+        return checked(expand(moved).joinpath(*parts[1:]))
+    return checked(named_home().joinpath(*parts))
 
 
 def cache(*parts: str) -> Path:
     """A path under this machine's poolhouse cache directory."""
-    return _allowed_path(named_cache().joinpath(*parts))
+    return checked(named_cache().joinpath(*parts))
 
 
 def moved(*parts: str) -> Path:

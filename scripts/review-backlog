@@ -171,7 +171,7 @@ def default_local_model(say: Callable[[str], None]) -> str:
 def reviewer_command(backend: str, model: str, scratch: Path, sha: str) -> list[str]:
     tools = ["-p", "--tools", ""]
     if backend == "local":
-        return ["poolhouse-claude", model, "--permissions", "read-only", "--project", str(scratch), "--for",
+        return [home.installed_command("poolhouse-claude"), model, "--permissions", "read-only", "--project", str(scratch), "--for",
                 f"review of {sha[:12]}", "--", *tools]
     return [harnessing.binary_for("claude") or "claude", "--model", model, *tools]
 
@@ -246,7 +246,7 @@ def review(items: list[Item], args: argparse.Namespace, say: Callable[[str], Non
             say(f"{item.sha[:12]} {item.label}: too large, flag for a person")
         else:
             model = model or default_local_model(say)
-            if backend == "local" and (status := call(["poolhouse-serve", "status"])):
+            if backend == "local" and (status := call([home.installed_command("poolhouse-serve"), "status"])):
                 say(f"serve status: {(status.stdout.strip().splitlines() or [''])[0]}")
             reply = ask_model(item, backend, model)
             if reply is None:

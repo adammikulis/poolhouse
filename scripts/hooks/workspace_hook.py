@@ -43,7 +43,11 @@ def event(stage: str) -> dict | None:
 
 
 def attempt(command: list[str], stage: str, *, environment: dict | None = None, timeout: float = 30):
-    """The finished process of ``command`` whatever its exit status; None (with a warning) when it could not run."""
+    """The finished process of ``command`` whatever its exit status; None (with a warning) when it could not run. A ``poolhouse-``
+    command is the installed one where there is one (`poolhouse.home.installed_command`)."""
+    if command[0].startswith('poolhouse-'):
+        from poolhouse import home
+        command = [home.installed_command(command[0]), *command[1:]]
     try:
         return subprocess.run(command, capture_output=True, text=True, check=False, timeout=timeout, env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:

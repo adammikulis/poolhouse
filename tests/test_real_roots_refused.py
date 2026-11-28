@@ -257,6 +257,40 @@ def test_the_experiment_runs_its_commands_inside_itself_where_its_grant_holds(ac
     assert said.strip().endswith("ran ['a'] x"), said
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in commands are shell scripts")
+def test_a_hook_of_a_checkout_runs_the_installed_workspace_command_not_the_first_on_path(account):
+    """PLUMBING: stand-in commands that say which of them ran. The first on PATH stands for a copy run from source."""
+    for folder, said in ((account.folder / ".poolhouse" / "bin", "installed"), (account.base / "linked", "linked")):
+        Path(account.script(folder / "poolhouse-workspace", f'#!/bin/sh\necho {said} "$@"\n')).chmod(0o755)
+    hook = account.script(account.base / "hook_probe.py", f"""
+import sys
+sys.path.insert(0, {str(REPO / "scripts" / "hooks")!r})
+import workspace_hook
+print(workspace_hook.run(["poolhouse-workspace", "inbox"], "probe").stdout)
+""")
+    clean = account.env(PATH=os.pathsep.join([str(account.base / "linked"), "/usr/bin", "/bin"]))
+    assert account.run(clean, hook).strip() == "installed inbox"
+    marked = account.run({**clean, "POOLHOUSE_TEST_PROCESS": "1"}, hook).strip()
+    assert marked == "linked inbox", "a test is never handed the account's own command"
+    scratch = account.run({**clean, "POOLHOUSE_HOME": str(account.base / "s")}, hook).strip()
+    assert scratch == "linked inbox", "no command is installed in that state root, so PATH finds it"
+
+
+def test_the_boot_service_notice_opens_nothing_of_the_account_from_a_checkout(account):
+    held = account.folder / ".poolhouse" / "keystore" / "provisioned.json"
+    held.parent.mkdir(parents=True)
+    held.write_text('{"at": 1.0}')
+    probe = account.script(account.base / "probe.py", f"""
+from poolhouse import home
+from poolhouse.fleet import autostart_keystore
+try:
+    print("SAID", autostart_keystore.notice("wren", {str(account.folder)!r}, "linux"))
+except home.RealRootRefused:
+    print("REFUSED")
+""")
+    assert account.run(account.env(SRC), probe).strip() == "REFUSED"
+
+
 GRANTED = {
     "examples/rbmk/__main__.py", "examples/rbmk/run.py",
     "scripts/agent-identity", "scripts/agent-sandbox", "scripts/board_tally.py", "scripts/ci_watch.py",
