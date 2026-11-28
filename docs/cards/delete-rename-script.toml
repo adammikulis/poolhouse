@@ -1,0 +1,12 @@
+title = "Delete the finished role rename script in the notes folder"
+row = "A finished role rename script"
+task = """
+docs/notes/rename-roles-codemod.py renamed the three agent roles once; the new names are in src/poolhouse/chatpolicy.py, so nothing runs it. Confirm
+with `git grep -n rename-roles-codemod -- . ':!docs/cards'` (only HANDOFF.md names it), then delete that one file. Do not run it, and change no other
+file but what the last paragraph names.
+"""
+read = ["docs/notes/rename-roles-codemod.py:1-8"]
+write = ["docs/notes/rename-roles-codemod.py"]
+check = "test ! -e docs/notes/rename-roles-codemod.py"
+closes = true
+memory = false

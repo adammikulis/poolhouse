@@ -12,18 +12,24 @@ The local delegate takes no work until rows 1 to 4 here are landed and installed
 
 | Order | Item | Next | Where |
 |---|---|---|---|
-| 1 | A long delegate run keeps the server's prompt cache | Review, checks, merge, install, restart the model server, rerun a long delegate task as the live proof | #113 |
-| 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Start it through the broker from the branch, compare clean speed with the older fork, attack pass on the automatic head download, settle overlap with the Strata change | #120, branch `backup/bench-engines` |
-| 3 | Strata engine | Attack pass, merge, install; no Strata server has ever been started. Run `poolhouse-serve strata-proof` on a free GPU on the Apple silicon computer, with MTP and with DFlash2, beside llama.cpp, then on a Windows computer with a 24 GB card and 64 GB of memory. ISTA-DASLab and the DFlash2 repository are admitted by that computer's allow file only; whether Poolhouse knows them everywhere is the owner's | #116, `docs/strata.md` |
+| 1 | A long delegate run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long delegate task as the live proof | #113 |
+| 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Merged. Open: live proof of head choice, fallback and reuse on the real model, clean speed compared with the older fork, attack pass on the automatic head download | #120, branch `backup/bench-engines` |
+| 3 | Strata engine | Merged, attack pass done; no Strata server has been started. Run `poolhouse-serve strata-proof` on a free GPU on the Apple silicon computer, with MTP and with DFlash2, beside llama.cpp, then on a Windows computer with a 24 GB card and 64 GB of memory. ISTA-DASLab and the DFlash2 repository are admitted by that computer's allow file only; whether Poolhouse knows them everywhere is the owner's | #116, `docs/strata.md` |
 | 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Scheduled jobs first need three failing tests settled and an attack pass | #107, `docs/examples/qwen3.8-27b-quants.queue` |
-| 5 | Delegate work resumes, one small testable task at a time | The two runtime selection tests that fail on development, the test-node build test that needs `cargo`, and `scripts/test quick --explain` running tests | `tests/test_runtime_selection.py`, `tests/test_testnode.py`, `scripts/test` |
-| 6 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools, replacing the lead-only server | Design, build and attack pass, by a lead: confinement and access rules | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
+| 5 | A server with too few slots is grown only for a lease that asks for its engine | `ServerManager._slots_shortfall` compares model, slots and context but not the engine: compare it, with a test | `src/poolhouse/serve/manager.py` |
+| 6 | A measurement is given its own lease through `Broker.start` | It does not set `ASKING` as the queued path does, so the measurement's own lease is refused as a second load: set it, with a test | `src/poolhouse/serve/broker.py` |
+| 7 | `poolhouse-serve down` says stopped only when the server process has ended | It does not read the broker's answer to the stop, so the process can run on as an orphan: read it and confirm the end, with a test | `src/poolhouse/serve/ops.py` |
+| 8 | Delegate work resumes, one small testable task at a time | The two runtime selection tests that fail on development (the runtime they build cannot import `poolhouse.lazy`), the test-node build step test that exits 127 (the CI step now runs `cargo fetch`, which the test's search path lacks), and `scripts/test quick --explain` running tests | `tests/test_runtime_selection.py`, `tests/test_testnode.py`, `scripts/test` |
+| 9 | Card runner follow-ups | Tighten the check the runner reruns: what its confinement reaches, and a module that exits 0 early counting as a pass. A lead whose terminal was killed without ending the session reads as live; a stop that fails marks the card ready; decide whether a delegate's session should place the process that started it | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
+| 10 | A card's self-check costs in proportion to its work | One two-line removal took 83 review turns and 36 minutes; each pass may take 100 turns whatever the change. Bound it by the size of the change | `src/poolhouse/delegate_review.py` |
+| 11 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools, replacing the lead-only server | Design, build and attack pass, by a lead: confinement and access rules | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 
 ## 2. Security of pool membership (active)
 
 | Item | Next | Where |
 |---|---|---|
-| Joining a pool needs an explicit choice, and the serving device decides who gets a board | Attack pass, checks, `scripts/pool-check`, proof on two computers. It contains #110 | #118 |
+| Joining a pool needs an explicit choice, and the serving device decides who gets a board | Merged, attack pass done. Open: `scripts/pool-check` and proof on two computers | #118 |
+| A device that left and is admitted again without a code starts with no shared boards | An admit from before the leave still counts as vouching for it: count only vouched admits since the last leave, with a test | `app/poolhouse-node/src/gov/roster.rs` |
 
 ## 3. Devices work together (paused)
 
@@ -31,8 +37,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 
 | Item | Next | Where |
 |---|---|---|
-| Access rules for member compute and for a device with no pool | Finish before member compute lands | branch `worktree-agent-ae3737d798aecbad8`, #110 |
-| Pool founding, sync and joining by code | Attack pass again; land with or through #118 | #110 |
+| Access rules for member compute and for a device with no pool | Finish before member compute lands | branch `worktree-agent-ae3737d798aecbad8` |
 | Remote jobs, files and chat between members (on development nothing but tests calls `service_draft` or `service_bind`) | Rest of the tests, pull request | branch `worktree-agent-ae3737d798aecbad8` |
 | Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
 | Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
@@ -98,6 +103,13 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
 | `node_key.migrate` passphrase branch | Reported unreachable (the `elif passphrase` arm), not proved. Delete it with its test once confirmed | `src/poolhouse/node_key.py` |
 | `bench` builds a `telemetry.Call` itself | `Call.from_reply(reply, 0.0)` in the backend instead of the client's own record | `src/poolhouse/bench/backends.py` |
+| Installing at first use works where the `uv` on PATH cannot run | A pyenv shim with no version for the folder exits 127 and the install fails: try that the program runs, else install with Poolhouse's own means, with a test | `src/poolhouse/net/uvinstall.py` |
+| The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
+| Every documented variable is read by the source or listed as external | The test fails for `POOLHOUSE_TEST_OPENCODE`, which only a test reads | `tests/test_documented_env_vars.py`, `docs/harnesses.md`, `docs/switches.md` |
+| A chat view test of the pool page fails now and then | Find why and fix it | `tests/test_fleet_page.py` |
+| A finished role rename script left in `docs/notes` | Delete it | `docs/notes/rename-roles-codemod.py` |
+| Constants and test helpers nothing reads | Delete them, one card each | `src/poolhouse`, `tests` |
+| Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
 | A delegate's sandbox cannot run a test that opens a graph store (its full-text extension is downloaded at first use and the box has no network), nor the node contract tests (the box leaves out `contracts/node/domains/credentials.toml`) | Give the box the installed extension and that source file, then card the `absorb` and `tidy` splits | `src/poolhouse/graph/store.py`, `src/poolhouse/isolation` |
 | `contracts/node/retained-features.json` | Mostly paths of deleted code; no script, source or test reads it, but other files in `contracts/` cite it with a sha256, so deleting it means rewriting those pins | `contracts/node/` |
