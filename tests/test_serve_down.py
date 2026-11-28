@@ -15,7 +15,7 @@ import pytest
 
 from poolhouse import hub
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.serve import broker_wire, children, cli, holding, ops, stopping
+from poolhouse.serve import broker_wire, children, cli, holding, ops, public, stopping
 from poolhouse.serve.backend import LlamaServerBackend
 from poolhouse.serve.broker import Broker, Held
 from poolhouse.serve.manager import ServerManager
@@ -56,15 +56,29 @@ def machine(tmp_path, monkeypatch):
             kill_process_tree(pid)
 
 
-def test_down_of_a_lease_says_still_running_when_the_server_was_left_up(tmp_path, machine, monkeypatch, capsys):
-    monkeypatch.setattr(stopping, "END_WAIT_S", 0.5, raising=False)
+def leased(tmp_path, capsys) -> tuple[int, int]:
+    """A server taken with ``up``: its port and its process."""
     model = tmp_path / "Qwen3.8-27B-UD-Q4_K_XL.gguf"
     with model.open("wb") as out:
         out.write(b"GGUF" + b"\x00" * 64)
         out.truncate(600 * MIB)
     assert cli.main(["up", str(model), "--context", "4096", "--binary", "x", "--no-profile", "--no-mtp", "--json"]) == 0
     port = json.loads(capsys.readouterr().out)["port"]
-    pid = recorded_servers(lease_file())[port]["pid"]
+    return port, recorded_servers(lease_file())[port]["pid"]
+
+
+def test_the_library_down_releases_a_lease_and_names_it(tmp_path, machine, capsys):
+    _port, pid = leased(tmp_path, capsys)
+    [held] = holding.holds()
+
+    assert public.down(held.id) == [held.id]
+
+    assert not holding.holds() and not pid_exists(pid)
+
+
+def test_down_of_a_lease_says_still_running_when_the_server_was_left_up(tmp_path, machine, monkeypatch, capsys):
+    monkeypatch.setattr(stopping, "END_WAIT_S", 0.5, raising=False)
+    port, pid = leased(tmp_path, capsys)
     with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request in progress: the broker leaves the server up
         code = cli.main(["down", str(port)])
         said = capsys.readouterr().out
