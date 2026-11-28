@@ -141,7 +141,7 @@ def run(name: str) -> int:
         answer = converse(rec, bridge, mine)
         state, why = ended(answer), answer.why
     except (KeyboardInterrupt, SystemExit) as stop:
-        state, why, answer = "stopped", delegate_confined.STOPPED_WHY, getattr(stop, "answer", None)
+        state, why, answer = "stopped", store.stop_why(name), getattr(stop, "answer", None)
     except (Denied, NodeError, OSError, RuntimeError, ValueError, ImportError) as error:
         why = f"{type(error).__name__}: {error}"
         say(why)
