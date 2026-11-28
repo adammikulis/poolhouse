@@ -2,7 +2,7 @@
 
 import pytest
 from browser_expect import expect
-from launch_support import signed
+from launch_support import browser, signed
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 from test_fleet_ui import Serving
 from test_studio_canvas_browser import SPECS, studio_browser  # noqa: F401 (fixture)
@@ -51,7 +51,7 @@ def assert_within(made_up, real, where):
 
 def test_every_simulated_shell_answer_has_the_shape_of_the_real_one(real_daemon):
     for path, made_up in shell_answers().items():
-        status, real, _ = real_daemon.call(path)
+        status, real, _ = real_daemon.call(path, headers=browser(real_daemon))
         assert status == 200, (path, real)
         assert set(made_up) == set(real), path
         assert_within(made_up, real, path)

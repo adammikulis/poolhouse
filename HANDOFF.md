@@ -76,7 +76,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Item | Where |
 |---|---|
 | Native-speed isolated code execution on the phone; starts only when the owner asks | `app/phone-isolation/README.md` in #119 |
-| macOS signing certificate opt-in; images and other input across the product; macOS read-ahead patch for llama.cpp; Splash engine trial; delegate runs visible in the app; alerts on unanswered agent questions; remaining browser failures; cleanup of merged worktrees | |
+| Images and other input across the product; macOS read-ahead patch for llama.cpp; Splash engine trial; delegate runs visible in the app; alerts on unanswered agent questions; remaining browser failures; cleanup of merged worktrees | |
 
 ## Release setup and guard paths
 
@@ -100,6 +100,9 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Strata engine choice in the app and delegates | Both serve llama.cpp unless a Strata server is already up, which a session or delegate then takes; no start control in the app, no `poolhouse-delegate start --engine` | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
 | Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
+| macOS signing on a real keychain | Never run on one: `certificate enable` and `remove` (password dialog, a declined or stopped trust step, deletions), the key hand-off (a Python upgrade, first binding, retiring older items, launchd, a locked keychain), the app's question from a daemon started at login, and whether `poolhouse-security unlock` restores an unreadable key. The first update to it runs the older code, which hands nothing on and can ask for the password | `docs/node.md`, `docs/notes/keychain-signature-measurement.md` |
+| macOS prompts after an upgrade | Unmeasured: how often macOS asks again with the local signature or the certificate, `codesign`'s own key dialog, and the Local Network, firewall and background-item prompts. A node app signed by its id alone is signed again once | `docs/node.md` |
+| Person session attack tests | Five tests of `test_redteam_person_session.py` fail on development `aa6aead5f`: a person's session is refused the project board, and `poolhouse open` hands a pipe with no agent marker a ticket the test expects refused | `tests/test_redteam_person_session.py` |
 | Isolated launcher and delegates | Linux and Windows confinement, harder delegate tasks, refusal reporting, egress wiring, the unwired `workspace.task_caps` module, live proof on the installed runtime, older test failures to re-run | `docs/design-isolated-launcher.md`, `docs/harnesses.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
 | `node_key.migrate` passphrase branch | Reported unreachable (the `elif passphrase` arm), not proved. Delete it with its test once confirmed | `src/poolhouse/node_key.py` |

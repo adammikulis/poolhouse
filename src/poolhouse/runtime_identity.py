@@ -3,9 +3,10 @@
 macOS names a program in its firewall list, its Local Network prompt and its background-item list by the executable the process runs, and keys
 the answer by that executable's path and code signature. A runtime's `bin/python` leads to the interpreter Python was installed
 with, so every prompt said python3.13 and one Allow belonged to every program using it. `bind` points the runtime's interpreter
-at `~/.poolhouse/apps/runtime/<identity>/Poolhouse.app/Contents/MacOS/Poolhouse` instead: a copy of that interpreter signed with
-the certificate `node_signing` makes, whose designated requirement names no hash. A rebuild, a runtime update or a patch release of
-Python then leaves the path and the requirement as they were. Without the certificate nothing is bound and the update stops there.
+at `~/.poolhouse/apps/runtime/<identity>/Poolhouse.app/Contents/MacOS/Poolhouse` instead: a copy of that interpreter signed by
+`node_signing`, so a rebuild, a runtime update or a patch release of Python leaves the path and the name as they were. The signature
+is local by default, which names the code, so macOS may ask again when the code changes; with the certificate a user added, its
+designated requirement names no hash and stays. A certificate that cannot sign leaves a local signature and stops no update.
 """
 
 from __future__ import annotations
@@ -19,14 +20,22 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from poolhouse import app_bundle, macho, node_signing, real_machine, runtime
+from poolhouse import (
+    app_bundle,
+    keystore,
+    keystore_handoff,
+    macho,
+    node_signing,
+    real_machine,
+    runtime,
+)
 from poolhouse.files import promote, read_json, sha256_file, write_json
 from poolhouse.home import home
-from poolhouse.lock import only_one
-from poolhouse.log import say
+from poolhouse.log import say, warn
 
 BUNDLE_ID = "app.poolhouse.runtime"
 NAME = app_bundle.NAME
@@ -81,12 +90,12 @@ def info_plist(version: str, *, icon: bool = True) -> dict:
 
 def requirement(certificate_sha1: str) -> str:
     """The designated requirement: this bundle id signed by this certificate, and no hash of the executable's bytes."""
-    return f'designated => identifier "{BUNDLE_ID}" and certificate leaf = H"{certificate_sha1.lower()}"'
+    return node_signing.certificate_requirement(BUNDLE_ID, certificate_sha1)
 
 
 def stable_requirement(text: str) -> bool:
-    """Whether a designated requirement is the Poolhouse one: this id, a certificate, no cdhash."""
-    return f'identifier "{BUNDLE_ID}"' in text and 'certificate leaf = H"' in text and "cdhash" not in text
+    """Whether a designated requirement is exactly the certificate signature's of this bundle."""
+    return bool(node_signing.signer_of(text, BUNDLE_ID))
 
 
 def _tool(argv: list[str]) -> subprocess.CompletedProcess:
@@ -98,17 +107,38 @@ def _tool(argv: list[str]) -> subprocess.CompletedProcess:
 
 
 def requirement_of(path: Path) -> str:
-    """The designated requirement `codesign` reads off ``path``, or ''."""
+    """The designated requirement `codesign` reads off ``path``, or ''; one codesign made itself keeps its leading "# "."""
     lines = (_tool(["codesign", "-d", "-r-", str(path)]).stdout or "").splitlines()
-    return next((line for line in lines if line.startswith("designated")), "")
+    return next((line for line in lines if line.removeprefix("# ").startswith("designated")), "")
+
+
+def identifier_of(path: Path) -> str:
+    """The signing identifier `codesign` reads off ``path``, or ''."""
+    lines = (_tool(["codesign", "-d", "--verbose=2", str(path)]).stderr or "").splitlines()
+    return next((line.partition("=")[2] for line in lines if line.startswith("Identifier=")), "")
+
+
+def signature_form(bundle: Path, identifier: str) -> str:
+    """How ``bundle`` is signed as ``identifier``: "certificate" (exactly that requirement, which its code satisfies), "local"
+    (codesign's own requirement) or '' for anything else, such as a requirement another program could satisfy."""
+    required = requirement_of(bundle)
+    if node_signing.signer_of(required, identifier):
+        asked = f"-R={required.removeprefix('designated => ')}"
+        return "certificate" if _tool(["codesign", "--verify", "--strict", asked, str(bundle)]).returncode == 0 else ""
+    return "local" if node_signing.local_requirement(required) and identifier_of(bundle) == identifier else ""
 
 
 def signature_problem(bundle: Path) -> str:
-    """Why ``bundle`` does not carry the Poolhouse signature, or '' when it does."""
+    """Why ``bundle`` does not carry a Poolhouse signature (local or the certificate's), or '' when it does."""
     checked = _tool(["codesign", "--verify", "--strict", str(bundle)])
     if checked.returncode:
         return f"{bundle} does not verify: {(checked.stderr or checked.stdout).strip()[-200:]}"
-    return "" if stable_requirement(requirement_of(bundle)) else f"{bundle} is not signed with the Poolhouse requirement"
+    return "" if signature_form(bundle, BUNDLE_ID) else f"{bundle} is not signed as Poolhouse"
+
+
+def _certificate() -> str:
+    """The certificate the user opted in with, as the installed software of a Mac sees it; '' anywhere else."""
+    return node_signing.usable_certificate() if applies() else ""
 
 
 def bundle_problem(identity: str | None = None) -> str:
@@ -116,12 +146,13 @@ def bundle_problem(identity: str | None = None) -> str:
     if not executable_path(identity).is_file():
         return "Poolhouse has no signed executable yet: run `poolhouse runtime ensure`"
     problem = signature_problem(bundle_path(identity))
-    if problem or not applies():
+    if problem:
         return problem
-    leaf = node_signing.certificate_sha1()
-    if not leaf:
-        return f"{node_signing.CERT_NAME} is not in the login keychain, so the Poolhouse executable has nothing to be checked against"
-    return "" if f'H"{leaf}"' in requirement_of(bundle_path(identity)) else "the Poolhouse executable is signed with another certificate than this Mac's"
+    leaf = _certificate()
+    signed_by = node_signing.signer_of(requirement_of(bundle_path(identity)), BUNDLE_ID) if leaf else ""
+    if signed_by and signed_by != leaf:
+        return "the Poolhouse executable is signed with another certificate than this Mac's"
+    return ""
 
 
 def source_of(bundle: Path) -> dict:
@@ -165,6 +196,19 @@ def unbound(interpreter: Path) -> Path:
         return interpreter
     recorded = Path(str(source_of(real.parents[2]).get("interpreter", "")))
     return recorded if recorded.is_file() else interpreter
+
+
+def held_interpreter(identity: str | None = None) -> Path | None:
+    """The interpreter the Poolhouse executable was copied from, while it is there unchanged: a runtime built from it leaves the
+    executable, and what macOS keeps against its signature, as they are. None otherwise."""
+    row = source_of(bundle_path(identity))
+    recorded = Path(str(row.get("interpreter", "")))
+    if not recorded.is_file():
+        return None
+    try:
+        return recorded if digest(parts(recorded)) == row.get("sha256") else None
+    except OSError:
+        return None
 
 
 def parts(interpreter: Path) -> list[tuple[Path, str]]:
@@ -239,38 +283,197 @@ def _swap(staging: Path, bundle: Path) -> None:
         raise
 
 
-def _build(bundle: Path, files: list[tuple[Path, str]], sha: str, signer: Signer) -> None:
-    """Make the signed bundle beside its place and move it in only once it verifies, so a failure leaves the old one standing."""
-    staging = bundle.parent / ".building" / bundle.name
-    shutil.rmtree(staging.parent, ignore_errors=True)
+def _keeps(bundle: Path, identifier: str) -> bool:
+    """Whether an app stays as it is when its new signature came out local: it carries a certificate signature that verifies, the
+    keychain has a usable identity of that certificate or cannot be asked, and, for a runtime's, its executable still starts."""
+    if not (applies() and bundle.exists() and signature_form(bundle, identifier) == "certificate" and node_signing.may_have_identity()):
+        return False
+    if identifier == BUNDLE_ID and bare_problem(bundle / "Contents" / "MacOS" / EXECUTABLE):
+        return False
+    warn(f"signing with the certificate failed, so {bundle} keeps the executable and certificate signature it had")
+    return True
+
+
+def kept_note(prefix: Path, identity: str | None = None) -> str:
+    """What to say when the runtime at ``prefix`` runs under an executable made from another interpreter than its own, which is
+    what a failed signature or key hand-off leaves of the app that was there; else ''."""
+    if not applies() or not bound(prefix, identity):
+        return ""
+    base, row = base_of(prefix), source_of(bundle_path(identity))
     try:
+        if base is None or row.get("sha256") == digest(parts(base)):
+            return ""
+    except OSError:
+        return ""
+    sooner = f", and `{node_signing.ENABLE}` tries now" if stable_requirement(requirement_of(bundle_path(identity))) else ""
+    return (f"Poolhouse runs under the executable made from {row.get('interpreter')}, not from {base}, because signing a new one with "
+            f"the certificate, or handing it the encryption key, failed: the next update tries again{sooner}")
+
+
+def unreadable_note() -> str:
+    """What to say when the encryption key could not be handed on and nothing has read it since; else ''."""
+    why = keystore.Keystore().unreadable() if applies() else ""
+    return f"{keystore.UNREADABLE_ADVICE} ({why})" if why else ""
+
+
+def notices(prefix: Path, identity: str | None) -> list[str]:
+    """What a person should know about the executable the runtime at ``prefix`` was bound to."""
+    return [one for one in (kept_note(prefix, identity), unreadable_note()) if one]
+
+
+def _old_programs(bundle: Path) -> list[Path]:
+    """The programs that may read the key now: the interpreter the selected runtime runs as (the executable in ``bundle`` once it
+    is bound, the bare Python before) and the executable in ``bundle``."""
+    selected = runtime.selection_prefix()
+    found = [interpreter_of(selected)] if selected is not None else []
+    found.append(bundle / "Contents" / "MacOS" / EXECUTABLE)
+    return list({_real(one): one for one in found if one.is_file()}.values())
+
+
+def _hand_key_over(bundle: Path, new: Path) -> bool:
+    """Before ``new`` takes the place of the executable in ``bundle``, give it the key Poolhouse keeps, from a program that reads
+    it now. True when it was given, so that it is next read from its place; where no program can give it, that is recorded."""
+    store = keystore.Keystore()
+    if not (applies() and store.status()["provisioned"]):
+        return False
+    why = "no program that could read it starts"
+    for old in _old_programs(bundle):
+        if sha256_file(old) == sha256_file(new):
+            return False
+        if bare_problem(old):
+            continue
+        if keystore_handoff.hand_over(old, new):
+            return True
+        why = f"macOS does not let {old} read it"
+    store.mark_unreadable(why)
+    return False
+
+
+def _replace(bundle: Path, staging: Path, keep: bool) -> bool:
+    """Put the runtime executable made in ``staging`` in the place of ``bundle``'s, the key handed to it before and read from
+    there after; a new one that cannot read it is taken out again. With ``keep``, when the key cannot be handed over now, the old
+    one stays and False is returned."""
+    executable = bundle / "Contents" / "MacOS" / EXECUTABLE
+    try:
+        handed = _hand_key_over(bundle, staging / "Contents" / "MacOS" / EXECUTABLE)
+    except keystore_handoff.HandoverError as exc:
+        if not (keep and bundle.exists() and not signature_problem(bundle) and not bare_problem(executable)):
+            raise
+        warn(f"{bundle} keeps the executable it had, because the key could not be handed to a new one: {exc}")
+        return False
+    previous = staging.parent / "before" / bundle.name
+    if handed and bundle.exists():
+        shutil.copytree(bundle, previous, symlinks=True)
+    _swap(staging, bundle)
+    if handed and not keystore_handoff.reads(executable):
+        if previous.exists():
+            _swap(previous, bundle)
+        else:
+            shutil.rmtree(bundle)
+        raise keystore_handoff.HandoverError("the new executable does not read the key from its place, so it was taken out again")
+    return True
+
+
+def retire_old_keys(identity: str | None = None) -> None:
+    """Once a runtime is selected, have its executable delete the key items of every signature but its own and the one before."""
+    executable = executable_path(identity)
+    if applies() and executable.is_file() and keystore.Keystore().signatures() > 2 and not keystore_handoff.retire(executable):
+        warn("the keychain items of earlier signatures of Poolhouse were not deleted; the next update tries again")
+
+
+@contextmanager
+def restored_on_failure(identity: str | None = None) -> Iterator[None]:
+    """Put the Poolhouse executable back as it was when the block fails, so a runtime that was not selected leaves what the
+    selected one runs as unchanged."""
+    bundle = bundle_path(identity)
+    if not applies() or not bundle.exists():
+        yield
+        return
+    backup = bundle.parent / ".previous" / bundle.name
+    shutil.rmtree(backup.parent, ignore_errors=True)
+    shutil.copytree(bundle, backup, symlinks=True)
+    held, succeeded = (source_of(bundle).get("sha256"), requirement_of(bundle)), False
+    try:
+        yield
+        succeeded = True
+    finally:
+        if not succeeded and (source_of(bundle).get("sha256"), requirement_of(bundle)) != held:
+            with app_bundle.locked(bundle):
+                _swap(backup, bundle)
+        shutil.rmtree(backup.parent, ignore_errors=True)
+
+
+def _build(bundle: Path, files: list[tuple[Path, str]], sha: str, signer: Signer, keep: bool) -> None:
+    """Make the signed bundle beside its place and move it in only once it verifies and starts, so a failure leaves the old one
+    standing; with ``keep`` the old one also stays where `_keeps` says so."""
+    with app_bundle.staged(bundle) as staging:
         _assemble(staging, files, sha)
-        signer(staging, BUNDLE_ID, requirement)
-        problem = signature_problem(staging)
+        if signer(staging, BUNDLE_ID, requirement) != "certificate" and keep and _keeps(bundle, BUNDLE_ID):
+            return
+        problem = signature_problem(staging) or bare_problem(staging / "Contents" / "MacOS" / EXECUTABLE)
         if problem:
             raise IdentityError(problem)
-        _swap(staging, bundle)
-    finally:
-        shutil.rmtree(staging.parent, ignore_errors=True)
-        shutil.rmtree(bundle.parent / ".replaced", ignore_errors=True)
+        _replace(bundle, staging, keep)
 
 
-def ensure_bundle(interpreter: Path, identity: str | None = None, *, signer: Signer = node_signing.sign_with_certificate) -> Path:
-    """The signed executable made from ``interpreter``, built when it is missing, holds another interpreter or no longer verifies."""
+def ensure_bundle(interpreter: Path, identity: str | None = None, *, signer: Signer = node_signing.sign, keep: bool = True) -> Path:
+    """The signed executable made from ``interpreter``, built when it is missing, holds another interpreter, no longer verifies, or
+    is signed locally although the user has a certificate for it (one attempt each time a runtime is bound). With ``keep`` a
+    certificate-signed one may stay when its replacement cannot be signed with the certificate (`_keeps`)."""
     bundle = bundle_path(identity)
     files = parts(interpreter)
     sha = digest(files)
     bundle.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     bundle.parent.chmod(0o700)
-    with only_one(bundle.parent / "build.lock", announce=lambda _: None):
-        if source_of(bundle).get("sha256") == sha and not bundle_problem(identity):
+    with app_bundle.locked(bundle):
+        if source_of(bundle).get("sha256") == sha and not bundle_problem(identity) \
+                and (not _certificate() or stable_requirement(requirement_of(bundle))):
             return executable_path(identity)
         say(f"runtime: signing the Poolhouse executable at {bundle} from {interpreter}")
         try:
-            _build(bundle, files, sha, signer)
+            _build(bundle, files, sha, signer, keep)
         except (node_signing.SigningError, subprocess.SubprocessError, ValueError) as exc:
             raise IdentityError(f"Poolhouse could not sign its executable ({exc}); the runtime keeps the identity it had") from exc
+        except keystore_handoff.HandoverError as exc:
+            raise IdentityError(f"Poolhouse could not change its executable ({exc}); the runtime keeps the identity it had") from exc
+        if note := unreadable_note():
+            warn(note)
     return executable_path(identity)
+
+
+def bundles() -> list[Path]:
+    """Every runtime's Poolhouse.app that holds an executable."""
+    found = (app_bundle.apps_directory() / "runtime").glob(f"*/{NAME}.app")
+    return sorted(one for one in found if (one / "Contents" / "MacOS" / EXECUTABLE).is_file())
+
+
+def resign(bundle: Path, identifier: str, requirement_for: Callable[[str], str]) -> str:
+    """Sign an app that already exists with what the keychain now holds; returns "certificate", "ad-hoc" or, where the app stays
+    as it was (`_keeps`, or its key could not be handed on), "kept". A copy is signed beside it and moved into its place, so a
+    failure leaves the app as it was."""
+    with app_bundle.locked(bundle), app_bundle.staged(bundle) as staging:
+        shutil.copytree(bundle, staging, symlinks=True)
+        signed = node_signing.sign(staging, identifier, requirement_for)
+        if signed != "certificate" and _keeps(bundle, identifier):
+            return "kept"
+        if identifier != BUNDLE_ID:  # the node's app reads no key
+            _swap(staging, bundle)
+        elif not _replace(bundle, staging, True):
+            return "kept"
+    if identifier == BUNDLE_ID:
+        retire_old_keys(bundle.parent.name)
+        if note := unreadable_note():
+            warn(note)
+    return signed
+
+
+def resign_apps() -> list[tuple[Path, str]]:
+    """Sign every Poolhouse app on this Mac again with what the keychain now holds; each as (app, what `resign` returned)."""
+    apps = [(bundle, BUNDLE_ID, requirement) for bundle in bundles()]
+    node = app_bundle.node_bundle()
+    if (node / "Contents" / "MacOS" / app_bundle.NODE_EXECUTABLE).is_file():
+        apps.append((node, app_bundle.NODE_ID, lambda sha1: node_signing.certificate_requirement(app_bundle.NODE_ID, sha1)))
+    return [(bundle, resign(bundle, identifier, requirement_for)) for bundle, identifier, requirement_for in apps]
 
 
 def _link(link: Path, target: Path | str) -> None:
@@ -306,40 +509,49 @@ def bare_problem(executable: Path) -> str:
     return "" if done.returncode == 0 else f"{executable} does not start on its own: {(done.stderr or done.stdout).strip()[-300:]}"
 
 
-def bind(chosen: runtime.Runtime, *, signer: Signer = node_signing.sign_with_certificate) -> Path:
+def bind(chosen: runtime.Runtime, *, signer: Signer = node_signing.sign, keep: bool = True) -> Path:
     """Make a runtime's interpreter the Poolhouse executable (idempotent); returns the executable.
 
     The executable is a signed copy of the interpreter the runtime was built with. A runtime that already leads to it only has
-    the executable checked and rebuilt when it is gone. A start that fails puts the old links back and raises `IdentityError`.
+    the executable checked and rebuilt when it is gone. A kept executable (`_keeps`) that cannot start the runtime is replaced.
+    A start that fails puts the old links back and raises `IdentityError`.
     """
     prefix, identity = chosen.prefix, chosen.identity
     done = bound(prefix, identity)
     base = base_of(prefix) or (None if done else interpreter_of(prefix))
     if base is None or not base.is_file():
         raise IdentityError("the runtime names no interpreter to make the Poolhouse executable from: the next build of the runtime does")
-    executable = ensure_bundle(base, identity, signer=signer)
-    problem = bare_problem(executable)
-    if problem:
-        raise IdentityError(problem)
-    if done:
+    def lead_to(keeping: bool) -> Path:
+        executable = ensure_bundle(base, identity, signer=signer, keep=keeping)
+        problem = bare_problem(executable)
+        if problem:
+            raise IdentityError(problem)
+        if done:
+            return executable
+        undo = _repoint(prefix, interpreter_of(prefix), executable)
+        try:
+            _probe(prefix, executable)
+        except (IdentityError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            for link, target in undo:
+                _link(link, target)
+            raise IdentityError(str(exc)) from exc
         return executable
-    undo = _repoint(prefix, interpreter_of(prefix), executable)
+
     try:
-        _probe(prefix, executable)
-    except (IdentityError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        for link, target in undo:
-            _link(link, target)
-        raise IdentityError(str(exc)) from exc
-    return executable
+        return lead_to(keep)
+    except IdentityError:
+        if not keep or source_of(bundle_path(identity)).get("sha256") == digest(parts(base)):
+            raise
+        return lead_to(False)  # the executable from before was kept, and it cannot run this runtime
 
 
-def adopt(chosen: runtime.Runtime) -> str:
+def adopt(chosen: runtime.Runtime, *, keep: bool = True) -> str:
     """`bind` on the installed software of a Mac, and a sentence when that changed the runtime; nothing anywhere else (a test, a
     checkout, another state root, another system)."""
     if not applies():
         return ""
     was = bound(chosen.prefix, chosen.identity)
-    bind(chosen)
+    bind(chosen, keep=keep)
     return "" if was else f"{chosen.commit[:7]} now runs as Poolhouse"
 
 

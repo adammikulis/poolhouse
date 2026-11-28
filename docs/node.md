@@ -1084,11 +1084,11 @@ when the verified binary's checksum differs from the one inside, so the supervis
   `CFBundleName` is Poolhouse, `LSUIElement` hides the dock icon, `NSLocalNetworkUsageDescription` is the sentence the prompt
   shows, and `NSBonjourServices` lists `_poolhouse._tcp`. The node discovers by raw multicast beacon, not mDNS; the keys are
   there so the prompt reads right.
-- **Stable signature.** `node_signing` makes the self-signed code-signing certificate `Poolhouse Local Signing` once in the login
-  keychain (trusted for code signing in the user domain only; no Apple developer account) and signs the bundle with the designated
-  requirement `identifier "app.poolhouse.node" and certificate leaf = H"<sha1>"`. It names no cdhash, so rebuilding the binary
-  keeps the grant. If the certificate cannot be made, the bundle is signed ad hoc with the identifier-only requirement and a
-  warning says the permission may be asked again after a rebuild. A bundle is built beside its place and moved in only once signed.
+- **Signature.** `node_signing` signs the bundle ([the signature on macOS](#the-signature-on-macos)): locally by default, or with
+  the user's certificate under the designated requirement `identifier "app.poolhouse.node" and certificate leaf = H"<sha1>"`. A
+  bundle is built beside its place, under the folder's `build.lock`, and moved in only once signed. A start rebuilds a bundle
+  signed any other way, such as under a requirement that names only the id. A new node binary takes the signature the Mac can make
+  at that moment, local when the certificate cannot sign.
 - **Asking once.** `poolhouse local-network permission` launches the bundle through Launch Services with `poolhouse-node probe`, which joins
   the beacon group, sends datagrams of its own (multicast, each network's broadcast address and the router) and listens for
   itself, up to 30 seconds. It prints GRANTED, DENIED (the sends were refused or never heard) or NOT ASKED (the bundle did not
@@ -1097,6 +1097,119 @@ when the verified binary's checksum differs from the one inside, so the supervis
 - **What the probe cannot see.** Hearing its own datagram is delivered inside the machine, so a refused send (`No route to host`
   on the multicast group) is the signal of a denied permission, and a run launched from a terminal borrows that terminal's
   permission; only the `open` launch the command uses measures the bundle's own.
+
+## The signature on macOS
+
+Both Poolhouse apps (the node's and the runtime's) are signed one of two ways. The default adds no certificate; the certificate is
+the user's choice. Under either, the login keychain holds the one encryption key Poolhouse keeps there
+([the keystore](keystore.md)).
+
+| | Default | Opted in |
+|---|---|---|
+| Certificate in the login keychain | None | A certificate and its key are added and trusted for code signing, for this user only |
+| Signature | Local (ad hoc), no certificate; the app is still named Poolhouse | Signed with the certificate |
+| Designated requirement | codesign's own: hashes of the code | The bundle id and the certificate, no hash |
+| After an update that changes the code | macOS may ask again for network permission | The permission should stay |
+| The encryption key | Handed to the new executable | Handed to the new executable: the certificate gives no access to it |
+| Updates | Signing needs nothing from the user | Never blocked by signing; see falling back |
+
+How often macOS asks again under either signature is unmeasured.
+
+- **The encryption key.** macOS lets only the code that made a keychain item read it with no dialog: a rebuilt executable is
+  refused its predecessor's item, signed locally or with the certificate, and so are an app signed with the certificate reading a
+  local app's item and the reverse. Every secret Poolhouse keeps (the node's device key, the memory vault, stored credentials, the
+  fleet signing key) is under the one key, which is [handed to the new executable](#handing-the-key-on) before it is used.
+- **Opting in.** `poolhouse local-network certificate enable` prints what it adds, then makes the self-signed certificate
+  `Poolhouse Local Signing` (no Apple developer account), imports it with its key into the login keychain (`/usr/bin/codesign` may
+  use the key), deletes the key files, trusts the certificate for code signing in the user domain, for which macOS asks for the
+  password, and signs the apps already there. A step that fails, is declined or is stopped (Ctrl-C, a closed terminal, `SIGTERM`)
+  deletes what was imported, ignoring further such signals until it has; a process killed outright cleans up nothing, which
+  `certificate remove` does. `poolhouse-setup` shows the command on an installed Mac, shows `certificate remove` when the keychain
+  holds a certificate that cannot be used, and runs nothing.
+- **Undoing it.** `poolhouse local-network certificate remove` deletes every certificate of that name with its private key and
+  trust setting, and signs the apps locally once no identity of the name is left. The public certificate is kept in
+  `~/.poolhouse/certificates/` until its trust setting is known to be gone, so a later run can delete a setting an earlier one
+  could not. It fails, naming each, while a certificate, an identity or a trust setting it can delete is left, or when the trust
+  settings cannot be read; unreadable trust settings stop no deletion. A setting whose certificate file is nowhere is named, with
+  Keychain Access as the place to delete it. With nothing there it changes nothing in the keychain.
+- **The app asks.** On an installed Mac the setup page and the app show the question while it is unanswered, with what each answer
+  does: add the certificate or not, or, where one is already there, keep it or remove it. Nothing waits for the answer, and "Decide
+  later" hides the question until the page is loaded again. An answer is kept in `~/.poolhouse/signing-choice.json`, which the
+  terminal commands write too, and the question is not shown again. Settings, Compute & device, shows how Poolhouse is signed and
+  changes it. A declined password dialog leaves nothing behind, is said on the page and does not bring the question back.
+- **Who may.** The user, and an agent the user told to: both commands run for either, and the audit log
+  (`authority-audit.jsonl`) names who ran each and whether the command or the app's window asked. Nothing tells an agent that was
+  told from one acting on its own, so an agent runs them only when its user asked for that change. They are refused to a confined
+  process and outside the installed software on the real home (`real_machine`), and one change runs at a time. No install, update,
+  rollback, node start or setup run creates, imports, trusts or deletes a certificate.
+- **Who answers the app.** The app's route (`/ui/signature`) answers only this computer's own window over loopback in a session a
+  person opened (a spent launch ticket or the setup page): no token, no agent header, no other origin and no network address, so an
+  agent does not answer the question for the user. A daemon an agent restarted still takes the person's answer. What this does not
+  stop: an unconfined process of the same account that reads the daemon's launch secret and sends a browser's headers, as for every
+  other action of the signed-in window. Adding the certificate meets macOS's own password dialog whoever asks.
+- **Opted in is what the keychain says.** `security find-identity -v -p codesigning` listing an identity of that name is the whole
+  record. A certificate that is untrusted, has no key or cannot be read counts as none.
+- **Falling back.** An app that carries a certificate signature which verifies stays as it is when the certificate cannot sign its
+  replacement (the keychain is locked or cannot be read, `codesign` is refused the key, the result does not verify), provided the
+  keychain has a usable identity of that certificate or cannot be asked and, for the runtime, the executable still starts: the
+  update goes on with the executable from before. A kept executable that cannot start the new runtime, or fails its smoke, is
+  replaced by a locally signed one. The update's outcome, the deploy record and `poolhouse-setup` say when one is kept. Any other
+  app is signed locally and the warning says why. A new node binary is signed locally, since the app from before holds the old
+  binary. Binding a runtime again tries the certificate again.
+
+## Handing the key on
+
+Whenever the runtime executable's bytes are about to change (a Python or library upgrade, `certificate enable` or `remove`, a first
+binding), and Poolhouse keeps a key, `keystore_handoff` runs two programs joined by a pipe that nothing else reads: the program that
+reads the key now (the selected runtime's interpreter, or the executable in place) reads it with prompts forbidden, and the new
+executable, still in its staging folder, adds it as an item of its own under an account named by its code-directory hash
+(`master/<uid>:<login>@<hash>`) and reads it back. The new executable then takes the old one's place and reads the key again from
+there; one that cannot is taken out. `keystore/items.json` says which account each signature reads. No step deletes or rewrites
+the item the old program reads. After a runtime is selected (or an app is signed again) the new executable deletes the items of all
+signatures but its own and the one before, which a rollback and processes still running use. A program with no item recorded never
+makes a second key while another signature keeps one.
+
+| When | What happens |
+|---|---|
+| The hand-off fails for a reason a later try may not meet (a locked keychain, a full write allowance, a time limit) | The old executable stays, the update goes on with it where it can start the new runtime, and the next update tries again |
+| No executable is in place yet (a first binding), or it cannot start the new runtime either | The update stops and the previous runtime stays selected |
+| The program that should read the key is refused it, or no such program starts | The update goes on; the update's outcome, the deploy record and `poolhouse-setup` say the key cannot be read, that a person at the screen can run `poolhouse-security unlock` and tell macOS to always allow it (unverified), and that `keystore-reset` starts over. A later successful read clears it |
+| A stop at any point | The item the old program reads is there, and any executable left in place has an item it reads |
+
+## What an upgrade can interrupt on macOS
+
+An upgrade changes a signed identity only when it brings other code: the node binary is built again only when the node's sources
+(`app/`) differ from the last build's, and a runtime is built from the interpreter the Poolhouse executable was copied from while
+that one is there unchanged. What the rows say macOS asks is not measured.
+
+Each way an update can end in a macOS dialog, and whether this build prevents it:
+
+| Dialog | When | Prevented | What shows it |
+|---|---|---|---|
+| Keychain access to the encryption key | A program whose signature has no item reads the key | Yes: once the key is made, only `unlock` and `keystore-reset` allow a dialog, and the hand-off forbids them | Tests assert the Security framework is told to forbid dialogs; that macOS then shows none was measured on test items, not on an installed one |
+| Password for the certificate's trust setting | A build creates a certificate | Yes: no update creates, trusts or deletes one | Tests with the plumbing-only keychain |
+| `codesign` asking to use the certificate's key, or for the keychain's password | An update signs with the certificate and the key's access was allowed once rather than always, or the keychain is locked | No | Cannot be shown without the real keychain: Poolhouse can forbid dialogs only in its own process, and `codesign` is another one |
+| Local Network and firewall permission | The local signature, and the node's or the interpreter's code changed (also the first binding) | No: macOS keys the permission to the code it is shown | Only a real Mac shows it |
+| Local Network permission, once | A node app signed so that only its id is required is signed again at its next start | No: that requirement is satisfied by any program that claims the id | Only a real Mac shows it |
+| Any of the above from the older build | The first update to this build runs the installed build's code, which creates and trusts a certificate when it signs and finds none, and hands no key on | No: this build's code does not run yet | The older code |
+
+| What changes | Local signature | Certificate | Left to do |
+|---|---|---|---|
+| Poolhouse upgrade, node sources and Python unchanged | Neither app is signed again | The same | Nothing known |
+| Poolhouse upgrade that changes the node | The node app's signature changes: macOS may ask for Local Network and firewall permission again | The requirement stays; macOS may still ask | Under the local signature macOS is given new code to ask about |
+| Python or its libraries upgraded or removed | The runtime executable's signature changes: macOS may ask for the permissions again. The key is handed on; with the old Python gone, no program is left to hand it on | The requirement stays; `codesign` may show a dialog for the certificate's key. The encryption key as under the local signature | A Python removed before the upgrade |
+| First binding of an install that ran as bare Python | Once, as above | Once | |
+| Signing with the certificate fails during an upgrade | Not applicable | The runtime keeps its executable; a new node binary is signed locally and macOS may ask again | |
+| Rollback to a runtime with another interpreter or node | As the upgrade it undoes | As the upgrade it undoes | |
+| Background items | An upgrade writes no login unit and the executable's path stays; whether macOS announces the item again after its signature changes | The same | |
+| Services | The node supervisor returns to the previous node when the new one does not answer. A process started before two changes of signature reads no item until it restarts | The same | |
+
+Options where macOS asks because the code changed:
+
+- The certificate: one password dialog when the user opts in.
+- A small launcher built once and never rebuilt that runs the node and the interpreter as its children, so macOS has one unchanging
+  program to ask about. Not designed or tried.
+- An Apple Developer ID signature and notarisation, which takes a paid account. Not tried.
 
 ## The runtime's identity on macOS
 
@@ -1111,37 +1224,43 @@ measured with `responsibility_get_pid_responsible_for_pid`), and Local Network p
 - **One executable, named Poolhouse.** `runtime_identity.bind` copies the interpreter a runtime was made from (and the libraries it
   loads from beside itself, which a standalone Python needs; `macho` reads the load commands, never `otool`) into
   `~/.poolhouse/apps/runtime/<platform>-<machine>-<python>/Poolhouse.app/Contents/MacOS/Poolhouse`, with bundle id
-  `app.poolhouse.runtime`, display name Poolhouse and the node bundle's Local Network text, signs it with `Poolhouse Local Signing`
-  and points the runtime's `bin/python` links at it. The runtime stays a virtual environment (the kernel runs the bundle, Python
-  reads the `pyvenv.cfg` beside the link it was started by), so `sys.executable`, the launchers and the hooks do not change, and
-  every Python process of the runtime is Poolhouse: the daemon, the workers, the launchd units.
-- **Stable across rebuilds and updates.** The designated requirement is `identifier "app.poolhouse.runtime" and certificate leaf =
-  H"<sha1>"`, no hash of the bytes. The path holds the platform and Python ABI, not a version, so a runtime update or a patch release
-  of Python replaces the bundle in place (made beside, verified, moved in) and the path and the requirement stay; a new Python minor
-  version is a new executable and macOS asks once more. `bind` runs when a runtime is built, again when it is selected (a rollback, a
-  fallback) and when `runtime ensure` finds the selection current but not yet Poolhouse's.
-- **Loud, never unsigned.** When the certificate cannot be had (the keychain is locked, the person is not there to approve making it) the
-  build stops with `Poolhouse could not sign its executable (...)`, the previous runtime stays selected and keeps running, and the
-  failure is recorded (`identity_failure` in the deploy record, shown in `runtime ensure`'s detail) and not tried again for ten minutes,
-  so a Mac without the certificate does not ask for it every time `ensure` runs. There is no ad hoc fallback for this bundle. A runtime whose Python
-  does not start as the copy is not bound and the build is refused with what the probe saw. Nothing is bound or signed outside the
-  installed software on the real home (`real_machine`).
+  `app.poolhouse.runtime`, display name Poolhouse and the node bundle's Local Network text, signs it
+  ([the signature on macOS](#the-signature-on-macos)) and points the runtime's `bin/python` links at it. The runtime stays a virtual
+  environment (the kernel runs the bundle, Python reads the `pyvenv.cfg` beside the link it was started by), so `sys.executable`,
+  the launchers and the hooks do not change, and every Python process of the runtime is Poolhouse: the daemon, the workers, the
+  launchd units.
+- **One path across rebuilds and updates.** The path holds the platform and Python ABI, not a version, so a runtime update or a
+  patch release of Python replaces the bundle in place (made beside, verified and started there, moved in) and the path and name
+  stay; a new Python minor version is a new executable. With the certificate the requirement is `identifier "app.poolhouse.runtime"
+  and certificate leaf = H"<sha1>"` and stays too; with the local signature it names the new code. An unchanged interpreter is not
+  rebuilt. `bind` runs when a runtime is selected (an update, a rollback, a fallback), as the last step before the selection, after
+  the new runtime has passed its smoke; and when `runtime ensure` finds the selection current but not yet Poolhouse's. A selection
+  that fails after the binding puts the executable back as it was.
+- **Loud, never half-bound.** An executable that cannot be signed even locally, does not verify or does not start as the copy is not
+  bound: the update stops with what was seen, the previous runtime stays selected and keeps running, and the failure is recorded
+  (`last_failure`, or `identity_failure` for the selected runtime, shown in `runtime ensure`'s detail) and not tried again for ten
+  minutes. A missing or unusable certificate is not such a failure. Nothing is bound outside the installed software on the real home
+  (`real_machine`).
 - **launchd.** The bundle also starts by itself (a `pyvenv.cfg` in its resources tells Python where its standard library is, which a
   standalone Python needs), and `bind` and the unit check start it bare. Both autostart paths write `ProgramArguments` as `[Poolhouse, -I, -S, <launcher>, ...]`, so the background item and the
   job are Poolhouse; a unit is refused while an installed Mac has no verified executable. Detached daemon restarts (`runtime
   restart-host`, `poolhouse --restart`) start the process with its responsibility disclaimed (`disclaim`), so its prompts name Poolhouse
   and not the terminal or editor that ran the command. A daemon run in the foreground of a terminal stays that terminal's.
 - **Attack notes.** *Who can replace the executable:* any process of the same account, as it can replace the interpreter today;
-  `ensure_bundle` rebuilds a bundle that no longer verifies, `poolhouse-setup` and `autostart status` report one that does not or one
-  signed with a certificate other than this Mac's (the requirement is compared with the keychain's certificate, not only checked for
-  its shape), and a swapped binary signed ad hoc does not satisfy the requirement macOS kept. The base Python comes from the
-  runtime's own `pyvenv.cfg`, so a lost bundle is made again from what the runtime says, and a bundle is replaced in one step
-  (`renamex_np`), never removed first.
-  *Who can sign as Poolhouse:* a process of the account that can use the certificate's key, which is the grant `codesign` already has
-  for the node bundle; it can ride the Allow of this executable, which is a general interpreter that any process of the account can run, as python3.13 is
-  today; what changes is that the Allow no longer belongs to every other program installed with that Python. *Quarantine and notarisation:* the files are made locally, so they carry no quarantine
-  attribute and Gatekeeper does not assess them; they are not notarised, so the Application Firewall does not allow them
-  automatically as signed software and asks once. *The certificate missing:* the loud refusal above.
+  `ensure_bundle` rebuilds a bundle that no longer verifies, and `poolhouse-setup` and `autostart status` report one that does not.
+  A signature counts only as exactly one of two requirements: codesign's own (hashes of the code, with the bundle id), or the
+  identifier-and-certificate one, which the code must also satisfy; on an opted-in Mac that certificate must be the keychain's. A
+  binary swapped in and signed locally passes these checks; its requirement names its own code, so it does not satisfy the
+  requirement macOS kept for the one it replaced. `certificate enable` and `remove` sign each app as it is on disk, so a binary
+  another process of the account put there is signed too; that process could ask `codesign` to use the key itself. The base Python
+  comes from the runtime's own `pyvenv.cfg`, so a lost bundle is made again from what the runtime says, and a bundle is replaced in
+  one step (`renamex_np`), never removed first.
+  *Who can use the Allow:* the executable is a general interpreter that any process of the account can run, as the Python it was
+  copied from is; the Allow belongs to this executable and not to every program installed with that Python. *Who can sign as
+  Poolhouse:* with the certificate, any process of the account that asks `codesign` to use its key; with the local signature there
+  is no key to use. *Quarantine and notarisation:* the files are made locally, so they carry no quarantine attribute and Gatekeeper
+  does not assess them; they are not notarised, so the Application Firewall does not allow them automatically as signed software
+  and asks.
 - **What is not covered.** A runtime from a Python macOS cannot copy (its libraries sit outside the bundle's reach) is refused loudly.
   A `--dev` checkout installed with `pip install -e` is not a runtime and keeps its interpreter's name. Windows names a program by
   its file, so the Windows rules are by port.

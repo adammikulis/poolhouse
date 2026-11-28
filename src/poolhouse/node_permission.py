@@ -8,6 +8,7 @@ parse results and build command lines, and open no sockets.
 
     poolhouse local-network permission [--seconds N]
     poolhouse local-network build [--binary PATH] [--icon SVG]
+    poolhouse local-network certificate enable|remove       (poolhouse.node_signing)
     poolhouse local-network key
 """
 
@@ -20,7 +21,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from poolhouse import node_app, node_key, node_launch
+from poolhouse import node_app, node_key, node_launch, node_signing, runtime_identity
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
 
@@ -101,6 +102,29 @@ def _permission_command(args) -> int:
     return 0 if permission(args.seconds) == GRANTED else 1
 
 
+SIGNED = {"certificate": "is signed with the certificate", "ad-hoc": "is signed locally",
+          "kept": "keeps the certificate signature it had, because signing it again failed"}
+
+
+def _certificate_command(args) -> int:
+    """``poolhouse local-network certificate``: add or remove the user's signing certificate, then sign the apps accordingly."""
+    if sys.platform != "darwin":
+        warn("certificate: only macOS signs Poolhouse's apps, so there is nothing to change on this computer")
+        return 1
+    adding = args.change == "enable"
+    signed: list[tuple[Path, str]] = []
+    try:
+        (node_signing.enable if adding else node_signing.remove)(say, lambda: signed.extend(runtime_identity.resign_apps()))
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(f"certificate: {exc}")
+        return 1
+    for bundle, how in signed:
+        say(f"{bundle} {SIGNED[how]}")
+    if signed:
+        say("Poolhouse processes already running keep the signature they started with until they restart.")
+    return int(adding and any(how != "certificate" for _bundle, how in signed))
+
+
 WHERE = {"keystore": "the keystore", "passphrase": "a file under a passphrase (weak)", "file": "a file (weak)", "none": "no key yet", "unknown": "an unknown place"}
 
 
@@ -111,11 +135,15 @@ def _key_command(args) -> int:
     return 0
 
 
-GROUP = Group("poolhouse.node_permission", "The macOS identity of the LAN node: build it, and ask for Local Network permission.")
+GROUP = Group("poolhouse.node_permission", "The macOS identity of Poolhouse: build the node's app, add or remove a signing "
+                                           "certificate, and ask for Local Network permission.")
 GROUP.add("permission", _permission_command, help="ask macOS for Local Network permission for Poolhouse and say the answer",
           options=[flag("--seconds", type=int, default=SECONDS, help="how long the probe waits to hear itself")])
 GROUP.add("key", _key_command, help="say where the device key is kept",
           options=[flag("--state", default="", help="the node's state directory (default: the machine's)")])
+GROUP.add("certificate", _certificate_command, help="enable or remove a signing certificate in your login keychain",
+          options=[flag("change", choices=("enable", "remove"),
+                        help="enable says what it adds before macOS asks for your password; remove deletes the certificate and key")])
 GROUP.add("build", node_app.build_command, help="build and sign Poolhouse.app from the node binary", options=[
     flag("--binary", default="", help="the node binary (default: the selected runtime's)"),
     flag("--icon", default="", help="an SVG for the icon (default: the Poolhouse mark)")])
