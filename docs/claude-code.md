@@ -60,8 +60,8 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   itself. An MCP tool runs as the session whoever calls it, so the tool guard refuses a subagent the one that records a verdict
   (`workspace_task_review`) in every session. A subagent the board named, in a session whose shells name it, is told to record the
   verdict itself with `poolhouse-workspace task-review` in a Bash call; any other is told to hand the review to the session.
-- The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The notification hooks need the
-  package's own Python for what they take from it.
+- The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
+  and speak to the board need the package's own Python.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
