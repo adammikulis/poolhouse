@@ -163,11 +163,6 @@ HEAD = ("content", f"{CANNED_MARKER} ")
 """The first delta every canned stream sends, which a reader of the stream reports before any other."""
 
 
-def _sse(chunks):
-    """The chunks as an SSE body, one ``data:`` frame each, terminated."""
-    return ("".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n").encode()
-
-
 TIMINGS = {"prompt_n": 12, "prompt_ms": 30.5, "predicted_n": 4, "predicted_ms": 80.0}
 USAGE = {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16}
 
