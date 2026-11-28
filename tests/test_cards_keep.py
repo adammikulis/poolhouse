@@ -7,7 +7,7 @@ from __future__ import annotations
 import types
 from pathlib import Path
 
-from cards_kit import card, project
+from cards_kit import card, committed, git, project
 from test_cards_run import release
 
 from poolhouse import cards_keep, cards_ledger, jobs
@@ -71,6 +71,14 @@ def test_the_devices_host_starts_a_runner_that_is_wanted_and_not_running(tmp_pat
     assert started == [root.resolve()], "one runner a device"
     cards_ledger.edit(root, lambda ledger: ledger.update(hold="a lead held it"))
     assert cards_keep.wanted() is None, "held by a lead, it waits for the next release"
+
+
+def test_the_code_a_runner_from_a_checkout_runs_is_its_commit_a_packed_ref_too(tmp_path, monkeypatch):
+    source = project(tmp_path / "source")
+    made = committed(source)
+    git(source, "pack-refs", "--all")
+    monkeypatch.setattr(cards_keep.paths, "source_checkout", lambda: source)
+    assert cards_keep.code() == f"source {made}"
 
 
 def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch):

@@ -197,7 +197,7 @@ def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float],
     _known(root, ident)
     landing = (cards_ledger.read(root)["cards"].get(ident) or {}).get("landing") or {}
     if landing.get("state") not in ("checks", "merged"):
-        say(cards_land.propose(root, ident, shell=shell))
+        say(cards_land.propose(root, ident, _me(root), shell=shell))
     end = time.monotonic() + (0 if once else LAND_WAIT_S)
     while True:
         for line in cards_land.advance(root, shell=shell):
@@ -210,6 +210,13 @@ def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float],
         say(f"card {ident}: still waiting ({landing.get('why') or 'checks'}); the runner merges it when they pass")
     cards_run.listing(root)
     return 1 if landing.get("state") == "failed" else 0
+
+
+def _me(root: Path) -> str:
+    """The name of the live session this command runs in, never registered again."""
+    client = Client(node_launch.default_state())
+    with sessions.only_existing():
+        return sessions.connect(board=place.at_path(client, root), client=client).whoami().name
 
 
 def _land(root: Path, args: argparse.Namespace) -> int:
@@ -232,6 +239,9 @@ def _answer(root: Path, args: argparse.Namespace) -> int:
         if me.retired or me.parent or me.harness == cards_keep.HARNESS:
             raise ValueError(f"{me.name} is not a live main session: a lead answers its cards' delegates")
         runner = sessions.connect(agent=rec.lead, board=rec.board, client=client)
+        found = runner.whoami()
+    if found.harness != cards_keep.HARNESS or found.parent or found.retired:
+        raise ValueError(f"{name} answers to {rec.lead}, which is no card runner's session: its lead answers it")
     runner.post(name, "answer", text)
     caller.record("cards.answer", project=str(root), card=args.card, delegate=name)
     say(f"answered {name} as {rec.lead}")

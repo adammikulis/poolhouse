@@ -41,12 +41,16 @@ def _first(said: str) -> str:
     return next((line.strip() for line in said.splitlines() if line.strip()), "no reason given")[:300]
 
 
-def note(name: str) -> str:
-    """The review note of delegate ``name``'s work: its lead's last checked grade, the critique and what each check showed."""
+def note(name: str, reviewer: str) -> str:
+    """The review note of delegate ``name``'s work: the last checked grade, its critique and what each check showed. ValueError unless that
+    grade is a `correct` of ``reviewer``, the session that records the review: the accept is the grader's own."""
     grades = [each for each in store.graded(name)["grades"] if each.get("kind") == "grade" and each.get("verified")]
     if not grades:
         raise ValueError(f"{name} has no checked grade: `poolhouse-delegate grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
     last = grades[-1]
+    if last.get("grader") != reviewer or last.get("verdict") != "correct":
+        raise ValueError(f"the last checked grade of {name} is {last.get('grader')}'s {last.get('verdict')}: the lead that accepted the work "
+                         f"lands it, and {reviewer} did not")
     checks = "; ".join(f"{each['what']} => {each['result']}" for each in last.get("checks") or [])
     return f"Graded {last['verdict']} by {last['grader']}: {last['critique']}\nChecks: {checks}"
 
@@ -76,11 +80,13 @@ def _number(root: Path, branch: str, dev: str, text: tuple[str, str], shell: Run
     return said.strip().rstrip("/").rsplit("/", 1)[-1]
 
 
-def propose(root: Path, ident: str, *, shell: Run = run) -> str:
-    """Push the accepted work of card ``ident``, open its pull request and record the lead's review of its commit, run as the lead from its
-    own session; what was done, as a sentence. The card is then `landing` until `advance` merges it."""
+def propose(root: Path, ident: str, reviewer: str, *, shell: Run = run) -> str:
+    """Push the accepted work of card ``ident``, open its pull request and record the review of its commit by ``reviewer``, the session this runs
+    in, which must be the one whose checked grade accepted it; what was done, as a sentence. The card is then `landing` until `advance` merges
+    it."""
     entry = _entry(root, ident)
     name, branch, commit = str(entry.get("delegate")), str(entry.get("branch") or ""), str(entry.get("commit") or "")
+    reviewed = note(name, reviewer)
     card = next((each for each in cards.load(root)[0] if each.id == ident), None)
     if card is None or not branch or not commit:
         raise ValueError(f"card {ident} has no branch and commit to land")
@@ -96,7 +102,7 @@ def propose(root: Path, ident: str, *, shell: Run = run) -> str:
     review = root / "scripts" / "lead-review"
     if not review.is_file():
         raise ValueError(f"pull request {number} is open; this project has no scripts/lead-review to record the review with")
-    code, said = shell([sys.executable, str(review), number, commit, "--verdict", "accept", "--note", note(name)], root)
+    code, said = shell([sys.executable, str(review), number, commit, "--verdict", "accept", "--note", reviewed], root)
     if code:
         raise ValueError(f"the review of pull request {number} was not recorded: {_first(said)}")
     cards_ledger.edit(root, lambda ledger: ledger["cards"][ident].update(landing={"pr": number, "commit": commit, "state": "checks", "why": ""}))

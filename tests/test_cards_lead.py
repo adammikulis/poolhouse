@@ -4,6 +4,7 @@ settled by `cards wait` or the grade, and facts are saved only with accepted wor
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -167,10 +168,24 @@ def test_a_live_main_session_that_did_not_release_the_runner_grades_and_accepts_
     assert state(root) == "review", said(capsys)
     for name in ("POOLHOUSE_SUBAGENT", "POOLHOUSE_WORKSPACE_AGENT"):
         monkeypatch.delenv(name)
+    local = node.member("a-local-lead", model=f"{harnessing.PREFERRED_MODEL}.gguf")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", local.session)
+    delegate.main(ACCEPTING)
+    assert state(root) == "review", "a main session on the card model's family judges no card"
     later = node.member("a-later-lead")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", later.session)
     assert delegate.main(ACCEPTING) == 0, said(capsys)
     assert state(root) == "accepted", "a main session's checked grade decides"
+
+
+def test_only_a_delegate_of_the_runners_own_session_is_answered_through_it(ran, monkeypatch, capsys):
+    node, lead, root, _computer = ran
+    rec = store.load("run-1")
+    store.save(dataclasses.replace(rec, lead=lead.name))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", lead.session)
+    assert delegate.main(["cards", "answer", "junk-card", "--why", "the root one", "--project", str(root)]) != 0
+    assert "no card runner's session" in said(capsys)
+    assert not [e for e in node.session(lead).read(inbox=False, limit=100).entries if e.fields.get("type") == "answer"]
 
 
 def test_cards_wait_settles_an_ended_run_that_no_runner_polls(ran, capsys):

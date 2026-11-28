@@ -91,7 +91,7 @@ def test_land_pushes_opens_records_the_review_of_the_graded_commit_and_merges_on
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    said = cards_land.propose(root, "junk-card", shell=github)
+    said = cards_land.propose(root, "junk-card", "a-lead", shell=github)
     assert "pull request 7 is open and reviewed" in said
     assert ["git", "push", "origin", "refs/heads/delegate/run-1:refs/heads/delegate/run-1"] in github.asked
     [create] = [words for words in github.asked if words[1:3] == ["pr", "create"]]
@@ -118,7 +118,7 @@ def test_a_failed_check_a_moved_head_or_a_closed_request_lands_nothing_and_waits
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    cards_land.propose(root, "junk-card", shell=github)
+    cards_land.propose(root, "junk-card", "a-lead", shell=github)
     for name, value in change.items():
         setattr(github, name, value)
     [moved] = cards_land.advance(root, shell=github)
@@ -132,11 +132,20 @@ def test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed(accepted)
     github = GitHub()
     git(root, "branch", "-f", "delegate/run-1", work(root, commit, {"more.txt": "more"}))
     with pytest.raises(ValueError, match="a new commit needs a new grade"):
-        cards_land.propose(root, "junk-card", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", shell=github)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state="review"))
     with pytest.raises(ValueError, match="accepts it before it lands"):
-        cards_land.propose(root, "junk-card", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", shell=github)
     assert [words[0] for words in github.asked] == ["git"], "nothing was pushed or opened"
+
+
+def test_the_review_is_recorded_only_by_the_lead_whose_checked_grade_accepted_the_work(accepted):
+    root, commit = accepted
+    github = GitHub()
+    github.head = commit
+    with pytest.raises(ValueError, match="the lead that accepted the work lands it"):
+        cards_land.propose(root, "junk-card", "another-lead", shell=github)
+    assert github.asked == [], "nothing was pushed, opened or reviewed"
 
 
 def test_a_refused_review_leaves_the_card_unlanded(accepted):
@@ -144,7 +153,7 @@ def test_a_refused_review_leaves_the_card_unlanded(accepted):
     github = GitHub()
     github.head, github.review_refuses = commit, "lead-review: a-lead is an author of this pull request"
     with pytest.raises(ValueError, match="is an author"):
-        cards_land.propose(root, "junk-card", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", shell=github)
     assert landing(root) == {}
 
 
@@ -154,6 +163,7 @@ def test_cards_land_is_one_command_that_returns_when_it_merged(accepted, monkeyp
     github.head = commit
     github.checks[0]["bucket"] = "pass"
     monkeypatch.setattr(cards_cli, "_leads", lambda _action: None)
+    monkeypatch.setattr(cards_cli, "_me", lambda _root: "a-lead")
     assert cards_cli.land(root, "junk-card", sleep=lambda _s: None, shell=github) == 0
     heard = capsys.readouterr().out
     assert "reviewed at" in heard and "merged" in heard and landing(root)["state"] == "merged"

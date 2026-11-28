@@ -104,7 +104,7 @@ class Computer:
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
             sandbox=lambda: self.no_sandbox, family=lambda pid: {pid, *self.below}, recheck=self.recheck,
             session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
-            serve=self.serve, unserve=self.unserve, remember=lambda _entry: None, land=lambda _root: [],
+            serve=self.serve, unserve=self.unserve, lease=lambda: self.lease, remember=lambda _entry: None, land=lambda _root: [],
             tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s: None, idle_s=idle_s)
 
 
@@ -325,22 +325,40 @@ def test_a_card_starts_with_no_lead_live_since_the_release_and_not_any_session_d
     assert dict(pairwise(computer.asked[0]))["--as"] == "cards-runner-1"
 
 
-def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_once_the_device_is_unused_and_gives_it_back(root):
-    release(root)
-    computer = Computer()
+def no_server(computer: Computer) -> None:
     computer.servers = {}
     computer.status = lambda: {"claims": computer.claims, "claim_waiters": [], "queue": computer.queue, "requests": {}, "servers": []}
+
+
+def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_at_once_and_gives_it_to_anyone_else_who_asks(root):
+    release(root)
+    computer = Computer()
+    no_server(computer)
     host = computer.host(idle_s=600)
-    assert cards_run.step(root, host) == ("waiting", "waiting: the device has to be unused for 10m 0s first")
-    computer.now += 600
-    assert cards_run.step(root, host) == ("serving", "asked the broker for the card model: starting") and computer.served == [1600.0]
-    computer.queue = [{"pid": 5, "label": f"poolhouse-serve up {MODEL}"}]
-    assert cards_run.step(root, host)[0] == "waiting", "its own lease, queued for memory, is not someone else's"
-    assert computer.given_back == []
-    computer.queue = [{"pid": 77, "label": "poolhouse-chat"}]
+    assert cards_run.step(root, host) == ("serving", "asked the broker for the card model: starting"), "no wait for an unused device"
+    computer.queue = [{"pid": 5, "lease": "lease-1", "label": f"poolhouse-serve up {MODEL}"}]
+    assert cards_run.step(root, host)[0] == "waiting" and computer.given_back == [], "its own lease, queued for memory, is not someone else's"
+    assert len(computer.served) == 1, "asked once"
+    computer.queue.append({"pid": 77, "lease": "lease-2", "label": f"poolhouse-serve up {MODEL}"})
     kind, text = cards_run.step(root, host)
-    assert (kind, computer.given_back) == ("serving", ["lease-1"]) and "poolhouse-chat" in text
+    assert (kind, computer.given_back) == ("serving", ["lease-1"]) and "waited for by" in text, "the card model in another shape is someone's"
     assert computer.asked == [], "no card started on the way"
+
+
+def test_the_runners_lease_is_given_back_when_no_card_is_ready_or_it_is_held(root):
+    release(root)
+    computer = Computer()
+    no_server(computer)
+    host = computer.host()
+    assert cards_run.step(root, host)[0] == "serving"
+    cards_ledger.edit(root, lambda ledger: ledger["cards"].setdefault("junk-card", {}).update(state="accepted"))
+    kind, text = cards_run.step(root, host)
+    assert (kind, computer.given_back) == ("serving", ["lease-1"]) and "no card is ready" in text
+    cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state=""))
+    assert cards_run.step(root, host)[0] == "serving" and computer.lease == "lease-1"
+    cards_ledger.edit(root, lambda ledger: ledger.update(hold="a lead held it"))
+    kind, text = cards_run.step(root, host)
+    assert (kind, computer.given_back) == ("serving", ["lease-1", "lease-1"]) and "held" in text
 
 
 def test_the_runner_runs_again_on_new_code_only_between_cards(root):

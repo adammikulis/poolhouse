@@ -57,6 +57,7 @@ from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission
+from poolhouse.serve.matching import model_matches
 from poolhouse.workspace import nudge_fence
 
 __all__ = ["main", "standing_model"]
@@ -487,9 +488,11 @@ def grade(args: argparse.Namespace) -> int:
 
 
 def _main(name: str, agents: list) -> bool:
-    """Whether ``name`` is a live main session of the board that is no card runner: any such lead may judge a card's work, so work that waits
-    for judgement is picked up by whichever lead comes."""
-    return any(each.name == name and not each.parent and not each.retired and each.harness != cards_keep.HARNESS for each in agents)
+    """Whether ``name`` is a live main session of the board that is no card runner and runs on a known model outside the card model's family:
+    any such lead may judge a card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session
+    never judges a card."""
+    return any(each.name == name and not each.parent and not each.retired and each.harness != cards_keep.HARNESS and each.model
+               and not model_matches(each.model, cards_run.CARD_MODEL) for each in agents)
 
 
 def _own(client: Client, board: str) -> str:

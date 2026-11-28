@@ -121,6 +121,8 @@ class Host:
     reexec: Callable[[], None] = cards_keep.reexec
     serve: Callable[[], str] = cards_keep.serve
     unserve: Callable[[], str] = cards_keep.unserve
+    lease: Callable[[], str] = cards_keep.own_lease
+    """The broker lease the runner holds for the card model's server (`cards_keep.serve`); empty for none."""
     remember: Callable[[dict[str, Any]], object] = cards_keep.served_shape
     land: Callable[[Path], list[str]] = cards_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
@@ -335,13 +337,13 @@ def _serving(host: Host) -> tuple[str, str]:
     return "", ""
 
 
-def _wanted_elsewhere(host: Host) -> str:
-    """Who besides the runner wants the device now: a claim or a wait for one, a measurement, a request that waits, or a model asked for that is
-    not the card model (the runner's own lease queues as one of those). Empty for nobody."""
+def _wanted_elsewhere(host: Host, lease: str) -> str:
+    """Who besides the runner wants the device now: a claim or a wait for one, a measurement, a request that waits, or any ask in the broker's
+    queue but the runner's own (its ``lease``), the card model in another shape too. Empty for nobody."""
     if host.measuring() is not None:
         return "a measurement holds the device"
     status = host.status()
-    asks = [ask for ask in status.get("queue") or [] if not model_matches(str(ask.get("label") or "").rsplit(" ", 1)[-1], host.model)]
+    asks = [ask for ask in status.get("queue") or [] if not lease or ask.get("lease") != lease]
     return _others({**status, "queue": asks, "servers": []}, set())
 
 
@@ -391,7 +393,7 @@ def _not_free(host: Host) -> tuple[str, str]:
     except UNAVAILABLE as why:
         return f"the model broker could not be asked: {why}", ""
     if not model:
-        if not status.get("servers") and not host.servers():
+        if not status.get("servers") and not host.servers() and not host.lease():
             return "", SERVE
         return f"{host.model} is not being served with room for a card's session, and another server is up; the runner starts none beside it", ""
     if host.busy(url) is not False or host.queued(url):
@@ -492,6 +494,13 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}"
 
 
+def _nothing_to_run(root: Path, host: Host) -> str:
+    """Why the runner has no use for a server of its own now, empty while it has: it is held, or no card is ready to start."""
+    if why := held(root, cards_ledger.read(root)) or host.sandbox():
+        return f"the runner is held: {why}"
+    return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
+
+
 def step(root: Path, host: Host) -> tuple[str, str]:
     """Do the next thing for the project at ``root`` and say what: ``running``, ``settled``, ``landed`` (a reviewed pull request moved),
     ``update`` (new code is installed and no card runs), ``serving`` (it asked the broker for the card model or gave its lease back),
@@ -503,8 +512,8 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     if host.code() != host.started:
         return "update", f"new code is installed ({host.code()}); the runner starts again on it"
     with contextlib.suppress(*UNAVAILABLE):
-        if (why := _wanted_elsewhere(host)) and (gave := host.unserve()):
-            return "serving", f"{gave}, since {why}"
+        if (lease := host.lease()) and (why := _wanted_elsewhere(host, lease) or _nothing_to_run(root, host)):
+            return "serving", f"{host.unserve()}, since {why}"
     if why := held(root, cards_ledger.read(root)):
         return "held", f"held: {why}"
     if why := host.sandbox():
@@ -516,11 +525,11 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     if why:
         host.quiet_since = None
         return "waiting", f"waiting: {why}"
+    if model == SERVE:   # nothing is up and nobody else asks for the device: taken at once, given back to whoever asks
+        return "serving", host.serve()
     host.quiet_since = host.clock() if host.quiet_since is None else host.quiet_since
     if host.clock() - host.quiet_since < host.idle_s:
-        return "waiting", f"waiting: the {'device' if model == SERVE else 'model'} has to be unused for {delegate_record.span(host.idle_s)} first"
-    if model == SERVE:
-        return "serving", host.serve()
+        return "waiting", f"waiting: the model has to be unused for {delegate_record.span(host.idle_s)} first"
     lead = host.session(cards_ledger.read(root)["release"], root).name
     with sessions.only_existing():
         return _launch(root, host, ready[0], model, lead)

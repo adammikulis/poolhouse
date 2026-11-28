@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -43,14 +44,10 @@ def code() -> str:
     """What code this process would run if it started now: the runtime `poolhouse runtime ensure` selected, or the commit of the source checkout
     it runs from. A runner whose answer has changed since it started runs old code."""
     source = paths.source_checkout()
-    if source is not None:
-        head = source / ".git"
-        with contextlib.suppress(OSError):
-            ref = (head / "HEAD").read_text(encoding="utf-8").strip() if head.is_dir() else ""
-            if ref.startswith("ref: "):
-                found = head / ref.removeprefix("ref: ")
-                return f"source {found.read_text(encoding='utf-8').strip() if found.is_file() else ref}"
-            return f"source {ref}"
+    if source is not None:   # git reads a packed ref and a worktree's `.git` file as any checkout holds them
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            done = subprocess.run(["git", "-C", str(source), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+            return f"source {done.stdout.strip() or done.stderr.strip()}"
     return f"runtime {runtime.selection_prefix() or sys.prefix}"
 
 
@@ -98,6 +95,12 @@ def serve() -> str:
                      reason="the card runner: a card is ready and the device has been unused")
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "lease": held.lease})
     return f"asked the broker for {held.model}: {held.state}"
+
+
+def own_lease() -> str:
+    """The lease `serve` took and has not given back; empty for none."""
+    kept = files.read_json(_served_file(), {})
+    return str(kept.get("lease") or "") if isinstance(kept, dict) else ""
 
 
 def unserve() -> str:
