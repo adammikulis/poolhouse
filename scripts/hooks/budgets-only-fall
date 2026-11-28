@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Refuse a commit whose staged budgets.json raises a number, whatever wrote it.
+"""Fail on a budgets.json that raises a number, whatever wrote it.
 
-    budgets-only-fall                  the staged file against HEAD (pre-commit)
-    budgets-only-fall --against REV    the file on disk against a revision (CI)
+    budgets-only-fall                  the staged file against HEAD (pre-commit, which reports it and lets the commit through)
+    budgets-only-fall --against REV    the file on disk against a revision (CI, which decides it before the work merges)
 
 A metric dropped from the file is a rise too: the next --update re-adds it at whatever
 the tree holds. A hard gate carries no number, so dropping one of those is the fix.
