@@ -92,9 +92,12 @@ def served_shape(entry: dict[str, Any] | None = None) -> dict[str, Any]:
 def serve() -> str:
     """Ask this device's broker for a server of the card model, in the shape last seen up (else the default coding model at the preferred
     window), held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against
-    the device's memory and queues it when memory is short; it is the one server start, never a second compute job. What came of it."""
+    the device's memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's
+    alone (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up.
+    What came of it."""
     shape = served_shape() or {"model": harnessing.default_model(), "context": harnessing.PREFERRED_WINDOW, "parallel": 1}
-    terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, reason="the card runner: a card is ready and nobody else asks for the device")
+    terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
+                          reason="the card runner: a card is ready and nobody else asks for the device")
     made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms)
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
     return f"asked the broker for {made.model}: {made.state}"

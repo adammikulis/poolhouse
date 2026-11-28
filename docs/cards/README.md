@@ -66,7 +66,9 @@ with no wait after its own cards. After someone else was seen with the model it 
 (`cards run --idle-minutes N`), whether the runner, `cards wait` or a grade saw them, and after the runner is started again. When no server at all is
 up and nobody else was seen, it asks the broker at once for the card model, in the shape last seen served, under a lease of its own: one compute job
 through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the card model in
-another shape too), anyone claims or waits for the device, or no card is ready. A card's delegate takes a server already up and never starts one, and
+another shape too), anyone claims or waits for the device, or no card is ready; an ask of its own still queued is withdrawn. Nobody shares its hold: a
+`poolhouse-serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
+A card's delegate takes a server already up and never starts one, and
 the runner stops it when someone else comes for the model: a process outside the delegate's own that holds a server, claims the device, waits for
 either or asks the card's server through Poolhouse, which the stopped run's result names. Poolhouse's own canary check counts as nobody's use. The
 server's count of waiting requests names nobody, so it stops no delegate; a program that asks the server directly, with no lease, is served between

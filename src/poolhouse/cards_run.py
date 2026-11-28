@@ -1,16 +1,13 @@
-"""The card runner: when the served model is free it takes the next ready card, runs it as a delegate on a branch of its own, and records what came
-of it. One at a time on a device, and with no session open: nothing it does waits for a lead to be live.
+"""The card runner: when the served model is free it takes the next ready card, runs it as a delegate on a branch of its own, and records the result.
+One at a time on a device, and with no session open: nothing it does waits for a lead to be live.
 
-It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since, by a pull request a lead
-reviewed, and takes a paused tier only when the release names it. It runs a card only in a sandbox, as a subagent of its own session on the board
-(`cards_keep.runner_session`), so a run outlives the lead that released it. It starts each from the project's own folder with the default reach,
-which widens nothing. The next card starts as soon as the model is free; only after someone else was seen with it does the runner leave it to them
-for `IDLE_S` more. Where no server is up at all and nobody else was seen, it asks the broker for the card model at once, and gives that lease back
-to anyone else who asks and whenever no card is ready. Poolhouse's own canary check is nobody's use, and a delegate is stopped only for what names
-somebody else: the server's count of waiting requests names nobody. An ended run waits for review only when its commit stays within the card and the
-card's check passes on it, run again by this process (`cards_check`). It grades and reviews nothing: finished work waits for a lead, whose grade
-accepts or rejects it (`cards_ledger.graded`) and whose review lands it (`cards_land.propose`); the runner then merges it once its checks pass
-(`cards_land.advance`). Between cards it runs again on new code, and it tells each live lead what waits for one (`cards_keep.Teller`).
+It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since by a reviewed pull
+request, and takes a paused tier only when the release names it. It runs a card only in a sandbox, from the project's folder with the default
+reach, as a subagent of its own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
+it to them for `IDLE_S`. With no server up it asks the broker for the card model, and gives that lease back to anyone else who asks and whenever no
+card is ready. An ended run waits for review only when its commit stays within the card and the card's check passes, run again here
+(`cards_check`). A lead grades (`cards_ledger.graded`) and reviews (`cards_land.propose`); the runner merges once checks pass
+(`cards_land.advance`), runs again on new code between cards and tells each live lead what waits (`cards_keep.Teller`).
 """
 
 from __future__ import annotations
