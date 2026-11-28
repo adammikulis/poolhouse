@@ -15,7 +15,15 @@ from types import SimpleNamespace
 import pytest
 from test_runtime_deploy import agent, board_world, builder, commit, world  # noqa: F401
 
-from poolhouse import authority, jobs, node_launch, runtime_cli, runtime_deploy, runtime_store, runtime_trust
+from poolhouse import (
+    authority,
+    jobs,
+    node_launch,
+    runtime_cli,
+    runtime_deploy,
+    runtime_store,
+    runtime_trust,
+)
 from poolhouse.activity import writer
 from poolhouse.board import credentials
 from poolhouse.board.session import AGENT_ENV
@@ -45,8 +53,10 @@ def lead(world, monkeypatch):  # noqa: F811
 
 
 @pytest.fixture
-def board_lead(lead, board_world, agent, workspace_node, monkeypatch):  # noqa: F811
-    """`lead` on a board whose agent the node knows: a marked process that names its session in the environment alone."""
+def board_lead(board_world, agent, workspace_node, lead, monkeypatch):  # noqa: F811
+    """`lead` on a board whose agent the node knows: a marked process that names its session in the environment alone.
+
+    The board (and with it the state root the node's folder gives) comes first: `lead` records the source checkout under it."""
     monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
     return lead
 
