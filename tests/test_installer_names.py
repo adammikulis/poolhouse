@@ -25,10 +25,15 @@ def module_file(name: str) -> Path | None:
 
 
 def defined_in(path: Path) -> set[str]:
-    """The names a module defines or imports at its top level."""
+    """The names a module defines or imports at its top level, under an ``if`` too: a package that binds its names on first use
+    (`poolhouse.hub`) lists them under ``TYPE_CHECKING``."""
     names: set[str] = set()
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.FunctionDef | ast.ClassDef):
+    todo = list(ast.parse(path.read_text(encoding="utf-8")).body)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.If):
+            todo += [*node.body, *node.orelse]
+        elif isinstance(node, ast.FunctionDef | ast.ClassDef):
             names.add(node.name)
         elif isinstance(node, ast.Assign):
             names.update(target.id for target in node.targets if isinstance(target, ast.Name))
