@@ -668,8 +668,8 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   behaviour it drops. A feature is not landed until a person can reach it in the interface.
 - A conflict resolution does not weaken an authority, locality or verification check by accident; a weakening the owner
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
-  authority test is refused by `scripts/hooks/weakened-assertions` (commit-msg hook and CI) unless the commit message
-  carries a `Reviewed-by-second:` line.
+  authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
+  reports) unless a commit message of the pull request carries a `Reviewed-by-second:` line.
 - Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup
@@ -842,11 +842,12 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 - Six checks refuse a change; the main agent runs them once for the consolidated batch. A branch that lowers a number
   runs `scripts/budgets --update` and commits the file (`--update` refuses to raise; `tests/test_budgets.py` fails when
   a number rises or falls unrecorded). A commit is never stopped for a quality check: the pre-commit and commit-msg hooks
-  report a budget that grew, a `budgets.json` number that rose (`scripts/hooks/budgets-only-fall`) and a guard, authority or
-  red-team test that lost strength (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the
-  `gates` job of `ci.yml`, a required check on the development branch and on `main`, runs `scripts/budgets` over the tree and
-  the other two with `--against` the pull request's base. A data file, a real person's name and a commit on `main` still stop
-  a commit.
+  report a new budgeted site (`scripts/hooks/budgets`), a `budgets.json` number that rose
+  (`scripts/hooks/budgets-only-fall`) and a guard, authority or red-team test that lost strength
+  (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
+  required check on the development branch, runs `scripts/budgets` over the tree and all three with `--against` the pull
+  request's base. A data file, a real person's name and an agent's commit on `main` or a development branch where
+  `scripts/hooks/primary-only` refuses it still stop a commit.
 - The size gates carry no number: `deep-files` (900 lines of Python) and `deep-components` (500 lines of the HTML,
   JavaScript and CSS a page is assembled from) are `HARD = True`, take no line in `budgets.json` and fail on a single
   finding; a file over the limit is a file to split, never an allowance to record. `mutation-survivors: 0`

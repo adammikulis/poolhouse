@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Say when staged files add a site to any budgeted metric, with exit status 1; the pre-commit hook reports it and lets the commit
-through, and the pull request's gates job decides before the work merges.
+"""Say when changed files add a site to any budgeted metric, with exit status 1.
 
-A budget only ever falls. Staged content is compared against HEAD's, file by file, so
-this reads only what is being committed.
+    budgets                  staged content against HEAD's (pre-commit, which reports it and lets the commit through)
+    budgets --against REV    HEAD against where it left REV (the pull request's gates job, which decides it before the work merges)
+
+A budget only ever falls. Content is compared file by file, so this reads only what changed, and a site added where a recorded
+number is higher than the tree holds is counted too.
 
 Override: SKIP_BUDGETS=1 git commit ...   only after reading what it flagged.
 """
@@ -36,13 +38,13 @@ def _git(*args: str) -> str:
     return done.stdout if done.returncode == 0 else ""
 
 
-def staged() -> dict[str, str]:
-    """``{path: where its old content is}`` for the .py files this commit adds, changes, renames or deletes.
+def changed(between: tuple[str, ...]) -> dict[str, str]:
+    """``{path: where its old content is}`` for the .py files the diff ``between`` adds, changes, renames or deletes.
 
     A renamed file's old content is at its old path, so its sites are counted against that and not
     against nothing. A copy is an addition.
     """
-    out = _git("diff", "--cached", "--name-status", "-z", renames.FLAG, "--diff-filter=ACMRD")
+    out = _git("diff", "--name-status", "-z", renames.FLAG, "--diff-filter=ACMRD", *between)
     return {new: old if status == "R" and old.endswith(".py") else new
             for status, old, new in renames.pairs(out) if new.endswith(".py")}
 
@@ -75,44 +77,62 @@ def counts(base: Path, names: list[str]) -> dict[str, Counter[str]]:
     return out
 
 
-def main() -> int:
-    """Compare staged content against HEAD and refuse any added site."""
+def compared(against: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """The revision counted from, the one counted (empty for the staged copy) and how git names the diff between them; None
+    where this commit has nothing to count. Raises LookupError where ``against`` shares no commit with HEAD."""
+    if against:
+        if not (base := _git("merge-base", against, "HEAD").strip()):
+            raise LookupError(f"no commit that HEAD shares with {against}, so nothing was counted")
+        return base, "HEAD", (base, "HEAD")
     if os.environ.get("SKIP_BUDGETS") and not any(os.environ.get(m) for m in ("CLAUDECODE", "POOLHOUSE_AGENT")):
-        return 0  # a person's override; an agent's is ignored, as the budget rise below is refused to it
-    if not BUDGETS.exists():
-        return 0
+        return None  # a person's override; an agent's is ignored, as the budget rise below is refused to it
     if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").strip():
         # a merge brings in commits that passed this hook already, and `scripts/test gate`
         # (the shared gate) counts every metric over the whole tree; re-counting the
         # whole merge here took 65 s for a 675-file merge (docs/test-time.md)
+        return None
+    return ("HEAD" if _git("rev-parse", "--verify", "HEAD") else ""), "", ("--cached",)
+
+
+def main(argv: list[str]) -> int:
+    """Compare what changed against what it changed from and report any added site."""
+    against = argv[1] if len(argv) == 2 and argv[0] == "--against" else ""
+    if not BUDGETS.exists():
         return 0
-    origin = staged()
+    try:
+        found = compared(against)
+    except LookupError as missing:
+        print(f"budgets: {missing}", file=sys.stderr)
+        return 2
+    if found is None:
+        return 0
+    before_at, after_at, between = found
+    origin = changed(between)
     names = list(origin)
-    policy_changed = set(_git("diff", "--cached", "--name-only", "-z").split("\0")) & set(POLICY)
+    policy_changed = set(_git("diff", "--name-only", "-z", *between).split("\0")) & set(POLICY)
     if not names and not policy_changed:
         return 0
 
-    has_head = bool(_git("rev-parse", "--verify", "HEAD"))
     with tempfile.TemporaryDirectory() as tmp:
-        new_root = Path(tmp) / "staged"
-        old_root = Path(tmp) / "head"
+        new_root = Path(tmp) / "after"
+        old_root = Path(tmp) / "before"
         new_root.mkdir()
         old_root.mkdir()
-        plant(new_root, [*names, CONFIG, *POLICY], "")
-        if has_head:
-            plant(old_root, [*names, CONFIG, *POLICY], "HEAD", origin)
+        plant(new_root, [*names, CONFIG, *POLICY], after_at)
+        if before_at:
+            plant(old_root, [*names, CONFIG, *POLICY], before_at, origin)
         for base in (new_root, old_root):
             if not (base / CONFIG).exists():
                 (base / CONFIG).write_text((ROOT / CONFIG).read_text(encoding="utf-8"),
                                            encoding="utf-8")
         lib = glossary_words._nomenclature()
         lib.Vocabulary(root=new_root)
-        if has_head:
+        if before_at:
             lib.Vocabulary(root=old_root)
         if not names:
             return 0
         after = counts(new_root, names)
-        before = counts(old_root, names) if has_head else {}
+        before = counts(old_root, names) if before_at else {}
         sites = gates.run(new_root)
 
     owner = {c.NAME: c.OWNER for c in gates.checkers()}
@@ -143,7 +163,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(sys.argv[1:]))
     except ValueError as exc:
         print(f"budgets: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

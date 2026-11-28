@@ -85,10 +85,43 @@ def test_a_data_file_still_stops_a_commit(project) -> None:
     assert project.run("git", "commit", "-qm", "data").returncode != 0
 
 
+def on_the_base(project, name: str, text: str) -> None:
+    """Commit a file on the development branch and start the work branch there again."""
+    project.git("checkout", "-q", "dev")
+    project.write(name, text)
+    project.git("commit", "-qm", "on dev", "--no-verify")
+    project.git("checkout", "-qB", "work")
+
+
+def test_a_site_a_stale_budget_still_allows_fails_the_pull_request_check(project) -> None:
+    """The count over the whole tree passes it: the recorded number was never lowered to what the tree holds."""
+    on_the_base(project, "budgets.json", '{"broad-excepts": 3}\n')
+    project.write("src/poolhouse/b.py", SITE)
+    assert project.run("git", "commit", "-qm", "grows").returncode == 0
+    done = project.check("budgets")
+    assert done.returncode == 1 and "broad-excepts gains 1 site" in done.stderr, (done.returncode, done.stderr)
+
+
+def test_a_site_moved_between_files_passes_the_pull_request_check(project) -> None:
+    on_the_base(project, "src/poolhouse/a.py", SITE)
+    project.git("rm", "-q", "src/poolhouse/a.py")
+    project.git("commit", "-qm", "leaves", "--no-verify")
+    project.write("src/poolhouse/b.py", "X = 1\n\n\n" + SITE)
+    project.git("commit", "-qm", "arrives", "--no-verify")
+    done = project.check("budgets")
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_pull_request_check_that_cannot_read_its_base_fails(project) -> None:
+    done = project.run(sys.executable, str(HOOKS / "budgets"), "--against", "nowhere")
+    assert done.returncode == 2 and "nowhere" in done.stderr, (done.returncode, done.stderr)
+
+
 def test_the_pull_request_gates_job_runs_all_three_checks() -> None:
     workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     job = workflow[workflow.index("\n  gates:\n"):workflow.index("\n  affected:\n")]
-    for command in ("python scripts/budgets\n", 'budgets-only-fall --against "$BASE"', 'weakened-assertions --against "$BASE"'):
+    for command in ("python scripts/budgets\n", 'budgets-only-fall --against "$BASE"', 'weakened-assertions --against "$BASE"',
+                    'hooks/budgets --against "$BASE"'):
         assert command in job, command
     assert "fetch-depth: 0" in job and "continue-on-error" not in job
     assert '"gates"' in (REPO / "scripts" / "dev-branch-rule").read_text(encoding="utf-8")
