@@ -17,6 +17,8 @@ stdin passed through, and exits 0 with a note when this copy is missing -- a mis
 must not block every Bash call.
 """
 
+from __future__ import annotations
+
 import json
 import re
 import shlex

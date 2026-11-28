@@ -22,8 +22,8 @@ from poolhouse import home, jobs, safetext
 from poolhouse.files import read_json
 from poolhouse.redact.secrets import MARK, env_secrets, redact
 
-__all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts", "doing", "folder", "held", "hidden", "hide", "names", "read",
-           "runs", "span", "state_of", "tested", "view"]
+__all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts", "doing", "every", "folder", "held", "hidden", "hide",
+           "names", "read", "runs", "span", "state_of", "tested", "view"]
 
 FILE = "events.jsonl"
 JOB = "job"
@@ -177,6 +177,16 @@ def read(name: str, after: int = 0) -> tuple[list[dict[str, Any]], int, bool]:
 
 def _number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else 0.0
+
+
+def every(name: str) -> list[dict[str, Any]]:
+    """All the events of ``name``, oldest first."""
+    found: list[dict[str, Any]] = []
+    after, more = 0, True
+    while more:
+        page, after, more = read(name, after)
+        found += page
+    return found
 
 
 def state_of(name: str) -> tuple[str, str]:
