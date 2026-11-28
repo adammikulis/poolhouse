@@ -2,7 +2,7 @@
 
 ``python -m poolhouse.delegate_run NAME`` is what `poolhouse-delegate start` detaches. It hands the task to `poolhouse.delegate_confined` (OpenCode
 in the isolated launcher's confinement), or on a computer that cannot sandbox it to `poolhouse.delegate_unboxed`, writes the result and tells the
-lead on the board.
+lead on the board. While it runs it keeps the run's record (`delegate_recorder`) and tells the lead what goes wrong (`delegate_notices`).
 """
 
 from __future__ import annotations
@@ -13,11 +13,14 @@ import signal
 import sys
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from poolhouse import (
     delegate_confined,
     delegate_grade,
+    delegate_notices,
+    delegate_recorder,
     delegate_refusals,
     delegate_store as store,
     delegate_tree,
@@ -44,13 +47,14 @@ def converse(rec: store.Delegate, bridge: lead_bridge.Bridge, mine: HarnessSessi
 
 def ended(answer: harness.Answer) -> str:
     """The state a run that gave ``answer`` ended in: `rejected` when its self-check did not accept the work. Else a run that edits is `done` only
-    when all it changed was applied and no write of it was refused: `unapplied` when it tried to change files and nothing was applied (with no
-    sandbox, no writing call went through), `partial` when some changes were made and others were not."""
+    when all it changed was applied and no write of it that counts (`delegate_refusals.lost`) was refused: `unapplied` when it tried to change
+    files and nothing was applied (with no sandbox, no writing call went through), `partial` when some changes were made and others were not."""
     if answer.is_error:
         return "failed"
     if answer.review is not None and not answer.review.accepted:
         return "rejected"
-    found, refused = answer.published, bool(answer.refused_writes)
+    found = answer.published
+    refused = bool(delegate_refusals.lost(answer.refused_writes, found.applied if found else ()))
     if found is None:
         return ("partial" if answer.wrote else "unapplied") if refused else "done"
     kept_back = bool(found.refused or found.conflicts or found.deferred or refused)
@@ -61,13 +65,15 @@ def ended(answer: harness.Answer) -> str:
 
 def changes(state: str, found: Any, refused: Sequence[delegate_refusals.Refused] = (), review: Any = None) -> str:
     """What became of a run's changes, in this process's words, from the publications' counts, the writes it was refused and what its self-check
-    came to; empty when there is nothing to warn of."""
+    came to; empty when there is nothing to say."""
     writes = delegate_refusals.said(refused)
     if state == "rejected":
         held = "nothing was applied to the project" if found is not None else review.where or "the answer is not accepted"
         kept = f"; kept patches: {', '.join(found.patches)}" if found is not None and found.patches else ""
         return "; ".join(each for each in (review.said(), held, writes) if each) + kept
-    if state == "done" or (found is None and not writes):
+    if state == "done":   # what is refused of a done run is of git's folder alone, and is said all the same
+        return f"{writes}; git's folder is read-only there, and this takes nothing from the applied changes" if writes else ""
+    if found is None and not writes:
         return ""
     where = "applied to the project" if found is not None else "made in the folder"
     nothing = "nothing was applied to the project" if found is not None else "nothing was changed in the folder"
@@ -91,8 +97,9 @@ def _outcome(answer: harness.Answer | None, why: str, began: float) -> dict[str,
             "seconds": round(time.time() - began, 2), "subtype": spent.subtype}
 
 
-def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any]) -> None:
-    """The lead's notice that the delegate ended: the start of the result, and the command that prints all of it."""
+def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str = "status") -> None:
+    """The lead's notice that the delegate ended: the start of the result, and the command that prints all of it. A card's work is a `handoff`, a
+    kind the lead's hooks put in front of it at once."""
     said = str(row["text"] or row["error"])
     short = said if len(said) <= nudge_fence.MESSAGE_CHARS // 2 else said[: nudge_fence.MESSAGE_CHARS // 2] + "..."
     review = row.get("review") or {}
@@ -102,7 +109,7 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any]) -> None:
     body = "\n".join(each for each in parts if each)
     waiting = " (review waiting)" if (row.get("tree") or {}).get("commit") else ""
     try:
-        bridge.post("status", f"{state}: {body}\nall of it: poolhouse-delegate result {bridge.name}", subject=f"delegate {state}{waiting}")
+        bridge.post(kind, f"{state}: {body}\nall of it: poolhouse-delegate result {bridge.name}", subject=f"delegate {state}{waiting}")
     except ValueError as why:
         say(f"the lead was not told: {why}")
 
@@ -124,6 +131,11 @@ def run(name: str) -> int:
     mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state, native=Native(*rec.native))
     bridge = lead_bridge.Bridge(mine.session(), rec.lead, name, lambda state, detail="": store.set_status(name, state, detail))
     began, answer, why, state = time.time(), None, "", "failed"
+    record = delegate_recorder.of(name)
+    record.add("run", lead=rec.lead, model=Path(rec.model).name, tier=delegate_confined.tier(rec), edit=rec.edit, sandboxed=rec.sandboxed,
+               task=rec.task)
+    teller = delegate_notices.Teller(name, lambda about, text: bridge.post("status", text, subject=f"delegate notice: {about}"))
+    teller.start()
     try:
         delegate_grade.started(rec)
         answer = converse(rec, bridge, mine)
@@ -133,6 +145,8 @@ def run(name: str) -> int:
     except (Denied, NodeError, OSError, RuntimeError, ValueError, ImportError) as error:
         why = f"{type(error).__name__}: {error}"
         say(why)
+    finally:
+        teller.close()
     found, refused = (answer.published, answer.refused_writes) if answer else (None, ())
     detail = changes(state, found, refused, answer.review if answer else None)
     if answer and answer.untested:   # first, so a cut notice never drops it
@@ -145,8 +159,10 @@ def run(name: str) -> int:
     store.save_result(name, {**row, "state": state})
     delegate_grade.ended(name, state, row)
     store.set_status(name, state, why or row["detail"])
+    record.add("end", state=state, seconds=row["seconds"], turns=row["turns"],
+               detail="\n".join(each for each in (why, row["detail"]) if each))
     say(f"{state}: {row['turns']} turn(s), {row['seconds']}s")
-    _tell(bridge, state, row)
+    _tell(bridge, state, row, "handoff" if rec.card else "status")
     mine.revoke()
     if rec.workdir != rec.source and not rec.branch:
         shutil.rmtree(rec.workdir, ignore_errors=True)
