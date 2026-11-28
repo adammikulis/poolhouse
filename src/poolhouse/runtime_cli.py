@@ -9,6 +9,7 @@ a lead agent or a session.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import os
@@ -89,7 +90,7 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
     """The deploy plan an ensure, status or rollback command names, built from the recorded primary checkout."""
     if deploying and caller.marked() and session_identity.is_live_child(cwd=_checkout(args.checkout)):
         raise runtime_deploy.DeployError("a subagent starts no runtime deploy")
-    primary = runtime_trust.primary_for(_checkout(args.checkout), deploying=deploying)
+    primary = args._primary = runtime_trust.primary_for(_checkout(args.checkout), deploying=deploying)
     exception = getattr(args, "allow_unmerged", False)
     commit = runtime_deploy.resolve_commit(primary, getattr(args, "ref", "HEAD"))
     if deploying and caller.marked():
@@ -152,16 +153,14 @@ def _agent_context(label: str = "") -> bool:
     return bool(caller.marked() or label or any(os.environ.get(name) for name in (authority.AGENT_ENV, board_session.TOKEN_ENV, authority.SUBAGENT_ENV)))
 
 
-def _audited(args: argparse.Namespace, command: str, commit: str, result: str, detail: str = "", *, source: Path | None = None) -> None:
+def _audited(args: argparse.Namespace, command: str, commit: str, result: str, detail: str = "") -> None:
     """Record one deploy command. The caller is the live main agent the node authenticates for this process, never the name `--agent` supplies:
     an agent whose session cannot be authenticated is recorded as unavailable, and a command with no agent behind it needs no session at all."""
-    context, who = _agent_context(args.agent), ""
-    if context:
-        try:
-            who = authority.current_agent(cwd=source or runtime_trust.recorded_primary()).name
-        except (OSError, ValueError):
-            pass
-    runtime_trust.audit(command, commit, result, agent=who, acting=context, detail=detail)
+    who = "" if _agent_context(args.agent) else None
+    if who is not None:
+        with contextlib.suppress(OSError, ValueError):
+            who = authority.current_agent(cwd=getattr(args, "_primary", None) or runtime_trust.recorded_primary()).name
+    runtime_trust.audit(command, commit, result, agent=who, detail=detail)
 
 
 def _ensure(args: argparse.Namespace) -> int:
@@ -183,7 +182,7 @@ def _ensure(args: argparse.Namespace) -> int:
                 and (same := _documentation_refresh(plan)) is not None):
             detail = f"automatic documentation-only refresh omitted; built from {same.commit[:7]}"
             say(f"source {plan.commit[:7]}: {detail}")
-            _audited(args, "ensure --background", plan.commit, "documentation-refresh-omitted", detail, source=plan.checkout)
+            _audited(args, "ensure --background", plan.commit, "documentation-refresh-omitted", detail)
             return 0
         if settled:
             say(f"runtime {plan.commit[:7]} is {settled}")
@@ -194,7 +193,7 @@ def _ensure(args: argparse.Namespace) -> int:
             settled = "started"
             _start_background(_again(args))
             say(f"runtime {plan.commit[:7]} is building in the background; log: {runtime.directory() / 'ensure.log'}")
-        _audited(args, "ensure --background", plan.commit, settled, source=plan.checkout)
+        _audited(args, "ensure --background", plan.commit, settled)
         return 0
     if args.automatic_from:
         return 0 if runtime_coalesce.following(plan, lambda: _retarget(args), lambda planned: _run(args, planned)).ok else 1
@@ -232,8 +231,7 @@ def _planned(args: argparse.Namespace) -> runtime_deploy.Plan | None:
                 detail = ("unpublished source; no deployment: automatic documentation-only refresh omitted; "
                           f"built from {same.commit[:7]}")
                 say(f"source {prospective.commit[:7]}: {detail}")
-                _audited(args, "ensure --background", prospective.commit, "unpublished-documentation-refresh-omitted", detail,
-                         source=prospective.checkout)
+                _audited(args, "ensure --background", prospective.commit, "unpublished-documentation-refresh-omitted", detail)
                 return None
         say(f"{exc}; the refresh that follows its push builds it")
         return None
@@ -297,7 +295,7 @@ def _run(args: argparse.Namespace, plan: runtime_deploy.Plan) -> runtime_deploy.
             if plan.allow_unmerged and outcome.commit == plan.commit else ""
         outcome = _with_node(outcome, allowed, plan.boundary_wait_s)
         outcome = _with_broker(outcome)
-    _audited(args, "ensure", plan.commit, outcome.action, outcome.detail, source=plan.checkout)
+    _audited(args, "ensure", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="ensure")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
     return outcome
@@ -328,7 +326,7 @@ def _rollback(args: argparse.Namespace) -> int:
     previous = str(runtime_store.selection().get("commit", ""))
     plan = plan_from(args)
     outcome = runtime_deploy.rollback(plan, args.to)
-    _audited(args, "rollback", plan.commit, outcome.action, outcome.detail, source=plan.checkout)
+    _audited(args, "rollback", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="rollback to")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
     return 0 if outcome.ok else 1

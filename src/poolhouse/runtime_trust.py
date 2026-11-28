@@ -98,14 +98,14 @@ def ignore_redirects() -> list[str]:
     return warnings
 
 
-def audit(command: str, commit: str, result: str, *, agent: str = "", acting: bool = False, detail: str = "") -> bool:
+def audit(command: str, commit: str, result: str, *, agent: str | None = None, detail: str = "") -> bool:
     """Append a sealed activity record for one deploy command, naming the caller; True when it was written. Never raises.
 
-    `agent` is the authenticated agent behind the command and `acting` says that an agent is behind it at all, so an agent whose
-    session cannot be authenticated is recorded as unavailable. A command with neither is a person's at a terminal or the system's.
+    `agent` is the authenticated agent behind the command, "" for an agent whose session cannot be authenticated (recorded as
+    unavailable) and None for a command with no agent behind it, which is a person's at a terminal or the system's.
     """
-    terminal = not acting and at_terminal()
-    actor = f"agent:{agent}" if agent else "agent:unavailable" if acting else "person" if terminal else "system:runtime"
+    terminal = agent is None and at_terminal()
+    actor = f"agent:{agent}" if agent else "agent:unavailable" if agent == "" else "person" if terminal else "system:runtime"
     return writer.record(KIND, actor=actor, subject=commit, outcome=result,
-                         meta={"command": command, "agent": agent, "person": terminal, "caller": caller(),
+                         meta={"command": command, "agent": agent or "", "person": terminal, "caller": caller(),
                                "detail": detail[:DETAIL_LIMIT]})

@@ -54,7 +54,7 @@ def test_reviewed_native_operation_is_bound_to_primary_even_outside_it(native, m
 
 
 def test_explicit_plan_name_cannot_replace_the_actual_native_actor(native):
-    project, node, _, original = native
+    project, node, _, _ = native
     other = node.member("another-root", harness="codex")
     assert runtime_board.acting(project.root, other.name) is None
 
@@ -107,8 +107,9 @@ def audited(project, monkeypatch, *, label: str = "", commit: str = "a" * 40):
     """What `runtime_cli._audited` records for a command whose caller names itself `label`, run from the source `project`."""
     rows = []
     args = runtime_cli.GROUP.parser().parse_args(["ensure", "--checkout", str(project.root), *(["--agent", label] if label else [])])
+    args._primary = project.root
     monkeypatch.setattr(writer, "record", lambda _kind, **row: not rows.append(row))
-    runtime_cli._audited(args, "ensure", commit, "refused", source=project.root)
+    runtime_cli._audited(args, "ensure", commit, "refused")
     return rows
 
 
