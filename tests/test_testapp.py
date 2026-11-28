@@ -93,6 +93,32 @@ def test_unexpected_compiler_artifacts_are_not_executable(preparation):
             testapp.executable(output, build.target)
 
 
+def app_record(path):
+    return json.dumps({'reason': 'compiler-artifact', 'target': {'name': 'poolhouse-app', 'kind': ['bin']},
+                       'package_id': 'path+file:///app#poolhouse-app@0.3.0', 'profile': {'test': True}, 'executable': str(path)})
+
+
+@pytest.mark.parametrize('folder', ['debug/deps', 'debug/build/poolhouse-app/0123456789abcdef/out'])
+def test_the_executable_is_found_where_each_cargo_layout_puts_it(preparation, folder):
+    _, build, _ = preparation
+    made = build.target / folder / 'poolhouse_app-0123456789abcdef'
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b'built')
+    assert testapp.executable(app_record(made), build.target) == made
+
+
+@pytest.mark.parametrize('folder', [
+    'debug', 'release/deps', 'debug/build/poolhouse-app/out', 'debug/build/other/0123456789abcdef/out',
+    'debug/build/poolhouse-app/0123456789abcdef', 'debug/build/poolhouse-app/0123456789abcdef/out/more', '../outside/debug/deps'])
+def test_an_executable_anywhere_else_is_not_taken(preparation, folder):
+    _, build, _ = preparation
+    made = build.target / folder / 'poolhouse_app-0123456789abcdef'
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b'built')
+    with pytest.raises(testapp.testnode.BuildError, match='did not produce'):
+        testapp.executable(app_record(made), build.target)
+
+
 def test_cancelled_compilation_terminates_owned_process_group(monkeypatch):
     calls = []
     process = SimpleNamespace(returncode=None)
