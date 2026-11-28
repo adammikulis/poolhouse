@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,8 @@ class JobRunner:
         self.jobs: dict[str, Job] = {}
         self._queue: list[str] = []
         self._running: dict[str, subprocess.Popen] = {}
+        self._ends: dict[str, Callable[[], None]] = {}
+        """What ends every process of a running boxed job."""
         self._adopted: set[str] = set()
         self._starting: set[str] = set()
         self._recovered: set[str] = set()
@@ -461,7 +464,7 @@ class JobRunner:
             self.record(job)
             self._settled[job.id] = threading.Event()
             job_exit.clear(self.job_dir(job.id))
-            argv = job.argv
+            argv, start = job.argv, None
             if job.confined:
                 # The exit is recorded outside the box, in the runner's own folder, which the job does not write.
                 start = self._boxes.pop(job.id, None)
@@ -471,10 +474,13 @@ class JobRunner:
                     argv, env = start.wrap(job.argv), start.env
                 except RuntimeError as exc:   # no box can be made here now
                     raise LaunchInterrupted(f"another device's job starts only in its box: {exc}") from None
-            proc = subprocess.Popen(job_exit.command(self.job_dir(job.id), argv,
-                                                      setup=proof.setup() if proof else ''),
-                                    cwd=job.cwd or None, env=env, stdout=fh, stderr=subprocess.STDOUT,
-                                    **process_group_kwargs(), **({'pass_fds': proof.descriptors} if proof else {}))
+            popen = partial(subprocess.Popen, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
+                            cwd=job.cwd or None, env=env, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
+                            **process_group_kwargs(), **({'pass_fds': proof.descriptors} if proof else {}))
+            if start is None:
+                proc = popen()
+            else:
+                proc, self._ends[job.id] = start.started(popen)
             self._starting.discard(job.id)
             self._running[job.id] = proc
             job.state = "running"
@@ -536,6 +542,8 @@ class JobRunner:
             if job.state != "stopped":
                 job.state = "done" if rc == 0 else "failed"
         finally:
+            if end := self._ends.pop(job.id, None):
+                end()   # a boxed job that left its process group ends with the job too
             with self._studio_proof_lock:
                 self._studio_workers.pop(job.id, None)
             if job.id in self._running or not self._stop.is_set():

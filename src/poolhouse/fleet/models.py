@@ -202,8 +202,14 @@ class Models:
         wanted = name.strip()
         return next((row for row in self.all() if row.name == wanted), None)
 
+    def named(self, name: str) -> Model | None:
+        """The model a request names: the one the listing holds under exactly that name, else the weights file of exactly that filename
+        under the model folders (a component or a draft). The name is only ever compared with what is held, never opened as a path."""
+        return self.listed(name) or self._held_file(name.strip())
+
     def find(self, name: str) -> Model | None:
-        """The model file this machine holds under that name, or ``None``."""
+        """The model file this machine holds under that name or at that path, or ``None``. For the owner's own words only: a name that
+        came with a request goes to `named`."""
         found = hub.located(name.strip(), roots=self.roots, loose=True, min_size=MIN_SIZE)
         if found is None:
             return None
@@ -220,9 +226,11 @@ class Models:
         return Model(Path(path).name, Path(path), row['size_bytes'], row['mtime']) if row else None
 
     def find_draft(self, name: str) -> Model | None:
-        """A draft by its exact filename. Drafts are fetched, never listed."""
+        """A draft by its exact filename, directly in a model folder. Drafts are fetched, never listed; a path is no filename."""
+        if name != Path(name).name:
+            return None
         for root in self.roots:
-            path = root / Path(name).name
+            path = root / name
             if hub.DRAFT_MARK not in path.suffixes or not path.is_file():
                 continue
             stat = path.stat()

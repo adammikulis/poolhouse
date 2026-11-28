@@ -137,6 +137,10 @@ def devices(three_nodes, tmp_path, monkeypatch, request):  # noqa: F811
             threading.Thread(target=server.serve_forever, daemon=True).start()
             opened.append(Opened(None, service, runner, server, node, identity))
         three_nodes.serve(1, opened[0].server.server_port, opened[1].server.server_port, host=host)
+        for row in opened:   # each device's owner allows the calling device to run work on it: the node reads this isolated file
+            caller = Pool(row.node.state).authorize(three_nodes.ids[0].fingerprint).device
+            (row.node.state / 'shards.json').write_text(json.dumps(
+                {'enabled': False, 'python': '', 'repo': '', 'allowed': [caller], 'by': 'test', 'at_ms': 0}))
         for row in opened:
             row.transport = MemberExecution(Member.from_binding(Pool().authorize(row.identity.fingerprint)), lambda: True)
         yield opened, active

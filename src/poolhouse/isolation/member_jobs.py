@@ -13,8 +13,9 @@ isolation layer.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,13 +23,22 @@ from poolhouse import home as state_home
 from poolhouse.fleet.member_view import OUT, job_folder
 from poolhouse.isolation import toolchain
 from poolhouse.isolation.profile import interpreter_programs, interpreter_reads
-from poolhouse.sandbox import Net, Policy, SandboxUnavailable, backend
+from poolhouse.log import warn
+from poolhouse.sandbox import Net, Policy, SandboxUnavailable, backend, process_tree
+from poolhouse.sandbox.hold import Hold
 from poolhouse.sandbox.policy import Limits
 
 __all__ = ["Confined", "confine", "policy", "unavailable"]
 
 
 SEARCH_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+CLOSED = ("/opt", "/private/etc")
+"""System folders another device's job does not read on top of the open box's private trees: what this computer's owner installed and set up.
+The interpreter's own folders inside them are granted, and so still read."""
+LIBRARIES = ("/opt/homebrew/Cellar", "/opt/homebrew/opt", "/opt/homebrew/lib")
+"""Homebrew's installed programs, inside `CLOSED`, still read: an interpreter built on this computer loads its libraries from them."""
+END_STALL_S = 10.0
+"""Seconds without one of an ended job's processes going after which the wait for the rest is given up and they are named."""
 
 
 def _package_root() -> str:
@@ -40,7 +50,7 @@ def _code() -> tuple[str, ...]:
     """What the interpreter and Poolhouse's code are read from: the interpreter's prefixes and the folder the `poolhouse` package is imported
     from. A folder that holds this account's home, or is it, is never granted: that would give the job every file of the owner."""
     person = Path(os.path.realpath(state_home.user_home()))
-    found = [*interpreter_reads(), *toolchain.interpreter_trees(), _package_root()]
+    found = [*interpreter_reads(), *toolchain.interpreter_trees(), _package_root(), *(each for each in LIBRARIES if os.path.isdir(each))]
     return tuple(dict.fromkeys(each for each in found if not person.is_relative_to(each)))
 
 
@@ -60,7 +70,7 @@ def policy(member_home: Path, job_id: str, *, shared: Path | None = None, hidden
     env = {"PATH": SEARCH_PATH, "HOME": str(member_home), "TMPDIR": str(temporary), "PYTHONUNBUFFERED": "1",
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": _package_root(), "POOLHOUSE_JOB_ID": job_id,
            "POOLHOUSE_JOB_DIR": str(out), "POOLHOUSE_FILES_ROOT": str(member_home), "POOLHOUSE_OUT": str(out)}
-    private = (*toolchain.private_trees(), *toolchain.tool_credentials(), *(os.path.realpath(each) for each in hidden))
+    private = (*toolchain.private_trees(), *toolchain.tool_credentials(), *CLOSED, *(os.path.realpath(each) for each in hidden))
     return Policy(f"member-job-{job_id}", read=(str(member_home), *reads), write=(str(member_home / OUT),), exec=interpreter_programs(),
                   net=Net.deny(), env=env, limits=Limits(wall_seconds=None, output_bytes=None), open=opened,
                   private=private if opened else ())
@@ -80,6 +90,25 @@ class Confined:
         if not state.ok:
             raise SandboxUnavailable(state.reason)
         return chosen.wrap(command, self.box.validated()).argv
+
+    def started(self, popen: Callable[..., subprocess.Popen]) -> tuple[subprocess.Popen, Callable[[], None]]:
+        """The process ``popen`` starts, followed from before its first instruction, and what ends every process it started: one that
+        called ``setsid`` is in no group a stop reaches. Only processes seen to descend from it are signalled (`sandbox.process_tree`)."""
+        followed: list[process_tree.Tree] = []
+        hold = Hold(lambda pid: followed.append(process_tree.follow(pid)))
+        try:
+            proc = popen(preexec_fn=hold.wait)
+        finally:
+            hold.finish()
+
+        def end() -> None:
+            for tree in followed:
+                left = process_tree.end(tree, stalled=END_STALL_S).survivors
+                process_tree.release(tree)
+                if left:
+                    warn(f"processes of another device's job are still running: {', '.join(map(str, left))}")
+
+        return proc, end
 
 
 def confine(member_home: Path, job_id: str, *, shared: Path | None = None, hidden: Sequence[Path] = ()) -> Confined:

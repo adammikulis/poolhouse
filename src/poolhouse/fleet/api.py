@@ -301,7 +301,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if sched is not None and not sched["available"]:
                     status = {**status, "free": 0}
                 root = getattr(daemon.ui, "root", None)
-                proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root else ""
+                # The proof is this daemon's signature under its owner's secret, so another device is given none.
+                proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root and not self._requester() else ""
                 self._send(200, {"ok": True, "name": self._name(), **({"proof": proof} if proof else {}),
                                  **status, **report(),
                                  **({"availability": sched} if sched else {}),
@@ -328,7 +329,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     self._send(501, {"error": "no model store on this daemon"})
                     return
                 wanted = urllib.parse.unquote(path[len("/models/"):])
-                found = models.find(wanted) or models.find_draft(wanted)
+                found = models.named(wanted) or models.find_draft(wanted)
                 if found is None:
                     self._send(404, {"error": f"no model called {wanted!r}"})
                     return
@@ -480,7 +481,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             except ValueError:
                 self._send(400, {"error": "the body is not JSON"})
                 return
-            status, payload = decide.answer(asked)
+            status, payload = decide.answer(asked, member=bool(self._requester()))
             self._send(status, payload)
 
         def do_POST(self) -> None:
@@ -547,6 +548,10 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
         def _post_speech(self, body, parsed):
             if parsed.path == "/speech/transcribe":
                 want = urllib.parse.parse_qs(parsed.query)
+                if want.get("provider") and self._requester():
+                    # Naming one stops the provider the owner is using and starts another.
+                    self._send(403, {"error": f"{self._name()} chooses the speech provider for another device"})
+                    return
                 try:
                     heard = transcribe(body,
                                        provider=want.get("provider", [""])[0] or None,
@@ -713,7 +718,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if not wanted:
                     self._send(400, {"error": "name the model"})
                     return
-                found = models.find(wanted)
+                found = models.named(wanted)
                 if found is None:
                     self._send(404, {"error": f"no model called {wanted!r} on this "
                                               f"machine"})

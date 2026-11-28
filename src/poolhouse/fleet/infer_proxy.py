@@ -60,6 +60,12 @@ class InferProxy:
         if port is None:
             self._send(503, {"error": "no model server is running on this machine"})
             return True
+        if self.command not in ("GET", "HEAD") and self._requester():
+            try:
+                body = member_view.call_body(parsed.path, self.headers.get("Content-Type", ""), body or b"")
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return True
 
         upstream = urllib.request.Request(
             f"http://127.0.0.1:{port}{rest}", data=body or None, method=self.command)
@@ -67,7 +73,7 @@ class InferProxy:
             upstream.add_header("Authorization", f"Bearer {leased}")
         for name, value in self.headers.items():
             if name.lower() in ("authorization", "host", "content-length",
-                                "connection", "x-poolhouse-ui", "accept-encoding"):
+                                "connection", "x-poolhouse-ui", "accept-encoding", "transfer-encoding", "content-encoding"):
                 continue
             upstream.add_header(name, value)
         if body:

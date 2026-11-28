@@ -23,12 +23,13 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from poolhouse.files import promote
+from poolhouse.net import inline_media
 
 from .files import safe_relpath, stream_digest
 from .jobs import DaemonError
 
-__all__ = ["JOBS", "MEMBERS", "OUT", "SHARED", "file_path", "home", "in_home", "job_folder", "linkless", "open_mine", "owns", "slots",
-           "upload"]
+__all__ = ["JOBS", "MEMBERS", "OUT", "SHARED", "call_body", "file_path", "home", "in_home", "job_folder", "linkless", "open_mine", "owns",
+           "slots", "upload"]
 
 JOBS = "jobs"
 MEMBERS = "members"
@@ -225,6 +226,22 @@ def upload(files_root: Path, requester: str, relpath: str, body: bytes, *, offse
             return 200, {"ok": True, "path": relpath, "bytes": size, "sha256": got}, {}
     finally:
         os.close(folder)
+
+
+def call_body(path: str, content_type: str, body: bytes) -> bytes:
+    """What a member's model call to ``path`` is passed on with: an uploaded recording as it is, else a JSON object whose pictures, sound
+    and files are inside it (`net.inline_media`), written out again so that the model server reads exactly what was checked. `ValueError`
+    for anything else."""
+    if path == "/v1/audio/transcriptions" and content_type.startswith("multipart/form-data"):
+        return body
+    try:
+        asked = json.loads(body)
+    except (ValueError, RecursionError):
+        raise ValueError("another device's model call is a JSON object") from None
+    if not isinstance(asked, dict):
+        raise ValueError("another device's model call is a JSON object")
+    inline_media.check(asked)
+    return json.dumps(asked).encode()
 
 
 def slots(raw: bytes) -> bytes:

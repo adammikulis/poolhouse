@@ -16,6 +16,10 @@ from .studio_transport import MemberExecution
 
 PREFIX = "/studio/v1/"
 _INITIALIZE = threading.Lock()
+NOT_ALLOWED = ("This device runs another device's workflow only when its owner allows it. On this device: "
+               "python -m poolhouse.testfarm.consent allow DEVICE")
+REVERSE = ("authorize", "decision-authorize")
+"""Actions a device this one sent work to asks about that work; they run nothing here."""
 
 
 def _admitted(ui, source: str, dispatch: str) -> bool:
@@ -24,6 +28,16 @@ def _admitted(ui, source: str, dispatch: str) -> bool:
         return False
     try:
         return studio_pool.current(ui.pool) == pool and studio_pool.of_service(ui.pool, certificate) == pool
+    except PermissionError:
+        return False
+
+
+def _runs_here(ui, source: str, dispatch: str) -> bool:
+    """Whether ``source`` is still in the pool and may have its work run on this device (`service_pool.Pool.code_allowed`)."""
+    if not _admitted(ui, source, dispatch):
+        return False
+    try:
+        return ui.pool.code_allowed(source.split(":", 1)[0])
     except PermissionError:
         return False
 
@@ -48,7 +62,7 @@ def _origin(ui, source: str, dispatch: str, spec_digest: str) -> bool:
 def service(ui):
     with _INITIALIZE:
         if getattr(ui, "studio_executions", None) is None:
-            ui.studio_executions = DeviceExecutions(ui, lambda source, dispatch: _admitted(ui, source, dispatch),
+            ui.studio_executions = DeviceExecutions(ui, lambda source, dispatch: _runs_here(ui, source, dispatch),
                                                   lambda source, dispatch, digest: _origin(ui, source, dispatch, digest))
         return ui.studio_executions
 
@@ -69,12 +83,16 @@ def answer(handler, ui, path: str, body=None) -> bool:
     if not _admitted(ui, source, ""):
         handler._send(403, {"error": "This device is no longer a member of the selected pool."})
         return True
+    action = path.removeprefix(PREFIX + "executions/")
+    runs = path.startswith(PREFIX + "resources/") or not (action in REVERSE or action == "validate" or action in producer_member.ACTIONS)
+    if runs and not _runs_here(ui, source, ""):
+        handler._send(403, {"error": NOT_ALLOWED})
+        return True
     try:
         if path.startswith(PREFIX + "resources/"):
             return _resource(handler, service(ui), source, path, body)
         if handler.command != "POST":
             raise ValueError("Device execution uses sealed typed requests.")
-        action = path.removeprefix(PREFIX + "executions/")
         if producer_member.answer(handler, ui, pool, action, body):
             return True
         request = json.loads(body or b"{}")

@@ -1,8 +1,8 @@
 {
- "surfaces": 915,
+ "surfaces": 916,
  "by_status": {
-  "covered": 574,
-  "partial": 196,
+  "covered": 576,
+  "partial": 195,
   "uncovered": 51,
   "n/a": 94,
   "unmapped": 0
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 58,
+   "covered": 59,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 122,
+   "covered": 123,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -101,7 +101,7 @@
   },
   "spawn": {
    "covered": 102,
-   "partial": 72,
+   "partial": 71,
    "uncovered": 0,
    "n/a": 3,
    "unmapped": 0
@@ -4255,6 +4255,21 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:runtime_cli.py:_gated",
+   "kind": "human",
+   "source": "runtime_cli.py:_gated",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:runtime_deploy.py:prepare_root",
    "kind": "human",
    "source": "runtime_deploy.py:prepare_root",
@@ -4270,9 +4285,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:runtime_launchers.py:install",
+   "id": "human:runtime_deploy.py:switch",
    "kind": "human",
-   "source": "runtime_launchers.py:install",
+   "source": "runtime_deploy.py:switch",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4285,9 +4300,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:runtime_trust.py:authorize",
+   "id": "human:runtime_launchers.py:install",
    "kind": "human",
-   "source": "runtime_trust.py:authorize",
+   "source": "runtime_launchers.py:install",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -8459,9 +8474,10 @@
     "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
     "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
     "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
-    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
    ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer/*",
@@ -8475,9 +8491,10 @@
     "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
     "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
     "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
-    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
    ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer?*",
@@ -8491,9 +8508,10 @@
     "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
     "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
     "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
-    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
    ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
   },
   {
    "id": "route:fleet/infer_proxy.py:/slots",
@@ -8507,9 +8525,10 @@
     "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
     "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
     "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
-    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
    ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
   },
   {
    "id": "route:fleet/initial_setup_routes.py:/ui/setup/initial",
@@ -8616,6 +8635,23 @@
     "tests/test_redteam_person_session.py::test_an_uncredentialed_session_cannot_hand_out_a_ticket"
    ],
    "note": "Actual Fleet sockets give a ticket only to a request carrying the daemon's launch secret with no browser Origin, or to a credentialed session; wrong secrets back off, tickets are capped, spent once, expire, and an uncredentialed session cannot hand one out"
+  },
+  {
+   "id": "route:fleet/member_view.py:/v1/audio/transcriptions",
+   "kind": "route",
+   "source": "fleet/member_view.py:call_body",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
   },
   {
    "id": "route:fleet/onboard/bootstrap.py:manifest",
@@ -9320,9 +9356,10 @@
    "tests": [
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
-    "tests/test_studio_transfer.py"
+    "tests/test_studio_transfer.py",
+    "tests/test_node_member_compute.py::test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it"
    ],
-   "note": "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
+   "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },
   {
    "id": "route:fleet/studio_device_routes.py:/studio/v1/resources/*",
@@ -9334,9 +9371,10 @@
    "tests": [
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
-    "tests/test_studio_transfer.py"
+    "tests/test_studio_transfer.py",
+    "tests/test_node_member_compute.py::test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it"
    ],
-   "note": "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
+   "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },
   {
    "id": "route:fleet/studio_native_picks.py:/ui/studio/native-picks/*",
@@ -11201,18 +11239,6 @@
    "id": "spawn:fleet/hardware.py:_sysctl",
    "kind": "spawn",
    "source": "fleet/hardware.py:_sysctl",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:fleet/jobs.py:JobRunner._launch_process",
-   "kind": "spawn",
-   "source": "fleet/jobs.py:JobRunner._launch_process",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",

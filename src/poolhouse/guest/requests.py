@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from poolhouse.net import inline_media
+
 __all__ = ["ROUTES", "clean"]
 
 _SAMPLING = ("temperature", "top_p", "top_k", "min_p", "seed", "presence_penalty", "frequency_penalty", "repeat_penalty")
@@ -24,38 +26,6 @@ ROUTES: dict[str, tuple[tuple[str, ...], str]] = {
 """Each path a guest may POST to: the fields it passes on, and the field that bounds the reply ("" where nothing is generated)."""
 
 _ASKED_LIMIT = ("max_tokens", "max_completion_tokens", "max_output_tokens")
-_LINKS = ("image_url", "video_url", "audio_url", "file_url")
-MOST_DEPTH = 64
-
-
-def _held_here(value: object) -> bool:
-    if isinstance(value, dict):
-        value = value.get("url", value.get("data"))
-        if value is None:
-            return True
-    return isinstance(value, str) and value.startswith("data:")
-
-
-def _check(value: Any, depth: int = 0) -> None:
-    if depth > MOST_DEPTH:
-        raise ValueError("the request is nested too deeply")
-    if isinstance(value, list):
-        for one in value:
-            _check(one, depth + 1)
-        return
-    if not isinstance(value, dict):
-        return
-    if "$ref" in value and isinstance(value["$ref"], str) and not value["$ref"].startswith("#"):
-        raise ValueError("a schema may refer only to itself")
-    media = str(value.get("type", "")) in ("image", "image_url", "input_image", "input_file", "document", "video_url", "input_video")
-    for key, one in value.items():
-        if key in _LINKS and not _held_here(one):
-            raise ValueError("pictures, sound and files are sent inside the request, never as a link")
-        if media and ((key == "url" and not _held_here(one))
-                      or (key == "source" and not (isinstance(one, dict) and one.get("type") in ("base64", "text")))):
-            raise ValueError("pictures, sound and files are sent inside the request, never as a link")
-        if not (key == "input" and value.get("type") == "tool_use"):   # a tool call's own arguments are data, read by nobody here
-            _check(one, depth + 1)
 
 
 def clean(path: str, raw: bytes, most_output: int) -> bytes:
@@ -69,7 +39,7 @@ def clean(path: str, raw: bytes, most_output: int) -> bytes:
     if not isinstance(asked, dict):
         raise ValueError("the request is a JSON object")
     sent = {key: asked[key] for key in fields if key in asked}
-    _check(sent)
+    inline_media.check(sent)
     if bound:
         wanted = next((asked[k] for k in _ASKED_LIMIT if type(asked.get(k)) is int and asked[k] > 0), most_output)
         sent[bound] = min(wanted, most_output)

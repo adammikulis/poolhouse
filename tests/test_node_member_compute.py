@@ -4,10 +4,18 @@ job, files and a chat from the first device on the second, and nothing there tha
 The model server behind the second daemon is the marked canned one: what is tested is who reaches it and what of it they are shown.
 """
 
+import contextlib
 import json
+import os
+import signal
+import subprocess
 import sys
 import threading
-from dataclasses import dataclass
+import time
+import urllib.parse
+import uuid
+from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -15,18 +23,33 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from remote_client_support import RemoteClientServer
 from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
-from poolhouse import http, node_health
+from poolhouse import http, node_health, sealing
 from poolhouse.board.service_binding import Keeper
-from poolhouse.fleet import api, chat, chat_routes, roster, service_pool, tls
+from poolhouse.fleet import api, app_identity, chat, chat_routes, deciding, roster, service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
+from poolhouse.fleet.models import Models
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
 from poolhouse.isolation import member_jobs, toolchain
 from poolhouse.testing.canned import CannedServer, marked
 
 OWNERS = "owners-own-text"
+
+
+class NoModelStarted:
+    """Stands where the daemon starts a model server and starts none: it records what it was asked to start. Plumbing only."""
+
+    def __init__(self):
+        self.asked = []
+
+    def already(self, name):
+        return None
+
+    def start(self, path, settings):
+        self.asked.append(str(path))
+        raise RuntimeError("canned: this plumbing test starts no model")
 
 
 @dataclass
@@ -38,6 +61,10 @@ class Used:
     files: object
     model: CannedServer
     owners_job: str
+    nodes: object = None
+    ui: object = None
+    store: object = None
+    hosting: NoModelStarted = field(default_factory=NoModelStarted)
 
 
 def refused_without_the_grant(nodes) -> None:
@@ -61,8 +88,14 @@ def used(two_nodes, tmp_path):  # noqa: F811
     serving = Serving(tmp_path / "serving.json")
     serving.register(model.port, ["canned.gguf"])
     pool = service_pool.Pool(nodes.b.state)
+    store = tmp_path / "models"
+    store.mkdir()
+    hosting = NoModelStarted()
+    (tmp_path / "b" / "ui").mkdir()
+    ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
-                    service_identity=lambda: nodes.idb, command=list, fetcher=Fetcher(files), member_jobs=member_jobs)
+                    service_identity=lambda: nodes.idb, command=list, fetcher=Fetcher(files), member_jobs=member_jobs, ui=ui,
+                    models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving))
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -76,8 +109,10 @@ def used(two_nodes, tmp_path):  # noqa: F811
         (files / "owner.txt").write_text(OWNERS)
         owners = runner.label(runner.submit("owners", [sys.executable, "-c", f"print({OWNERS!r})"], str(files)), "local")
         [member] = Member.discover(pool=service_pool.Pool(nodes.a.state), identity=nodes.ida)
-        yield Used(member, runner, files, model, owners.id)
+        yield Used(member, runner, files, model, owners.id, nodes, ui, store, hosting)
     finally:
+        if executions := getattr(ui, "studio_executions", None):
+            executions.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
@@ -317,3 +352,156 @@ def test_a_member_does_not_pause_measure_or_download_on_the_device(used):
         with pytest.raises(MemberError, match="403"):
             used.member._json("POST", path, body)
     assert used.runner.jobs[used.owners_job].state != "stopped"
+
+
+def sealed(member, path, body):
+    """``body`` posted to ``path`` as a device execution request is: sealed, with the answer sealed too."""
+    return member._request("POST", path, data=json.dumps(body).encode(),
+                           options=http.Options(headers={sealing.HEADER: "2", "Content-Type": "application/json"}))
+
+
+def test_a_member_names_a_model_and_never_opens_a_path(used, tmp_path):
+    token = used.runner.root / "token"
+    token.write_text(OWNERS)
+    another = used.files / "members" / "another" / "theirs.txt"
+    another.parent.mkdir(parents=True)
+    another.write_text(OWNERS)
+    for path in (used.files / "owner.txt", token, another):
+        with pytest.raises(MemberError, match="404"):
+            used.member._request("GET", "/models/" + urllib.parse.quote(str(path.resolve()), safe=""))
+        with pytest.raises(MemberError, match="404"):
+            used.member._json("POST", "/serve", {"model": str(path.resolve())})
+    assert used.hosting.asked == []
+    weights = marked("weights").encode().ljust(2 << 20, b".")
+    (used.store / "canary.gguf").write_bytes(weights)
+    assert used.member._request("GET", "/models/canary.gguf")[1] == weights
+    with pytest.raises(MemberError, match="404"):   # a part of a name is no name
+        used.member._json("POST", "/serve", {"model": "canar"})
+    with pytest.raises(MemberError, match="502"):
+        used.member._json("POST", "/serve", {"model": "canary.gguf"})
+    assert used.hosting.asked == [str(used.store / "canary.gguf")]
+
+
+def test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it(used):
+    asked = {"dispatch_id": "a" * 64, "spec_digest": "b" * 64}
+    for path in ("executions/submit", "executions/status", f"resources/{'a' * 64}/{'c' * 64}/begin"):
+        with pytest.raises(MemberError, match="owner allows it"):
+            sealed(used.member, "/studio/v1/" + path, asked)
+    assert not (used.files / "studio-device-resources").exists()
+    state = used.nodes.b.state
+    device = service_pool.Pool(state).authorize(used.nodes.ida.fingerprint).device
+    # the node reads its code allow list at every request; this is the isolated node's own file
+    (state / "shards.json").write_text(json.dumps({"enabled": False, "python": "", "repo": "", "allowed": [device], "by": "test", "at_ms": 0}))
+    with pytest.raises(MemberError) as refused:
+        sealed(used.member, "/studio/v1/executions/status", asked)
+    assert "owner allows it" not in str(refused.value) and "403" not in str(refused.value), refused.value
+    assert (used.files / "studio-device-resources").is_dir()
+
+
+def test_a_members_job_is_given_none_of_the_daemons_input(used, tmp_path):
+    typed = tmp_path / "typed.txt"
+    typed.write_text(OWNERS)
+    kept = os.dup(0)
+    try:
+        with typed.open() as handle:
+            os.dup2(handle.fileno(), 0)
+            job = used.member.submit([sys.executable, "-c", "import sys; print('got[' + sys.stdin.read() + ']')"], name="stdin")
+            done, log = finished(used.member, job, tmp_path)
+    finally:
+        os.dup2(kept, 0)
+        os.close(kept)
+    assert done["state"] == "done" and "got[]" in log, log
+
+
+def running(pid, marker):
+    """Whether ``pid`` is still the live process whose command names ``marker``."""
+    said = subprocess.run(["ps", "-o", "stat=,command=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout
+    return marker in said and not said.lstrip().startswith("Z")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's job is followed by the kernel's fork reports, which macOS sends")
+@pytest.mark.parametrize("ending", ["stopped", "done"])
+def test_a_process_that_left_a_members_job_group_ends_with_the_job(used, tmp_path, ending):
+    marker = f"poolhouse-test-{uuid.uuid4().hex}"
+    probe = (
+        "import subprocess, sys, time\n"
+        f"left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)  # {marker}'], start_new_session=True,\n"
+        "                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        "time.sleep(1)\n"
+        "print('left', left.pid, flush=True)\n"
+        f"time.sleep({120 if ending == 'stopped' else 1})\n")
+    job = used.member.submit([sys.executable, "-c", probe], name=ending)
+    pid, until = 0, time.monotonic() + 60
+    while not pid and time.monotonic() < until:
+        words = used.member.log(job["id"]).split()
+        pid = int(words[words.index("left") + 1]) if "left" in words else 0
+        time.sleep(0.1)
+    assert pid, used.member.log(job["id"])
+    try:
+        if ending == "stopped":
+            used.member.stop(job["id"])
+        done, log = finished(used.member, job, tmp_path)
+        assert done["state"] == ending, log
+        until = time.monotonic() + 30
+        while running(pid, marker) and time.monotonic() < until:
+            time.sleep(0.1)
+        assert not running(pid, marker), f"process {pid} outlived its job"
+    finally:
+        if running(pid, marker):   # only the process this test's own job started, known by its pid and marker
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the open box is macOS's")
+def test_a_members_job_reads_none_of_what_the_owner_installed_or_set_up(used, tmp_path):
+    probe = (
+        "import os, pathlib\n"
+        "said = []\n"
+        "for ask in (lambda: os.listdir('/opt'), lambda: pathlib.Path('/private/etc/hosts').read_text(), lambda: os.listdir('/private/etc')):\n"
+        "    try: ask(); said.append('read')\n"
+        "    except OSError: said.append('refused')\n"
+        "print('|'.join(said))\n")
+    done, log = finished(used.member, used.member.submit([sys.executable, "-c", probe], name="system"), tmp_path)
+    assert done["state"] == "done", log
+    assert "refused|refused|refused" in log, log
+
+
+def test_a_members_model_call_names_nothing_outside_itself(used):
+    def call(content):
+        body = {"model": "canned.gguf", "messages": [{"role": "user", "content": content}]}
+        return used.member._request("POST", "/infer/v1/chat/completions", data=json.dumps(body).encode(),
+                                    options=http.Options(headers={"Content-Type": "application/json"}))
+
+    before = len(used.model.requests)
+    for content in ([{"type": "image_url", "image_url": {"url": "http://192.0.2.9/canary.png"}}],
+                    [{"type": "image_url", "image_url": "/private/etc/hosts"}],
+                    [{"type": "image", "image": str(used.files / "owner.txt")}]):
+        with pytest.raises(MemberError, match="400"):
+            call(content)
+    assert len(used.model.requests) == before
+    assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}])[0] == 200
+    assert len(used.model.requests) == before + 1
+
+
+def test_a_member_is_given_no_proof_that_it_is_this_daemon(used):
+    _, body, _ = used.member._request("GET", "/health", options=http.Options(headers={app_identity.HEADER: "ab" * 32}))
+    assert json.loads(body)["ok"] is True and "proof" not in json.loads(body)
+
+
+def test_a_member_chooses_neither_the_speech_provider_nor_the_decision_backend(used, monkeypatch):
+    asked = []
+
+    def recorded(*args, **kwargs):
+        asked.append(kwargs)
+        raise ValueError("canned: this plumbing test runs no model")
+
+    monkeypatch.setattr(api, "transcribe", recorded)
+    monkeypatch.setattr(deciding.router, "decide", recorded)
+    with pytest.raises(MemberError, match="403"):
+        used.member._request("POST", "/speech/transcribe?provider=canary", data=b"canary")
+    with pytest.raises(MemberError, match="403"):
+        used.member._json("POST", "/decide", {"question": "q", "options": ["a", "b"], "backend": "pointer"})
+    assert asked == []
+    with pytest.raises(MemberError, match="400"):   # with no backend named, the question reaches this device's own
+        used.member._json("POST", "/decide", {"question": "q", "options": ["a", "b"]})
+    assert len(asked) == 1
