@@ -45,11 +45,11 @@ def file_digest(path: Path) -> str:
     return digest
 
 
-def handle_digest(handle: BinaryIO) -> str:
+def stream_digest(stream: BinaryIO) -> str:
     """sha256 of an open file, read in fixed pieces from its start."""
-    handle.seek(0)
+    stream.seek(0)
     digest = hashlib.sha256()
-    while chunk := handle.read(FILE_CHUNK):
+    while chunk := stream.read(FILE_CHUNK):
         digest.update(chunk)
     return digest.hexdigest()
 

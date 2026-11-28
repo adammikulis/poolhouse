@@ -16,13 +16,14 @@ the pre-commit check. The checkers keep their results per file, and pyright's pe
 machine-local cache under the temporary directory, so an edit re-reads the files it can change and the counts
 equal a full run; `POOLHOUSE_GATES_FULL=1` ignores the cache.
 
-`scripts/hooks/budgets-only-fall` closes the other door: a staged `budgets.json` whose numbers rose is refused
-whatever wrote it, and a metric dropped from the file counts as a rise, because the next `--update` puts it back
-at whatever the tree holds. An agent is refused outright; `POOLHOUSE_BUDGET_RISE=yes` is for the owner's own
-commit. The pre-commit chain is opt-in, so `ci.yml` runs the same check with `--against` the pull request's base.
-When `budgets.json` cannot be read at the base (absent, not JSON, or the base commit not fetched) the hook prints
-`ratchet not checked` with the reason; against a revision it exits 1, and a commit whose staged copy is unreadable
-is refused, while a commit over an unreadable `HEAD` copy goes on after the notice.
+`scripts/hooks/budgets-only-fall` closes the other door: it fails on a `budgets.json` whose numbers rose whatever
+wrote it, and a metric dropped from the file counts as a rise, because the next `--update` puts it back at whatever
+the tree holds. No commit is stopped by it or by `scripts/hooks/budgets`: the pre-commit hook reports both and lets
+the commit through, and the `gates` job of `ci.yml`, a required check on the development branch, runs both with
+`--against` the pull request's base, so a rise or a new site (also one a stale number still allows) fails the pull
+request. `POOLHOUSE_BUDGET_RISE=yes` is for the owner's own commit. When `budgets.json` cannot be read at the base
+(absent, not JSON, or the base commit not fetched) the hook prints `ratchet not checked` with the reason and exits 1
+against a revision or for an unreadable staged copy; over an unreadable `HEAD` copy it exits 0 after the notice.
 
 ## What the gates do not read
 

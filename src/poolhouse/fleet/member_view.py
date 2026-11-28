@@ -24,7 +24,7 @@ from typing import Any, BinaryIO
 
 from poolhouse.files import promote
 
-from .files import handle_digest, safe_relpath
+from .files import safe_relpath, stream_digest
 from .jobs import DaemonError
 
 __all__ = ["JOBS", "MEMBERS", "OUT", "SHARED", "file_path", "home", "in_home", "job_folder", "linkless", "open_mine", "owns", "slots",
@@ -214,7 +214,7 @@ def upload(files_root: Path, requester: str, relpath: str, body: bytes, *, offse
             size = os.fstat(fd).st_size
             if not complete:
                 return 200, {"ok": True, "partial": relpath + ".part", "bytes": size}, {}
-            got = handle_digest(held_file)
+            got = stream_digest(held_file)
             if want and not hmac.compare_digest(got, want):
                 os.unlink(partial, dir_fd=folder)
                 return 422, {"error": "checksum mismatch, upload discarded", "expected": want, "got": got}, {}

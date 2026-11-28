@@ -54,8 +54,8 @@ from .files import (
     FILE_CHUNK,
     Fetcher,
     file_digest,
-    handle_digest,
     remember_digest,
+    stream_digest,
 )
 from .framing import (
     MOST_BODY,
@@ -209,7 +209,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header(DIGEST_HEADER, file_digest(target) if handle is None else handle_digest(handle))
+            self.send_header(DIGEST_HEADER, file_digest(target) if handle is None else stream_digest(handle))
             if ranged:
                 self.send_header("Content-Range", f"bytes {start}-{last}/{size}")
             self.end_headers()

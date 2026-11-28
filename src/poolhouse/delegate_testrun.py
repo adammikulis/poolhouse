@@ -4,9 +4,10 @@ than the work. Read from the command's text, its output and its exit status; not
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
-__all__ = ["read"]
+__all__ = ["read", "runs"]
 
 COMMAND = re.compile(
     r"(?:\A|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)*(?:(?:timeout|nice|env|time)\s+(?:-?\w+\s+)*?)?"
@@ -88,6 +89,11 @@ def _setup(output: str, status: int | None, counts: dict[str, int]) -> str:
     if not counts.get("passed") or counts.get("errors"):
         return _line(output, SETUP)
     return ""
+
+
+def runs(words: Sequence[str]) -> bool:
+    """Whether one command, as its words after the shell's quotes are read, runs a test program."""
+    return bool(COMMAND.match(" ".join(re.sub(r"\s", "_", word) for word in words)[:LINE]))
 
 
 def read(command: str, output: str, status: int | None) -> dict[str, Any] | None:
