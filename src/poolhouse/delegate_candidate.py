@@ -4,6 +4,7 @@ found by comparing a folder with the copy taken before the work."""
 from __future__ import annotations
 
 import difflib
+import hashlib
 import os
 import re
 import shutil
@@ -20,7 +21,7 @@ from poolhouse.coding_workspace import Change, between
 from poolhouse.guard import harnesses
 from poolhouse.isolation import publication
 
-__all__ = ["Edit", "Folder", "carry", "changed", "diff", "edits", "git", "instructs", "listed", "size", "staged"]
+__all__ = ["Edit", "Folder", "carry", "changed", "diff", "edits", "git", "instructs", "listed", "made", "size", "staged", "stamp"]
 
 SHOWN_BYTES = 512 << 10
 """The largest file whose lines a change shows; a larger one, or one that is not text, is only named."""
@@ -62,6 +63,28 @@ def edits(before: Path, after: Path, changes: Sequence[Change]) -> list[Edit]:
     """``changes`` as files under the two captured folders."""
     return [Edit(name, None if each.before is None else before / name, None if each.after is None else after / name)
             for each, name in ((each, os.fsdecode(each.path)) for each in changes)]
+
+
+def made(box: Any) -> list[Edit]:
+    """What the confinement ``box`` holds changed now, from the project it was given."""
+    captured, _made = staged(box)
+    base = box.session.base
+    return edits(base.directory, captured.directory, changed(base, captured))
+
+
+def stamp(found: Sequence[Edit]) -> str:
+    """One short name for what the changed files ``found`` are now: it differs once any of them, or which they are, does."""
+    digest = hashlib.sha256()
+    for each in sorted(found, key=lambda edit: edit.path):
+        side = each.after
+        if side is None:
+            held = b"-"
+        elif side.is_symlink():
+            held = b"l" + os.fsencode(side.readlink())
+        else:
+            held = (b"x" if side.stat().st_mode & 0o111 else b"f") + hashlib.sha256(side.read_bytes()).digest()
+        digest.update(os.fsencode(each.path) + b"\0" + held + b"\0")
+    return digest.hexdigest()[:16]
 
 
 def _inside(root: Path, name: str) -> Path | None:

@@ -244,15 +244,6 @@ def needs(root: Path) -> list[str]:
     return found
 
 
-def _events(name: str) -> list[dict[str, Any]]:
-    found: list[dict[str, Any]] = []
-    after, more = 0, True
-    while more:
-        page, after, more = delegate_record.read(name, after)
-        found += page
-    return found
-
-
 def _peak(events: list[dict[str, Any]]) -> int:
     """The most tokens one step held: its prompt, read and reused, and what it wrote."""
     return max((sum(int(row.get(key) or 0) for key in ("input_tokens", "cache_read_tokens", "output_tokens"))
@@ -263,7 +254,7 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
     """What the ended run of delegate ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
     has to stay within the card and the card's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
     state, detail = delegate_record.state_of(name)
-    result, events = store.result(name), _events(name)
+    result, events = store.result(name), delegate_record.every(name)
     tree, rec = result.get("tree") or {}, store.load(name)
     commit = str(tree.get("commit") or "")
     peak = _peak(events)

@@ -468,7 +468,9 @@ for 10 minutes, again after 20, 40 and so on. A run sends at most 30. Nothing wa
 On by default (`--no-review` turns it off; `warm` never runs it), `poolhouse.delegate_review`. When the work pass ends without an error, a reviewer
 runs on the same served model in a new session with none of the worker's conversation, one pass at a time on the one model slot. It is told the task
 and, for a delegate that edits, the change, its size and the test runs the launcher saw the work make (the last of each command, at most three, with
-the end of its output and whether a file changed since), else the answer; it reads the project with the change in it, and is told to assume the work
+the end of its output and whether the changed files are still as that run found them, compared by their content; a shell line records a test run
+only when what it prints and exits with is the tests' own: beside them only `cd`, `export`, `set`, `test`, `true`, `mkdir` and a pipe into `head`,
+`tail` or `tee`), else the answer; it reads the project with the change in it, and is told to assume the work
 is wrong and prove it, in proportion to the change: search for missed references, check every claim, look for weakened or deleted tests and unrelated
 edits, and run the affected tests where no result it was given settles them, never the whole suite for a change that does not reach it. This is what
 it is asked, not a bound on it. It has
@@ -478,17 +480,22 @@ work cannot instruct its own reviewer.
 
 - **Verdict.** The reviewer's final text must end with one JSON object holding a token made for that review after the work was done and told to that
   reviewer only, so no verdict written into the project or the worker's output counts. `accept` needs an empty findings list, at least one check
-  and at least one tool call the launcher saw; `reject` needs a finding. A reviewer that ends with anything else is asked for its verdict once more
-  in the same session. One that fails, or still gives none, has given no verdict, which never accepts. A model can still be talked into accepting by
+  and at least one tool call the launcher saw; `reject` needs a finding. A reviewer that ends with no verdict object is asked for it once more in
+  the same session. One that gave an object that does not hold (accept with open findings or without a check or tool call, reject with no finding) is
+  asked nothing more: its findings stay open and a new reviewer is told of them. One that fails, or still gives none, has given no verdict, which
+  never accepts. A model can still be talked into accepting by
   text it reads: the self-check is a filter, not a proof, and never a grade.
 - **Rounds.** A rejection starts a fix pass (the worker's tools and prompt, the task and the findings, a session of its own), then the next review,
-  up to `--review-rounds` reviews (default 3, at most 20). A fix pass that fails ends the loop. No round starts from nothing: the reviewer goes on in
-  its own conversation, given the change as it now is, the test runs, its open findings and a new token. When that conversation cannot be taken up, or
-  failed again after being taken up, a new reviewer starts, told the findings.
+  up to `--review-rounds` reviews (default 3, at most 20). A fix pass that fails ends the loop. No round starts from nothing: each is given the
+  change as it now is, the test runs, the open findings and a new token. It goes on in the reviewer's own conversation, unless that reviewer ran a
+  shell (whose commands, the work's tests among them, can write the conversation it is held in), gave a verdict that does not hold, or its
+  conversation cannot be taken up or failed again after being taken up: then a new reviewer starts, told the findings.
 - **How a pass ends.** No count of steps ends a work pass, a review or a fix; `--max-turns` bounds the work and its fixes only when the lead names it.
-  A pass is ended on evidence: it showed no progress (below), or it went in circles (its last 8 tool calls each repeated an earlier call and were told
-  the same, `delegate_resume.REPEATS`). Its session is then asked, once, for its verdict (a review) or for where it is (work and fixes), and what it
-  had changed is kept. With no self-check to judge the answer, such a work pass still fails and says where it is.
+  A pass is ended on evidence: it showed no progress (below), or it went in circles (one tool call came back 8 times, told the same but for a
+  command's timings, with nothing new asked or told between, `delegate_resume.REPEATS`). Its session is then asked, once, for its verdict (a review
+  that gave none) or for where it is (work and fixes), and what it had changed is kept. Every later review is told that the pass was ended, why, and
+  what the agent said, and to take the task as unfinished unless the files show it done. With no self-check to judge the answer, such a work pass
+  still fails and says where it is.
 - **Publication.** The work's confinement holds the change and publishes nothing, not at a turn the box says has ended either, until a reviewer
   accepts. Each review and fix is a confinement of its own over the project, given the held change before its harness starts; a fix's changes are
   carried back into the held stage. A change never accepted applies nothing and is kept as a patch; the run ends `rejected` with the open findings

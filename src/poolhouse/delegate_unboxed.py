@@ -190,6 +190,10 @@ class _InPlace:
         except (OSError, ValueError) as why:
             return f"the change is not shown: {why}"
 
+    def stamp(self) -> str:
+        """Nothing: with no sandbox a call has run before the launcher hears of it, so what a test run found is not known."""
+        return ""
+
     def run_pass(self, ask: delegate_review.Pass) -> delegate_review.Ran:
         """A pass, continued when it is broken off."""
         return delegate_resume.carried_on(self.rec, ask, self._once(ask), self._once,

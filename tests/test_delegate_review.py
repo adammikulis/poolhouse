@@ -96,7 +96,9 @@ def result(name, output, status, **given):
 
 
 def tested(count, word, status):
-    result("shell", f"== {{count}} {{word}} in 0.1s ==", status, command="scripts/test all tests/test_feature.py")
+    command = "scripts/test all tests/test_feature.py"
+    hook("pre", {{"tool_name": "Bash", "tool_input": {{"command": command}}, "tool_use_id": str(calls[0] + 1)}})
+    result("shell", f"== {{count}} {{word}} in 0.1s ==", status, command=command)
 
 
 def circle():
@@ -144,6 +146,8 @@ if tokens:
     if "mode:lazy" in task:
         ended(verdict("accept", [], [{{"what": "nothing", "result": "nothing"}}]))
     tool("Read", file_path=cfg["root"] + "/src/feature.py")
+    if "mode:shelled" in task:
+        tool("Bash", command="true")
     if "mode:silent" in task and "showed no progress" not in said_now:
         time.sleep(300)
     if "mode:circles" in task and "went in circles" not in said_now:
@@ -161,6 +165,18 @@ if tokens:
             f"worker-words={{'WORKER-WORDS' in task}} taken-up={{bool(taken_up)}}")
     outcome = "failed" if "1 failed" in said_now else "passed" if "1 passed" in said_now else "none"
     seen += f" test={{outcome}} sized={{'1 file(s), +2 -0 lines' in said_now}} told-finding={{'feature returns 0' in said_now}}"
+    seen += f" stale={{'the files have changed since this run' in said_now}} unfinished={{'went in circles' in said_now}}"
+    seen += f" unknown={{'is not known, so it settles' in said_now}}"
+    if ("mode:double" in task or "mode:bare" in task) and "verdict did not hold" not in said_now:
+        if "gave no verdict" in said_now:
+            ended(verdict("accept", [], [{{"what": "asked again", "result": seen}}]))
+        found = [{{"what": "feature returns 0", "evidence": seen}}] if "mode:double" in task else []
+        ended(verdict("accept" if found else "reject", found, [{{"what": "read", "result": seen}}]))
+    if "mode:work-circles" in task:
+        told = "went in circles" in said_now and "the rest is not" in said_now
+        if told and not os.path.exists("src/rest.py"):
+            ended(verdict("reject", [{{"what": "the rest is missing", "evidence": f"told={{told}}"}}], []))
+        ended(verdict("accept", [], [{{"what": "read", "result": f"told={{told}}"}}]))
     good = "return 1" in read("src/feature.py") or (os.path.exists("src/part.py") and os.path.exists("src/rest.py"))
     if good and "mode:never" not in task:
         ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]))
@@ -172,6 +188,8 @@ if "A reviewer rejected" in task:
     if "mode:long" in task:
         many_steps()
     write("src/feature.py", "def feature():\n    return 1\n")
+    if "mode:work-circles" in task:
+        write("src/rest.py", "rest = 2\n")
     if "mode:fix-circles" in task:
         circle()
     if "mode:planted" in task:
@@ -207,6 +225,9 @@ if "mode:circles" in task or "mode:silent" in task:
     write("src/feature.py", "def feature():\n    return 1\n")
 if "mode:planted" in task:
     tested(1, "failed", 1)
+if "mode:stale" in task:
+    tested(1, "passed", 0)
+    open("src/feature.py", "w").write("def feature():\n    return 0   # changed by no editing tool\n")
 hook("stop", {{}})   # asks the parent to publish the change now, before any review
 ended("WORKER-WORDS done")
 '''
@@ -275,7 +296,7 @@ def ran(world, mode, *words):
     return SimpleNamespace(name=name, status=status, row=row, rounds=rounds, passes=passes)
 
 
-def test_a_rejected_edit_is_fixed_and_published_only_once_a_fresh_reviewer_accepts_it(checked, capsys):
+def test_a_rejected_edit_is_fixed_and_published_only_once_a_reviewer_accepts_it(checked, capsys):
     run = ran(checked, "fix-once")
     assert run.status == 0 and run.row["state"] == "done" and run.row["applied"] == ["src/feature.py"], run.row
     assert (checked.project / "src" / "feature.py").read_text() == "def feature():\n    return 1\n"
@@ -320,7 +341,7 @@ def test_a_reviewer_that_fails_checks_nothing_or_only_repeats_a_verdict_never_ac
     run = ran(checked, mode, "--review-rounds", "2", "--resumes", "0")
     assert run.row["state"] == "rejected" and run.row["applied"] == [], run.row
     assert [(each["verdict"], why in each["critique"]) for each in run.rounds] == [("none", True), ("none", True)], run.rounds
-    twice = mode != "reviewer-dies"   # one that ended with no verdict is asked for it in the same session; one that failed is not
+    twice = mode == "forged"   # asked for its verdict in the same session only where it gave none; not where it gave one, or failed
     first, second = ([("review", number, 0), *([("review", number, 1)] if twice else [])] for number in (1, 2))
     assert run.passes == [("work", 0, 0), *first, *second], "nothing to fix: the next round goes on where this one stopped"
     assert not (checked.project / "src" / "feature.py").exists()
@@ -392,8 +413,8 @@ def test_the_reviewer_is_given_the_change_its_size_and_the_test_result_and_rejec
     assert run.status == 0 and run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], run.row
     assert [each["verdict"] for each in run.rounds] == ["reject", "accept"], run.rounds
     first, second = run.rounds[0]["findings"][0]["evidence"], run.rounds[1]["checks"][0]["result"]
-    assert "diff=True" in first and "taken-up=False test=failed sized=True told-finding=False" in first, first
-    assert "taken-up=True test=passed sized=True told-finding=True" in second, second
+    assert "diff=True" in first and "taken-up=False test=failed sized=True told-finding=False stale=False unfinished=False unknown=False" in first, first
+    assert "taken-up=True test=passed sized=True told-finding=True stale=False unfinished=False unknown=False" in second, second
     assert (checked.project / "src" / "feature.py").read_text() == "def feature():\n    return 1\n"
 
 
@@ -421,6 +442,7 @@ def test_a_fix_that_goes_in_circles_is_asked_for_its_state_and_its_changes_are_k
     assert run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("fix", 1, 1), ("review", 2, 0)], run.row
     assert (checked.project / "src" / "feature.py").read_text() == "def feature():\n    return 1\n"
     assert "state: def feature():\n    return 1" in run.row["text"], run.row["text"]
+    assert "unfinished=True" in run.rounds[1]["checks"][0]["result"], "the next review is told the fix was ended"
 
 
 def test_unchecked_work_that_goes_in_circles_says_where_it_is_and_publishes_nothing(checked):
@@ -438,39 +460,94 @@ def test_a_reviewers_session_that_cannot_be_taken_up_gives_way_to_a_new_one_told
     assert "taken-up=False" in found and "told-finding=True" in found, run.rounds
 
 
-def test_only_calls_that_bring_nothing_new_are_going_in_circles():
-    def part(path, output="lines"):
-        return {"tool": "read", "state": {"status": "completed", "input": {"filePath": path}, "output": output}}
+def test_work_ended_for_going_in_circles_is_judged_by_a_reviewer_told_that_it_was_ended_and_what_is_unfinished(checked):
+    run = ran(checked, "work-circles", "--review-rounds", "2")
+    assert run.passes == [("work", 0, 0), ("work", 0, 1), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], (run.row, run.rounds)
+    assert [each["verdict"] for each in run.rounds] == ["reject", "accept"], run.rounds
+    assert run.rounds[0]["findings"][0]["evidence"] == "told=True" == run.rounds[1]["checks"][0]["result"], "and so is each later review"
+    assert run.status == 0 and (checked.project / "src" / "rest.py").exists(), run.row
 
+
+def test_files_changed_by_no_editing_tool_since_a_test_run_are_said_to_have_changed(checked):
+    run = ran(checked, "stale", "--review-rounds", "1")
+    found = run.rounds[0]["findings"][0]["evidence"]
+    assert "test=passed" in found and "stale=True" in found, found
+
+
+@pytest.mark.parametrize("mode", ["double", "bare"])
+def test_a_verdict_at_odds_with_its_findings_is_not_asked_again_and_a_new_reviewer_decides(checked, mode):
+    run = ran(checked, mode, "--review-rounds", "2")
+    assert run.passes == [("work", 0, 0), ("review", 1, 0), ("review", 2, 0)], (run.row, run.rounds)
+    assert [each["verdict"] for each in run.rounds] == ["none", "reject"] and run.row["state"] == "rejected" and run.row["applied"] == [], run.rounds
+    found = run.rounds[1]["findings"][0]["evidence"]
+    assert "taken-up=False" in found and f"told-finding={mode == 'double'}" in found, found
+
+
+def test_a_reviewer_that_ran_a_shell_is_not_taken_up_and_the_new_one_is_told_the_findings(checked):
+    run = ran(checked, "shelled")
+    assert run.status == 0 and run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], run.row
+    found = run.rounds[1]["checks"][0]["result"]
+    assert "taken-up=False" in found and "told-finding=True" in found, found
+
+
+def test_the_reviewers_brief_stays_true_where_its_tests_run_outside_its_box(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    rec = store.Delegate("canned-delegate", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
+    brief = delegate_review.review(rec, 1, ("", "", ""), 8192, delegate_review.Before()).brief
+    assert "outside this sandbox" in brief and "write nothing outside this copy" in brief.replace("\n", " "), brief
+    assert "cannot change the project" not in brief and "reaches no network" not in brief, brief
+
+
+def part(path, output="lines", tool="read", **state):
+    return {"tool": tool, "state": {"status": "completed", "input": {"filePath": path}, "output": output, **state}}
+
+
+def test_only_calls_that_bring_nothing_new_are_going_in_circles():
     circles = delegate_resume.Circles()
     for number in range(100):   # the same call with a result that differs each time is progress
         circles.take(part("a", f"line {number}"))
+    for _ in range(2):   # many files read, and read once more, as after a compaction
+        for number in range(3 * delegate_resume.REPEATS):
+            circles.take(part(f"file{number}"))
     assert circles.why == ""
-    for number in range(delegate_resume.REPEATS + 1):   # two calls, each new once
-        circles.take(part("a" if number % 2 else "b"))
+    circles.take(part("new"))
+    for _ in range(delegate_resume.REPEATS - 1):
+        circles.take(part("new"))
     assert circles.why == ""
-    circles.take(part("c"))   # one new result starts the count again
-    for number in range(delegate_resume.REPEATS - 1):
-        circles.take(part("a" if number % 2 else "b"))
-    assert circles.why == ""
-    circles.take(part("a"))
+    circles.take(part("new"))
     assert "went in circles" in circles.why
 
 
-def test_a_test_result_is_shown_with_its_output_and_said_to_be_old_once_a_file_changed(tmp_path, monkeypatch):
+def test_a_failing_edit_and_test_that_repeat_but_for_their_timings_end_as_circles():
+    circles = delegate_resume.Circles()
+    for number in range(3000):
+        circles.take(part("src/a.py", "", "edit", status="error", error="Could not find oldString in the file"))
+        printed = (f"/var/folders/xy/T/tmp{number}abc/run.xml\n== 1 failed in 0.{number}s (0:00:{number % 60:02d}) ==\n"
+                   f"test: estimated {number} s")
+        circles.take({"tool": "shell", "state": {"status": "completed", "output": printed,
+                                                 "input": {"command": "pytest -q", "description": f"try {number}"}}})
+        if circles.why:
+            break
+    assert "went in circles" in circles.why and number <= delegate_resume.REPEATS, number
+
+
+def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_as_it_found_them(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     name, command = "canned-delegate", "scripts/test all tests/test_feature.py"
     delegate_record.append(name, "attempt", phase="work")
     delegate_record.append(name, "result", tool="shell", status="completed", command=command, output="E assert 0 == 1\n== 1 failed in 0.1s ==")
-    delegate_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="")
-    shown = delegate_review.tested(name)
-    assert command in shown and "exit 1" in shown and "1 failed" in shown and "assert 0 == 1" in shown and "changed since" not in shown, shown
-    delegate_record.append(name, "result", tool="edit", status="completed", file="src/feature.py", output="")
-    assert "changed since" in delegate_review.tested(name)
+    delegate_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="",
+                           files="aaaa1111")
+    shown = delegate_review.tested(name, "aaaa1111")
+    assert command in shown and "exit 1" in shown and "1 failed" in shown and "assert 0 == 1" in shown, shown
+    assert "changed since" not in shown and "not known" not in shown, shown
+    assert "the files have changed since this run" in delegate_review.tested(name, "bbbb2222")
+    unknown = delegate_review.tested(name, "")
+    assert "is not known" in unknown and "changed since" not in unknown, unknown
     delegate_record.append(name, "attempt", phase="review")
     delegate_record.append(name, "test", command="scripts/test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
-    assert "other.py" not in delegate_review.tested(name), "a reviewer's own runs are not the work's"
-    assert delegate_review.tested("canned-none") == ""
+    assert "other.py" not in delegate_review.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
+    assert delegate_review.tested("canned-none", "") == ""
 
 
 def verdict(**row):

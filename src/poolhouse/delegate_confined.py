@@ -684,11 +684,10 @@ class _Boxed:
 
     def change(self) -> str:
         """The held change as it stands, as text; empty for a delegate that only reads."""
-        if not self.rec.edit:
-            return ""
-        captured, _made = delegate_candidate.staged(self.box)
-        base = self.box.session.base
-        return delegate_candidate.diff(delegate_candidate.edits(base.directory, captured.directory, delegate_candidate.changed(base, captured)))
+        return delegate_candidate.diff(delegate_candidate.made(self.box)) if self.rec.edit else ""
+
+    def stamp(self) -> str:
+        return delegate_candidate.stamp(delegate_candidate.made(self.box)) if self.rec.edit else ""
 
     def run_pass(self, ask: delegate_review.Pass) -> delegate_review.Ran:
         """A review or a fix, continued when it is broken off."""

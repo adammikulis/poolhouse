@@ -7,7 +7,8 @@ The attempts are bounded by the run's `resumes` and share the pass's limit of tu
 pass that cannot be continued failed and says why: nothing of an interrupted run is published.
 
 A pass is never ended for the steps it has taken, only on evidence: it showed no progress, or its tool calls go round (`Circles`). Its session is
-then asked, once, where it came to (`delegate_review.last_words`), and what it had changed stays.
+then asked, once, where it came to (`delegate_review.last_words`), what it had changed stays, and its answer says that it was ended
+(`harness.Answer.ended`).
 """
 
 from __future__ import annotations
@@ -16,9 +17,11 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -42,7 +45,17 @@ STALLED = "showed no progress"
 CIRCLING = "went in circles"
 """The words of its end of a run whose tool calls go round (`Circles`)."""
 REPEATS = 8
-"""The tool calls in a row, each the same call with the same result as an earlier one of the run, after which a run goes in circles."""
+"""The times one call, told the same, comes back in a stretch in which nothing new was asked or told, after which a run goes in circles."""
+TIMED = re.compile(
+    r"^test: .*$"                                                                        # what scripts/test says of its own run
+    r"|\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?"                                  # a date and a time
+    r"|\b\d{1,2}:\d\d:\d\d(?:\.\d+)?"                                                       # a clock
+    r"|(?<![\w.])\d+(?:\.\d+)?\s?(?:ns|us|\u00b5s|ms|s|secs?|seconds?|minutes?)(?!\w)"          # a duration
+    r"|\b(?:duration_ms|pid)[ :=]+[\d.]+"
+    r"|0x[0-9a-fA-F]+"
+    r"|(?:/private)?(?:/tmp|/var/folders)/[^\s'\"]*",                                       # a temporary path
+    re.MULTILINE)
+"""What differs between two runs of the same command that came to the same."""
 HARNESS_FAILED = "the harness"
 """How the words of a break the harness itself reported begin (`broke`)."""
 CONTINUE = """\
@@ -77,23 +90,33 @@ def broke(error: str, status: int, ended: str, passed: str, url: str) -> str:
 
 
 class Circles:
-    """Whether a run's tool calls go round: `take` is given the part of each call that has ended, and ``why`` says so once the last `REPEATS` each
-    asked what an earlier one asked and were told the same. A call or a result not seen before starts the count again, so a run that learns or
-    changes anything is never ended by this, however many steps it takes."""
+    """Whether a run's tool calls go round: `take` is given the part of each call that has ended, and ``why`` says so once one call has come back,
+    told the same each time (a command's timings aside), `REPEATS` times in a stretch in which nothing new was asked or told. A call or a result not
+    seen before ends the stretch, and calls that each come back once or twice, as files read again after a compaction, are no circle: a run that
+    learns or changes anything is never ended by this, however many steps it takes."""
 
     def __init__(self) -> None:
         self.why = ""
         self._seen: set[bytes] = set()
-        self._again = 0
+        self._again: Counter[bytes] = Counter()
 
     def take(self, part: Mapping[str, Any]) -> None:
         state = part.get("state") if isinstance(part.get("state"), dict) else {}
-        told = json.dumps([part.get("tool"), *(state.get(key) for key in ("input", "status", "output", "error"))], sort_keys=True, default=str)
-        mark = hashlib.sha256(told.encode(errors="replace")).digest()
-        self._again = self._again + 1 if mark in self._seen else 0
-        self._seen.add(mark)
-        if self._again >= REPEATS:
-            self.why = f"the run {CIRCLING}: its last {REPEATS} tool calls repeated earlier ones and were told the same, so it was ended"
+        asked = state.get("input")
+        if isinstance(asked, dict):   # a shell call's own description of itself differs where the call does not
+            asked = {key: value for key, value in asked.items() if key != "description"}
+        told = [state.get(key) for key in ("status", "output", "error")]
+        if part.get("tool") in ("shell", "bash"):
+            told = [TIMED.sub("#", each) if isinstance(each, str) else each for each in told]
+        row = json.dumps([part.get("tool"), asked, *told], sort_keys=True, default=str)
+        mark = hashlib.sha256(row.encode(errors="replace")).digest()
+        if mark in self._seen:
+            self._again[mark] += 1
+        else:
+            self._seen.add(mark)
+            self._again.clear()
+        if self._again[mark] >= REPEATS:
+            self.why = f"the run {CIRCLING}: one tool call came back {REPEATS} times, told the same, with nothing new between, so it was ended"
 
 
 def stuck(ran: delegate_review.Ran) -> str:
@@ -232,7 +255,7 @@ def carried_on(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
     calls = ran.calls + last.calls
     if last.answer.is_error:   # asking came to nothing: what the pass came to, its words and why it ended, stands
         return dataclasses.replace(ran, calls=calls)
-    answer = last.answer
+    answer = dataclasses.replace(last.answer, ended=why) if why and ask.phase != "review" else last.answer
     if why and ask.phase == "work" and not rec.review_rounds:   # nothing would judge it: where it is, is said, and the run has still failed
         answer = dataclasses.replace(answer, is_error=True, why=why)
     return delegate_review.Ran(answer, calls, last.broke)
