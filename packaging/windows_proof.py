@@ -11,6 +11,7 @@ folder), so it refuses to run outside CI. No model is downloaded or loaded.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import subprocess
@@ -77,6 +78,53 @@ def daemon_alone(headless: Path, temporary: Path) -> None:
             raise
         finally:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(alone.pid)], capture_output=True, check=False)
+
+
+def proved(port: int, root: Path) -> str:
+    """What the app's own check of the daemon on ``port`` finds: the challenge answered with the proof of ``root``'s secret."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from poolhouse.fleet import app_identity
+
+    challenge = os.urandom(16).hex()
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", "/health", headers={app_identity.HEADER: challenge})
+            body = json.loads(connection.getresponse().read())
+        finally:
+            connection.close()
+    except (OSError, ValueError) as error:
+        return f"no answer: {error}"
+    try:
+        wanted = app_identity.prove(root, challenge)
+    except (OSError, ValueError) as error:
+        return f"answered {body}, but the secret of {root} could not be read: {error}"
+    shape = all(isinstance(body.get(k), t) for k, t in (("ok", bool), ("name", str), ("slots", int), ("free", int), ("busy", bool)))
+    return f"answered; shape {'as the app wants' if shape else 'NOT as the app wants'}; proof {'matches' if body.get('proof') == wanted else 'does NOT match'}: {body}"
+
+
+def why_the_window_ended(headless: Path) -> None:
+    """After the window ended waiting for its daemon: what is on its port now, and the same daemon started by hand, with its output."""
+    root = HOME / ".poolhouse" / "traind"
+    print(f"on 8770 after the window ended: {proved(8770, root)}", flush=True)
+    for name in ("poolhouse-headless.exe", "poolhouse-node.exe"):
+        subprocess.run(["taskkill", "/F", "/T", "/IM", name], capture_output=True, check=False)
+    said = Path(tempfile.mkdtemp(prefix="poolhouse-window-")) / "daemon.out"
+    with said.open("wb") as out:
+        began = time.monotonic()
+        by_hand = subprocess.Popen([str(headless), "--port", "8770", "--root", str(root), "--no-browser"], stdout=out, stderr=subprocess.STDOUT)
+        try:
+            while time.monotonic() - began < STARTS_S and by_hand.poll() is None:
+                found = proved(8770, root)
+                if not found.startswith("no answer"):
+                    print(f"started as the window starts it, after {time.monotonic() - began:.1f}s: {found}", flush=True)
+                    break
+                time.sleep(1)
+            else:
+                print(f"started as the window starts it, it never answered (exit {by_hand.poll()})", flush=True)
+        finally:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(by_hand.pid)], capture_output=True, check=False)
+    print(said.read_text(encoding="utf-8", errors="replace")[-12000:], flush=True)
 
 
 def install(setup: Path, folder: Path) -> Path:
@@ -206,7 +254,11 @@ def main() -> int:
         daemon_alone(folder / "poolhouse-headless.exe", temporary)
         step("the app starts and its daemon answers")
         window = subprocess.Popen([str(app)])
-        answers(8770, window)
+        try:
+            answers(8770, window)
+        except SystemExit:
+            why_the_window_ended(folder / "poolhouse-headless.exe")
+            raise
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             found_and_join(browser, errors, temporary, folder / "poolhouse-headless.exe")
