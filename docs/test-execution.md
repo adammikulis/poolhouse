@@ -1,7 +1,7 @@
 # Shared test execution
 
 > **Replaced by the test runner design.** The fixed numbers this note describes as current (a 30 s backfill wait, a sample clipped to three times the value, an unrecorded test at 30 s, a background class at 180 s, aging at 600 s, a build deadline and a three-day folder age, the reserved core) are replaced by measured or
-> project-set values in the migration of `docs/design-test-runner.md` (section 15 and migration steps 1 to 11); until that step lands
+> project-set values in the migration of `docs/design-test-runner.md` (full text: `git show ac0639291:docs/design-test-runner.md`) (section 15 and migration steps 1 to 11); until that step lands
 > they are what the code does, and none is to be copied into new code.
 
 Run tests with `python scripts/test fast`, `full`, `slow`, `all`, or `quick`.
@@ -22,7 +22,7 @@ Every checkout shares the same admission broker.
 
 Agents run affected tests for their own changes: explicit file selectors, any number of them. The main agent
 coordinates shared structural and security gates once per consolidated integration batch before publication.
-The full suite is GitHub's job: the `ci` workflow runs it on pull requests, on `main` and nightly (a development push runs only the `gates` job), and an agent never runs one.
+The full suite is GitHub's job: the `ci` workflow runs it on pull requests into `main`, on `main` and nightly (docs/landing.md, "The CI run"), and an agent never runs one.
 For an agent (`CLAUDECODE`, `POOLHOUSE_AGENT`, `POOLHOUSE_NONINTERACTIVE` or a Codex session set) `scripts/test`
 refuses, before anything is queued, the `fast`, `full`, `slow` and `all` tiers that name no test file, and any run that names
 every test file (directories count as the test files under them); the broker (`scripts/testslots_runner.py`) admits no agent
@@ -35,6 +35,29 @@ and returns, `status`, `wait`, `result` and `cancel` act on it, and Ctrl-C on a 
 cancels its job. Jobs use the admission below and are owned by the submitting workspace agent,
 which `scripts/testslots.py status` shows beside each lease. A run that names test files reuses
 earlier passes of unchanged files and says so per file ([test-reuse.md](test-reuse.md)).
+
+## `poolhouse test`: a project describes its tests
+
+A repository describes its tests to the runner in one file, `testfarm.toml` (`docs/design-test-runner.md` is the design; schema 1). It gives
+a LIST command that prints the test ids, a RUN template that runs a subset of ids, and optionally which files each id depends on.
+`poolhouse test init` writes a file to fill in and never overwrites one. `poolhouse test check` validates the file and runs LIST;
+`poolhouse test list [SELECTOR...]` prints the units. `ph.test.config(root)` and `ph.test.units(root, select)` are the same for a program. The project root is the first directory at or above the
+working directory (or the path a command names) that holds a `testfarm.toml` or a `.git` entry; the walk never climbs into a parent repository.
+
+- **Strict.** An unknown key is named with the nearest known one. A command is an array of arguments, never a shell string. A number
+  is finite and above zero (a margin at least 1, `canary` above 0 and at most 1), an integer longer than the parser reads is refused, `slice_base` has no default and no more seconds than the platform's timers take. A
+  name matches `[a-z0-9_-]+`, an environment variable name `[A-Za-z_][A-Za-z0-9_]*`, a glob holds `*`, `**` and `?` only and stays
+  inside the project directory, and no key takes a regular expression. A command line has the placeholders of its place and no other.
+  A file that gives neither both `[schedule]` margins nor a `timeout` on every command the runner starts is refused: a run with no
+  hang guard is not allowed.
+- **An id** is text in normal form C with no control, format, separator or private-use character, not beginning with `-` or with a
+  prefix `[run] refuse_prefix` names. LIST output is split at newlines only.
+- **LIST runs confined**: no network, the project readable and not writable, a scratch directory the only place it writes, an
+  allowlist environment, and the time limit `[list] timeout` gives. A LIST that exits nonzero, is ended by its limit, prints text that
+  is not UTF-8 or prints no unit (unless `[list] allow_empty = true`) is exit status 4 with a sentence naming why.
+- **Exit status 4** is a refusal; 0 is success. `poolhouse.testfarm.model.exitcodes` holds the whole table of the design.
+- The runner keeps what it remembers under the platform's state location (`~/Library/Application Support/poolhouse-testfarm` on a Mac,
+  `$XDG_STATE_HOME/poolhouse-testfarm` on Linux), never under the pool's home.
 
 ## Reuse is the default
 
@@ -167,7 +190,7 @@ denies every write outside the private scratch root. Source reads name tracked f
 individually; dependency prefixes are read-only. The child receives only its authenticated
 private Unix admission and descriptor-transfer endpoints. Fixtures that need more require
 explicit pre-launch endpoint reservations, and the kernel accepts only reviewed gate files and
-the nodes listed in `scripts/test_kernel_selectors.py`; other selectors fail before collection
+the nodes listed in `scripts/testkit/kernel_selectors.py`; other selectors fail before collection
 rather than receiving loopback access. The human-floor terminal fixture uses a supervisor-owned
 PTY bank through bounded authenticated operations on that endpoint. The kernel does not walk the
 real state root: a canary file outside the scratch root and the profile's write denial carry

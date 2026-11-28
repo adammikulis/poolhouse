@@ -1,0 +1,14 @@
+title = "Delete an unread timeout alias of the serving commands"
+row = "Constants and test helpers nothing reads"
+task = """
+Nothing reads `DEFAULT_TIMEOUT` of src/poolhouse/serve/lifecycle_cli.py. Confirm with `git grep -n -w -e DEFAULT_TIMEOUT -- src tests scripts docs
+':!docs/cards'` (only the definition). Delete the line `DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_S` and the import line `from poolhouse.serve.weights import
+DEFAULT_TIMEOUT_S`, which only that line used (confirm with `git grep -n -w DEFAULT_TIMEOUT_S -- src/poolhouse/serve/lifecycle_cli.py`). Keep the
+other `DEFAULT_` names. This is a removal: change no test, and report it as exempt from fail first.
+"""
+read = ["src/poolhouse/serve/lifecycle_cli.py:20-50"]
+write = ["src/poolhouse/serve/lifecycle_cli.py"]
+check = "scripts/test all tests/test_serve_kvcache.py tests/test_serve_up_fork_head.py"
+step = 6
+closes = true
+memory = false

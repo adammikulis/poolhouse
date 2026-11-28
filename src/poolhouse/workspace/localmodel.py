@@ -50,7 +50,9 @@ class Selection:
     machine: object | None = None
     search: bool = True
     coding: bool = False
-    context: int = 32768
+    context: int = 0
+    """The least context a model must hold to be chosen; 0 asks only that it fits at all (the
+    largest fit is what it is then served at)."""
 
 
 def short_name(name: str) -> str:
@@ -157,18 +159,18 @@ def _fits_context(pick: Pick, context: int) -> bool:
     if not pick.ref or not Path(pick.ref).is_file():
         return True
     try:
-        plan = suggest.suggest(pick.ref, goal="long-context", max_verdict="yellow")
+        plan = suggest.largest_fit(pick.ref)
     except (OSError, ValueError):
         return True
     return plan.context >= context and plan.verdict in FITS
 
 
-def context_for(pick: Pick, *, coding: bool = False) -> int:
-    """Choose a context from this device's memory and the model's trained limit."""
+def context_for(pick: Pick) -> int:
+    """The largest context this device's memory holds for ``pick``, up to the model's trained
+    window: the agent's one conversation (`suggest.largest_fit`, one slot)."""
     if not pick.ref or not Path(pick.ref).is_file():
         raise ValueError(f"cannot determine a safe context for {pick.name or pick.ref}")
-    plan = suggest.suggest(pick.ref, goal="long-context" if coding else "agent",
-                           max_verdict="yellow")
+    plan = suggest.largest_fit(pick.ref)
     if plan.context <= 0 or plan.verdict not in FITS:
         raise ValueError(f"{pick.name} has no context that fits this device's memory")
     return plan.context
@@ -189,10 +191,11 @@ CODING_QUERY = "Qwen3.8 27B"
 
 
 def _coding(rows: Sequence[object], search: bool, context: int) -> Pick:
-    """The downloaded Qwen3.8-27B for a coding agent (Q4_K_XL first); Flash-Next only when named."""
+    """The downloaded Qwen3.8-27B for a coding agent (Q3_K_XL first, then the Q4_K_XL that was preferred before); Flash-Next only when named."""
     found = [r for r in rows if CODING_MODEL.search(r.candidate.name)  # type: ignore[attr-defined]
              and not FLASH_NEXT.search(r.candidate.name)]  # type: ignore[attr-defined]
-    found.sort(key=lambda r: (r.verdict not in FITS, "Q4_K_XL" not in r.candidate.name))  # type: ignore[attr-defined]
+    found.sort(key=lambda r: (r.verdict not in FITS, "Q3_K_XL" not in r.candidate.name,  # type: ignore[attr-defined]
+                              "Q4_K_XL" not in r.candidate.name))  # type: ignore[attr-defined]
     for row in found:
         pick = _line(row)
         if _fits_context(pick, context):

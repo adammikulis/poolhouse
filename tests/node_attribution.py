@@ -24,7 +24,7 @@ LARGEST = 8_000_000
 MOST_BOARDS = 256
 TOLERANCE_MS = 1500
 GUARDED_NAMES = frozenset({"device.key", "device.key.wrapped", "device.key.enc", "device.custody.json", "device.cert", "enroll_secret.json", "persons.json", "persons_removed.json",
-                           "persons_nonces.json", "land_trust.json"})
+                           "persons_nonces.json", "device_trust.json"})
 GUARDED_PARTS = frozenset({"person", "persons", "grants", "keystore"})
 GUARDED_SUFFIXES = (".key", ".cert", ".pem")
 OFFSET_MS = int(psutil.boot_time() * 1000) if sys.platform.startswith("linux") else 0
@@ -48,16 +48,13 @@ def run_tree() -> set[int]:
     """This process, its ancestors that are pytest or the runner that starts it, and everything below the topmost of them."""
     me = psutil.Process()
     top = me
-    for parent in me.parents():
-        try:
+    try:
+        for parent in me.parents():
             if not _runner(parent.cmdline()):
                 break
-        except psutil.Error:
-            break
-        top = parent
-    try:
+            top = parent
         return {top.pid, me.pid, *(p.pid for p in top.children(recursive=True))}
-    except psutil.Error:
+    except (psutil.Error, PermissionError):   # a sandbox lists no processes
         return {me.pid}
 
 

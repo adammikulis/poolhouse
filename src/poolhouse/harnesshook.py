@@ -2,10 +2,11 @@
 
 ``python -m poolhouse.harnesshook pre --permissions PROFILE --execution-mode MODE --agent AGENT --root DIR --protect PATH`` reads
 one hook event on stdin and writes the decision as JSON: the destructive-action classifier and
-the role decide, and a call that asks is raised in the Requests inbox and waits for the person.
+the role decide, at once: a call is allowed or denied with the reason, and nothing waits for anyone.
 ``post`` runs ``poolhouse-workspace nudge`` and passes what it prints on as context. The role,
 agent and paths are on the command line the launcher wrote, never read from the environment or
-from the call. Admission hook failures block calls; notification failures produce diagnostics.
+from the call. A real denial blocks a call. The hook's own failure allows it and is logged, except where a downloaded file could
+then run unnoticed or the call names a launcher file. Notification failures produce diagnostics.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from poolhouse import coding_policy, hook_bootstrap, hook_diagnostics, runtime, safetext
+from poolhouse import coding_policy, hook_bootstrap, hook_diagnostics, runtime
 
 if __name__ == "__main__":
     sys.excepthook = hook_bootstrap.block
@@ -28,13 +29,15 @@ if __name__ == "__main__":
     hook_bootstrap.metadata({})
     hook_bootstrap.stage("imports")
 
-from poolhouse import harness_claims, platform, requests
+from poolhouse import platform
 from poolhouse.errors import Denied
 from poolhouse.guard import fetchlog
 from poolhouse.harnesspolicy import (
+    SHELL_TOOLS,
     Decision,
     _shell_line,
     after_downloads,
+    confined_decision,
     decide,
     primary_decision,
     workspace_authority,
@@ -42,18 +45,13 @@ from poolhouse.harnesspolicy import (
 from poolhouse.interventions import Call
 from poolhouse.keystore import ENV_NONINTERACTIVE
 from poolhouse.serve.process import kill_process_tree
-from poolhouse.workspace import limits, worktree_lifecycle
-from poolhouse.workspace.harness_session import BoardUnavailable
 
-__all__ = ["FAILURES", "WAIT_S", "Rail", "nudge", "post", "pre", "run"]
+__all__ = ["FAILURES", "Rail", "confined_post", "confined_pre", "nudge", "post", "pre", "run"]
 
-WAIT_S = 300.0
 CLEANUP_RESERVE_S = 1.5
 NUDGE_S = hook_bootstrap.POST_SECONDS - CLEANUP_RESERVE_S
 NUDGE_MOST = 500
 NOTIFIER = "poolhouse.workspace.notification_reader"
-SUMMARY_MOST = 250
-SUMMARY_FIRST = ("file_path", "notebook_path", "path", "url", "pattern", "query", "input")
 FAILURES = (Denied, OSError, ValueError, TypeError, KeyError, AttributeError, LookupError, RuntimeError)
 HOOK_EVENTS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop"}
 
@@ -68,103 +66,90 @@ def _diagnostic(error: BaseException) -> str:
     return hook_diagnostics.reason(error)
 
 
-def _shown(text: str, most: int = SUMMARY_MOST) -> str:
-    """``text`` as one ASCII line; a line over ``most`` keeps its start and its end."""
-    plain = safetext.escape(text.encode("ascii", "backslashreplace").decode("ascii"), 1 << 20)
-    if len(plain) <= most:
-        return plain
-    head = most * 3 // 5
-    return f"{plain[:head]} ... {plain[len(plain) - (most - head - 5):]}"
-
-
-def _summary(name: str, args: object) -> str:
-    """What the person is shown of a call: the command, or the file or address first, then the other argument names."""
-    if not isinstance(args, dict):
-        return "arguments that could not be read"
-    line = _shell_line(name, args)
-    if line:
-        return _shown(line)
-    first = next((k for k in SUMMARY_FIRST if isinstance(args.get(k), str)), "")
-    if not first:
-        try:
-            return _shown(json.dumps(args, default=str))
-        except (TypeError, ValueError):
-            return "arguments that could not be read"
-    rest = ", ".join(_shown(str(k), 20) for k in args if k != first)
-    return _shown(args[first]) + (f" (also {rest})"[:80] if rest else "")
-
-
-def _ask(payload: dict[str, Any], decision: Decision, agent: str, wait_s: float,
-         inbox: requests.Inbox | None) -> tuple[bool, str]:
-    name = str(payload.get("tool_name", ""))
-    origin = requests.Origin(agent, Path(str(payload.get("cwd", ""))).name, str(payload.get("session_id", "")))
-    ask = requests.Ask(decision.kind, f"{name} {_summary(name, payload.get('tool_input'))}",
-                       decision.reason, ("allow-once", "deny"), origin, ttl=wait_s)
-    outcome = requests.raise_request(ask, inbox=inbox).wait(timeout=wait_s)
-    return outcome.approved, outcome.why or outcome.state
-
-
 @dataclass(frozen=True, slots=True)
 class Rail:
     """What a launcher fixes for a session: the ``role``, the workspace ``agent``, the directories
-    writes may go to, the ``protected`` paths no call may name and how long a request waits."""
+    writes may go to and the ``protected`` paths no call may name."""
 
     policy: coding_policy.Policy
     agent: str
     roots: Sequence[str] = ()
     protected: Sequence[str] = ()
-    wait_s: float = WAIT_S
 
 
-def pre(payload: dict[str, Any], rail: Rail, inbox: requests.Inbox | None = None) -> dict[str, Any]:
-    """The PreToolUse answer for ``payload``: allow, deny, or the person's answer to a request."""
-    policy, agent, roots, protected, wait_s = rail.policy, rail.agent, rail.roots, rail.protected, rail.wait_s
+def _recorded(error: BaseException) -> str:
+    """The reference under which an internal failure of the PreToolUse hook is recorded."""
+    return hook_diagnostics.record(error, 'pre', 'classification', metadata=hook_bootstrap.timings())
+
+
+def _logged(error: BaseException) -> str:
+    """Record an internal failure that blocks nothing, say so on stderr, and return its reference."""
+    said = _recorded(error)
+    sys.stderr.write(f"poolhouse: the hook failed internally and did not block the call: {said}\n")
+    return said
+
+
+def _unclassified(error: BaseException, payload: dict[str, Any], rail: Rail) -> Decision:
+    """The decision when classifying a call failed internally: allowed and logged. It stays denied when it names a
+    launcher file, or is a shell call of a session that downloaded files (or whose downloads cannot be read)."""
+    args = payload.get("tool_input")
+    text = json.dumps(args, ensure_ascii=False, default=str) if isinstance(args, dict) else ""
+    try:
+        downloaded = str(payload.get("tool_name", "")) in SHELL_TOOLS and bool(fetchlog.read(rail.agent))
+    except FAILURES:
+        downloaded = True
+    if downloaded or any(word and word in text for word in rail.protected):
+        return Decision("deny", "unsure", "the call could not be classified, and it names a launcher file or may run a "
+                                          f"downloaded one: {_recorded(error)}")
+    return Decision("allow", f"unclassified: {_logged(error)}", "")
+
+
+def pre(payload: dict[str, Any], rail: Rail) -> dict[str, Any]:
+    """The PreToolUse answer for ``payload``: allow or deny with the reason, at once."""
+    policy, agent, roots, protected = rail.policy, rail.agent, rail.roots, rail.protected
     event = HOOK_EVENTS["pre"]
     args = payload.get("tool_input")
-    warning = ""
+    fetched: Sequence[str] = ()
     try:
         name = str(payload.get("tool_name", ""))
         inputs = args if isinstance(args, dict) else None
         fetched = fetchlog.read(agent)
-        try:
-            ownership = harness_claims.conflict(name, inputs, str(payload.get('cwd') or (roots[0] if roots else Path.cwd())), agent, roots)
-        except BoardUnavailable as error:  # no board to ask: local work goes on, with a warning
-            ownership = ""
-            warning = f" (ownership not checked: {hook_diagnostics.record(error, 'pre', 'claim', metadata=hook_bootstrap.timings())})"
-        decision = (Decision('deny', 'destructive', ownership) if ownership else None) or (primary_decision(name, inputs, str(payload.get("cwd", "")))
+        decision = (primary_decision(name, inputs, str(payload.get("cwd", "")))
                     or workspace_authority(_shell_line(name, inputs), agent)
                     or decide(policy, Call(name, inputs), roots=roots, protected=protected))
         decision = after_downloads(decision, name, inputs, roots, fetched)
     except Denied as error:
         decision = Decision('deny', 'destructive', hook_diagnostics.record(error, 'pre', 'classification', metadata=hook_bootstrap.timings()))
     except FAILURES as error:
-        decision = Decision("deny", "unsure", f"the call could not be classified: {hook_diagnostics.record(error, 'pre', 'classification', metadata=hook_bootstrap.timings())}")
+        decision = _unclassified(error, payload, rail)
     if decision.action == "deny":
         return _answer(event, "deny", f"poolhouse: {decision.reason}")
-    reason = f"poolhouse: {decision.label}{warning}"
-    if decision.action == "ask":
-        approved, state = _ask(payload, decision, agent, wait_s, inbox)
-        if not approved:
-            return _answer(event, "deny", f"poolhouse: the person did not allow this call ({state})")
-        reason = "poolhouse: the person allowed this call"
+    reason = f"poolhouse: {decision.label}"
+    line = _shell_line(str(payload.get("tool_name", "")), args if isinstance(args, dict) else None)
     try:
-        fetchlog.note(agent, fetchlog.targets(_shell_line(str(payload.get("tool_name", "")), args if isinstance(args, dict) else None), roots, str(payload.get("cwd") or ""), fetched))
+        fetchlog.note(agent, fetchlog.targets(line, roots, str(payload.get("cwd") or ""), fetched))
     except FAILURES as error:
-        return _answer(event, "deny", f"poolhouse: a download could not be recorded: {hook_diagnostics.record(error, 'pre', 'classification', metadata=hook_bootstrap.timings())}")
-    return _owned_answer(payload, rail, event, reason)
-
-
-def _owned_answer(payload, rail, event, reason):
-    try:
-        harness_claims.reserve(str(payload.get('tool_name', '')), payload.get('tool_input'),
-                               str(payload.get('cwd') or (rail.roots[0] if rail.roots else Path.cwd())),
-                               rail.agent, rail.roots)
-    except BoardUnavailable as error:
-        note = hook_diagnostics.record(error, 'pre', 'claim', metadata=hook_bootstrap.timings())
-        return _answer(event, 'allow', f"{reason} (ownership not recorded: {note})")
-    except FAILURES as error:
-        return _answer(event, 'deny', f"poolhouse: ownership refused: {hook_diagnostics.record(error, 'pre', 'claim', metadata=hook_bootstrap.timings())}")
+        if line:
+            return _answer(event, "deny", f"poolhouse: a download could not be recorded: {_recorded(error)}")
+        reason = f"poolhouse: unrecorded: {_logged(error)}"
     return _answer(event, 'allow', reason)
+
+
+def confined_pre(payload: dict[str, Any], rail: Rail) -> dict[str, Any]:
+    """The PreToolUse answer for ``payload`` from a harness in the isolated launcher's confinement. `pre` judges a harness on the host, where it
+    runs git and looks at the files a call names; a boxed process writes the whole payload, its folder included, so none of that is done for it."""
+    args = payload.get("tool_input")
+    decision = confined_decision(rail.policy, str(payload.get("tool_name", "")), args if isinstance(args, dict) else None, rail.protected)
+    said = decision.reason if decision.action == "deny" else decision.label
+    return _answer(HOOK_EVENTS["pre"], decision.action, f"poolhouse: {said}")
+
+
+def confined_post(said: str) -> dict[str, Any]:
+    """The PostToolUse answer for a harness in the isolated launcher's confinement: ``said``, what its lead sent it, added to the model's context,
+    and nothing when there is nothing. `post` names a workspace command to run, which the box does not have."""
+    if not said:
+        return {}
+    return {"hookSpecificOutput": {"hookEventName": HOOK_EVENTS["post"], "additionalContext": said}}
 
 
 def _reader_run(command, **kwargs):
@@ -182,7 +167,7 @@ def _reader_run(command, **kwargs):
     return subprocess.CompletedProcess(command, process.returncode, output, errors)
 
 
-def nudge(agent: str, rail: Rail | None = None, *, board=None) -> str:
+def nudge(agent: str, rail: Rail | None = None) -> str:
     """Return unread metadata and redacted advisory failure references."""
     try:
         timeout = min(NUDGE_S, max(0.05, hook_bootstrap.remaining() - CLEANUP_RESERVE_S))
@@ -220,21 +205,17 @@ def post(agent: str, rail: Rail | None = None) -> dict[str, Any]:
 
 
 def stop(rail: Rail) -> dict[str, Any]:
-    """Block an authenticated harness completion until its recorded checkouts are cleaned."""
-    try:
-        worktree_lifecycle.require_clean(limits.root(), rail.agent, within=tuple(rail.roots))
-    except (Denied, OSError, RuntimeError) as error:
-        return {"decision": "block", "reason": hook_diagnostics.record(error, "stop", "completion", metadata=hook_bootstrap.timings())}
+    """Ending a harness turn does not perform task integration or cleanup admission."""
     return {}
 
 
 def _options(words: Sequence[str]) -> tuple[str, dict[str, list[str]]]:
     """The event and the ``--name value`` pairs the launcher wrote; ``ValueError`` for anything else."""
     if not words or words[0] not in HOOK_EVENTS or len(words) % 2 == 0:
-        raise ValueError("usage: harnesshook pre|post|stop [--permissions PROFILE] [--execution-mode MODE] [--agent A] [--root D] [--protect P] [--wait S]")
+        raise ValueError("usage: harnesshook pre|post|stop [--permissions PROFILE] [--execution-mode MODE] [--agent A] [--root D] [--protect P]")
     found: dict[str, list[str]] = {}
     for key, value in zip(words[1::2], words[2::2], strict=True):
-        if key not in ("--permissions", "--execution-mode", "--agent", "--root", "--protect", "--wait"):
+        if key not in ("--permissions", "--execution-mode", "--agent", "--root", "--protect"):
             raise ValueError(f"no option {key}")
         found.setdefault(key[2:], []).append(value)
     return words[0], found
@@ -242,7 +223,8 @@ def _options(words: Sequence[str]) -> tuple[str, dict[str, list[str]]]:
 
 def run(argv: Sequence[str] | None = None, stdin: IO[str] | None = None,
         stdout: IO[str] | None = None) -> int:
-    """Read one hook event and write the answer; a failure exits 2, which blocks the call."""
+    """Read one hook event and write the answer. A PreToolUse event the hook cannot read allows the call and is logged;
+    any other failure, and an input nested too deep to read, exits 2, which blocks the call."""
     os.environ[ENV_NONINTERACTIVE] = "1"
     words = list(sys.argv[1:] if argv is None else argv)
     stage = "options"
@@ -257,11 +239,15 @@ def run(argv: Sequence[str] | None = None, stdin: IO[str] | None = None,
         agent = opts.get("agent", ["harness"])[-1]
         rail = Rail(coding_policy.Policy(opts.get("permissions", [coding_policy.READ_ONLY])[-1],
                                         opts.get("execution-mode", [coding_policy.EXECUTE])[-1]), agent, opts.get("root") or [str(payload.get("cwd", ""))],
-                    opts.get("protect", []), float(opts.get("wait", [WAIT_S])[-1]))
+                    opts.get("protect", []))
         stage = event
         hook_bootstrap.stage(stage)
         out = pre(payload, rail) if event == "pre" else stop(rail) if event == "stop" else post(agent, rail)
     except FAILURES as exc:
+        if (words[0] if words else "pre") == "pre" and not isinstance(exc, RecursionError):
+            _logged(exc)
+            hook_bootstrap.finish()
+            return 0
         return hook_bootstrap.failure(exc, words[0] if words else "pre", stage, stdout)
     if out:
         (stdout or sys.stdout).write(json.dumps(out, sort_keys=True) + "\n")

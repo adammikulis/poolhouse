@@ -4,16 +4,16 @@
 //! every interface and beacon on the multicast group (ports 7447 and 7448). `--beacon-bind ADDR` turns
 //! the beacon on, `--beacon-send ADDR` (repeatable) says where to send it (the multicast
 //! group in production, a peer in tests), `--advertise IP` the address it carries,
-//! `--allow-loopback` lets a test advertise loopback, `--sync-ms N` sets the sync interval.
+//! `--allow-loopback` lets a test advertise loopback. A node on a network swaps pool records and boards with its members every
+//! 20 seconds (`net::SYNC_EVERY`); `--sync-ms N` sets another interval.
 //!
-//! `--presence os|terminal` says how the first person key and the first phone are asked of the person (with neither the node refuses
-//! them: `os` is the operating system's own prompt, for the account's real state directory only; `terminal` is the terminal device the
-//! asker names, which the node itself reads).
+//! Nobody is asked for the first person key or the first phone (`poolhouse_node::presence`): there is no option that makes the node
+//! put a question to a person.
 //!
 //! With the beacon on, the device finds a pool without a key or a code: it takes the project of
 //! the repository it runs in (`--project-dir DIR`, else the working directory; `--project NAME`
 //! names one instead; `--no-project` turns this off), and while it is in no pool joins an `open` pool
-//! of that project it hears. It never makes a pool by itself: founding one is a person's approval.
+//! of that project it hears. It never makes a pool by itself: founding one is asked for by a command.
 
 use std::io::{BufRead, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -25,7 +25,7 @@ use poolhouse_node::beacon::{BeaconConfig, GROUP};
 use poolhouse_node::client::Client;
 use poolhouse_node::device::{Custody, Supplied};
 use poolhouse_node::fsutil::unhex;
-use poolhouse_node::net::{Net, NetConfig};
+use poolhouse_node::net::{Net, NetConfig, SYNC_EVERY};
 use poolhouse_node::projectid;
 use poolhouse_node::server::Server;
 use serde_json::json;
@@ -82,9 +82,10 @@ fn net_config(args: &[String]) -> Result<Option<NetConfig>, String> {
     let Some(listen) = flag(args, "--listen").or(lan(args).then_some(LAN_LISTEN)) else { return Ok(None) };
     let beacon_bind = format!("0.0.0.0:{LAN_BEACON_PORT}");
     let beacon = flag(args, "--beacon-bind").or(lan(args).then_some(beacon_bind.as_str())).map(|b| beacon_config(args, b)).transpose()?;
-    let sync_every = flag(args, "--sync-ms").map(|n| n.parse::<u64>().map(Duration::from_millis).map_err(|e| e.to_string())).transpose()?;
+    let sync_every = flag(args, "--sync-ms").map(|n| n.parse::<u64>().map(Duration::from_millis).map_err(|e| e.to_string())).transpose()?.or(Some(SYNC_EVERY));
     let project = if beacon.is_some() && !args.iter().any(|a| a == "--no-project") { project_key(args)? } else { None };
-    Ok(Some(NetConfig { listen: addr(listen)?, beacon, sync_every, project }))
+    let loopback_is_segment = args.iter().any(|a| a == "--allow-loopback");
+    Ok(Some(NetConfig { listen: addr(listen)?, beacon, sync_every, project, loopback_is_segment }))
 }
 
 /// The build this node advertises: `--build-id`, `--build-seq`, `--wire-version` and `--pinned` over the environment.
@@ -130,18 +131,48 @@ fn supplied_key(args: &[String]) -> Result<Option<Supplied>, String> {
     let mut line = String::new();
     std::io::stdin().lock().take(130).read_line(&mut line).map_err(|e| format!("the key on standard input: {e}"))?;
     let seed: [u8; 32] = unhex(line.trim()).and_then(|b| b.try_into().ok()).ok_or("standard input did not hold a key: 64 hex digits and a newline")?;
-    no_core_dumps();
+    no_core_dumps().map_err(|e| format!("cannot disable core dumps: {e}"))?;
     Ok(Some(Supplied { seed, custody }))
 }
 
 /// A node that holds a key it was given leaves no core file behind, which would hold the key.
-fn no_core_dumps() {
+fn no_core_dumps() -> std::io::Result<()> {
     #[cfg(unix)]
     {
         let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: setrlimit reads the one plain-data struct it is given.
-        unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) };
+        if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut actual = none;
+        // SAFETY: getrlimit writes the one plain-data struct it is given.
+        if unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut actual) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if actual.rlim_cur != 0 || actual.rlim_max != 0 {
+            return Err(std::io::Error::other("core dump limit remains nonzero"));
+        }
     }
+    Ok(())
+}
+
+/// Protect Linux node memory before reading any key or authority state. This does not protect mutable installation files.
+#[cfg(target_os = "linux")]
+fn protect_process() -> std::io::Result<()> {
+    let zero: libc::c_ulong = 0;
+    // SAFETY: these prctl operations take only integer arguments and no pointers.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, zero, zero, zero, zero) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: PR_GET_DUMPABLE takes no additional arguments or pointers.
+    let dumpable = unsafe { libc::prctl(libc::PR_GET_DUMPABLE, zero, zero, zero, zero) };
+    if dumpable < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if dumpable != 0 {
+        return Err(std::io::Error::other("process remains dumpable"));
+    }
+    no_core_dumps()
 }
 
 fn run(state: &Path, args: &[String]) -> Result<(), String> {
@@ -150,10 +181,6 @@ fn run(state: &Path, args: &[String]) -> Result<(), String> {
     let mut server = Server::bind_with(state, supplied_key(args)?.as_ref()).map_err(|e| e.to_string())?;
     let shared = server.node();
     set_build(&mut *shared.lock().map_err(|e| e.to_string())?, args)?;
-    if let Some(name) = flag(args, "--presence") {
-        let mode = poolhouse_node::presence::Mode::parse(name).ok_or("--presence is os (the operating system's prompt) or terminal (the person's terminal device)")?;
-        shared.lock().map_err(|e| e.to_string())?.firsts = poolhouse_node::presence::Firsts::new(mode.presence(state));
-    }
     if let Some(listen) = phone {
         shared.lock().map_err(|e| e.to_string())?.pusher = Box::new(poolhouse_node::phone::push::Web::start(state));
         poolhouse_node::phone::http::start(shared.clone(), listen).map_err(|e| e.to_string())?;
@@ -181,6 +208,11 @@ fn probe(args: &[String]) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = protect_process() {
+        eprintln!("poolhouse-node: cannot protect process memory: {error}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let state = state_dir(&args);
     let result = match args.first().map(String::as_str) {
@@ -210,7 +242,15 @@ fn main() -> ExitCode {
 mod tests {
     #[test]
     fn a_node_that_holds_a_given_key_cannot_write_a_core_file() {
-        super::no_core_dumps();
+        const CHILD: &str = "POOLHOUSE_CORE_LIMIT_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "tests::a_node_that_holds_a_given_key_cannot_write_a_core_file"])
+                .env(CHILD, "1").status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        super::no_core_dumps().unwrap();
         let mut now = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
         // SAFETY: getrlimit writes the one plain-data struct it is given.
         assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut now) }, 0);

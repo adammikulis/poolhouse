@@ -39,12 +39,9 @@ watch at once and one notice is queued. An unknown source that misbehaves is jus
 clean runs in a row (default 10); a bad source steps to watch after three times as many. A person
 clears a source with `poolhouse-reputation forget`.
 
-## The notice
+## No notice
 
-Raised through sentinel's single-flight dialog: one dialog at a time on the machine, the shared
-cooldown, off when `POOLHOUSE_NOTIFY=off`. Buttons: Later, Keep watching, Block it. With
-notifications off the notice stays queued and the counts show in `poolhouse-security status` and the
-chip.
+A reliable source that diverges steps to watch and nobody is asked: no dialog, no queued notice. The state shows in `poolhouse-reputation list` and in the counts of `poolhouse-security status`, and clean runs bring it back.
 
 ## Observation points
 
@@ -52,7 +49,9 @@ Only the system's own observations move a score; no function that changes a scor
 
 - `net.Pipeline.get/open`: clean runs, redirect targets, content shape; refusals as `denial`.
 - `net.download`: a failed pin is `hash_change`, a scanner hit is `scan_hit` (host and artifact
-  hash), another rejection is `denial`; a kept file is a clean run.
+  hash), another rejection is `denial`; a kept file is a clean run. A Hub model download says
+  `Want(reputation=False)`: its failures (a sha256 other than the Hub listed is fetched once more, then refused) are not held
+  against the Hub's host, because the ledger's remedy is a person and the file is deleted either way.
 - `DeviceWatch.note`: authentication failures and replays are `denial`, good requests are clean runs.
 - `web.read`: a page that reads like an instruction is `injection_flagged` against the URL it was
   fetched from.

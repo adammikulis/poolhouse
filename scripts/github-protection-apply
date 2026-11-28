@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Apply the GitHub protection target of docs/github-protection.md. The owner runs it at a terminal.
+"""Apply the GitHub protection target of docs/github-protection.md. A terminal of your own runs it with no question asked; --apply and --restore are refused at once, with the reason, to an agent.
 
     scripts/github-protection-apply [--repo OWNER/NAME]                   print what would change
     scripts/github-protection-apply [--repo OWNER/NAME] --apply
     scripts/github-protection-apply --restore BACKUP [--apply]            put a backup's settings back
 
-A run without --apply changes nothing and prints a diff per step. --apply saves the current
-settings to a file under the state root, applies the steps in order, stops at the first error,
-prints the restore command, and ends with `scripts/github-protection --check`. It refuses until
-`scripts/agent-identity check` finds the agent identity stored for the repository. An agent marker
-or a missing terminal refuses.
+A run without --apply changes nothing and prints a diff per step; an agent may run it. --apply saves the current
+settings to a file under the state root, creates the release environment, and applies the steps in order, stops at the
+first error, prints the restore command, and ends with `scripts/github-protection --check`. It stops after the
+environment until `scripts/agent-identity check` finds the agent identity stored for the repository and the release
+environment holds its signing key.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from poolhouse import home, person  # noqa: E402
+from poolhouse import caller, home  # noqa: E402
 
 ENV = "release"
 SIGNER = "RELEASE_SIGNING_KEY"
@@ -263,16 +263,14 @@ def run(args: argparse.Namespace) -> int:
         if stop:
             print(f"\nNote: {stop}")
         return 0
-    if not named:
-        raise Failed(line)
+    held_back = ([] if named else [line]) + ([stop] if stop else [])
     saved_to = backup(repo) if not args.restore else None
     if saved_to:
         print(f"saved the current settings to {saved_to}")
         print(f"restore: scripts/github-protection-apply --restore {saved_to} --apply")
-    if stop:
-        envs = [s for s in steps if "environments" in s.path]
-        execute(envs)
-        raise Failed(stop)
+    if held_back:
+        execute([s for s in steps if "environments" in s.path])
+        raise Failed("stopped after the release environment: " + "; ".join(held_back))
     execute(steps)
     return 0 if args.restore else check(repo, args)
 
@@ -287,7 +285,8 @@ def this_repo() -> str:
     return name
 
 
-def main(argv: list[str] | None = None, terminal: tuple[bool, bool] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
+    given = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(prog="github-protection-apply", description=__doc__.splitlines()[0])
     parser.add_argument("--repo", help="OWNER/NAME")
     parser.add_argument("--apply", action="store_true", help="make the changes; without it, print them")
@@ -295,13 +294,14 @@ def main(argv: list[str] | None = None, terminal: tuple[bool, bool] | None = Non
     parser.add_argument("--owner-review", action="store_true",
                         help="GitHub requires the owner's approval on pull requests to the default branch")
     parser.add_argument("--strict-tags", action="store_true", help="block creation of v* tags")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(given)
     try:
-        person.require_person("scripts/github-protection-apply", terminal)
+        if args.apply or args.restore:
+            caller.refuse_agent("github-protection-apply --apply or --restore", "it changes the rulesets, environment and settings that protect the repository")
         if not (args.repo or args.restore):
             args.repo = this_repo()
         return run(args)
-    except (Failed, person.HumanRequired) as exc:
+    except (Failed, caller.AgentRefused) as exc:
         print(f"github-protection-apply: {exc}", file=sys.stderr)
         return 1
 

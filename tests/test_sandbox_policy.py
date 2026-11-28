@@ -13,9 +13,8 @@ from poolhouse import sandbox
 from poolhouse.sandbox import AllowUnsandboxed, Limits, Net, Policy, PolicyError, policies, run
 from poolhouse.sandbox.backend import Availability
 from poolhouse.sandbox.bubblewrap import Bubblewrap, arguments
-from poolhouse.sandbox.container import Container
 from poolhouse.sandbox.seatbelt import ProfileError, profile, quote
-from tests.sandbox_kit import require_native_sandbox
+from tests.sandbox_kit import AbsentBackend, require_native_sandbox
 
 SYSTEM_BIN = os.path.realpath("/bin")
 SYSTEM_SHELL = os.path.realpath("/bin/sh")
@@ -119,7 +118,7 @@ def test_the_profile_denies_by_default_and_grants_only_what_the_policy_names(tre
     assert forms(text)[1].startswith("(deny default")
     assert f'(subpath "{tree}/a")' in text and f'(subpath "{tree}/b")' in text
     assert str(tree / "c") not in text
-    assert "network" not in text and "iokit" not in text
+    assert "network" not in text and "(allow iokit" not in text
     writes = [f for f in forms(text) if f.startswith("(allow file-write*")]
     assert any(f'"{tree}/b"' in f for f in writes)
     assert all(f'"{tree}/a"' not in f for f in writes)
@@ -129,16 +128,16 @@ def test_network_rules_follow_the_mode(tree):
     base = Policy("p")
     assert "network" not in profile(base.validated(), "/bin/echo", "t")
     loop = profile(Policy("p", net=Net.loopback()).validated(), "/bin/echo", "t")
-    assert '(remote ip "localhost:*")' in loop
+    assert '(remote ip "localhost:*")' in loop and "network-bind" not in loop and "network-inbound" not in loop
     ports = profile(Policy("p", net=Net.only(8123, 8124)).validated(), "/bin/echo", "t")
     assert '(remote ip "localhost:8123")' in ports and '"localhost:*"' not in ports
-    assert "network-bind" not in ports
+    assert "network-bind" not in ports and "network-inbound" not in ports
 
 
 def test_the_gpu_rules_are_added_only_when_asked(tree):
     off = profile(Policy("p").validated(), "/bin/echo", "t")
     on = profile(Policy("p", gpu=True).validated(), "/bin/echo", "t")
-    assert "iokit" not in off and "MTLCompilerService" not in off
+    assert "(allow iokit" not in off and "MTLCompilerService" not in off
     assert '(iokit-user-client-class "IOGPUDeviceUserClient")' in on
     assert "(allow iokit-open (iokit-user-client-class" in on and "iokit-get-properties" not in on
 
@@ -193,10 +192,11 @@ def test_bubblewrap_arguments_unshare_everything_and_bind_the_allow_list(tree):
     assert str(tree / "c") not in args
 
 
-def test_bubblewrap_keeps_the_network_only_for_loopback_policies():
-    assert "--share-net" in arguments(Policy("p", net=Net.loopback()).validated(), "/bin/sh")
-    assert "--share-net" in arguments(Policy("p", net=Net.only(80)).validated(), "/bin/sh")
+def test_bubblewrap_never_shares_the_hosts_network_and_asks_for_ports_by_name(tmp_path):
     assert "--share-net" not in arguments(Policy("p").validated(), "/bin/sh")
+    assert "--share-net" not in arguments(Policy("p", net=Net.only(80)).validated(), "/bin/sh", relay=str(tmp_path))
+    with pytest.raises(PolicyError, match=r"Net\.only"):
+        arguments(Policy("p", net=Net.loopback()).validated(), "/bin/sh")
 
 
 def test_without_a_backend_the_command_is_not_run_and_the_refusal_is_an_event(tmp_path):
@@ -205,13 +205,13 @@ def test_without_a_backend_the_command_is_not_run_and_the_refusal_is_an_event(tm
     pol = Policy("untrusted", read=(str(tmp_path),), write=(str(tmp_path),), exec=(SYSTEM_BIN,),
                  env={"PATH": "/bin"})
     with pytest.raises(sandbox.SandboxUnavailable, match="not run"):
-        run(["/usr/bin/touch", str(marker)], pol, via=Container(),
+        run(["/usr/bin/touch", str(marker)], pol, via=AbsentBackend(),
             on_event=lambda n, f: events.append((n, f)))
     assert not marker.exists()
     assert [n for n, _ in events] == ["sandbox.unavailable"]
     with pytest.raises(sandbox.SandboxUnavailable):
         run(["/usr/bin/touch", str(marker)], pol, via=Bubblewrap() if os.uname().sysname == "Darwin"
-            else Container())
+            else AbsentBackend())
 
 
 def test_running_unsandboxed_needs_a_named_reason_and_is_logged(tmp_path, caplog):
@@ -219,7 +219,7 @@ def test_running_unsandboxed_needs_a_named_reason_and_is_logged(tmp_path, caplog
     events: list[tuple[str, dict]] = []
     pol = Policy("untrusted", env={"PATH": "/bin"})
     caplog.set_level("WARNING", logger="poolhouse.sandbox")
-    result = run(["/usr/bin/touch", str(marker)], pol, via=Container(),
+    result = run(["/usr/bin/touch", str(marker)], pol, via=AbsentBackend(),
                  unsandboxed=AllowUnsandboxed("test on a host with no sandbox"),
                  on_event=lambda n, f: events.append((n, f)), cwd=str(tmp_path))
     assert marker.exists() and result.returncode == 0 and not result.sandboxed
@@ -229,12 +229,6 @@ def test_running_unsandboxed_needs_a_named_reason_and_is_logged(tmp_path, caplog
     assert any("WITHOUT a sandbox" in r.getMessage() for r in caplog.records)
     with pytest.raises(PolicyError):
         AllowUnsandboxed("  ")
-
-
-def test_the_container_backend_is_a_documented_stub():
-    assert not Container().available().ok
-    with pytest.raises(NotImplementedError, match=r"docs/sandbox\.md"):
-        Container().wrap(["/bin/true"], Policy("p"))
 
 
 def test_native_policy_factories_use_resolved_system_paths(tmp_path):
@@ -264,3 +258,11 @@ def test_native_probe_skips_namespace_denial_and_fails_other_errors(monkeypatch,
     with pytest.raises((AssertionError, pytest.skip.Exception)) as observed:
         require_native_sandbox()
     assert isinstance(observed.value, expected)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the process limit is a POSIX one")
+def test_every_shipped_policy_bounds_the_processes_it_may_start(tmp_path):
+    shipped = [policies.bash(tmp_path, tmp_path), policies.mcp_server(sys.executable, tmp_path, tmp_path),
+               policies.model_server(sys.executable, tmp_path)]
+    for each in shipped:
+        assert isinstance(each.limits.processes, int) and each.limits.processes > 0, each.name

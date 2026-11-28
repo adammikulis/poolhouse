@@ -82,15 +82,19 @@ class Serving:
     port: int = 8080
     # One conversation each, with its own KV cache. The server divides the context it was
     # given between them, so what is asked for is slots x slot_context and a slot is what
-    # any one conversation actually gets.
+    # any one conversation actually gets. 0 asks for the largest the machine holds safely
+    # (`serve.fitted.fitted`, answered where the server is leased).
     slots: int = 1
-    slot_context: int = 4096
+    slot_context: int = 0
     # How the KV cache is stored: q8_0 unless a serving says otherwise (measured 2026-09-02
     # on Flash-Next: F1 unchanged, faster, half the cache); "f16" asks for the full one.
     cache_type: str = DEFAULT_CACHE
     # Whether every slot's cache is one pool the server masks per sequence, or a cache per
     # slot. None leaves the build's own default; measure before choosing.
     kv_unified: bool | None = None
+    # The prompt cache in RAM, in MiB, where conversations pushed off a slot are kept
+    # (`--cache-ram`). None leaves llama-server's own 8192.
+    cache_ram_mb: int | None = None
     # A small model or a head of the same family, guessing ahead for the large one to check
     # in one pass. A path, or hf:owner/repo[/file.gguf]; "" for none. Which `--spec-type` it
     # needs is read from what it is called, so a head is never served as the wrong method.
@@ -123,6 +127,8 @@ class Serving:
     # longest this machine's room holds, or what scored best -- said outright rather
     # than left for a caller to work out from the number alone. "" when slots > 1.
     note: str = ""
+    # Another engine than llama.cpp (`poolhouse.serve.engines`), "" for llama.cpp's own.
+    engine: str = ""
 
     @property
     def context(self) -> int:
@@ -141,6 +147,8 @@ class Serving:
             out["cache_type_k"] = out["cache_type_v"] = self.cache_type
         if self.kv_unified is not None:
             out["kv_unified"] = bool(self.kv_unified)
+        if self.cache_ram_mb is not None:
+            out["cache_ram_mb"] = int(self.cache_ram_mb)
         if self.draft:
             from poolhouse.hub import spec_for
 
@@ -170,6 +178,8 @@ class Serving:
             out["flash_attn"] = bool(self.flash_attn)
         if self.extra_args:
             out["extra_args"] = tuple(self.extra_args)
+        if self.engine:
+            out["engine"] = self.engine
         return out
 
     def manager(self) -> Any | None:

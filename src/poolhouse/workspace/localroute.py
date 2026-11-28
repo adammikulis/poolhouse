@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from poolhouse import coding, harnessing, roles
+from poolhouse import coding, isolation, roles
 from poolhouse.board import person
 from poolhouse.board.session import Session
+from poolhouse.caller import AgentRefused
 from poolhouse.errors import Denied
 from poolhouse.fleet.onboard.web import Call, Listener, Reply as WebReply
 from poolhouse.fleet.same_page import Reply, checked, reply
@@ -96,7 +97,7 @@ def _write(base: Path, session: Callable[[], Session], route: str, body: bytes) 
         data = _typed(body, START_KEYS)
         profile = data.get("profile") or "coding"
         if profile == "coding":
-            harnessing.require_isolated_execution()
+            isolation.require_capable()
         role = data.get("role") or (la.PLAN_AND_GO if profile == "coding" else roles.DEFAULT)
         context = lp.parse_ctx(data.get("ctx", "")) or lp.profile(profile).ctx
         try:
@@ -134,9 +135,9 @@ def respond(base: Path, session: Callable[[], Session], req: Request, body: byte
             return bad or reply(*_write(base, session, route, body))
         bad = checked(req.method, req.headers, req.port)
         return bad or reply(200, _read(base, route))
-    except Denied as err:
+    except (Denied, AgentRefused) as err:
         return reply(403, {"error": plain.line(err, 200)})
-    except (ValueError, KeyError) as err:
+    except (ValueError, KeyError, isolation.IsolationRefused) as err:
         return reply(400, {"error": plain.line(err, 200)})
     except OSError as err:
         return reply(500, {"error": plain.line(err, 200)})

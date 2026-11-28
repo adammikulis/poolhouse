@@ -54,9 +54,7 @@ Declining leaves your cache alone. It never copies.
 That cache is also where Poolhouse puts what it downloads. `poolhouse-models pull`, `fetch`, `snapshot`
 and serving an `hf:` reference write the layout `huggingface_hub` writes (`models--owner--repo/blobs`,
 `snapshots/<commit>`, `refs`) into whichever folder `HF_HUB_CACHE`, `HF_HOME` or `XDG_CACHE_HOME` names,
-so `hf`, transformers and Poolhouse share one copy. Earlier versions kept models in `~/.poolhouse/models`;
-`poolhouse-models migrate plan` then `poolhouse-models migrate run` move them into the cache once
-(docs/model-discovery.md, "Moving the old store").
+so `hf`, transformers and Poolhouse share one copy.
 
 Everything Poolhouse keeps for itself is under `~/.poolhouse`: the measured records, the runs
 store, the llama.cpp builds it made, the record of which model servers are running, and how
@@ -68,7 +66,7 @@ downloads, one directory per long command's logs -- lives under `~/.cache/poolho
 `POOLHOUSE_CACHE` moves and which is safe to delete.
 
 Unattended, for a machine you are setting up from a script: `POOLHOUSE_NAME`,
-`POOLHOUSE_PASSPHRASE`, `POOLHOUSE_POOL`, `POOLHOUSE_MODE`, `POOLHOUSE_MODELS`,
+`POOLHOUSE_MODE`, `POOLHOUSE_MODELS`,
 `POOLHOUSE_ADOPT_CACHE`, `POOLHOUSE_REF` answer every prompt, and a machine with no terminal
 is never prompted at all. `POOLHOUSE_OFFLINE_ZIP` and `POOLHOUSE_OFFLINE_MODELS` install from
 local files and skip every network step; `POOLHOUSE_OFFLINE_WHEELS` names the directory the
@@ -99,7 +97,7 @@ build option creates local install artifacts; it does not publish or commit eith
 
 Past the install, every step is a Poolhouse command rather than shell -- `poolhouse-setup`
 (what this machine can do), `poolhouse-serve build` (llama.cpp), `poolhouse-models fetch`
-(into the one cache, every download checked against its sha256), `poolhouse-pool join
+(into the one cache, every download checked against its sha256), `poolhouse-traind
 --persist`, and `poolhouse-doctor` at the end, whose lines it prints.
 
 **Or download it yourself** from the [latest release](https://github.com/adammikulis/poolhouse/releases/latest):
@@ -121,13 +119,13 @@ or newer.
 
 ![Setting up a machine](images/setup.jpg)
 
-Do the same on every machine you want to train with, typing the same passphrase. They
-find each other on their own.
+Do the same on every machine you want to train with, then join each to the pool with its join code
+(docs/fleet.md, "Joining a pool").
 
 **On Windows** the same daemon runs, with the handful of things Windows does differently
 decided in one place (`poolhouse/platform.py`): a job gets its own process group and is
 stopped with a `CTRL_BREAK_EVENT` it can catch as `SIGBREAK`, the one-runner lock is
-`msvcrt.locking` where POSIX has `flock`, the pool key is made private with `icacls`
+`msvcrt.locking` where POSIX has `flock`, the daemon token is made private with `icacls`
 where `chmod 600` would only flip the read-only bit, and `poolhouse-traind --persist`
 registers a Scheduled Task at logon (`com.poolhouse.traind.login`) the way `poolhouse-serve
 build --persist` registers its weekly refresh. `--system` registers a second one
@@ -138,22 +136,22 @@ real service because a service needs a wrapper to hold a long-lived Python proce
 startup task is one line and survives a reboot either way. Two things a Windows machine needs that the
 others do not: llama.cpp comes from `poolhouse-serve build --from release` (a release zip,
 since most Windows installs have no compiler), and **Windows Defender Firewall blocks the
-daemon's TCP 8770 and its UDP 8771 beacons inbound by default**, so `poolhouse-members ls` on
+daemon's TCP 8770 inbound by default**, so `poolhouse-pool members` on
 another machine sees nothing until, in a prompt opened as administrator:
 
 ```
-netsh advfirewall firewall add rule name="Poolhouse" dir=in action=allow protocol=TCP localport=8770 && netsh advfirewall firewall add rule name="Poolhouse discovery" dir=in action=allow protocol=UDP localport=8771
+netsh advfirewall firewall add rule name="Poolhouse" dir=in action=allow profile=private protocol=TCP localport=8770
 ```
 
-`poolhouse-setup` prints that line as a finding until both rules exist. The first time on a
+`poolhouse-setup` prints that line as a finding until the rule exists. The first time on a
 new Windows machine, in this order, each of which should say what follows it:
 `pip install -e .` (an editable install, so `poolhouse-traind` is on PATH);
-`poolhouse-setup` (the firewall finding, `!` until the rules are added, then `ok`);
+`poolhouse-setup` (the firewall finding, `!` until the rule is added, then `ok`);
 `poolhouse-doctor` (the checkout and hooks);
 `poolhouse-serve build --from release` ("current -> ...\builds\bNNNN" after "verifying");
 `poolhouse-traind --persist` ("installed to start at login", then a `traind.log` under
 `~\.poolhouse` that begins `poolhouse traind on http://0.0.0.0:8770`);
-`poolhouse-members ls` from another machine (the Windows box listed with its GPU). `ci.yml`'s
+`poolhouse-pool members` from another machine (the Windows box listed with its GPU). `ci.yml`'s
 `windows` job runs `install.ps1 -Headless` end to end on a Windows runner -- a venv under a
 scratch prefix, the console scripts on its own PATH, then `-Uninstall` taking the venv away
 again -- against a wheel built in the same job, with no model and no network.
@@ -167,8 +165,14 @@ pip install "poolhouse[all] @ git+https://github.com/adammikulis/poolhouse"
 ```
 
 The base install includes cryptography, Ladybug (the native graph engine), packaging,
-psutil and qrcode, plus pywin32 on Windows. `[train]` adds numpy and safetensors.
+and psutil, plus pywin32 on Windows. `[train]` adds numpy and safetensors.
 `[all]` installs a curated set of features; it does not include every optional extra.
+The installers and every installed runtime ask for the full-install extras in
+`poolhouse.installed.STANDARD`, among them `claude`: the Claude Agent SDK, which bundles the
+Claude Code binary (about 170 MB per platform wheel, MIT for the SDK, the binary under
+Anthropic's terms) that `poolhouse-agent` and `poolhouse.harness.session` drive, so a
+local agent task needs no install step. If an install lacks it, the command reports a
+defective install and names no `pip install` to run.
 See [the dependency list](../pyproject.toml) for the extras each feature needs. Every
 [release](https://github.com/adammikulis/poolhouse/releases/latest) carries the same wheel,
 for a machine with no git: `pip install ./poolhouse-<version>-py3-none-any.whl`.
@@ -183,9 +187,8 @@ python packaging/build.py --bundle   # and the app for this platform (needs Rust
 ## Starting at login and keeping the runtime current
 
 Units that start Poolhouse for you are prepared by a command anyone (or any agent) can run and
-installed by you, at your own terminal, with one command it prints. Nothing writes to
-`~/Library/LaunchAgents`, `~/.config/systemd/user` or a system directory until you run that
-command.
+installed with one command it prints. Nothing writes to `~/Library/LaunchAgents`,
+`~/.config/systemd/user` or a system directory until that command runs.
 
 ```
 python -m poolhouse.fleet.autostart prepare --launchers <launcher directory> --role pool-daemon --role runtime-ensure
@@ -199,12 +202,13 @@ sha256 of each unit, the exec argv (the launcher's absolute path and its options
 string), a path-only environment, the working directory, the restart policy, the log paths, who
 prepared it, the device it is for and a 24-hour expiry.
 
-`install` shows what it will do, asks you to type the manifest id, then refuses unless the
+`install` is decided at once by the `autostart.install` gate (nothing is typed or confirmed),
+shows what it will do, then refuses unless the
 manifest has not expired, was prepared for this device, names a launcher the runtime tooling
 wrote (not a checkout, not an editable install), and every staged unit still has the recorded
 hash and is what `prepare` would write today. It backs up each file it replaces, writes the unit,
 loads it, checks that it is loaded and that the daemon answers its health probe, records the
-install in the authority audit log as a person's action, and prints the command that undoes it:
+install in the authority audit log, and prints the command that undoes it:
 
 ```
 python -m poolhouse.fleet.autostart rollback
@@ -242,7 +246,7 @@ Checking a reboot is manual, because a test cannot reboot a machine:
 
 1. `prepare`, `install`, then `status` prints `autostart: current`.
 2. Reboot, log in, wait a minute. `status` prints `autostart: current` and
-   `poolhouse-members ls` from another machine lists this one.
+   `poolhouse-pool members` from another machine lists this one.
 3. Kill the daemon process: it returns within the restart interval; kill it six times in
    five minutes and the manager stops restarting it (systemd), which `status` shows as drifted.
 4. Edit the unit file: `status` prints `drifted`. `rollback` restores the file it replaced.
@@ -257,7 +261,7 @@ Everything is adjustable later:
 
 ## Staying in sync
 
-`scripts/sync-dev` fetches `origin` and fast-forwards the checkout, and does nothing else: it moves only when the current branch is the development branch (`POOLHOUSE_DEV_BRANCH`, else `DEFAULT` in `src/poolhouse/devbranch.py`), the working tree is clean and the merge is `--ff-only`. Otherwise it prints one line saying why and exits 0. It never stashes, resets or merges a changed tree. A pull runs the `post-merge` hook, which refreshes the runtime in the background.
+`scripts/sync-dev` fetches `origin` and fast-forwards the checkout, and does nothing else: it moves only when the current branch is the development branch (`POOLHOUSE_DEV_BRANCH`, else `DEFAULT` in `src/poolhouse/devbranch.py`), the working tree is clean and the merge is `--ff-only`. Otherwise it prints one line saying why and exits 0. It never stashes, resets or merges a changed tree. A pull never builds or updates the installed runtime.
 
 **VS Code.** The tracked `.vscode/settings.json` turns on `git.autofetch` (every 120 seconds), `git.pruneOnFetch` and no sync confirmation. `.vscode/tasks.json` holds the `sync-dev` task, which runs when the folder opens and then every 5 minutes with no panel. VS Code asks once to allow automatic tasks in the folder; allow it. On Windows run it in WSL.
 
@@ -292,19 +296,23 @@ A failed build or smoke removes the new tree, records the failure and leaves the
 
 **Recovery.** A launcher whose tree is missing, has no importable `poolhouse`, or is marked `rejected` runs the newest verified runtime instead; with none left it starts `ensure` from the recorded source checkout (a valid checkout only, at most once a minute, output in `ensure.log`). The launcher prefers the tree `selected.json` names and skips the commit a rollback holds. `ensure` replaces a selection that does not verify with the newest verified fallback, then builds the commit. `packaging/runtime-floor` holds one integer; a runtime records the integer its own source held, and a runtime below the checkout's integer is replaced and marked `rejected`. Raising the integer is how a change retires older runtimes. A rollback hold never blocks recovery of a broken selection. Only trees this command created (a `created.json` naming `poolhouse-runtime`) are ever selected as a fallback, rejected or deleted; trees another tool made in the same directory are left alone and `status` lists them with their size and whether a process is inside. A selection that points at such a tree has epoch 0, so the first `ensure` replaces it. A failed build is recorded and shown by `status`; the next `ensure` builds the commit again. The newest three of its verified trees besides the selected one are kept; the rest are deleted unless a live process runs from or has its working directory in them.
 
-**Triggers.** The Claude `SessionStart` hook, the `post-merge` git hook and `scripts/primary_sync.py` (after an agent's push has reached `origin` and the primary checkout has followed it) run `ensure --background`, which returns within six seconds and builds in a detached process that follows the tip: when the build ends it looks at the tip again and builds the newest, so a burst of merges is built at most twice and no clock decides when a build starts. A trigger that finds a build running exits. `POOLHOUSE_RUNTIME_ENSURE=off` disables the triggers. A trigger that fires before the push has reached `origin` (a merge in the primary checkout) finds a tip the local development branch holds and `origin` does not; it builds nothing and says so, and the refresh that follows the push builds it. A commit that is not on the development branch is refused. A build waits up to `--boundary-wait` seconds (default 5, at most 10) for another cutover, a node replacement or a landing to leave the boundary before it takes the deploy lock, and the node replacement waits the same; the cutover itself refuses a held boundary at once. A refusal shows the text the holder wrote in the lock file.
+**Triggers.** Normal Git hooks, session notifications and primary-checkout synchronization never build or update installed software. Runtime updates run through explicit `poolhouse runtime ensure` or the configured product updater and service lifecycle. `ensure --background` returns within six seconds and builds in a detached process that follows the tip: when the build ends it looks at the tip again and builds the newest, so a burst of merges is built at most twice and no clock decides when a build starts; one that finds a build running exits. A background `ensure` that fires before the push has reached `origin` finds a tip the local development branch holds and `origin` does not; it builds nothing and says so, and the refresh that follows the push builds it. A commit that is not on the development branch is refused. A build waits up to `--boundary-wait` seconds (default 5, at most 10) for another cutover, a node replacement or a landing to leave the boundary before it takes the deploy lock, and the node replacement waits the same; the cutover itself refuses a held boundary at once. A refusal shows the text the holder wrote in the lock file.
 
-**Which commits.** A deploy builds only the tip of the development branch in the recorded primary checkout, or a commit that is an ancestor of it. The primary checkout is the main worktree of the repository the first `ensure` recorded; `--checkout` naming a worktree of that repository is a source of objects and nothing more, and naming another repository is refused unless a person runs it at a terminal. On a machine with no recorded repository the first one named is recorded, by whatever process runs `ensure`: that is the install. The epoch floor is read at the development branch tip, never at the commit being built. `--allow-unmerged` accepts a full source commit SHA from a live lead agent while both `runtime.deploy` and `runtime.deploy-unmerged` are delegated. The agent supplies `--review-branch` naming the branch whose exact commit an independent reviewer accepted on the source project; admission rechecks that decision and the unchanged branch at selection and node replacement. The operation stays in the foreground. A person at a terminal may instead type the ref back. A process started by an agent ignores `POOLHOUSE_HOME`, `POOLHOUSE_CACHE` and the per-name state variables, and says so. Every `ensure`, `rollback` and `restart-host`, including a refused one, appends a `runtime.deploy` record to the activity log with the commit, the command, the agent and who ran it: `person`, `agent` or `unattended`.
+**Which commits.** A deploy builds only the tip of the development branch in the recorded primary checkout, or a commit that is an ancestor of it. The primary checkout is the main worktree of the repository the first `ensure` recorded; `--checkout` naming a worktree of that repository is a source of objects and nothing more, and naming another repository is refused to a process an agent started; a process no agent started may name it. On a machine with no recorded repository the first one named is recorded, by whatever process runs `ensure`: that is the install. The epoch floor is read at the development branch tip, never at the commit being built. `--allow-unmerged` accepts a full source commit SHA from a live lead agent while both `runtime.deploy` and `runtime.deploy-unmerged` are delegated. The agent supplies `--review-branch` naming the branch whose exact commit an independent reviewer accepted on the source project; admission rechecks that decision and the unchanged branch at selection and node replacement. The operation stays in the foreground. A process no agent started deploys an unmerged commit directly, with no approval. A process started by an agent ignores `POOLHOUSE_HOME`, `POOLHOUSE_CACHE` and the per-name state variables, and says so. Every `ensure`, `rollback` and `restart-host`, including a refused one, appends a `runtime.deploy` record to the activity log with the commit, the command, the agent and who ran it: `person`, `agent` or `unattended`.
 
 **Rollback.** `rollback` selects the newest earlier verified runtime (or `--to`), rewrites the launchers and holds the commit it left; `ensure` skips a held commit until the branch moves, or with `--force`.
 
 **Board.** A failed build or recovery posts `blocked` with the `poolhouse-doctor hooks` diagnostic id, as the agent in `POOLHOUSE_WORKSPACE_AGENT` (or `--agent`) when the board knows it; a switch to a new build posts nothing, and a board that does not answer changes nothing about the deploy. Each agent's device profile carries the commit of the runtime it runs.
 
-**Who may deploy.** Any process of the user: a person, an installer, a launcher, a login unit, CI, an agent with or without a session. `ensure`, `rollback` and `restart-host` are attributed and audited and never refused for lack of a person, a lead agent or a session. What a deploy may select is decided by admission, not by the caller: a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies, and for an unmerged commit an exact independent approval. `pin` and `unpin` keep the `runtime.deploy` authority gate: a lead agent passes while the owner has it delegated, which the Dev preset does and `poolhouse-workspace authority preset prod` takes back (`authority set person runtime.deploy` revokes it alone, `authority show` says which). `ensure --background`, which the session hook and the post-merge hook run for the merged tip, is as ungated as the foreground command; `POOLHOUSE_RUNTIME_ENSURE=off` switches those triggers off.
+**Who may deploy.** Any process of the user: a person, an installer, a launcher, a login unit, CI, an agent with or without a session. `ensure`, `rollback` and `restart-host` are attributed and audited and never refused for lack of a person, a lead agent or a session. What a deploy may select is decided by admission, not by the caller: a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies, and for an unmerged commit an exact independent approval. `pin` and `unpin` keep the `runtime.deploy` authority gate: a lead agent passes while the owner has it delegated, which the Dev preset does and `poolhouse-workspace authority preset prod` takes back (`authority set person runtime.deploy` revokes it alone, `authority show` says which). `ensure --background` is as ungated as the foreground command; normal session and Git hooks do not request runtime updates.
 
 **The app's host.** The daemon Poolhouse starts is the bundled `poolhouse-headless`, a frozen binary whose code is whatever was built into the app. It does not stay there: at start it checks the runtime `ensure` selected, verifies it, and replaces itself (`execve`, so the app keeps the same process id and its quit path still stops it) with that runtime's interpreter running the same launcher, with the same `--port` and `--root`. With no verified selected runtime it carries on as the bundle. The seam is the sidecar and not the Rust launcher so that the selection is verified by one implementation (`poolhouse.runtime.verify`: isolated import, stamped commit, platform) and an older app that has the seam follows without being rebuilt. A host that is already running only picks up a new selection when it restarts, and `poolhouse runtime restart-host [--port 8770] [--root DIR] [--within SECONDS] [--force]` does that: it finds the host on the port, does nothing if it already reports the selected commit, and otherwise runs `poolhouse --restart` from the selected runtime, which asks the old host through its launcher control to stop at the job-preserving boundary (requests drained, jobs checkpointed, stores closed) and starts the new one on the same port and root. It waits until the host reports the selected commit. It never signals a process, so a store writer is never killed; a host that predates the launcher control is refused with the reason and left running (quit and reopen Poolhouse once, after which every deploy restarts it by itself). The window keeps its address; the replacement is started outside the app, so quitting Poolhouse leaves it running and the next launch finds it healthy. When the app does stop a daemon it started, it sends SIGTERM and waits up to 30 seconds for it to close its stores before anything stronger.
 
 The commands a lead runs to deploy and restart after a landing: `poolhouse runtime ensure --agent NAME`, then `poolhouse runtime restart-host --agent NAME`.
+
+Only the installed software can sign and bind the Poolhouse executable. `ensure`, `rollback` and `restart-host` run from anything else (a checkout, an editable install, a worktree) still select and
+restart the runtime, and end their line with `NOT bound to the Poolhouse executable: <why>`, naming the host's current program and the one command that does it:
+`~/.poolhouse/bin/poolhouse runtime ensure` (the launcher directory in use), run from the installed command.
 
 `status` prints:
 

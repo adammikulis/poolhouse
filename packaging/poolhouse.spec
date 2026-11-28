@@ -13,6 +13,9 @@ datas = [
     (str(package_dir("poolhouse.fleet") / "web"), "poolhouse/fleet/web"),
     (str(package_dir("poolhouse.ui") / "assets"), "poolhouse/ui/assets"),
     (str(package_dir("poolhouse.contracts") / "_data"), "poolhouse/contracts/_data"),
+    # what a download is held to: the verified llama.cpp release and the hashed lock
+    (str(package_dir("poolhouse.serve") / "_patches"), "poolhouse/serve/_patches"),
+    (str(package_dir("poolhouse") / "requirements.lock"), "poolhouse"),
     *copy_metadata("poolhouse"),
     *copy_metadata("openai-agents", recursive=True),
     *collect_data_files("agents"),
@@ -33,7 +36,7 @@ if _wheels.is_dir():
 hidden = [
     "poolhouse.fleet.daemon", "poolhouse.fleet.api", "poolhouse.fleet.jobs",
     "poolhouse.fleet.files", "poolhouse.fleet.device", "poolhouse.fleet.measuring",
-    "poolhouse.fleet.members", "poolhouse.fleet.launch",
+    "poolhouse.fleet.launch",
     "poolhouse.fleet.ui", "poolhouse.fleet.autostart",
     "poolhouse.fleet.telemetry", "poolhouse.fleet.settings",
     "poolhouse.agent.sdk_runtime", "poolhouse.agent.conversation",

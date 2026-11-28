@@ -16,15 +16,17 @@ Poolhouse pools devices. Devices join a pool, the pool's compute is pooled, and 
 | **device** | A machine running the node. |
 | **member** | A device in the pool. Every member is a device; a device is a member of the pool it joined. |
 | **node** | The daemon that runs on a device (the `poolhouse-node` program). The node is software; it is never the machine. Say device for the machine. |
-| **join** | What a device does to enter a pool. The pool's join policy decides how: `open` joins automatically on the same network; `secure` needs approval with a short join code. |
+| **join** | What a device does to enter a pool. Its person asks for it; no device joins by itself. The pool's join policy decides how: `open` takes a device on the same network without a code, chosen by its fingerprint words; `secure` needs a short join code. |
 | **join code** | The short code a person reads from a member to a new device to approve a join under `secure`. It is checked by a password-authenticated exchange (SPAKE2). |
 | **add a device** | What a person does to bring a device into a `secure` pool: ask a member for a join code and give it to the new device. |
 | **remove** | Take a member out of the pool. A removed device is refused at its next request. `revoke` stays only as a verb on keys, tokens and grants (a key is revoked), and `revoked` stays as the recorded state of a removed member; `left` is the recorded state of a member that left by its own act. |
-| **board** | One per project: the replicated, signed entries every member of the pool holds a copy of. |
+| **board** | One per project: the replicated, signed entries each member that holds the board and is shared it keeps a copy of. |
 | **entry** | One signed record on a board. A device keeps its own entries in its log and a verbatim copy of every other member's. |
 | **log** | A device's signed, append-only run of entries. |
-| **session**, **agent** | A running coding agent. A session or an agent **registers** its identity on a board; register is used for that and nothing else. |
+| **session**, **agent** | A running coding agent. A session or an agent **registers** its identity on a board; register is used for that and nothing else. A main session registers from any process and the node keeps its name: it moves to the process that registers it when the one it had has ended, a live sibling gets a token of its own, and a session the node retired comes back under its name. A client whose token the node does not know registers again by itself; nobody is asked to run a command, tap a phone or start a new session. |
 | **project** | A repository's work, with its own board. |
+| **lead**, **helper** | A lead is a main session; a helper is a session started under one (a subagent, an agent a launcher started). Both are agents the node places by the process tree a command runs in, and both may launch coding agents and delegates, widen a launch and register or remove a project. A marked process the node places in no session may not widen a launch or register or remove a project; it may still start an agent that asks for no more than the default. |
+| **unattended agent** | An agent that runs with nobody at it and reads outside content: an agent `poolhouse-delegate` starts, or a local agent of a board. Neither it nor what the process table shows below its runner starts an agent, widens a launch or changes a project's record. |
 | **lease** | Permission to use a limited resource (the GPU, a test slot, a port) for a time. |
 | **capacity** | What a device can offer the pool: memory, accelerator, free slots. |
 | **sentinel**, **flags** | The open-join safety: what the sentinel watches and the flags it raises when a pool takes devices without a code. |
@@ -33,9 +35,15 @@ Poolhouse pools devices. Devices join a pool, the pool's compute is pooled, and 
 | **peer** | Only in network-protocol text: the other end of a connection, which may not yet be a member. Everywhere else, say member or device. |
 | **admin** | A person key that governs a pool: it is named in the pool's charter, with its own acceptance, and signs the acts that change the pool. A device is never an admin. |
 | **charter** | The signed document that names a pool's admins, thresholds, holds and join policy, or a shared board's pools. The pool id is the hash of the first one. |
-| **strong key**, **weak key** | A person key whose every signature needs a presence the signing process cannot supply (a phone's biometric, a hardware key's touch), or one that does not (a key a process of the account can use). Only strong keys count toward a removal or a change of admins. |
+| **claim** | How an admin key is held, in a closed vocabulary: `phone-keystore`, `helper`, `keystore-prompt` (made through the computer's own prompt), `keystore-typed` (a typed yes) or `file`, with the operating system and what each use asks the person. The device that lists the key derives it from how the key was enrolled; a charter records it and a caller never names one. |
+| **level** | What a key counts at, computed by every member from its claim and stored nowhere: `weak` (`keystore-typed`, `file`: counts toward nothing but ending a delegate) or `computer` (the rest). No member can verify a phone's attestation or a helper's identity, so a phone's claim counts as a computer's. |
+| **ticket** | The node's answer to the person's yes at the computer's own prompt for one change it drafted: a secret handed once to the session that asked, good for two minutes from the yes, naming the SHA-256 of each payload a key may sign, each once. The computer's key signs only under a ticket. |
+| **floor** | The lowest level at which a key counts for a class of act (routine, sensitive or governance); the charter names the three, and a floor is `weak` only in a pool founded where no key above `weak` can exist (a pool **approved by a typed yes**), and is never lowered to `weak` later. A key below the floor is listed and counts for nothing. Raising a floor takes effect at once; lowering one is held and needs keys at the old floor. |
+| **person's own session** | The one session of the app or a terminal that the node knows is the person's: registered with the secret the node keeps for the person, which a process an agent started cannot read. It holds no grant; each thing it does without one is one answer at the computer's prompt for exactly that thing. |
+| **governance act** | An act that changes who governs a pool: its admins, thresholds, holds, floors, delegate or recovery key. It is held seven days when only `computer` keys signed it. |
+| **weak key** | A person key at level `weak`: one a process of the account can use with no prompt of the computer's own (a typed yes). It counts toward nothing but ending a delegate, except in a pool approved by a typed yes, where it counts at the floors the pool names. |
 | **check words** | Three words made from a fingerprint or a key exchange, for a person to compare on two screens. |
-| **hold** | The delay before a risky act takes effect, counted on each device from the first moment it had the whole act, in which any strong admin cancels it. |
+| **hold** | The delay before a risky act takes effect, counted on each device from the first moment it had the whole act, in which any admin key at the floor cancels it. |
 | **dispute** | The pause of the acts that change who runs a pool when two admins' acts conflict. |
 | **delegate** | A device an admin lets sign `admit` for a time, at a limited rate; it exists only where its key is held by the keystore. |
 | **backup** | A second admin key, so that losing one phone does not lock the pool. |

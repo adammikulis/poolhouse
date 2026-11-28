@@ -1,6 +1,6 @@
 //! The grant entries of one board, kept as they arrive, and what they add up to now.
 //!
-//! An entry counts only when it was written by this device or by a trusted one (the landing trust list), the key
+//! An entry counts only when it was written by this device or by a trusted one (the device trust list), the key
 //! that signed it has the authority `authority` gives it (any key enrolled on this node, or in a pool an admin key of the pool for
 //! an action that reaches beyond the device) and, from another device, the action may travel. A revocation beats the grant it
 //! names whatever the order; a use counts toward the grant's limit.
@@ -20,7 +20,7 @@ use super::person::Persons;
 use super::spec::{parse_issue, parse_revoke, signing_bytes, Issue, PORTABLE};
 
 /// Why an entry written before a pool of another version was set aside counts for nothing.
-const BEFORE_FLOOR: &str = "written before this device set an older pool aside";
+
 /// How many entries of each device this one does not trust are read for the listing; the rest are not looked at.
 const MOST_UNTRUSTED: usize = 200;
 
@@ -36,9 +36,8 @@ pub struct Book {
 }
 
 impl Book {
-    /// Read the rows of ``board`` written since the last call; an origin whose log was replaced is read again. A use whose clock is at or
-    /// before ``floor`` counts toward nothing.
-    pub fn refresh(&mut self, board: &Board, floor: u64) {
+    /// Read the rows of ``board`` written since the last call; an origin whose log was replaced is read again.
+    pub fn refresh(&mut self, board: &Board) {
         let origins = board.origins();
         self.rows.retain(|o, _| origins.contains(o));
         self.distrusts.retain(|o, _| origins.contains(o));
@@ -57,9 +56,6 @@ impl Book {
             for (at, row) in log.iter().enumerate().skip(from).filter(|(_, r)| r.kind == Kind::Grant) {
                 let body = row.body.as_object();
                 if body.and_then(|b| b.get("op")).and_then(Value::as_str) == Some("use") {
-                    if row.hlc.0 <= floor {
-                        continue;
-                    }
                     let gid = body.and_then(|b| b.get("gid")).and_then(Value::as_str).unwrap_or("").to_string();
                     *self.used.entry(origin.clone()).or_default().entry(gid).or_default() += 1;
                 } else if body.and_then(|b| b.get("op")).and_then(Value::as_str) == Some("distrust") {
@@ -153,11 +149,13 @@ fn refusal(authority: &Authority, persons: &Persons, own: &str, row: &Row, issue
 }
 
 fn status(issue: &Issue, used: u64, now_ms: u64) -> &'static str {
+    // No act waits: a file delete goes to a trash for seven days (`files::TRASH_MS`) and is brought back from there.
+    let (starts, ends) = (issue.at_ms, issue.until_ms);
     if issue.uses.is_some_and(|n| used >= n) {
         "exhausted"
-    } else if now_ms >= issue.until_ms {
+    } else if now_ms >= ends {
         "expired"
-    } else if now_ms < issue.at_ms {
+    } else if now_ms < starts {
         "not-yet"
     } else {
         "live"
@@ -167,19 +165,18 @@ fn status(issue: &Issue, used: u64, now_ms: u64) -> &'static str {
 /// What the grant entries of ``board`` come to at this moment.
 pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
     let now = node.now_ms();
-    let floor = node.members.grants_floor_ms;
     if node.members.gov().is_some() && board != crate::poolops::POOL_BOARD {
         let pool = node.host(crate::poolops::POOL_BOARD)?;
-        pool.book.refresh(&pool.board, floor);
+        pool.book.refresh(&pool.board);
     }
     let (own, foreign) = {
         let hosted = node.host(board)?;
-        hosted.book.refresh(&hosted.board, floor);
+        hosted.book.refresh(&hosted.board);
         let own = hosted.board.origin().to_string();
         let foreign = hosted.book.foreign(&own);
         (own, foreign)
     };
-    let trusted: BTreeSet<String> = if foreign { crate::landtrust::writers(node, board)?.trusted } else { BTreeSet::new() };
+    let trusted: BTreeSet<String> = if foreign { crate::device_trust::writers(node, board)?.trusted } else { BTreeSet::new() };
     let counted = |origin: &str| origin == own || trusted.contains(origin);
     let rows = {
         let hosted = node.host(board)?;
@@ -191,10 +188,6 @@ pub fn standing(node: &mut Node, board: &str) -> Result<Standing> {
     let mut ignored = Vec::new();
     for row in &rows {
         let Some(map) = row.body.as_object() else { continue };
-        if row.hlc.0 <= floor {
-            ignored.push((row.id(), BEFORE_FLOOR.to_string()));
-            continue;
-        }
         match map.get("op").and_then(Value::as_str) {
             Some("issue") => match parse_issue(map) {
                 Ok(issue) if found.iter().any(|(_, i, why)| why.is_none() && i.gid == issue.gid) => ignored.push((row.id(), "that grant id was used before".to_string())),

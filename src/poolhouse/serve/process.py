@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import logging
 import math
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -152,15 +152,21 @@ def owns_connection(pid: int, local: tuple, remote: tuple) -> bool:
         return False
 
 
-def cmdline_digest(pid: int | None) -> str | None:
-    """A digest of ``pid``'s command line, or None when it is not running or will not say."""
-    if not pid_exists(pid):
-        return None
-    try:
-        argv = psutil.Process(pid).cmdline()
-    except psutil.Error:
-        return None
-    return hashlib.sha256("\0".join(argv).encode("utf-8", "replace")).hexdigest() if argv else None
+def request_on(pid: int, port: int, *, samples: int = 5, apart_s: float = 0.2) -> bool | None:
+    """Whether a connection to ``port`` of the server ``pid`` (or of one of its children) stays open over ``samples`` looks, which a request
+    in progress does and a probe just answered does not; None when its sockets cannot be read."""
+    for look in range(samples):
+        if look:
+            time.sleep(apart_s)
+        try:
+            parent = psutil.Process(pid)
+            found = [parent, *parent.children(recursive=True)]
+            if not any(c.status == psutil.CONN_ESTABLISHED and c.laddr and c.laddr.port == port
+                       for one in found for c in one.net_connections(kind="tcp")):
+                return False
+        except (psutil.Error, OSError):
+            return None
+    return True
 
 
 def self_or_ancestor(pid: int | None) -> bool:
@@ -279,6 +285,7 @@ def every_server() -> list[dict]:
                     "draft": after("--spec-draft-model", "-md") or after("--model-draft")
                              or after("-hfd"),
                     "spec_type": after("--spec-type"),
+                    "key_file": after("--api-key-file"),
                     "n_gpu_layers": offloaded_layers(argv),
                     "draft_max": int(ahead) if ahead.isdigit() else None,
                     "rss": rss})
@@ -308,9 +315,14 @@ def working_directories() -> list[str | None]:
 
 
 def command_lines() -> list[tuple[int, float, tuple[str, ...]]]:
-    """Every readable process as (pid, start time in epoch seconds, command line), this one excluded."""
+    """Every readable process as (pid, start time in epoch seconds, command line), this one excluded; none where the computer will not
+    list them (inside a sandbox)."""
     found = []
-    for _proc, info in readable(["pid", "create_time", "cmdline"]):
+    try:
+        listed = readable(["pid", "create_time", "cmdline"])
+    except PermissionError:
+        return found
+    for _proc, info in listed:
         try:
             argv = tuple(info.get("cmdline") or ())
             if argv and info["pid"] != os.getpid():

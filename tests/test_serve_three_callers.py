@@ -7,6 +7,7 @@ memory together, and queues the requests sent to them.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import sys
@@ -14,14 +15,15 @@ import time
 from pathlib import Path
 
 import pytest
+from machine_guard import stop_started
 
 from poolhouse import gate, limits
 from poolhouse.http import Options, request_json
+from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import admission, broker_wire
-from poolhouse.serve.leases import lease_file, recorded_servers
 from poolhouse.serve.process import kill_process_tree, pid_exists
 from poolhouse.testing.canned import canned_binary
-from tests.model_approval import approved
+from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("serve_leases")]
@@ -80,12 +82,8 @@ def machine(tmp_path, monkeypatch):
         time.sleep(0.2)
     assert broker_wire.running() == daemon.pid
     yield
-    try:
-        for server in broker_wire.status()["servers"]:
-            if server["pid"]:
-                kill_process_tree(server["pid"])
-    except (OSError, ValueError, broker_wire.BrokerError):
-        pass
+    with contextlib.suppress(OSError, ValueError, broker_wire.BrokerError):
+        stop_started(broker_wire.status()["servers"])
     kill_process_tree(daemon.pid)
 
 
@@ -93,7 +91,7 @@ def model(tmp_path: Path, name: str, gib: float) -> str:
     path = tmp_path / name
     with path.open("wb") as handle:
         handle.truncate(int(gib * GIB))
-    return str(approved(path))
+    return str(pinned(path))
 
 
 def caller(path: str, hold: float = 60) -> subprocess.Popen:

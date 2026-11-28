@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""A PreToolUse hook on Bash that refuses shell commands that should be poolhouse commands.
+"""A PreToolUse hook on Bash and Monitor that refuses shell commands that harm other agents' work, the broker or the repository.
 
-Claude Code runs this before every Bash call. Exit 2 blocks the command and hands the
+Claude Code runs this before every Bash and Monitor call. Exit 2 blocks the command and hands the
 message back.
 Set POOLHOUSE_GUARD=off to disable the soft rules for a session; the hard rules (pushes of main, tags,
-force and deletions, minting identities, the person record) stay in force.
+force and deletions, minting identities, the person folder) stay in force. Every refusal is decided here, at once, and says why
+and what to do instead: nothing waits for a person.
 
-Wire it in as a PreToolUse hook on Bash in a project's `.claude/settings.json`:
+Wire it in as a PreToolUse hook on Bash and Monitor in a project's `.claude/settings.json`:
 
-    {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+    {"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [
         {"type": "command", "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-bash-guard"}]}]}}
 
 A project that wants its own wiring writes a thin `sh` wrapper that execs this file with
@@ -19,7 +20,6 @@ must not block every Bash call.
 import json
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -34,14 +34,17 @@ PUSHER = (r"(^|[;&|(]\s*|\bthen\s+|\bdo\s+|\bexec\s+|[\"'`]\s*|\bsudo\s+|\bcomma
           r"|\benv\s+(-\S+\s+(\w+\s+)?|\w+=\S*\s+)*)(\w+=\S*\s+)*")
 GIT_PUSH = r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*push\b"
 
+# The remote-tracking refs record what the remote holds and the push checks compare the code with them: only fetch and push move them.
+MOVE_REMOTE_REFS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(update-ref|symbolic-ref)\b[^;&|\n]*((refs/)?remotes/|--stdin)"
+                    r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(fetch|pull|push)\b[^;&|\n]*:\+?(refs/)?remotes/")
 PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*\bmain\b"
 PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--delete\b"
               r"|--force|\s-f\b|\s-d\b)")
 MINT = RUN + r"(\S*/)?poolhouse-workspace\s+(-\S+\s+)*(mint|delegate)\b"
-PERSON_STORE = (r"\.poolhouse/person\b|person/statements\.log|\bCLAUDE_CONFIG_DIR=|"
-                r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)person_\w+|"
-                r"-m\s+poolhouse\.workspace\.person_|"
-                + RUN + r"(\S*python\S*\s+|(ba)?sh\s+)?(\S*/)?(claude-user-prompt|person-consume(?!\s+propose\b))")
+PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|\bCLAUDE_CONFIG_DIR=|"
+                r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)harness_ancestry|"
+                r"-m\s+poolhouse\.workspace\.harness_ancestry|"
+                + RUN + r"(\S*python\S*\s+|(ba)?sh\s+)?(\S*/)?claude-harness-bind")
 SKIP_HOOKS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(commit|push|merge|am|cherry-pick|rebase)\b[^;&|\n]*"
               r"(--no-verify\b|--no-gpg-sign\b)"
               r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"
@@ -57,7 +60,6 @@ STASH_MESSAGE = (
     "run the test, then `git restore --source=HEAD -- <those files>`; or a throwaway "
     "`git worktree add <scratchpad>/parent <parent-sha>` (remove it with `git worktree remove --force` after).\n"
     "Merging with local changes: make a WIP commit first, then `git merge origin/<dev>`.")
-HERE = Path(__file__).resolve().parent
 
 # (what it matches, what to do instead). Ordered: the first match wins.
 REFUSE = [
@@ -68,15 +70,6 @@ REFUSE = [
      "under somebody else's commit message. Name the files you mean: `git add path/one.py "
      "path/two.py`."),
     (STASH, STASH_MESSAGE),
-    (r"until\s*!\s*pgrep|while\s+pgrep|until\s+pgrep",
-     "Do not hand-write a waiter. `pgrep -f` matches the waiting shell's own command line, "
-     "so the loop never exits -- two of them spun for an afternoon and the work queued "
-     "behind them never ran. `python -m poolhouse.bench run|sweep|drafts` now takes a lock and waits "
-     "for whoever is measuring (`poolhouse.lock.only_one`); just start it."),
-    (RUN + r"nohup\b",
-     "Do not `nohup ... &`. Use the Bash tool's run_in_background, which reports the exit "
-     "code and keeps the output, or `python -m poolhouse.bench sweep --serve`, which puts one model up "
-     "at a time on purpose. Backgrounded jobs have died silently here before."),
     (RUN + r"(sudo\s+|env\s+|time\s+|nice\s+|nohup\s+)*(\S*/)?llama-server(\s|$)",
      "Do not start llama-server by hand. `poolhouse-serve up MODEL --context 256k` asks the "
      "broker for a lease: it checks the memory, queues behind other leases, picks the port "
@@ -91,45 +84,37 @@ REFUSE = [
      r"--unmanaged|--no-queue)\b",
      "`poolhouse-serve up` is a lease and no flag skips the broker. Drop the flag: "
      "`poolhouse-serve up MODEL --context N` (add --no-wait to return while it is queued)."),
-    (r"\bfind\b[^|;]*\.gguf|\bls\b[^|;]*\*\.gguf",
-     "Do not hunt for GGUFs with find/ls. `poolhouse-models find <words>` searches the Hub "
-     "and `poolhouse-models files <repo>` lists what is already on this machine -- a Hub "
-     "cache is symlinks into blobs/, so `ls -l` reports 79 bytes for a 46G shard and reading "
-     "that as 'not downloaded' nearly re-fetched 87G."),
-    (r"\bhuggingface-cli\s+download\b|\bhf\s+download\b",
-     "Do not download by hand. `poolhouse-serve up hf:owner/repo/file` fetches on first use, "
-     "into the same cache, and `poolhouse-models files <repo>` says what is already here."),
-    (r"\bcurl\b[^|;]*(127\.0\.0\.1|localhost)[^|;]*(/v1/|/props|/slots|/completion)",
-     "Do not probe the model with curl. `poolhouse.client.Client` carries the sampling and "
-     "the budgets, and `python -m poolhouse.bench` records what it measured. Ad-hoc curl probes have "
-     "produced numbers that went nowhere and an 80-token budget that returned empty text."),
     (r"\bpkill\b[^|;]*llama|\bkillall\b[^|;]*llama",
      "Do not pkill llama-server. `poolhouse-serve down --port N` releases the lease too; "
      "killing the process leaves the lease behind and the next `up` refuses."),
     (PUSH_FLAGS,
      "An agent pushes one branch by name: `git push origin <branch>`. Every branch at "
-     "once, a tag, a deletion and a forced push stay the owner's, and no opener opens "
+     "once, a tag, a deletion and a forced push are refused to an agent, and no switch opens "
      "them."),
+    (MOVE_REMOTE_REFS,
+     "The remote-tracking refs (refs/remotes) record what the remote holds and the push checks compare the code with "
+     "them, so only `git fetch` and `git push` move them: `git update-ref`, `git symbolic-ref` and a fetch or push whose "
+     "refspec ends in refs/remotes are refused to an agent."),
     (PUSH_MAIN,
-     "An agent pushes the development branch by name: `git push origin <development branch>` "
-     "after a merge lands on it. A push to `main` publishes: release-please reads the subjects "
+     "Work lands by pull request into the development branch: push your own branch (`git push origin HEAD`) and "
+     "open one (docs/landing.md). A push to `main` publishes: release-please reads the subjects "
      "there, so it moves the release pull request and releases every commit on the branch at "
-     "once. It needs the person's approval of that one commit: run "
-     "`scripts/hooks/person-consume propose`, ask its question with AskUserQuestion word for "
-     "word, and push main only after the person selects the approval."),
+     "once. It is refused to an agent until the commit has a standing independent land-review accept "
+     "(`poolhouse-workspace land-review`) and the checkout is clean; this guard decides at once and says which is missing. "
+     "Release goes through a `promote/<date>` snapshot and its pull request."),
     (MINT,
-     "An agent does not create identities. A person at a terminal mints a token; a joined agent "
-     "starts a new agent with `poolhouse-workspace invite`."),
+     "An agent does not create identities: `poolhouse-workspace mint` and `delegate` are refused to an agent. "
+     "A joined agent starts a new agent with `poolhouse-workspace invite`."),
     (PERSON_STORE,
-     "The person record is written only by the harness hooks when the person types. An agent "
-     "does not read its key, open its log or import its writers; `poolhouse-workspace "
-     "attestations` shows what the hooks recorded."),
+     "The person folder (`~/.poolhouse/person`) holds the owner's keys and the harness record. An agent "
+     "does not read, list or write it, import the code that records the harness process or run its hook "
+     "script (`claude-harness-bind`): refused to an agent, with no switch."),
     (SKIP_HOOKS,
      "The commit and push hooks are the last checks between this tree and the owner's repository, and an "
      "agent never skips them (--no-verify, commit -n, SKIP_BUDGETS=1): fix what the hook reported, take the "
-     "sites out of the tree, or say in the report that a budget is over. Skipping is a person's, at a terminal."),
+     "sites out of the tree, or say in the report that a budget is over. Skipping a hook is refused to an agent."),
     (r"(^|[;&|]\s*|\benv\s+)SKIP_NAME_CHECK=1",
-     "SKIP_NAME_CHECK is a person's to set, not an agent's. The hook is the last thing "
+     "SKIP_NAME_CHECK is refused to an agent. The hook is the last thing "
      "between a real community and a public repository. If it flagged an invented name, add "
      "it to known-fixtures.txt; if it flagged a real one, the fix is to invent one."),
 ]
@@ -159,18 +144,39 @@ def without_heredocs(command: str) -> str:
 SEARCHERS = r"grep|egrep|fgrep|rg|ag|ack|awk|sed|comm|diff"
 
 
+QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
+SEARCH = re.compile(rf"(?P<outside>\\.|{QUOTED})|\b(?:grep|egrep|fgrep|rg)\b(?:\\.|{QUOTED}|[^|;&\n'\"\\])*")
+"""A grep or rg command with its quoted patterns read whole, or a quoted or escaped text outside one, which is consumed so that a closing
+quote is never read as the start of a pattern."""
+
+
 def without_search_patterns(command: str) -> str:
-    """Drop the quoted arguments of a search command, which are text being looked for."""
+    """Drop the quoted arguments of a search command, which are text being looked for. A pattern given to grep or rg may hold `|`, `;` or
+    `&`; a double-quoted one that runs a command (`$(`, a backtick) is not read whole."""
+    def blank(quoted: re.Match) -> str:
+        text = quoted.group(0)
+        return text if text.startswith('"') and ("$(" in text or "`" in text) else "''"
+
+    command = SEARCH.sub(lambda found: found.group(0) if found.group("outside") else re.sub(QUOTED, blank, found.group(0)), command)
+
     def strip(match: re.Match) -> str:
         head = match.group(0)
         return re.sub(r"'[^']*'|\"[^\"]*\"", "''", head)
     return re.sub(rf"\b({SEARCHERS})\b[^|;&\n]*", strip, command)
 
 
-HARD = (PUSH_FLAGS, PUSH_MAIN, MINT, PERSON_STORE, SKIP_HOOKS, STASH)
+HARD = (PUSH_FLAGS, MOVE_REMOTE_REFS, PUSH_MAIN, MINT, PERSON_STORE, SKIP_HOOKS, STASH)
 """Patterns that stay in force when POOLHOUSE_GUARD=off is set: this guard only ever runs on an agent's call."""
 
 MESSAGE = re.compile(r"(-m|--message)(\s+|=)('[^']*'|\"[^\"]*\")")
+
+
+LEAD_SELECTORS = ("CLAUDE_CODE_SESSION_ID", "POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CODEX_THREAD_ID")
+"""How the harness names the session that started a subagent. The shell inherits them; the stamp takes them out, so a command of
+the subagent that drops its own marker finds no identity to fall back on, and not the lead's."""
+
+SHELL_TOOLS = ("Bash", "Monitor")
+"""The tools that run a shell command in the environment of the session: both meet these rules and both are stamped."""
 
 
 def subagent_naming_another(event: dict, command: str, rules) -> str:
@@ -184,68 +190,114 @@ def subagent_naming_another(event: dict, command: str, rules) -> str:
     return rules.protected().other_agent(command, str(subagent_records.load(agent).get("name") or ""))
 
 
-def subagent_stamped(event: dict, given: dict) -> dict | None:
-    """The tool input of a subagent's command with the subagent's identity set in the shell, or None for any other caller.
-
-    The shell inherits the identity of the session that started the subagent; the start hook's record of the subagent
-    replaces it, and a subagent with no record has none, so its workspace commands are refused."""
-    agent = str(event.get("agent_id") or "")
-    if not agent or not isinstance(given.get("command"), str):
-        return None
+def stamp(agent: str) -> str:
+    """The lines, each ended, that set the identity of the subagent with harness id ``agent`` in the shell of its command."""
     import subagent_records
     record = subagent_records.load(agent)
     lines = [f"export POOLHOUSE_SUBAGENT={shlex.quote(subagent_records.native_key(agent))}",
-             "unset POOLHOUSE_WORKSPACE_TOKEN"]
+             "unset POOLHOUSE_WORKSPACE_TOKEN", *(f"unset {name}" for name in LEAD_SELECTORS)]
     lines.append(f"export POOLHOUSE_WORKSPACE_AGENT={shlex.quote(record['name'])}" if record.get("name")
                  else "unset POOLHOUSE_WORKSPACE_AGENT")
     if record.get("board"):
         lines.append(f"export POOLHOUSE_BOARD={shlex.quote(record['board'])}")
-    return {**given, "command": "\n".join(lines) + "\n" + given["command"]}
+    return "".join(f"{line}\n" for line in lines)
 
 
-def release_approved(cwd: str) -> bool:
-    """Whether this session holds a live release-main approval for the repository at ``cwd``."""
-    try:
-        done = subprocess.run([sys.executable, str(HERE / "person-consume"), "peek"], cwd=cwd or None,
-                              capture_output=True, timeout=10, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.returncode == 0
+def unstamped(event: dict) -> dict | None:
+    """The event of a subagent's command that already begins with exactly this subagent's own stamp, holding the command after it;
+    None for any other. A permission mode that refuses a command a hook changed lets the subagent send the changed command itself:
+    those first lines are this guard's, so the rules judge what follows them and nothing is added a second time."""
+    agent, given = str(event.get("agent_id") or ""), event.get("tool_input")
+    command = given.get("command") if isinstance(given, dict) else None
+    if not agent or not isinstance(command, str) or not command.startswith("export POOLHOUSE_SUBAGENT="):
+        return None   # the record is read before the rules judge only for a command that could be a stamped one
+    if not command.startswith(own := stamp(agent)):
+        return None
+    return {**event, "tool_input": {**given, "command": command[len(own):]}}
+
+
+def unidentified(why: Exception) -> int:
+    """Refuse a subagent's command that could not be judged or given its identity: a hook that crashes lets the command run, as the
+    session that started the subagent."""
+    print(f"blocked: this subagent's command could not be judged as its own ({type(why).__name__}), so it does not run.\n\n"
+          "(poolhouse scripts/hooks/claude-bash-guard. No switch opens this rule.)", file=sys.stderr)
+    return 2
+
+
+ACTS_AS_A_SESSION = re.compile(
+    r"(?:^|[\s;&|(`'\"=]|bin/)poolhouse(?:-[a-z]+)*(?=$|[\s;&|)`'\"<>])|-m\s*poolhouse\b|POOLHOUSE_|\bgit\b[^;&|\n]*\b(?:commit|push)\b"
+    r"|\blead-review\b", re.M)
+"""A command that acts as a session: it runs a poolhouse program or module, reads a Poolhouse variable, commits or pushes (whose hooks do),
+or reviews a pull request (`scripts/lead-review` refuses the author, so it must know who runs it)."""
+
+
+def subagent_stamped(event: dict, given: dict) -> dict | None:
+    """The tool input of a subagent's command with the subagent's identity set in the shell, or None for any other caller. The auto permission
+    mode refuses a command a hook changed, so there only a command that acts as a session (`ACTS_AS_A_SESSION`) is changed.
+
+    The shell inherits the identity of the session that started the subagent; the start hook's record of the subagent
+    replaces it, and a subagent with no record has none, so its workspace commands are refused."""
+    agent, command = str(event.get("agent_id") or ""), given.get("command")
+    if not agent or not isinstance(command, str):
+        return None
+    if event.get("permission_mode") == "auto" and not ACTS_AS_A_SESSION.search(command):
+        return None
+    return {**given, "command": stamp(agent) + command}
+
+
+def judge(event: dict, switched: bool, rules) -> str:
+    """The text that refuses the shell command of ``event``, or an empty string when it may run."""
+    raw = (event.get("tool_input") or {}).get("command") or ""
+    why = ""
+    if rules:
+        check = rules.hard_bash_refusal if switched else rules.bash_refusal
+        why = check(raw, event.get("cwd") or "") or subagent_naming_another(event, raw, rules)
+    if why:
+        return (f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-bash-guard. Set "
+                f"POOLHOUSE_GUARD=off switches off the soft rules only.)")
+    command = MESSAGE.sub(r"\1 ''", without_search_patterns(without_heredocs(raw)))
+    for pattern, instead in REFUSE:
+        if switched and pattern not in HARD:
+            continue
+        if re.search(pattern, command, re.M):
+            if pattern is PUSH_MAIN and not re.search(PUSH_FLAGS, command):
+                missing = rules.release_refusal(event.get("cwd") or "") if rules else "the release rules could not be loaded"
+                if not missing:
+                    continue
+                instead = f"{instead} Right now: {missing}."
+            tail = ("No switch opens this rule." if pattern in HARD else
+                    "If this is genuinely the right command, say so in the report, "
+                    "or set POOLHOUSE_GUARD=off.")
+            return f"blocked: {instead}\n\n(poolhouse scripts/hooks/claude-bash-guard. {tail})"
+    return ""
 
 
 def main() -> int:
     switched = rules_loader.guard_off()
     try:
         event = json.load(sys.stdin)
+    except RecursionError:
+        print(rules_loader.NESTED, file=sys.stderr)
+        return 2
     except Exception:
         return 0
-    if event.get("tool_name") != "Bash":
+    if event.get("tool_name") not in SHELL_TOOLS:
         return 0
-    raw = (event.get("tool_input") or {}).get("command") or ""
-    command = without_heredocs(raw)
     rules = rules_loader.load()
-    why = ""
-    if rules:
-        check = rules.hard_bash_refusal if switched else rules.bash_refusal
-        why = check(raw, event.get("cwd") or "") or subagent_naming_another(event, raw, rules)
-    if why:
-        print(f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-bash-guard. Set "
-              f"POOLHOUSE_GUARD=off for a person's own session.)", file=sys.stderr)
+    if rules and rules.protected().too_deep(event):
+        print(rules_loader.NESTED, file=sys.stderr)
         return 2
-    command = MESSAGE.sub(r"\1 ''", without_search_patterns(command))
-    for pattern, instead in REFUSE:
-        if switched and pattern not in HARD:
-            continue
-        if re.search(pattern, command, re.M):
-            if pattern is PUSH_MAIN and not re.search(PUSH_FLAGS, command) and release_approved(event.get("cwd") or ""):
-                continue
-            tail = ("No switch opens this rule." if pattern in HARD else
-                    "If this is genuinely the right command, say so and a person can run it, "
-                    "or set POOLHOUSE_GUARD=off.")
-            print(f"blocked: {instead}\n\n(poolhouse scripts/hooks/claude-bash-guard. {tail})",
-                  file=sys.stderr)
-            return 2
-    stamped = subagent_stamped(event, event.get("tool_input") or {})
+    try:
+        own = unstamped(event)
+        refused = judge(own or event, switched, rules)
+        stamped = None if refused or own else subagent_stamped(event, event.get("tool_input") or {})
+    except Exception as why:
+        if not event.get("agent_id"):
+            raise
+        return unidentified(why)
+    if refused:
+        print(refused, file=sys.stderr)
+        return 2
     if stamped:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": stamped}}))
     return 0

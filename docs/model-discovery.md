@@ -140,22 +140,6 @@ destination is checked first (`NotEnoughSpace`). A gated or private repository r
 `GatedRepo` saying to accept the licence and set `HF_TOKEN`. `HF_ENDPOINT` moves the endpoint; the
 token goes to the endpoint and not to the CDN host it redirects to.
 
-### Moving the old store
-
-Earlier versions wrote `<state>/models/<owner>/<repo>/<file>`; nothing reads or writes that folder as a
-store now. `poolhouse-models migrate plan` lists, in seconds and without hashing or asking the Hub, how many
-files and bytes would move, whether the old store and the cache share a volume (then each file is linked
-into the cache and the old name removed: no extra disk; otherwise it is copied first and the cache needs the
-room) and what blocks it: a model server holding a lease on one of the files (`poolhouse-serve leases`) or a
-cache that cannot be written. `poolhouse-models migrate run` asks the Hub for each repository's commit and
-file listing, checks every file's size and digest against it (sha256 for LFS files, the git object id for
-small ones) and only then puts it at `blobs/<digest>`, links it into `snapshots/<commit>/` and removes the old
-path once the link reads back right. A blob the cache already has is verified and the old copy removed; a
-blob is never replaced. A file the Hub cannot vouch for (offline, repository gone, other bytes than the
-revision's) stays where it is and is listed, and the command exits 1. Everything is appended to
-`<state>/models-migrate.log`; a cut-off run is finished by the next, and a second run finds nothing to do.
-Files outside an `owner/repo` folder and half-written `.part` files are listed and never moved.
-
 ### Adopting the models kept outside the cache
 
 Three places keep models in a layout of their own: the decider's pinned files
@@ -185,80 +169,28 @@ revision is a 40-character id computed from those, so any tool naming the reposi
 file; a repository holding no `config.json` is not listed as a model. The decider's pinned files are read from and
 downloaded into their own repository's snapshot of the pinned commit.
 
-### Devices first
-
-By default a pull asks the devices you joined before it goes to the Hub, on the local network
-or at an address you stored (a VPN or overlay such as a tailnet; never a public one). The
-stored devices are the device book (`<state>/onboard/members.json`, the `DeviceBook` of
-`poolhouse.hub.memberbook`). **Joining fills it**: when two devices join (`fleet listen` / `fleet
-join`), each keeps the other's share address (the address the join used and the share port,
-`--share-port`, default 8773), pinned certificate, owner signing key and request key, learned from
-the grant and from an offer sealed under the exchange, so it is as authentic as the join; a
-device started with `--no-share` has no share address and no row is made for it. Revoking a
-device removes its rows. `Poolhouse pool devices add NAME --url https://host:port --certificate ...
---signing-key ... [--device-secret ...]` stays as the manual path for a device joined some other
-way, with `remove`, `on` and `off`. A row that came from joining names its device, and its route
-is chosen when the pull starts: the address on this network, else its tailnet address
-(`fleet/onboard/routes.py`), each answering with the pinned certificate; a removed device is not
-asked. For each file of the pull the session asks every device for its signed
-manifest (over TLS pinned to that device's certificate), keeps the devices whose manifest lists
-that very file (name, size and digest), orders them by how fast they answered, and fetches the
-file chunk by chunk, resumably, from several at once. `on_progress`, `CancelToken` and the
-sentinel events work as for a Hub pull.
-
-**Publisher trust.** A pull takes a `trust` argument (`poolhouse.hub.Trust`; `ph.models.pull`, `ph.hub.fetch`, `hub.pull`) and the
-default is `poolhouse.hub.admission.PERSON`, which is the rule in this paragraph. `Trust(publishers=...)` names the owners a program
-fetches from and refuses the rest with a message that names the argument; `Trust()` (`LIBRARY`) fetches from any publisher on any
-Hub under any name without asking anyone; `markers`, `moved`, `official_only` and `ask` add the checks below. The digest check stays
-whatever the `Trust`: the Hub listing other bytes for a commit already pulled is refused and quarantined, and every file kept is
-pinned. What a `Trust` lets through that `PERSON` would have asked about (an unknown publisher, a Hub that is not the official one, a name that says the
-model was altered, a file unlike an earlier pull of another commit) is kept in the pin of each file, and the first time the model is served a person is
-asked that question; once they approve it the pin no longer waits, and a copy of the file is not vouched for by a pin that still waits. A folder
-(a safetensors or MLX repository) is asked about once for all of its files, when it is first served; the loaders that take a path
-(a training base, the speculative decoder's weights and drafter, the MLX trainer's base, a decider's base) ask the same question through
-`poolhouse.hub.admission.vetted(path)` before they read the files. A program that reads a file or folder it pulled under a `Trust` with code of its own
-calls `vetted(path)` first; nothing else asks for it. The commands and the agents (`poolhouse-models` including `snapshot`, serving an `hf:` reference, the pool's model download, training and
-bench bases) pass `PERSON` themselves, and nothing in a reference, an environment variable, a model recipe, a server spec or a
-tool schema can change it. Under `PERSON`, a pull is refused until a person approves it when the owner of the repository is not one of the
-known publishers (`Qwen`, `unsloth`, `ggml-org`, `google`, `bartowski`, `lmstudio-community`; matched exactly, so `qwen`,
-`Qwen.` and a lookalike are unknown), when the file is not from the publisher's own branch (a pull request's commit),
-when the Hub is not the official one (`HF_ENDPOINT` names a mirror), when the repository or a file name says the model was
-altered (abliterated, uncensored, no refusal and the like, read through leet and lookalike spellings), or when a file's digest
-differs from the one pulled before for that path. The question is one sentence naming the repository and commit (a
-`model_publisher` request in `poolhouse-requests` or the Requests page); the approval is for that publisher, host,
-repository and commit, and an agent cannot give it. A reference is resolved to its 40-character commit first and the
-listing, the downloads and the pin all name that commit, never `main`. Ranking in `poolhouse-models find` (`PREFER`) never
-approves anything.
-
-**What is trusted.** Not the device. The digest a file must have is the Hub's own listing
-(fetched through `poolhouse.net`); a device whose manifest lists the file with another digest is
-not used, and a digest a device states never replaces the pin. Only when the listing carries no
-digest does an entry of a manifest signed by your own pinned manifest key supply it. Every
-chunk is checked against the signed manifest, the whole file against the pin, and the result
-goes through the same format check, scan and quarantine as an internet download. A device that
-sends bytes failing a digest is dropped for the rest of the pull, the partial bytes are deleted,
-and a critical `onboard.member.bad_copy` event goes to the bus and to sentinel; the Hub is used.
-
-**Who may have what** is decided by the device that serves the file, not by the one asking:
-`never` (the licence forbids copies) is refused, `owner` (gated or licensed models) goes only to
-a device you marked as yours and only after you recorded accepting that licence on the serving
-device (who, when, which licence; keep it with `poolhouse pool share`), `open` goes to any
-member. A copy that sentinel holds in quarantine on the serving device is not served.
-Credentials such as `HF_TOKEN` never leave a device. A device that has no copy, refuses or is
-unreachable costs a few seconds at most (each answer has 4 s) and the pull continues from the Hub.
-
-**Speed.** Each device's rate is measured (bytes completed per second, kept in the device book and
-blended with earlier transfers); devices are ranked by it, unmeasured ones first so that they get
-measured. A device gets at most two requests at a time, and an optional bandwidth cap:
-`poolhouse pool model-sources limit [NAME] [--rate 20MiB/s] [--streams N] [--metered on|off]` (no NAME
-means every device; `--rate off` and `--streams 0` remove a limit; `--metered on` means the link to
-that device costs per byte, so it is not asked and the Hub is used). When the transfer as a whole
-stays under 2 MiB/s for a 15 s window it is given up, the partial bytes are kept for a resume and
-the Hub is used.
+**Who asked, and what a pull notes.** Nobody is asked about a model. A pull takes a `trust` argument (`poolhouse.hub.Trust`;
+`ph.models.pull`, `ph.hub.fetch`, `hub.pull`) that says who asked: `PERSON` (a command typed in a terminal, the app's own
+click) or `AGENT`. Left out, the process says: an agent marker in its environment (`CLAUDECODE`, `POOLHOUSE_AGENT`,
+`CODEX_THREAD_ID`...) makes the pull an agent's, and nothing in a reference, an environment variable, a model recipe, a server
+spec or a tool schema can change that. A `PERSON` pull fetches from any publisher on any Hub under any name. What is unusual about
+it is logged and kept in the pin of each file (`Pin.note`): the owner of the repository is not one of the known publishers
+(`Qwen`, `unsloth`, `ggml-org`, `google`, `bartowski`, `lmstudio-community`, `mlx-community`, `litert-community`; matched exactly,
+so `qwen`, `Qwen.` and a lookalike are unknown), the file is not from the publisher's own branch (a pull request's commit), the Hub
+is not the official one (`HF_ENDPOINT` names a mirror), or the repository or a file name says the model was altered (abliterated,
+uncensored, no refusal and the like, read through leet and lookalike spellings). An `AGENT` pull of anything unusual is refused at
+once with that reason and the name of the allow list, and nothing is filed for a person; it goes through when every file is already
+in the cache, or when the owner or `owner/repo` is a line of `<state>/models/allowed-publishers.txt`, a text file a person edits
+(`#` starts a comment; read at every pull). The digest check stays whoever asked, and every file kept is pinned: the Hub listing
+other bytes for a file of a commit already pulled is not downloaded (the commit is listed once more first, in case the answer was
+stale) and fails the pull with `DigestChanged` while the file kept stays in use and nothing is quarantined; a new commit with new
+bytes is an ordinary update; bytes that are not the sha256 the Hub lists are deleted, fetched once more, then refused with
+`ChecksumMismatch`. A reference is resolved to its 40-character commit first and the listing, the downloads and the pin all name
+that commit, never `main`. Ranking in `poolhouse-models find` (`PREFER`) never admits anything.
 
 **Serving the model store.** `poolhouse pool share --models [--models-dir DIR ...]` serves the
 GGUF and safetensors files `poolhouse-models list` shows (or only those under the `--models-dir`
-folders), by file name with the repository, size and sha256, under the sharing levels above.
+folders), by file name with the repository, size and sha256, under the sharing levels of `docs/onboarding.md`.
 Nothing outside the model roots is served: each path is resolved at every request and a symlink
 or `..` that leaves the roots is refused; a copy sentinel holds is neither listed nor served. A
 model is `owner` unless `--sharing NAME=open` (or `REPO=open`) says it is not gated, so by default
@@ -266,19 +198,39 @@ it goes only to your own devices and only once you accepted its licence on this 
 licence is the repository unless `--licence` says otherwise; you confirm it once at a terminal).
 The manifest is signed with the owner key and its serial only rises.
 
-**What the downloading device keeps.** An append-only local record
-(`<state>/onboard/member-downloads.jsonl`, `poolhouse.hub.origins`): when, which file (name, size,
-sha256), which device, and for an `owner` model the acceptance it relied on (the licence, who
-accepted it and when, as the serving device reported it). `poolhouse-models list` shows it in the
-FROM column and in `--json` as `from_member`.
-
-**Turning it off.** `poolhouse-models pull --no-members` or `fetch --no-members` (or
-`pull(..., devices=False)`) for one pull; `POOLHOUSE_NO_MEMBERS=1` for a shell; `poolhouse pool model-sources off`
-for the machine. Nothing is contacted when it is off.
-
 `search(query, Filters(max_bytes, quant, owner, gated, limit, files))` returns `Repo` rows with
 their files; `Repo.builds()` is `(build, bytes, shards, quantization)` per build. Tests run
 against `poolhouse.testing.fakehub`.
+
+## New uploads
+
+While Poolhouse runs, the daemon checks once a day (`poolhouse.hub.uploads`) the `unsloth/*` repositories that have a model file
+in the Hub cache. Starting a server on one of those files makes the day's check too where none has run, so a machine with no
+daemon is told; the changes in the served repositories are said where the load is reported. It asks only the official Hub for their file lists, through the net pipeline and without a token; with
+`$HF_ENDPOINT` pointing elsewhere it asks nothing. It never downloads or deletes, and what it finds only informs. It finds:
+
+- a held file the repository replaced under the same name (another size, or another digest than the Hub cache names its bytes
+  by; where the cache holds no link, as on Windows without symlinks, only the size is compared; the comparison is the one
+  `poolhouse-models files` makes);
+- a `.gguf` model file added to the repository since the first check of it, which counts everything then listed as seen;
+- a draft head, projector or other companion added or changed since then, and any held one replaced.
+
+`poolhouse-models list` and the app's Models view show each until the file is fetched.
+
+A draft head is fetched as any model file is: by `poolhouse-models fetch`, or by a server start that uses it. A mainline
+llama.cpp server about to start with a held `unsloth/*` head asks whether that file was replaced and fetches the new one
+(`serve.drafthead`); a held `qwen4exp` head it cannot load (its draft block has compress ratio 0) is fetched the same way,
+as an agent's pull. The old copy stays on disk, so a running server keeps it. `poolhouse-models updates --off` stops the
+asking and these fetches. Nothing is fetched when Poolhouse is upgraded.
+
+A start never depends on the newest copy (`serve.draftstart`). If it cannot be had or the server will not start with it,
+the file asked for and then the other held copies are tried; after those, a borrowing head on its fork build (only where
+the lease named no build or binary), and last the model without drafting, said loudly. Each head is chosen and verified
+before it is used, and the lease record names the file served. Each distinct change is announced once on
+one workspace (the daemon's preferred project, else the first one present); with none, the next check offers it again. The first
+check reports the held files that are stale already. `poolhouse-models updates` shows the findings, `--now` checks at once without
+posting, and `--off` stops the daily check and hides its findings (`--on` resumes). The switch and the cache are
+`<state>/hub/uploads.json`.
 
 ## Memory estimates
 
@@ -294,17 +246,19 @@ a card's free VRAM for the GPU part, so 95% of it is the real limit. The two num
 `poolhouse.ui.verdict` uses. `meters(estimate, machine)` gives one `Meter` per pool with `segments`
 (`[{label, value}]` in bytes), `capacity_bytes` and `verdict`, which `<poolhouse-meter>` takes as `segments`,
 `capacity` and `verdict`. `max_context(model, machine, setup, max_verdict="yellow")` is the longest
-context in steps of 256.
+context in steps of 256 (the same halving search, `serve.largest.largest_context`, that every default uses).
 
 The KV cache is `q8_0` by default: 34 bytes per 32 values, 53% of f16, near-lossless for chat and
 tool use. `q4_0` saves more and costs quality, so it is a last resort. llama.cpp accepts a
 quantised V cache only with flash attention; where the head size or the build lacks it, V stays f16
 and K stays q8_0 (`"q8_0/f16"`).
 
-`serve.suggest.suggest(model, machine=None, goal="agent", max_verdict="green")` picks context
-(`agent` up to 32k and one slot, `chat` 16k, `long-context` the largest, `fast` 4k; never past the
-trained context), offload, cache types and batch (2048 for `agent` and `long-context` when it keeps
-the rating), with `reasons` and a smaller and a bigger `alternatives`. `lease()` gives `ServerSpec`
+`serve.suggest.suggest(model, machine=None, *, goal="agent", max_verdict="green")` picks context
+(every goal but `fast` takes the largest that keeps the rating, up to the trained window; `fast` aims at 4k),
+offload, cache types and batch (2048 for `agent` and `long-context` when it keeps
+the rating), with `reasons` and a smaller and a bigger `alternatives`. `largest_fit(model, machine=None, *, slots=1, kv,
+draft)` is the one question the serving defaults ask (the machine counted as idle, yellow or better; docs/serving.md, "A
+context nobody names"). `lease()` gives `ServerSpec`
 keywords. `suggest_model(candidates, machine, goal)` ranks models: rating first, then parameters
 times a quantisation quality factor (a mixture of experts counts half); `fast` takes the smaller of
 the models over 1.5 billion parameters. No benchmark scores are used. `recommend(machine, goal,

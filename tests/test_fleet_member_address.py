@@ -4,7 +4,6 @@ import pytest
 from test_fleet_initial_setup import initial
 from test_fleet_ui import Serving, no_release_lookup
 
-from poolhouse.fleet import automatic_pools
 from poolhouse.fleet.ui import UI
 from poolhouse.scrape.browser import Window, browser
 
@@ -36,7 +35,6 @@ def test_unadvertised_self_address_has_no_invented_lan_host():
 @pytest.mark.parametrize("advertised", ["http://192.168.4.8:8770", ""])
 def test_fleet_card_displays_authoritative_lan_address(tmp_path, monkeypatch, advertised):
     pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
-    monkeypatch.setattr(automatic_pools, "offers", lambda port=None: [])
     served = Serving(tmp_path, secure=False)
     try:
         served.ui.display_url = advertised
@@ -44,12 +42,12 @@ def test_fleet_card_displays_authoritative_lan_address(tmp_path, monkeypatch, ad
         served.ui.report = lambda: {"gpu": "test accelerator", "ram_gb": 32}
         assert initial(served)[0] == 200
         served.ui.setup_finished()
-        with browser(Window(tmp_path / "browser", channel="chromium", headless=True)) as page:
+        with browser(Window(tmp_path / "browser", channel="chromium", headless=True, own_pages=True)) as page:
             page.goto(f"http://127.0.0.1:{served.port}/ui/?display_url=https://untrusted.invalid/#pool")
             card = page.locator("pool-view .member.self .url")
             card.wait_for(state="visible")
             assert card.inner_text() == (advertised or f"http://127.0.0.1:{served.port}")
             assert page.locator("pool-view .member.self").get_by_text("test accelerator", exact=True).is_visible()
-            assert page.evaluate("async () => (await fleetModel.api('/ui/members')).members[0].base_url") == f"http://127.0.0.1:{served.port}"
+            assert page.evaluate("async () => (await fleetModel.api('/ui/fleet')).members[0].base_url") == f"http://127.0.0.1:{served.port}"
     finally:
         served.close()

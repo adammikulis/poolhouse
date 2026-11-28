@@ -140,19 +140,10 @@ impl Person {
         params
     }
 
-    /// The `rebind` params moving the session ``name`` of ``board`` (named by ``harness`` and ``session``), signed by this key for
-    /// the node whose certificate fingerprint is ``node`` and for the terminal named by ``anchor``.
-    pub fn rebind_params(&self, harness: &str, session: &str, board: &str, name: &str, node: &str, anchor: &Value) -> Value {
-        let (at, nonce) = (now_ms(), fresh_nonce());
-        let body = json!({"op": "rebind", "board": board, "name": name, "node": node, "nonce": nonce, "at_ms": at, "anchor": anchor});
-        let bytes = format!("poolhouse/session-rebind/v1\n{}", canonical(&body));
-        json!({"harness": harness, "session": session, "at_ms": at, "nonce": nonce, "anchor": anchor, "by": self.fingerprint(), "sig": hex(&self.key.sign(bytes.as_bytes()).to_bytes())})
-    }
-
     /// Enrol this key on the node ``call`` reaches, carried by the session ``token``, with the one-time secret the person's yes makes.
-    pub fn enroll(&self, _dir: &Path, call: Call, token: &str) -> Value {
+    pub fn enroll(&self, dir: &Path, call: Call, token: &str) -> Value {
         let mut params = self.enrolment("a test person", None);
-        params["secret"] = json!(first_secret(call, token, "key", &self.public()));
+        params["secret"] = json!(first_secret(dir, call, "key", &self.public()));
         call("person_enroll", "", token, params)
     }
 
@@ -236,11 +227,31 @@ impl Person {
 
     /// Grant every action of the registry (`only` limits it) to the session ``name`` for an hour.
     pub fn allow(&self, call: Call, board: &str, token: &str, name: &str, only: &[&str]) {
-        for action in ACTIONS.iter().filter(|a| only.is_empty() || only.contains(a)) {
+        for action in ACTIONS.iter().filter(|a| **a != "service_bind" && (only.is_empty() || only.contains(a))) {
             let reply = self.issue(call, board, token, &gid_of(name, action), &Spec::session(name, action));
             assert_eq!(reply["ok"], true, "grant {action} to {name}: {reply}");
         }
     }
+}
+
+/// Give the session ``name`` of ``board`` the grant of ``action``, signed by the test person now.
+pub fn granted(node: &mut poolhouse_node::node::Node, board: &str, token: &str, name: &str, action: &str) {
+    let dir = node.dir.clone();
+    let person = person();
+    enrolled(&dir, &mut |m: &str, b: &str, t: &str, p: Value| crate_req(node, m, b, t, p), token);
+    let reply = person.issue(&mut |m: &str, b: &str, t: &str, p: Value| crate_req(node, m, b, t, p), board, token, &gid_of(name, action), &Spec::session(name, action));
+    assert_eq!(reply["ok"], true, "grant {action} to {name}: {reply}");
+}
+
+fn crate_req(node: &mut poolhouse_node::node::Node, method: &str, board: &str, token: &str, params: Value) -> Value {
+    let mut r = json!({"v": 1, "id": 1, "method": method, "params": params});
+    if !board.is_empty() {
+        r["board"] = json!(board);
+    }
+    if !token.is_empty() {
+        r["token"] = json!(token);
+    }
+    poolhouse_node::api::handle(node, &r, &poolhouse_node::lineage::Peer { pid: Some(std::process::id()) })
 }
 
 /// The grant id `allow` gives ``action`` for ``name``.
@@ -248,10 +259,14 @@ pub fn gid_of(name: &str, action: &str) -> String {
     format!("g-{}", &sha256_hex(format!("{name} {action}").as_bytes())[..20])
 }
 
-/// Ask the person for the one-time secret the first key (``purpose`` `key`) or the first phone (`phone`) is added with, as the session
-/// ``token``. A node of a test says yes at once (`kit::node`); a node process asks on the terminal named here, where this test types `yes`
-/// as a person would, so the same binary a person installs is the one that is run.
-pub fn first_secret(call: Call, token: &str, purpose: &str, public: &str) -> String {
+/// Ask the person for the one-time secret the first key (``purpose`` `key`) or the first phone (`phone`) is added with, as the person's own
+/// session of the node whose state directory is ``dir`` (only that session puts a question to the person). A node of a test says yes at once
+/// (`kit::node`); a node process asks on the terminal named here, where this test types `yes` as a person would, so the same binary a person
+/// installs is the one that is run.
+pub fn first_secret(dir: &Path, call: Call, purpose: &str, public: &str) -> String {
+    let made = call("register_person", "demo", "", json!({"session": format!("first-{purpose}"), "proof": super::proof_in(dir)}));
+    let token = made["result"]["token"].as_str().unwrap_or_else(|| panic!("the person's own session: {made}")).to_string();
+    let token = token.as_str();
     #[cfg(unix)]
     let mut screen = super::screen::screen();
     #[cfg(unix)]

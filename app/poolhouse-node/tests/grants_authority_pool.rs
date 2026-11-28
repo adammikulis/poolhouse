@@ -40,7 +40,6 @@ impl Pool {
         }
         ok(rig.call("grant_issue", "demo", &token, typed.issue_params("demo", FOUNDING, &Spec::session(&name, "pool_create").on("home"))));
         ok(rig.call("pool_found", "", &token, json!({"charter": charter})));
-        rig.node.lock().unwrap().fatigue.rules.backoff_ms = 0;
         Pool { rig, phone, name, token }
     }
 
@@ -137,13 +136,13 @@ fn typed_sign(who: &Person) -> impl Fn(&[u8]) -> String + '_ {
 }
 
 #[test]
-fn the_founding_phone_approves_a_file_delete_and_the_delete_works_once() {
+fn the_founding_phone_approves_a_file_delete_and_the_delete_works_at_once_into_the_trash() {
     let pool = Pool::new();
     let (handle, path, _) = pool.file();
     let done = pool.approve("file_delete", &handle);
     assert_eq!(done["state"], "approved", "{done}");
     let gid = pool.only_gid();
-    assert_eq!(pool.state(&gid).0, "live");
+    assert_eq!(pool.state(&gid).0, "live", "the delete goes to a trash for seven days, so its grant waits for nothing");
     let row = {
         let mut node = pool.rig.node.lock().unwrap();
         let board = &node.host("demo").unwrap().board;
@@ -153,11 +152,10 @@ fn the_founding_phone_approves_a_file_delete_and_the_delete_works_once() {
     assert_eq!(row["approval"]["decision"], "approve", "the row names the decision the phone signed: {row}");
     assert_eq!(row["person"], pool.phone.fingerprint().as_str(), "{row}");
     assert_eq!(pool.grants()["authority"], json!([pool.phone.fingerprint()]), "the founding phone is the one authority key of the pool");
-    assert_eq!(pool.delete(&handle)["ok"], true);
-    assert!(!path.exists(), "the delete the phone approved ran");
-    let log = ok(pool.rig.call("grant_log", "demo", &pool.token, json!({"limit": 20})));
-    assert!(log["log"].as_array().unwrap().iter().any(|e| e["op"] == "use" && e["action"] == "file_delete"), "{log}");
-    assert_eq!(pool.state(&gid).0, "exhausted", "it was asked for once");
+    let deleted = pool.delete(&handle);
+    assert_eq!(deleted["ok"], true, "the delete works at once: {deleted}");
+    assert!(!path.exists(), "the bytes left the store");
+    assert!(path.parent().unwrap().parent().unwrap().join("trash").join(path.file_name().unwrap()).exists(), "and sit in the trash");
 }
 
 #[test]
@@ -229,9 +227,12 @@ fn a_key_that_is_no_admin_neither_revokes_a_pool_wide_grant_nor_has_a_revoke_row
 fn a_device_local_grant_by_an_enrolled_key_counts_in_a_pool_and_a_pool_wide_one_does_not() {
     let pool = Pool::new();
     let typed = person();
-    let local = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", "g-00000000000000b1", &Spec::session(&pool.name, "link_read")));
+    let local = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", "g-00000000000000b1", &Spec::session(&pool.name, "link_remove")));
     assert_eq!(local["ok"], true, "{local}");
     assert_eq!(pool.state("g-00000000000000b1").0, "live");
+    let sensitive = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", "g-00000000000000b5", &Spec::session(&pool.name, "link_read")));
+    assert_eq!(code(&sensitive), "denied", "a typed yes counts for nothing toward a sensitive grant, even of a device-local act: {sensitive}");
+    assert!(sensitive["error"]["message"].as_str().unwrap().contains("This pool needs a key approved from"), "{sensitive}");
     let wide = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", "g-00000000000000b2", &Spec::session(&pool.name, "sync_now")));
     assert_eq!(code(&wide), "denied", "{wide}");
     assert!(wide["error"]["message"].as_str().unwrap().contains("your phone gives standing grants"), "{wide}");
@@ -243,10 +244,28 @@ fn a_device_in_no_pool_counts_any_enrolled_key() {
     let mut node = kit::node(dir.path());
     let (name, token) = session(&mut node, "demo", "lead");
     kit::grants::enrolled(dir.path(), &mut |m, b, t, p| req(&mut node, m, b, t, p), &token);
-    let issued = req(&mut node, "grant_issue", "demo", &token, person().issue_params("demo", "g-00000000000000c1", &Spec::session(&name, "file_delete")));
+    let issued = req(&mut node, "grant_issue", "demo", &token, person().issue_params("demo", "g-00000000000000c1", &Spec::session(&name, "sync_now")));
     assert_eq!(issued["ok"], true, "{issued}");
     let listing = ok(req(&mut node, "grants", "demo", &token, json!({})));
     assert_eq!((listing["governance"].clone(), listing["grants"][0]["status"].clone()), (json!("unfounded"), json!("live")), "{listing}");
+}
+
+#[test]
+fn a_grant_of_a_file_delete_starts_when_it_was_signed_however_it_was_signed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut node = kit::node(dir.path());
+    let (name, token) = session(&mut node, "demo", "lead");
+    kit::grants::enrolled(dir.path(), &mut |m, b, t, p| req(&mut node, m, b, t, p), &token);
+    let signed_at = kit::grants::now_ms();
+    let issued = req(&mut node, "grant_issue", "demo", &token, person().issue_params("demo", "g-00000000000000c2", &Spec::session(&name, "file_delete")));
+    assert_eq!(issued["ok"], true, "the person's key signed it directly, with no card: {issued}");
+    let listing = ok(req(&mut node, "grants", "demo", &token, json!({})));
+    let grant = &listing["grants"][0];
+    assert_eq!(grant["status"], "live", "{listing}");
+    let starts = grant["starts_ms"].as_u64().unwrap();
+    assert!(starts >= signed_at.saturating_sub(60_000) && starts <= signed_at + 60_000, "it starts when it was signed: {starts} from {signed_at}");
+    let revoked = req(&mut node, "grant_revoke", "demo", &token, person().revoke_params("demo", "g-00000000000000c2", "changed my mind"));
+    assert_eq!(revoked["ok"], true, "a key can still end it: {revoked}");
 }
 
 #[test]
@@ -267,7 +286,7 @@ fn a_decision_by_a_key_that_is_no_admin_changes_nothing() {
     let mut node = pool.rig.node.lock().unwrap();
     assert_eq!(node.approvals.get(&id).unwrap().state, "pending", "the request is still waiting for an admin");
     let now = node.now_ms();
-    assert_eq!(node.fatigue.declined_before("demo", &[("sync_now", "*")], now), 0, "and nothing was counted as a decline");
+    assert_eq!(node.answered.declined_before("demo", &[("sync_now", "*")], now), 0, "and nothing was counted as a decline");
 }
 
 #[test]
@@ -282,7 +301,7 @@ fn rows_a_non_admin_or_a_weak_key_signed_are_listed_ignored_with_the_reason() {
     pool.append("g-00000000000000d2", &spec, &admin, &typed_sign(&outsider));
     assert!(pool.state("g-00000000000000d2").1.contains("signature is not that admin key's"), "a relabelled row: {:?}", pool.state("g-00000000000000d2"));
     pool.append("g-00000000000000d3", &spec, &typed.fingerprint(), &typed_sign(&typed));
-    assert!(pool.state("g-00000000000000d3").1.contains("not strong"), "{:?}", pool.state("g-00000000000000d3"));
+    assert!(pool.state("g-00000000000000d3").1.contains("counts for nothing"), "{:?}", pool.state("g-00000000000000d3"));
     let raw = typed.issue_params("demo", "g-00000000000000d4", &Spec::session(&pool.name, "file_delete"));
     let mut raw = raw.as_object().unwrap().clone();
     raw.insert("op".into(), json!("issue"));
@@ -323,7 +342,7 @@ fn a_key_enrolled_here_ends_a_device_local_grant_by_a_call_and_by_a_row_where_it
     let (typed, outsider) = (person(), agent());
     pool.enrol_typed(&outsider);
     for gid in ["g-00000000000000b3", "g-00000000000000b4"] {
-        assert_eq!(pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", gid, &Spec::session(&pool.name, "link_read")))["ok"], true);
+        assert_eq!(pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", gid, &Spec::session(&pool.name, "link_remove")))["ok"], true);
         assert_eq!(pool.state(gid).0, "live");
     }
     let ended = pool.rig.call("grant_revoke", "demo", &pool.token, outsider.revoke_params("demo", "g-00000000000000b3", "done"));
@@ -331,7 +350,7 @@ fn a_key_enrolled_here_ends_a_device_local_grant_by_a_call_and_by_a_row_where_it
     assert_eq!(pool.state("g-00000000000000b3").0, "revoked");
     pool.append_revoke(outsider.revoke_params("demo", "g-00000000000000b4", "done"));
     assert_eq!(pool.state("g-00000000000000b4").0, "revoked", "a revoke row of a key enrolled here counts for a grant that stays on this device");
-    assert!(!pool.holds("link_read"));
+    assert!(!pool.holds("link_remove"));
     pool.approve("sync_now", "*");
     let wide = pool.only_gid_of("sync_now");
     pool.append_revoke(outsider.revoke_params("demo", &wide, "done"));
@@ -348,8 +367,16 @@ fn a_typed_key_grants_exactly_the_device_local_actions_in_a_pool_and_every_other
     assert!(pool_wide("an_action_added_later"));
     for (n, action) in ACTIONS.iter().enumerate() {
         let gid = format!("g-{:016x}", 0xc000 + n);
-        let reply = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", &gid, &Spec::session(&pool.name, action)));
-        if DEVICE_LOCAL.contains(action) {
+        let mut spec = Spec::session(&pool.name, action);
+        if *action == "service_bind" {
+            spec = spec.device(&pool.device()).on(&format!("service:{}", "ab".repeat(32))).uses(1);
+        }
+        let reply = pool.rig.call("grant_issue", "demo", &pool.token, typed.issue_params("demo", &gid, &spec));
+        let sensitive = poolhouse_node::approvals::content::risk_of(action).0 != poolhouse_node::approvals::content::ROUTINE;
+        if DEVICE_LOCAL.contains(action) && sensitive {
+            assert!(Pool::denial(&reply).contains("This pool needs a key approved from"), "{action}: a typed yes counts for nothing toward a sensitive grant: {reply}");
+            assert!(!pool.holds(action), "{action}");
+        } else if DEVICE_LOCAL.contains(action) {
             assert_eq!(reply["ok"], true, "{action}: {reply}");
             assert_eq!(pool.state(&gid).0, "live", "{action}");
             assert!(pool.holds(action), "{action}");

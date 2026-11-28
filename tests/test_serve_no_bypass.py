@@ -21,7 +21,7 @@ from poolhouse.testing.fakes import FakeBackend
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "poolhouse"
 
-LAUNCHERS = {"serve/backend.py", "serve/mlx_tree.py", "serve/python_engines.py"}
+LAUNCHERS = {"serve/backend.py", "serve/mlx_tree.py", "serve/python_engines.py", "serve/strata/backend.py"}
 """The modules that call `backend.launch`, the one function that starts a model server
 process. Each calls it from a `start` that takes the manager's `Lease`."""
 
@@ -33,6 +33,11 @@ NAMES_A_SERVER_BINARY = {
     "setup.py": "looks for the binary and installs",
 }
 """Every module that starts a process and also names the llama-server binary, and why."""
+
+CORE = "core.py"
+"""The second owner of a server start: `poolhouse.core` serves one model for a program with no pool. It admits memory
+under the machine's file lock, makes the `Lease`, opens the grant in one function (`_start`) and starts the backend
+there, and no other module of it does."""
 
 PRIVATE = ("_start_server", "_escalate", "_detach", "_stop_server")
 """`ServerManager` methods only the manager and the broker may call."""
@@ -108,14 +113,14 @@ def test_a_backend_is_only_started_by_the_manager():
     found = {name for name, tree in parsed().items()
              for c in calls(tree)
              if called_name(c) == "start" and any(k.arg == "lease" for k in c.keywords)}
-    assert found == {"serve/manager.py"}, where(found)
+    assert found == {"serve/manager.py", CORE}, where(found)
 
 
 def test_the_proof_a_backend_needs_is_only_made_by_the_manager():
     found = {name for name, tree in parsed().items()
              if name != "serve/backend.py"
              for c in calls(tree) if called_name(c) == "Lease"}
-    assert found == {"serve/manager.py"}, where(found)
+    assert found == {"serve/manager.py", CORE}, where(found)
 
 
 def test_the_private_starts_are_only_reached_by_the_manager_and_the_broker():
@@ -135,8 +140,19 @@ def test_the_grant_is_only_opened_by_the_broker():
     found = {name for name, tree in parsed().items() for n in ast.walk(tree)
              if (isinstance(n, ast.Name) and n.id == "broker_grant")
              or (isinstance(n, ast.Attribute) and n.attr == "broker_grant")}
-    assert found <= {"serve/grant.py", "serve/broker.py"}, where(found)
+    assert found <= {"serve/grant.py", "serve/broker.py", CORE}, where(found)
     assert "serve/broker.py" in found
+
+
+def test_the_core_opens_the_grant_once_and_only_to_start_a_backend():
+    """The core's one `broker_grant` wraps the one `Lease` and the one `start` of `_start`: nothing else of the
+    module may be inside a grant."""
+    tree = parsed()[CORE]
+    opened = [fn.name for fn in functions(tree)
+              if any(isinstance(n, ast.Attribute) and n.attr == "broker_grant" for n in ast.walk(fn))]
+    assert opened == ["_start"], where(set(opened))
+    inside = [called_name(c) for fn in functions(tree) if fn.name == "_start" for c in calls(ast.Module(body=fn.body, type_ignores=[]))]
+    assert inside.count("Lease") == 1 and inside.count("start") == 1
 
 
 def test_the_up_command_reaches_a_server_only_through_a_lease():
@@ -199,7 +215,7 @@ class Recording:
 def test_every_public_entry_of_the_manager_reaches_the_broker(tmp_path):
     broker = Recording()
     held = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json", broker=broker)
-    spec = ServerSpec(model="m.gguf", port=1)
+    spec = ServerSpec(context=4096, model="m.gguf", port=1)
 
     info = held.lease(spec)
     held.escalate(spec)
@@ -215,10 +231,26 @@ def test_every_public_entry_of_the_manager_reaches_the_broker(tmp_path):
 def test_a_manager_that_keeps_the_machines_records_uses_the_machines_broker(tmp_path, monkeypatch):
     monkeypatch.delenv(broker_wire.LOCAL_ENV)
     assert isinstance(ServerManager().broker, broker_wire.RemoteBroker)
-    assert isinstance(ServerManager(LlamaServerBackend(binary="llama-server")).broker,
-                      broker_wire.RemoteBroker)
+    assert isinstance(ServerManager(LlamaServerBackend(build="mine")).broker, broker_wire.RemoteBroker)
+    # a file to execute is never named to the machine's broker: a backend that names one is run in this process
+    assert isinstance(ServerManager(LlamaServerBackend(binary="llama-server")).broker, Broker)
+    assert isinstance(ServerManager(LlamaServerBackend(vendor_dir=tmp_path)).broker, Broker)
     own = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json")
     assert isinstance(own.broker, Broker)
+
+
+@pytest.mark.parametrize("backend", [{"binary": "/opt/anything"}, {"vendor_dir": "/opt"}, {"policy": "none"},
+                                     {"sandboxed": False}, {"build": "../../opt/x"}, {"build": 3}])
+def test_a_caller_of_the_machines_broker_cannot_name_a_file_to_execute_or_switch_the_sandbox_off(backend):
+    with pytest.raises(ValueError):
+        broker_wire.named_backend(backend)
+    with pytest.raises(ValueError):
+        broker_wire.wire_options({"backend": backend})
+
+
+def test_a_named_build_and_a_sandbox_asked_for_pass_the_wire():
+    assert broker_wire.named_backend({"build": "fork-1.2", "quiet": True, "sandboxed": True}) == {
+        "build": "fork-1.2", "quiet": True, "sandboxed": True}
 
 
 def test_no_flag_to_lease_skips_the_broker(tmp_path):
@@ -229,4 +261,4 @@ def test_no_flag_to_lease_skips_the_broker(tmp_path):
     broker = Recording()
     held = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json", broker=broker)
     with pytest.raises(TypeError):
-        held.lease(ServerSpec(model="m.gguf", port=1), direct=True)  # type: ignore[call-arg]
+        held.lease(ServerSpec(context=4096, model="m.gguf", port=1), direct=True)  # type: ignore[call-arg]

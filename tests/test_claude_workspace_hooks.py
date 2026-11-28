@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,10 @@ HOOKS = ROOT / 'scripts/hooks'
 
 @pytest.fixture
 def commands(tmp_path, monkeypatch, workspace_node):
+    owner = workspace_node.member('notification-project-owner')
+    workspace_node.allow(owner, 'source_add')
+    workspace_node.client.call('project_add', '', owner.token, id=workspace_node.board,
+                               kind='folder', path=str(tmp_path))
     directory = tmp_path / 'bin'
     directory.mkdir()
     executable = directory / 'poolhouse-workspace'
@@ -138,6 +143,28 @@ def test_subagent_event_includes_brief_and_actual_primary_branch_rules(commands,
     assert records[2]['agent'] == child
 
 
+def test_the_module_every_hook_imports_loads_none_of_the_package():
+    # Hooks run on each prompt and tool call under a time limit; the board client alone is hundreds of modules.
+    code = (f'import sys; sys.path.insert(0, {str(HOOKS)!r}); import workspace_hook; '
+            "print(sorted(m for m in sys.modules if m == 'poolhouse' or m.startswith('poolhouse.')))")
+    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == '[]'
+
+
+def test_an_attention_event_with_no_check_due_loads_no_board_client(tmp_path, monkeypatch):
+    monkeypatch.setenv('POOLHOUSE_HOOK_STATE', str(tmp_path))
+    (tmp_path / 'attention').mkdir()
+    (tmp_path / 'attention' / 'quiet').write_text(str(time.time()))
+    done = subprocess.run([sys.executable, '-X', 'importtime', str(HOOKS / 'claude-lead-attention')],
+                          input=json.dumps({'hook_event_name': 'PostToolUse', 'session_id': 'quiet'}),
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0 and done.stdout == ''
+    loaded = {line.rsplit('|', 1)[-1].strip() for line in done.stderr.splitlines() if line.startswith('import time:')}
+    assert 'workspace_hook' in loaded
+    assert not loaded & {'poolhouse.board', 'poolhouse.board.client', 'poolhouse.guard.secrets'}
+
+
 @pytest.mark.parametrize('stage', ['SessionStart', 'SubagentStart'])
 def test_timeout_warning_is_nonblocking_and_redacts_the_command(monkeypatch, capsys, stage):
     spec = importlib.util.spec_from_file_location('tested_workspace_hook', HOOKS / 'workspace_hook.py')
@@ -184,6 +211,10 @@ def test_actual_hooks_record_claimed_metadata_and_authenticated_subagent_brief(t
     monkeypatch.delenv('POOLHOUSE_AGENT', raising=False)
     monkeypatch.setenv('PYTHONPATH', str(ROOT / 'src'))
     monkeypatch.setenv('POOLHOUSE_HOOK_STATE', str(tmp_path / 'hookstate'))
+    owner = workspace_node.member('notification-project-owner')
+    workspace_node.allow(owner, 'source_add')
+    workspace_node.client.call('project_add', '', owner.token, id=workspace_node.board,
+                               kind='folder', path=str(tmp_path))
     repository = tmp_path / 'project'
     git.run(['init', '-b', 'development', str(repository)])
     git.run(['-c', 'user.name=Hook fixture', '-c', 'user.email=fixture@example.invalid',
@@ -272,7 +303,7 @@ def test_invalid_native_session_does_not_export_or_register(commands, tmp_path, 
     assert not target.exists() and not commands[1].exists()
 
 
-def test_subagent_stop_records_transcript_model_and_posts_done_to_general_not_announcements(commands, tmp_path, workspace_node):
+def test_subagent_stop_does_not_claim_done_or_change_identity(commands, tmp_path, workspace_node):
     workspace_node.member('abcdef12345', model='claude-haiku-4-5')
     transcript = tmp_path / 'agent.jsonl'
     transcript.write_text('{"message": {"role": "user"}}\n{"message": {"model": "claude-haiku-4-5"}}\n')
@@ -280,23 +311,20 @@ def test_subagent_stop_records_transcript_model_and_posts_done_to_general_not_an
                                            'agent_transcript_path': str(transcript),
                                            'last_assistant_message': 'Fixing lint errors'})
     assert done.returncode == 0 and not done.stderr
-    records = json.loads(commands[1].read_text())
-    assert [record['argv'] for record in records] == [
-        ['whoami', '--model', 'claude-haiku-4-5', '--harness', 'claude-code'],
-        ['board', 'post', '#general', 'done: finished', '--type', 'status', '--subject', 'done'],
-        ['retire']]
+    assert not commands[1].exists()
+    assert transcript.read_text().endswith('{"message": {"model": "claude-haiku-4-5"}}\n')
 
 
-def test_subagent_stop_records_a_model_only_when_it_differs_from_the_one_registered_at_start(commands, tmp_path, monkeypatch, workspace_node):
+def test_subagent_stop_preserves_registered_model_without_reading_transcript(commands, tmp_path, monkeypatch, workspace_node):
     monkeypatch.syspath_prepend(str(HOOKS))
     import subagent_records
     transcript = tmp_path / 'agent.jsonl'
     transcript.write_text('{"message": {"model": "claude-haiku-4-5"}}\n')
-    for agent, registered, expected in (('abcdef12345', 'claude-haiku-4-5', ['board', 'retire']),
-                                        ('fedcba54321', 'claude-sonnet-4-6', ['whoami', 'board', 'retire'])):
+    for agent, registered in (('abcdef12345', 'claude-haiku-4-5'), ('fedcba54321', 'claude-sonnet-4-6')):
         workspace_node.member(agent, model=registered)
         subagent_records.save(agent, name='claude-aaaaaa', parent='claude-bbbbbb', model=registered)
         commands[1].unlink(missing_ok=True)
         event = {'agent_type': 'Explore', 'agent_id': agent, 'agent_transcript_path': str(transcript)}
         assert invoke('claude-subagent-stop', event).returncode == 0
-        assert [record['argv'][0] for record in json.loads(commands[1].read_text())] == expected
+        assert not commands[1].exists()
+        assert subagent_records.load(agent)['model'] == registered

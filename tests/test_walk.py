@@ -10,12 +10,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from extras import optional
+from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 
 from poolhouse.log import to
 from poolhouse.testing.canned import CANNED_MARKER, CANNED_MODEL_ID, marked
 from poolhouse.walk import ops
 from poolhouse.walk.cli import report
 from poolhouse.walk.ops import FLEET, GRAPH, Stop, Walk
+
+pytest_plugins = ["extras"]
 
 
 class TestWhichScreens:
@@ -74,7 +78,8 @@ class TestWhatItPrints:
 
 # -- a real daemon, driven ------------------------------------------------------------------
 
-pw = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
+pw = optional("playwright.sync_api")
+PLAYWRIGHT = pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")
 
 
 @pytest.fixture
@@ -102,6 +107,7 @@ def walked(served, tmp_path, play, screens=FLEET, **over):
 
 
 @pytest.mark.slow
+@PLAYWRIGHT
 class TestWalkingTheDaemon:
     def test_the_wizard_is_walked_as_far_as_it_goes_without_changing_the_machine(
             self, daemon, tmp_path, playwright):
@@ -169,6 +175,7 @@ def slow_model(monkeypatch):
 
 
 @pytest.mark.slow
+@PLAYWRIGHT
 def test_asking_the_graph_page_waits_for_the_whole_streamed_answer(slow_model, tmp_path,
                                                                     monkeypatch, playwright):
     from conftest import threaded_server
@@ -200,23 +207,20 @@ def test_asking_the_graph_page_waits_for_the_whole_streamed_answer(slow_model, t
 
 
 @pytest.mark.slow
+@PLAYWRIGHT
 def test_saying_something_in_the_fleet_chat_waits_for_the_whole_reply(slow_model, tmp_path,
                                                                       monkeypatch,
-                                                                      playwright):
+                                                                      playwright, studio_node):  # noqa: F811
     import time
 
-    from test_fleet_ui import WORDS, Serving
+    from test_fleet_ui import Serving
 
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as Models
-    from tests.pool_support import join_pool_by_passphrase
 
     monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
     served = Serving(tmp_path, name="laptop")
     try:
-        join_pool_by_passphrase(WORDS, group="home", path=served.keyfile)
-        served.call("/ui/setup/join", method="POST",
-                    body={"passphrase": WORDS, "group": "home"})
         served.ui.setup_finished()
         served.ui.root = served.files.parent
         served.ui.conversations = Conversations(tmp_path / "chats")
@@ -226,7 +230,7 @@ def test_saying_something_in_the_fleet_chat_waits_for_the_whole_reply(slow_model
         monkeypatch.setattr(models, "all", lambda: [decoder])
         served.ui.serving = models
         served.ui._members = (time.time(), [])
-        stops = walked(served, tmp_path, playwright, screens=("chat",), passphrase=WORDS,
+        stops = walked(served, tmp_path, playwright, screens=("chat",),
                        say="hello", answer_s=60.0)
     finally:
         served.httpd.shutdown()
@@ -237,6 +241,7 @@ def test_saying_something_in_the_fleet_chat_waits_for_the_whole_reply(slow_model
 
 
 @pytest.mark.slow
+@PLAYWRIGHT
 def test_the_review_pane_is_opened_and_read(tmp_path, monkeypatch, playwright):
     from conftest import threaded_server
 

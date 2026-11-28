@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from git_template import copy_checkout
 
-from poolhouse import harnesshook, harnesspolicy, worktreerules
+from poolhouse import coding_policy, harnesshook, harnesspolicy, worktreerules
 
 HOOKS = Path(__file__).resolve().parent.parent / "scripts" / "hooks"
 BASH, EDIT = HOOKS / "claude-bash-guard", HOOKS / "claude-edit-guard"
@@ -108,6 +108,7 @@ def test_a_tree_changing_git_command_in_the_primary_checkout_is_refused(repo, co
     "git worktree remove ../work", "git worktree add -b x ../x dev", "git worktree prune",
     "git worktree list", "git branch -d work", "git fetch origin", "git status", "git log --oneline",
     "git diff HEAD", "echo 'git commit'", "grep -rn 'git add' docs/", "git branch --show-current",
+    "git apply --check p.patch", "git apply --stat p.patch",
 ])
 def test_landing_and_reading_are_allowed_in_the_primary_checkout(repo, command):
     primary, _, _ = repo
@@ -275,14 +276,21 @@ def test_the_harness_policy_applies_the_same_rule_to_codex_and_local_sessions(re
         assert harnesspolicy.primary_decision(name, args, str(work)) is None
 
 
-def test_the_harness_hook_preserves_primary_checkout_ownership_checks(repo, monkeypatch):
+def test_the_harness_hook_uses_tool_policy_for_primary_development_writes(repo, monkeypatch):
+    """A write into the primary checkout on its development branch is decided at once by the tool policy of the profile (an
+    overwrite is destructive: denied with the reason under `guarded`, allowed under `yolo`; a new file is reversible), never by a
+    lookup of who owns the path and never by asking anyone."""
     primary, work, _ = repo
-    event = {"tool_name": "Write", "cwd": str(work), "tool_input": {"file_path": str(primary / "a.py")}}
-    monkeypatch.setattr(harnesshook.harness_claims, "conflict",
-                        lambda *args: "file area is claimed by another worker")
-    out = harnesshook.pre(event, harnesshook.Rail("plan-and-go", "t"))["hookSpecificOutput"]
-    assert out["permissionDecision"] == "deny"
-    assert "claimed by another worker" in out["permissionDecisionReason"]
+
+    def decision(name: str, profile: str) -> dict:
+        event = {"tool_name": "Write", "cwd": str(work), "tool_input": {"file_path": str(primary / name), "content": "value = 2\n" * 40}}
+        return harnesshook.pre(event, harnesshook.Rail(coding_policy.Policy(profile), "t", roots=[str(primary)]))["hookSpecificOutput"]
+
+    overwritten = decision("a.py", "guarded")
+    assert overwritten["permissionDecision"] == "deny" and "the guarded profile runs no destructive call" in overwritten["permissionDecisionReason"]
+    assert decision("a.py", "yolo")["permissionDecision"] == "allow"
+    created = decision("brand-new.py", "guarded")
+    assert created["permissionDecision"] == "allow", created
 
 
 @pytest.mark.parametrize("name", ["a; touch pwned", "$(touch pwned)", "`touch pwned`", "-C", "a b\nc"])
@@ -329,18 +337,14 @@ def test_main_branch_edits_and_commits_are_refused(repo):
     assert edit(work / "a.py", work) == ALLOWED
 
 
-def test_claimed_primary_write_reaches_ownership_reservation(repo, monkeypatch):
+def test_primary_development_write_does_not_reserve_workspace_ownership(repo, monkeypatch):
     primary, _, _ = repo
-    reserved = []
     monkeypatch.setattr(harnesshook, "decide",
                         lambda *args, **kwargs: harnesspolicy.Decision("allow", "reversible", "owned write"))
-    monkeypatch.setattr(harnesshook.harness_claims, "conflict", lambda *args: "")
-    monkeypatch.setattr(harnesshook.harness_claims, "reserve", lambda *args: reserved.append(args))
     event = {"tool_name": "Write", "cwd": str(primary),
              "tool_input": {"file_path": str(primary / "a.py")}}
     out = harnesshook.pre(event, harnesshook.Rail("plan-and-go", "worker", roots=[str(primary)]))
     assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
-    assert len(reserved) == 1 and reserved[0][3] == "worker"
 
 
 def test_linked_main_checkout_edits_and_staging_are_refused(repo):

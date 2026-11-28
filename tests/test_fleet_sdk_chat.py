@@ -5,6 +5,10 @@ import json
 
 import httpx2
 import pytest
+from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon reads this test's own node)
+    alone,
+    unfounded_node,
+)
 
 from poolhouse.client.sdk import FleetTransport, local_client
 from poolhouse.fleet.chat import Target, reply_text
@@ -17,6 +21,8 @@ from poolhouse.testing.canned import (
     canned_stream_reply,
     marked,
 )
+
+pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 
 
 @pytest.mark.redteam
@@ -80,7 +86,7 @@ def sdk_playwright():
 
 
 @pytest.mark.slow
-def test_browser_sends_sdk_chat_and_reloads_saved_answer(tmp_path, sdk_playwright):
+def test_browser_sends_sdk_chat_and_reloads_saved_answer(alone, tmp_path, sdk_playwright):  # noqa: F811
     from playwright.sync_api import expect
     from test_fleet_ui import Serving
 
@@ -90,6 +96,7 @@ def test_browser_sends_sdk_chat_and_reloads_saved_answer(tmp_path, sdk_playwrigh
     fake = CannedServer(Canned(served_path="qwen-sdk.gguf", pieces=("A live ", "SDK answer"), gap=2.0))
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True
+    served.ui.settings.context = 8192            # a saved choice: the output slider's top is the context
     served.ui.root = tmp_path
     served.ui.serving = ModelsServing(tmp_path / "models.json")
     served.ui.serving.register(fake.port, ["qwen-sdk.gguf"])
@@ -162,6 +169,7 @@ def test_output_tokens_selected_while_the_chat_page_loads_are_kept(tmp_path, sdk
 
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True
+    served.ui.settings.context = 8192            # a saved choice: the output slider's top is the context
     held = []
     browser = sdk_playwright.chromium.launch(headless=True)
     try:

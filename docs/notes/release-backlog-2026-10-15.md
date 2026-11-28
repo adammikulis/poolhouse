@@ -48,7 +48,6 @@ Historical task inventory retained before the 2026-10-15 wrap. Some entries are 
 - The first phone is added on the strength of a one-time code and one fingerprint, with no second approval: a code photographed within its ten minutes adds a phone, which the terminal names with its key afterward (the first phone's code is drawn in the terminal only, never written as an image file). A comparison of the key on both screens before the node accepts it is not built.
 - A phone is added by `poolhouse-workspace phone add` at a terminal (or by an agent's `phone offer` once a phone exists); the node's own screen has no "Add my phone" button that shows the code.
 - A lost phone is removed from another phone, or at the computer by a person who also holds a typed-yes key (`grants-setup`); a person with one phone and no such key has only the offline recovery of docs/node.md. A one-time removal beside `persons.json`, read by the node like the enrolment secret, is not built.
-- The Fleet page still words the chat link as an Android invite (`src/poolhouse/fleet/invites.py`, `invite_routes.py`, the routes `/join/invite/*`), and the app speaks those names on the wire (`ChatSetup.java`); renaming both ends is one change.
 - `phone add` turns the listener on by writing `phone.json` and restarting the node; a node of another state directory than the device's own listens for phones only when that file or `--phone ADDR` says so. The restart interrupts the sessions running on that node for a moment.
 - Approval fatigue (docs/phone-approval.md, "Approval fatigue"): the brakes (one item for the same request, backoff, holds, the quiet notice, deny and block, a scope declined before, a number to match, caps, strangers) are built and tested in the node, the Python client and the JVM checks; the app's pick dialog, the "Approve anyway" confirmation, the quiet channel and the third notification button have never run on a phone. What the person said (`SAID`), the verdict and the taint are placeholders the node fills from `approvals::context::Evidence`; the node starts with `Unrecorded`, so the text says nothing is recorded and no request is called unprompted (the unprompted defence is built and waits for a harness that attests what the person said, which the compromised-agents design is to settle). A request from a device outside the pool is flagged and listed, but nothing sends one to this node yet. The suspension of a session also takes its grants, and only that session's: a hold and a block are by session, an agent-level hold (five of the person's declines across a main session and the sessions under it) holds only the sessions of it that were themselves declined, and timeouts never hold or suspend anyone but the session that left them.
 - Left from the security review of the phone approval (2026-10-11), none a way to approve without the person's key: an agent's pending requests are limited to 64 in all, so about eight sessions at the per-session limit keep a further agent request out (a phone addition or removal is not refused by that limit); a push to a listed or public host may use any port, and one serial worker means a slow push service delays the next push by up to 45 seconds; the app trusts the first UnifiedPush distributor that answers (a distributor learns the instance token, so it can hand the phone another address, and it still reads only ciphertext), and a choice screen for several distributors is not built.
@@ -104,9 +103,6 @@ What the 2026-10 hardening pass left open; `docs/security.md` has the model and 
   and remote task authorization compare the complete project grant, including `cluster_id`.
   Compare stable project authority without changing task specs or hashes; retain negative
   authorization coverage for different projects and authorities.
-- [ ] **A device certificate lasts ten years and a replacement is a new pairing.** It is the device's
-  identity in every cluster's record (`fleet/membership.py`), so there is no in-place renewal; rotation with a
-  signed handover is slice 7 of `docs/pool-encryption.md`.
 - [ ] **File and model downloads and the `/infer` stream are signed and not sealed by the
   application.** They travel inside the daemon's TLS 1.3 (no switch turns it off). Sealing them
   needs a framed stream of sealed chunks (`docs/pool-encryption.md`, slice 1, the part not yet done).
@@ -156,18 +152,6 @@ What the 2026-10 hardening pass left open; `docs/security.md` has the model and 
   questions (`docs/serving.md`); the pre-registered re-measurement is pending.
 - [ ] **Grant ledger, connector credential broker, a hard outward-send rule and the "what can it do
   now" listing are not built** (`docs/assistant-security.md`, "Order of work").
-- [ ] **Requests inbox: sources not raised through it yet** (`docs/requests.md`). Fleet join requests
-  (`fleet/onboard/requests.py`, `fleet/onboard/cli.py` accept and decline), `poolhouse-security
-  approve-host` (`net/cli.py`, refusals in `net/policy.py`), the reputation notice
-  (`reputation/notice.py`, its own dialog), keystore unlock, hold windows and rule suggestions keep
-  their own prompts; the kinds exist in `poolhouse.requests.model.KINDS`.
-- [ ] **Requests page in the shell.** The element (`ui/assets/poolhouse-requests.js`) and
-  `inbox.route.RequestsApp.dispatch` are not mounted in the workspace shell yet, and the page has
-  only had DOM-level tests (a probe of `plain()` under node), no browser run.
-- [ ] **Always allow answered in the UI saves no rule.** The call runs once; a rule is saved only from
-  the terminal's second prompt.
-- [ ] **A background process that cannot read the keystore keeps no requests on disk.** Sentinel's
-  dialog keeps its own in memory for that process; the page does not see them.
 
 ## Restart audit
 - **Restart audit issues not fixed:** capacity held for an uncertain launch has no person-gated release (`src/poolhouse/fleet/jobs.py:263`); a verification receipt is trusted from a file the run wrote (`src/poolhouse/runtime_store.py:55,62`); the chat repair path cannot register a candidate runtime (`src/poolhouse/fleet/runtime_repair.py:115-146`).
@@ -244,10 +228,6 @@ What the 2026-10 hardening pass left open; `docs/security.md` has the model and 
 - [ ] **`poolhouse-bench standard` lets lm-eval fetch datasets.** `datasets` downloads through
   `huggingface_hub`'s transport. Fetch the datasets a task names through `hub.snapshot` and run
   the harness with `HF_HUB_OFFLINE=1`.
-- [ ] **The browser resolves names itself.** `net/browserguard.py` checks the address of every
-  request, then Chromium resolves the name again to connect, so a name whose answer changes in
-  between reaches a private address. Pin with `--host-resolver-rules` from the checked answer,
-  or send the browser through a local proxy that connects to the pinned address.
 - [ ] **Windows Defender and Linux ClamAV are untested here.** The Defender command line and
   exit codes are tested against a stand-in script; ClamAV was exercised on macOS only. Run
   `tests/test_net_scan.py` on a Windows machine with Defender and on Linux with `clamav`
@@ -324,7 +304,7 @@ What the 2026-10 hardening pass left open; `docs/security.md` has the model and 
 - Verify an authenticated connection and a Board message/reply with the other physical device after separate Dev profile activation. Local discovery and browser checks do not establish this roundtrip.
 - **Broker branches 2-5 of the one-thing-computing rule are not started** (branch 1, the device field, is landed). `broker-purpose-not-exclusive`: `Broker._decide` in `src/poolhouse/serve/broker.py` still serialises same-purpose asks behind a held server (`busy`, `_first_for_purpose`); a different model under one purpose must get its own resident server when memory admits. Then `gate-compute-lease-per-device` (`serve/gate.py`), `workspace-allocation-device`, and `rule-docs-and-bench-profiles` (measure a CPU model beside a GPU one for memory-bandwidth cost; per-platform setting, default allowed). Rule: `AGENTS.md`, "One thing computing on the GPU at a time".
 - **Leases from the node, what is left of P2** (`docs/pools-and-serving.md`, slice P2): the serve broker, the request gate and a training run's `gpu-training` claim take their leases from the node's table (`poolhouse.leasetable`). Still kept apart from it: the test runners' core grants (`Broker.take_cores`, `scripts/testslots*`), `fleet.jobs.JobRunner` slots, `lock.only_one` and `workspace/claims.py`. A broker server's slot is named `serve:<file>@<port>` so it never meets a task worker's slot (the model's name); slice 11 decides what an offer's server takes. Each lease call on a node with a large `pool` board folded the board before this change; only a request that names a branch or area claim does now.
-- **Home pool, slices 1-12 not started** (`docs/home-pool.md`, section 3): tailnet IPv4 route display, device capability block with a `Requires` filter, board-fed landing queue, phone person credential, remote test runner, mesh board stage 1, remote-broker lease, phone capabilities, pool MCP tools, Tailscale prepare/verify, PWA client, wake and idle unload. Start with slices 1, 2 and 3 (independent). The tailnet IPv4 admission in `Invitations.mint`, `companion_routes` and `invite_routes` is fixed; the route display per device is not.
+- **Home pool, slices 1-12 not started** (`docs/home-pool.md`, section 3): tailnet IPv4 route display, device capability block with a `Requires` filter, board-fed landing queue, phone person credential, remote test runner, mesh board stage 1, remote-broker lease, phone capabilities, pool MCP tools, Tailscale prepare/verify, PWA client, wake and idle unload. Start with slices 1, 2 and 3 (independent). The route display per device is not built.
 - **Fleet jobs cannot run tests** (the `fleet/commands.py` allowlist has no test kind) and there is no pool-wide test dispatch; `docs/home-pool.md` slice 5 is the design.
 - **No idle unload and no Wake-on-LAN** for pool devices (`docs/home-pool.md` slice 12).
 - **A phone needs a person-credentialed device kind**: person-session routes are loopback-only (`host_ok` refuses a DNS Host and a `tailscale serve` proxy arrives as loopback), so slice 4 must add the kind before the PWA or a remote phone can command anything.
@@ -364,8 +344,7 @@ directory. What it does not do yet:
   `graph.search.lexical` is what exists.
 - [ ] **Embedding search over files**: `file search` ranks words with `graph.search.lexical`
   fused per word; vectors are not used.
-- [ ] **A request to the person for a held file**: a held file waits in the quarantine
-  (`quarantine-ls`); nothing raises a `requests` item for it.
+- [ ] **A held file** waits in the quarantine (`quarantine-ls`); nothing is raised for the person.
 - [ ] **The verified or claimed model on a file's `posted_by` edge**, once model identity is
   on the integration branch; the edge carries `agent-claimed` only.
 - [ ] **The Board page lists a file's download on its message** but has no per-board file list.
@@ -688,7 +667,7 @@ across `src/`.
   makes the next `quick` a full run, and each new worktree pays one full run to record its map.
   Seeding a new worktree's map from the last one, or ignoring the packages that change often
   (`testmon_ignore_dependencies`), would stop that.
-- [ ] **`scripts/verify-quick` has covered seven modules, not fifteen, and `quick` reruns about
+- [ ] **`scripts/mutation-check-quick` has covered seven modules, not fifteen, and `quick` reruns about
   855 tests whatever changed.** It mutated `serve/ports`, `serve/escalation`, `client/tokens`,
   `client/cache`, `harness`, `claude` and `hub/naming`; the one miss (`claude.main`, reached only
   through `tests/test_cli_help.py`'s computed import) is covered by `affected.dynamic_tests` and
@@ -975,12 +954,17 @@ time with the page's server down for the Ollama half.
   without the shared MTP head through the broker. Every sample records the bytes held
   beside it, so a row taken under contention says so, but the run refuses a machine that
   is not quiet unless `--anyway`.
-- [ ] **The mapped n-gram table makes a long prefill disk-bound.** A single-token step
-  reads sixteen rows and costs nothing measurable; a 2,300-token prefill reads about
-  37,000 scattered rows out of the 37G table (measured 129-285 MB/s, GPU 70-97%).
-  `mlx_vlm.models.qwen4_exp.ple_storage` offers `cache_rows` and an interleaved row store
-  (`materialize_interleaved_ple_store`); neither has been tried, and what a long prefill
-  costs with the table resident instead is unmeasured.
+- [ ] **The MLX n-gram table path has no end-to-end timing.** Storage reads are measured
+  (docs/serving.md, "The n-gram table"); a Flash-Next prefill through `spec.engine` is not,
+  with the read-ahead gather alone or with the opt-in `--ngram-rows` store: the
+  mlx-community snapshot on the 128 GB Mac lacks table shards 2 to 6. After
+  `poolhouse-models pull` of that revision, time a 4,096-token fresh prefill with the table
+  cold, both ways.
+- [x] **llama.cpp's own source did not read table rows ahead on macOS.** Upstream compiles the
+  `madvise(MADV_WILLNEED)` branch of `llama_prefetch` for macOS since `b9f3599fb`
+  (2026-10-13); the tracked build and the verified pin are past it, so Poolhouse carries no
+  patch. A served model's fresh prefill on such a build is still untimed (docs/serving.md,
+  "The n-gram table").
 - [ ] **On an M4 the verify pass costs 4.1x one token at 16 nodes.** Measured on 27B 4-bit:
   the dense MLP's quantized matmul grows from 22 ms to 91 ms between 1 and 16 nodes, the
   DeltaNet mixer from 12 to 46, attention from 4 to 13. A small-M 4-bit matmul kernel that
@@ -1163,7 +1147,7 @@ Capabilities that do not exist yet.
   if a headless machine wants one.
 
 ### Integration (0.3.0)
-`docs/INTEGRATION-REPORT.md` has the merge order, the commands and the numbers.
+`docs/notes/INTEGRATION-REPORT.md` has the merge order, the commands and the numbers.
 - [ ] **Two integration decisions to check by a person.** (1) `redteam/tools.py` reads a page with
   the plain extractor on purpose, so the hidden-text attacks still reach the guards behind the
   reader; the reader the agent really uses (`web.read`) strips them first, and
@@ -1172,8 +1156,6 @@ Capabilities that do not exist yet.
   `POOLHOUSE_FETCH_ALLOW_HOSTS` (decided by the lead: a decider sees every call it judges), so the
   net-scan exemption for it is a guarantee (`docs/security.md`, "What is exempt from the net scan";
   `tests/test_decide_hosts.py`).
-- [ ] **The `spake2` package was not checked against `fleet/onboard/pake.py` on the wheel the
-  `fleet-onboard` extra installs;** the pairing tests ran with whatever `spake2` this machine has.
 - [ ] **Nine slow-tier tests fail here and eight of them on `agent/hardening` alone:**
   `test_fleet_bench.py::test_a_frozen_peer_installs_the_bench_after_accepting_the_job`,
   `test_fleet_chat.py::...test_asking_for_a_model_answers_before_it_has_arrived`,
@@ -1213,4 +1195,4 @@ Capabilities that do not exist yet.
 - **Not driven for real, only tested against fakes:** `scripts/review-backlog --local` on a model (try Qwen3.8-27B UD-Q4_K_XL against a branch with a known bug before trusting a report; its read-only `poolhouse-claude` command line and default model pick are untested); the system snapshot probes on this machine; `poolhouse-serve llama-cpp ensure` building, updating and its unit; `--context fit` and `--thinking-levels` against a served model; the Bonsai ternary quants (Q2_0, PQ2_0, PTQ1_0) loading on the managed llama.cpp.
 - **The Qwen tier table** lists Qwen3.8-27B and Qwen3.8-Flash-Next on claimed-id trust (the node verifies no model); its globs end in `*` before `.gguf`, so a suffixed id also matches; `localmodel.model_identity` strips the quantisation, so every quant registers as one id.
 - **Baseline failures on a clean tip:** `tests/test_fleet_bench.py::test_sweep_fleet_discovers_a_real_daemon_and_measures_on_it_for_real`, `tests/test_cli_help.py` for `poolhouse-device-setup`, and the affected-tests check of a landing batch (not yet read).
-- **Open for the owner, from `docs/person-commands.md`:** a lead agent can flip the authority registry; a person typing a person-only command after `!` in the Claude Code prompt runs with the agent marker set and is refused; the network-on step, `requests list`, the MCP `--iq` refusal and hiding the pool token refuse an agent with no security reason.
+- **Open for the owner, from `docs/person-commands.md`:** a lead agent can flip the authority registry; a person typing a person-only command after `!` in the Claude Code prompt runs with the agent marker set and is refused; the network-on step, the MCP `--iq` refusal and hiding the daemon token refuse an agent with no security reason.

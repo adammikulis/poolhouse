@@ -25,6 +25,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import testartifacts
+import testsecrets
 
 from poolhouse import home, node_binary, worktreerules
 from poolhouse.files import writing
@@ -32,14 +33,22 @@ from poolhouse.lock import only_one
 from poolhouse.redact.secrets import env_secrets, redact
 
 ENV = "DEV_TEST_NODE_BINARY"
+UNBUILT = "DEV_TEST_NODE_UNBUILT"
+"""Why a run inside a coding box has no node binary: the tests that start one skip with these words."""
 """Output of the runner, input of the node fixture: the binary this run's tests start."""
 FOLDER = "test-node"
 CARGO_FOLDER = "test-cargo"
 CARGO_ENV = "DEV_TEST_CARGO_DIR"
 """Names the shared Rust build folder instead of the account's ``~/.cache/test-cargo``."""
-FIXTURES = ("tests/fixtures/phone-approval-vectors.json",)
+FIXTURES = ("tests/fixtures/phone-approval-vectors.json", "contracts/node/vectors.json",
+            "contracts/node/native_boundaries/transcript-vectors.json")
 """Files of the repository, outside the Rust workspace, that a Rust test includes at compile time."""
-MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "phone-governance-jni", "src-tauri", "poolhouse-authority")
+MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "phone-governance-jni", "src-tauri", "poolhouse-authority", "poolhouse-manifest",
+           "native-host/NativeIdentity.c", "native-host/NativeIdentity.h", "native-host/NativeStaticImage.c", "native-host/NativeStaticImage.h", "native-host/NativeCaller.c", "native-host/NativeCaller.h",
+           "native-host/MachCode.c", "native-host/MachCode.h", "native-host/MachSender.c", "native-host/MachSender.h", "native-host/NativeRequest.h",
+           "native-host/AuthorityChannel.c", "native-host/AuthorityChannel.h",
+           "native-service/Inspection.swift", "native-service/Bridge.swift",
+           "native-service/generated/PassiveServiceData.swift", "native-service/generated/PassiveServiceData.h")
 KEY_LENGTH = 20
 IDLE_S = 3 * 24 * 3600
 BUILD_TIMEOUT_S = 1800.0
@@ -62,8 +71,9 @@ def tool(name: str) -> str:
 
 
 def account_environment() -> dict[str, str]:
-    """This environment with HOME the account's, where rustup keeps its toolchains (a test run moves HOME)."""
-    return {**os.environ, "HOME": str(account())}
+    """This environment without its credentials (a build's output is printed when it fails) and with HOME the account's, where
+    rustup keeps its toolchains (a test run moves HOME)."""
+    return {**testsecrets.build_environment(os.environ), "HOME": str(account())}
 
 
 def version(name: str, executable: str, arguments: list[str]) -> str:
@@ -97,10 +107,10 @@ def needed(root: Path, files: list[str], facts=None) -> bool:
     return any(marker in keys.text_of(root / name) for name in names if name.startswith("tests/") for marker in markers)
 
 
-def sources(app: Path, *, existing_only: bool = True) -> list[str]:
-    """Sorted nonignored Cargo workspace paths, optionally retaining missing and symlink entries."""
+def sources(app: Path, *, existing_only: bool = True, members: tuple[str, ...] = MEMBERS) -> list[str]:
+    """Sorted tracked and nonignored paths in ``members``, optionally retaining missing and symlink entries."""
     try:
-        done = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *MEMBERS], cwd=app,
+        done = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *members], cwd=app,
                               capture_output=True, text=True, check=False, env=worktreerules._git_environment())
     except OSError as error:
         raise BuildError(f"git did not run: {error}") from error
@@ -114,10 +124,32 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def key_of(app: Path, files: list[str], toolchain: str) -> str:
-    """The key of these workspace files built by this compiler."""
-    rows = [f"{name} {digest(app / name)}" for name in files]
-    return hashlib.sha256("\n".join([*rows, toolchain]).encode()).hexdigest()[:KEY_LENGTH]
+def key_of(app: Path, files: list[str], toolchain: str, *, salts: tuple[str, ...] = ()) -> str:
+    """Hash a versioned, unambiguous inventory and compiler identity."""
+    encoded = [(os.fsencode(name), name) for name in files]
+    if (len({name for name, _ in encoded}) != len(encoded)
+            or any(not raw or b"\0" in raw or Path(name).is_absolute() or any(part in ("", ".", "..") for part in name.split("/"))
+                   or (os.name == "nt" and (Path(name).drive or "\\" in name)) for raw, name in encoded)):
+        raise BuildError("Invalid or duplicate native source path")
+    encoded.sort(key=lambda item: item[0])
+    value = hashlib.sha256(b"poolhouse-native-source-key-v2\0")
+    value.update(len(encoded).to_bytes(8, "big"))
+    for raw, name in encoded:
+        info = (app / name).lstat()
+        value.update(len(raw).to_bytes(8, "big"))
+        value.update(raw)
+        value.update((info.st_mode & 0o170111).to_bytes(4, "big"))
+        value.update(info.st_size.to_bytes(8, "big"))
+        value.update(bytes.fromhex(digest(app / name)))
+    identity = os.fsencode(toolchain)
+    value.update(len(identity).to_bytes(8, "big"))
+    value.update(identity)
+    value.update(len(salts).to_bytes(8, "big"))
+    for salt in salts:
+        identity = os.fsencode(salt)
+        value.update(len(identity).to_bytes(8, "big"))
+        value.update(identity)
+    return value.hexdigest()[:KEY_LENGTH]
 
 
 def stage(app: Path, files: list[str], work: Path) -> None:
@@ -190,12 +222,14 @@ def workspace_wrapper(workspace: Path) -> None:
                 temporary.chmod(mode)
 
 
-def shared_build(app: Path, *, root: Path | None = None) -> SharedBuild:
+def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str = "") -> SharedBuild:
     """The workspace of ``app`` staged at a fixed path and the target folder every run with the same ``Cargo.lock`` and compiler shares, so
-    only the crates whose files changed are compiled again; a run that stages different sources gets its own staged copy."""
+    only the crates whose files changed are compiled again; a run that stages different sources gets its own staged copy.
+    App-only native toolchain metadata may salt the source key without splitting Rust dependency targets."""
     toolchain = version("rustc", tool("rustc"), ["--version", "--verbose"])
     files = sources(app)
-    key = key_of(app, files, toolchain)
+    salts = (("extra:" + source_key_extra,) if source_key_extra else ())
+    key = key_of(app, files, toolchain, salts=salts)
     locked = hashlib.sha256(b"\n".join([(app / "Cargo.lock").read_bytes(), toolchain.encode()])).hexdigest()[:KEY_LENGTH]
     base = root or cargo_root()
     staged, target = base / "workspaces" / key / "app", base / "targets" / locked
@@ -210,6 +244,20 @@ def shared_build(app: Path, *, root: Path | None = None) -> SharedBuild:
         prune(base / "targets", locked)
         testartifacts.prune_when_due(target, app, files, IDLE_S)
     return SharedBuild(staged, target)
+
+
+def fetch(cargo: str, work: Path, environment: dict[str, str]) -> None:
+    """Download what the lock file of ``work`` names and the cargo home lacks (the exact versions, by their checksums), so the
+    ``--offline`` builds that follow find it. Nothing lacking takes no network."""
+    argv = [cargo, "fetch", "--locked"]
+    try:
+        for command in ([*argv, "--offline"], argv):
+            done = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, env=environment, check=False)
+            if not done.returncode:
+                return
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BuildError(f"cargo fetch did not run: {error}") from error
+    raise BuildError(f"cargo fetch failed:\n{done.stderr.strip()[-2000:]}")
 
 
 def compile_node(work: Path, target: Path, cargo: str) -> Path:

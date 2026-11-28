@@ -8,8 +8,8 @@ from pathlib import Path
 from poolhouse import node_launch
 from poolhouse.board import credentials, place
 from poolhouse.board.client import Client, NodeError
-from poolhouse.board.session import Entry, Session
-from poolhouse.client.health import reported_models
+from poolhouse.board.session import Entry, Native, Session
+from poolhouse.client.health import reported_models, served_alias
 from poolhouse.errors import Denied
 from poolhouse.workspace import worktree_lifecycle
 
@@ -24,7 +24,7 @@ def _authenticated(actor, cwd) -> tuple[Session, str]:
     """Construct and authenticate this launcher actor on the project's board."""
     try:
         node = Client(node_launch.default_state())
-        board = place.resolve(node, Path(cwd))
+        board = place.at_path(node, Path(cwd))
     except (NodeError, OSError) as error:
         raise BoardUnavailable(f'the board of {Path(cwd).name} is not reachable as {actor}: {error}') from error
     try:
@@ -71,6 +71,8 @@ class HarnessSession:
     managed_inbox: bool = False
     persistent: bool = False
     state: Path | None = None
+    native: Native | None = None
+    """The native identity the launcher registered this session under: the launcher registers it again when the node no longer knows its token."""
 
     def flags(self) -> list[str]:
         """The workspace command flags this session's messages carry."""
@@ -79,15 +81,19 @@ class HarnessSession:
     def session(self) -> Session:
         """The session's own token on its board."""
         node = Client(self.state or node_launch.default_state())
-        return Session(node, self.board, credentials.load(node.state, self.board, self.name), self.name)
+        lead, native = self.parent, self.native
+        return Session(node, self.board, credentials.load(node.state, self.board, self.name), self.name,
+                       renew=(lambda: lead.register(native).token) if lead is not None and native is not None else None)
 
     def record_model(self, alias: str, harness: str, server: str = "") -> bool:
         """Record a connected agent's model as claimed; False on an inactive session or refusal."""
         if not self.minted and not self.persistent:
             return False
         try:
-            if server and alias not in reported_models(server):
-                return False
+            if server:
+                names = reported_models(server)
+                if not names or alias not in (*names, served_alias(names)):   # the server must report the model: by this id, or as the alias made of it
+                    return False
             self.session().whoami(Path(alias).name if server else alias, harness)
         except (Denied, NodeError, ValueError, OSError, HTTPException):
             return False

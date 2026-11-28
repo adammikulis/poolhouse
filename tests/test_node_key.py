@@ -7,7 +7,6 @@ the supervisor, which is a process of its own; no test reads or writes the machi
 
 from __future__ import annotations
 
-import itertools
 import json
 import os
 import shutil
@@ -195,6 +194,14 @@ def test_moving_a_key_file_into_the_keystore_keeps_the_identity_and_removes_the_
     assert node_key.migrate(state, ks=ks)["moved"] is False, "nothing is left to move"
 
 
+def test_a_key_file_is_lifted_into_a_ready_keystore_when_the_node_starts_with_no_command_from_a_person(state, ks):
+    (state / "device.key").write_text(SEED.hex())
+    released = node_key.release(state, ks=ks)
+    assert released is not None and released.seed == SEED and released.custody == "keystore"
+    assert is_a_note(state / "device.key") and held_anywhere(state, SEED) == []
+    assert node_key.status(state)["custody"] == "keystore" and node_key.status(state)["weak"] is False
+
+
 def test_a_wrapped_key_that_is_not_this_devices_is_not_overwritten_by_moving_a_key_file(state, ks):
     (state / "device.key.wrapped").write_bytes(b"MKW1" + b"\0" * 40)
     (state / "device.key").write_text(SEED.hex())
@@ -260,45 +267,9 @@ def test_moving_a_key_without_a_keystore_needs_the_passphrase_and_then_keeps_it_
     assert released is not None and released.seed == SEED
 
 
-def test_the_command_that_moves_the_key_is_a_persons(state, ks, monkeypatch):
+def test_the_command_says_where_the_key_is_and_touches_nothing(state, capsys):
     (state / "device.key").write_text(SEED.hex())
-    monkeypatch.setenv("CLAUDECODE", "1")
-    args = type("Args", (), {"state": str(state), "migrate": True})()
-    assert node_permission._key_command(args) == 2
-    assert (state / "device.key").read_text() == SEED.hex(), "an agent moved nothing"
-
-
-def test_the_command_moves_the_key_and_restarts_a_node_that_is_running(state, ks, monkeypatch, capsys):
-    (state / "device.key").write_text(SEED.hex())
-    calls: list[str] = []
-    monkeypatch.setattr(node_permission.human, "require_person", lambda _what: None)
-    monkeypatch.setattr(node_key.keystore, "default", lambda: ks)
-    monkeypatch.setattr(node_health, "node_health", lambda _state: {"pid": 1})
-    monkeypatch.setattr(node_launch, "stop_node", lambda _state: calls.append("stop") or True)
-    monkeypatch.setattr(node_launch, "ensure_node", lambda _state: calls.append("start") or {})
-    assert node_permission._key_command(type("Args", (), {"state": str(state), "migrate": True})()) == 0
-    assert calls == ["stop", "start"]
-    said = capsys.readouterr().out
-    assert "keystore" in said and "backup or copy" in said
-
-
-def test_the_command_says_so_when_the_node_does_not_start_again(state, ks, monkeypatch):
-    (state / "device.key").write_text(SEED.hex())
-    monkeypatch.setattr(node_permission.human, "require_person", lambda _what: None)
-    monkeypatch.setattr(node_key.keystore, "default", lambda: ks)
-    monkeypatch.setattr(node_health, "node_health", lambda _state: {"pid": 1})
-    monkeypatch.setattr(node_launch, "stop_node", lambda _state: True)
-
-    def refuses(_state):
-        raise node_launch.NodeUnavailable("it did not answer")
-
-    monkeypatch.setattr(node_launch, "ensure_node", refuses)
-    assert node_permission._key_command(type("Args", (), {"state": str(state), "migrate": True})()) == 1
-
-
-def test_the_command_without_a_flag_says_where_the_key_is_and_touches_nothing(state, capsys):
-    (state / "device.key").write_text(SEED.hex())
-    assert node_permission._key_command(type("Args", (), {"state": str(state), "migrate": False})()) == 0
+    assert node_permission._key_command(type("Args", (), {"state": str(state)})()) == 0
     assert "weak" in capsys.readouterr().out
     assert (state / "device.key").exists()
 
@@ -384,41 +355,40 @@ def test_a_keystore_that_will_not_answer_for_a_while_does_not_end_the_supervisor
     assert (state / "node.log").read_text().count("the keystore is locked") == 1, "the same refusal is said once"
 
 
-def test_a_keystore_that_the_person_would_not_open_is_asked_a_few_times_and_then_left_alone(tmp_path, state, ks, monkeypatch):
+def test_a_keystore_the_person_declined_is_asked_again_until_a_person_opens_it(tmp_path, state, ks, monkeypatch):
     node = RecordingNode(tmp_path)
+    node_key.release(state, ks=ks)
     asked: list[float] = []
+    real_unwrap, real_release = ks.unwrap, node_key.release
 
-    def denied(*_args, **_kw):
+    def unwrap(*args):
         asked.append(time.monotonic())
-        raise KeyUnavailable("the person declined the keystore", denied=True)
+        if len(asked) <= node_supervise.GIVE_UP_AFTER + 2:
+            raise keystore.KeystoreDenied("declined")
+        return real_unwrap(*args)
 
-    monkeypatch.setattr(node_key, "release", denied)
+    monkeypatch.setattr(ks, "unwrap", unwrap)
+    monkeypatch.setattr(node_key, "release", lambda path, **_kw: real_release(path, ks=ks))
     monkeypatch.setattr(node_supervise, "resolve", lambda _state: (node.path, "0" * 64))
-    monkeypatch.setattr(node_supervise, "DENIED_WAIT_S", 0.3)
     monkeypatch.setattr(node_supervise, "MIN_DELAY_S", 0.01)
-    until = time.monotonic() + 10
-    assert node_supervise._loop(state, [], lambda: time.monotonic() > until) == 1, "a person who said no is not asked for ever"
-    assert len(asked) == node_supervise.DENIED_GIVE_UP
-    assert all(later - earlier >= 0.25 for earlier, later in itertools.pairwise(asked)), "the keystore's own cooldown is waited out between asks"
-    assert "not asked again" in (state / "node.log").read_text()
-    assert not node.record.exists()
+    monkeypatch.setattr(node_supervise, "MAX_DELAY_S", 0.05)
+    until = time.monotonic() + 8
+    assert node_supervise._loop(state, [], lambda: node.record.exists() or time.monotonic() > until) == 0
+    assert node.record.exists(), "the supervisor did not give up on a refusal: the node started once the person opened the keystore"
+    assert len(asked) == node_supervise.GIVE_UP_AFTER + 3
+    assert "declined" in (state / "node.log").read_text()
 
 
-def test_a_denied_keystore_is_what_the_key_says_it_was(state, ks, monkeypatch):
+def test_a_denied_keystore_is_told_in_the_systems_words_like_any_other_refusal(state, ks, monkeypatch):
     node_key.release(state, ks=ks)
 
     def declined(*_args):
         raise keystore.KeystoreDenied("declined")
 
     monkeypatch.setattr(ks, "unwrap", declined)
-    with pytest.raises(KeyUnavailable) as caught:
+    with pytest.raises(KeyUnavailable, match="declined") as caught:
         node_key.release(state, ks=ks)
-    assert caught.value.denied is True
-    (state / "device.key.wrapped").write_bytes(b"x")
-    monkeypatch.setattr(ks, "unwrap", lambda *_args: (_ for _ in ()).throw(keystore.KeystoreError("not this one")))
-    with pytest.raises(KeyUnavailable) as other:
-        node_key.release(state, ks=ks)
-    assert other.value.denied is False
+    assert not hasattr(caught.value, "denied"), "a refusal is not a different kind of failure that is asked for less"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="core-file limits are a POSIX setting")

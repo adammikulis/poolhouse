@@ -2,7 +2,7 @@
 
 ## How a release is made
 
-1. Work lands on the development branch (`0.2dev`). A push to `main` is the owner's.
+1. Work lands on the development branch by pull request (docs/landing.md). A push to `main` is the owner's.
 2. A push to `main` runs `release-please.yml`, which opens or updates a release pull request from the
    `feat:` and `fix:` commit subjects. Merging that pull request tags `vX.Y.Z`.
 3. `release.yml` calls `release-build.yml`, which builds the wheel, a CycloneDX SBOM (`sbom.cdx.json`) and the macOS,
@@ -43,7 +43,7 @@ signature was made by that key, in that namespace, over the SHA-256 or SHA-512 o
 signature, a signature from another key or namespace, and an asset that differs from what was signed are each refused
 and the download is deleted. The verifier is Ed25519 in plain Python; nothing else is installed.
 
-`poolhouse-pool join --track BRANCH` fetches the branch and runs `git verify-commit FETCH_HEAD` with `RELEASE_KEY` as
+`poolhouse-traind --track BRANCH` fetches the branch and runs `git verify-commit FETCH_HEAD` with `RELEASE_KEY` as
 the only allowed signer; the checkout then fast-forwards to exactly that commit. A tip commit that is unsigned or
 signed by another key is not pulled. Commits on the branch are signed with the same key, loaded into ssh-agent by `scripts/release-key agent`, which
 prints the git settings to use:
@@ -55,10 +55,11 @@ git config commit.gpgsign true
 ```
 
 The `release` environment must exist before `scripts/release-key create` runs
-(`scripts/github-protection-apply` creates it; [github-protection.md](github-protection.md)), since the secret is set on it.
+(`scripts/github-protection-apply --apply` creates it; [github-protection.md](github-protection.md)), since the secret is set on it.
 
 The key is made and kept by `scripts/release-key`, run by a person at a terminal (it refuses an agent and a process
-with no terminal). It needs `ssh-keygen` and an authenticated `gh` in this repository, and it runs again under the
+with no terminal), except `create --write`, which an agent runs once after the owner approves that exact command
+([person-delegation.md](person-delegation.md), "run-script"); the agent's `gh` is pinned to the origin's repository. It needs `ssh-keygen` and an authenticated `gh` in this repository, and it runs again under the
 selected runtime (`runtime.rerun`), the one copy of Poolhouse the OS keystore admits.
 
 - `scripts/release-key create [--write]` generates an Ed25519 key, sets the secret `RELEASE_SIGNING_KEY` of the
@@ -72,9 +73,10 @@ selected runtime (`runtime.rerun`), the one copy of Poolhouse the OS keystore ad
 
 If `gh` fails, nothing is stored and `signing.py` is unchanged.
 
-`RELEASE_KEY` must be set before a release is published: `scripts/release-key create --write` at the owner's terminal,
+`RELEASE_KEY` must be set before a release is published: `scripts/release-key create --write` (at the owner's terminal, or
+run by an agent on his approval),
 then commit `src/poolhouse/fleet/signing.py`. Without it the signed-update path fails closed. `updates.download_release`
-deletes every downloaded asset with "no release key is set" and installs nothing, and `poolhouse-pool join --track`
+deletes every downloaded asset with "no release key is set" and installs nothing, and `poolhouse-traind --track`
 refuses every fetched commit with the same message, so no machine updates itself from a release or a tracked branch.
 A release published before the key is set is signed with a key nothing pins, and its assets verify against nothing.
 

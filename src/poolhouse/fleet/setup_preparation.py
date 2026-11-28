@@ -7,10 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from poolhouse.files import stat_signature
+from poolhouse.hub.naming import DENSE_27B
 from poolhouse.hub.probe import machine_memory
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.estimate import Setup, estimate
 from poolhouse.serve.process import every_server
+from poolhouse.serve.suggest import largest_fit
 from poolhouse.studio.store import digest
 
 from . import llama, model_components, setup_jobs, setup_probe, startup_models
@@ -141,8 +143,9 @@ class Preparation:
         if row is None:
             raise ValueError('The selected installed model changed before starting.')
         maximum = row.get('context_length')
-        default = int(getattr(self.ui.settings, 'context', 0) or startup_models.CONTEXT)
-        return min(default, maximum) if type(maximum) is int and maximum > 0 else None
+        default = int(getattr(self.ui.settings, 'context', 0) or 0)
+        # no preference saved: None, and the start fits the model (`fitted_settings`)
+        return min(default, maximum) if default and type(maximum) is int and maximum > 0 else None
 
     def _obtain(self, selection, progress):
         if selection['model_id'].startswith('installed:'):
@@ -171,7 +174,7 @@ class Preparation:
         progress.check()
         if shared is not None and shared.state != 'done':
             raise ValueError('The shared model download did not complete.')
-        model = self.ui.models.ensure(pick.file, source=pick.ref, key=None,
+        model = self.ui.models.ensure(pick.file, source=pick.ref,
             transfer=ModelTransfer(progress=report, current=progress.local_check), autodownload=True)
         progress.check()
         # A concurrent ordinary download may have finished under the same target lock.
@@ -319,6 +322,15 @@ def _running(ui):
             if row['port'] in live and not row['defunct'] and Path(row['model']).is_absolute()}
 
 
+def _fitted_context(row, maximum):
+    """The largest context this machine holds for an installed model; 0 (none claimed) when its
+    header cannot be fitted."""
+    try:
+        return largest_fit(model_components.effective(Path(row['path']))).context
+    except (OSError, ValueError):
+        return 0
+
+
 def _estimate(row, context, free):
     try:
         model = model_components.effective(Path(row['path']))
@@ -340,7 +352,7 @@ def choices_for(ui):
     for row in installed:
         path = str(Path(row['path']).resolve())
         maximum = row.get('context_length')
-        context = min(startup_models.CONTEXT, maximum) if type(maximum) is int and maximum > 0 else startup_models.CONTEXT
+        context = _fitted_context(row, maximum)
         active = str(model_components.effective(Path(path)).resolve()) in running
         rows.append({'model_id': _model_id(row), 'name': row['name'], 'file': Path(path).name,
                      'installed': True, 'running': active, 'download_bytes': 0,
@@ -357,10 +369,19 @@ def choices_for(ui):
                                row['memory_gb'] is None, -(row['memory_gb'] or 0), row['model_id']))
     preferred = next((row for row in rows if row['running']), None)
     if preferred is None:
-        preferred = next((row for row in rows if row['fits_now'] is True), None)
+        preferred = _held_default(next((row for row in rows if row['fits_now'] is True), None), rows)
     if preferred is not None:
         preferred['recommended'] = True
     return {**current, 'models': rows, 'memory_estimated': True}
+
+
+def _held_default(preferred, rows):
+    """``preferred``, unless it is a default 27B and one is installed: then the installed one, one that fits first and in
+    `DENSE_27B`'s order. A new default's name never turns an installed 27B into a recommended download."""
+    if preferred is None or preferred['file'] not in DENSE_27B:
+        return preferred
+    held = [row for row in rows if row['installed'] and row['file'] in DENSE_27B]
+    return min(held, key=lambda row: (row['fits_now'] is not True, DENSE_27B.index(row['file'])), default=preferred)
 
 
 def selected_model(ui, model_id):

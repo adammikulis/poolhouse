@@ -358,8 +358,8 @@ needs the connecting process's id on a named pipe (`GetNamedPipeClientProcessId`
 and `lease::live::inspect` already reads a start time on Windows. Until slice S3 provides it, Windows sessions use `hook` and
 `file` custody, which is what a Windows session has now (nothing). Custody files take the `restrict` ACL as token files do.
 `anchor.rs` reads no terminal on Windows, so a Windows root has no evidence anchor and is cause `agent` for
-`docs/compromised-agents.md` 3.5 until a person taps `[Trust this session]` for that root (that document's `anchor` card, once
-per root).
+`docs/compromised-agents.md` 3.5, which the node decides at once by its own rule: the root keeps the rights of an agent session
+and nothing waits for a tap or a card.
 
 ## 4. The onboarding rule
 
@@ -368,9 +368,9 @@ No new step for a person. Nothing is installed, typed, pasted or approved.
 - The hook credential is made by the node at first start, like `node.sock`, and read by tools that already run as the person.
   The evidence anchor needs no visit: a person's own terminal is the anchor of the root a `claude` started in it registers.
 - Claude Code: the SessionStart, SubagentStart and Bash PreToolUse hooks do the work. `claude-bash-guard` and the two start hooks
-  are wired in this repository's `.claude/settings.json`; for other projects `agent_hooks.install_claude` writes only PostToolUse,
-  Stop and UserPromptSubmit today, so S4 adds the three events to what the installer writes, run by the same automatic path
-  (`install-hooks`, `doctor`) as now. **Probe P3:** which hook set a project outside this repository gets.
+  are wired in this repository's `.claude/settings.json`; for another project `install-hooks --project DIR` writes only
+  PostToolUse, Stop and UserPromptSubmit into that project's `.claude/settings.local.json`, so S4 adds the three events to what
+  it writes. Nothing runs it unasked and nothing writes global settings. **Probe P3:** which hook set another project gets.
 - Codex: the existing SessionStart and SubagentStart hooks; no new event.
 - Launchers: the launching session passes the voucher; the person starts `poolhouse-claude` or an agent as now.
 - A person's terminal, an unknown harness without hooks, a script: the CLI registers a session with the root key and keeps it.
@@ -489,7 +489,29 @@ reads as the worse case):
 - **P2** Whether the S0 profile can deny reading another process's environment (`ps eww`, `/proc/<id>/environ`, `KERN_PROCARGS2`)
   on macOS and Linux. If it cannot, `hook` custody's tickets are as readable as a token file for a determined process of the
   user, and the sandbox doc says so. Run before S4 starts; the default until then is that it cannot.
+  On macOS 26.6 arm64, a 2026-11-06 synthetic control found a native reader could still obtain a marker from another
+  same-user Python process through `KERN_PROCARGS2` under an allow-default Seatbelt profile with `(deny
+  process-info-pidinfo)`, and also under a minimal deny-default profile with that denial. The unconfined control read
+  the marker; `sandbox_check` reported the operation denied in the allow-default profile. A separate physical-path
+  file denial control worked. An independent agent reproduced the allow-default case and verified that the read fails
+  after the synthetic target exits. Its additional controls found that denying `process-info*` or `sysctl-read` alone
+  still allowed the read, while denying both refused that call; other channels and the shipped wrapper were not tested.
+  A subsequent control using the generated `poolhouse.sandbox` profile at `76a1f1f` read the marker before D1 and refused the
+  same read with D1 appended. The differing baseline explains why neither synthetic result transfers to another wrapper.
+  This contradicts a broader reading of the earlier M-proc result in
+  `docs/design-isolated-launcher.md`; the profiles differ and neither result establishes the installed harness's
+  behavior. On the same Mac, the generated `srt_settings` and an isolated copy of sandbox-runtime 0.0.78 from
+  the local npm cache allowed a native `KERN_PROCARGS2` reader to obtain a synthetic marker from an outside
+  same-user process; the unconfined control also read it. The direct path to a synthetic denied credential was
+  refused, but a hard-link alias created before confinement remained readable. A rename of the protected ancestor
+  was refused in that setup. An independent agent reproduced the direct-path, alias and environment results with a live
+  synthetic target. This is not a test of the installed Claude or Codex wrappers, or of every alias.
+  Resolve the process-environment and alias channels and verify the actual wrapper before relying on S0 or starting S4.
 - **P3** Which hooks a project outside this repository gets from `install-hooks`, and whether a SessionStart hook exists there.
+  On 2026-11-06, running the Claude Code installer against a fresh temporary project settings file wrote only
+  `PostToolUse`, `Stop` and `UserPromptSubmit`; it wrote no `SessionStart`, `SubagentStart` or `PreToolUse`. This
+  probes the installer function, not a running external Claude session. S4 must install its required events and verify
+  them in an actual external project.
 - **P4** Whether `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` removes `POOLHOUSE_WORKSPACE_TOKEN` from a command; the ticket's variable
   must survive it (S7's fourth test).
 - **P5** Whether Claude Code runs the PreToolUse hook for every Bash call of a subagent and of `run_in_background` commands.

@@ -1,4 +1,8 @@
-"""Nonblocking workspace calls and redacted warnings for Claude notification hooks."""
+"""Nonblocking workspace calls and redacted warnings for Claude notification hooks.
+
+Every hook imports this module, some on each prompt or tool call, so it loads only the standard library: the board client and
+the secret scanner take hundreds of modules (seconds on a busy machine), and each function that needs one imports it itself.
+"""
 
 from __future__ import annotations
 
@@ -11,12 +15,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-from poolhouse import lan, worktreerules
-from poolhouse.guard.secrets import env_secrets, redact
 
 
 def redacted(reason: object) -> str:
     """``reason`` on one line with the secrets of the environment and any token in it removed."""
+    from poolhouse.guard.secrets import env_secrets, redact
     text, _ = redact(str(reason), env_secrets(os.environ))
     return ' '.join(text.split())
 
@@ -73,25 +76,23 @@ def primary_checkout(source: Path) -> Path:
 
 
 def refresh_runtime(stage: str, checkout: Path | None = None, agent: str = '') -> None:
-    """Start a detached runtime build when the selected runtime is behind the checkout's HEAD; takes at most 6 seconds."""
-    if os.environ.get('POOLHOUSE_RUNTIME_ENSURE') == 'off' or not lan.on_the_persons_machine():
-        return
-    source = Path(__file__).resolve().parents[2]
-    environment = dict(worktreerules._git_environment(), PYTHONPATH=str(source / 'src'))
-    try:
-        done = subprocess.run([sys.executable, '-m', 'poolhouse.runtime_cli', 'ensure', '--background',
-                               '--checkout', str(checkout or primary_checkout(source)),
-                               *(['--agent', agent] if agent else [])], capture_output=True,
-                              text=True, timeout=6, check=False, env=environment)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        warning(stage, f'runtime refresh: {error}')
-        return
-    if done.returncode:
-        warning(stage, f'runtime refresh exited {done.returncode}: {done.stderr or done.stdout}')
+    """Compatibility helper: notifications never build or update installed software."""
+    return None
 
 
 def session_environment(value: dict, stage: str) -> dict | None:
+    from poolhouse.board import client
+    from poolhouse.workspace.notification_context import existing_board
+    try:
+        node = client.Client(autostart=False, timeout=2.0)
+        board = existing_board(node, Path(str(value.get('cwd') or Path.cwd())))
+    except (OSError, ValueError, client.NodeError) as error:
+        warning(stage, error)
+        return None
+    if not board:
+        return None
     environment = dict(os.environ)
+    environment['POOLHOUSE_BOARD'] = board
     for name in ('POOLHOUSE_SESSION_ID', 'POOLHOUSE_SESSION_HARNESS', 'POOLHOUSE_WORKSPACE_AGENT', 'POOLHOUSE_SUBAGENT'):
         environment.pop(name, None)
     session = value.get('session_id')
@@ -112,10 +113,21 @@ def agent_name(native_id: str, cwd: str = '') -> str:
     working directory), or an empty string."""
     if not native_id:
         return ''
+    from poolhouse.board import client
+    from poolhouse.workspace.notification_context import existing_board
     try:
-        from poolhouse.board import session
-        return session.find('claude-code', native_id, cwd=Path(cwd or Path.cwd()))
-    except (ImportError, OSError, ValueError, RuntimeError, LookupError, KeyError) as error:
+        node = client.Client(autostart=False, timeout=2.0)
+        board = existing_board(node, Path(cwd or Path.cwd()))
+        if not board:
+            return ''
+        try:
+            return str(node.call('session_lookup', board, harness='claude-code', session=native_id)['name'])
+        except client.Denied as error:
+            absent = 'no session of that harness and id is registered on this board'
+            if str(error) in (absent, f'denied: {absent}') and not error.grant:
+                return ''
+            raise
+    except (ImportError, OSError, ValueError, RuntimeError, LookupError, KeyError, client.NodeError) as error:
         warning('lookup', error)
         return ''
 
@@ -126,10 +138,14 @@ def name_session(environment: dict, model: str, event: dict | None = None) -> st
     if not session:
         warning('SessionStart', 'no native session id; the session cannot be given its own name')
         return ''
+    from poolhouse.board import client
+    from poolhouse.workspace.notification_context import existing_board
     try:
-        from poolhouse.board import client, place, session as board_session
-        node = client.Client()
-        board = place.resolve(node, Path(str((event or {}).get('cwd') or Path.cwd())))
+        from poolhouse.board import session as board_session
+        node = client.Client(autostart=False, timeout=2.0)
+        board = existing_board(node, Path(str((event or {}).get('cwd') or Path.cwd())))
+        if not board:
+            return ''
         name = board_session.register(node, board, board_session.Native(model, 'claude-code', session)).name
     except (ImportError, OSError, ValueError, RuntimeError, LookupError, client.NodeError) as error:
         warning('SessionStart', error)
@@ -170,16 +186,13 @@ def persist_session(environment: dict) -> None:
         warning('SessionStart', error)
 
 
-def person(value: dict, stage: str) -> int:
-    """Hands a hook event to the person-record handlers; never blocks, so every failure is a warning."""
+def bind_harness(value: dict, stage: str) -> int:
+    """Records the harness process a session hook runs under (`harness_ancestry`); never blocks, so every failure is a warning."""
     try:
-        from poolhouse.workspace import person_hook
-        output = person_hook.on_event(value)
+        from poolhouse.workspace import harness_ancestry
+        harness_ancestry.on_event(value)
     except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
         warning(stage, error)
-        return 0
-    if output:
-        print(json.dumps(output))
     return 0
 
 

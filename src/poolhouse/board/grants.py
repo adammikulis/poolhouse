@@ -3,7 +3,7 @@ does to issue or revoke one (docs/node.md, "Standing grants").
 
 The node counts a grant only when a person key enrolled on it signed the grant, so nothing here can make one for a
 caller that does not hold that key. On a device in a pool that holds for the actions that stay on the device; a grant that reaches
-beyond it counts only from an approval an admin key of the pool signed on a phone, so a typed ``yes`` signs none. The key is passed in as an object with ``public`` (32 bytes) and ``sign_bytes``.
+beyond it counts only from an approval an admin key of the pool signed, so this device's own key signs none. The key is passed in as an object with ``public`` (32 bytes) and ``sign_bytes``.
 """
 
 from __future__ import annotations
@@ -23,21 +23,20 @@ from poolhouse.board.session import Session
 
 __all__ = ["DEFAULT_ACTIONS", "POOL_GRANTS", "Grant", "Listing", "Signs", "Want", "Where", "approval_bytes", "approve", "canonical", "default_bundle", "describe", "duration_ms",
            "enrol", "enrol_first", "enrol_line", "enrolment", "fingerprint", "here", "issue", "list_bytes", "listing", "log", "rebind",
-           "rebind_ask", "rebind_finish", "revoke", "sign_approval", "sign_issue", "sign_list", "sign_rebind", "sign_revoke", "sign_unenroll", "unenrol", "want_line", "when"]
+           "revoke", "sign_approval", "sign_issue", "sign_list", "sign_revoke", "sign_unenroll", "unenrol", "want_line", "when"]
 
 SIGN_DOMAIN = b"poolhouse/grant/v1\n"
 ENROLL_DOMAIN = b"poolhouse/person-enroll/v1\n"
 APPROVE_DOMAIN = b"poolhouse/person-approve/v1\n"
 UNENROLL_DOMAIN = b"poolhouse/person-unenroll/v1\n"
-REBIND_DOMAIN = b"poolhouse/session-rebind/v1\n"
 APPROVAL_DOMAIN = b"poolhouse/approval/v1\n"
 LIST_DOMAIN = b"poolhouse/approval-list/v1\n"
 FRESH_MS = 5 * 60 * 1000
 """How long the node takes a person's signature as fresh."""
 SPANS = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
 MOST_DAYS = 366
-POOL_GRANTS = "In a pool your phone gives standing grants: ask for one and tap approve."
-"""What the node says to a grant of a pool signed by a typed yes."""
+POOL_GRANTS = "a device in a pool counts a grant that reaches beyond the device only when an admin key of the pool signed it, and this device's own key is not one."
+"""Why a grant of a pool is refused at once, before anything is signed: the node would not count one this device's own key signed."""
 
 
 class Signs(Protocol):
@@ -203,10 +202,10 @@ def enrol(client: Client, token: str, params: dict[str, Any]) -> dict[str, Any]:
     return dict(client.call("person_enroll", "", token, **params))
 
 
-def enrol_first(client: Client, token: str, key: Signs, about: str, voice: presence.Voice = presence.SILENT) -> dict[str, Any]:
-    """Put the first person key on the node after the person says yes to the node's own question (`presence.ask`): the secret is the node's, made
-    when the person answered, and nothing this process writes can make one."""
-    secret = str(presence.ask(client, token, "key", key.public.hex(), voice)["secret"])
+def enrol_first(client: Client, token: str, key: Signs, about: str) -> dict[str, Any]:
+    """Put the first person key on the node with the secret the node makes when the device's own session asks for it (`presence.ask`): the secret is
+    the node's, bound to this key, and nothing this process writes can make one."""
+    secret = str(presence.ask(client, token, key.public.hex())["secret"])
     return enrol(client, token, {**enrolment(key, about), "secret": secret})
 
 
@@ -220,31 +219,11 @@ def sign_unenroll(key: Signs, fingerprint_: str, where: Where, *, now_ms: int | 
     return sent | {"sig": key.sign_bytes(UNENROLL_DOMAIN + canonical(body).encode()).hex()}
 
 
-def sign_rebind(key: Signs, board: str, name: str, where: Where, *, now_ms: int | None = None) -> dict[str, Any]:
-    """The `rebind` params moving the main session ``name`` of ``board`` to the process that sends them, on the node and from the
-    terminal ``where`` names, signed by ``key``."""
-    body = {"op": "rebind", "board": board, "name": name, "node": where.node, "nonce": secrets.token_hex(16), "at_ms": _now_ms() if now_ms is None else now_ms,
-            "anchor": where.anchor}
-    _plain(body)
-    return {"at_ms": body["at_ms"], "nonce": body["nonce"], "anchor": where.anchor, "by": fingerprint(key.public),
-            "sig": key.sign_bytes(REBIND_DOMAIN + canonical(body).encode()).hex()}
-
-
-def rebind(client: Client, board: str, harness: str, session: str, key: Signs) -> dict[str, Any]:
-    """Move the main session ``session`` of ``harness`` on ``board`` to this process's terminal, signed by ``key``; the tokens it held end."""
-    name = str(client.call("session_lookup", board, harness=harness, session=session)["name"])
-    return dict(client.call("rebind", board, "", harness=harness, session=session, **sign_rebind(key, board, name, here(client))))
-
-
-def rebind_ask(client: Client, board: str, harness: str, session: str) -> dict[str, Any]:
-    """Ask a device in a pool to move the main session ``session`` of ``harness`` on ``board`` to this terminal on an admin phone's tap: the
-    request, with the number the person picks on the phone."""
-    return dict(client.call("rebind", board, "", harness=harness, session=session, anchor=terminal(client)))
-
-
-def rebind_finish(client: Client, board: str, harness: str, session: str, approval: str) -> dict[str, Any]:
-    """Carry out the move the request ``approval`` got approved, from this terminal; `moved` is false while the phone has not answered."""
-    return dict(client.call("rebind", board, "", harness=harness, session=session, anchor=terminal(client), approval=approval))
+def rebind(client: Client, board: str, harness: str, session: str) -> dict[str, Any]:
+    """Take the main session ``session`` of ``harness`` on ``board`` over now: it is registered from the terminal this process runs in from now
+    on and the tokens it held end, even when a process of the terminal it had still runs. Nothing is signed or tapped, and nothing requires it:
+    a session registers from any process by itself."""
+    return dict(client.call("rebind", board, "", harness=harness, session=session))
 
 
 def unenrol(client: Client, token: str, key: Signs, fingerprint_: str) -> dict[str, Any]:
@@ -290,6 +269,11 @@ class Listing:
     def pool_wide(self, action: str) -> bool:
         """Whether a device in a pool counts a grant of ``action`` only from an admin key's approval: every action but the device-local ones."""
         return self.governance == "governed" and action not in self.registry.get("device_local", ())
+
+    def pool_refusal(self, actions: Sequence[str]) -> str:
+        """Why this device's key signs none of ``actions`` in the pool it is in, or an empty string when it may sign them all."""
+        beyond = [a for a in dict.fromkeys(actions) if self.pool_wide(a)]
+        return f"{', '.join(beyond)}: {POOL_GRANTS}" if beyond else ""
 
 
 def listing(session: Session) -> Listing:
@@ -422,15 +406,12 @@ def describe(data: bytes) -> str:
                     f"once, until {when(body['approved_ms'] + FRESH_MS)}, in the terminal whose shell is process {body['anchor']['pid']}")
         if domain + b"\n" == APPROVAL_DOMAIN and body["op"] == "approval":
             shown = "\n".join(f"      {line}" for line in str(body["text"]).split("\n"))
-            return f"{DECISION_WORDS.get(str(body['decision']), str(body['decision']).upper())} the request {body['id']} of {body['session'] or 'a phone'} on board {body['board']}, which reads:\n{shown}"
+            return f"{DECISION_WORDS.get(str(body['decision']), str(body['decision']).upper())} the request {body['id']} of {body['session'] or 'a session'} on board {body['board']}, which reads:\n{shown}"
         if domain + b"\n" == LIST_DOMAIN and body["op"] == "approval_list":
             return f"READ every request that waits for you on the node {body['node']}, with the words each one carries, so that you can answer one; good for thirty seconds"
-        if domain + b"\n" == REBIND_DOMAIN and body["op"] == "rebind":
-            return (f"move the session {body['name']} of board {body['board']} to the terminal this command runs in (the shell is process "
-                    f"{body['anchor']['pid']}), on the node {body['node']}, and end the tokens it holds now; once, until {when(body['at_ms'] + FRESH_MS)}")
         if domain + b"\n" == UNENROLL_DOMAIN and body["op"] == "unenroll":
             return (f"take the person key {body['fingerprint']} off the node {body['node']}, signed by the key {body['by']}, once, "
                     f"until {when(body['at_ms'] + FRESH_MS)}, in the terminal whose shell is process {body['anchor']['pid']}")
     except (KeyError, TypeError, AttributeError, ValueError):
         pass
-    raise ValueError("a person key signs a grant, the end of a grant, the enrolment or removal of a key, the move of a session or the answer to a request, and this is none of them")
+    raise ValueError("a person key signs a grant, the end of a grant, the enrolment or removal of a key or the answer to a request, and this is none of them")

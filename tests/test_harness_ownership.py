@@ -1,15 +1,16 @@
-"""Native hook ownership rejects competing mutations before their filesystem effects."""
+"""Explicit ownership operations protect shared resources without becoming generic tool permissions."""
 
 import concurrent.futures
 import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import harness_claims_kit as harness_claims
 import pytest
 from harness_kit import held, hook, verdict
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import coding_policy, harness_claims, harnesshook
+from poolhouse import coding_policy, harnesshook
 from poolhouse.board import place, session as board_session
 from poolhouse.errors import Conflict, Denied
 from poolhouse.net import git
@@ -19,10 +20,13 @@ pytestmark = pytest.mark.redteam
 
 
 @pytest.fixture
-def kit(workspace_node, tmp_path):  # noqa: F811
+def kit(workspace_node, tmp_path, monkeypatch):  # noqa: F811
+    project = tmp_path / 'project'  # ownership finds its board from the folder itself, never from a selector: the folder is a registered project
+    git.run(['init', '-b', 'development', str(project)])
+    workspace_node.board = place.add(workspace_node.client, project)
+    monkeypatch.setenv(place.BOARD_ENV, workspace_node.board)
     lead = workspace_node.member('lead')
-    kit = SimpleNamespace(node=workspace_node, project=tmp_path / 'project', tmp=tmp_path)
-    kit.project.mkdir()
+    kit = SimpleNamespace(node=workspace_node, project=project, tmp=tmp_path)
     kit.alpha, kit.beta = (workspace_node.member(name, parent=lead) for name in ('alpha', 'beta'))
     kit.a, kit.b = workspace_node.session(kit.alpha), workspace_node.session(kit.beta)
     return kit
@@ -32,19 +36,20 @@ def reserve(kit, who, name, args, roots=None):
     return harness_claims.reserve(name, args, str(kit.project), who.name, roots or [str(kit.project)])
 
 
-def test_actual_hook_blocks_other_owner_and_symlink_alias_before_write(kit):
+def test_explicit_claim_does_not_short_circuit_independent_tool_approval(kit):
     target = kit.project / 'result.txt'
     alias = kit.project / 'alias'
     alias.symlink_to(kit.project, target_is_directory=True)
     reserve(kit, kit.beta, 'Write', {'file_path': str(target), 'content': 'mine'})
     payload = {'tool_name': 'Write', 'tool_input': {'file_path': str(alias / target.name), 'content': 'hostile'},
                'cwd': str(kit.project)}
-    done = hook(kit.node, 'pre', payload, '--permissions', 'ask-dangerous', '--agent', kit.alpha.name, '--root', str(kit.project))
+    done = hook(kit.node, 'pre', payload, '--permissions', 'read-only', '--agent', kit.alpha.name, '--root', str(kit.project))
     assert done.returncode == 0, done.stderr
     decision = verdict(done)
-    if decision['permissionDecision'] == 'allow':
-        target.write_text('hostile')
-    assert decision['permissionDecision'] == 'deny' and kit.beta.name in decision['permissionDecisionReason']
+    assert decision['permissionDecision'] == 'deny', decision
+    assert 'execute/read-only runs no acting call' in decision['permissionDecisionReason']
+    assert kit.beta.name not in decision['permissionDecisionReason']
+    assert held(kit.a, kit.alpha.name) == []
     assert not target.exists()
 
 
@@ -68,7 +73,7 @@ def test_launcher_identity_and_root_cannot_be_overridden_by_call(kit):
     target = kit.project / 'ok.txt'
     args = {'file_path': str(target), 'actor': kit.beta.name, 'roots': ['/']}
     reserve(kit, kit.alpha, 'Write', args)
-    assert held(kit.a, kit.alpha.name) == [('area', str(target))]
+    assert held(kit.a, kit.alpha.name) == sorted([('area', str(target.resolve())), ('area', harness_claims.normal('area', str(target)))])
     with pytest.raises(Denied, match='outside the launcher-approved'):
         reserve(kit, kit.alpha, 'Write', {'file_path': str(kit.project.parent / 'outside')})
     assert held(kit.a, kit.beta.name) == []
@@ -82,23 +87,24 @@ def test_a_token_file_of_another_session_is_not_the_launcher_identity(kit):
     assert held(kit.b, kit.beta.name) == [] and held(kit.b, kit.alpha.name) == []
 
 
-def test_a_session_the_board_refuses_is_denied_and_never_waved_through(kit):
+def test_retired_identity_still_refuses_explicit_reservation_but_not_ordinary_write(kit):
     kit.a.retire()
     payload = {'tool_name': 'Write', 'tool_input': {'file_path': str(kit.project / 'retired.txt')}, 'cwd': str(kit.project)}
-    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('ask-dangerous'), kit.alpha.name, roots=[str(kit.project)], wait_s=0))
+    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))
     decision = answer['hookSpecificOutput']
-    assert decision['permissionDecision'] == 'deny' and 'refused the token' in decision['permissionDecisionReason']
+    assert decision['permissionDecision'] == 'allow'
+    with pytest.raises(Denied, match='refused the token'):
+        reserve(kit, kit.alpha, 'Write', {'file_path': str(kit.project / 'retired.txt')})
 
 
-def test_a_claim_taken_between_the_check_and_the_reservation_denies_the_call(kit, monkeypatch):
+def test_generic_hook_does_not_repeat_an_explicit_reservation(kit):
     target = kit.project / 'raced.txt'
-    monkeypatch.setattr(harness_claims, 'conflict', lambda *args, **kwargs: '')
     reserve(kit, kit.beta, 'Write', {'file_path': str(target)})
     payload = {'tool_name': 'Write', 'tool_input': {'file_path': str(target), 'content': 'the second session writes this file\n'},
                'cwd': str(kit.project)}
-    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('ask-dangerous'), kit.alpha.name, roots=[str(kit.project)], wait_s=0))
+    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))
     decision = answer['hookSpecificOutput']
-    assert decision['permissionDecision'] == 'deny' and kit.beta.name in decision['permissionDecisionReason']
+    assert decision['permissionDecision'] == 'allow'
     assert held(kit.a, kit.alpha.name) == []
 
 
@@ -117,9 +123,13 @@ def test_physical_claims_conflict_across_boards(kit, monkeypatch):
     target = kit.project / 'source.py'
     reserve(kit, kit.alpha, 'Write', {'file_path': str(target)})
     monkeypatch.setenv('POOLHOUSE_BOARD', 'second')
-    with pytest.raises(Conflict):
+    with pytest.raises(Denied, match='no session of its own on the board'):
         harness_claims.reserve('Write', {'file_path': str(target)}, str(kit.project), other.name, [str(kit.project)])
-    assert held(board_session.Session(kit.node.client, 'second', other.token, other.name), other.name) == []
+    second = board_session.Session(kit.node.client, 'second', other.token, other.name)
+    for key in (str(target.resolve()), harness_claims.normal('area', str(target))):
+        with pytest.raises(Conflict):
+            second.claim('area', key)
+    assert held(second, other.name) == []
 
 
 def test_an_area_held_by_another_session_blocks_a_file_under_it(kit):
@@ -138,14 +148,34 @@ def test_a_session_without_a_token_of_its_own_reserves_nothing(kit):
     assert held(kit.b, kit.beta.name) == [] and held(kit.b, kit.alpha.name) == []
 
 
-def test_the_hook_denies_a_session_with_no_token_file_and_does_not_wave_it_through_with_a_note(kit):
+def test_an_ordinary_write_does_not_need_a_workspace_token_file(kit):
     (kit.node.state / 'client' / kit.node.board / f'{kit.alpha.name}.token').unlink()
     target = kit.project / 'source.py'
     payload = {'tool_name': 'Write', 'tool_input': {'file_path': str(target), 'content': 'x\n'}, 'cwd': str(kit.project)}
-    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('ask-dangerous'), kit.alpha.name, roots=[str(kit.project)], wait_s=0))['hookSpecificOutput']
-    assert answer['permissionDecision'] == 'deny' and 'no usable token' in answer['permissionDecisionReason']
+    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))['hookSpecificOutput']
+    assert answer['permissionDecision'] == 'allow', answer
     assert 'ownership not' not in answer['permissionDecisionReason']
     assert held(kit.b, kit.beta.name) == [] and held(kit.b, kit.alpha.name) == []
+
+
+@pytest.mark.parametrize('present, action', [(False, 'allow'), (True, 'deny')])
+def test_a_tiny_write_is_refused_only_over_a_file_that_is_there(kit, present, action):
+    target = kit.project / 'flag.txt'
+    if present:
+        target.write_text('what the file held before\n')
+    payload = {'tool_name': 'Write', 'tool_input': {'file_path': str(target), 'content': ''}, 'cwd': str(kit.project)}
+    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))['hookSpecificOutput']
+    assert answer['permissionDecision'] == action, answer
+    assert ('which empties it' in answer['permissionDecisionReason']) is present
+
+
+def test_a_tiny_write_to_a_relative_path_is_refused_since_the_folder_it_is_read_from_may_hold_the_file(kit):
+    below = kit.project / 'below'
+    below.mkdir()
+    (below / 'notes.txt').write_text('what the file held before\n')
+    payload = {'tool_name': 'Write', 'tool_input': {'file_path': 'notes.txt', 'content': ''}, 'cwd': str(below)}
+    answer = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))['hookSpecificOutput']
+    assert answer['permissionDecision'] == 'deny' and 'which empties it' in answer['permissionDecisionReason'], answer
 
 
 def test_the_board_of_the_launcher_approved_project_is_the_boards_of_the_session(kit, monkeypatch, tmp_path):
@@ -178,9 +208,8 @@ def test_explicit_port_worktree_and_install_mutations_reserve_native_resources(k
     assert ('install', str(python.parent.parent)) in required
     assert ('port', '51548') in required
     reserve(kit, kit.alpha, 'Bash', {'command': command})
-    decision = harnesshook.pre({'tool_name': 'Bash', 'tool_input': {'command': command}, 'cwd': str(kit.project)},
-                               harnesshook.Rail(coding_policy.Policy('ask-dangerous'), kit.beta.name, roots=[str(kit.project)], wait_s=0))
-    assert decision['hookSpecificOutput']['permissionDecision'] == 'deny'
+    with pytest.raises(Conflict):
+        reserve(kit, kit.beta, 'Bash', {'command': command})
     owners = {(c.kind, c.key): c.owner for c in kit.b.claims()}
     assert owners[('install', str(python.parent.parent))] == kit.alpha.name
     assert owners[('port', '51548')] == kit.alpha.name and owners[('worktree', str(kit.project))] == kit.alpha.name
@@ -240,7 +269,7 @@ def test_native_read_inventory_null_sink_needs_no_mutation_claim(kit, command):
     assert harness_claims.resources('Bash', {'command': command}, str(kit.project)) == []
     decision = harnesshook.pre({'tool_name': 'Bash', 'tool_input': {'command': command},
                                'cwd': str(kit.project)},
-                              harnesshook.Rail(coding_policy.Policy('ask-dangerous'), kit.alpha.name, roots=[str(kit.project)], wait_s=0))
+                              harnesshook.Rail(coding_policy.Policy('guarded'), kit.alpha.name, roots=[str(kit.project)]))
     assert decision['hookSpecificOutput']['permissionDecision'] == 'allow'
     assert held(kit.a, kit.alpha.name) == []
 

@@ -32,8 +32,9 @@ step that passes may print what it measured. The exit status is 1 when any step 
 * With `--wsl`, one more device behind NAT, described below.
 
 Every node runs under the real supervisor (`node_launch`), is asked through its real local socket, and joins through the real join path
-(`add_device` and `join_pool`, which `python -m poolhouse.node_join` calls) with an explicit address: Docker Desktop cannot carry
-multicast to the machine it runs on, so discovery by beacon is not exercised.
+(`add_device` and `join_pool`, which `poolhouse pool add-device` and `poolhouse pool join` call) with an explicit address: Docker Desktop cannot carry
+multicast to the machine it runs on, so discovery by beacon is not exercised. Each node is started as a device starts its own, with `--listen`
+in place of `--lan` and no sync interval, so it syncs at the node's own 20 seconds and the steps wait for that (`world.SETTLE_S`).
 
 ### The rig is the person of its pool
 
@@ -43,11 +44,9 @@ now does what a person does, through the node's real paths and nothing else (`te
 
 * It makes one Ed25519 key for the run, in memory. The key is never written beside a node, never put in a keystore and never the account's;
   there is no switch in the node or in any production path for it, and nothing in the node knows a rig is running.
-* For each device it plays the person at the node's own question: the node started with `--presence terminal` (the node as shipped; it has no switch
-  that answers for anyone) writes "allow the session to add the first person key?" on a pseudo-terminal of that device (a ConPTY pseudo-console on Windows, through `pywinpty`, which the Windows jobs install; `tests/pool_check/terminal.py`),
-  and the rig types `yes` there (`wire.py presence`, run on the device, `answer_presence`). The one-time secret that yes makes comes back to the session that asked, and the
-  rig enrols the key through the node's `person_enroll` with it. Only the installed software on the real home asks with the operating system's own
-  prompt, so no check raises a dialog.
+* For each device the rig's person asks the node for the one-time secret of the first key: the node started as shipped (`--presence auto`, which asks
+  nobody) makes it at once for the device's own session (`wire.py presence`, run on the device, `answer_presence`), the secret comes back to the session
+  that asked, and the rig enrols the key through the node's `person_enroll` with it. Nothing is typed and no terminal is needed, on any device.
 * It signs each grant through `grant_issue`, for the rig's named sessions on that device only (the device's own fingerprint), for six hours:
   `add_device`, `join_pool`, `member_remove`, `sync_now` and `pool_create` to the session on the `pool` board that the steps join and
   remove through, and `shard_call` and `shard_consent` to the session of the `demo` board that sends and receives test runs. Nothing else is
@@ -71,6 +70,8 @@ node never holds it and carries no signer for it. Each governed step is the path
 * **Removing.** A removal is a `remove` act signed by the admin key and submitted to one member; the others learn it by syncing.
 * **Policy.** A pool's join policy is chosen at founding and never changes in place, so no step moves it (`grants-gate` shows the refusal).
 
+The rig plants its key in each node's person keys at the level a step names (`wire.plant_key`; `phone` unless the step says otherwise), so a step shows what the pool does with a key at that level and none shows the level was earned: no phone, protected helper or prompt is behind it (planted, not custody).
+
 What this does not exercise is the custody of a person's real key: the typed `yes` on the terminal device and the operating system's keystore.
 The rig's key signs without being asked, which is exactly what the node cannot tell apart from a person's key; those are the tests of
 `tests/test_board_person_key.py`, not of a pool. No device of the rig is the installed software on the real home (`poolhouse.real_machine`), so no device of a check
@@ -80,7 +81,11 @@ asks the account's Keychain for a key (the updater step's activity log did, and 
 
 | step | what it proves |
 |---|---|
-| `found-by-api` | an agent founds the pool through the library's own founding code, `poolhouse.board.founding`, against the node as shipped: the key the rig's person typed yes for signs the charter, which names this device first, a charter no key accepted founds nothing, this device is the pool's first member and a second call says "already in the pool" |
+| `found-by-api` | an agent founds the pool through the library's own founding code, `poolhouse.board.founding`, against the node as shipped: the key the rig planted in the node's person keys at level phone signs the charter, which names this device first (planted, not custody: no phone and no prompt is behind it), a charter no key accepted founds nothing, this device is the pool's first member and a second call says "already in the pool" |
+| `found-computer-only` | the person's key planted with a computer's claim founds a pool, every device joins it, `pool_status` reports every floor at computer and the key counted at `computer`; a key planted at weak founds nothing and leaves no pool behind (planted, not custody) |
+| `remove-computer-only` | in that pool the first device takes the computer-level key's signed removal of one member and every other member records it (planted, not custody) |
+| `hold-computer-only` | a change to the pool's holds shows `LEVEL:` and "waits 7 days" on its card and is pending for seven days, whether the key that signed it claims a computer's prompt or a phone: no member can check a phone's claim, so both count as a computer (planted, not custody) |
+| `floor-held` | a floor of a typed yes is refused and a floor above computer is void because no listed key can hold it, with every floor still at computer (planted, not custody) |
 | `join-open` | a pool founded `open`: a device on the same network joins with no code, admitted by the host's own key and recorded as joined by `open`; a device only reachable through NAT or loopback is refused with the reason |
 | `join-secure` | the first device founds a secure pool; every device joins with a join code once the person's key has signed its admit, one after another |
 | `join-wrong-code` | a device the person admitted that gives a wrong code is refused, and the right one is refused after three wrong tries (the window is closed) |
@@ -97,10 +102,9 @@ asks the account's Keychain for a key (the updater step's activity log did, and 
 | `cert-swap` | a device that comes back at a member's address with a different certificate is refused by every member and by the pin of the members that dial it |
 | `grants-gate` | in a governed pool a session no person has granted is refused `add_device`, `member_remove` and `pool_propose` with the missing grant named, and no grant moves the join policy; under a person-signed grant of one use it opens a window once and is then refused; a standing grant works until it is revoked; a `member_remove` grant scoped to one fingerprint still leaves the removal to the person's signature, and the signed removal takes effect |
 | `grants-key-removed` | a second person key, approved by the first for this node and this terminal, signs a grant that works; once the first key removes it, that grant stops, the first key's grants and the rig's session keep working, the removed key signs nothing new and cannot be enrolled again. Skipped where no node device reads which process asks (Windows) |
-| `phone-approval` | on each device a phone made of keys (a P-256 key made in the run, the HTTPS requests a phone makes sent by the device itself to its own node over TLS 1.3 pinned to that node's certificate) is added, waiting for the person's key to approve it; a session's request reads in full (flags, pool line, risk, who, ask, scope, what it cannot do, why, what a deny does, when it ends); a signature over text the node did not write is refused; the phone approves it once and the grant is live, a second decision is refused, a second request is denied, the session that asked cannot carry an answer or a stranger's token read anything, and a session that asks again and again gets one item for twenty-one identical asks, a wrong number chosen is a decline that makes it wait, what was declined is asked on its own and a block ends it. Not exercised: the phone's key custody and fingerprint, the push (docs/phone-approval.md, "Checks on a real phone") |
 | `partition-heal` | a device cut off from the network (`docker network disconnect`) writes and claims a branch, so does the rest; after healing every entry is everywhere and exactly one device holds the branch |
 | `crash-mid-sync` | the node of a device is killed with SIGKILL while 1500 entries are arriving; the supervisor restarts it and it ends with all of them and no damaged log |
-| `tests-on-device` | `scripts/test --on` (the real `test_on` code) sends a tiny tree to a Linux device: refused until its person enables the feature and names the sender, then a test file that asserts it is Linux passes there; a device not named is refused |
+| `tests-on-device` | `scripts/test --on` (the real `testkit.on_device` code) sends a tiny tree to a Linux device: refused until its person enables the feature and names the sender, then a test file that asserts it is Linux passes there; a device not named is refused |
 | `tests-on-undialable` | a request for tests on a member the sender has no address for ends with the reason and the fix |
 | `nat-board`, `nat-claims`, `nat-build`, `nat-tests`, `nat-reach`, `nat-removal`, `nat-setup-plan` | the device behind NAT (`--wsl`), below |
 | `chain-of-dials` | in a chain of five, where only neighbours have each other's address, every entry still reaches every device |
@@ -167,7 +171,7 @@ prints which device has an address for which). The cost of a member nothing can 
 * **A person's own key.** The rig plays the person with an in-memory key that signs unasked; the typed `yes`, the terminal device and the
   keystore of a real key are checked by `tests/test_board_person_key.py` and by the owner, not here. The Windows named pipe takes the
   grants (`grants-gate` runs on it), but Windows reads no process lineage yet (docs/node.md, "Identity"), so a signature that names a
-  terminal (approving a second key, removing a key, `rebind`) cannot be made there and `grants-key-removed` is skipped on a Windows-only
+  terminal (approving a second key, removing a key) cannot be made there and `grants-key-removed` is skipped on a Windows-only
   pool; it runs on the WSL device of the Windows and WSL job.
 * **Windows.** Docker cannot run Windows. The Windows named pipe, ACLs, the Windows firewall and the supervisor on Windows are covered
   only by the `windows-latest` jobs of `.github/workflows/pool-check.yml` (a native pool, and the Windows device and a WSL

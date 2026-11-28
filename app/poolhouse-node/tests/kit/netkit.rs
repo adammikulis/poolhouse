@@ -1,12 +1,12 @@
 //! Devices for the network tests: each a real node with a real TLS listener on loopback.
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use poolhouse_node::beacon::BeaconConfig;
 use poolhouse_node::net::{Net, NetConfig};
-use poolhouse_node::node::Node;
+use poolhouse_node::node::{Node, INSTANCE_LOCK};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -18,7 +18,7 @@ pub struct Dev {
 }
 
 pub fn config(beacon: Option<BeaconConfig>) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon, sync_every: None, project: None }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon, sync_every: None, project: None, loopback_is_segment: true }
 }
 
 /// A device with a session registered on board `demo`.
@@ -62,6 +62,20 @@ impl Dev {
 
     pub fn addr(&self) -> SocketAddr {
         format!("127.0.0.1:{}", self.net.port).parse().unwrap()
+    }
+
+    /// Stop the listener and the node, and hand back the state directory once the node has released it. Another thread may still be
+    /// dropping the node when no reference to it is left, so this waits on the instance lock itself, which that drop releases last.
+    pub fn stop(self) -> TempDir {
+        let Dev { dir, node, net, .. } = self;
+        net.shutdown();
+        drop(net);
+        drop(node);
+        let path = dir.path().join(INSTANCE_LOCK);
+        let (released, wait) = mpsc::channel();
+        std::thread::spawn(move || released.send(poolhouse_node::sys::lock(&path).map(drop)));
+        wait.recv_timeout(Duration::from_secs(35)).expect("node did not shut down").unwrap();
+        dir
     }
 
     pub fn call(&self, method: &str, board: &str, token: &str, params: Value) -> Value {
@@ -136,7 +150,7 @@ impl Dev {
         }
         self.found_if_unfounded();
         let name = other.node.lock().unwrap().members.get(&other.fp()).map(|d| d.name.clone()).unwrap_or_default();
-        self.node.lock().unwrap().enrol_device(&other.net.me.der, &name, "join-code").unwrap();
+        self.node.lock().unwrap().enrol_device(&other.net.me.der, &name, "join-code", false).unwrap();
     }
 
     /// Found a secure pool for the test person here when this device is in none; a device that joined a pool of the test person's and
@@ -144,7 +158,7 @@ impl Dev {
     pub fn found_if_unfounded(&self) {
         let (unfounded, cannot_admit) = {
             let n = self.node.lock().unwrap();
-            (n.members.is_unfounded(), n.can_admit().is_err())
+            (n.members.is_unfounded(), n.can_admit(false).is_err())
         };
         if unfounded {
             super::govnode::found(self, super::gov::person(super::govnode::ANN, "ann"), "secure");

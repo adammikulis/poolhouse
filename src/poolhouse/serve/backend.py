@@ -12,23 +12,25 @@ import re
 import subprocess
 import time
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, home, sentinel, serverkeys
+from poolhouse import errors, home, serverkeys
 from poolhouse.client import families, wait_for_health
+from poolhouse.ownership import listens_on, recorded_servers
 from poolhouse.platform import end_child, process_group_kwargs
 from poolhouse.serve import confined as confinement, exit_guard, grant, kvcache, startup
-from poolhouse.serve.binary import child_env, require_binary
+from poolhouse.serve.binary import child_env, require_binary, vetted
+from poolhouse.serve.contextsize import trained_context
 from poolhouse.serve.downloads import LLAMA_FLAGS, clean_env, unlisted_flag
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
-from poolhouse.serve.leases import recorded_servers
-from poolhouse.serve.logs import prune
+from poolhouse.serve.logs import prune, tail
+from poolhouse.serve.policy import Policy, default as default_policy
 from poolhouse.serve.ports import DEFAULT_HOST, port_is_free, reclaim_port
 
 logger = logging.getLogger(__name__)
-
 
 LOGS_KEPT = 5
 """How many logs are kept for each server name and port, the newest first."""
@@ -54,11 +56,6 @@ def server_log(name: str, port: int) -> Path:
         old.unlink(missing_ok=True)
     prune(logs, [Path(str(one["log"])) for one in recorded_servers().values() if one.get("log")])
     return logs / f"{name}-{port}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
-
-
-def default_slot_save_path() -> Path:
-    """Where a slot's KV cache is saved when a lease escalates slots without naming one."""
-    return home.cache("slots")
 
 
 class ServerFailed(RuntimeError, errors.Error):
@@ -187,55 +184,21 @@ def _load_mode(spec: ServerSpec) -> str:
     return "none" if no_mmap else ""
 
 
-_CONTEXT_SUFFIX = {"": 1, "k": 1_000, "m": 1_000_000}
-
-
-def parse_context(text: str | int) -> int:
-    """A context size the way a person names it: ``32768``, ``256k``, ``1m``.
-
-    ``k`` and ``m`` are the plain decimal multipliers a model card's own round figures
-    use -- 1,000 and 1,000,000 -- not a file size's binary kibi/mebi, so ``1m`` is
-    1,000,000 tokens, not 1,048,576.
-    """
-    if isinstance(text, int):
-        return text
-    raw = str(text).strip().lower()
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([km]?)", raw)
-    if not match:
-        raise ValueError(f"not a context size: {text!r} (want e.g. 32768, 256k, 1m)")
-    number, suffix = match.groups()
-    return int(float(number) * _CONTEXT_SUFFIX[suffix])
-
-
-def trained_context(model: str | Path) -> int:
-    """The context this model trained at, off its own GGUF header.
-
-    0 when that cannot be read -- an ``hf:`` reference not yet on disk, or a header that
-    does not name one -- which is unknown, not zero: a caller asking whether a context is
-    beyond it must treat 0 as no opinion rather than as a real training length.
-    """
-    if isinstance(model, str) and model.startswith("hf:"):
-        return 0
-    path = Path(model)
-    if not path.is_file():
-        return 0
-    try:
-        from poolhouse.serve.layout import layout
-
-        return layout(path).context_length
-    except Exception:  # noqa: BLE001 - an unreadable header names no trained length
-        return 0
-
-
 @dataclass(frozen=True, slots=True)
 class ServerSpec:
     """What to serve, and how."""
 
     model: str | Path
     port: int = 8080
-    context: int = 4096
+    # Tokens across all slots. 0 asks for the largest the machine holds safely for this model
+    # and these slots (`serve.fitted.fitted`), answered where the server is leased, before
+    # anything reads the number; a context given is used as given. A spec that is never fitted
+    # tells llama-server nothing, and it uses its own default.
+    context: int = 0
     n_gpu_layers: int | str = "auto"
     device: str = ""
+    # Conversations at once. One is llama.cpp's own default (common_params.n_parallel) and
+    # what a single caller needs; `poolhouse-serve escalate` grows a running server.
     parallel: int = 1
     embedding: bool = False
     # A reranker (llama-server --reranking, serving /v1/rerank): it scores a query against
@@ -244,7 +207,7 @@ class ServerSpec:
     mmproj: str | Path | None = None
     flash_attn: bool = True
     jinja: bool = True
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     # A small model of the same family, guessing ahead so the large one only has to agree.
     # Same two forms as `model`: a path, or hf:owner/repo[/file.gguf].
     draft: str | Path | None = None
@@ -451,6 +414,26 @@ class ServerBackend(ABC):
     """One way of putting a model behind an HTTP endpoint."""
 
     name: str
+    #: whether the engine chooses and starts its own drafter, so no llama.cpp draft head is planned for it
+    drafts_itself: bool = False
+    #: whether a running server's slots can be grown by saving them and starting it again (`ServerManager.escalate`)
+    escalates: bool = True
+    #: whether the engine renders a system message after the first by itself, so no replacement chat template is given to it
+    renders_late_system: bool = False
+    #: whether the model server was asked to run confined; None leaves it to the person's setting (`confined.wanted`)
+    sandboxed: bool | None = None
+
+    def sandboxing(self, sandboxed: bool | None) -> ServerBackend:
+        """This engine's backend for a manager asked to run its model servers ``sandboxed``: itself unless the engine answers it."""
+        return self
+
+    def estimate_bytes(self, spec: ServerSpec) -> int | None:
+        """What serving ``spec`` takes of this device's memory, for an engine that says; None for the estimate read off a GGUF."""
+        return None
+
+    def fit(self, spec: ServerSpec) -> tuple[ServerSpec, str] | None:
+        """``spec`` with its context answered and a line saying how, for an engine that fits its own; None for the GGUF fit."""
+        return None
 
     @abstractmethod
     def start(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0) -> ServerInfo:
@@ -477,33 +460,43 @@ def claim_port(spec: ServerSpec, lease: Lease) -> None:
 
 def launch(  # noqa: PLR0913 - the independent facts of one spawn; a bundle type would only rename them
         argv: list[str], lease: Lease, *, log_path: Path, timeout: float,
-        env: dict[str, str], cwd: str | None = None) -> tuple[Any, str, float]:
+        env: dict[str, str], cwd: str | None = None, policy: Policy | None = None, binary: Path | None = None) -> tuple[Any, str, float]:
     """``(process, base_url, load seconds)`` for ``argv`` started and answering its health check.
 
-    The server stops with this process when the lease says ``stop_on_exit``. Raises
-    ``ServerFailed`` with the log's tail when it exits or never answers.
+    The server stops with this process when the lease says ``stop_on_exit``. Raises ``ServerFailed`` with the log's
+    tail when it exits or never answers, or when ``binary`` (the llama-server found) is replaced before the exec.
     """
     grant.require(lease, Lease)
-    port = lease.port
     started_at = time.monotonic()
+    policy = policy or default_policy()
+    if binary is not None and (now := vetted(binary, policy)) != binary:
+        raise ServerFailed(f"{binary} changed while the server was starting and {now} replaces it; nothing was started")
     with log_path.open("wb") as log_handle:
-        process = subprocess.Popen(argv, stdout=log_handle, stderr=subprocess.STDOUT,
-                                   env=sentinel.default().scrub_env(clean_env(env)),
+        process = subprocess.Popen(argv, stdout=log_handle, stderr=subprocess.STDOUT, env=policy.scrub_env(clean_env(env)),
                                    cwd=cwd, **process_group_kwargs())
     if lease.stop_on_exit:
         exit_guard.protect(process.pid)
-    base_url = f"http://{DEFAULT_HOST}:{port}"
-    if not wait_for_health(base_url, timeout=timeout, is_alive=lambda: process.poll() is None):
+    base_url = f"http://{DEFAULT_HOST}:{lease.port}"
+    healthy = foreign = False
+    try:
+        healthy = wait_for_health(base_url, timeout=timeout, is_alive=lambda: process.poll() is None)
+        foreign = healthy and not listens_on(process.pid, lease.port)   # before any key goes to whatever answers
+        healthy = healthy and not foreign
+    finally:    # a timer, an interrupt or an error while it loads hands the server to no one, so it ends here too
         code = process.poll()
-        end_child(process, grace_s=5.0)
-        exit_guard.release(process.pid)
-        raise ServerFailed(
-            f"{Path(argv[0]).name} did not become healthy on {base_url}"
-            + (f" (exited {code})" if code is not None else f" within {timeout:.0f}s")
-            + f"\n--- {log_path} ---\n"
-            + tail(log_path)
-        )
+        if not healthy:
+            end_child(process, grace_s=5.0)
+            exit_guard.release(process.pid)
+    if foreign:
+        raise ServerFailed(f"port {lease.port} is answered by a process that is not the server started for it; it was "
+                           f"stopped and no key was sent to it")
+    if not healthy:
+        how = f" (exited {code})" if code is not None else f" within {timeout:.0f}s"
+        raise ServerFailed(f"{Path(argv[0]).name} did not become healthy on {base_url}{how}\n--- {log_path} ---\n{tail(log_path)}")
     return process, base_url, time.monotonic() - started_at
+
+
+_PINNED: ContextVar[tuple[Any, Path] | None] = ContextVar("poolhouse_pinned_binary", default=None)
 
 
 class LlamaServerBackend(ServerBackend):
@@ -511,7 +504,7 @@ class LlamaServerBackend(ServerBackend):
 
     name = "llama.cpp"
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the independent ways a build is named, and the policy that trusts it
         self,
         *,
         binary: str | Path | None = None,
@@ -519,8 +512,10 @@ class LlamaServerBackend(ServerBackend):
         build: str | None = None,
         quiet: bool = True,
         sandboxed: bool | None = None,
+        policy: Policy | None = None,
     ) -> None:
         self.sandboxed = sandboxed
+        self.policy = policy or default_policy()
         self._explicit = binary
         self._vendor_dir = vendor_dir
         self._build = build
@@ -534,8 +529,12 @@ class LlamaServerBackend(ServerBackend):
 
     @property
     def binary(self) -> Path:
-        return require_binary("llama-server", explicit=self._explicit,
-                              vendor_dir=self._vendor_dir, build=self._build)
+        """The binary of this start (found once, so the flag check, preflight, environment and argv name one file), judged by the policy."""
+        held = _PINNED.get()
+        if held and held[0] is self:
+            return held[1]
+        return require_binary("llama-server", explicit=self._explicit, vendor_dir=self._vendor_dir, build=self._build,
+                              policy=self.policy, strict=True)
 
     def environment(self, extra=None) -> dict[str, str]:
         return child_env(self.binary, extra)
@@ -558,8 +557,8 @@ class LlamaServerBackend(ServerBackend):
     def command(self, spec: ServerSpec) -> list[str]:
         """Build the argv."""
         argv = [str(self.binary), "--host", DEFAULT_HOST, "--port", str(spec.port)]
-        if spec.api_key:
-            argv += ["--api-key", spec.api_key]
+        if spec.api_key:   # a file of mode 0600, never the command line every process of the machine can read
+            argv += ["--api-key-file", str(serverkeys.write_key_file(spec.port, spec.api_key))]
         argv += self._model_source_argv(spec)
         argv += self._companion_argv(spec)
         argv += self._speculative_argv(spec)
@@ -582,7 +581,8 @@ class LlamaServerBackend(ServerBackend):
     def _model_source_argv(spec: ServerSpec) -> list[str]:
         """The model itself: where it comes from, its context, layers and slots."""
         argv: list[str] = ["-m", str(never_downloaded(spec.model, "model"))]
-        argv += ["-c", str(spec.context)]
+        if spec.context > 0:      # 0 says nothing, and llama-server decides (-c 0 is its default)
+            argv += ["-c", str(spec.context)]
 
         if spec.device == "cpu":
             argv += ["-ngl", "0"]
@@ -750,8 +750,12 @@ class LlamaServerBackend(ServerBackend):
     def start(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0,
               **starting: bool) -> ServerInfo:
         grant.require(lease, Lease)
-        with self.preparing(spec, lease):
-            return self._start_native(spec, lease=lease, timeout=timeout, **starting)
+        with self.preparing(spec, lease):   # a backend may install its binary here, so it is found only inside
+            token = _PINNED.set((self, self.binary))   # per start and per thread
+            try:
+                return self._start_native(spec, lease=lease, timeout=timeout, **starting)
+            finally:
+                _PINNED.reset(token)
 
     def _start_native(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0,
               **starting: bool) -> ServerInfo:
@@ -771,12 +775,11 @@ class LlamaServerBackend(ServerBackend):
             if not model.is_file():
                 raise ServerFailed(f"no model file at {model}")
 
+        claim_port(spec, lease)   # before a key is issued: a start on a port a keyed server holds must leave that server's key
         spec = replace(spec, api_key=serverkeys.issue(spec.port))
         argv = self.command(spec)
         if starting.get("check_flags", True):
             argv = self.checked(argv)
-
-        claim_port(spec, lease)
 
         if starting.get("preflight", True):
             from poolhouse.hub import room
@@ -791,8 +794,7 @@ class LlamaServerBackend(ServerBackend):
             # directory" is its whole complaint.
             Path(spec.slot_save_path).mkdir(parents=True, exist_ok=True)
         log_path = server_log("llama-server", spec.port)
-        logger.info("starting: %s", " ".join("***" if prev == "--api-key" else a
-                                             for prev, a in zip(["", *argv], argv, strict=False)))
+        logger.info("starting: %s", " ".join(argv))
 
         extra_env = {}
         if spec.slot_save_path:
@@ -811,8 +813,8 @@ class LlamaServerBackend(ServerBackend):
             argv, env = confined.argv, confined.env
         try:
             evidence = startup.current(evidence)
-            process, base_url, load_s = launch(argv, lease, log_path=log_path, timeout=timeout,
-                                               env=env, cwd=confined.cwd if confined else None)
+            process, base_url, load_s = launch(argv, lease, log_path=log_path, timeout=timeout, env=env,
+                                               cwd=confined.cwd if confined else None, policy=self.policy, binary=self.binary)
         except ServerFailed as failure:
             refused = confined.refusals() if confined else ""
             raise ServerFailed(f"{failure}\n{refused}" if refused else str(failure)) from failure
@@ -838,11 +840,8 @@ class LlamaServerBackend(ServerBackend):
         )
 
     def _warm_up(self, base_url: str, *, timeout: float) -> float | None:
-        """One short completion through the real client, not curl -- shader compilation
-        and the first KV allocation happen on some request; better this one than the first
-        measured question. A warm-up that fails is logged and otherwise ignored: a server
-        that answered health is a server, and what it does with a real prompt is somebody
-        else's check to make."""
+        """One short completion through the real client, so shader compilation and the first KV allocation do not fall on the
+        first real question. One that fails is logged and ignored: a server that answered health is a server."""
         from poolhouse.client import Client, Request, Transport
 
         started = time.monotonic()
@@ -872,18 +871,9 @@ def fetched(ref: str | Path, what: str) -> str | Path:
     parts = ServerSpec.hf_parts(ref)
     if not parts:
         return ref
-    from poolhouse.hub import PERSON, fetch, pull
+    from poolhouse.hub import fetch, pull
 
     try:
-        return str(fetch(str(ref), trust=PERSON) if parts[1] else pull(str(ref), trust=PERSON))
+        return str(fetch(str(ref)) if parts[1] else pull(str(ref)))
     except (ValueError, OSError, RuntimeError) as exc:
         raise ServerFailed(f"could not fetch the {what} {ref}: {exc}") from exc
-
-
-def tail(path: Path, lines: int = 40) -> str:
-    """The last ``lines`` of a log file, for an error message."""
-    try:
-        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return f"(no log at {path})"
-    return "\n".join(content[-lines:])

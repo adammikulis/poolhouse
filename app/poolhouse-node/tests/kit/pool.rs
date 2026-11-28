@@ -40,7 +40,6 @@ pub fn found() -> Founded {
     }
     ok(rig.call("grant_issue", "demo", &token, typed.issue_params("demo", FOUNDING, &Spec::session(&name, "pool_create").on("home"))));
     ok(rig.call("pool_found", "", &token, json!({"charter": charter})));
-    rig.node.lock().unwrap().fatigue.rules.backoff_ms = 0;
     Founded { rig, phone, typed, name, token }
 }
 
@@ -66,7 +65,6 @@ impl Founded {
         edit(dir.path());
         let mut reopened = super::node(dir.path());
         reopened.pusher = Box::new(pushed.clone());
-        reopened.fatigue.rules.backoff_ms = 0;
         let rig = Rig { node: Mutex::new(reopened), dir, pushed };
         let (name, token) = rig.session("demo", "lead");
         Founded { rig, phone, typed, name, token }
@@ -139,7 +137,7 @@ impl Founded {
     /// Let the hold run on the listing of the phone ``new`` as a second strong admin key of the same person, which the approval that added the
     /// phone handed to the pool.
     pub fn add_admin(&self, new: &FakePhone) {
-        self.pass(48 * HOURS);
+        self.pass(8 * 24 * HOURS);
         assert!(self.authority().contains(&new.fingerprint()), "the approval that added the phone listed it as an admin key");
     }
 

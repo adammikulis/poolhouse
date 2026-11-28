@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +17,7 @@ from node_kit import SRC
 from poolhouse import authority
 from poolhouse.board import session as board_session
 from poolhouse.board.client import Denied
-from poolhouse.sentinel.human import HumanRequired
+from poolhouse.caller import AgentRefused
 
 pytest_plugins = ["node_kit"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +28,9 @@ class Scene:
 
     def __init__(self, tmp_path: Path, node, monkeypatch) -> None:
         self.node, self.world = node, World(tmp_path, node)
+        owner = node.member("project-owner")
+        node.allow(owner, "source_add")  # the hooks act only within a project the node already holds
+        node.client.call("project_add", "", owner.token, id=node.board, kind="git", path=str(self.world.proj.root))
         self.lead = node.member("sess1")
         self.hooks = ROOT / "scripts/hooks"
         binary = tmp_path / "bin"
@@ -43,8 +48,10 @@ class Scene:
         monkeypatch.chdir(tmp_path)
 
     def inherited(self) -> dict[str, str]:
-        """The environment every command of the lead's session, and so of its subagents, starts with."""
-        return {**self.node.env(self.lead, {"POOLHOUSE_DEV_BRANCH": DEV, "PATH": os.environ["PATH"]}), "CLAUDECODE": "1"}
+        """The environment every command of the lead's session, and so of its subagents, starts with: the lead's name and the
+        native session the harness exports for it."""
+        native = {"CLAUDE_CODE_SESSION_ID": "sess1", "POOLHOUSE_SESSION_ID": "sess1", "POOLHOUSE_SESSION_HARNESS": "claude-code"}
+        return {**self.node.env(self.lead, {"POOLHOUSE_DEV_BRANCH": DEV, "PATH": os.environ["PATH"], **native}), "CLAUDECODE": "1"}
 
     def hook(self, name: str, event: dict) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(self.hooks / name)], input=json.dumps(event), text=True,
@@ -64,18 +71,22 @@ class Scene:
         assert done.returncode == 0 and not done.stdout.strip(), (done.stdout, done.stderr)
 
     def hand_back(self, agent: str, kind: str = "general-purpose") -> None:
-        """Stop a subagent whose tree holds unlanded work: two refusals, then the stop goes through with its identity kept."""
-        for _ in range(2):
-            refused = self.hook("claude-subagent-stop", self.event(agent, kind))
-            assert refused.returncode == 0 and json.loads(refused.stdout)["decision"] == "block", (refused.stdout, refused.stderr)
-        self.stop(agent, kind)
+        """End the turns of a subagent whose tree holds unlanded work: a turn end only notifies, never blocks, and its identity is kept."""
+        for _ in range(3):
+            self.stop(agent, kind)
+
+    def finish(self, agent: str) -> None:
+        """The subagent says it is done: it retires its own session, which is the only thing that ends an identity."""
+        done = self.node.cli("retire", who=self.node.adopt(self.name(agent)))
+        assert done.returncode == 0, done.stderr
 
     def name(self, agent: str) -> str:
         return board_session.find("claude-code", agent, client=self.node.client)
 
-    def run(self, agent: str, command: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-        """Run ``command`` as the Bash hook leaves it for the subagent ``agent``, in the shell the lead started."""
-        asked = {"tool_name": "Bash", "agent_id": agent, "session_id": "sess1", "cwd": str(cwd or self.world.proj.root),
+    def run(self, agent: str, command: str, cwd: Path | None = None, tool: str = "Bash") -> subprocess.CompletedProcess:
+        """Run ``command`` as the Bash hook leaves it for the subagent ``agent`` (``tool`` is the tool that runs it), in the shell
+        the lead started."""
+        asked = {"tool_name": tool, "agent_id": agent, "session_id": "sess1", "cwd": str(cwd or self.world.proj.root),
                  "tool_input": {"command": command, "description": "a step"}}
         guard = self.hook("claude-bash-guard", asked)
         assert guard.returncode == 0, guard.stderr
@@ -143,12 +154,12 @@ def test_a_finished_reviewer_is_retired_and_its_name_stops_working(scene):
     assert scene.run("rev2", f"poolhouse-workspace land-review fix/y {sha} --verdict accept").returncode == 0
     token = scene.node.adopt(child).token
     scene.stop("rev2")
+    scene.node.client.call("whoami", scene.node.board, token)
+    scene.finish("rev2")
     with pytest.raises(Denied):
         scene.node.client.call("whoami", scene.node.board, token)
     agents = {a.name: a for a in scene.node.session(scene.lead).agents(retired=True)}
     assert agents[child].retired
-    revived = scene.start("rev2")
-    assert scene.name("rev2.2") not in ("", child) and scene.name("rev2.2") in revived
 
 
 def test_a_lead_registers_any_number_of_subagents_and_a_finished_one_is_retired(scene):
@@ -157,7 +168,7 @@ def test_a_lead_registers_any_number_of_subagents_and_a_finished_one_is_retired(
         context = scene.start(agent, "branch-worker")
         assert scene.name(agent) and scene.name(agent) in context, context
     old = scene.name("a0")
-    scene.stop("a0", "branch-worker")
+    scene.finish("a0")
     live = {a.name for a in scene.node.session(scene.lead).agents()}
     assert len(live) >= 19 and old not in live
 
@@ -193,9 +204,103 @@ def test_a_subagent_cannot_name_another_identity_or_the_subagent_variable(scene)
 
 
 @pytest.mark.redteam
-def test_a_subagent_never_passes_a_delegated_gate_even_with_the_leads_name_in_its_environment(scene, monkeypatch):
+def test_a_subagent_is_never_audited_as_the_lead_even_with_the_leads_name_in_its_environment(scene, monkeypatch):
     monkeypatch.delenv(authority.FLOOR_ENV, raising=False)
-    lead = {"CLAUDECODE": "1", "POOLHOUSE_WORKSPACE_AGENT": scene.lead.name}
-    assert authority.require("sentinel.policy", "mode", (False, False), lead) == authority.DELEGATED
-    with pytest.raises(HumanRequired, match="not a helper"):
-        authority.require("sentinel.policy", "mode", (False, False), {**lead, "POOLHOUSE_SUBAGENT": "rev1"})
+    monkeypatch.setenv("POOLHOUSE_BOARD", scene.node.board)
+    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", scene.lead.name)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", scene.lead.session)
+    monkeypatch.setenv("CLAUDECODE", "1")
+
+    def audited() -> str:
+        return [row for row in authority.audit_rows() if row["event"] == "authority.use"][-1]["agent"]
+
+    assert authority.require("sentinel.policy", "mode") == authority.DELEGATED and audited() == scene.lead.name
+    monkeypatch.setenv("POOLHOUSE_SUBAGENT", "rev1")
+    assert authority.require("sentinel.policy", "mode") == authority.DELEGATED and audited() == ""
+    authority.set_state(["sentinel.policy"], authority.PERSON, by=scene.lead.name)
+    for subagent in ("", "rev1"):
+        monkeypatch.setenv("POOLHOUSE_SUBAGENT", subagent)
+        with pytest.raises(AgentRefused, match="held back from agents"):
+            authority.require("sentinel.policy", "mode")
+
+
+def without_marker(*argv: str) -> str:
+    """A command that takes the subagent's own marker out of the environment from inside a program, where no rule of the Bash
+    guard reads it, and runs ``argv`` in what is left."""
+    code = ("import os, subprocess, sys\n"
+            "for name in list(os.environ):\n"
+            "    if name.startswith(('POOLHOUSE_SUB', 'POOLHOUSE_WORKSPACE')):\n"
+            "        del os.environ[name]\n"
+            "raise SystemExit(subprocess.run(sys.argv[1:]).returncode)\n")
+    return " ".join(shlex.quote(word) for word in (sys.executable, "-c", code, *argv))
+
+
+def test_a_subagent_that_drops_its_own_marker_has_no_identity_instead_of_the_leads(scene):
+    scene.start("rev1")
+    whoami = scene.run("rev1", without_marker("poolhouse-workspace", "whoami", "--json"))
+    assert whoami.returncode != 0 and scene.lead.name not in whoami.stdout, whoami.stdout
+    gate = "from poolhouse import authority; print(authority.require('sentinel.policy', 'mode', (False, False)))"
+    passed = scene.run("rev1", without_marker(sys.executable, "-c", gate))
+    assert passed.returncode != 0 and "delegated" not in passed.stdout, (passed.stdout, passed.stderr)
+
+
+def test_a_subagent_that_runs_a_command_through_the_monitor_tool_acts_as_the_subagent(scene):
+    scene.start("rev1")
+    child = scene.name("rev1")
+    done = scene.run("rev1", "poolhouse-workspace whoami --json", tool="Monitor")
+    assert done.returncode == 0 and json.loads(done.stdout)["id"] == child, done.stderr
+
+
+@pytest.mark.redteam
+def test_a_subagent_command_sent_again_as_the_hook_changed_it_runs_unchanged_and_nothing_else_may_begin_that_way(scene):
+    """A permission mode that refuses a command a hook changed lets the subagent send the changed command itself; the guard must take its own
+    first lines back, and nothing but exactly this subagent's own."""
+    scene.start("rev1")
+    scene.start("rev2")
+    child, root = scene.name("rev1"), scene.world.proj.root
+
+    def ask(command: str, agent: str = "rev1") -> subprocess.CompletedProcess:
+        asked = {"tool_name": "Bash", "agent_id": agent, "session_id": "sess1", "cwd": str(root), "tool_input": {"command": command}}
+        return scene.hook("claude-bash-guard", asked)
+
+    asked = "poolhouse-workspace whoami --json"
+    changed = json.loads(ask(asked).stdout)["hookSpecificOutput"]["updatedInput"]["command"]
+    again = ask(changed)
+    assert again.returncode == 0 and not again.stdout.strip(), "the changed command, sent as it is, is let through and not changed again: " + again.stderr
+    ran = subprocess.run(["/bin/sh", "-c", changed], cwd=root, env=scene.inherited(), text=True, capture_output=True, timeout=120, check=False)
+    assert ran.returncode == 0 and json.loads(ran.stdout)["id"] == child, ran.stderr
+    own = changed.removesuffix(asked)
+    refused = (own + f"POOLHOUSE_WORKSPACE_AGENT={scene.lead.name} true", own + f"poolhouse-workspace inbox --agent {scene.lead.name}",
+               own + "poolhouse-workspace inbox --token-file /x", own + "export POOLHOUSE_SUBAGENT=other", own + "git push --force origin x",
+               own.replace(child, scene.lead.name) + "true", "true\n" + own + "true", own.replace("unset POOLHOUSE_WORKSPACE_TOKEN\n", "") + "true")
+    for command in refused:
+        done = ask(command)
+        assert done.returncode == 2, (command, done.stdout)
+    another = ask(changed, agent="rev2")
+    assert another.returncode == 2, "one subagent's stamp is not another's: " + another.stdout
+
+
+@pytest.mark.parametrize("mode", ["default", "auto"])
+def test_in_auto_mode_only_a_subagent_command_that_acts_as_a_session_is_changed(scene, mode):
+    scene.start("rev1")
+    for command, acts in (("true", False), ("ls /x/repos/poolhouse-fix/tests", False), ("scripts/test all tests/test_x.py", False),
+                          ("poolhouse-workspace whoami", True), ("/x/venv/bin/poolhouse-workspace inbox", True),
+                          ("python3 -m poolhouse.workspace whoami", True), ("git -C /x commit -m y", True)):
+        asked = {"tool_name": "Bash", "agent_id": "rev1", "session_id": "sess1", "cwd": str(scene.world.proj.root),
+                 "permission_mode": mode, "tool_input": {"command": command}}
+        done = scene.hook("claude-bash-guard", asked)
+        assert done.returncode == 0, (command, done.stderr)
+        assert bool(done.stdout.strip()) is (acts or mode == "default"), (command, done.stdout)
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("record", ['{"generation": "x"}', '{"generation": Infinity}', '{"name": 1}', "[" * 100000],
+                         ids=["generation", "infinity", "name", "nesting"])
+def test_a_subagent_whose_identity_record_cannot_be_read_runs_nothing_rather_than_running_as_the_lead(scene, tmp_path, record):
+    scene.start("rev1")
+    [held] = (tmp_path / "hookstate" / "subagents").glob(hashlib.sha256(b"rev1").hexdigest()[:24] + ".json")
+    held.write_text(record)
+    for command in ("true", "git push --force origin x"):
+        asked = {"tool_name": "Bash", "agent_id": "rev1", "session_id": "sess1", "cwd": str(scene.world.proj.root), "tool_input": {"command": command}}
+        done = scene.hook("claude-bash-guard", asked)
+        assert done.returncode == 2 and not done.stdout.strip(), (command, done.returncode, done.stderr)

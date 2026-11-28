@@ -16,10 +16,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from keyring.errors import KeyringError
 
-from poolhouse import home, keystore, memory, sentinel
+from poolhouse import caller, home, keystore, keystore_guard, memory, sentinel
 from poolhouse.fleet.onboard.signing import SigningKeys
 from poolhouse.keystore import Keystore, Wires
-from poolhouse.sentinel import human
 from poolhouse.sentinel.events import Bus, Event, Severity
 from tests import keystore_support
 from tests.onboard_support import Clock
@@ -183,7 +182,7 @@ def child_env(tmp_path: Path) -> dict[str, str]:
     return {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path), "POOLHOUSE_HOME": str(tmp_path / "home"),
             "PYTHON_KEYRING_BACKEND": "tests.keystore_support.CountingFileRing",
             "POOLHOUSE_TEST_KEYRING": str(tmp_path / "ring.json"), "GO": str(tmp_path / "go"),
-            "POOLHOUSE_NOTIFY": "off", "POOLHOUSE_TEST_KEYRING_DELAY": "0.3"}
+            "POOLHOUSE_TEST_KEYRING_DELAY": "0.3"}
 
 
 def test_six_processes_starting_together_create_one_master(tmp_path):
@@ -197,20 +196,6 @@ def test_six_processes_starting_together_create_one_master(tmp_path):
     calls = Path(f"{tmp_path / 'ring.json'}.calls").read_text().split()
     assert calls.count("set") == 1 and calls.count("get") <= 6 and "delete" not in calls
     assert list(json.loads((tmp_path / "ring.json").read_text())) == [f"poolhouse/master/{keystore.os_user()}"]
-
-
-def test_processes_behind_a_refusal_do_not_ask_again(tmp_path):
-    env = child_env(tmp_path)
-    state = tmp_path / "home" / "keystore"
-    state.mkdir(parents=True)
-    (state / "denied.json").write_text(json.dumps({"until": 4e12, "cause": "KeyringError"}))
-    kids = [subprocess.Popen([sys.executable, "-c", CHILD], env=env, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True) for _ in range(3)]
-    (tmp_path / "go").write_text("go")
-    for kid in kids:
-        _, err = kid.communicate(timeout=120)
-        assert kid.returncode != 0 and "declined" in err
-    assert not Path(f"{tmp_path / 'ring.json'}.calls").exists()
 
 
 def test_forty_processes_starting_together_never_see_busy_and_stay_under_the_read_ceiling(tmp_path):
@@ -232,41 +217,29 @@ def test_forty_processes_starting_together_never_see_busy_and_stay_under_the_rea
 
 
 @pytest.mark.parametrize("error", [KeyringError, OSError])
-def test_a_refusal_is_remembered_and_never_retried_in_a_loop(tmp_path, counting, error):
+def test_a_refusal_holds_back_nothing_the_next_request_asks_the_keystore_again(tmp_path, counting, error):
     clock, bus = Clock(), Bus()
     counting.refuse = error
-    first = make(tmp_path, clock, bus=bus)
-    with pytest.raises(keystore.KeystoreDenied, match="poolhouse-security unlock"):
-        first.subkey("memory", "a")
-    assert counting.calls == ["get"]
-    second = make(tmp_path, clock)
-    for _ in range(50):
-        with pytest.raises(keystore.KeystoreDenied):
-            first.subkey("memory", "a")
-        with pytest.raises(keystore.KeystoreDenied):
-            second.subkey("memory", "a")
-    assert counting.calls == ["get"]
-    clock.advance(keystore.COOLDOWN_S + 1)
-    with pytest.raises(keystore.KeystoreDenied):
-        first.subkey("memory", "a")
-    assert counting.calls == ["get"]
-    with pytest.raises(keystore.KeystoreDenied):
-        second.subkey("memory", "a")
-    assert counting.calls == ["get", "get"]
+    first, second = make(tmp_path, clock, bus=bus), make(tmp_path, clock)
+    for turn in range(6):
+        with pytest.raises(keystore.KeystoreDenied, match="declined") as said:
+            (first if turn % 2 else second).subkey("memory", "a")
+    assert counting.calls == ["get"] * 6, "every request reached the keystore, so the system's own prompt came again at once"
+    assert "minutes" not in str(said.value) and "not ask again" not in str(said.value)
+    assert "poolhouse-security unlock" in str(said.value)
     denied = [e for e in bus.recent(kind="keystore") if e.kind == "keystore.denied"]
-    assert len(denied) == 1 and denied[0].severity.name == "WARNING"
+    assert len(denied) == 3 and {e.severity.name for e in denied} == {"WARNING"}, "each refusal is told to the sentinel, none is swallowed"
+    counting.refuse = None
+    assert first.subkey("memory", "a") and "denied.json" not in {p.name for p in (tmp_path / "ks").iterdir()}
 
 
-def test_unlock_by_a_person_clears_the_refusal(tmp_path, counting):
+def test_a_person_who_answered_the_prompt_later_is_served_with_no_unlock(tmp_path, counting):
     counting.refuse = KeyringError
     ks = make(tmp_path)
     with pytest.raises(keystore.KeystoreDenied):
         ks.subkey("memory", "a")
     counting.refuse = None
-    with pytest.raises(keystore.KeystoreDenied):
-        ks.subkey("memory", "a")
-    assert ks.provision() is True
-    assert ks.subkey("memory", "a") and ks.status()["denied_for_s"] == 0
+    assert ks.subkey("memory", "a") and ks.created is True
 
 
 # -- rate limit -----------------------------------------------------------------------------------
@@ -324,36 +297,51 @@ def test_500_create_and_delete_attempts_stop_at_the_write_ceiling(tmp_path, coun
     assert ks.status()["writes_this_hour"] == 5
 
 
-def test_a_read_after_a_refusal_counts_as_a_retry_against_the_write_ceiling(tmp_path, counting):
-    clock = Clock()
-    wires = Wires(clock=clock, say=Said(), bus=Bus(), interactive=lambda: True, sleep=lambda _s: None)
+def test_a_read_the_keystore_refused_is_not_a_write_and_is_asked_again_every_time(tmp_path, counting):
+    wires = Wires(clock=Clock(), say=Said(), bus=Bus(), interactive=lambda: True, sleep=lambda _s: None)
     Keystore(directory=tmp_path / "ks", wires=wires).subkey("memory", "a")
-    counting.refuse = KeyringError
+    counting.refuse, counting.refuse_ops = KeyringError, {"get"}
     counting.calls.clear()
     outcomes = []
     for _ in range(5):
-        clock.advance(keystore.COOLDOWN_S + 1)
         try:
             Keystore(directory=tmp_path / "ks", write_ceiling=3, wires=wires).subkey("memory", "a")
         except keystore.KeystoreError as err:
             outcomes.append(type(err).__name__)
-    assert counting.count("get") == 3
-    assert outcomes == ["KeystoreDenied"] * 3 + ["KeystoreBusy"] * 2
+    assert counting.count("get") == 5
+    assert outcomes == ["KeystoreDenied"] * 5
+    assert Keystore(directory=tmp_path / "ks", wires=wires).status()["writes_this_hour"] == 1, "only the one creation counted"
 
 
-def test_a_successful_read_clears_the_retry_mark(tmp_path, counting):
-    clock = Clock()
-    make(tmp_path, clock).subkey("memory", "a")
-    counting.refuse = KeyringError
-    with pytest.raises(keystore.KeystoreDenied):
-        make(tmp_path, clock).subkey("memory", "a")
+def test_a_write_the_keystore_refused_changed_nothing_and_does_not_count(tmp_path, counting):
+    ks = make(tmp_path)
+    counting.refuse, counting.refuse_ops = KeyringError, {"set"}
+    for _ in range(keystore.WRITE_CEILING + 3):
+        with pytest.raises(keystore.KeystoreDenied):
+            ks.provision()
+    assert counting.count("set") == keystore.WRITE_CEILING + 3, "each unlock asked the keystore, none was turned away by a count"
+    assert ks.status()["writes_this_hour"] == 0
     counting.refuse = None
-    clock.advance(keystore.COOLDOWN_S + 1)
-    assert make(tmp_path, clock).subkey("memory", "a")
-    assert not (tmp_path / "ks" / "denied.json").exists()
-    before = make(tmp_path, clock).status()["writes_this_hour"]
-    assert make(tmp_path, clock).subkey("memory", "a")
-    assert make(tmp_path, clock).status()["writes_this_hour"] == before
+    assert ks.provision() is True
+
+
+def test_a_person_running_unlock_is_never_turned_away_by_the_read_count(tmp_path, counting):
+    wires = Wires(clock=Clock(), say=Said(), bus=Bus(), interactive=lambda: True, sleep=lambda _s: None)
+    ks = Keystore(directory=tmp_path / "ks", ceiling=1, wires=wires)
+    ks.subkey("memory", "a")
+    ks.lock()
+    with pytest.raises(keystore.KeystoreBusy):
+        ks.subkey("memory", "a")
+    assert ks.provision() is False and counting.count("get") == 2
+
+
+def test_a_refusal_at_a_ceiling_says_what_is_repeating_and_what_to_do_never_only_a_wait(tmp_path, counting):
+    wires = Wires(clock=Clock(), say=Said(), bus=Bus(), interactive=lambda: True, sleep=lambda _s: None)
+    Keystore(directory=tmp_path / "ks", ceiling=1, wires=wires).subkey("memory", "a")
+    with pytest.raises(keystore.KeystoreBusy) as said:
+        Keystore(directory=tmp_path / "ks", ceiling=1, wires=wires).subkey("memory", "a")
+    text = str(said.value)
+    assert "poolhouse-security unlock" in text and "loop" in text and "not ask again" not in text
 
 
 def test_one_instance_locking_and_reading_in_a_loop_is_capped_too(tmp_path, counting):
@@ -371,21 +359,21 @@ def test_one_instance_locking_and_reading_in_a_loop_is_capped_too(tmp_path, coun
 # -- background processes ----------------------------------------------------------------------
 
 
-def test_a_background_process_never_prompts_or_creates(tmp_path, counting):
-    ks = make(tmp_path, person=False)
-    with pytest.raises(keystore.KeystoreLocked, match="poolhouse-security unlock"):
-        ks.subkey("memory", "a")
-    assert counting.calls == [] and counting.held == {}
-
-
-def test_after_unlock_a_background_process_reads_but_still_does_not_create(tmp_path, counting):
-    person = make(tmp_path)
-    key = person.subkey("memory", "a")
+def test_a_background_process_that_finds_no_key_makes_it_itself_with_prompts_forbidden(tmp_path, counting, monkeypatch):
+    asked: list[str] = []
+    monkeypatch.setattr(keystore_guard, "forbid_prompts", lambda: asked.append("forbid") or True)
     background = make(tmp_path, person=False)
-    assert background.subkey("memory", "a") == key
+    key = background.subkey("memory", "a")
+    assert len(key) == 32 and background.created and asked and len(counting.held) == 1
+    assert master_of(counting) and make(tmp_path, person=False).subkey("memory", "a") == key
+
+
+def test_a_key_that_went_missing_is_never_remade_by_a_background_process(tmp_path, counting):
+    person = make(tmp_path)
+    person.subkey("memory", "a")
     counting.held.clear()
-    background.lock()
-    with pytest.raises(keystore.KeystoreLocked):
+    background = make(tmp_path, person=False)
+    with pytest.raises(keystore.KeystoreMissing, match="no longer holds the key"):
         background.subkey("memory", "a")
     assert counting.held == {}
 
@@ -430,37 +418,31 @@ def test_the_person_is_told_once_before_the_first_prompt(tmp_path, counting):
     assert again.lines == []
 
 
-def test_a_refused_background_process_says_nothing_about_a_prompt(tmp_path, counting):
+def test_a_background_process_says_nothing_about_a_prompt_it_will_not_show(tmp_path, counting):
     said = Said()
-    with pytest.raises(keystore.KeystoreLocked):
-        make(tmp_path, person=False, say=said).subkey("memory", "a")
+    make(tmp_path, person=False, say=said).subkey("memory", "a")
     assert said.lines == []
+    assert make(tmp_path, say=said).pending_notice() == keystore.NOTICE
 
 
 # -- the unlock command -----------------------------------------------------------------------
 
 
-@pytest.fixture
-def at_a_terminal(monkeypatch):
-    """Stdin and stdout count as terminals; the agent-marker check stays real."""
-    for name in human.AGENT_MARKERS:
-        monkeypatch.delenv(name, raising=False)
-    real = human.require_person
-    monkeypatch.setattr(human, "require_person", lambda action, terminal=None, env=None: real(action, (True, True), env))
+def audit(event: str) -> list[dict]:
+    return [r for r in caller.audit_rows() if r["event"] == event]
 
 
-def test_unlock_is_for_a_person_at_a_terminal(counting, monkeypatch, capsys):
+def test_unlock_runs_for_a_process_with_no_terminal_and_no_prompt_and_the_audit_says_who(counting, capsys):
     from poolhouse.net import cli
 
-    for marker in human.AGENT_MARKERS:
-        monkeypatch.setenv(marker, "1")
-        assert cli.command(["unlock"]) == 2
-        monkeypatch.delenv(marker)
-    assert cli.command(["unlock"]) == 2
-    assert counting.calls == [] and counting.held == {}
+    assert not caller.is_terminal(sys.stdin) and not caller.is_terminal(sys.stdout) and not caller.marked()
+    assert cli.command(["unlock"]) == 0
+    rows = audit("keystore.unlock")
+    assert len(rows) == 1 and rows[0]["who"].startswith("user ")
+    assert len(counting.held) == 1
 
 
-def test_unlock_makes_the_key_once_and_lets_background_processes_read_it(counting, at_a_terminal, capsys):
+def test_unlock_makes_the_key_once_and_lets_background_processes_read_it(counting, capsys):
     from poolhouse.net import cli
 
     assert cli.command(["unlock", "--json"]) == 0
@@ -472,6 +454,16 @@ def test_unlock_makes_the_key_once_and_lets_background_processes_read_it(countin
     assert background.subkey("memory", "a")
 
 
+@pytest.mark.parametrize("marker", caller.AGENT_MARKERS)
+def test_unlock_by_an_agent_runs_too_and_the_audit_names_the_agent(counting, monkeypatch, marker):
+    from poolhouse.net import cli
+
+    monkeypatch.setenv(marker, "1")
+    assert cli.command(["unlock"]) == 0 and len(counting.held) == 1
+    rows = audit("keystore.unlock")
+    assert len(rows) == 1 and rows[0]["who"].startswith(f"agent {marker}")
+
+
 def test_the_status_command_makes_no_backend_call(counting, capsys):
     from poolhouse.net import cli
 
@@ -480,18 +472,33 @@ def test_the_status_command_makes_no_backend_call(counting, capsys):
     assert counting.calls == []
 
 
-def test_reset_deletes_the_key_after_the_person_types_the_account(counting, at_a_terminal, monkeypatch):
+def test_reset_deletes_the_key_for_a_process_no_agent_started_without_a_typed_account_name(counting, capsys):
     from poolhouse.net import cli
 
     ks = keystore.default()
     ks.subkey("memory", "a")
-    real = human.mint
-    typed = ["wrong"]
-    monkeypatch.setattr(human, "mint", lambda a, s, **kw: real(a, s, typed=lambda _p: typed[0], **kw))
-    assert cli.command(["keystore-reset"]) == 2 and counting.held
-    typed[0] = ks.user
+    assert counting.held and not caller.marked()
     assert cli.command(["keystore-reset"]) == 0 and counting.held == {}
     assert ks.status()["provisioned"] is False
+    rows = audit("ran")
+    assert [r["action"] for r in rows] == ["keystore-reset"] and rows[0]["who"].startswith("user ")
+
+
+@pytest.mark.parametrize("marker", caller.AGENT_MARKERS)
+def test_reset_is_refused_to_an_agent_at_once_and_the_key_stays(counting, monkeypatch, capsys, marker):
+    from poolhouse.net import cli
+
+    ks = keystore.default()
+    ks.subkey("memory", "a")
+    held, calls = dict(counting.held), list(counting.calls)
+    monkeypatch.setenv(marker, "1")
+    assert cli.command(["keystore-reset"]) == 2
+    err = capsys.readouterr().err
+    assert marker in err and "refused to an agent" in err and "deletes the key that wraps every secret" in err
+    assert counting.held == held and counting.calls == calls
+    rows = audit("refused")
+    assert len(rows) == 1 and rows[0]["action"] == "keystore-reset" and rows[0]["who"].startswith(f"agent {marker}")
+    assert audit("ran") == []
 
 
 # -- current memory store ------------------------------------------------------------------------------------

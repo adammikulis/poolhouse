@@ -10,7 +10,6 @@ from test_hub_discover import hf_repo, ollama
 
 from poolhouse import hub
 from poolhouse.hub import hf_cache
-from poolhouse.hub.admission import PERSON
 from poolhouse.hub.probe import GIB, MachineMemory
 from poolhouse.serve import models_cli
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
@@ -62,7 +61,7 @@ def test_snapshot_downloads_a_revisioned_repo_into_the_standard_hub_cache(capsys
                     "--revision", "commit", "--json")
 
     assert code == 0
-    assert seen == [("Cloudflare/clef-flash", {"repo_type": "model", "revision": "commit", "trust": PERSON})]
+    assert seen == [("Cloudflare/clef-flash", {"repo_type": "model", "revision": "commit"})]
     assert json.loads(out) == {"repo": "Cloudflare/clef-flash", "repo_type": "model",
                                "requested_revision": "commit", "resolved_revision": "snapshot",
                                "path": str(tmp_path / "snapshot")}
@@ -96,6 +95,14 @@ def test_fit_prints_the_breakdown_and_a_verdict(machine, capsys):
     assert row["max_context"] == 4096
     _, text = run(capsys, "fit", "thing-Q4_K_M.gguf")
     assert "verdict green" in text and "Weights" in text
+
+
+def test_fit_without_a_context_costs_what_up_would_serve(machine, capsys):
+    from poolhouse.serve import suggest
+
+    _, out = run(capsys, "fit", "thing-Q4_K_M.gguf", "--json")
+    served = suggest.largest_fit(hub.located("thing-Q4_K_M.gguf", loose=True)).context
+    assert json.loads(out)["context"] == served > 0
 
 
 def test_suggest_prints_settings_and_reasons(machine, capsys):

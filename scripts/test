@@ -17,7 +17,7 @@
     scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
     scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | cancel JOB
     scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md);
-                           `poolhouse-test-devices` lists them
+                           `poolhouse test-devices` lists them
 
 A tier run is a background job that the command follows; Ctrl-C cancels it. A run that names test
 files reuses an earlier pass of an unchanged file unless --no-reuse is given (docs/test-reuse.md).
@@ -71,15 +71,17 @@ import testreuse_key
 import testreuse_run
 import testreuse_store
 import testscope
+import testsecrets
 import testselectors
 import testslots
 import testslots_policy
 import testslots_runner
 import testtime
 
+from poolhouse import sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
-from poolhouse.activity.gate import Run, record_run, tree_hash
+from poolhouse.activity.gate import Run, read_counts, record_run, tree_hash
 from poolhouse.board.tasks import Tasks
 from poolhouse.workspace import testboard, testruns
 
@@ -169,13 +171,13 @@ def confining(environment: dict[str, str]) -> bool:
 
 
 def launch(command: list[str], env: dict[str, str] | None = None, tier: str = "", *, artifact_output: bool = False) -> int:
-    """Run pytest in the repository and record its local evidence artifacts."""
-    environment = dict(os.environ if env is None else env)
+    """Run pytest in the repository, without the shell's credentials, and record its local evidence artifacts."""
+    environment = testsecrets.without_credentials(os.environ if env is None else env)
     environment.pop("DEV_TEST_JOB", None)
     given = next((a.split("=", 1)[1] for a in command if a.startswith("--junitxml=")), "")
     artifacts = None
     if confining(environment):
-        from test_kernel_outputs import ArtifactOutputs
+        from testkit.kernel_outputs import ArtifactOutputs
         artifacts = ArtifactOutputs(environment, strict=artifact_output)
         junit = artifacts.directory / "junit.xml"
     elif given:
@@ -242,6 +244,15 @@ def execute_run(command, environment, tier, record: OutputRecord):
         report_run(record, "test: source tree changed during the run; the result does not describe the tree "
                    "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
         status = 4
+    collected_only = "--collect-only" in command   # a collection: it ends well when pytest does, and is evidence of no test
+    if status == 0 and not collected_only:
+        try:
+            counts = read_counts(junit)
+            if not sum(counts.values()) or counts["failed"] or counts["errors"]:
+                raise ValueError("junit does not describe a passing run")
+        except (OSError, ValueError):
+            report_run(record, "test: the run produced no valid junit result")
+            status = 4
     wall = time.monotonic() - began
     phases = testphases.read(phases_file)
     phases_file.unlink(missing_ok=True)
@@ -253,7 +264,10 @@ def execute_run(command, environment, tier, record: OutputRecord):
     kept = os.environ.get("DEV_TEST_JOB")
     if kept and junit.is_file():
         shutil.copy(junit, jobs_store().path(kept) / f"junit-{time.time_ns()}.xml")
-    save_evidence(Run(ROOT, tier, command, junit, status, wall, executed_tree), record)
+    if collected_only:
+        print("test: collected only: no test ran and nothing is recorded as run", flush=True)
+    else:
+        save_evidence(Run(ROOT, tier, command, junit, status, wall, executed_tree), record)
     if failure is not None:
         raise failure
     return status
@@ -420,8 +434,7 @@ def gate_steps(workers: int, rest: list[str]) -> list[tuple[str, list[str]]]:
                                              "tests/test_no_data_files.py", "tests/test_affected_scripts.py",
                                              "tests/test_budget_floors.py",
                                              "tests/test_budget_ratchet.py",
-                                             "tests/test_redteam_human_floor.py",
-                                             "tests/test_requests_floor.py",
+                                             "tests/test_redteam_automatic_floor.py",
                                              "tests/test_onboard_human.py",
                                              "tests/test_cli_reference.py", *rest)]),
     ]
@@ -446,12 +459,10 @@ def gate_lanes(args: argparse.Namespace, named: list[tuple[str, list[str]]]) -> 
     """The structure tests in the first lane (they need the main thread and the broker's slots) and the scripts beside them."""
     steps = []
     for name, command in named:
-        identity = [w for i, w in enumerate(command) if w != "-n" and command[i - 1:i] != ["-n"]]
         if "pytest" in command:
-            steps.append(gaterun.Step(name, lambda c=command: run(c, tier="gate", artifact_output=args.artifact_output),
-                                      identity))
+            steps.append(gaterun.Step(name, lambda c=command: run(c, tier="gate", artifact_output=args.artifact_output)))
         else:
-            steps.append(gaterun.Step(name, lambda n=name, c=command: script_status(n, c), identity))
+            steps.append(gaterun.Step(name, lambda n=name, c=command: script_status(n, c)))
     tests = [s for s in steps if s.name == "structure tests"]
     return [tests, [s for s in steps if s.name != "structure tests"]]
 
@@ -464,8 +475,7 @@ def gate(args: argparse.Namespace, rest: list[str]) -> int:
         return 0
     if failed := build_node():
         return failed
-    held = gaterun.Gate(ROOT, gatescope.base_ref(ROOT, args.base), gaterun.steps_folder(reuse.reuse_base(), testruns.scope(ROOT)),
-                        REUSE["on"])
+    held = gaterun.Gate()
     named = gate_steps(args.workers, rest)
     outcomes = held.run(gate_lanes(args, named))
     order = [name for name, _ in named]
@@ -594,13 +604,25 @@ def doctor_admits(verdict) -> None:
 
 
 def run_owner() -> dict:
-    """The owner of a run this process starts: its workspace identity, or a person's terminal when no agent harness started it.
-
-    An agent with no identity has none, and the job table refuses its run.
-    """
-    if REUSE["agent"].get("id") or testboard.agent_process():
+    """The workspace session or local process that started this run."""
+    if REUSE["agent"].get("id"):
         return REUSE["agent"]
-    return {"id": "person", "parent": "", "source": "terminal"}
+    pid = os.getpid()
+    return {"id": "", "parent": "", "source": "local-process",
+            "pid": pid, "started": testreuse_store.process_start(pid)}
+
+
+def set_session(session, task: str) -> None:
+    """Set the current run's workspace identity and notifications."""
+    REUSE["session"] = session
+    if session is None:
+        REUSE["agent"] = {"id": "", "source": "none"}
+        REUSE["events"] = testboard.Events()
+        os.environ.pop("DEV_TEST_AGENT", None)
+        return
+    REUSE["agent"] = testboard.identity(session)
+    REUSE["events"] = testboard.BoardEvents(session, (lambda: Tasks(session).watchers(task)) if task else None)
+    os.environ["DEV_TEST_AGENT"] = json.dumps({**REUSE["agent"], "job": os.environ.get("DEV_TEST_JOB", "")})
 
 
 def follow(argv: list[str], args: argparse.Namespace) -> int:
@@ -644,7 +666,10 @@ def build_node(files: list[str] | None = None) -> int:
                                                        say=lambda text: print(text, file=sys.stderr, flush=True)))
     except testnode.BuildError as error:
         print(f"test: {error}", file=sys.stderr)
-        return 4
+        if not sandbox.confined():
+            return 4
+        os.environ[testnode.UNBUILT] = "the node binary cannot be built in a coding sandbox, which has no Rust toolchain of the account and no network"
+        print(f"test: {os.environ[testnode.UNBUILT]}: the tests that start one are skipped", file=sys.stderr)
     return 0
 
 
@@ -676,25 +701,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
-    REUSE["on"] = not args.no_reuse
+    REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_JOB"):
         print(NO_REUSE_COST, file=sys.stderr, flush=True)
-    session = testboard.acting()
-    REUSE["session"] = session
-    if session is not None:
-        REUSE["agent"] = testboard.identity(session)
-        REUSE["events"] = testboard.BoardEvents(session, (lambda: Tasks(session).watchers(args.task)) if args.task else None)
-        os.environ["DEV_TEST_AGENT"] = json.dumps({**REUSE["agent"], "job": os.environ.get("DEV_TEST_JOB", "")})
-    else:
-        os.environ.pop("DEV_TEST_AGENT", None)
+    set_session(testboard.acting(), args.task)
     if not os.environ.get("DEV_TEST_JOB"):
         queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
     if args.on:
         if refusal := testscope.tier_refusal(args.tier, rest, ROOT):
             print(f"test: {refusal}", file=sys.stderr)
             return 4
-        import test_on
-        return test_on.main(args, rest, ROOT, lambda tier, file: pytest_command(1, *TIER_FLAGS[tier], file), REUSE["on"])
+        from testkit import on_device
+        return on_device.main(args, rest, ROOT, lambda tier, file: pytest_command(1, *TIER_FLAGS[tier], file), REUSE["on"])
     if args.confine:
         os.environ["DEV_TEST_CONFINE"] = "1"
     if args.artifact_output and args.tier not in ("gate", "all"):
@@ -722,7 +740,7 @@ def main(argv: list[str] | None = None) -> int:
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))
-    if args.tier != "gate" and (failed := build_node(testreuse_run.selectors(command, ROOT))):
+    if args.tier != "gate" and (failed := build_node(testselectors.native_files(rest, ROOT))):
         return failed
     if args.tier == "quick":
         return quick(args, rest)

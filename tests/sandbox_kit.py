@@ -61,6 +61,18 @@ class UnreadableBackend:
         return None
 
 
+class AbsentBackend(UnreadableBackend):
+    """A backend that is not on this host: never available, and never asked to wrap."""
+
+    name = "absent"
+
+    def available(self):
+        return Availability(False, "this backend is not on this host")
+
+    def wrap(self, argv, policy):
+        raise AssertionError("an absent backend is never asked to wrap a command")
+
+
 class UnloggedBackend(UnreadableBackend):
     """A backend that confines nothing and keeps no refusal log by construction."""
 
@@ -407,6 +419,12 @@ def processes():
     for proc in started:
         proc.kill()
         proc.wait()
+
+
+def running(pid: int) -> bool:
+    """Whether ``pid`` is a process that has not ended (one that has ended and not been waited for has)."""
+    state = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def gone_pid() -> int:

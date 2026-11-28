@@ -40,11 +40,9 @@ def checking() -> tuple[Option, ...]:
              help="refuse to start when the estimate -- seconds per question from "
                   "the runs kept of each model, else a guess from its weights, "
                   "times the questions, the askings and the models, plus a load each "
-                  "-- is over this many minutes, unless --yes (default: "
+                  "-- is over this many minutes (default: "
                   "%(default)s, or POOLHOUSE_BENCH_CEILING). A --smoke run is never "
                   "refused. No more eight-hour tests"),
-        flag("--yes", action="store_true",
-             help="run it even when the estimate is over --ceiling"),
         flag("--no-smoke", action="store_true",
              help=f"skip the {SMOKE}-question smoke a real run makes first on the "
                   f"real server and the real store, read back, before its own "
@@ -241,7 +239,8 @@ def drafts_options() -> tuple[Option, ...]:
                   "f16, q4_0); a label ends -kv-TYPE for anything but q8_0 and "
                   "the table's ctx column shows it"),
         flag("--port", type=int, default=8099),
-        flag("--context", type=fitcontext.context_arg, default=32768, metavar="N|fit[:MAX]"),
+        flag("--context", type=fitcontext.context_arg, default=0, metavar="N|fit[:MAX]",
+             help="total context for a --serve'd model (default: fit, the most one user holds)"),
         flag("--parallel", type=int, default=1, metavar="N",
              help="slots for a --serve'd model (default: %(default)s)"),
         flag("--binary", default="", help="a llama-server that reads this model"),
@@ -360,7 +359,7 @@ def sweep_options() -> tuple[Option, ...]:
                   "else started -- which leaves the starting, stopping and waiting "
                   "to a shell loop that dies with its terminal"),
         flag("--context", type=fitcontext.context_arg, default=0, metavar="N|fit[:MAX]",
-             help="total context for a --serve'd model (default: 32768 per slot); "
+             help="total context for a --serve'd model (default: fit); "
                   "fit is the most one user holds on this machine for each model, "
                   "its cache type and --parallel, a tenth short of it, and at most "
                   "the model's own context or MAX"),
@@ -579,11 +578,9 @@ def forget_options() -> tuple[Option, ...]:
     """``forget``: delete kept runs, the empty ones or one label's."""
     return (
         flag("label", nargs="?", default="",
-             help="delete every run kept under this label (needs --yes)"),
+             help="delete every run kept under this label"),
         flag("--empty", action="store_true",
              help="delete every run that reads back as nothing"),
-        flag("--yes", action="store_true",
-             help="really delete a label's runs; without it they are only listed"),
         flag("--kept", default=str(bench.home_dir() / "runs.ladybug"),
              help="the store the runs are in (default: %(default)s)"),
     )
@@ -623,9 +620,6 @@ def queue_options() -> tuple[Option, ...]:
              help="skip every step whose label the runs store already holds "
                   "since this queue's start, so a queue stopped half-way does "
                   "not measure the first half again"),
-        flag("--yes", action="store_true",
-             help="the go-ahead, passed to every step that takes one, so a run "
-                  "over its ceiling is not refused into a log nobody is watching"),
         flag("--ceiling", type=float, default=0.0, metavar="MINUTES",
              help="pass this ceiling to every step that does not name its own "
                   "(default: each step's own)"),
@@ -658,7 +652,7 @@ def tree_options() -> tuple[Option, ...]:
              help="speed: MLX in this process, llama.cpp leased through the broker"),
         flag("--gguf", default="Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
              help="speed: the llama.cpp model"),
-        flag("--gguf-mtp", default="mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf",
+        flag("--gguf-mtp", default="mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
              help="speed: the llama.cpp MTP head"),
         flag("--draft-max", type=int, default=4, help="speed: llama.cpp MTP depth (default: 4)"),
         flag("--context", type=int, default=16384, help="speed: llama.cpp context"),

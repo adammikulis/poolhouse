@@ -54,7 +54,7 @@ def test_drone_install_is_scoped_and_does_not_change_default_packages(monkeypatc
 
     monkeypatch.setattr(Environment, 'pip', pip)
     monkeypatch.setattr(Environment, 'wheels', wheels)
-    monkeypatch.setattr('poolhouse.fleet.environment.compute_artifact.install', install_companion)
+    monkeypatch.setattr('poolhouse.fleet.environment.compute_install.install', install_companion)
     assert environment.install(['gym-drone']) == {'gym-drone': {'ok': True}}
     assert companions == [(target.python, artifacts)]
     assert made == [(tmp_path / 'simulators/gym-drone/env', '3.12')]
@@ -74,7 +74,7 @@ def test_incompatible_version_uses_matching_host_or_standalone(monkeypatch, tmp_
     monkeypatch.setattr('poolhouse.fleet.environment.subprocess.run',
                         lambda args, **kwargs: paths.append(args) or subprocess.CompletedProcess(args, 0))
     environment.create()
-    assert paths == [[str(executable), '-m', 'venv', str(environment.path)]]
+    assert paths == [[str(executable), '-I', '-m', 'venv', str(environment.path)]]
 
 
 def test_scoped_readiness_and_uninstall_preserve_other_environment(monkeypatch, tmp_path):

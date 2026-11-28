@@ -11,14 +11,22 @@ the models, the conversations and the measurements are invented in ``tmp_path``.
 from __future__ import annotations
 
 import pytest
+from extras import optional
 
-pw = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
+pw = optional("playwright.sync_api")
 
 #: Every test here launches headless Chromium and drives a real page.
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")]
+pytest_plugins = ("testfarm_kit", "extras")  # the `node_binary` fixture the founded-pool tests use
 
-from launch_support import sign_in  # noqa: E402
-from test_fleet_ui import WORDS, Serving, nobody_else_is_on_the_network  # noqa: E402, F401
+from computers_kit import computers  # noqa: E402
+from launch_support import hand_typed, sign_in  # noqa: E402
+from test_fleet_ui import Serving  # noqa: E402
+from test_fleet_ui_founded import (  # noqa: E402, F401  (founded_node and governed are fixtures)
+    founded_node,
+    gated,
+    governed,
+)
 
 #: where each screen is reached from the workspace rail
 RAIL = {"Chat": "#nav-tabs a[data-workspace='conversations']", "Studio": "#nav-tabs a[data-workspace='studio']",
@@ -95,32 +103,30 @@ def daemon(tmp_path, monkeypatch):
 
 @pytest.fixture
 def joined(daemon):
-    """That daemon, in a pool, with a session cookie for the browser."""
+    """That daemon, finished with setup, with a session cookie for the browser."""
     daemon.cookie = sign_in(daemon)
-    daemon.call("/ui/setup/join", method="POST", cookie=daemon.cookie,
-                body={"passphrase": WORDS, "group": "home"})
     daemon.ui.setup_finished()
     return daemon
 
 
 @pytest.fixture
 def with_members(joined):
-    """One invented machine on the LAN, so the pool view has a card to draw.
+    """One invented machine in the pool, so the pool view has a card to draw.
 
-    The route still assembles the answer; only the multicast sweep is stood in for,
+    The route still assembles the answer; only the node's list of other devices is stood in for,
     because a test has no second machine.
     """
-    joined.ui.members = lambda force=False: [{
-        "name": "greenhollow", "port": 8770, "host": "10.0.0.9",
-        "base_url": "http://10.0.0.9:8770", "is_self": False, "pools": ["home"],
-        "slots": 4, "free": 1, "queued": 2, "busy": False,
-        "device": {"vendor": "nvidia", "cuda": True, "gpu": "Marrowgate 5000",
-                   "cpus": 16, "ram_gb": 64.0, "ram_used_gb": 20.0, "cpu_pct": 41.0,
-                   "vram_total_gb": 24.0, "vram_free_gb": 6.0, "gpu_util_pct": 88.0,
-                   "temp_c": 79.0, "clock_mhz": 2400, "power_w": 310.5,
-                   "throttled": True, "labels": ["train"], "speech": ["asr", "vad"],
-                   "models": [{"name": "thornfield-8B-Q4_K_M.gguf"}]},
-    }]
+    from poolhouse.fleet import roster
+
+    device = {"vendor": "nvidia", "cuda": True, "gpu": "Marrowgate 5000",
+              "cpus": 16, "ram_gb": 64.0, "ram_used_gb": 20.0, "cpu_pct": 41.0,
+              "vram_total_gb": 24.0, "vram_free_gb": 6.0, "gpu_util_pct": 88.0,
+              "temp_c": 79.0, "clock_mhz": 2400, "power_w": 310.5,
+              "throttled": True, "labels": ["train"], "speech": ["asr", "vad"],
+              "models": [{"name": "thornfield-8B-Q4_K_M.gguf"}],
+              "slots": 4, "free": 1, "queued": 2, "busy": False}
+    row = {**roster.describe("greenhollow", "http://10.0.0.9:8770", "machine-green", device), "pools": ["home"]}
+    joined.ui.members = lambda force=False: [row]
     return joined
 
 
@@ -176,21 +182,82 @@ class TestFirstRun:
         page.fill("#setup-device-name", "quillhaven")
         page.get_by_role("button", name="Continue", exact=True).click()
         page.get_by_role("heading", name="Make this device ready", exact=True).wait_for()
-        assert page.get_by_role("button", name="Set up models later", exact=True).is_visible()
+        page.get_by_role("button", name="Set up models later", exact=True).wait_for()
         assert daemon.ui.name == "quillhaven"
-        assert page.locator("#setup-pool-passphrase").count() == 0
+        assert page.locator("#setup-invitation-only").count() == 0
         assert not errors
 
-    def test_a_short_passphrase_cannot_be_joined_with(self, daemon, open_page):
+    def test_joining_another_pool_asks_for_an_address_and_a_code(self, daemon, open_page):
         page, errors = open_page(daemon)
         page.get_by_text("Join another pool", exact=True).click()
-        page.wait_for_selector("#setup-pool-passphrase")
-        page.fill("#setup-pool-name", "default")
-        page.fill("#setup-pool-passphrase", "abc")
-        assert page.get_by_role("button", name="Join existing pool", exact=True).is_disabled()
-        page.fill("#setup-pool-passphrase", "correct horse battery")
-        assert page.get_by_role("button", name="Join existing pool", exact=True).is_enabled()
+        page.wait_for_selector("#pool-join-host")
+        join = page.get_by_role("button", name="Join that pool", exact=True)
+        assert join.is_disabled()
+        page.fill("#pool-join-host", "192.0.2.7")
+        page.fill("#pool-join-code-in", "a code")
+        assert join.is_enabled()
         assert not errors
+
+    def test_an_open_pool_is_joined_with_a_fingerprint_instead_of_a_code(self, daemon, open_page):
+        page, errors = open_page(daemon)
+        page.get_by_text("Join another pool", exact=True).click()
+        page.fill("#pool-join-host", "192.0.2.7")
+        page.get_by_text("Join an open pool without a code", exact=True).click()
+        join = page.get_by_role("button", name="Join that pool", exact=True)
+        page.fill("#pool-join-fingerprint-in", "AB" * 32)
+        assert join.is_enabled()
+        page.fill("#pool-join-code-in", "a code")
+        assert join.is_disabled(), "a code or a fingerprint, not both"
+        page.fill("#pool-join-code-in", "")
+        page.route("**/ui/pool/join", lambda route: route.fulfill(status=400, json={"error": "Fixture stops before joining"}))
+        with page.expect_request("**/ui/pool/join") as sent:
+            join.click()
+        assert sent.value.post_data_json == {"host": "192.0.2.7", "fingerprint": "ab" * 32}
+        assert not errors
+
+    def test_a_pool_made_on_the_first_screen_is_shown_with_a_code_and_an_address(self, node_binary, monkeypatch, tmp_path, open_page):
+        with computers(node_binary, monkeypatch, "127.0.0.1") as (a,):
+            a.use()
+            served = gated(Serving(tmp_path))  # as the app: a founded pool asks for the session the window holds
+            try:
+                page, errors = open_page(served)
+                page.fill("#setup-device-name", "the desk computer")
+                page.get_by_text("Join another pool", exact=True).click()
+                page.fill("#pool-found-name", "home")
+                page.get_by_role("button", name="Found this pool", exact=True).click()
+                page.locator("#first-run").get_by_text("Connected to home.", exact=True).wait_for()
+                assert page.locator("#pool-found-form").count() == 0
+                page.get_by_role("button", name="Add a device", exact=True).click()
+                page.wait_for_selector("#pool-join-code")
+                assert page.locator("#pool-join-address").inner_text() == f"127.0.0.1:{a.port}"
+                assert "approve" not in page.locator("#first-run").inner_text().lower()
+                assert a.names() == {"the desk computer"}
+                assert not errors
+            finally:
+                served.close()
+
+    def test_a_pool_joined_on_the_first_screen_is_shown_at_once(self, node_binary, monkeypatch, tmp_path, open_page):
+        from poolhouse import api
+
+        with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
+            a.use()
+            api.pool.found("home")
+            made = api.pool.add_device()
+            b.use()
+            served = gated(Serving(tmp_path))  # as the app: a founded pool asks for the session the window holds
+            try:
+                page, errors = open_page(served)
+                page.fill("#setup-device-name", "the travel laptop")
+                page.get_by_text("Join another pool", exact=True).click()
+                page.fill("#pool-join-host", made["addresses"][0])
+                page.fill("#pool-join-code-in", made["code"])
+                page.get_by_role("button", name="Join that pool", exact=True).click()
+                page.locator("#first-run").get_by_text("Connected to home.", exact=True).wait_for()
+                assert "starts its own private pool" not in page.locator("#first-run").inner_text()
+                assert "the travel laptop" in a.names()
+                assert not errors
+            finally:
+                served.close()
 
     @pytest.mark.parametrize("accelerator", [False, True])
     def test_setup_uses_actual_capabilities_without_a_train_prepare_choice(self, daemon, open_page, accelerator):
@@ -216,58 +283,10 @@ class TestFirstRun:
         assert daemon.ui.settings.on_paused == "stop" and daemon.ui.settings.autostart == "manual"
         assert not errors
 
-    def test_manual_pool_connection_stays_available_without_a_separate_step(self, daemon, open_page, monkeypatch):
-        from poolhouse.fleet import automatic_pools
-        from poolhouse.fleet.discovery import memberships
-        monkeypatch.setattr(automatic_pools, "offers", lambda port=None: [])
-        page, errors = open_page(daemon)
-        page.get_by_text("Join another pool", exact=True).click()
-        page.select_option("#setup-pool-action", "create")
-        page.fill("#setup-pool-name", "private-lab")
-        page.fill("#setup-pool-passphrase", WORDS)
-        page.get_by_role("button", name="Create new pool", exact=True).click()
-        page.wait_for_selector("#first-run .ok:has-text('Created')")
-        assert memberships(daemon.keyfile)[0].selection == "manual"
-        assert page.get_by_role("heading", name="Welcome to Poolhouse", exact=True).is_visible()
-        assert not errors
-
-    def test_fresh_automatic_device_can_require_explicit_invitations(self, daemon, open_page, monkeypatch):
-        from poolhouse.fleet import automatic_pools
-        from poolhouse.fleet.discovery import memberships
-        monkeypatch.setattr(automatic_pools, "offers", lambda port=None: [])
-        automatic_pools.ensure(daemon.keyfile, mode="dev")
-        page, errors = open_page(daemon)
-        page.get_by_text("Connection options", exact=True).click()
-        page.check("#setup-invitation-only")
-        page.get_by_role("button", name="Continue", exact=True).click()
-        page.get_by_role("heading", name="Make this device ready", exact=True).wait_for()
-        assert memberships(daemon.keyfile) == []
-        assert daemon.ui.settings.pool_mode == "prod"
-        assert not errors
-
-    def test_pool_controls_can_return_to_auto_after_leaving_all_pools(self, daemon, open_page, monkeypatch):
-        from poolhouse.fleet import automatic_pools
-        from poolhouse.fleet.discovery import memberships
-        monkeypatch.setattr(automatic_pools, "offers", lambda port=None: [])
-        page, errors = open_page(daemon)
-        page.get_by_role("button", name="Continue", exact=True).click()
-        page.get_by_role("heading", name="Make this device ready", exact=True).wait_for()
-        page.get_by_role("button", name="Set up models later", exact=True).click()
-        page.wait_for_url("**/#chat")
-        page.click(RAIL["Pool"])
-        connections(page)
-        page.click("#pool-joined button:has-text('Leave')")
-        page.wait_for_selector("#pool-joined button:has-text('Connect automatically')")
-        assert not memberships(daemon.keyfile)
-        page.click("#pool-joined button:has-text('Connect automatically')")
-        page.wait_for_selector("#pool-joined .row")
-        assert memberships(daemon.keyfile)[0].selection == "automatic"
-        assert not errors
-
     def test_deferred_setup_preserves_an_existing_runtime_install(self, daemon, open_page, monkeypatch):
         import threading
 
-        from poolhouse.fleet import automatic_pools, llama
+        from poolhouse.fleet import llama
         from poolhouse.fleet.setup_jobs import jobs, server
         entered, release = threading.Event(), threading.Event()
         def install(root, **options):
@@ -276,7 +295,6 @@ class TestFirstRun:
             assert release.wait(20)
             return root / "managed-server"
         monkeypatch.setattr(llama, "ensure_server", install)
-        monkeypatch.setattr(automatic_pools, "offers", lambda port=None: [])
         job = jobs(daemon.ui).start("server", {}, lambda progress: server(daemon.ui, progress))
         page, errors = open_page(daemon)
         try:
@@ -298,28 +316,14 @@ class TestFirstRun:
 
 # -- signing in --------------------------------------------------------------------------
 class TestSigningIn:
-    def test_a_pool_asks_for_its_passphrase(self, joined, open_page):
-        page, errors = open_page(joined)
-        page.wait_for_selector("#signin:not([hidden])")
-        assert "passphrase" in page.locator("#signin .sub").inner_text()
-        assert not errors
-
-    def test_the_wrong_words_are_refused_and_the_right_ones_open_the_pool(
-            self, joined, open_page):
-        page, errors = open_page(joined)
-        page.wait_for_selector("#signin:not([hidden])")
-        page.fill("#p", "not the passphrase")
-        page.click("#signin-go")
-        page.wait_for_selector("#signin-note .err")
-        assert "match" in page.locator("#signin-note .err").inner_text()
-
-        page.fill("#p", WORDS)
-        page.click("#signin-go")
-        # Completed onboarding returns to the default Studio workspace.
-        page.wait_for_selector(".studio-workspace:not([hidden])")
-        page.click(RAIL["Pool"])
-        page.wait_for_selector("#pool:not([hidden])")
-        assert page.locator("#pool h1").inner_text() == "Devices"
+    @pytest.mark.slow
+    def test_a_founded_pool_sends_this_computers_own_window_to_reconnect(self, governed, daemon, open_page):  # noqa: F811
+        gated(daemon)
+        with hand_typed():
+            page, errors = open_page(daemon)
+        page.wait_for_selector("#launch-needed:not([hidden])")
+        assert "Open the Poolhouse app" in page.locator("#launch-needed .sub").inner_text()
+        assert page.locator("input[type=password]").count() == 0
         assert not errors
 
 
@@ -352,12 +356,77 @@ class TestThePoolView:
         assert "3/4" in page.locator("#pool-stat").inner_text()
         assert not errors
 
-    def test_the_pool_it_is_in_is_listed_with_a_way_out(self, joined, open_page):
+    def test_with_no_node_answering_the_connections_say_so_and_offer_the_pool_actions(self, joined, open_page):
         page, errors = open_page(joined, cookie=joined.cookie)
-        connections(page)
-        assert "home" in page.locator("#pool-joined").inner_text()
-        assert page.locator("#pool-joined button:has-text('Leave')").count() == 1
+        connections_section = page.locator("pool-view details.pool-connections")
+        connections_section.locator("summary").click()
+        page.wait_for_selector("#pool-joined .err")
+        assert "No node answers" in page.locator("#pool-joined").inner_text()
+        assert page.locator("#pool-joined #pool-add-form").count() == 1
+        assert page.locator("#pool-joined #pool-join-form").count() == 1
         assert not errors
+
+    @pytest.mark.slow
+    def test_the_pool_it_is_in_is_listed_with_a_way_out(self, governed, daemon, open_page):  # noqa: F811
+        gated(daemon)
+        daemon.cookie = sign_in(daemon)
+        daemon.ui.setup_finished()
+        page, errors = open_page(daemon, cookie=daemon.cookie)
+        connections(page)
+        assert daemon.ui.group() in page.locator("#pool-joined").inner_text()
+        assert page.locator("#pool-joined button:has-text('Leave')").count() == 1
+        assert page.locator("#pool-found-form").count() == 0, "a founded pool is not founded again"
+        assert not errors
+
+    def test_sharing_boards_names_the_other_computer_by_its_fingerprint_words(self, node_binary, monkeypatch, tmp_path, open_page):
+        from poolhouse import api
+
+        with computers(node_binary, monkeypatch, "127.0.0.1", "127.0.0.1") as (a, b):
+            a.use()
+            api.pool.found("home", "open")
+            made = api.pool.add_device()
+            b.use()
+            api.pool.join(made["addresses"][0], fingerprint=made["fingerprint"])
+            theirs = api.pool.status().words  # what the screen of the computer that joined shows
+            a.use()
+            served = gated(Serving(tmp_path))
+            try:
+                served.cookie = sign_in(served)
+                served.ui.setup_finished()
+                page, errors = open_page(served, cookie=served.cookie)
+                connections(page)
+                row = page.locator("#pool-joined .row", has=page.get_by_role("button", name="Share boards", exact=True))
+                assert theirs in row.inner_text(), "the name is the other computer's choice; the words are compared with its screen"
+                assert not errors
+            finally:
+                served.close()
+
+    def test_a_code_on_show_stays_while_the_screen_draws_the_pool_again(self, node_binary, monkeypatch, tmp_path, open_page):
+        from poolhouse import api
+
+        with computers(node_binary, monkeypatch, "127.0.0.1") as (a,):
+            a.use()
+            api.pool.found("home")
+            served = gated(Serving(tmp_path))
+            try:
+                served.cookie = sign_in(served)
+                served.ui.setup_finished()
+                page, errors = open_page(served, cookie=served.cookie)
+                connections(page)
+                page.fill("#pool-join-host", "192.0.2.7")
+                page.get_by_role("button", name="Add a device", exact=True).click()
+                page.wait_for_selector("#pool-join-code")
+                shown = page.locator("#pool-join-code").inner_text()
+                for _ in range(2):  # the screen reads the pool every few seconds, and the open window changes what it reads
+                    with page.expect_response(lambda r: r.url.endswith("/ui/pool"), timeout=15_000):
+                        pass
+                page.wait_for_timeout(500)
+                assert page.locator("#pool-join-code").inner_text() == shown
+                assert page.locator("#pool-join-address").inner_text() == f"127.0.0.1:{a.port}"
+                assert page.locator("#pool-join-host").input_value() == "192.0.2.7"
+                assert not errors
+            finally:
+                served.close()
 
     def test_benchmark_options_are_explicit_and_no_command_is_shown(self, joined, open_page):
         page, errors = open_page(joined, cookie=joined.cookie)
@@ -384,7 +453,7 @@ class TestTheChatView:
         pw.expect(page.locator("#chat-send")).to_be_hidden()
         assert not errors
 
-    def test_a_kept_conversation_is_listed_and_opens(self, joined, open_page):
+    def test_a_kept_conversation_is_listed_and_opens(self, governed, joined, open_page):  # noqa: F811
         joined.call("/ui/conversations", method="POST", cookie=joined.cookie,
                     headers={"Origin": f"http://127.0.0.1:{joined.port}", "Sec-Fetch-Site": "same-origin"},
                     body={"operation_id": "a" * 32, "model": "thornfield-8B", "title": "about the roof"})
@@ -396,7 +465,7 @@ class TestTheChatView:
         page.wait_for_selector("#chat-list .chatrow.on")
         assert not errors
 
-    def test_deleting_one_takes_it_off_the_list(self, joined, open_page):
+    def test_deleting_one_takes_it_off_the_list(self, governed, joined, open_page):  # noqa: F811
         joined.call("/ui/conversations", method="POST", cookie=joined.cookie,
                     headers={"Origin": f"http://127.0.0.1:{joined.port}", "Sec-Fetch-Site": "same-origin"},
                     body={"operation_id": "a" * 32, "model": "thornfield-8B", "title": "about the roof"})
@@ -638,9 +707,12 @@ class TestClosingTheWindow:
         assert "Stays reachable" in page.locator("#close-background-d").inner_text()
         assert not errors
 
-    def test_a_machine_in_a_pool_is_told_what_the_others_lose(self, joined,
-                                                                 open_page):
-        page, errors = open_page(joined, cookie=joined.cookie)
+    @pytest.mark.slow
+    def test_a_machine_in_a_pool_is_told_what_the_others_lose(self, governed, daemon, open_page):  # noqa: F811
+        gated(daemon)
+        daemon.cookie = sign_in(daemon)
+        daemon.ui.setup_finished()
+        page, errors = open_page(daemon, cookie=daemon.cookie)
         page.wait_for_function("() => typeof window.poolhouseAskOnClose === 'function'")
 
         page.evaluate("window.poolhouseAskOnClose()")

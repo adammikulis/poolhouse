@@ -16,10 +16,10 @@ use serde_json::{json, Map, Value};
 use crate::approvals::calls::pending;
 use crate::approvals::decide::{decide, sweep, view, Decision};
 use crate::error::{Error, Result};
+use crate::gate::{Gate, Permit, Timed};
 use crate::grants::authority::Authority;
 use crate::node::Node;
-use crate::phone::enrol::{ask_to_remove, enrol, make_offer_from_phone, offer_is_live};
-use crate::phone::gate::{Gate, Permit};
+use crate::phone::enrol::{ask_to_remove, enrol, make_offer_from_phone, offer_open_for_another};
 use crate::phone::{shown, ACTIVE, PENDING};
 
 const MOST_HEAD: usize = 16 * 1024;
@@ -27,7 +27,6 @@ const MOST_BODY: usize = 64 * 1024;
 const MOST_CONNECTIONS: usize = 48;
 /// The most connections one address holds, and the last connections kept for addresses a phone answered from (`gate`).
 const MOST_PER_ADDRESS: usize = 6;
-const MOST_CODES_PER_PHONE: usize = 3;
 const MOST_TRIES_PER_ADDRESS: usize = 60;
 const RESERVED: usize = 8;
 /// How long the handshake and the request may take together, and the answer to be written.
@@ -72,11 +71,12 @@ fn reads(node: &Node, id: &str) -> bool {
 fn list(node: &mut Node, me: &str) -> Value {
     let now = node.now_ms();
     let mut shown_now = if reads(node, me) { pending(node) } else { Vec::new() };
-    let mut done: Vec<&crate::approvals::Approval> = if reads(node, me) { node.approvals.all().iter().filter(|a| !a.live()).collect() } else { Vec::new() };
+    let mut done: Vec<&crate::approvals::Approval> = if reads(node, me) { node.approvals.all().iter().filter(|a| !a.pending()).collect() } else { Vec::new() };
     done.sort_by_key(|a| std::cmp::Reverse(a.seq));
     shown_now.extend(done.into_iter().take(RECENT).map(|a| view(node, a)));
-    json!({"approvals": shown_now, "phones": node.phones.all().filter(|p| p.state != crate::phone::REMOVED).map(|p| shown(p, me)).collect::<Vec<_>>(),
-           "version": node.approvals.version(), "now_ms": now, "device": node.cert.fingerprint(), "policy": node.members.policy.name()})
+    let blocks = if reads(node, me) && !node.answered.uncertain() { node.answered.blocks(now) } else { Default::default() };
+    json!({"approvals": shown_now, "blocks": blocks, "phones": node.phones.all().filter(|p| p.state != crate::phone::REMOVED).map(|p| shown(p, me)).collect::<Vec<_>>(),
+           "blocks_unavailable": reads(node, me) && node.answered.uncertain(), "version": node.approvals.version(), "now_ms": now, "device": node.cert.fingerprint(), "policy": node.members.policy.name()})
 }
 
 /// The phone ``id`` is added and not removed: a phone removed while its request was between two locks does nothing more.
@@ -107,18 +107,11 @@ fn wait(node: &Mutex<Node>, me: &str, p: &Map<String, Value>) -> Result<Value> {
 
 /// A code for a further phone, asked for by the phone ``id``; the request to approve the phone it adds says which phone made the code.
 fn offer(node: &mut Node, id: &str) -> Result<Value> {
-    if offer_is_live(node, node.now_ms()) {
-        return Err(Error::Denied("A code for a phone is already waiting to be scanned; use it or wait for it to run out.".into()));
-    }
+    offer_open_for_another(node, "", node.now_ms())?;
     let Some(maker) = node.phones.get(id).map(|f| (f.fingerprint.clone(), f.name.clone())) else { return Err(Error::Denied("This phone is not added to this device, or it was removed.".into())) };
     if !Authority::of(node).decides(&maker.0) {
         return Err(Error::Denied("Only an admin's phone makes a code for another phone.".into()));
     }
-    let key = format!("phone offer {id}");
-    if !node.rates.permits(&key, MOST_CODES_PER_PHONE, Duration::from_secs(3600)) {
-        return Err(crate::limits::floor("This phone has asked for as many codes as it may; try again later."));
-    }
-    node.rates.record(&key, Duration::from_secs(3600));
     let by = format!("the phone {}", maker.1);
     let now = node.now_ms();
     let secret = make_offer_from_phone(node, now, &by, &maker.0)?;
@@ -140,7 +133,28 @@ fn phone_op(node: &Mutex<Node>, id: &str, op: &str, p: &Map<String, Value>) -> R
     match op {
         "status" => Ok(json!({"state": ACTIVE})),
         "list" => Ok(list(&mut n, id)),
-        "get" => n.approvals.get(text(p, "id")).filter(|a| a.state != crate::approvals::HELD && reads(&n, id)).cloned().map(|a| view(&n, &a)).ok_or_else(|| Error::Invalid("There is no request with that id.".into())),
+        "get" => n.approvals.get(text(p, "id")).filter(|a| reads(&n, id)).cloned().map(|a| view(&n, &a)).ok_or_else(|| Error::Invalid("There is no request with that id.".into())),
+        "block_lift_offer" => {
+            if !reads(&n, id) { return Err(Error::Denied("Only an admin phone can lift a block.".into())); }
+            let key = n.phones.get(id).unwrap().fingerprint.clone();
+            let authority = crate::approvals::challenge::lift_authority(&n);
+            let (nonce, lift) = n.answered.offer_lift(text(p, "who"), &key, &authority, now, crate::approvals::answered::LIFT_TTL_MS)?;
+            Ok(json!({"v": 1, "op": "block_lift", "node": n.cert.fingerprint(), "nonce": nonce, "who": lift.who,
+                "until_ms": lift.until_ms, "expires_ms": lift.expires_ms, "key": lift.key, "authority": lift.authority}))
+        }
+        "block_lift" => {
+            if !reads(&n, id) { return Err(Error::Denied("Only an admin phone can lift a block.".into())); }
+            let key = n.phones.get(id).unwrap().fingerprint.clone();
+            let nonce = text(p, "nonce");
+            let lift = n.answered.lift_challenge(nonce, now).ok_or_else(|| Error::Denied("That block lift has expired or was already used.".into()))?;
+            if lift.key != key || lift.authority != crate::approvals::challenge::lift_authority(&n) || !n.persons.signed(&key, &crate::approvals::challenge::lift_bytes(&n.cert.fingerprint(), nonce, &lift), text(p, "sig")) {
+                return Err(Error::Denied("That signature does not approve this block lift.".into()));
+            }
+            if !n.answered.lift(nonce, now)? { return Err(Error::Denied("That block lift has expired or was already used.".into())); }
+            n.approvals.notify_change();
+            let _ = n.record_event("approval.block_lifted", &lift.who, "a person lifted the block");
+            Ok(json!({"lifted": true}))
+        }
         "phones" => Ok(json!({"phones": n.phones.all().filter(|f| f.state != crate::phone::REMOVED).map(|f| shown(f, id)).collect::<Vec<_>>()})),
         "push" => {
             let endpoint = text(p, "endpoint");
@@ -265,46 +279,10 @@ fn write_response<S: Write>(s: &mut S, status: u16, body: &Value) -> std::io::Re
     s.flush()
 }
 
-/// A connection with a deadline on the whole of a stage, not on each read: a host that sends a byte every few seconds is cut off
-/// all the same.
-struct Timed {
-    tcp: TcpStream,
-    until: Instant,
-}
-
-impl Timed {
-    fn arm(&mut self, span: Duration) {
-        self.until = Instant::now() + span;
-    }
-
-    fn left(&self) -> std::io::Result<Duration> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() { Err(std::io::ErrorKind::TimedOut.into()) } else { Ok(left) }
-    }
-}
-
-impl Read for Timed {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.tcp.set_read_timeout(Some(self.left()?))?;
-        self.tcp.read(buf)
-    }
-}
-
-impl Write for Timed {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.tcp.set_write_timeout(Some(self.left()?))?;
-        self.tcp.write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.tcp.flush()
-    }
-}
-
 fn serve_one(node: &Mutex<Node>, config: Arc<ServerConfig>, tcp: TcpStream, place: &Permit) -> Result<()> {
     let ip = tcp.peer_addr()?.ip();
     let mut conn = ServerConnection::new(config).map_err(|e| Error::Invalid(format!("tls: {e}")))?;
-    let mut tcp = Timed { tcp, until: Instant::now() + HEAR_FOR };
+    let mut tcp = Timed::within(tcp, HEAR_FOR);
     while conn.is_handshaking() {
         conn.complete_io(&mut tcp).map_err(|e| Error::Denied(format!("the handshake failed: {e}")))?;
     }
@@ -313,7 +291,8 @@ fn serve_one(node: &Mutex<Node>, config: Arc<ServerConfig>, tcp: TcpStream, plac
         Ok((method, path, token, body)) => {
             let reply = handle(node, ip, &method, &path, &token, &body);
             if reply.1["ok"] == json!(true) && path != "/phone/v1/hello" {
-                place.vouch();
+                // The endpoint forgets no phone before its hour is out, so which one answered is not told apart.
+                place.vouch("phone");
             }
             reply
         }
@@ -355,7 +334,8 @@ pub(crate) fn start_locked(held: &mut Node, node: Arc<Mutex<Node>>, listen: Sock
                     let Some(place) = gate.enter(from.ip()) else { continue };
                     let _ = tcp.set_nonblocking(false);
                     let (node, config) = (node.clone(), config.clone());
-                    std::thread::spawn(move || {
+                    // A connection no thread can be started for is closed.
+                    let _ = std::thread::Builder::new().name("phone".into()).spawn(move || {
                         let _ = serve_one(&node, config, tcp, &place);
                     });
                 }
@@ -404,43 +384,5 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(node.lock().unwrap().phone_port, 0, "stopped endpoint is not advertised");
-    }
-
-    fn connected() -> (TcpStream, TcpStream) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        (client, listener.accept().unwrap().0)
-    }
-
-    #[test]
-    fn a_peer_that_says_nothing_is_cut_off_at_the_deadline() {
-        let (_client, server) = connected();
-        let mut timed = Timed { tcp: server, until: Instant::now() + Duration::from_millis(300) };
-        let began = Instant::now();
-        assert!(timed.read(&mut [0u8; 16]).is_err());
-        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
-    }
-
-    #[test]
-    fn a_peer_that_sends_a_byte_at_a_time_is_cut_off_at_the_same_deadline() {
-        let (client, server) = connected();
-        let sender = std::thread::spawn(move || {
-            let mut client = client;
-            for _ in 0..40 {
-                if client.write_all(b"x").is_err() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        });
-        let mut timed = Timed { tcp: server, until: Instant::now() + Duration::from_millis(600) };
-        let (began, mut got) = (Instant::now(), 0);
-        while let Ok(n) = timed.read(&mut [0u8; 16]) {
-            got += n;
-            assert!(n > 0, "the peer did not close");
-        }
-        assert!(began.elapsed() < Duration::from_millis(1500) && (3..15).contains(&got), "{:?} {got}", began.elapsed());
-        drop(timed);
-        sender.join().unwrap();
     }
 }

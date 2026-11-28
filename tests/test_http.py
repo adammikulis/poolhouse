@@ -113,7 +113,8 @@ def test_only_http_and_https_are_opened(url):
     ('[::1]', True), ('localhost', False), ('127.0.0.1.example', False),
     ('192.0.2.1', False), ('127.1', False)])
 @pytest.mark.parametrize('cancelled', [False, True])
-def test_guarded_numeric_loopback_has_no_ambient_proxy(monkeypatch, host, direct, cancelled):
+@pytest.mark.parametrize('system', [{}, {'https': 'http://proxy.invalid:1'}], ids=['no-proxy-set', 'a-proxy-set'])
+def test_guarded_numeric_loopback_has_no_ambient_proxy(monkeypatch, host, direct, cancelled, system):
     import urllib.request
     from types import SimpleNamespace
 
@@ -121,15 +122,19 @@ def test_guarded_numeric_loopback_has_no_ambient_proxy(monkeypatch, host, direct
 
     seen, guarded = [], []
     control = object() if cancelled else None
-    monkeypatch.setattr(http.http_cancel, 'active', lambda: control)
-    monkeypatch.setattr(http.http_cancel, 'handlers', lambda *_: [])
+    monkeypatch.setattr(http, 'active_cancellation', lambda: control)
+    monkeypatch.setattr(http, 'cancel_handlers', lambda *_: [])
+    monkeypatch.setattr(urllib.request, 'getproxies', lambda: dict(system))   # the computer's own settings play no part
     monkeypatch.setattr(urllib.request, 'build_opener', lambda *handlers:
                         SimpleNamespace(open=lambda *_args, **_kwargs: seen.extend(handlers)))
     url = f'https://{host}:16443/status'
     http._open(http.build_request(url), 1, lambda value: guarded.append(value) or value)
     proxy = [handler for handler in seen if isinstance(handler, urllib.request.ProxyHandler)]
-    assert bool(proxy) is direct
-    assert not proxy or proxy[0].proxies == {}
+    # every name of this computer goes straight there, `localhost` and the short spelling too; the guard is asked early only for a numeric one
+    local = direct or host in ('localhost', '127.1')
+    straight = [handler for handler in proxy if type(handler) is urllib.request.ProxyHandler]
+    assert [handler.proxies for handler in straight] == ([{}] if local else [])
+    assert len(proxy) - len(straight) == (1 if system and not local else 0), 'elsewhere the computer\'s proxy is still used'
     assert guarded == ([url] if direct else [])
 
 
@@ -139,6 +144,7 @@ def test_unguarded_loopback_keeps_the_default_opener(monkeypatch):
     from poolhouse import http
 
     seen = []
+    monkeypatch.setattr(urllib.request, 'getproxies', dict)
     monkeypatch.setattr(urllib.request, 'urlopen', lambda request, **kwargs: seen.append(request.full_url))
     http._open(urllib.request.Request('http://127.0.0.1/status'), 1, None)
     assert seen == ['http://127.0.0.1/status']
@@ -322,7 +328,7 @@ def test_request_tls_context_overrides_pin_for_normal_and_cancelled_open(monkeyp
     global_pin = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     url = 'https://127.0.0.1:18443/request-context'
     observed, cancelled_contexts = [], []
-    original_handlers = http.http_cancel.handlers
+    original_handlers = http.cancel_handlers
     def handlers(control, context):
         cancelled_contexts.append(context)
         return original_handlers(control, context)
@@ -330,9 +336,9 @@ def test_request_tls_context_overrides_pin_for_normal_and_cancelled_open(monkeyp
         observed.extend(handler._context for handler in configured if isinstance(handler, urllib.request.HTTPSHandler))
         return SimpleNamespace(open=lambda *args, **kwargs: SimpleNamespace(headers={}, status=200))
     monkeypatch.setattr(urllib.request, 'build_opener', opener)
-    monkeypatch.setattr(http.http_cancel, 'handlers', handlers)
+    monkeypatch.setattr(http, 'cancel_handlers', handlers)
     options = http.Options(tls_context=selected if explicit else None, guard=lambda value: value)
-    with http.http_cancel.scope(http.http_cancel.Cancellation() if cancelled else None):
+    with http.cancel_scope(http.Cancellation() if cancelled else None):
         http.pin('127.0.0.1:18443', global_pin)
         try:
             http.open_stream(url, options=options)
@@ -362,7 +368,7 @@ def test_explicit_no_redirect_contacts_once_for_hostnames_and_loopback(monkeypat
     import urllib.request
     from http.server import BaseHTTPRequestHandler
 
-    from poolhouse import http, http_cancel
+    from poolhouse import http
 
     calls = []
 
@@ -391,7 +397,7 @@ def test_explicit_no_redirect_contacts_once_for_hostnames_and_loopback(monkeypat
     try:
         options = http.Options(headers={'Authorization': ''}, follow_redirects=False,
                                guard=lambda value: value, timeout=2)
-        with http_cancel.scope(http_cancel.Cancellation() if cancelled else None), pytest.raises(http.ServerError) as caught:
+        with http.cancel_scope(http.Cancellation() if cancelled else None), pytest.raises(http.ServerError) as caught:
             http.request_bytes(endpoint, method='POST', data=b'{}', options=options)
         assert caught.value.status == status
         assert calls == [('POST', '/original')]

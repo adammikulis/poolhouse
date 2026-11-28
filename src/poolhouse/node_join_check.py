@@ -1,4 +1,4 @@
-"""Walk the automatic pool join on this device, one step at a time, and say which step fails and the exact change that fixes it.
+"""Walk the pool join on this device, one step at a time, and say which step fails and the exact change that fixes it.
 
 Run `scripts/pool-join-check` on each of two devices on the same network. Each step is PASS, FAIL (with a `fix:` line) or SKIP
 (an earlier step failed). Nothing secret is printed: fingerprints are public and no key, code or token is shown.
@@ -83,8 +83,9 @@ def firewall_fix(port: int, beacon_port: int) -> str:
                 f'-Profile Private -Protocol TCP -LocalPort {port}; New-NetFirewallRule -DisplayName "Poolhouse node discovery" -Direction Inbound '
                 f'-Action Allow -Profile Private -Protocol UDP -LocalPort {beacon_port}')
     if is_wsl():
-        return (f"in an administrator PowerShell on Windows: Set-NetFirewallHyperVVMSetting -Name '{HYPERV_ID}' -DefaultInboundAction Allow "
-                f"(or add inbound allow rules for TCP {port} and UDP {beacon_port}); then `wsl --shutdown` and start WSL again")
+        rules = "; ".join(f"New-NetFirewallHyperVRule -Name Poolhouse-{proto}-{number} -DisplayName Poolhouse-{proto}-{number} -Direction Inbound -Action Allow "
+                          f"-Profiles Private -VMCreatorId '{HYPERV_ID}' -Protocol {proto} -LocalPorts {number}" for proto, number in (("TCP", port), ("UDP", beacon_port)))
+        return f"in an administrator PowerShell on Windows: {rules}; then `wsl --shutdown` and start WSL again"
     return f"sudo ufw allow {port}/tcp && sudo ufw allow {beacon_port}/udp (or the same in the firewall you use)"
 
 
@@ -157,8 +158,9 @@ def step_enrolled(c: Check) -> Step:
     shown = _until(c, lambda s: bool(node_join.others(s)), c.wait_s)
     others = node_join.others(shown)
     if not others:
-        why = (shown.get("last_join") or {}).get("error") or "no enrolment was attempted"
-        return Step("enrolled", False, why, "one of the two devices must have founded an open pool, and both must be on the same network; a device that is in a pool does not change pool")
+        heard = ", ".join(f"{n['words']} at {n['host']}" for n in shown.get("nearby", []))
+        why = f"heard {heard}, and nobody chose to join it" if heard else "no pool was heard to join"
+        return Step("enrolled", False, why, "on one device make an open pool; on the other, open Poolhouse and press Join this pool beside the words that match the first one's screen (no device joins by itself)")
     first = others[0]
     return Step("enrolled", True, f"{first['fingerprint'][:16]} by {first['by']}, pool {shown['pool']}")
 
@@ -176,7 +178,7 @@ def step_converge(c: Check) -> Step:
 
     _until(c, other_wrote, c.wait_s)
     if not seen:
-        return Step("converge", False, "the other device's message did not arrive", "run the check on the other device too, then sync: python -m poolhouse.node_join status")
+        return Step("converge", False, "the other device's message did not arrive", "run the check on the other device too; a device that joined without a code gets boards only after the other presses Share boards for it (Devices, Pool connections)")
     return Step("converge", True, f"received: {seen[0]}")
 
 

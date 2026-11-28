@@ -172,7 +172,7 @@ fn a_person_grant_allows_exactly_its_scope() {
     assert!(!check(&mut n, &me, "link_remove", &Scope::on("dev")).unwrap(), "another resource");
     assert!(!check(&mut n, &me, "link_remove", &Scope::on("feat/../dev")).unwrap(), "a path that climbs out of the pattern");
     assert!(!check(&mut n, &me, "link_remove", &Scope::any()).unwrap(), "no resource named is not every resource");
-    assert!(!check(&mut n, &me, "land_trust", &Scope::on("feat/x")).unwrap(), "another action");
+    assert!(!check(&mut n, &me, "device_trust", &Scope::on("feat/x")).unwrap(), "another action");
     assert!(!check(&mut n, &other, "link_remove", &Scope::on("feat/x")).unwrap(), "another session");
     assert!(!check(&mut n, &holder("other", &a), "link_remove", &Scope::on("feat/x")).unwrap(), "the same name on another board");
 
@@ -246,17 +246,17 @@ fn grants_name_a_session_a_class_or_a_verified_account() {
     ok(put(&mut n, &lt, "g-00000000000000c1", &Spec::to(json!({"kind": "class", "family": "claude"}), "link_remove")));
     ok(put(&mut n, &lt, "g-00000000000000c2", &Spec::to(json!({"kind": "class", "family": "claude", "main": false}), "note_verify")));
     ok(put(&mut n, &lt, "g-00000000000000c3", &Spec::to(json!({"kind": "class", "family": "qwen"}), "sync_now")));
-    ok(put(&mut n, &lt, "g-00000000000000c4", &Spec::to(json!({"kind": "class", "family": "claude", "verified": true}), "file_delete")));
+    ok(put(&mut n, &lt, "g-00000000000000c4", &Spec::to(json!({"kind": "class", "family": "claude", "verified": true}), "link_write")));
     ok(put(&mut n, &lt, "g-00000000000000c5", &Spec::to(json!({"kind": "account", "model": "claude-sonnet-5-5"}), "task_authority")));
     let (l, k) = (holder("demo", &lead), holder("demo", &kid));
     assert!(check(&mut n, &l, "link_remove", &Scope::any()).unwrap(), "a class names its main sessions");
     assert!(!check(&mut n, &k, "link_remove", &Scope::any()).unwrap(), "and not their subagents");
     assert!(check(&mut n, &k, "note_verify", &Scope::any()).unwrap(), "unless it says so");
     assert!(!check(&mut n, &l, "sync_now", &Scope::any()).unwrap(), "another family");
-    assert!(!check(&mut n, &l, "file_delete", &Scope::any()).unwrap(), "a claimed model is not a verified one");
+    assert!(!check(&mut n, &l, "link_write", &Scope::any()).unwrap(), "a claimed model is not a verified one");
     assert!(!check(&mut n, &l, "task_authority", &Scope::any()).unwrap(), "an account is named by a verified model");
     n.host("demo").unwrap().names.verify_model(&lead, "claude-sonnet-5-5").unwrap();
-    assert!(check(&mut n, &l, "file_delete", &Scope::any()).unwrap(), "once the node verified it");
+    assert!(check(&mut n, &l, "link_write", &Scope::any()).unwrap(), "once the node verified it");
     assert!(check(&mut n, &l, "task_authority", &Scope::any()).unwrap());
     assert!(check(&mut n, &holder("demo", &outsider), "link_remove", &Scope::any()).unwrap(), "any main session of the family is named, whoever started it");
     let made = ok(req(&mut n, "register", "demo", "", json!({"model": "qwen3", "harness": "pi", "session": "q"})));
@@ -343,7 +343,7 @@ fn the_default_grants_helper_gives_one_session_its_actions_and_no_other() {
     let (b, _) = session(&mut n, "demo", "b");
     allow(&mut n, "demo", &at, &a, &["link_remove", "note_verify"]);
     assert!(check(&mut n, &holder("demo", &a), "link_remove", &Scope::any()).unwrap());
-    assert!(!check(&mut n, &holder("demo", &a), "land_trust", &Scope::any()).unwrap());
+    assert!(!check(&mut n, &holder("demo", &a), "device_trust", &Scope::any()).unwrap());
     assert!(!check(&mut n, &holder("demo", &b), "link_remove", &Scope::any()).unwrap());
     assert_eq!(status_of(&mut n, &at, &gid_of(&a, "link_remove")), "live");
 }

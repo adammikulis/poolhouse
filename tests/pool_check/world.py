@@ -25,6 +25,9 @@ from pool_check.person import RigPerson
 JOIN_TTL_S = 120
 BUILD = ("fakebuild0000000000000000000000000000dead", 10)
 """The build every device runs unless a step gives one a different one: an id and its place in the order of builds."""
+SETTLE_S = 100
+"""How long a step waits for the devices to learn something from each other. The nodes run as they are shipped, so they sync every 20 seconds
+and leave a member whose dial failed alone for up to a minute: news crosses two devices in a few rounds."""
 
 
 def eventually(check: Callable[[], object], seconds: float, what: str, every: float = 0.3):
@@ -97,14 +100,14 @@ class World:
         """Every device, the one behind NAT included; `devices` are the ones the others can dial."""
         return [*self.devices, *self.wsl]
 
-    def fresh(self, builds: dict[int, tuple[str, int]] | None = None, *, wire: dict[int, int] | None = None) -> None:
-        """Every device alone in a pool of its own, on a clean state, running ``BUILD`` (or the build given for its index)."""
+    def fresh(self, builds: dict[int, tuple[str, int]] | None = None, *, wire: dict[int, int] | None = None, level: str = "phone") -> None:
+        """Every device alone in a pool of its own, on a clean state, running ``BUILD`` (or the build given for its index), the person's key planted in each at ``level``."""
         for device in self.everyone:
             self.wipe(device)
         for index, device in enumerate(self.everyone):
             build, seq = (builds or {}).get(index, BUILD)
             device.build_args = ["--build-id", build, "--build-seq", str(seq), *(["--wire-version", str(wire[index])] if wire and index in wire else [])]
-            device.phone_key = self.person.key.public.hex()
+            device.key, device.key_level = self.person.key.public.hex(), level
             device.start_node()
             device.token = device.admin_token = device.admin_name = ""
             device.register(f"dev{index}")
@@ -123,7 +126,7 @@ class World:
 
     def join(self, joiner: Device, via: Device) -> dict:
         """``joiner`` joins the governed pool ``via`` is in, at the address ``via`` has for the joiner: under `open` by the fingerprint of ``via``, under `secure` by
-        a code, after the admin key has signed the admit of the joiner's certificate (the person's yes) and ``via`` has taken it."""
+        a code, after the admin key has signed the admit of the joiner's certificate (the admin key's own act) and ``via`` has taken it."""
         host, port = via.reach(joiner)
         if via.pool()["policy"] == "open":
             return joiner.admin("join_pool", host=host, port=port, fingerprint=via.fingerprint)
@@ -143,7 +146,7 @@ class World:
             self.join(joiner, via)
         self.converged(devices)
 
-    def converged(self, devices: list[Device], seconds: float = 30) -> None:
+    def converged(self, devices: list[Device], seconds: float = SETTLE_S) -> None:
         """Every device lists every other as an active member."""
         want = len(devices) - 1
 
@@ -173,7 +176,7 @@ class World:
         return [] if self.native else dock.swept(self.run)
 
 
-def everyone_holds(devices: list[Device], bodies: list[str], seconds: float = 30) -> None:
+def everyone_holds(devices: list[Device], bodies: list[str], seconds: float = SETTLE_S) -> None:
     """Every device's board shows every one of ``bodies``."""
     def holds():
         missing = {d.name: sorted(set(bodies) - set(d.bodies())) for d in devices}

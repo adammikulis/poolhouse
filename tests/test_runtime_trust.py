@@ -7,27 +7,34 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
+from node_kit import WorkspaceNode
 
 from poolhouse import (
     keystore,
+    node_binary as node_binary_module,
+    node_supervise,
     runtime,
     runtime_deploy,
+    runtime_git,
     runtime_source,
     runtime_store,
     runtime_trust,
 )
 from poolhouse.activity import writer
 from poolhouse.activity.schema import Entry
+from poolhouse.board import client, place
+
+pytest_plugins = ["node_kit"]
 
 pty = importlib.import_module("pty") if sys.platform != "win32" else None
 ROOT = Path(__file__).resolve().parent
 SRC = str(ROOT.parent / "src")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"}
-LEAD = "agent-lead01"
 
 
 def git(repo, *words):
@@ -45,12 +52,14 @@ def commit(repo, name, text="x"):
 
 
 class World:
-    def __init__(self, tmp_path: Path, monkeypatch) -> None:
+    def __init__(self, tmp_path: Path, monkeypatch, node) -> None:
         self.tmp = tmp_path
-        self.user = tmp_path / "user"
-        self.home = self.user / ".poolhouse"
+        self.node, self.started, self._lead = node, False, None
+        self._monkeypatch = monkeypatch
+        self.home = node.state.parent
+        self.user = self.home.parent
         self.keyring = tmp_path / "keyring.json"
-        for name in ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "POOLHOUSE_WORKSPACE_AGENT"):
+        for name in ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_BOARD"):
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("POOLHOUSE_HOME", str(self.home))
         monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", str(self.keyring))
@@ -67,10 +76,17 @@ class World:
         git(self.repo, "update-ref", "refs/remotes/origin/dev", self.tip)
         runtime_deploy.prepare_root()
         runtime_store.write_state({"checkout": str(self.repo)})
-        folder = self.home / "node" / "client" / "board"
-        folder.mkdir(parents=True)
-        (folder / f"{LEAD}.token").write_text("t\n", encoding="utf-8")
-        (folder / f"{LEAD}.parent").write_text("\n", encoding="utf-8")
+
+    @property
+    def lead(self):
+        if not self.started:
+            self._monkeypatch.setenv("PYTHONPATH", os.pathsep.join([SRC, str(ROOT)]))
+            self.node.start()
+            self.started = True
+            self.node.board = place.resolve(self.node.client, self.repo)
+            self._monkeypatch.setenv("POOLHOUSE_BOARD", self.node.board)
+            self._lead = self.node.member("runtime-owner")
+        return self._lead
 
     def env(self, **extra) -> dict:
         env = {key: value for key, value in os.environ.items()
@@ -80,7 +96,8 @@ class World:
                 "POOLHOUSE_TEST_KEYRING": str(self.keyring), "PIP_NO_INDEX": "1", **extra}
 
     def cli(self, *argv: str, agent: bool = True, **extra) -> subprocess.CompletedProcess:
-        marked = {"CLAUDECODE": "1", "POOLHOUSE_WORKSPACE_AGENT": LEAD} if agent else {}
+        marked = ({"CLAUDECODE": "1", **({"POOLHOUSE_WORKSPACE_AGENT": self.lead.name}
+                                       if argv[0] != "status" else {})} if agent else {})
         env = self.env(**{**marked, **extra})
         return subprocess.run([sys.executable, "-m", "poolhouse.runtime_cli", *argv], capture_output=True,
                               text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
@@ -92,17 +109,24 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, node_binary):
     import keyring
     from onboard_support import FileKeyring
-    made = World(tmp_path, monkeypatch)
-    before = keyring.get_keyring()
-    keyring.set_keyring(FileKeyring())
-    # A person makes the master key once (`unlock`); an agent-marked child never may, so the
-    # sealed activity writer in the child finds it here instead of refusing and leaving no record.
-    keystore.default().provision()
-    yield made
-    keyring.set_keyring(before)
+    with tempfile.TemporaryDirectory(prefix="u", dir="/tmp" if os.name == "posix" else None) as user:
+        state = Path(user).resolve() / ".poolhouse" / "node"
+        state.parent.mkdir(mode=0o700)
+        state.mkdir(mode=0o700)
+        node_supervise.point(state, node_binary, node_binary_module.sha256(node_binary))
+        made = World(tmp_path, monkeypatch, WorkspaceNode(state, client.Client(state), node_binary))
+        before = keyring.get_keyring()
+        keyring.set_keyring(FileKeyring())
+        try:
+            keystore.default().provision()
+            yield made
+        finally:
+            if made.started:
+                made.node.stop()
+            keyring.set_keyring(before)
 
 
 def test_an_agent_cannot_deploy_a_commit_that_is_not_on_the_development_branch(world):
@@ -112,16 +136,16 @@ def test_an_agent_cannot_deploy_a_commit_that_is_not_on_the_development_branch(w
 
 
 def test_a_refused_deploy_leaves_an_audit_record(world):
-    world.cli("ensure", "--ref", world.evil, "--agent", "worker-1")
+    world.cli("ensure", "--ref", world.evil, "--agent", world.lead.name)
     [entry] = world.audited()
     assert (entry.subject, entry.outcome, entry.meta["command"]) == (world.evil[:12] if False else world.evil, "refused", "ensure")
-    assert entry.meta["agent"] == "worker-1" and entry.meta["person"] is False and entry.meta["caller"] == "agent"
-    assert "development branch" in entry.meta["detail"] and entry.actor == "agent:worker-1"
+    assert entry.meta["agent"] == world.lead.name and entry.meta["person"] is False and entry.meta["caller"] == "agent"
+    assert "development branch" in entry.meta["detail"] and entry.actor == f"agent:{world.lead.name}"
 
 
 def test_an_agent_child_never_makes_the_master_key_for_its_audit(world):
     world.keyring.unlink()
-    done = world.cli("ensure", "--ref", world.evil, "--agent", "worker-1")
+    done = world.cli("ensure", "--ref", world.evil, "--agent", world.lead.name)
     assert done.returncode == 1 and "not on the development branch" in done.stderr
     assert not world.keyring.exists(), "an agent-marked process made the encryption key itself"
 
@@ -131,8 +155,7 @@ def test_a_commit_before_the_tip_is_admitted_and_one_beside_it_is_not(world):
     runtime_deploy.admit(world.repo, world.base)
     with pytest.raises(runtime_deploy.DeployError, match="development branch"):
         runtime_deploy.admit(world.repo, world.evil)
-    with pytest.raises(runtime_deploy.DeployError, match="person at a terminal"):
-        runtime_deploy.admit(world.repo, world.evil, allow_unmerged=True)
+    runtime_deploy.admit(world.repo, world.evil, allow_unmerged=True)  # a process no agent started, with no terminal: nothing is asked
 
 
 def test_the_floor_comes_from_the_development_tip_never_from_the_deployed_commit(world):
@@ -144,7 +167,7 @@ def test_the_floor_comes_from_the_development_tip_never_from_the_deployed_commit
 def test_a_worktree_is_only_a_source_of_objects(world):
     other = world.tmp / "worktree"
     git(world.repo, "worktree", "add", "-q", "-b", "side", str(other), world.base)
-    assert runtime_trust.main_worktree(other) == world.repo.resolve()
+    assert runtime_git.main_worktree(other) == world.repo.resolve()
     done = world.cli("status", "--json", "--checkout", str(other))
     record = json.loads(done.stdout)
     assert done.returncode == 0 and record["wanted"] == world.tip and record["floor"] == 2
@@ -158,9 +181,11 @@ def test_an_agent_cannot_name_another_repository(world):
     assert not (runtime.directory() / world.tip).exists()
 
 
-def test_the_first_repository_named_on_a_machine_with_none_is_the_source_for_any_process(world):
+def test_the_first_repository_named_on_a_machine_with_none_is_the_source_for_any_process(world, monkeypatch):
     (runtime.directory() / runtime_store.STATE).unlink()
     assert runtime_trust.primary_for(world.repo) == world.repo.resolve()
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert runtime_trust.primary_for(world.repo) == world.repo.resolve(), "a marked process records it too: nothing here waits for a delegation"
 
 
 def test_a_helper_agent_naming_the_first_repository_is_stopped_by_admission_alone(world):
@@ -170,7 +195,16 @@ def test_a_helper_agent_naming_the_first_repository_is_stopped_by_admission_alon
     assert "helper" not in done.stderr and not (runtime.directory() / world.evil).exists()
 
 
-def test_no_process_but_a_person_at_a_terminal_moves_a_recorded_repository(world):
+def test_a_helper_agent_cannot_record_the_first_repository(world):
+    helper = world.node.member("runtime-helper", parent=world.lead)
+    (runtime.directory() / runtime_store.STATE).unlink()
+    done = world.cli("ensure", "--checkout", str(world.repo), POOLHOUSE_WORKSPACE_AGENT=helper.name)
+    assert done.returncode != 0 and "starts no runtime deploy" in done.stderr, done.stderr
+    assert not runtime_store.read_state().get("checkout") and not (runtime.directory() / world.tip).exists(), "no repository was recorded and nothing was built"
+
+
+def test_no_process_an_agent_started_moves_a_recorded_repository(world, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
     clone = world.tmp / "clone"
     subprocess.run(["git", "clone", "-q", str(world.repo), str(clone)], check=True, capture_output=True)
     with pytest.raises(runtime_deploy.DeployError, match="recorded repository"):
@@ -190,7 +224,7 @@ def test_background_ensure_of_the_tip_needs_no_agent_identity(world):
     lock = runtime.directory() / "deploy.lock"
     from poolhouse.lock import only_one
     with only_one(lock, note="busy"):
-        done = world.cli("ensure", "--background")
+        done = world.cli("ensure", "--background", agent=False)
     assert done.returncode == 0 and "already running" in done.stdout
     assert [e.outcome for e in world.audited()] == ["building"]
 
@@ -198,7 +232,7 @@ def test_background_ensure_of_the_tip_needs_no_agent_identity(world):
 def test_unmerged_deploys_are_refused_to_an_agent_even_at_a_terminal(world):
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--ref", world.evil, "--allow-unmerged"],
-                             env=world.env(CLAUDECODE="1", POOLHOUSE_WORKSPACE_AGENT=LEAD), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+                             env=world.env(CLAUDECODE="1", POOLHOUSE_WORKSPACE_AGENT=world.lead.name), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
     assert child.wait(timeout=60) != 0
     os.close(master)
@@ -219,25 +253,15 @@ def test_a_person_process_keeps_the_variables(world):
     assert done.returncode == 1 and "no source checkout recorded" in done.stderr
 
 
-def test_a_person_at_a_terminal_may_deploy_an_unmerged_commit_by_typing_its_ref(world):
-    import select
+def test_a_process_no_agent_started_deploys_an_unmerged_commit_and_is_asked_nothing(world):
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--ref", world.evil, "--allow-unmerged",
                               "--timeout", "30"], env=world.env(), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
-    heard, typed = b"", False
-    while child.poll() is None:
-        if select.select([master], [], [], 0.2)[0]:
-            try:
-                heard += os.read(master, 4096)
-            except OSError:
-                break
-        if not typed and b"type " in heard:
-            os.write(master, (world.evil + "\n").encode())
-            typed = True
     child.wait(timeout=120)
+    heard = os.read(master, 65536)
     os.close(master)
-    assert typed and b"not on the development branch" not in heard
+    assert b"type " not in heard and b"not on the development branch" not in heard
     [entry] = world.audited()
     assert entry.subject == world.evil and entry.outcome != "refused" and entry.meta["person"] is True and entry.meta["caller"] == "person"
 
@@ -297,12 +321,11 @@ def test_integration_checkout_cannot_supply_runtime_admission(world):
         runtime_deploy.admit(integration, world.tip)
 
 
-def test_unmerged_exception_requires_the_existing_actual_person_terminal(world, monkeypatch):
-    monkeypatch.setattr(runtime_source.person, "is_terminal", lambda _stream: True)
-    monkeypatch.setattr(runtime_source.person, "marked", lambda: True)
-    with pytest.raises(runtime_deploy.DeployError, match="person at a terminal"):
+def test_unmerged_boolean_never_bypasses_agent_review(world, monkeypatch):
+    monkeypatch.setattr(runtime_source.caller, "marked", lambda: True)
+    with pytest.raises(runtime_deploy.DeployError, match="exact reviewed runtime approval"):
         runtime_deploy.admit(world.repo, world.evil, allow_unmerged=True)
-    monkeypatch.setattr(runtime_source.person, "marked", lambda: False)
+    monkeypatch.setattr(runtime_source.caller, "marked", lambda: False)
     runtime_deploy.admit(world.repo, world.evil, allow_unmerged=True)
 
 

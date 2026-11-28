@@ -13,6 +13,7 @@ anything or reaches the network.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import platform
@@ -25,6 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 import poolhouse.serve.binary as binary_module
+from poolhouse import safelaunch
 from poolhouse.serve import (
     build,
     build_persist,
@@ -555,12 +557,12 @@ class TestPlatformSelection:
     """``--from`` defaults to source only when a compiler is actually on PATH."""
 
     def test_defaults_to_release_with_no_compiler(self, monkeypatch):
-        monkeypatch.setattr(shutil, "which", lambda name: None)
+        monkeypatch.setattr(safelaunch, "which", lambda name: None)
         assert build_platform.can_build_from_source() is False
 
     def test_defaults_to_source_when_cmake_and_a_compiler_are_present(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Darwin")
-        monkeypatch.setattr(shutil, "which",
+        monkeypatch.setattr(safelaunch, "which",
                             lambda name: f"/usr/bin/{name}" if name in ("cmake", "cc") else None)
         assert build_platform.can_build_from_source() is True
 
@@ -568,7 +570,7 @@ class TestPlatformSelection:
         monkeypatch.setattr(platform, "system", lambda: "Windows")
         monkeypatch.setattr(platform, "machine", lambda: "AMD64")
 
-        monkeypatch.setattr(shutil, "which", lambda name: None)
+        monkeypatch.setattr(safelaunch, "which", lambda name: None)
         monkeypatch.delenv("VULKAN_SDK", raising=False)
         assert build_release._release_asset_globs() == ["llama-*-bin-win-cpu-x64.zip"]
 
@@ -576,7 +578,7 @@ class TestPlatformSelection:
         assert build_release._release_asset_globs() == [
             "llama-*-bin-win-vulkan-x64.zip", "llama-*-bin-win-cpu-x64.zip"]
 
-        monkeypatch.setattr(shutil, "which", lambda name: "nvcc.exe" if name == "nvcc" else None)
+        monkeypatch.setattr(safelaunch, "which", lambda name: "nvcc.exe" if name == "nvcc" else None)
         assert build_release._release_asset_globs()[0] == "llama-*-bin-win-cuda-12.4-x64.zip"
 
     def test_macos_and_linux_asset_globs_are_tar_gz_not_zip(self, monkeypatch):
@@ -725,7 +727,7 @@ class TestNamedReleaseAssetGlobs:
     def test_windows_uses_the_forks_app_bundle_naming_not_llama_bin(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Windows")
         monkeypatch.setattr(platform, "machine", lambda: "AMD64")
-        monkeypatch.setattr(shutil, "which", lambda name: None)
+        monkeypatch.setattr(safelaunch, "which", lambda name: None)
         monkeypatch.delenv("VULKAN_SDK", raising=False)
         assert build_release._release_asset_globs(fork=True) == ["app-*-windows-x64-cpu.zip"]
 
@@ -924,3 +926,45 @@ class TestPatches:
         assert tag.endswith("-" + build.patch_stamp())
         assert dest.name == tag
         assert json.loads((dest / "BUILD.json").read_text())["patches"] == ["0001-x.patch"]
+
+
+class TestReleaseInstallOfAMacosArchive:
+    """The macOS llama.cpp release holds its dylib aliases as relative symlinks; installing
+    it keeps them as links inside the build and never lets one point out of it."""
+
+    @staticmethod
+    def _archive(path: Path, links: dict[str, str]) -> Path:
+        with tarfile.open(path, "w:gz") as tf:
+            def member(name, kind, data=b"", target="", mode=0o644):
+                info = tarfile.TarInfo(name)
+                info.type, info.mode, info.linkname = kind, mode, target
+                if kind == tarfile.REGTYPE:
+                    info.size = len(data)
+                    tf.addfile(info, io.BytesIO(data))
+                else:
+                    tf.addfile(info)
+            member("llama-b12633", tarfile.DIRTYPE, mode=0o755)
+            member("llama-b12633/llama-server", tarfile.REGTYPE, b"#!/bin/sh\nexit 0\n", mode=0o755)
+            member("llama-b12633/libggml.0.9.5.dylib", tarfile.REGTYPE, b"ggml")
+            for name, target in links.items():
+                member(f"llama-b12633/{name}", tarfile.SYMTYPE, target=target)
+        return path
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+    def test_the_dylib_links_survive_the_install_as_links_that_work(self, tmp_path):
+        archive = self._archive(tmp_path / "llama-b12633-bin-macos-arm64.tar.gz", {
+            "libggml.0.dylib": "libggml.0.9.5.dylib", "libggml.dylib": "libggml.0.dylib"})
+        dest = tmp_path / "builds" / "b12633"
+        server = build_release._release_install(dest, archive)
+        assert server == dest / "llama-server" and os.access(server, os.X_OK)
+        assert (dest / "libggml.dylib").is_symlink()
+        assert (dest / "libggml.dylib").readlink().as_posix() == "libggml.0.dylib"
+        assert (dest / "libggml.dylib").read_bytes() == b"ggml"
+
+    @pytest.mark.parametrize("target", ["/etc/hosts", "../../outside.dylib", "libggml.dylib"])
+    def test_a_link_out_of_the_build_or_round_in_a_circle_fails_the_install(self, tmp_path, target):
+        archive = self._archive(tmp_path / "llama-b1-bin-macos-arm64.tar.gz", {"libggml.dylib": target})
+        dest = tmp_path / "builds" / "b1"
+        with pytest.raises(build_release.BuildFailed, match="refusing the archive"):
+            build_release._release_install(dest, archive)
+        assert not dest.exists()

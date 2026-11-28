@@ -7,7 +7,9 @@
 //! owns it.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
+use crate::node::update_activity::{Source, EffectFlow, AdmittedEffect};
+use crate::net::{NodeWriteGuard, tracked_node, activity_error};
 
 use serde_json::{json, Value};
 
@@ -18,8 +20,8 @@ use crate::peer::PeerClient;
 use crate::row::Row;
 use crate::sync::{rows_since, seqs, take_from, Report, DIFFERENT_LOG, MAX_ROUNDS};
 
-fn locked(node: &Mutex<Node>) -> Result<MutexGuard<'_, Node>> {
-    node.lock().map_err(|_| Error::Damaged("node poisoned".into()))
+fn locked(node: &Mutex<Node>) -> Result<NodeWriteGuard<'_>> {
+    tracked_node(node, Source::Sync)
 }
 
 fn removed() -> Error {
@@ -28,7 +30,7 @@ fn removed() -> Error {
 
 /// The node's lock, taken only while the device ``peer`` is still an active member: once this device has recorded a removal, nothing more
 /// is sent to or taken from the removed device, on a connection opened before it or from a reply that arrives after it.
-fn locked_for<'a>(node: &'a Mutex<Node>, peer: &str) -> Result<MutexGuard<'a, Node>> {
+fn locked_for<'a>(node: &'a Mutex<Node>, peer: &str) -> Result<NodeWriteGuard<'a>> {
     let n = locked(node)?;
     if !n.members.is_active(peer) {
         return Err(removed());
@@ -36,8 +38,13 @@ fn locked_for<'a>(node: &'a Mutex<Node>, peer: &str) -> Result<MutexGuard<'a, No
     Ok(n)
 }
 
+/// The board ``id``, under the node's lock and only while this device shares it with ``peer``: the client sends and takes no more than
+/// this device would serve.
 fn with_board<T>(node: &Mutex<Node>, peer: &str, id: &str, f: impl FnOnce(&mut Hosted) -> Result<T>) -> Result<T> {
     let mut n = locked_for(node, peer)?;
+    if !n.shares(id, peer) {
+        return Err(Error::Denied("this device does not share that board with that device".into()));
+    }
     let h = n.boards.get_mut(id).ok_or_else(|| Error::Denied("this device does not hold that board".into()))?;
     f(h)
 }
@@ -49,9 +56,16 @@ fn tips(v: &Value, key: &str) -> Result<BTreeMap<String, Tip>> {
 /// Swap the builds members report with the peer. The peer's pool record is not asked for: who is in the pool does not change by
 /// what a member says.
 pub fn sync_members(node: &Mutex<Node>, c: &mut PeerClient) -> Result<()> {
+    let registry=locked(node)?.activity.clone();
+    let effect=registry.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
+    sync_members_admitted(node,c,&effect)
+}
+pub(crate) fn sync_members_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect: &AdmittedEffect) -> Result<()> {
+    let registry=locked(node)?.activity.clone();
+    let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
     let ask = {
         let n = locked_for(node, &c.fingerprint)?;
-        json!({"op": "members", "pool": n.members.id, "builds": n.builds_known()})
+        json!({"op": "members", "pool": n.members.id, "builds": n.builds_known(), "service": n.own_service_binding()})
     };
     let reply = c.call(&ask)?;
     take_members(node, &c.fingerprint, &reply)
@@ -63,6 +77,7 @@ pub fn take_members(node: &Mutex<Node>, from: &str, reply: &Value) -> Result<()>
     if let Some(builds) = reply.get("builds") {
         n.take_builds(from, builds);
     }
+    n.take_service_binding(from, reply.get("service").unwrap_or(&Value::Null))?;
     Ok(())
 }
 
@@ -74,6 +89,13 @@ pub fn peer_boards(c: &mut PeerClient) -> Result<Vec<String>> {
 
 /// Make this device's copy of board ``id`` and the peer's hold the same rows.
 pub fn sync_board(node: &Mutex<Node>, c: &mut PeerClient, id: &str) -> Result<Report> {
+    let registry=locked(node)?.activity.clone();
+    let effect=registry.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
+    sync_board_admitted(node,c, id,&effect)
+}
+pub(crate) fn sync_board_admitted(node: &Mutex<Node>, c: &mut PeerClient, id: &str, effect: &AdmittedEffect) -> Result<Report> {
+    let registry=locked(node)?.activity.clone();
+    let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
     let mut report = Report::default();
     for _ in 0..MAX_ROUNDS {
         let (origin, vector) = with_board(node, &c.fingerprint, id, |h| {
@@ -139,15 +161,34 @@ pub fn refused_note(reports: &BTreeMap<String, Report>) -> String {
     format!("synced, but these logs were refused (damaged, a gap or past a limit): {}{more}", all[..all.len().min(3)].join(", "))
 }
 
-/// Swap builds, then sync every board both devices hold; origin to refusal code per board.
+/// Swap builds, then sync every board both devices hold and share with each other; origin to refusal code per board.
 pub fn sync_all(node: &Mutex<Node>, c: &mut PeerClient) -> Result<BTreeMap<String, Report>> {
-    sync_members(node, c)?;
-    crate::gov::wire::sync_acts(node, c)?;
+    let registry=locked(node)?.activity.clone();
+    let effect=registry.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
+    sync_all_admitted(node,c,&effect)
+}
+pub(crate) fn sync_all_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect: &AdmittedEffect) -> Result<BTreeMap<String, Report>> {
+    sync_pool_admitted(node, c, effect)?;
+    sync_shared_admitted(node, c, effect)
+}
+
+/// The first part of `sync_all`: the builds and the pool's acts, with which this device hears of a removal the peer holds.
+pub(crate) fn sync_pool_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect: &AdmittedEffect) -> Result<()> {
+    let registry=locked(node)?.activity.clone();
+    let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
+    sync_members_admitted(node, c, effect)?;
+    crate::gov::wire::sync_acts(node, c).map(drop)
+}
+
+/// The rest of `sync_all`: every board both devices hold and share with each other.
+pub(crate) fn sync_shared_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect: &AdmittedEffect) -> Result<BTreeMap<String, Report>> {
+    let registry=locked(node)?.activity.clone();
+    let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
     let theirs = peer_boards(c)?;
-    let mine: Vec<String> = locked(node)?.boards.keys().cloned().collect();
+    let mine = locked_for(node, &c.fingerprint)?.boards_shared_with(&c.fingerprint);
     let mut out = BTreeMap::new();
     for id in mine.into_iter().filter(|b| theirs.contains(b)) {
-        let report = sync_board(node, c, &id)?;
+        let report = sync_board_admitted(node, c, &id, effect)?;
         out.insert(id, report);
     }
     Ok(out)

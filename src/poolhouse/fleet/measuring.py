@@ -28,10 +28,10 @@ from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, maintenance, optional
+from poolhouse import home, maintenance, optional, safelaunch
 from poolhouse.home import machine_id
 from poolhouse.hub import room as machine_room
-from poolhouse.lock import held_by
+from poolhouse.lock import held_by, pid_alive
 from poolhouse.paths import repo_root
 from poolhouse.units import human_bytes
 
@@ -270,7 +270,7 @@ def bench_python(environment: Environment | None) -> Path:
                            f"{ON_THE_SCREEN}")
     if not _measures(environment):
         try:
-            done = environment.install([MEASURING]).get(MEASURING) or {}
+            done = environment.install([MEASURING], locked=True).get(MEASURING) or {}
         except (OSError, subprocess.SubprocessError) as exc:
             done = {"ok": False, "error": str(exc)}
         if not done.get("ok") or not _measures(environment):
@@ -286,9 +286,10 @@ def _measures(environment: Environment) -> bool:
     if not environment.exists:
         return False
     try:
-        done = subprocess.run([str(environment.python), "-B", "-c",
-                               "import poolhouse.bench.member_runs, ladybug"],
-                              capture_output=True, timeout=120)
+        with safelaunch.empty_directory() as nowhere:
+            done = subprocess.run([str(environment.python), "-B", "-I", "-c",
+                                   "import poolhouse.bench.member_runs, ladybug"],
+                                  capture_output=True, timeout=120, cwd=nowhere)
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
@@ -301,7 +302,7 @@ def detach_bench(line: Sequence[str], home: Path, python: Path) -> tuple[int, Pa
     log under ``home/logs`` and writes the pid into ``home/measuring.json``, which is where
     this reads it back; ``--no-queue`` makes a race for the lock a failed job rather than a
     run queued behind another, since the lock was checked before this was called."""
-    done = subprocess.run([str(python), "-B", "-m", "poolhouse.bench", *line,
+    done = subprocess.run([str(python), "-B", "-P", "-m", "poolhouse.bench", *line,
                            "--no-queue", "--detach"],
                           capture_output=True, text=True, timeout=120,
                           env={**os.environ, "POOLHOUSE_BENCH_HOME": str(home)})
@@ -319,20 +320,6 @@ def detach_bench(line: Sequence[str], home: Path, python: Path) -> tuple[int, Pa
     if not pid:
         raise RuntimeError(f"python -m poolhouse.bench detached but recorded no pid; it said: {said.strip()}")
     return pid, log
-
-
-def _alive(pid: int) -> bool:
-    """Whether ``pid`` is still doing something -- a zombie is not."""
-    if not pid or pid <= 0:
-        return False
-    import psutil
-
-    try:
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-    except psutil.AccessDenied:
-        return True
-    except psutil.Error:
-        return False
 
 
 def ended_badly(log: Path, *, lines: int = 60) -> str:
@@ -489,7 +476,7 @@ class BenchHost:
     def _watch(self, job: DaemonJob) -> None:
         """Wait for the detached pid to go, then settle the job from its log and remove
         what it shipped. A job `stop` already marked ``stopped`` stays so."""
-        while _alive(int(job.pid or 0)):
+        while pid_alive(int(job.pid or 0)):
             time.sleep(self.poll_s)
         shutil.rmtree(self._given(job.id), ignore_errors=True)
         if job.state == "running":
@@ -519,9 +506,10 @@ class BenchHost:
         if not store.exists():
             return out
         asked = {"store": str(store), "since": since, "full": full, "anyway": anyway}
-        done = subprocess.run([str(bench_python(self.runner.environment)), "-m",
-                               "poolhouse.bench.member_runs"], input=json.dumps(asked),
-                              capture_output=True, text=True, timeout=300)
+        with safelaunch.empty_directory() as nowhere:
+            done = subprocess.run([str(bench_python(self.runner.environment)), "-B", "-P", "-m",
+                                   "poolhouse.bench.member_runs"], input=json.dumps(asked),
+                                  capture_output=True, text=True, timeout=300, cwd=nowhere)
         if done.returncode != 0:
             raise DaemonError(f"reading {store} failed: {done.stderr.strip()[-400:]}")
         return {**out, **json.loads(done.stdout)}

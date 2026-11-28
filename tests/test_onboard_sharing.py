@@ -5,13 +5,13 @@ import base64
 import os
 
 import pytest
-from onboard_support import Clock, Recorder, info, requests
+from onboard_support import Recorder
 
-from poolhouse import macauth
-from poolhouse.fleet.onboard import manifest as mf, sharing, transfer
-from poolhouse.fleet.onboard.requests import Requests
+from poolhouse import caller, macauth
+from poolhouse.fleet.onboard import manifest as mf, share_cli, sharing, transfer
+from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.sharing import Licences
-from poolhouse.sentinel.human import HumanRequired, mint
+from poolhouse.sentinel.permit import AgentRefused, mint
 
 CHUNK = 65536
 PAYLOAD = os.urandom(CHUNK * 2 + 17)
@@ -25,12 +25,10 @@ def needs_cryptography():
 
 
 def join(tmp_path, rec, fp, *, mine):
-    """A member, through the real request flow; returns its file-request secret."""
-    rq = requests(tmp_path, rec, Clock())
+    """A member recorded in the devices book; returns its file-request secret."""
     secret = base64.urlsafe_b64encode(os.urandom(32)).decode()
-    r = rq.submit(info(fp, name=f"dev-{fp[:2]}"), f"10.0.0.{int(fp[:2], 16) % 200 + 1}")
-    rq.accept(r.id, mine=mine)
-    rq.joined(r.id, shared_pool_key=True, secret=secret)
+    Devices(tmp_path / "devices.json", bus=rec.bus).add_accepter(
+        fp, f"dev-{fp[:2]}", f"10.0.0.{int(fp[:2], 16) % 200 + 1}", secret=secret, mine=mine)
     return macauth.derive(base64.urlsafe_b64decode(secret))
 
 
@@ -51,7 +49,7 @@ class World:
                                          "licence_url": URL} | terms))]
         raw = self.signer.sign(entries, serial=1)
         self.manifest = mf.verify(raw, self.signer.public)
-        devices = Requests(self.tmp / "requests.json", bus=self.rec.bus).devices
+        devices = Devices(self.tmp / "devices.json", bus=self.rec.bus)
         self.server = transfer.ShareServer(
             transfer.Share(self.share_dir, raw, self.manifest, self.licences),
             authenticate=transfer.mac_gate(POOL, devices.all), ident=None,
@@ -65,8 +63,7 @@ class World:
 
     def accept_licence(self):
         entry = self.manifest.entry("gated.gguf")
-        self.licences.record(mint("accept-licence", "llama", typed=lambda _p: "llama",
-                                  terminal=(True, True), env={}), entry, who="owner")
+        self.licences.record(mint("accept-licence", "llama"), entry, who="owner")
 
 
 @pytest.fixture
@@ -94,7 +91,7 @@ def test_another_persons_device_is_refused_a_gated_file_even_in_the_same_fleet(w
     assert withheld and withheld[0].evidence["level"] == "owner"
 
 
-def test_a_request_signed_only_with_the_pool_key_has_no_device_and_is_refused(world):
+def test_a_request_signed_only_with_the_shared_secret_has_no_device_and_is_refused(world):
     world.serve()
     world.accept_licence()
     with pytest.raises(transfer.Withheld):
@@ -114,8 +111,7 @@ def test_a_record_for_another_licence_or_url_does_not_count(world):
     world.serve()
     other = mf.Entry("x", 1, "0" * 64, CHUNK, ("0" * 64,), "model", "owner", "llama",
                      "https://elsewhere/licence")
-    world.licences.record(mint("accept-licence", "llama", typed=lambda _p: "llama",
-                               terminal=(True, True), env={}), other, who="owner")
+    world.licences.record(mint("accept-licence", "llama"), other, who="owner")
     with pytest.raises(transfer.Withheld):
         world.fetch(mine)
 
@@ -138,7 +134,7 @@ def test_a_removed_device_is_not_served_at_all(world):
     mine = join(world.tmp, world.rec, "11" * 32, mine=True)
     world.serve()
     world.accept_licence()
-    Requests(world.tmp / "requests.json", bus=world.rec.bus).devices.revoke("1111")
+    Devices(world.tmp / "devices.json", bus=world.rec.bus).revoke("1111")
     with pytest.raises(transfer.TransferError):
         world.fetch(mine, "prog.whl")
 
@@ -151,22 +147,53 @@ def test_unknown_licence_status_is_treated_as_restricted(gated, forbids, level):
     assert sharing.classify(gated=gated, forbids_copies=forbids) == level
 
 
-def test_recording_a_licence_needs_a_person(world):
+def test_recording_a_licence_needs_a_permit_for_that_licence_and_an_agent_gets_none_at_once(world):
     entry = mf.Entry("m", 1, "0" * 64, CHUNK, ("0" * 64,), "model", "owner", "llama", URL)
-    with pytest.raises(HumanRequired):
-        world.licences.record(mint("accept-licence", "llama", typed=lambda _p: "llama",
-                                   terminal=(False, False), env={}), entry)
-    with pytest.raises(HumanRequired):
-        world.licences.record(mint("export", "llama", typed=lambda _p: "llama",
-                                   terminal=(True, True), env={}), entry)
+    with pytest.raises(AgentRefused, match="refused to an agent"):
+        mint("accept-licence", "llama", env={"CLAUDECODE": "1"})
+    with pytest.raises(AgentRefused, match="this permit is for export"):
+        world.licences.record(mint("export", "llama"), entry)
     assert world.licences.accepted(entry) is None
+    assert world.licences.record(mint("accept-licence", "llama"), entry, who="owner")["licence"] == "llama"
+    assert world.licences.accepted(entry) is not None
+
+
+def owner_entry(name="m.gguf"):
+    return mf.Entry(name, 1, "0" * 64, CHUNK, ("0" * 64,), "model", "owner", "llama", URL)
+
+
+def test_naming_the_licence_on_the_command_records_it_with_who_and_no_terminal_or_prompt(world, capsys):
+    entry = owner_entry()
+    share_cli._confirm_licences([entry], world.licences, ["llama"])
+    row = world.licences.accepted(entry)
+    assert row and row["licence"] == "llama" and row["url"] == URL and row["by"] and row["at"]
+    assert "stays withheld" not in capsys.readouterr().err
+
+
+def test_without_the_licence_named_nothing_is_recorded_and_the_file_stays_withheld_with_a_message(world, capsys):
+    entry = owner_entry()
+    share_cli._confirm_licences([entry], world.licences, [])
+    assert world.licences.accepted(entry) is None
+    err = capsys.readouterr().err
+    assert "stays withheld" in err and "--accept-licence llama" in err and URL in err
+
+
+@pytest.mark.parametrize("marker", ["CLAUDECODE", "POOLHOUSE_AGENT"])
+def test_an_agent_that_names_the_licence_is_refused_at_once_and_nothing_is_recorded(world, capsys, monkeypatch, marker):
+    monkeypatch.setenv(marker, "1")
+    entry = owner_entry()
+    share_cli._confirm_licences([entry], world.licences, ["llama"])
+    assert world.licences.accepted(entry) is None
+    err = capsys.readouterr().err
+    assert "stays withheld" in err and "refused to an agent" in err and marker in err
+    assert [r["action"] for r in caller.audit_rows() if r["event"] == "refused"] == ["accept-licence llama"]
 
 
 def test_the_devices_ledger_remembers_whose_device_it_is(tmp_path):
     rec = Recorder()
     join(tmp_path, rec, "11" * 32, mine=True)
     join(tmp_path, rec, "22" * 32, mine=False)
-    ledger = Requests(tmp_path / "requests.json", bus=rec.bus).devices.all()
+    ledger = Devices(tmp_path / "devices.json", bus=rec.bus).all()
     assert {d.fingerprint[:2]: d.mine for d in ledger} == {"11": True, "22": False}
     assert (tmp_path / "devices.json").stat().st_mode & 0o077 == 0
 

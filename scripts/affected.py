@@ -21,7 +21,7 @@ import affected_rules as rules
 
 PACKAGE_ROOTS = (("src", "poolhouse"), ("scripts", "gates"))
 SCRIPT_TABLE = re.compile(r'''\[["']project["']\]\[["']scripts["']\]''')
-DOTTED = re.compile(r"\b((?:poolhouse|gates|tests)(?:\.\w+)+|poolhouse|gates)\b")
+DOTTED = re.compile(r"\b((?:poolhouse|gates|testkit|tests)(?:\.\w+)+|poolhouse|gates|testkit)\b")
 INERT = {"CHANGELOG.md", "HANDOFF.md", "README.md", "LICENSE", "NOTICE", "CLAUDE.md",
          "AGENTS.md", "release-please-config.json", "version.txt", ".gitignore"}
 EVERYTHING = {"pyproject.toml", "budgets.json", "tests/conftest.py", "tests/known-fixtures.txt"}
@@ -400,7 +400,7 @@ def add_tree_wide(out: Selection, root: Path, changed: list[str], deleted: froze
     scanned = [c for c in changed if c.startswith(ENV_READS)]
     if scanned and ENV_TEST in tests:
         out.add(ENV_TEST, f"{scanned[0]} is scanned for POOLHOUSE_ variables")
-    if out.files and not all(c.endswith(".md") for c in changed):    # prose cannot change a package's layers, wiring or imports
+    if out.files and not all(c.endswith(".md") or c in rules.GENERATED for c in changed):    # prose and generated pages: no layer or import
         for guard in GUARDS:
             if f"tests/{guard}" in tests:
                 out.add(f"tests/{guard}", "tree-wide guard")

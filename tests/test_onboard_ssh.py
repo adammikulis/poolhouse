@@ -107,7 +107,7 @@ class Tools:
         self.log, self.payload = tmp_path / "calls.log", tmp_path / "payload.tar"
         self.reply = tmp_path / "reply.txt"
         self.reply.write_text(json.dumps({"step": "verified"}) + "\n" + json.dumps(
-            {"step": "listening", "port": 8772, "fingerprint": "ff" * 32, "ok": True}) + "\n")
+            {"step": "installed", "ok": True}) + "\n")
         for name in ("ssh", "ssh-keygen", "ssh-keyscan"):
             f = self.dir / name
             f.write_text(SHIM.format(fp=FINGERPRINT))
@@ -145,7 +145,7 @@ def test_a_known_host_gets_exactly_two_ssh_calls_with_the_fixed_argv(
     assert unpack[-3:] == ["--", "pi@kitchen.local", ssh.REMOTE_UNPACK]
     assert "BatchMode=yes" in unpack and "StrictHostKeyChecking=yes" in unpack
     assert not any("keyscan" in c[0] for c in tools.calls())      # a known host is not scanned
-    assert done["listen_port"] == 8772 and done["fingerprint"] == "ff" * 32
+    assert done["steps"] == ["verified", "installed"]
     assert [e.kind for e in rec.events][:2] == ["onboard.ssh.started", "onboard.ssh.copied"]
 
 
@@ -193,6 +193,29 @@ def test_a_fingerprint_that_is_not_the_one_presented_runs_nothing(
     assert tools.ssh_calls() == []
 
 
+def test_a_host_with_no_fingerprint_given_is_refused_at_once_naming_what_it_presented(
+        tmp_path, monkeypatch, keystore, share):
+    tools = Tools(tmp_path, monkeypatch, known=False)
+    with pytest.raises(ssh.SshRefused, match=r"--host-key-fingerprint.*presents SHA256:") as refused:
+        run_ssh(tmp_path, share, tools, typed="")
+    assert "kitchen.local" in str(refused.value) and "nothing was run" in str(refused.value)
+    assert tools.ssh_calls() == []
+
+
+def test_the_ssh_command_never_reads_a_terminal_for_the_fingerprint(tmp_path, monkeypatch, keystore, share):
+    import argparse
+
+    from poolhouse.fleet.onboard import ssh_cli
+    tools = Tools(tmp_path, monkeypatch, known=False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda _p="": pytest.fail("the fingerprint was asked at a terminal"))
+    args = argparse.Namespace(ssh="pi@kitchen.local", ssh_port=22, state=str(tmp_path / "state"), share=str(share),
+                              dry_run=False, host_key_fingerprint="", json=True)
+    assert ssh_cli.cmd_ssh(args) == 2
+    assert tools.ssh_calls() == []
+
+
 def test_no_argv_ever_turns_checking_off_or_asks_for_a_password(
         tmp_path, monkeypatch, keystore, share):
     for known in (True, False):
@@ -231,7 +254,7 @@ def test_a_missing_openssh_client_is_a_clear_refusal(tmp_path, monkeypatch, keys
 
 # -- the command line ------------------------------------------------------------------------
 def fleet(env, *args):
-    return subprocess.run([sys.executable, "-m", "poolhouse.fleet.join", *args], env=env,
+    return subprocess.run([sys.executable, "-m", "poolhouse.pool_cli", *args], env=env,
                           capture_output=True, text=True, timeout=120, check=False)
 
 
@@ -376,7 +399,7 @@ def test_a_verified_wheel_is_installed_into_a_per_user_venv_with_no_sudo(
     make_wheel(share / "poolhousefake-0.1-py3-none-any.whl")
     _, signed = signed_for(tmp_path, share)
     inbox = unpack(tmp_path, ssh.build_payload(share, signed))
-    done = remote(tmp_path, inbox, "--no-listen")
+    done = remote(tmp_path, inbox)
     assert done.returncode == 0, done.stdout + done.stderr
     venv = tmp_path / "home" / ".poolhouse" / "venv"
     out = subprocess.run([str(venv / "bin" / "python"), "-c", "import poolhousefake; "
@@ -395,7 +418,7 @@ def test_against_a_real_localhost_sshd(tmp_path, keystore, share):
     target = ssh.parse_target(f"{os.environ.get('USER', '')}@localhost")
     done = ssh.bootstrap_over_ssh(target, share, signed,
                                   lambda prints: os.environ.get("POOLHOUSE_TEST_HOSTKEY", ""))
-    assert done["listen_port"]
+    assert done["steps"][-1] == "installed"
 
 
 def test_a_manifest_naming_a_path_cannot_make_the_payload_read_outside_the_share(

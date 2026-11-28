@@ -84,15 +84,12 @@ def test_a_repository_alone_takes_the_q4_k_m_build(server, tmp_path):
     assert hub.pull("hf:maker/thing-GGUF", tmp_path).name == "thing-Q4_K_M.gguf"
 
 
-def test_a_cut_connection_resumes_from_the_bytes_on_disk(server, tmp_path):
+def test_a_cut_connection_resumes_from_the_bytes_on_disk_within_one_pull(server, tmp_path):
     server.cut_after = MIB + 12345
-    with pytest.raises(OSError):
-        hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path)
-    (part,) = tmp_path.rglob("*.part")
-    assert 0 < part.stat().st_size < 5 * MIB
-    server.hub_seen.clear()
-    server.cdn_seen.clear()
-    got = hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path)
+    seen: list[pulling.Progress] = []
+    got = hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path, seen.append)
+    (held,) = [p.done_bytes for p in seen if p.phase == "waiting"]
+    assert 0 < held <= MIB + 12345
     assert got.read_bytes() == REPOS["maker/thing-GGUF"]["thing-Q8_0.gguf"]
     ranges = [r for _m, _p, r, _a in server.cdn_seen if r]
     assert ranges and ranges[0].startswith("bytes=") and int(ranges[0][6:-1]) > 0
@@ -100,8 +97,6 @@ def test_a_cut_connection_resumes_from_the_bytes_on_disk(server, tmp_path):
 
 def test_a_server_that_ignores_the_range_request_restarts_the_file(server, tmp_path):
     server.cut_after = MIB + 5
-    with pytest.raises(OSError):
-        hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path)
     server.ignore_range = True
     got = hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path)
     assert got.read_bytes() == REPOS["maker/thing-GGUF"]["thing-Q8_0.gguf"]
@@ -129,14 +124,23 @@ def test_a_file_already_complete_is_not_fetched_again(server, tmp_path):
     assert server.downloads == before
 
 
-def test_a_wrong_checksum_is_refused_and_the_partial_removed(server, tmp_path):
+def test_a_wrong_checksum_is_fetched_once_more_then_refused_and_nothing_is_kept(server, tmp_path):
     server.corrupt.add("maker/thing-GGUF/thing-Q4_K_M.gguf")
-    with pytest.raises(pulling.ChecksumMismatch):
+    with pytest.raises(pulling.ChecksumMismatch, match="twice"):
         hub.pull("hf:maker/thing-GGUF/thing-Q4_K_M.gguf", tmp_path)
+    assert server.downloads["maker/thing-GGUF/thing-Q4_K_M.gguf"] == 2
     assert not list(tmp_path.glob("thing-Q4_K_M.gguf*"))
-    assert not list((tmp_path / "machine-state" / "net" / "staging").glob("*.part*"))
-    (held,) = (tmp_path / "machine-state" / ".poolhouse-quarantine").rglob("*thing-Q4_K_M.gguf")
-    assert held.stat().st_size == 3 * MIB
+    assert not list((tmp_path / "machine-state" / "net" / "staging").glob("*thing-Q4_K_M.gguf*"))
+    assert not (tmp_path / "machine-state" / ".poolhouse-quarantine").exists()
+    server.corrupt.clear()
+    assert hub.pull("hf:maker/thing-GGUF/thing-Q4_K_M.gguf", tmp_path).stat().st_size == 3 * MIB
+
+
+def test_bytes_that_were_wrong_once_are_fetched_again_without_anyone_asked(server, tmp_path):
+    server.corrupt_once.add("maker/thing-GGUF/thing-Q4_K_M.gguf")
+    got = hub.pull("hf:maker/thing-GGUF/thing-Q4_K_M.gguf", tmp_path)
+    assert got.stat().st_size == 3 * MIB and server.downloads["maker/thing-GGUF/thing-Q4_K_M.gguf"] == 2
+    assert not (tmp_path / "machine-state" / ".poolhouse-quarantine").exists()
 
 
 def test_too_little_disk_is_refused_before_a_byte_is_read(server, tmp_path, monkeypatch):

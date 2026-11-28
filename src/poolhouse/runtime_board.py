@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from poolhouse import errors, hook_diagnostics
+from poolhouse import authority, errors, hook_diagnostics
 from poolhouse.board import session
-from poolhouse.board.client import NodeError
+from poolhouse.board.client import Client, NodeError
 from poolhouse.runtime_deploy import Outcome
 from poolhouse.workspace import board_cli
 from poolhouse.workspace.screen import Refused
@@ -23,12 +23,17 @@ QUIET = (errors.Error, NodeError, Refused, OSError, ValueError, KeyError, TypeEr
 
 
 def acting(checkout: Path, agent: str) -> session.Session | None:
-    """The session of the workspace agent `agent` on the board of `checkout`; None when there is no agent or the node does not know it."""
+    """The session of the live main agent `agent` on the board of `checkout`, as this process authenticates it; None when there is no
+    agent, when the node does not know this process's session or knows another agent's. It never starts a node."""
     if not agent:
         return None
     try:
-        held = session.connect(agent=agent, cwd=checkout)
-        return held if held.whoami().name == agent else None
+        caller = authority.current_agent(cwd=checkout)
+        if caller.name != agent:
+            return None
+        node = Client(caller.session.client.state, autostart=False)
+        held = session.connect(agent=caller.name, board=caller.session.board, client=node)
+        return held if held.whoami().name == caller.name else None
     except QUIET:
         return None
 

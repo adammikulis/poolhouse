@@ -24,9 +24,9 @@ from poolhouse import (
     jobs,
     lan,
     node_binary,
+    node_health as health,
     node_pool,
     node_supervise,
-    real_machine,
     runtime,
     runtime_git,
     runtime_store,
@@ -35,7 +35,6 @@ from poolhouse import (
     win32,
 )
 from poolhouse.command import Group, flag
-from poolhouse.home import state as state_root
 from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.log import say, warn
 from poolhouse.node_health import node_health, node_stop_event, socket_path
@@ -57,8 +56,8 @@ class NodeUnavailable(OSError, errors.NotRunning):
 
 
 def default_state() -> Path:
-    """The node's state directory on this machine."""
-    return state_root("node")
+    """The node's state directory on this machine (`node_health.default_state`, which the fleet reads too)."""
+    return health.default_state()
 
 
 def _until(deadline: float, ready) -> dict | None:
@@ -78,18 +77,16 @@ PRESENCE_FLAG = "--presence"
 
 
 def _presence(extra: list[str] | None) -> list[str]:
-    """``extra`` with the way the node asks the person for the first key or phone. The installed software on the real home asks with the
-    operating system's prompt and no other way: a terminal can be answered by the program that asks, so `--presence terminal` is dropped
-    there (and the node refuses it on that home as well). Anywhere else (a test, a checkout, a rig, a server) `--presence os` is dropped, so
-    none raises a dialog (`real_machine`), and `--presence terminal` is the caller's own word."""
-    real, words, out, i = real_machine.allowed(), list(extra or []), [], 0
+    """``extra`` for the node: nobody is asked for the first key, so the node's default (`--presence auto`) stands and an
+    operating-system prompt (`--presence os`), which would wait for a person, is dropped everywhere; any other `--presence` is the caller's own word."""
+    words, out, i = list(extra or []), [], 0
     while i < len(words):
-        if words[i] != PRESENCE_FLAG:
+        if words[i] != PRESENCE_FLAG or words[i + 1 : i + 2] != ["os"]:
             out.append(words[i])
-        elif words[i + 1 : i + 2] == ["terminal"] and not real:
-            out += words[i : i + 2]
-        i += 2 if words[i] == PRESENCE_FLAG else 1
-    return [*out, PRESENCE_FLAG, "os"] if real else out
+            i += 1
+        else:
+            i += 2
+    return out
 
 
 def _start_supervisor(state: Path, extra: list[str]) -> spawned.Child:
@@ -185,10 +182,10 @@ def status(state: Path | None = None) -> dict:
             "pinned": bool(node_supervise.pointer(state))}
 
 
-def _answers_as(state: Path, sha: str, not_pid: int) -> dict | None:
+def _answers_as(state: Path, sha: str) -> dict | None:
     said = node_health(state)
     run = node_supervise.running(state)
-    return said if said and run.get("sha256") == sha and said.get("pid") == run.get("pid") != not_pid else None
+    return said if said and run.get("sha256") == sha and said.get("pid") == run.get("pid") else None
 
 
 def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerged_commit: str | runtime_unmerged.Approval = "",
@@ -232,7 +229,7 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
                 try:
                     stop_node(state)
                     _start_supervisor(state, [])
-                    came = _until(time.monotonic() + wait_s, lambda: _answers_as(state, new_sha, int(run.get("pid", -1))))
+                    came = _until(time.monotonic() + wait_s, lambda: _answers_as(state, new_sha))
                 except (OSError, subprocess.SubprocessError):
                     came = None
                 if came is not None:
@@ -242,12 +239,12 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
         return {"action": "deferred", "detail": "node replacement waits for the runtime cutover"}
     except (OSError, ValueError, RuntimeError) as exc:
         return {"action": "failed", "detail": f"node replacement is refused: {exc}"}
-    came = _until(time.monotonic() + wait_s, lambda: _answers_as(state, new_sha, int(run.get("pid", -1))))
+    came = _until(time.monotonic() + wait_s, lambda: _answers_as(state, new_sha))
     if came is not None:
         return {"action": "swapped", "detail": f"node {came['pid']} runs {new_sha[:12]}"}
     try:
         with runtime_git.crossing(Path(source), wait_s=boundary_wait_s, note="node rollback"):
-            if current := _answers_as(state, new_sha, int(run.get("pid", -1))):
+            if current := _answers_as(state, new_sha):
                 return {"action": "swapped", "detail": f"node {current['pid']} runs {new_sha[:12]}"}
             rollback = _rollback_pointer(state, pin, new_sha)
     except Busy:
@@ -272,7 +269,7 @@ def _rollback_pointer(state: Path, pin: dict, new_sha: str) -> tuple[Path, str] 
 
 def _rollback_answer(state: Path, rollback: tuple[Path, str], new_sha: str, wait_s: float) -> dict:
     _, sha = rollback
-    back = _until(time.monotonic() + wait_s, lambda: _answers_as(state, sha, -1))
+    back = _until(time.monotonic() + wait_s, lambda: _answers_as(state, sha))
     return {"action": "failed", "detail": f"the new node ({new_sha[:12]}) did not answer; "
             + (f"node {back['pid']} runs the previous binary again" if back else "the previous binary did not answer either")}
 
@@ -322,7 +319,8 @@ def _command(run):
 STATE = [flag("--state", default="", help="the node's state directory (default: the machine's)")]
 GROUP = Group("poolhouse.node_launch", "Find, start, stop and move the node of this device.")
 GROUP.add("ensure", _command(lambda state, args: ensure_node(state, extra=args.arg)), help="start the node if it is not answering",
-          options=[*STATE, flag("--arg", action="append", default=[], help="an argument for `poolhouse-node run`")])
+          options=[*STATE, flag("--arg", action="append", default=None,
+                                help="an argument for `poolhouse-node run` (none given: the machine's own, e.g. --lan)")])
 GROUP.add("status", _command(lambda state, args: status(state)), help="the node's health", options=STATE)
 GROUP.add("stop", _command(lambda state, args: {"stopped": stop_node(state)}), help="stop the node and its supervisor", options=STATE)
 GROUP.add("swap", _command(lambda state, args: swap(state)), help="move the node onto the selected runtime's binary", options=STATE)

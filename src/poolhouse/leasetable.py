@@ -86,12 +86,14 @@ class Table:
         if time.monotonic() < self._down[0]:
             raise TableDown(self._down[1])
         for attempt in range(2):
+            sent = ""
             try:
-                return self._send(method, params, self._session(), wait)
+                sent = self._session()
+                return self._send(method, params, sent, wait)
             except node_health.Refused as why:
-                if attempt or why.code != "denied" or "token" not in str(why):
+                if not node_health.token_unknown(why) or attempt:
                     raise
-                self._token = ""
+                self._renew_session(sent)
             except OSError:
                 if attempt:
                     raise
@@ -101,6 +103,20 @@ class Table:
                     self._down = (time.monotonic() + DOWN_S, str(why))
                     raise
         raise TableDown(f"the node of {self.state} did not answer")
+
+    def _renew_session(self, stale: str) -> None:
+        """The node does not know the token (it retired the session to free its resources, or the token's process tree ended): forget
+        it, so the next call registers the session again and keeps the new token. Nobody is asked."""
+        with self._lock:
+            self._token = ""
+            name = self._name()
+            path = self.state / "client" / BOARD / f"{name}.token" if name else None
+            for kept in ([path] if path else []) + sorted((self.state / "client" / BOARD).glob("*.token")):
+                try:
+                    if kept.is_file() and kept.read_text(encoding="utf-8").strip() == stale:
+                        kept.unlink()
+                except OSError:
+                    pass
 
     def _send(self, method: str, params: dict[str, Any], token: str = "", wait_s: float = 0.0) -> dict[str, Any]:
         body = node_health.request_body(method, params, board=BOARD, token=token)
@@ -131,6 +147,8 @@ class Table:
         with only_one(self.state / "client" / BOARD / ".register.lock", timeout=CALL_S, announce=lambda _line: None):
             if token := self._kept():
                 return token
+            # The node registers the shared session from any process: from a terminal, an app or a service alike, the one session
+            # orders every lease of the device and its token is the same file for them all.
             made = self._send("register", dict(NATIVE))
             self._keep(str(made["name"]), str(made["token"]))
             return str(made["token"])

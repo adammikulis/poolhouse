@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from poolhouse import errors, node_health, node_launch
 from poolhouse.board import client, founding, person_key
 
-__all__ = ["call", "session"]
+__all__ = ["call", "person_session", "session"]
 
 
 def call(method: str, params: dict[str, Any] | None = None, *, token: str = "") -> dict[str, Any]:
@@ -23,6 +24,17 @@ def call(method: str, params: dict[str, Any] | None = None, *, token: str = "") 
         raise (errors.Denied if "grant" in text or "denied" in text else errors.Error)(text) from None
 
 
+def person_session() -> Any | None:
+    """The device's own session of the pool board, or None where this process cannot read the secret the node keeps for it. A process that can
+    registers it (the harness's read deny keeps it from a process an agent started; it does not keep a process outside that deny: see
+    `credentials.person_secret`); it holds no grant, and opens a join window or joins a pool with the ticket the node makes at once for exactly
+    that (`founding.ticket_for`)."""
+    with contextlib.suppress(founding.Refusal):
+        return founding.pool_session(client.Client(node_launch.default_state()), person_session=True)
+    return None
+
+
 def session() -> Any:
-    """A session of the pool board of this device (the one that may change the pool), as the node knows the caller."""
-    return founding.pool_session(client.Client(node_launch.default_state()))
+    """A session of the pool board of this device (the one that may change the pool), as the node knows the caller: the person's own where
+    this process is the person's, else an agent's, which needs the grant for what it asks."""
+    return person_session() or founding.pool_session(client.Client(node_launch.default_state()))

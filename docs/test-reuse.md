@@ -1,7 +1,7 @@
 # Test result reuse and the async runner
 
 > **Replaced by the test runner design.** The fixed numbers this note describes as current (the canary rate of 0.05, the 900 s single-flight wait and the three-day pruning of finished jobs) are replaced by measured or
-> project-set values in the migration of `docs/design-test-runner.md` (section 15 and migration steps 1 to 11); until that step lands
+> project-set values in the migration of `docs/design-test-runner.md` (full text: `git show ac0639291:docs/design-test-runner.md`) (section 15 and migration steps 1 to 11); until that step lands
 > they are what the code does, and none is to be copied into new code.
 
 `scripts/test` counts a passing test file from an earlier run when that run executed the identical
@@ -37,7 +37,7 @@ Each file has a lookup key and a manifest. The lookup key is a sha256 over:
    values of `-c`, `--rootdir`, `--confcutdir` and `--ignore` stay);
 5. the values of the environment variables named in the test file or its conftests, plus a fixed list
    (`PATH` without temporary entries and with the checkout root masked, `CI`, `TZ`, `LANG`, `LC_ALL`,
-   `CLAUDECODE`, `POOLHOUSE_NOTIFY`, `POOLHOUSE_LIVE_API`, `POOLHOUSE_LIVE_NET`, `DEV_TEST_SLOTS`);
+   `CLAUDECODE`, `POOLHOUSE_LIVE_API`, `POOLHOUSE_LIVE_NET`, `DEV_TEST_SLOTS`);
 6. the installed `poolhouse` distribution and how it was installed.
 
 The manifest is what the run depended on: the first-party files in the static import closure of the

@@ -6,16 +6,15 @@ owner and context in ``info``; `wrap` and `unwrap` bind purpose and owner as AAD
 
 The machine's own keystore is used only by the installed software on the real home (`poolhouse.real_machine`), whatever the
 environment says. Nothing touches it at import, construction or `status`. The master is read once per process. Every backend
-call passes a gate: denial latch, hourly ceiling, cross-process lock. Reads of an existing item and the operations that make or
-remove one have separate hourly ceilings. A background process never creates the master and reads it only after
-``poolhouse-security unlock``. Each backend call is a sentinel event (purpose, outcome), never a value.
+call passes a gate: hourly ceiling, cross-process lock. Reads of an existing item and the changes have separate hourly
+ceilings (a change the keystore refused is not counted; the unlock command is never turned away). A refusal is told in the
+system's words and remembered by nothing, so the next request asks again. A background process never creates the master and
+reads it only after ``poolhouse-security unlock``. Each backend call is a sentinel event (purpose, outcome), never a value.
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import logging
 import os
 import random
@@ -23,28 +22,30 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from poolhouse import (
+    caller,
     home,
     keystore_guard,
-    person,
     platform,
     private_path,
+    provision,
     real_machine,
     sentinel,
 )
 from poolhouse.files import read_json, write_json
+from poolhouse.kdf import hkdf
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import warn
-from poolhouse.sentinel import human
+from poolhouse.sentinel import permit
 from poolhouse.sentinel.events import Event, Severity
 
-__all__ = ["COOLDOWN_S", "ENV_NONINTERACTIVE", "NOTICE", "RATE_WINDOW_S", "READ_CEILING",
+__all__ = ["ENV_NONINTERACTIVE", "NOTICE", "RATE_WINDOW_S", "READ_CEILING",
            "UNLOCK_COMMAND", "WRITE_CEILING", "Keystore", "KeystoreBusy", "KeystoreDenied", "KeystoreError",
-           "KeystoreLocked", "KeystoreMissing", "KeystoreUnavailable", "Wires", "aead", "default", "hkdf",
+           "KeystoreMissing", "KeystoreUnavailable", "Wires", "aead", "default", "hkdf",
            "interactive", "is_real", "os_user", "scrypt_key"]
 
 SERVICE = "poolhouse"
@@ -57,13 +58,11 @@ READ_CEILING = 600
 WRITE_CEILING = 5
 NEAR_CEILING = 0.8
 RATE_WINDOW_S = 3600.0
-COOLDOWN_S = 600.0
 FLIGHT_WAIT_S = 180.0
 STATE_WAIT_S = 10.0
 SCRYPT_N = 1 << 15
 NOTICE = ("Poolhouse will ask your computer to store one encryption key so your memory and fleet "
           "identity stay private. You will see one Keychain prompt.")
-_SALT = b"poolhouse/keystore/v1"
 _MAGIC = b"MKW1"
 _VERSION = 1
 
@@ -84,15 +83,11 @@ class KeystoreError(RuntimeError):
 
 
 class KeystoreDenied(KeystoreError):
-    """The operating system refused, or the person declined the prompt."""
+    """The operating system refused, or its prompt was declined."""
 
 
 class KeystoreBusy(KeystoreError):
     """Too many keystore operations this hour, or another process holds the one prompt."""
-
-
-class KeystoreLocked(KeystoreError):
-    """A background process asked before a person ran the unlock command."""
 
 
 class KeystoreMissing(KeystoreError):
@@ -117,22 +112,12 @@ def os_user() -> str:
         return "0:" + getpass.getuser()
 
 
-def hkdf(key: bytes, info: bytes, *, salt: bytes = _SALT, length: int = 32) -> bytes:
-    """HKDF-SHA256 (RFC 5869) of ``key``."""
-    prk = hmac.new(salt or b"\0" * 32, key, hashlib.sha256).digest()
-    out, block = b"", b""
-    for counter in range(1, -(-length // 32) + 1):
-        block = hmac.new(prk, block + info + bytes([counter]), hashlib.sha256).digest()
-        out += block
-    return out[:length]
-
-
 def scrypt_key(passphrase: str, salt: bytes, n: int = SCRYPT_N) -> bytes:
     """A 32-byte key from a passphrase, for the explicit passphrase fallback."""
     try:
-        from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+        Scrypt = provision.module("cryptography.hazmat.primitives.kdf.scrypt", "memory").Scrypt
     except ImportError as exc:
-        raise KeystoreUnavailable("this needs `pip install cryptography`") from exc
+        raise KeystoreUnavailable(f"this needs cryptography: {exc}") from exc
     return Scrypt(salt=salt, length=32, n=n, r=8, p=1).derive(passphrase.encode())
 
 
@@ -145,9 +130,10 @@ def _desktop() -> bool:
 
 
 def interactive() -> bool:
-    """Whether a person could answer an OS prompt: a terminal or a desktop session, and no agent
-    marker (``POOLHOUSE_NONINTERACTIVE``, ``POOLHOUSE_AGENT``, ``CLAUDECODE``) set."""
-    if person.marked():
+    """Whether the OS may be left to show a prompt: a terminal or a desktop session, and no agent
+    marker (``POOLHOUSE_NONINTERACTIVE``, ``POOLHOUSE_AGENT``, ``CLAUDECODE``) set. Nothing waits on it: without one the
+    call is made with prompts forbidden and fails with the OS's own words."""
+    if caller.marked():
         return False
     try:
         if sys.stdin.isatty():
@@ -189,7 +175,6 @@ class Keystore:
         self._fixed, self._ceiling, self._write_ceiling = directory, ceiling, write_ceiling
         self._clock, self._say, self._bus, self._interactive, self._sleep = wires or Wires()
         self._key: bytearray | None = None
-        self._denied = ""
         self._noticed = False
         self.created = False
         self._told: set[tuple[str, str]] = set()
@@ -213,7 +198,7 @@ class Keystore:
         if not platform.private_dir(self.directory):
             logger.warning("could not restrict %s to your account with icacls; it keeps the "
                            "permissions it inherited", self.directory)
-        human.protect(self.directory)
+        permit.protect(self.directory)
 
     def _doc(self, name: str) -> dict[str, Any]:
         doc = read_json(self._path(name), {})
@@ -231,21 +216,18 @@ class Keystore:
             with only_one(self._path(name), timeout=wait_s, announce=lambda _m: None):
                 yield
         except Busy as exc:
-            raise KeystoreBusy("another poolhouse process is talking to the keystore; try again "
-                               "in a moment") from exc
+            raise KeystoreBusy("another poolhouse process has a keystore prompt open; answer that one and this "
+                               "request asks again when it is done") from exc
 
     def _is_interactive(self) -> bool:
         return (self._interactive or interactive)()
 
     # -- what is known without touching the keystore --
     def status(self) -> dict[str, Any]:
-        """Provisioning, denial and rate state from the state files; never a backend call."""
-        now = self._clock()
-        reads, writes = self._window(now)
-        until = float(self._doc("denied.json").get("until", 0))
+        """Provisioning and rate state from the state files; never a backend call."""
+        reads, writes = self._window(self._clock())
         return {"account": self.account, "provisioned": bool(self._doc("provisioned.json").get("at")),
-                "cached": self._key is not None, "denied_for_s": max(0, round(until - now)) if until > now else 0,
-                "denied_in_process": bool(self._denied), "reads_this_hour": len(reads),
+                "cached": self._key is not None, "reads_this_hour": len(reads),
                 "writes_this_hour": len(writes), "read_ceiling": self._ceiling,
                 "write_ceiling": self._write_ceiling, "interactive": self._is_interactive()}
 
@@ -262,28 +244,31 @@ class Keystore:
         return "" if self._noticed or self._path("noticed.json").exists() else NOTICE
 
     def available(self) -> bool:
-        """Whether this machine has a usable keystore backend (no item is touched)."""
+        """Whether this machine has a usable keystore backend (no item is touched and nothing is installed)."""
         try:
-            self._ring()
+            with provision.nothing_installed():
+                self._ring()
         except KeystoreUnavailable:
             return False
         return True
 
     def backend(self) -> str:
         """The keyring backend this machine would use, by module and class, or why there is none
-        (backends are chosen by import and priority; no item is read or made)."""
+        (backends are chosen by import and priority; no item is read or made and nothing is installed)."""
         try:
-            ring = self._ring().get_keyring()
+            with provision.nothing_installed():
+                ring = self._ring().get_keyring()
         except KeystoreUnavailable as exc:
             return f"none: {exc}"
         return f"{type(ring).__module__}.{type(ring).__name__}"
 
     def _ring(self) -> Any:
         try:
+            provision.ensure("memory", "keyring", "cryptography")
             import keyring
             import keyring.errors
         except ImportError as exc:
-            raise KeystoreUnavailable("the keystore needs `pip install keyring cryptography`") from exc
+            raise KeystoreUnavailable(f"the keystore needs keyring and cryptography: {exc}") from exc
         try:
             usable = float(getattr(keyring.get_keyring(), "priority", 0)) > 0
         except (keyring.errors.KeyringError, AttributeError, TypeError, ValueError, OSError):
@@ -312,51 +297,32 @@ class Keystore:
         except (OSError, ValueError, RuntimeError) as exc:
             logger.debug("keystore event not recorded: %s", type(exc).__name__)
 
-    def _denial(self) -> KeystoreDenied | None:
-        if self._denied:
-            return KeystoreDenied(self._denied)
-        until = float(self._doc("denied.json").get("until", 0))
-        if until > self._clock():
-            return KeystoreDenied(_refused(round(until - self._clock())))
-        return None
-
-    def _latch(self, purpose: str, cause: BaseException) -> KeystoreDenied:
-        self._denied = _refused(None)
-        self._put_doc("denied.json", {"until": self._clock() + COOLDOWN_S, "cause": type(cause).__name__})
-        self._event("denied", purpose, type(cause).__name__, Severity.WARNING)
-        return KeystoreDenied(self._denied)
-
-    def _gate(self, purpose: str, *, person: bool = False) -> None:
-        denied = self._denial()
-        if denied is not None:
-            self._event("refused", purpose, "denied", Severity.WARNING)
-            raise denied
-        if person or self._is_interactive():
-            return
-        if self._doc("provisioned.json").get("at"):
-            return
-        self._event("refused", purpose, "noninteractive", Severity.NOTICE)
-        raise KeystoreLocked("Poolhouse has no encryption key for this background process. A person "
-                             f"runs `{UNLOCK_COMMAND}` once in a terminal to create it.")
-
-    def _spend(self, kind: str, purpose: str) -> None:
-        """Count one backend call and record its process ownership."""
-        write = kind != "read" or self._path("denied.json").exists()
+    def _spend(self, kind: str, purpose: str, *, person: bool = False) -> None:
+        """Count one read, or check the count of changes (`_wrote` counts a change once the keystore made it), and record the
+        process that asked. A person's own read (the unlock command) is counted and never turned away."""
+        write = kind != "read"
         with self._held("state.lock", STATE_WAIT_S):
             now = self._clock()
             reads, writes = self._window(now)
             used, ceiling = (writes, self._write_ceiling) if write else (reads, self._ceiling)
-            if len(used) >= ceiling:
+            if len(used) >= ceiling and (write or not person):
                 self._event("refused", purpose, "busy", Severity.WARNING)
-                what = "changed or retried" if write else "read"
-                raise KeystoreBusy(f"Poolhouse has already {what} the keystore {ceiling} times in "
-                                   "the last hour and will not ask again until that passes")
-            used.append(now)
-            self._put_doc("rate.json", {"reads": reads, "writes": writes,
-                                        "writer_pid": os.getpid(), "writer_at": now})
+                raise KeystoreBusy(_over(ceiling, write))
+            if not write:
+                used.append(now)
+                self._put_doc("rate.json", {"reads": reads, "writes": writes,
+                                            "writer_pid": os.getpid(), "writer_at": now})
             near = len(used) / ceiling >= NEAR_CEILING and not write
         if near:
             self._sleep(_JITTER.uniform(0.05, 0.25))
+
+    def _wrote(self) -> None:
+        """Count one change the keystore made or found already made; a change it refused changed nothing and is not counted."""
+        with self._held("state.lock", STATE_WAIT_S):
+            now = self._clock()
+            reads, writes = self._window(now)
+            writes.append(now)
+            self._put_doc("rate.json", {"reads": reads, "writes": writes, "writer_pid": os.getpid(), "writer_at": now})
 
     def _tell(self) -> None:
         if self._noticed:
@@ -366,35 +332,35 @@ class Keystore:
             self._say(NOTICE)
             self._put_doc("noticed.json", {"at": self._clock()})
 
-    def _call(self, kind: str, purpose: str, work: Callable[[Any], Any]) -> Any:
-        """One backend call, gated, counted, audited. A refusal latches and raises."""
+    def _call(self, kind: str, purpose: str, work: Callable[[Any], Any], *, person: bool = False) -> Any:
+        """One backend call, gated, counted, audited. A refusal raises with the system's words and is remembered by nothing."""
         ring = self._ring()
-        self._spend(kind, purpose)
-        self._tell()
+        self._spend(kind, purpose, person=person)
         person_here = self._is_interactive()
-        if not person_here:
+        if person_here:
+            self._tell()
+        else:
             keystore_guard.forbid_prompts()
         try:
             out = keystore_guard.bounded(lambda: work(ring), keystore_guard.PERSON_WAIT_S if person_here
                                          else keystore_guard.BACKGROUND_WAIT_S)
         except ring.errors.PasswordDeleteError:
             self._event(kind, purpose, "absent")
+            self._wrote()
             return None
         except (ring.errors.KeyringError, OSError, TimeoutError) as exc:
-            raise self._latch(purpose, exc) from exc
+            self._event("denied", purpose, type(exc).__name__, Severity.WARNING)
+            raise KeystoreDenied(_refused(exc)) from exc
         self._event(kind, purpose, "absent" if kind == "read" and out is None else "ok")
-        if kind == "read":
-            self._path("denied.json").unlink(missing_ok=True)
+        if kind != "read":
+            self._wrote()
         return out
 
     @contextmanager
     def _flight(self, purpose: str, *, person: bool = False) -> Iterator[None]:
         self._ring()
-        with self._mutex:
-            self._gate(purpose, person=person)
-            with self._held("flight.lock", FLIGHT_WAIT_S):
-                self._gate(purpose, person=person)
-                yield
+        with self._mutex, self._held("flight.lock", FLIGHT_WAIT_S):
+            yield
 
     # -- the master key --
     def _master(self, purpose: str, *, create: bool, person: bool = False) -> bytes:
@@ -404,14 +370,11 @@ class Keystore:
         with self._flight(purpose, person=person):
             if self._key is not None:
                 return bytes(self._key)
-            found = self._call("read", purpose, lambda r: r.get_password(SERVICE, self.account))
+            found = self._call("read", purpose, lambda r: r.get_password(SERVICE, self.account), person=person)
             key = _parse(found)
             if key is None:
                 if not create:
                     raise KeystoreMissing("the OS keystore holds no poolhouse key")
-                if not (person or self._is_interactive()):
-                    raise KeystoreLocked("Poolhouse has no encryption key for this background process. "
-                                         f"A person runs `{UNLOCK_COMMAND}` once in a terminal.")
                 if not person and self._doc("provisioned.json").get("at"):
                     raise KeystoreMissing("the OS keystore no longer holds the key poolhouse made here, so "
                                           "everything wrapped under it stays locked; poolhouse will not make a "
@@ -428,11 +391,10 @@ class Keystore:
 
 
     def provision(self) -> bool:
-        """Make the master key if there is none (for the unlock command, a person present);
+        """Make the master key if there is none (for the unlock command);
         whether it was made now."""
         with self._mutex:
-            self._denied, self.created = "", False
-        self._path("denied.json").unlink(missing_ok=True)
+            self.created = False
         self._master("unlock", create=True, person=True)
         return self.created
 
@@ -484,10 +446,10 @@ class Keystore:
         """Delete the master item and the state files. Everything wrapped under it is lost."""
         self.lock()
         with self._flight("reset", person=True):
-            self._call("delete", "reset", lambda r: r.delete_password(SERVICE, self.account))
-        for name in ("provisioned.json", "denied.json", "noticed.json"):
+            self._call("delete", "reset", lambda r: r.delete_password(SERVICE, self.account), person=True)
+        for name in ("provisioned.json", "noticed.json"):
             self._path(name).unlink(missing_ok=True)
-        self._denied, self._noticed = "", False
+        self._noticed = False
 
 
 
@@ -496,10 +458,26 @@ class Keystore:
 
 
 
-def _refused(wait_s: int | None) -> str:
-    when = "for a few minutes" if wait_s is None else f"for another {max(1, wait_s // 60)} minutes"
-    return ("Your computer's keystore declined poolhouse's request, so encrypted data stays locked. "
-            f"Poolhouse will not ask again {when}; to try again run `{UNLOCK_COMMAND}` in a terminal.")
+def _refused(cause: BaseException) -> str:
+    """What the keystore did, in its own words: a prompt nobody answered is not a no, and a failure is not a refusal."""
+    said = str(cause).strip() or type(cause).__name__
+    if isinstance(cause, TimeoutError):
+        what = "the keystore's prompt was not answered: it did not answer in time"
+    elif isinstance(cause, OSError):
+        what = f"the keystore could not be used ({said})"
+    else:
+        what = f"the keystore said: {said}"
+    return (f"Poolhouse could not get its key, because {what}, so encrypted data stays locked. Nothing is remembered: "
+            f"the next request asks the keystore again and your computer shows its prompt again. To set the key up now, "
+            f"run `{UNLOCK_COMMAND}`.")
+
+
+def _over(ceiling: int, write: bool) -> str:
+    """The count that stopped a call, what it means and what to do; never only a wait."""
+    what = "changed" if write else "read"
+    return (f"Poolhouse has already {what} the keystore {ceiling} times in the last hour, which only something repeating in a "
+            f"loop does, so this call was not made and nothing is waiting for the person. Stop what is repeating; the count "
+            f"falls as the hour passes, and `{UNLOCK_COMMAND}` is never turned away by it.")
 
 
 def _parse(held: Any) -> bytes | None:
@@ -512,13 +490,20 @@ def _parse(held: Any) -> bytes | None:
     return key if len(key) == 32 else None
 
 
+def fetch_libraries() -> None:
+    """Install the keystore's libraries when they are missing, for a caller about to keep a key. A check never calls
+    this; where they cannot be had `Keystore.available` then says there is no keystore."""
+    with suppress(ImportError):
+        provision.ensure("memory", "keyring", "cryptography")
+
+
 def aead(key: bytes) -> Any:
     """AES-256-GCM under ``key``."""
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        module = provision.module("cryptography.hazmat.primitives.ciphers.aead", "memory")
     except ImportError as exc:
-        raise KeystoreUnavailable("the keystore needs `pip install cryptography`") from exc
-    return AESGCM(key)
+        raise KeystoreUnavailable(f"the keystore needs cryptography: {exc}") from exc
+    return module.AESGCM(key)
 
 
 _DEFAULTS: dict[tuple[str, int], Keystore] = {}

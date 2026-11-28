@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import os
 import platform
-import shutil
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
-from poolhouse import credentials, errors, home
+from poolhouse import credentials, errors, home, lazy, safelaunch
 from poolhouse.credentials import child_environment
-from poolhouse.serve import llamacpp_trust
+from poolhouse.files import read_json
+from poolhouse.serve import binary_trust, policy as trust
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,11 @@ def managed_named() -> Path:
     return managed_root() / "named"
 
 
+def managed_builds() -> Path:
+    """The directory holding one directory per build made."""
+    return managed_root() / "builds"
+
+
 # The repository `poolhouse-serve build` builds by default. A BUILD.json naming any other
 # `repo` is a fork, and a fork is the only kind of build that can load a draft head its
 # repository says "does not work on mainline".
@@ -51,19 +58,62 @@ class BinaryNotFound(RuntimeError, errors.Error):
 
 
 class BinaryTampered(BinaryNotFound):
-    """The managed build is not the one that was pinned, or sentinel holds it."""
+    """A binary changed, nothing vouches for it, and neither an earlier build nor a fetched one could replace it."""
 
 
 def is_windows() -> bool:
     return platform.system() == "Windows"
 
 
-def find_binary(
+def find_binary(name: str = "llama-server", *, policy: trust.Policy | None = None, strict: bool = False,
+                **how: Any) -> Path | None:
+    """`locate_binary`; with ``strict``, whichever route found the file is vetted by ``policy`` (an explicit path,
+    ``$LLAMA_CPP_SERVER``, ``$LLAMA_CPP_DIR``, a named build, a vendor directory, the cache and PATH are as
+    trusted as ``current``) and the route is logged. Without it the policy vets ``current`` alone, as it always has."""
+    found = locate_binary(name, policy=policy, **how)
+    if strict and found is not None:
+        logger.info("llama.cpp binary %s", found)
+        return vetted(found, policy or trust.default())
+    return found
+
+
+def vetted(binary: Path, policy: trust.Policy) -> Path:
+    """The binary to run for ``binary``: itself, or the build that replaces it (`binary_trust.vet`: an update something
+    vouches for is re-pinned, a change nothing vouches for falls back to an earlier build or a fetched one).
+    `BinaryTampered` only when all of that failed."""
+    try:
+        return binary_trust.vet(binary, policy, previous=lambda: _previous_builds(binary), recover=_fetch_good_build)
+    except binary_trust.Untrusted as exc:
+        raise BinaryTampered(str(exc)) from exc
+
+
+def _previous_builds(bad: Path) -> Iterator[Path]:
+    """The mainline builds kept under `managed_builds` other than ``bad``, newest first (a fork's build is no stand-in)."""
+    kept = []
+    for manifest in managed_builds().glob("*/BUILD.json"):
+        info = read_json(manifest, {})
+        info = info if isinstance(info, dict) else {}
+        if str(info.get("repo") or MAINLINE).strip().lower() != MAINLINE:
+            continue
+        for candidate in _name_variants("llama-server"):
+            real = Path(os.path.realpath(manifest.parent / candidate))
+            if real.is_file() and real != bad:
+                kept.append((str(info.get("built_at", "")), real))
+    return (server for _, server in sorted(kept, reverse=True))
+
+
+def _fetch_good_build() -> Path:
+    """The binary of a good build fetched now, made `current` (`poolhouse.serve.build_recover`)."""
+    return lazy.load("poolhouse.serve.build_recover", "fetch")()
+
+
+def locate_binary(
     name: str = "llama-server",
     *,
     explicit: str | Path | None = None,
     vendor_dir: Path | None = None,
     build: str | None = None,
+    policy: trust.Policy | None = None,
 ) -> Path | None:
     """Locate a llama.cpp binary. ``None`` if it is nowhere to be found; raises
     `BinaryNotFound` when the build it names is not installed.
@@ -73,6 +123,9 @@ def find_binary(
     whose fixes have not reached master. It outranks ``current`` but never an explicit path
     or ``$LLAMA_CPP_SERVER``, so a caller that names a build gets it even while ``current``
     stays mainline, and never another binary in its place.
+
+    ``policy`` holds the pin of the managed build (`poolhouse.serve.policy`); the pool's, which
+    is the sentinel's, when none is given.
     """
     candidates = _name_variants(name)
 
@@ -107,13 +160,12 @@ def find_binary(
         # A verified `poolhouse-serve build` outranks a login shell's PATH and the stale
         # bottle a release lags behind -- but never an explicit path or $LLAMA_CPP_SERVER,
         # both handled above.
+        policy = policy or trust.default()
         for candidate in candidates:
             path = managed_current() / candidate
             real = Path(os.path.realpath(path))
-            if path.is_file() or llamacpp_trust.held(real):
-                if why := llamacpp_trust.problem(real):
-                    raise BinaryTampered(why)
-                return real
+            if path.is_file() or (policy.pinned(real) and not real.exists()):   # a pinned build that is gone is replaced too
+                return vetted(real, policy)
 
     for directory in (vendor_dir, home.cache()):
         if directory is None:
@@ -135,22 +187,32 @@ def _absent_build(named: str, name: str, source: str) -> str:
 
 
 def machine_binary(name: str, candidates: tuple[str, ...]) -> Path | None:
-    """``name`` as this machine installs it: a login shell's directories, then PATH."""
+    """``name`` as this machine installs it: a login shell's directories, then PATH (`safelaunch.which`)."""
     for directory in _LOGIN_SHELL_DIRS:
         for candidate in candidates:
             path = directory / candidate
             if path.is_file():
                 return path.resolve()
 
-    if found := shutil.which(name):
+    if found := safelaunch.which(name):
         return Path(found).resolve()
 
     return None
 
 
 def require_binary(name: str = "llama-server", **kwargs: object) -> Path:
-    """``find_binary`` or raise with the search path spelled out."""
+    """``find_binary``; a ``llama-server`` that is nowhere is built or downloaded first (`build_recover.ensure`). Raises
+    `BinaryNotFound` with the search path and why none could be made. A path the caller named is never stood in for."""
     found = find_binary(name, **kwargs)  # type: ignore[arg-type]
+    why = f"{name} is only built or downloaded when no path is named for it."
+    if found is None and name == "llama-server" and not kwargs.get("explicit"):
+        try:
+            lazy.load("poolhouse.serve.build_recover", "ensure")()
+        except (OSError, RuntimeError, ValueError) as exc:
+            why = f"None could be built or downloaded: {exc}"
+        else:
+            found = find_binary(name, **kwargs)  # type: ignore[arg-type]
+            why = "The build made here was not found afterwards."
     if found is not None:
         return found
     raise BinaryNotFound(
@@ -158,11 +220,7 @@ def require_binary(name: str = "llama-server", **kwargs: object) -> Path:
         f"($POOLHOUSE_LLAMA_BUILD or build=) under {managed_named()}, "
         f"{managed_current()}, "
         f"a vendor dir, PATH, {home.cache()}, and "
-        f"{', '.join(str(d) for d in _LOGIN_SHELL_DIRS)}.\n"
-        f"poolhouse-serve build   builds llama.cpp's own master (or downloads the newest "
-        f"release, on a machine with no compiler) -- usually what you want, since a "
-        f"release lags master by an architecture or two.\n"
-        f"On macOS: brew install llama.cpp"
+        f"{', '.join(str(d) for d in _LOGIN_SHELL_DIRS)}.\n{why}"
     )
 
 
@@ -184,38 +242,26 @@ def manifest_of(binary: str | Path | None) -> dict:
         if not manifest.is_file():
             continue
         try:
-            return json.loads(manifest.read_text())
+            info = json.loads(manifest.read_text())
         except (OSError, ValueError):
             return {}
+        return info if isinstance(info, dict) else {}
     return {}
 
 
 def borrows(binary: str | Path | None) -> bool:
-    """Whether ``binary`` is a fork build -- one that can load a draft head that borrows.
-
-    Measured for real (2026-09-01): every `mtp-` head under
-    `unsloth/Qwen3.8-Flash-Next-GGUF/MTP/` fails on mainline llama.cpp master with
-    `check_tensor_dims: tensor 'output_hc_norm.weight' not found`, because mainline loads a
-    draft as a whole model and those heads carry only the head, borrowing the trunk's
-    embeddings and output layer from the target. Only a fork's loader accepts that, so which
-    binary is serving decides which head may be offered -- and this is the one place that
-    decision is read off a binary.
-
-    A fork is a build kept under ``managed_named()`` (`poolhouse-serve build --name NAME`), or
-    one whose ``BUILD.json`` names a ``repo`` other than ``ggml-org/llama.cpp``. `current`,
-    a brew bottle, a release, anything on PATH, and ``None`` are mainline.
-    """
+    """Whether ``binary`` is a fork build (named, or from another repository), which alone loads a head that borrows the target's embeddings."""
     if not binary:
         return False
     path = home.expand(binary)
+    info = manifest_of(path)
+    if repo := str(info.get("repo") or "").strip().lower():
+        return repo != MAINLINE
     try:
         path.relative_to(managed_named())
         return True
     except ValueError:
-        pass
-    info = manifest_of(path)
-    repo = str(info.get("repo") or MAINLINE).strip().lower()
-    return bool(info.get("name")) or repo != MAINLINE
+        return bool(info.get("name")) and not info.get("track")
 
 
 def named_builds(name: str = "llama-server") -> list[tuple[str, Path]]:

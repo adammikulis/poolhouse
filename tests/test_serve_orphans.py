@@ -8,9 +8,10 @@ import time
 import psutil
 import pytest
 
+from poolhouse.ownership import cmdline_digest, same_process
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port
-from poolhouse.serve.leases import orphaned, same_process
-from poolhouse.serve.process import cmdline_digest, pid_exists, started_at
+from poolhouse.serve.leases import orphaned
+from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.testing.canned import canned_binary
 
 pytest_plugins = ["serve_node"]
@@ -78,7 +79,7 @@ def _lease_elsewhere(tmp_path, state, **kw):
     model.write_bytes(b"GGUF" + b"\x00" * 64)
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
                             state_file=state, **kw)
-    info = manager.lease(ServerSpec(model=model, port=free_port()), roam=False, timeout=30.0,
+    info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
                          check_flags=False, preflight=False, warmup_request=False)
     return manager, info
 
@@ -99,7 +100,7 @@ def test_the_next_start_stops_a_verified_orphan_on_another_port(tmp_path, childr
     manager.say = told.append
     model = tmp_path / "model.gguf"
     model.write_bytes(b"GGUF" + b"\x00" * 64)
-    info = manager.lease(ServerSpec(model=model, port=free_port()), roam=False, timeout=30.0,
+    info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
                          check_flags=False, preflight=False, warmup_request=False)
     try:
         deadline = time.monotonic() + 10

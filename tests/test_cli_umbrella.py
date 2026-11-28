@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import re
 import sys
 import tomllib
 import types
@@ -110,8 +111,8 @@ def test_bare_and_its_flags_reach_the_app(fake, monkeypatch):
 
     monkeypatch.setattr("poolhouse.fleet.launch.main", app)
     assert cli.main([]) == 0
-    assert cli.main(["--port", "8771", "--no-browser"]) == 0
-    assert seen == [[], ["--port", "8771", "--no-browser"]]
+    assert cli.main(["--port", "8791", "--no-browser"]) == 0
+    assert seen == [[], ["--port", "8791", "--no-browser"]]
     assert fake == []
 
 
@@ -170,7 +171,7 @@ def test_help_lists_every_command_and_hands_a_named_one_its_own_help(capsys):
 def test_pool_is_the_public_device_group_command(monkeypatch):
     monkeypatch.setattr(cli, "PYPROJECT", REPO / "pyproject.toml")
     registered = cli.commands()
-    assert registered["pool"] == "poolhouse.fleet.join:main"
+    assert registered["pool"] == "poolhouse.pool_cli:main"
     assert "fleet" not in registered
 
 
@@ -293,31 +294,85 @@ def test_all_without_listing_never_launches_the_app(monkeypatch):
 
 
 def test_open_is_a_primary_command_and_help_never_requests_a_ticket(monkeypatch, capsys):
-    from poolhouse.fleet import launch_open, members
+    from poolhouse.fleet import launch_open
 
     def forbidden():
-        raise AssertionError("help or rejected old command requested a ticket")
+        raise AssertionError("help requested a ticket")
 
     monkeypatch.setattr(launch_open, "ticket_url", forbidden)
     assert cli.commands()["open"] == "poolhouse.fleet.launch_open:main"
     assert cli.help_main(["open"]) == 0
     assert "poolhouse open" in capsys.readouterr().out
-    with pytest.raises(SystemExit) as refused:
-        members.main(["open", "--print"])
-    assert refused.value.code == 2
 
 
-def test_primary_open_print_is_denied_before_ticket_or_browser_work(monkeypatch):
+@pytest.mark.parametrize("marker", ["CLAUDECODE", "POOLHOUSE_AGENT"])
+def test_primary_open_is_refused_to_an_agent_at_once_before_ticket_or_browser_work(monkeypatch, capsys, marker):
+    from poolhouse import caller
     from poolhouse.fleet import launch_open
-    from poolhouse.person import HumanRequired
-
-    def denied(reason):
-        raise HumanRequired(reason)
 
     def forbidden(*args):
-        raise AssertionError("a denied caller reached ticket or browser work")
+        raise AssertionError("a refused caller reached ticket or browser work")
 
-    monkeypatch.setattr(launch_open, "require_person", denied)
     monkeypatch.setattr(launch_open, "ticket_url", forbidden)
     monkeypatch.setattr(launch_open.webbrowser, "open", forbidden)
+    monkeypatch.setenv(marker, "1")
     assert cli.main(["open", "--print"]) == 2
+    err = capsys.readouterr().err
+    assert "refused to an agent" in err and marker in err and "owner of this device" in err
+    assert cli.main(["open"]) == 2
+    rows = [r for r in caller.audit_rows() if r["event"] == "refused"]
+    assert len(rows) == 2 and all(r["action"] == "open the poolhouse page" and r["who"].startswith(f"agent {marker}") for r in rows)
+
+
+def test_primary_open_runs_for_a_process_no_agent_started_with_no_terminal_and_the_audit_says_who(monkeypatch, capsys):
+    from poolhouse import caller
+    from poolhouse.fleet import launch_open
+
+    assert not caller.marked() and not caller.is_terminal(sys.stdin) and not caller.is_terminal(sys.stdout)
+    opened: list[str] = []
+    monkeypatch.setattr(launch_open, "ticket_url", lambda: "http://127.0.0.1:1/ui/?launch_ticket=abc")
+    monkeypatch.setattr(launch_open.webbrowser, "open", opened.append)
+    assert cli.main(["open", "--print"]) == 0
+    assert capsys.readouterr().out.strip() == "http://127.0.0.1:1/ui/?launch_ticket=abc" and opened == []
+    assert cli.main(["open"]) == 0
+    assert opened == ["http://127.0.0.1:1/ui/?launch_ticket=abc"]
+    assert "launch_ticket" not in capsys.readouterr().out
+    rows = [r for r in caller.audit_rows() if r["event"] == "ran"]
+    assert len(rows) == 2 and all(r["action"] == "open the poolhouse page" and r["who"].startswith("user ") for r in rows)
+
+
+SCRIPTS = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["scripts"]
+
+
+def test_routed_commands_run_through_the_front_door_and_have_no_console_script():
+    routed = declarations.ROUTED
+    assert {"test", "test-devices", "open", "help", "device", "device-setup", "features", "credentials",
+            "local-network", "runtime"} == set(routed)
+    words = cli.commands()
+    for word, target in routed.items():
+        assert f"poolhouse-{word}" not in SCRIPTS, f"{word} is routed and installed twice"
+        assert words[word] == target and callable(cli.load(target)), word
+
+
+def test_a_console_script_cannot_declare_a_routed_word(tmp_path):
+    for word in declarations.ROUTED:
+        project = tmp_path / f"{word}.toml"
+        project.write_text(f'[project.scripts]\npoolhouse-{word} = "quince:main"\n')
+        with pytest.raises(ValueError, match="reserved"):
+            declarations.registry(project)
+
+
+def test_every_command_an_installer_or_login_unit_runs_by_name_is_a_console_script():
+    named: set[str] = set()
+    for path in ("packaging/install.sh", "packaging/install.ps1"):
+        text = (REPO / path).read_text(encoding="utf-8")
+        named |= set(re.findall(r"(?<![\w./-])poolhouse-[a-z]+(?:-[a-z]+)*(?=\.exe\b|[\"'\s;)]|$)", text))
+    from poolhouse.fleet import autostart_manifest
+
+    named |= {role["launcher"] for role in autostart_manifest.ROLE_INFO.values()}
+    ignored = {"poolhouse", "poolhouse-headless"}
+    assert {"poolhouse-pool", "poolhouse-traind", "poolhouse-serve"} <= named
+    missing = sorted(n for n in named - ignored if n not in SCRIPTS and n[len("poolhouse-"):] not in declarations.ROUTED)
+    assert not missing, f"an installer or unit runs {missing} by name, and no console script installs it"
+    routed = sorted(n for n in named if n[len("poolhouse-"):] in declarations.ROUTED)
+    assert not routed, f"{routed} are routed (no script) yet an installer or unit runs them by name"

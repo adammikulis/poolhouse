@@ -30,7 +30,8 @@ class StartupModelTests(unittest.TestCase):
         result = startup_models.choices(machine=self.machine(24564 / 1024, 4))
         selected = next(row for row in result["models"] if row["recommended"])
         self.assertEqual(selected["params_b"], 27)
-        self.assertIn("UD-Q4_K_XL", selected["ref"])
+        self.assertEqual(selected["file"], "Qwen3.8-27B-UD-Q3_K_XL.gguf")
+        self.assertEqual(selected["download_gb"], 13.1)
         self.assertIn("/MTP/mtp-Qwen3.8-27B", selected["draft_ref"])
         self.assertFalse(selected["fits_now"])
 
@@ -48,9 +49,12 @@ class StartupModelTests(unittest.TestCase):
         self.assertFalse(any(row["params_b"] == 27 for row in result["models"]))
 
     def test_disk_offer_accounts_for_prediction_head(self):
-        result = startup_models.choices(machine=self.machine(24, 24), disk_gb=17)
-        self.assertFalse(any("Q4_K_XL" in row["file"] for row in result["models"]))
-        self.assertTrue(any("IQ4_XS" in row["file"] for row in result["models"]))
+        def offered(disk_gb):
+            result = startup_models.choices(machine=self.machine(24, 24), disk_gb=disk_gb)
+            return [row["file"] for row in result["models"] if row["params_b"] == 27]
+
+        self.assertEqual(offered(13), [])  # the weights alone are 12.24 GiB; the head takes it past 13
+        self.assertEqual(offered(14), ["Qwen3.8-27B-UD-Q3_K_XL.gguf"])
 
     def test_failed_prediction_head_is_a_failed_download(self):
         models = Mock()
@@ -59,7 +63,7 @@ class StartupModelTests(unittest.TestCase):
         row = Getting(id="test", name="model", source="hf:example/model/model.gguf", components=[
             {"kind": "mtp", "packaging": "separate", "name": "mtp-head.gguf",
              "ref": "hf:example/model/MTP/mtp-head.gguf"}])
-        downloads._run(row, None, True)
+        downloads._run(row, True)
         self.assertEqual(row.state, "failed")
         self.assertIn("head download interrupted", row.error)
 
@@ -74,12 +78,14 @@ class StartupModelTests(unittest.TestCase):
                     "general.architecture": "qwen3_5", "qwen3_5.nextn_predict_layers": 1}), patch.object(
                     serving, "estimate"), patch.object(serving, "verdict", return_value="red"):
                 with self.assertRaises(serving.NoRoom):
-                    serving.start_model(directory, model, manager=manager)
+                    serving.start_model(directory, model, manager=manager,
+                                        settings=serving.ServeSettings(context=8192))
                 manager.lease.assert_not_called()
             with patch.object(serving, "read_gguf_header", return_value={
                     "general.architecture": "qwen3_5", "qwen3_5.nextn_predict_layers": 1}), patch.object(
                     serving, "estimate"), patch.object(serving, "verdict", return_value="green"):
-                started = serving.start_model(directory, model, manager=manager)
+                started = serving.start_model(directory, model, manager=manager,
+                                        settings=serving.ServeSettings(context=8192))
                 self.assertEqual(started.port, 7000)
                 spec = manager.lease.call_args.args[0]
                 self.assertEqual(spec.spec_type, "draft-mtp")
@@ -98,9 +104,9 @@ class StartupModelTests(unittest.TestCase):
         handler.headers = {}
         ui = Mock()
         ui.authed.return_value = False
+        ui.founded.return_value = False
         ui.may_setup.return_value = "remote setup refused"
-        with patch.object(routes, "choices_for") as offered, patch.object(
-                routes, "in_pool", return_value=False), patch.object(routes.Router, "send") as send:
+        with patch.object(routes, "choices_for") as offered, patch.object(routes.Router, "send") as send:
             routes.Router(ui, handler).run()
             self.assertEqual(send.call_args.args[0], 403)
             offered.assert_not_called()

@@ -20,7 +20,8 @@
 # Every step past the install is a poolhouse command, not PowerShell: poolhouse-serve build,
 # poolhouse-setup, poolhouse-models fetch, poolhouse-pool join, poolhouse-doctor.
 #
-# Unattended: POOLHOUSE_MODE, POOLHOUSE_NAME, POOLHOUSE_PASSPHRASE, POOLHOUSE_POOL,
+# Unattended: POOLHOUSE_MODE, POOLHOUSE_NAME, POOLHOUSE_JOIN_HOST, POOLHOUSE_JOIN_CODE,
+# POOLHOUSE_JOIN_PORT, POOLHOUSE_JOIN_FINGERPRINT,
 # POOLHOUSE_MODELS, POOLHOUSE_ADOPT_CACHE, POOLHOUSE_REF, POOLHOUSE_OFFLINE_ZIP,
 # POOLHOUSE_OFFLINE_MODELS. Nothing is prompted for when no console is attached.
 #
@@ -42,7 +43,7 @@ $repo    = if ($env:POOLHOUSE_REPO) { $env:POOLHOUSE_REPO } else { "adammikulis/
 $api     = "https://api.github.com/repos/$repo/releases/latest"
 $gitUrl  = "https://github.com/$repo"
 $python  = "3.13"
-$extras  = "store,hub,web,plot,graph,coordinator,agents,memory,github-app"
+$extras  = "store,hub,web,plot,graph,coordinator,agents,claude,memory,github-app"
 $arch    = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x86_64" }
 $key     = "poolhouse-windows-$arch"
 $offZip  = $env:POOLHOUSE_OFFLINE_ZIP
@@ -61,7 +62,6 @@ $script:bin   = ""
 $script:track = ""
 
 function Step($what) { Write-Host ""; Write-Host "== $what" }
-function Interactive { return [Environment]::UserInteractive -and -not [Console]::IsInputRedirected }
 
 # -- python -------------------------------------------------------------------
 # Say how to get one; never install a Python behind somebody's back.
@@ -83,27 +83,32 @@ poolhouse runs on Python $python. Install it with:
 "@
 }
 
-# -- the two firewall rules ---------------------------------------------------
-# Windows Defender Firewall blocks the daemon (TCP 8770) and its beacons (UDP 8771)
-# inbound by default, so without these two rules the machine is invisible to the rest of
-# the fleet. Names and ports match poolhouse.fleet.discovery. One approval prompt.
+# -- the firewall rules -------------------------------------------------------
+# Windows Defender Firewall blocks inbound by default, so without these rules the machine is
+# invisible to the rest of the pool: the daemon (TCP 8770) and the Rust node's pool port and
+# its beacons (TCP 7447, UDP 7448). Names and ports match poolhouse.device_host.RULES and
+# poolhouse.fleet.windows_firewall. One approval prompt.
 function Open-Firewall {
     $rules = @(
-        @{ Name = "Poolhouse";           Protocol = "TCP"; Port = 8770 },
-        @{ Name = "Poolhouse discovery"; Protocol = "UDP"; Port = 8771 }
+        @{ Name = "Poolhouse";                Protocol = "TCP"; Port = 8770 },
+        @{ Name = "Poolhouse node";           Protocol = "TCP"; Port = 7447 },
+        @{ Name = "Poolhouse node discovery"; Protocol = "UDP"; Port = 7448 }
     )
     $missing = @($rules | Where-Object {
         -not (Get-NetFirewallRule -DisplayName $_.Name -ErrorAction SilentlyContinue) })
     if ($missing.Count -eq 0) { return }
     $lines = ($missing | ForEach-Object {
-        "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow " +
+        "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow profile=private " +
         "protocol=$($_.Protocol) localport=$($_.Port)" }) -join " ; "
-    Write-Host "Letting the fleet reach this machine (Windows asks for approval once)..."
-    try {
-        Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command", $lines
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($admin) {
+        Write-Host "Letting the pool reach this machine..."
+        cmd /c $lines
     }
-    catch {
-        Write-Host "Not approved. Other machines will not see this one until, as administrator:"
+    else {
+        Write-Host "Other machines will not see this one: only an administrator's PowerShell adds the firewall rules, and nothing here asks for one."
+        Write-Host "Run this once in an administrator prompt:"
         Write-Host "  $lines"
     }
 }
@@ -149,11 +154,11 @@ function Install-App {
                 ForEach-Object { Copy-Item $_.FullName -Destination $dest -Force }
         }
         else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
-        Add-ToPath $dest
+        Show-PathHint $dest
         Open-Firewall
         Write-Host ""
         Write-Host "Installed to $dest"
-        Write-Host "Open poolhouse to name this device and choose Dev or Prod."
+        Write-Host "Open poolhouse to name this device."
         Write-Host "Setup downloads continue in the background while you finish onboarding."
     }
     finally {
@@ -161,11 +166,10 @@ function Install-App {
     }
 }
 
-function Add-ToPath($dir) {
-    $path = [Environment]::GetEnvironmentVariable("Path", "User")
-    if ($path -notlike "*$dir*") {
-        [Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
-        Write-Host "Added $dir to your PATH (open a new terminal to pick it up)."
+# Your PATH is yours: nothing here changes it.
+function Show-PathHint($dir) {
+    if ($env:Path -notlike "*$dir*") {
+        Write-Host "To run the commands by name, add $dir to your PATH."
     }
 }
 
@@ -242,7 +246,7 @@ function Install-Headless {
         # The ref decides how it keeps itself current: a tag follows releases, main follows main.
         if ($want -in @("main", "master")) { $script:track = $want }
     }
-    Add-ToPath $script:bin
+    Show-PathHint $script:bin
     Open-Firewall
 }
 
@@ -274,7 +278,7 @@ function Install-Dev {
     if ($LASTEXITCODE -ne 0) { throw "could not install the committed runtime from $src" }
     $selected = (& (Join-Path $script:bin "python.exe") -m poolhouse.runtime_cli status --json --checkout $src | Out-String | ConvertFrom-Json)
     if (-not $selected.healthy) { throw "no runtime is selected after installing $src" }
-    Add-ToPath $script:bin
+    Show-PathHint $script:bin
     Open-Firewall
 }
 
@@ -337,19 +341,21 @@ function Fetch-Models {
 }
 
 function Join-Fleet {
-    Step "joining the fleet"
+    Step "joining a pool"
     $fleet = Join-Path $script:bin "poolhouse-pool.exe"
     if (-not (Test-Path $fleet)) { Write-Host "skipped: no poolhouse-pool"; return }
-    $argv = @("join", "--persist")
-    if ($env:POOLHOUSE_NAME)    { $argv += @("--name", $env:POOLHOUSE_NAME) }
-    if ($env:POOLHOUSE_POOL) { $argv += @("--group", $env:POOLHOUSE_POOL) }
-    if ($script:track)         { $argv += @("--track", $script:track) }
-    if ($env:POOLHOUSE_PASSPHRASE) { $argv += @("--passphrase", $env:POOLHOUSE_PASSPHRASE) }
-    elseif (-not (Interactive)) {
-        Write-Host "no passphrase, and no console to ask at. Set POOLHOUSE_PASSPHRASE and re-run,"
-        Write-Host "or run:  poolhouse-pool join --persist"
+    if (-not $env:POOLHOUSE_JOIN_HOST) {
+        Write-Host "not joining a pool: the node joins the pool of a device that offers it. On a member run"
+        Write-Host "  poolhouse-pool add-device"
+        Write-Host "then here, with that device's address (and the code it printed):"
+        Write-Host "  poolhouse-pool join --host HOST CODE"
+        Write-Host "or set POOLHOUSE_JOIN_HOST (and POOLHOUSE_JOIN_CODE) and run this again."
         return
     }
+    $argv = @("join", "--host", $env:POOLHOUSE_JOIN_HOST)
+    if ($env:POOLHOUSE_JOIN_PORT)        { $argv += @("--port", $env:POOLHOUSE_JOIN_PORT) }
+    if ($env:POOLHOUSE_JOIN_FINGERPRINT) { $argv += @("--fingerprint", $env:POOLHOUSE_JOIN_FINGERPRINT) }
+    if ($env:POOLHOUSE_JOIN_CODE)        { $argv += $env:POOLHOUSE_JOIN_CODE }
     & $fleet @argv
 }
 

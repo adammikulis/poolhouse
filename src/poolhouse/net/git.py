@@ -3,14 +3,17 @@ names it) is spoken, hooks and submodules are off, and the commit that came down
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
-import shutil
 import subprocess
+import tempfile
 import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 
+from poolhouse import safelaunch
+from poolhouse.activity.source_snapshot import git_environment
 from poolhouse.httpguard import Refused
 from poolhouse.net import policy as hosts, provenance
 from poolhouse.net.hold import staging_dir
@@ -71,7 +74,7 @@ def guarded(url: str, policy: hosts.Policy | None = None, protocols: str = "http
 
 
 def _git() -> str:
-    found = shutil.which("git")
+    found = safelaunch.which("git")
     if found is None:
         raise GitFailed("git is not on PATH")
     return found
@@ -94,9 +97,9 @@ def _execution_env(protocols):
     return environment(protocols, hooks)
 
 
-def commit_empty(cwd: Path, identity: tuple[str, str], message: str) -> subprocess.CompletedProcess[str]:
+def commit_empty(cwd: Path, identity: tuple[str, str], message: str, *, source: bool = False) -> subprocess.CompletedProcess[str]:
     """Record an empty local commit with explicit software identity and no signing or hooks."""
-    env = _execution_env('')
+    env = _source_environment(cwd) if source else _execution_env('')
     name, email = identity
     env.update(GIT_AUTHOR_NAME=name, GIT_AUTHOR_EMAIL=email,
                GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=email)
@@ -115,6 +118,24 @@ def _execute(args, cwd, env):
     return done
 
 
+def _source_environment(cwd: Path) -> dict[str, str]:
+    """Exclude inherited Git configuration, selectors and external helpers for source materialization."""
+    env = git_environment()
+    if 'SYSTEMROOT' in env:
+        env.update(TEMP=str(cwd.parent), TMP=str(cwd.parent))
+    env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_COUNT='3',
+               GIT_CONFIG_KEY_0='core.hooksPath', GIT_CONFIG_VALUE_0=os.devnull,
+               GIT_CONFIG_KEY_1='core.fsmonitor', GIT_CONFIG_VALUE_1='false',
+               GIT_CONFIG_KEY_2='commit.gpgsign', GIT_CONFIG_VALUE_2='false')
+    return env
+
+
+def source_init(cwd: Path) -> None:
+    """Initialize a private source checkout without ambient configuration or templates."""
+    with tempfile.TemporaryDirectory(prefix='empty-git-template-', dir=cwd.parent) as template:
+        _execute(['init', '--initial-branch=agent', f'--template={template}'], cwd, _source_environment(cwd))
+
+
 def blobs(digests: list[str], *, cwd: Path, limit: int, total: int) -> dict[str, bytes]:
     """Read bounded Git blobs in two batches without checkout filters."""
     if len(digests) > 10_000 or any(not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", d) for d in digests):
@@ -122,6 +143,10 @@ def blobs(digests: list[str], *, cwd: Path, limit: int, total: int) -> dict[str,
     identifiers = list(dict.fromkeys(digests))
     if not identifiers:
         return {}
+    object_format = run(["rev-parse", "--show-object-format"], cwd=cwd).stdout.strip()
+    lengths = {"sha1": 40, "sha256": 64}
+    if object_format not in lengths or any(len(value) != lengths[object_format] for value in identifiers):
+        raise GitFailed("Git source object identifiers do not match the repository format")
     query = ("\n".join(identifiers) + "\n").encode()
     hooks = staging_dir() / "no-hooks"
     env = environment("", hooks)
@@ -149,7 +174,14 @@ def blobs(digests: list[str], *, cwd: Path, limit: int, total: int) -> dict[str,
         if newline < offset or done.stdout[offset:newline] != expected:
             raise GitFailed("Git source blob changed while reading")
         offset = newline + 1
-        result[digest] = done.stdout[offset:offset + size]
+        content = done.stdout[offset:offset + size]
+        prefix = f"blob {size}\0".encode()
+        hasher = hashlib.sha1(usedforsecurity=False) if object_format == "sha1" else hashlib.sha256()
+        hasher.update(prefix)
+        hasher.update(content)
+        if hasher.hexdigest() != digest:
+            raise GitFailed("Git source blob does not match its object identity")
+        result[digest] = content
         offset += size
         if done.stdout[offset:offset + 1] != b"\n":
             raise GitFailed("Truncated Git source blob")
@@ -163,8 +195,7 @@ def source_index(entries: list[dict], *, cwd: Path) -> None:
     """Add verified source files to a fresh index without filters."""
     if not entries:
         return
-    hooks = staging_dir() / "no-hooks"
-    env = environment("", hooks)
+    env = _source_environment(cwd)
     paths = ("\n".join(entry["path"] for entry in entries) + "\n").encode()
     hashed = subprocess.run([_git(), "hash-object", "-w", "--no-filters", "--stdin-paths"],
                             cwd=cwd, input=paths, capture_output=True, timeout=30, env=env, check=False)

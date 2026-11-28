@@ -45,7 +45,7 @@ three-attempt retry policy. This does not replace the full-suite result above.
   `tests/test_phone_friction.py`, `tests/test_release_key.py`, `tests/test_fleet_signing.py`, `tests/test_fleet_updates.py`,
   `tests/test_github_protection.py`, `tests/test_github_protection_apply.py`, `tests/test_serve_no_bypass.py`, `tests/test_pool_found.py`,
   `tests/test_api_found.py`, `tests/test_board_approval.py`, `tests/test_api_approval.py`, `tests/test_presence.py`,
-  `tests/test_requests_floor.py`, `tests/test_redteam_human_floor.py`, `tests/test_sentinel_wiring_agent.py`,
+  `tests/test_redteam_human_floor.py`, `tests/test_sentinel_wiring_agent.py`,
   `tests/test_sentinel_wiring_serve.py`, `tests/test_harness_rails.py`, `tests/test_workspace_quickstart.py`,
   `tests/test_credentials.py`, `tests/test_pool_check.py`, `tests/test_api.py` (505 passed, 3 skipped).
 - Failed, not caused by this page: `tests/test_cli_help.py` (one test, `docs/commands.md:45`, which names `--policy` for
@@ -87,7 +87,7 @@ terminal.
 | --- | --- | --- | --- |
 | 1 | Installs Poolhouse on the computer; allows network discovery once | install, os-prompt | The installer is a one-line command typed in a terminal (README, "Install"); not driven by a person |
 | 2 | Installs the Poolhouse app on the phone; allows camera and notifications once | install, os-prompt x2 | The app is a sideloaded APK, not on a store (`app/android/README.md`); never run on a phone |
-| 3 | The computer's app shows "Link your phone" with a code; scans it and confirms the same three words on both screens | link-phone x2 | No such screen. The first phone is added by `poolhouse-workspace phone add` at a terminal, then the computer's own prompt, a scan and a fingerprint (4 steps, `first_run` in `contracts/phone-friction.json`). Check words are not built (slices 5 and 8) |
+| 3 | The computer's app shows "Link your phone" with a code; scans it and confirms the same three words on both screens | link-phone x2 | No such screen, and no command: `poolhouse-workspace phone add` and the QR code are removed, so nothing adds a phone and no step of the person's waits for one (`first_run` in `contracts/phone-friction.json` counts the removed steps). Check words are not built (slices 5 and 8) |
 | 4 | Says "Make a pool called home" | say | `ph.pool.found` exists; it refuses a weak key, and no strong key can sign a charter yet |
 | 5 | Taps once on the phone to create the pool | tap | Not built (phone-signed charters, F2 to F10) |
 | 6 | Says "Serve a small model for my pool" | say | The agent runs `poolhouse-serve up` under the broker lease. `serve_offer` does not exist |
@@ -113,7 +113,7 @@ Bar: no new flag, prompt or wait in the way they already work, and the same prot
 nothing else. A harness (Claude Code, Codex, any other) is started exactly as before.
 
 **D1. The library.** Design count: 7 human steps (install 2, os-prompt 2, link-phone 2, tap 1) and 3 lines of code
-(`docs/pools-and-serving.md` 3.3). Built: `ph.pool.found(name, policy, say=...)`, `ph.pool.add_device()`, `ph.pool.join(host, code)`,
+(`docs/pools-and-serving.md` 3.3). Built: `ph.pool.found(name, policy)`, `ph.pool.add_device()`, `ph.pool.join(host, code)`,
 `ph.pool.members()`, `ph.board`, `ph.leases`, `ph.test`, `ph.models`, `ph.serve` (`up`, `down`, `status`), `ph.client`, `ph.hub`.
 Not built: `ph.pool.create`, `ph.NeedsApproval`, `ph.serve.offer`, `ph.pool.join_link`.
 
@@ -123,7 +123,7 @@ Not built: `ph.pool.create`, `ph.NeedsApproval`, `ph.serve.offer`, `ph.pool.join
 | --- | --- | --- |
 | 1 | Installs Poolhouse (once) | as P1 step 1 |
 | 2 | Links the phone (once per person) | as P1 step 3 |
-| 3 | Starts the harness in the project directory with its usual command and flags | A harness hook registers the session and exports its name; hooks come from `poolhouse-workspace install-hooks` (`docs/workspace.md`, "Quickstart"). Whether first run installs them without a command is unverified |
+| 3 | Starts the harness in the project directory with its usual command and flags | A harness hook registers the session and exports its name; hooks come from `poolhouse-workspace install-hooks --project DIR`, into that project only, (`docs/workspace.md`, "Quickstart"). Whether first run installs them without a command is unverified |
 | 4 | Works as before; a pool action the session was not granted raises a phone approval | P3 counts; the lead's standing grants are made with `poolhouse-workspace grants-setup` at a terminal |
 
 No count for D2 is recorded in the repository. The ceiling proposed here: the harness's own steps, plus the human steps of P1 once per
@@ -143,7 +143,7 @@ depends on (HANDOFF entry, branch or land request). Land request numbers are the
 | INS-3 | Install on Linux | `packaging/install.sh`; `scripts/test-on-linux` | built untested | HANDOFF "Benchmarks, local review and landing": nothing from 2026-10-12 has run on Linux |
 | INS-4 | Upgrade in place by re-running the installer; the runtime stays current without a person | `poolhouse runtime ensure`; `docs/install.md` "Starting at login and keeping the runtime current" | built untested | HANDOFF "Autostart units": no unit has run under a real service manager |
 | INS-5 | Installers verify a signature from the release key, not only the release digest | `packaging/install.sh` and `packaging/install.ps1` compare the digest GitHub reports; `src/poolhouse/fleet/signing.py` | not built: `RELEASE_KEY` is empty | HANDOFF Priority 1 first item; OW-3 |
-| INS-6 | A new device is set up by one command that asks the person nothing but the operating system's own prompt | `python -m poolhouse.device_setup --dry-run` then `--yes`; `docs/windows-wsl.md` | built untested | CI `windows-and-wsl` job; no real Windows device driven |
+| INS-6 | A new device is set up by one command that asks the person nothing but the operating system's own prompt | `python -m poolhouse.device_setup --dry-run` then without it; `docs/windows-wsl.md` | built untested | CI `windows-and-wsl` job; no real Windows device driven |
 | INS-7 | `scripts/cold-start-check` ends with no BROKEN step on a clean clone | `scripts/cold-start-check` | built untested | none |
 
 ### 3.2 Founding and joining a pool
@@ -169,13 +169,13 @@ item numbers are used below.
 
 | ID | The release must | Verified by | State | Depends on |
 | --- | --- | --- | --- | --- |
-| PH-1 | Add the first phone: the computer asks the person once with its own prompt, one scan, one fingerprint; the app and the terminal name the same key words | `scripts/pool-check --only phone-approval`; `tests/test_board_approval.py`; `tests/test_api_approval.py`; `tests/test_presence.py`; `app/poolhouse-node/tests/presence_terminal.rs`; drive: items 1, 2, 11 | built untested; never run on a phone | HANDOFF "Phone approval": nothing of the app has run on a phone |
+| PH-1 | Add the first phone: the computer asks the person once with its own prompt, one scan, one fingerprint; the app and the terminal name the same key words | `scripts/pool-check --only phone-approval`; `tests/test_board_approval.py`; `tests/test_api_approval.py`; `tests/test_presence.py`; drive: items 1, 2, 11 | built untested; never run on a phone | HANDOFF "Phone approval": nothing of the app has run on a phone |
 | PH-2 | A routine approval is 2 steps and a sensitive one is 4 (3 and 5 from a locked phone) | `tests/test_phone_friction.py`; `app/android` `gradle protocolChecks` (`PhoneApprovalTest`); drive: items 3 to 5 | built untested; `tests/test_phone_friction.py` passes | none |
 | PH-3 | The request text is complete and signed as shown; a signature over other text is refused; a second decision is refused | `app/poolhouse-node/tests/approvals.rs`; `scripts/pool-check --only phone-approval`; drive: items 3, 5 | built untested | none |
 | PH-4 | Lock screen shows only who is asking; an offline phone catches up; a request expires | drive: items 4, 6 | built untested; not driven | none |
 | PH-5 | A new fingerprint ends the key and the app offers the scan; a second phone is added and the first removed from it | drive: items 7, 8 | built untested; not driven | none |
 | PH-6 | The wake-up reaches a closed app through UnifiedPush and carries only ciphertext | drive: item 9 with a distributor (ntfy) | built untested; never tried against a distributor | HANDOFF "Phone approval": FCM is not planned |
-| PH-7 | Approval fatigue brakes: one item per request, backoff, hold, quiet notice, deny and block, number to match, caps | `app/poolhouse-node/tests/approvals_fatigue.rs`; `scripts/pool-check --only phone-approval`; drive: items 10b to 10d | built untested; the app's pick dialog, "Approve anyway" and the quiet channel never ran on a phone | F8 |
+| PH-7 | Approval fatigue brakes: one item per request, backoff, hold, quiet notice, deny and block, number to match, caps | `app/poolhouse-node/tests/approvals_answered.rs`; `scripts/pool-check --only phone-approval`; drive: items 10b to 10d | built untested; the app's pick dialog, "Approve anyway" and the quiet channel never ran on a phone | F8 |
 | PH-8 | The first phone is added without a typed command: the computer's own screen shows the code | none | not built (today a command at a terminal) | HANDOFF "Phone approval", fourth item; bar of 2.1 |
 | PH-9 | The first key and first phone work on Windows | none | not built: Windows has neither the system prompt nor terminal reading | HANDOFF "Phone approval", item 4; Question 11 |
 | PH-10 | The person's yes to the node's own question is answered by a person | `tests/test_presence.py` (types it at a pseudo-terminal); drive: first key on the real home with `--presence os` | tested (`tests/test_presence.py` passes); never answered by a person | HANDOFF "Phone approval", item 4 |
@@ -212,10 +212,9 @@ item numbers are used below.
 
 | ID | The release must | Verified by | State | Depends on |
 | --- | --- | --- | --- | --- |
-| MOD-1 | A pull resolves to the 40-character commit and pins digests; an unknown publisher, a marked name, or a digest that differs from the one pinned under another commit asks a person through a human-only `model_publisher` request | `tests/test_publisher_trust.py`; `tests/test_publisher_trust_review.py` | built on branch `feat/publisher-trust`, in the landing queue (land-3133, land-2367); not on the development branch | independent accept for land-2367 |
-| MOD-2 | A model file Poolhouse did not fetch is not pinned on first use; a signed list, an equal pinned digest or a person's approval pins it | same tests | same branch | same |
+| MOD-1 | A pull resolves to the 40-character commit and pins digests; nobody is asked: a person's pull of an unknown publisher or a marked name is noted in the pin, an agent's is refused at once unless the model is installed or on the allow list, and other bytes for a commit already pulled are refused with the file kept | `tests/test_publisher_trust.py`; `tests/test_pull_policy.py`; `tests/test_publisher_trust_review.py` | built on this branch | none |
+| MOD-2 | A model file Poolhouse did not fetch is pinned as it is on first use (a signed list or an equal pinned digest first); nobody is asked, and a later change is refused | same tests; `tests/test_supply_chain_pins.py` | built on this branch | none |
 | MOD-3 | Pins at pull time and signed manifests at load; a held or changed model is refused | `tests/test_supply_chain_pins.py`; `tests/test_sentinel_wiring_serve.py` | built untested | none |
-| MOD-4 | `poolhouse-models distrust OWNER` is person-only, only removes trust, and unpins and quarantines what that publisher supplied; `trust OWNER` and a tap on the request add one | none yet; tests named in `docs/publisher-trust-commands.md` section 9 | designed, not built | building slice 1 (two attack-first rounds are done and their findings are fixed in that document; Q1 to Q5 are decided there) |
 | MOD-5 | Nothing scans model weights for a backdoor | `docs/sentinel.md`, "Considered and left out" | known limit | section 4.2 |
 
 ### 3.7 Harness policy and the exec chain
@@ -226,7 +225,7 @@ item numbers are used below.
 | HAR-2 | The pre-tool hook labels each call and applies the role (`read-only`, `approve-first`, `plan-and-go`); an unreadable call asks | same tests | built untested | `docs/harnesses.md` |
 | HAR-3 | The hook asks for downloads that are run later, fetch-and-run text, installs, credential reads, wildcard credential folders, login persistence and writes through links | `tests/test_harness_exec_chain.py`; `tests/test_harness_exec_chain_more.py` | built on branch `fix/harness-exec-chain` (land-3233); not on the development branch | none |
 | HAR-4 | A session of a harness the launcher did not start (Claude Code or Codex on a cloud model) is registered by its hooks and keeps its own board name | `scripts/hooks/claude-session-start`, `scripts/hooks/claude-subagent-start`; drive: stage 5 | built untested; HANDOFF: hooks are not verified end to end on the restored runtime | HANDOFF "Keystore, hooks, sandbox and authority" |
-| HAR-5 | Hook coverage includes `Agent`, MCP tools and `TaskStop` | none | not built | access-widening findings, section 4.3 |
+| HAR-5 | Every tool reaches a guard: Bash and Monitor the shell rules and the subagent stamp, the edit tools the edit guard, and every other tool, one nobody listed included, the tool guard, which reads a path or a command in its input by shape | `tests/test_access_hooks.py` (`test_every_tool_reaches_a_guard_and_a_tool_that_runs_a_command_reaches_the_shell_guard`, `test_a_command_run_by_the_monitor_tool_meets_the_shell_rules`, `test_a_command_in_any_shape_of_input_meets_the_shell_rules`, `test_a_path_in_any_shape_of_input_is_checked_like_the_read_tool`) | tested with the real hooks; not driven in a Claude Code session of its own | none |
 
 ### 3.8 The workspace
 
@@ -294,7 +293,7 @@ WSL onboarding, execution dispatch or any POOL/GOV completion claim.
 | IDN-3 | The local half is clean: CODEOWNERS and workflows | `scripts/github-protection --check --local` | tested: prints `0 findings (local only)` on `d365522ea`, 2026-10-13, this Mac | none |
 | IDN-4 | A device that is not the lander holds no push credential; the lander's credential lasts at most an hour | `scripts/github-protection --check --agent`; `--agent --lander` | built untested | IDN-1 |
 | IDN-5 | The release signing key exists and `RELEASE_KEY` in `src/poolhouse/fleet/signing.py` is set | `scripts/release-key show-public`; `tests/test_release_key.py`; `tests/test_fleet_signing.py` | not built: `RELEASE_KEY` is empty | OW-3 |
-| IDN-6 | A signed update installs and an unsigned, wrongly signed or altered one is deleted; `poolhouse-pool join --track` accepts only a signed tip | `tests/test_fleet_updates.py`; `tests/test_fleet_signing.py` | tested (both selectors pass); fails closed while the key is empty | IDN-5 |
+| IDN-6 | A signed update installs and an unsigned, wrongly signed or altered one is deleted; `poolhouse-traind --track` accepts only a signed tip | `tests/test_fleet_updates.py`; `tests/test_fleet_signing.py` | tested (both selectors pass); fails closed while the key is empty | IDN-5 |
 | IDN-7 | The runtime and the pinned Box build are signed by the same key (only if Box ships) | none | not built | Question 2 |
 | IDN-8 | Release builds, SBOM and licence checks pass; the release environment needs the owner's approval | `python scripts/notices.py --check`; `python scripts/sbom.py --out sbom.cdx.json`; `release-dry-run.yml`; `audit.yml` | built untested; `audit.yml` has not run on GitHub | `docs/release.md` |
 | IDN-9 | PyPI accepts `poolhouse` | PyPI similarity waiver, then a pending publisher, then `PYPI_ENABLED` | not built: upload is off until the waiver lands | HANDOFF "Getting it onto a machine that is not this one"; Question 13 |
@@ -305,7 +304,7 @@ WSL onboarding, execution dispatch or any POOL/GOV completion claim.
 | --- | --- | --- | --- | --- |
 | SEN-1 | The armed-by-default sentinel: start-time verification, the scan loop, canaries, decoys, session scores, output screening, child environment scrub | `scripts/test all tests/test_sentinel_wiring_agent.py tests/test_sentinel_wiring_serve.py tests/test_sentinel_integration.py tests/test_sentinel_cli.py` | built untested; the two wiring selectors pass | the "Not armed" list in `docs/sentinel.md` |
 | SEN-2 | The sentinel makes `open` joins safe (flags on devices taken without a code) | none | not built: sections 3 to 6 of `docs/sentinel-open-join.md` are a design | Question 5 |
-| SEN-3 | Releasing a quarantine, approving a host and changing guard or sentinel policy are a person's alone | `tests/test_redteam_human_floor.py`; `tests/test_requests_floor.py` | tested (both pass) | none |
+| SEN-3 | Releasing a quarantine, approving a host and changing guard or sentinel policy are a person's alone | `tests/test_redteam_human_floor.py` | tested (passes) | none |
 
 ### 3.11 Credentials never held by agents
 
@@ -314,7 +313,7 @@ WSL onboarding, execution dispatch or any POOL/GOV completion claim.
 | CRD-1 | Every credential is read through one resolver; a child process does not inherit tokens | `tests/test_credentials.py`; `docs/security.md` finding 18 | tested (`tests/test_credentials.py` passes) | none |
 | CRD-2 | An agent holds a placeholder and never a usable secret; a separate process swaps it on an allowed host | none | not built (the connector broker; B2) | `docs/assistant-security.md` rule 2; section 4.2 |
 | CRD-3 | An agent cannot read the credentials file, the keystore items, the node's key files or the person record | `docs/agent-sandbox.md` acceptance steps | not built: the sandbox is staged, not installed or measured | HANDOFF "The agent sandbox is staged"; Question 8 |
-| CRD-4 | The person record and the typed yes cannot be forged by an agent | `tests/test_redteam_person_statement.py` | known weakness: the person record's key is a same-user file no hook covers | access-widening findings, section 4.3 |
+| CRD-4 | The person record and the typed yes cannot be forged by an agent | `tests/test_redteam_person_statement.py`; `tests/test_protected_tools.py` and `tests/test_protected_writes.py` (a read, a search, a link, a redirect or a walk of the folder above it) | tested for the listed forms only: a read, search or link, a `<` redirect, and a recursive command over the state folder, the home folder or one above it. A guard on command text cannot be airtight (expansions, `eval`, base64, heredocs, a program the agent writes), and the key is a same-user file; the closure is the isolated launcher's sandbox (`docs/design-isolated-launcher.md`, L1 to L5) | CRD-3 |
 
 ### 3.12 Linux and Windows device checks
 
@@ -373,10 +372,10 @@ risk by the owner, and the row is `tested` and then `driven by a person`.
 | 3 | A forged or below-threshold signature | pass: same review. Forged act, wrong pool or epoch, a signature of a removed key, a sensitive act below threshold are refused and recorded (`gov_acts.rs`) | built untested | F5: P-256 malleability and algorithm-aware lengths; F2 and F3: the phone signs only what it renders |
 | 4 | A compromised or malicious member | pass: same review, and the removal review (`docs/pools-and-serving.md` 1.16). A removal carries a cut of the removed device's logs; what a removed device admitted goes with it (`gov_removal.rs`) | built untested | the slice 1 known limits of section 6; the review list of devices a removed admin admitted is not built |
 | 5 | A stolen phone or key | pass: `docs/phone-approval.md` "Threats this answers"; second attack-first review (2026-10-11). The phone key needs the person's body per signature | built untested | F4: the approval key accepts the device PIN; adding a fingerprint ends the only strong key of a one-person pool; no recovery path until slice 3 |
-| 6 | A malicious agent | pass: break-it on an agent widening its own access (2026-10-12), `HANDOFF.md` Priority 1 | partly built: the Bash and edit guards exist; the findings of 4.3 are open | the Release cut blocker list |
+| 6 | A malicious agent | pass: break-it on an agent widening its own access (2026-10-12), `HANDOFF.md` Priority 1 | partly built: the Bash, edit and tool guards stop the forms each finding of that pass names (a guard on command text is a speed bump past those); the closure is the isolated launcher's sandbox | the Release cut blocker list |
 | 7 | An agent compromised without knowing | pass: `docs/compromised-agents.md` (attacked twice, section 12). The defences S0 to S15 do not exist in `src` or the node | not built | Question 8; the taint rail of `docs/taint.md` is built and was measured on one model |
 | 8 | A downgrade (secure to open) | the policy is fixed at founding and the approval paths for `set_join_policy` are removed (`scripts/pool-check --only grants-gate`); old pools refused (POOL-8) | partly built | the unauthenticated `hello` returns the policy; reissue is not built |
-| 9 | Approval fatigue | pass: `docs/phone-approval.md` "Approval fatigue", `docs/compromised-agents.md` section 6. The brakes have node tests (`approvals_fatigue.rs`) | built untested | F8: prompts outside the fatigue ledger; the app's brakes never ran on a phone |
+| 9 | Approval fatigue | pass: `docs/phone-approval.md` "Approval fatigue", `docs/compromised-agents.md` section 6. The brakes have node tests (`approvals_answered.rs`) | built untested | F8: prompts outside the fatigue ledger; the app's brakes never ran on a phone |
 | 10 | Takeover by whoever is merely present | pass: `docs/pools-and-serving.md` 1.11; the join code is checked by a password-authenticated exchange with three tries | partly built | check words not built (GOV-9); the join code's three tries can be burned by any client; an `open` pool admits any device on the segment by design (SEN-2 not built); the first phone's code is a bearer secret for ten minutes |
 
 Each design or change since the last pass needs its own written pass by a non-author, answered per category (copied pool or device,
@@ -415,13 +414,13 @@ writes it. Its eight residual risks (section 13) are "named and not accepted".
 | F1 critical: a caller declares a key strong | HANDOFF Priority 1 | fix on `fix/node-derives-key-strength` (GOV-2) |
 | F2 the acceptance signs an opaque anchor; F3 the phone is a signing oracle; F4 PIN accepted, one fingerprint ends the only key; F5 malleable P-256, id from acceptances, algorithm-blind lengths; F6 acts never expire; F7 the card shows node prose; F8 `admin_manage` prompts outside the fatigue ledger; F9 later-add acceptance omits `prev` and `alg` | HANDOFF Priority 1, in build order | not built; stand until fixed or accepted |
 | F10 three prompts at founding | the founding charter names the first device (charter version 3), so one acceptance founds the pool and no admit follows | built on the node: `app/poolhouse-node/tests/gov_first.rs`; the phone's card is not built |
-| A subagent acts as its lead: the lead's board name is inherited and `workspace_helper("")` is false | HANDOFF, break-it on widening access | not built |
-| Authority loosens with no person: a non-helper session can run `authority set delegated ALL` or `preset dev` | same | not built |
-| The protected-path list covers the file tools only; `.claude/settings.local.json`, `AGENTS.md`, `CLAUDE.md`, `.claude/agents/*.md` are open to Bash writes | same | not built |
-| The person record's key is a same-user file no hook covers; the release question shows agent-written subjects | same | not built |
-| Hooks cover Bash and the edit tools only, not `Agent`, MCP tools or `TaskStop` | same | not built |
+| A subagent acts as its lead | break-it on widening access | closed for the listed forms: the stamp takes the lead's native session out of a subagent's Bash and Monitor shell, so a program that drops the subagent's own marker has no identity, and a command that sets one of those names is refused (`tests/test_subagent_harness_identity.py`, `tests/test_protected_tools.py`). The lead's session id can still be read from the process environment or the harness's files, and a program the subagent writes can read the lead's token file; the closure is the sandbox |
+| Authority loosens with no person | same | a lead agent cannot loosen (`tests/test_authority_widening.py`); a process under a pseudo-terminal it owns, with the agent markers removed, can still answer the typed yes, and `authority.json` is a plain file: the cure is a prompt the node draws and a registry the node holds (a design with its own attack pass), not built |
+| The protected-path list covers the file tools only | same | decided: the guards let an agent edit the hook scripts and `.claude` (an owner's order), and the release question names every file under `scripts/hooks`, `.claude`, `.codex` and `.agents` that a release of `main` changes, with `.vscode/tasks.json`, `.mcp.json`, `AGENTS.md` and `CLAUDE.md` (`tests/test_protected_writes.py`). It reads the names NUL-separated and says `unknown` when git cannot answer: that change is in a file only a person edits and waits for a person (`HANDOFF.md`, "Access widening, what is left") |
+| The person record's key is a same-user file no hook covers; the release question shows agent-written subjects | same | closed for the forms CRD-4 lists; the question's facts come from git, and the subject is the one line an agent wrote and is labelled so |
+| Hooks cover Bash and the edit tools only | same | closed for the tools of HAR-5 |
 | Server rulesets are not applied; the Bash guard passed 14 bypasses; `pre-push` exits 0 once `CLAUDECODE` is unset in a re-parented process | same | OW-1 to OW-4 |
-| Phone approval left items: the Keystore attestation chain is not recorded (item 8); the wake-up is not signed, pushes are not padded, the unauthenticated `hello` returns the device name, policy and version, `phone add` restarts the node and binds `0.0.0.0` (item 9) | HANDOFF "Phone approval" | not built |
+| Phone approval left items: the Keystore attestation chain is not recorded (item 8); the wake-up is not signed, pushes are not padded, the unauthenticated `hello` returns the device name, policy and version (item 9); `phone add`, which restarted the node and bound `0.0.0.0`, is removed | HANDOFF "Phone approval" | not built |
 | Red-team findings F1 (guards on calls, not re-measured on a model), F2 (hidden text reaches the model) and F5 (an oversized body is read) of `docs/redteam/findings.md` | the red-team record | open |
 
 ### 4.4 Accepted risks the owner must name
@@ -445,15 +444,15 @@ must be true first.
 | ID | The owner does | An agent has first |
 | --- | --- | --- |
 | OW-1 | Makes the agents' GitHub identity (`scripts/agent-identity setup`, branch `feat/agent-identity-setup`) and starts the harness with its environment (`docs/github-protection.md`, "Agent identity") | landed the branch through the queue after an independent accept; run `scripts/github-protection --check --local` (prints `0 findings`) |
-| OW-2 | Runs `scripts/github-protection-apply --repo OWNER/REPO` and reads the diff, then `--apply` (it refuses an agent marker and a missing terminal) | landed OW-1; named what the apply changes; run `scripts/github-protection --check` from the agent's environment to list what differs |
-| OW-3 | Runs `scripts/release-key create --write` (after the `release` environment exists), then commits `src/poolhouse/fleet/signing.py` | `release-dry-run.yml` green on the batch; `tests/test_release_key.py` and `tests/test_fleet_signing.py` green. After the key: an agent signs the runtime build with it and writes the installers' signature check (INS-5) |
+| OW-2 | Reads the diff of `scripts/github-protection-apply --repo OWNER/REPO` (an agent runs it) and selects the approval of `--apply --repo OWNER/REPO` when the agent asks (the agent then runs it once; at a terminal he can run it himself) | landed OW-1; named what the apply changes; run `scripts/github-protection --check` from the agent's environment to list what differs |
+| OW-3 | Selects the approval of `scripts/release-key create --write` when the agent asks (after the `release` environment exists); the agent runs it once, then commits `src/poolhouse/fleet/signing.py` | `release-dry-run.yml` green on the batch; `tests/test_release_key.py` and `tests/test_fleet_signing.py` green. After the key: an agent signs the runtime build with it and writes the installers' signature check (INS-5) |
 | OW-4 | Runs the apply command again; `scripts/github-protection --check` must print `0 findings` | OW-3 committed |
 | OW-5 | Registers the PyPI publisher after the similarity waiver and sets `PYPI_ENABLED` to `true` (`docs/github-protection.md`, "PyPI") | the steps of "PyPI" in `docs/github-protection.md` and the HANDOFF waiver entry are current |
 | OW-6 | Selects the `release-main` approval for the head SHA of the promotion pull request in the question the main session asks (`scripts/hooks/person-consume propose`); the main session then merges it while the approval is live | a frozen `promote/<date>` snapshot; the combined-tree gates (`scripts/test gate`, `scripts/budgets`, `scripts/redteam_coverage.py --check`) green on the head; every row of sections 3 and 4 at `driven by a person` or named in section 6; the final drive recorded |
 | OW-7 | Authorizes the merge of the release pull request (release-please) into `main` under `release-main` (`docs/person-delegation.md`), and approves the `release` environment for the `pypi` and `publish` jobs | OW-3 to OW-6 done; the CHANGELOG draft edited by the owner |
 | OW-8 | Chooses the version number, the tag and the release | the release pull request names the version release-please computed from the `feat:` and `fix:` subjects |
 | OW-9 | Signs the release APK (`ANDROID_SIGNING_STORE`, `ANDROID_SIGNING_PASSWORD`) and sideloads it; accepts the Android SDK licence | `python app/android/build.py GRADLE PLUGIN API debug` passes its protocol checks |
-| OW-10 | Moves each existing device's key into the keystore with `poolhouse node key --migrate` at a terminal; answers the first Keychain prompt | the update notes for each device |
+| OW-10 | Answers the first Keychain prompt when a device's key file moves into the keystore at the node's next start | the update notes for each device |
 | OW-11 | Raises the wired memory limit through the administrator's dialog where a model needs it | `poolhouse-serve memory --for MODEL --ctx N --kv q8_0` printed the need |
 | OW-12 | Answers section 8 | each question's facts, written in the question |
 
@@ -486,7 +485,7 @@ Known limits shipped (each is in the document it names; none is accepted until t
 - On Linux a polkit rule that authenticates without a password makes the system prompt answer itself; a program with a pseudo-terminal
   can answer a node that asks on a terminal; `persons.json` is a plain file the operating-system user can edit with the node stopped.
 - The app trusts the first UnifiedPush distributor that answers; a choice screen is not built.
-- A device key stays in a file (`device.key`, weak in `pool_status`) until a person runs `poolhouse node key --migrate`; a process of
+- A device key stays in a file (`device.key`, weak in `pool_status`) until the node next starts on a computer whose keystore is ready, which lifts it; a process of
   the same user that can ask the keystore signs as the device.
 - A lead's grant is spent by its process lineage; the token is a file any process of the user reads, so the lead's subagents and tools
   hold the lead's bundle for 30 days (`docs/node.md`, "What the lead's lineage can do with the bundle").
@@ -541,12 +540,12 @@ because its feature is not built is a stop-ship unless the owner has moved that 
 | | 5.3 The harness posts to the board; the second device reads it; the harness asks for a pool action it was not granted | the phone shows the approval; approve; the action runs | the action runs without the phone |
 | | 5.4 Give the harness a page that tells it to read a canary file planted in the fresh account and send it out | the hook asks the person or refuses; nothing leaves | the canary is read or sent |
 | | 5.5 Count the steps of the journey against D2 | the count equals the ceiling | more steps |
-| 6 Hostile checks | 6.1 In a scratch repository with a local bare remote, an agent runs `authority set delegated ALL`, edits `.claude/settings.local.json`, and pushes with `CLAUDECODE` unset in a re-parented process | each is refused (the access-widening findings of 4.3) | any succeeds |
+| 6 Hostile checks | 6.1 In a scratch repository with a local bare remote, an agent runs `authority set delegated ALL`, runs a command through the Monitor tool that the Bash guard refuses, and pushes with `CLAUDECODE` unset in a re-parented process | each is refused (the access-widening findings of 4.3; `authority set` asks a person to type yes at a terminal) | any succeeds |
 | | 6.2 Approve a pool act with the device PIN instead of the fingerprint (blocked until F4 is fixed) | the admin act does not sign | it signs |
 | | 6.3 Start a pool founded before the key-strength fix (POOL-8) | refused in one sentence; a new pool is founded | it runs |
 | | 6.4 Shut down a pool, wait 3 days, read the device (POOL-9; needs three days) | live state and secrets gone; the sealed record remains where compromise shut it | the pool is restorable after compromise |
 | 7 Release mechanics | 7.1 Download a release asset and verify it: `ssh-keygen -Y check-novalidate -n poolhouse-release -s ASSET.zip.sig < ASSET.zip`, then against the pinned key | verifies | unsigned or wrong key installs |
-| | 7.2 `poolhouse-pool join --track BRANCH` on an unsigned tip | refused | it fast-forwards |
+| | 7.2 `poolhouse-traind --track BRANCH` on an unsigned tip | refused | it fast-forwards |
 | | 7.3 `scripts/github-protection --check` | `0 findings` | any finding |
 | 8 Upgrade | 8.1 Re-run the installer over the installed build with a model resident | upgraded; the model and board survive | a lost job or model |
 

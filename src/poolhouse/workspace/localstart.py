@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict, Unpack
 
-from poolhouse import agent_dependency, harnessing, jobs, roles
+from poolhouse import agent_dependency, isolation, jobs, roles
 from poolhouse.board import place
 from poolhouse.board.client import NodeError
 from poolhouse.board.session import Native, Registration, Session
@@ -54,7 +54,7 @@ class Ask:
     name: str = ""
     role: str = roles.DEFAULT
     effort: str = "off"
-    max_effort: str = "medium"
+    max_effort: str = le.DEFAULT_MAX
     profile: str = "chat"
     ctx: int = 0
     project: str = ""
@@ -104,7 +104,7 @@ def _running(have: la.Agent, chosen: localmodel.Pick) -> Started:
 
 def _check_board(s: Session, project: str) -> None:
     """Refuse a project that belongs to another board than the session that starts the agent."""
-    if project and place.resolve(s.client, Path(project)) != s.board:
+    if project and place.at_path(s.client, Path(project)) != s.board:
         raise ValueError("the project belongs to another board than the session that starts the agent")
 
 
@@ -131,9 +131,9 @@ def _chosen(ask: Ask, folder_: str, pick: localmodel.Pick | None) -> tuple[lp.Pr
     would not fit, a coding agent without a project or a known harness."""
     prof = lp.profile(ask.profile)
     if prof.name == "chat":
-        problem = agent_dependency.problem()
+        problem = agent_dependency.problem(install=True)
         if problem:
-            raise Unavailable(problem, "pip install 'poolhouse[agents]'")
+            raise Unavailable(problem)
     ctx = ask.ctx or prof.ctx
     chosen = pick or localmodel.choose(
         ask.model, selection=localmodel.Selection(coding=prof.name == "coding", context=ctx))
@@ -150,9 +150,10 @@ def _chosen(ask: Ask, folder_: str, pick: localmodel.Pick | None) -> tuple[lp.Pr
 def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
     """Join a local model to the board of ``s`` as a subagent of that session and run its loop detached; the same name
     again reports the agent already running. Raises `Unavailable` when no suitable model is downloaded or it would
-    not fit, ValueError for a bad name, role or project."""
+    not fit, ValueError for a bad name, role or project, and `AgentRefused` to what an unattended agent started."""
+    isolation.require_attended("starting a local agent")   # the command, a task's launch and the web page all start one here
     if ask.profile == "coding":
-        harnessing.require_isolated_execution()
+        isolation.require_capable()
     base, reuse = options.get("base") or limits.root(), options.get("reuse", False)
     output_tokens = _output_tokens(ask.max_output_tokens)
     task_caps = asdict(localloop.checked_caps(ask.task_caps))
@@ -165,7 +166,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
     _check_board(s, folder_)
     if not ctx:
         try:
-            ctx = localmodel.context_for(chosen, coding=prof.name == 'coding')
+            ctx = localmodel.context_for(chosen)
         except (OSError, ValueError) as error:
             raise Unavailable(str(error)) from error
     problem, hint = lp.admit(chosen.ref or chosen.name, ctx)

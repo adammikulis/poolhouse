@@ -5,13 +5,14 @@ use serde::Serialize;
 
 use super::act::Act;
 use super::body::{self, Body};
-use super::charter::Charter;
-use super::keys::{fingerprint_of, AdminKey, Role, Strength};
+use super::charter::{floor_class, Charter, Class};
+use super::keys::{fingerprint_of, AdminKey, Role};
 use super::pool::GovPool;
+use crate::membership::Policy;
 
-/// ``name`` as one line a person reads: at most 40 characters, no control character, in quotes.
+/// ``name`` as one line a person reads: at most 40 characters (`membership::shown_name`), in quotes it cannot close.
 pub fn quoted(name: &str) -> String {
-    format!("'{}'", name.chars().filter(|c| !c.is_control()).take(40).collect::<String>())
+    format!("'{}'", crate::membership::shown_name(name, 40))
 }
 
 fn short(fingerprint: &str) -> String {
@@ -33,10 +34,22 @@ fn device(g: &GovPool, fingerprint: &str) -> String {
     }
 }
 
+/// How a key is held, in the words a person reads: the claim as it says, and that nobody else can check it.
+fn claim_words(k: &AdminKey) -> &'static str {
+    match k.claim {
+        Some(claim) => claim.shown(),
+        None => "it counts for nothing until the pool is recovered",
+    }
+}
+
 fn key_line(k: &AdminKey) -> String {
-    let strength = if k.strength == Strength::Strong { "strong" } else { "weak, which ends a delegate and nothing else" };
     let role = if k.role == Role::Recovery { "the recovery key" } else { "an admin" };
-    format!("{} (person {}, {strength}, {}) as {role}", quoted(&k.label), quoted(&k.person), short(&k.fingerprint()))
+    format!("{} (person {}, {}, {}) as {role}", quoted(&k.label), quoted(&k.person), claim_words(k), short(&k.fingerprint()))
+}
+
+fn floors_line(f: &body::Floors) -> String {
+    let parts: Vec<String> = [("routine", f.routine), ("sensitive", f.sensitive), ("governance", f.governance)].into_iter().filter_map(|(name, level)| level.map(|l| format!("{name} acts from {}", l.shown()))).collect();
+    format!("Change which keys count: {}.", parts.join(", "))
 }
 
 fn listed_key(g: &GovPool, public: &str) -> String {
@@ -65,15 +78,32 @@ fn threshold_line(t: &body::Thresholds) -> String {
     format!("Change how many sign: {}.", parts.join(", "))
 }
 
-/// The sentence a person is asked to accept a charter under: the pool and the computer it starts with.
+/// The sentence a person is asked to accept a charter under: the pool, how devices join it, the computer it starts with and whether that
+/// computer may admit devices without asking, and how its changes are approved.
 pub fn founding_line(c: &Charter) -> String {
     let fingerprint = c.first.device().map(|(_, f)| short(&f)).unwrap_or_default();
-    format!("Make the pool {} and put the computer {} (certificate {fingerprint}) in it.", quoted(&c.name), quoted(&c.first.name))
+    let open = if c.policy == Policy::Open { " Anyone on this network can join it." } else { "" };
+    let delegate = if c.first.delegate { " This computer may admit devices without asking for 30 days." } else { "" };
+    format!("Make the pool {} ({}) and put the computer {} (certificate {fingerprint}) in it. Its changes are {}.{open}{delegate}", quoted(&c.name), c.policy.name(), quoted(&c.first.name), c.floors.sensitive.approval())
 }
 
-/// The sentence a person is asked to sign ``act`` under, as this pool reads it now: at most 300 characters.
+/// The `LEVEL:` line of ``act``: how this pool approves a change of its class, and what that does not stop. Every key that counts is a
+/// `Computer` key or a typed yes (no member can check a phone or a helper), so every governance act waits seven days.
+fn level_line(act: &Act, g: &GovPool) -> String {
+    let class = floor_class(&act.kind).unwrap_or(Class::Routine);
+    let wait = if class == Class::Governance { " It waits 7 days, and a key can cancel it." } else { "" };
+    format!("LEVEL: This change is {}.{wait}", g.state().chain.latest().charter.floors.of(class).approval())
+}
+
+/// What a person is asked to sign ``act`` under, as this pool reads it now: a sentence of at most 300 characters, then the `LEVEL:` line,
+/// which the cut never reaches.
 pub fn describe(act: &Act, g: &GovPool) -> String {
-    sentence(act, g, true).chars().take(300).collect()
+    compose(&sentence(act, g, true), &level_line(act, g))
+}
+
+/// ``said`` cut at 300 characters, then ``level`` on a line of its own: the cut never reaches the line.
+pub fn compose(said: &str, level: &str) -> String {
+    format!("{}\n{level}", said.chars().take(300).collect::<String>())
 }
 
 fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
@@ -93,8 +123,11 @@ fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
         Body::SetThreshold(t) => threshold_line(&t),
         Body::SetHolds(h) => holds_line(&h),
         Body::SetMode(m) => format!("Change who may name admins to {}.", word(&m.mode)),
+        Body::SetFloors(f) => floors_line(&f),
+        Body::RecoveryReplace(a) => format!("Replace the recovery key with {}. The old recovery key can cancel this for 7 days.", key_line(&a.entry)),
         Body::Delegate(d) => format!("Let {} admit devices for 30 days.", device(g, &d.fingerprint)),
         Body::DelegateEnd(d) => format!("End {}'s power to admit devices.", device(g, &d.fingerprint)),
+        Body::Window(d) => format!("Let {} admit one new device that proves a code, in the next {}.", device(g, &d.fingerprint), d.words()),
         Body::Cancel(t) | Body::Veto(t) => {
             let held = g.acts().get(&t.act).filter(|h| deep && !matches!(h.kind.as_str(), "cancel" | "veto"));
             let what = held.map_or_else(|| format!("the act {}", short(&t.act)), |h| sentence(h, g, false));

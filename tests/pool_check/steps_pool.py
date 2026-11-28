@@ -9,7 +9,7 @@ from poolhouse.board import founding
 
 
 def join_open(world: World) -> str:
-    """Under policy `open` a device on the same network joins with no code; one the first device only sees through NAT or loopback is refused with the reason."""
+    """Under policy `open` a device on the same network joins with no code when it chooses the pool, and gets boards once shared them; one the first device only sees through NAT or loopback is refused with the reason."""
     world.fresh()
     first, second = world.first, world.others[0]
     world.found(first, "open")
@@ -17,6 +17,7 @@ def join_open(world: World) -> str:
     out = second.try_call("join_pool", token=_admin(second), host=host, port=port, fingerprint=first.fingerprint)
     notes = []
     if out["ok"]:
+        first.admin("board_share", device=second.fingerprint, shared=True)
         world.converged([first, second])
         by = {m["fingerprint"]: m["by"] for m in first.others()}
         assert by == {second.fingerprint: "open"}, f"{first.name} recorded the join as {by}, not by open"
@@ -29,6 +30,7 @@ def join_open(world: World) -> str:
         if not out["ok"]:
             world.found(second, "open")
         world.join(third, second)
+        second.admin("board_share", device=third.fingerprint, shared=True)
         world.converged([first, second, third] if out["ok"] else [second, third])
         by = {m["fingerprint"]: m["by"] for m in second.others() if m["fingerprint"] == third.fingerprint}
         assert by == {third.fingerprint: "open"}, f"{second.name} recorded the join of {third.name} as {by}, not by open"
@@ -61,7 +63,7 @@ def a_wrong_code_is_refused(world: World) -> None:
 
 
 def found_by_api(world: World) -> str:
-    """An agent founds the pool through the library's own founding code, as the shipped API runs it: the admin key the node holds as a phone's signs the charter that names this device first, the node takes it, this device is the first member, a second try says it is there and a charter no key accepted founds nothing."""
+    """An agent founds the pool through the library's own founding code, as the shipped API runs it: the admin key the rig planted in the node's person keys at level phone (planted, not custody) signs the charter that names this device first, the node takes it, this device is the first member, a second try says it is there and a charter no key accepted founds nothing."""
     world.fresh()
     first = world.first
     session, admin = RigSession(first), founding.Admin(world.person.admin)
@@ -75,7 +77,7 @@ def found_by_api(world: World) -> str:
     assert [m["status"] for m in first.members() if m.get("self")] == ["active"], "this device is the pool's first member"
     again = founding.found(session, admin, "api pool", "secure")
     assert again.already and again.pool == made.pool and "already in the pool api pool" in again.say()
-    return f"{first.name} founded {made.name} ({made.pool[:8]}) by the library's founding path; the second call said it was there"
+    return f"{first.name} founded {made.name} ({made.pool[:8]}) by the library's founding path; the second call said it was there; the key was planted at level phone, not custody"
 
 
 def _admin(device) -> str:

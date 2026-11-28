@@ -15,13 +15,18 @@ use crate::membership::Policy;
 use crate::node::Node;
 
 /// The methods that act on the network and so run without the node lock held.
-pub const NETWORK: [&str; 4] = ["add_device", "join_pool", "sync_now", "shard_call"];
+pub const NETWORK: [&str; 5] = ["add_device", "join_pool", "sync_now", "shard_call", "service_authorize"];
 
 /// The params each pool method accepts; None for any other method.
 pub fn params(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "pool_status" | "sync_now" => &[],
+        "service_members" => &[],
+        "service_authorize" => &["fingerprint"],
+        "service_draft" => &["cert", "endpoint"],
+        "service_bind" => &["cert", "endpoint", "challenge", "proof"],
         "member_remove" => &["fingerprint"],
+        "board_share" => &["device", "board", "shared", "ticket"],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
         "pool_propose" => &["kind", "body"],
@@ -30,8 +35,9 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "pool_draft" => &["kind", "body"],
         "pool_found" => &["act", "charter"],
         "pool_draft_found" => &["title", "policy", "project", "keys"],
-        "add_device" => &["passphrase", "ttl_s", "presigned"],
-        "join_pool" => &["host", "port", "passphrase", "fingerprint"],
+        "op_draft" => &["op", "args"],
+        "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
+        "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],
         "shard_call" => &["device", "op", "args"],
         "shard_consent" => &["enabled", "python", "repo", "allow", "deny"],
         _ => return None,
@@ -40,6 +46,14 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
 
 pub fn handles(method: &str) -> bool {
     params(method).is_some()
+}
+
+/// `board/name` of the session behind ``token`` when the node turns its changes into cards for the computer's prompt: the person's own
+/// session, which was registered with the secret the node keeps for the person, and a live main session where the prompt is the system's own
+/// dialog (`presence::may_ask`).
+pub fn asker_by(node: &mut Node, token: &str) -> Option<String> {
+    let holder = node.tokens.resolve(token).cloned()?;
+    crate::presence::may_ask(node, &holder).then(|| format!("{}/{}", holder.board, holder.name))
 }
 
 /// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; nothing is spent. For what can still fail
@@ -85,8 +99,13 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
 
 pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     match method {
+        "service_members" => node.service_members(),
+        "service_authorize" => node.service_authorize_local(text(p, "fingerprint")?),
+        "service_draft" | "service_bind" => crate::services::call(node, method, token, p),
         "pool_status" => {
             node.gov_tick()?;
+            let now = node.now_ms();
+            node.firsts.settle(now);
             Ok(node.pool_status())
         }
         "member_remove" => {
@@ -104,6 +123,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             }
             Ok(json!({"fingerprint": device.fingerprint, "status": device.status}))
         }
+        "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
             authorize(node, token, method, name)?;
@@ -115,12 +135,32 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "pool_found" => {
             let act = crate::gov::ops::founding_act(p.get("act"), p.get("charter"))?;
-            let name = crate::gov::ops::founding_name(&act)?;
-            authorize(node, token, "pool_create", &name)?;
-            node.pool_found(&act)
+            let (name, anchor) = crate::gov::ops::founding_name(&act)?;
+            let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let now = node.now_ms();
+            // The person's yes at the computer's prompt for this very charter is the grant to found it, and the key the node made for it is enrolled when the pool
+            // is founded and not before; otherwise the session needs the grant.
+            let by = format!("{}/{}", holder.board, holder.name);
+            let yes = node.firsts.founding_yes(&by, &anchor, now);
+            if yes.is_none() {
+                authorize(node, token, "pool_create", &name)?;
+            }
+            let made = node.pool_found_with(&act, yes.flatten().as_ref())?;
+            node.firsts.founded(&by);
+            Ok(made)
         }
-        "pool_draft_found" => node.pool_draft_found(text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null)),
-        "pool_draft" => node.pool_draft(text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null)),
+        "pool_draft_found" => {
+            let by = asker_by(node, token);
+            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null))
+        }
+        "pool_draft" => {
+            let by = asker_by(node, token);
+            node.pool_draft(by.as_deref(), text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null))
+        }
+        "op_draft" => {
+            let by = asker_by(node, token).ok_or_else(|| Error::Denied("Only the person's own session asks for a change to be answered at this computer's prompt, unless the computer shows the system's own dialog for the person's password or fingerprint; here the person runs the command in a terminal of their own.".into()))?;
+            node.op_draft(&by, text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
+        }
         "pool_propose" => {
             let kind = text(p, "kind")?;
             authorize(node, token, "admin_manage", kind)?;

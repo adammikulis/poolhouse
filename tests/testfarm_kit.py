@@ -20,11 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import test_on
 from node_kit import STRIPPED, node_binary  # noqa: F401  (a fixture the ones below use)
 from pool_check import wire
 from pool_check.person import RigPerson
 from testfarm_tree import make_tree
+from testkit import on_device
 
 from poolhouse import (
     features,
@@ -72,7 +72,7 @@ def start(binary: Path, name: str, person: RigPerson) -> Device:
     root = Path(tempfile.mkdtemp(prefix="ml", dir="/tmp"))
     state = root / "node"
     state.mkdir(mode=0o700)
-    wire.plant_phone_key(state, person.key.public.hex())
+    wire.plant_key(state, person.key.public.hex(), "phone")
     node_supervise.point(state, binary, node_binary_module.sha256(binary))
     node_launch.ensure_node(state, extra=["--listen", "127.0.0.1:0", *wire.PRESENCE])
     client = Client(state)
@@ -90,16 +90,17 @@ def governed(device: Device) -> None:
     until("the joined device to hold the pool's charter", 30, lambda: device.call("pool_status")["governance"]["mode"] == "governed")
 
 
-def approve(device: Device, *actions: str) -> None:
+def approve(device: Device, *actions: str, narrowed: dict | None = None) -> None:
     """The test pool's admin key approves what the session of ``device`` asks for, the way a person's phone does: the session asks, a second session
     carries the signed answer (the one that asks cannot), and the node writes the standing grants. A governed pool counts no grant any other way."""
     key = device.person.key  # the admin key of the pool and, planted by `start`, the phone key the node takes approvals from
-    asked = device.call("approval_request", BOARD, device.token, asks=[{"action": a, "resource": "*", "lasts_ms": LASTS_MS} for a in actions], note="the test farm's pool")
+    asked = device.call("approval_request", BOARD, device.token, asks=[{"action": a, "resource": "*", "lasts_ms": LASTS_MS, **(narrowed or {})} for a in actions], note="the test farm's pool")
     carrier = device.call("register", BOARD, "", model="claude-sonnet-5-5", harness="claude-code", session=f"{device.name}-carrier-{next(CARRIERS)}")["token"]
     node = node_health.call(device.state, "pool_status")["fingerprint"]
     waiting = device.call("approval_pending", "", carrier, **grants.sign_list(key, node, int(time.time() * 1000)))["approvals"]
     request = next(a for a in waiting if a["id"] == asked["id"])
     device.call("approval_decide", "", carrier, **grants.sign_approval(key, request, "approve"), pick=asked.get("code", ""))
+    device.call("retire", BOARD, carrier, target="")   # it has answered its one request, and a board holds only so many live main sessions
 
 
 def found(device: Device) -> None:
@@ -192,7 +193,7 @@ def member(a: Device) -> dict:
 def go(b_fp: str, tree: Path, files: list[str], reuse: bool = True, tier: str = "all") -> int:
     """`scripts/test` with a tier and test files, run on one device by its fingerprint, in this process."""
     args = argparse.Namespace(tier=tier, on=b_fp, split=False, base="main", timeout=300.0)
-    return test_on.main(args, files, tree, lambda t, f: [sys.executable, "-m", "pytest", "-n", "1", f], reuse)
+    return on_device.main(args, files, tree, lambda t, f: [sys.executable, "-m", "pytest", "-n", "1", f], reuse)
 
 
 def jobs_on(b: Device) -> int:

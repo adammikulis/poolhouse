@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import struct
 import threading
@@ -13,6 +14,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 import pytest
+from conftest import write_gguf
 
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
@@ -252,6 +254,7 @@ class TestProxy:
 
         daemon, _, model = wired
         model.api_key = serverkeys.issue(model.port)
+        serverkeys.bind(model.port, os.getpid())   # as the start of a leased server does: a key is sent only once its process is known
         with daemon.post("/infer/v1/chat/completions",
                          {"messages": [{"role": "user", "content": "hi"}]}) as r:
             assert json.loads(r.read())["choices"][0]["message"]["content"] == marked("hello")
@@ -319,7 +322,7 @@ class TestProxy:
     @pytest.mark.parametrize("path", [
         "/infer/v1/../props", "/infer/v1/%2e%2e/slots", "/infer/admin", "/infer/", "/infer",
         "/infer//etc/passwd", "/infer/v1/x%20y", "/infer/slots/0?action=erase",
-        "/infer/props", "/infer/models",
+        "/infer/props", "/infer/models", "/infer/v1/load", "/infer/v1/unload/", "/infer/v1/vram?device=0",
     ])
     def test_a_path_that_is_not_the_model_servers_to_give_is_refused(self, wired, path):
         daemon, _, _ = wired
@@ -403,8 +406,7 @@ def manager(tmp_path, llama_binary):
 @pytest.fixture
 def gguf(tmp_path):
     path = tmp_path / "Qwen3-4B-Q4_K_M.gguf"
-    path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, 0))
-    return path
+    return write_gguf(path, {"general.architecture": "llama", "llama.context_length": 8192})
 
 
 class TestStartingAModelWithoutTheInterface:

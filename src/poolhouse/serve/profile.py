@@ -134,7 +134,7 @@ class Profile:
     mmproj: str = ""                     # a path, or "auto" to find it beside the weights
     extra_args: tuple[str, ...] = ()     # -ub 2048
     spec_p_min: float | None = None      # the draft's confidence floor
-    slot_context: int = 32768            # what one conversation gets
+    slot_context: int = 0                # what one conversation got when measured; 0 not recorded
     parallel: int = 1                    # how many conversations at once
 
     # -- serving, per request -----------------------------------------------------------
@@ -347,10 +347,8 @@ def quant_of(name: str) -> str:
     return pretty.split(" (", 1)[1].rstrip(")") if " (" in pretty else ""
 
 
-def _matched(every: Sequence[Profile], model: str) -> Profile | None:
-    """The record for this model among ``every``, by file name, then family and
-    quantisation, then family alone -- the last with ``note`` saying it is a different
-    quantisation of the same model."""
+def _matched(every: Sequence[Profile], model: str, *, same_quant: bool = False) -> Profile | None:
+    """The record for this model among ``every``, by file name, then family and quantisation, then (unless ``same_quant``) family alone."""
     asked = _plain(model)
     for one in every:
         if _plain(one.model) == asked:
@@ -361,7 +359,7 @@ def _matched(every: Sequence[Profile], model: str) -> Profile | None:
     for one in every:
         if one.family.lower() == family and one.quant.lower() == quant:
             return replace(one, served=str(model))
-    for one in every:
+    for one in [] if same_quant else every:
         if one.family.lower() == family:
             return replace(one, served=str(model),
                            note=_and(one.note, f"measured on {one.model}, not on "
@@ -375,23 +373,17 @@ def _and(note: str, said: str) -> str:
     return f"{note}; {said}" if note else said
 
 
-def profile_for(model: str, *, workload: str = ASK,
-                records: Sequence[Profile] | None = None) -> Profile | None:
-    """The settings this model scored best with at this workload, or None when nothing
-    measured it.
-
-    A model with no record for the workload asked falls back to its graph-asking record,
-    returned with ``note`` saying which workload measured it and which one it was asked
-    for, so no caller serves settings measured for something else without being told.
-    """
+def profile_for(model: str, *, workload: str = ASK, records: Sequence[Profile] | None = None,
+                same_quant: bool = False) -> Profile | None:
+    """The settings this model scored best with at this workload (``same_quant``: measured on these very weights), or None; another workload's record comes with a note saying so."""
     named = workload_named(workload)
     every = list(records if records is not None else profiles())
-    found = _matched([one for one in every if one.workload == named], model)
+    found = _matched([one for one in every if one.workload == named], model, same_quant=same_quant)
     if found is not None:
         return found
     if named == ASK:
         return None
-    general = _matched([one for one in every if one.workload == ASK], model)
+    general = _matched([one for one in every if one.workload == ASK], model, same_quant=same_quant)
     if general is None:
         return None
     return replace(general, note=_and(
@@ -406,8 +398,10 @@ def resolved(model: str, draft: str, mmproj: str, *, build: str = "") -> tuple[s
     'auto' is answered the way `poolhouse-serve up` answers it. A bare file name -- which is
     what a bench run records and so what a record keeps -- is looked for in the Hub cache,
     the same way `up` resolves a bare model name. Anything already a path or an ``hf:``
-    reference is left exactly as it is, and anything that cannot be found is served without
-    rather than handed on as a file name llama-server would try to open.
+    reference is left exactly as it is. A head not on this machine that the model's own
+    repository serves under that name becomes its ``hf:`` reference, fetched when a server
+    starts with it; anything else that cannot be found is served without rather than handed on
+    as a file name llama-server would try to open.
     """
     from poolhouse.serve.serving import draft_for, projector_for
 
@@ -415,13 +409,13 @@ def resolved(model: str, draft: str, mmproj: str, *, build: str = "") -> tuple[s
     if head.lower() == "auto":
         head = draft_for(model, "auto", build=build)
     elif head and "/" not in head and not head.startswith("hf:"):
-        from poolhouse.hub import located
+        from poolhouse.hub import beside, located, repo_of
 
         try:
             found = located(head)
+            head = str(found) if found is not None else beside(repo_of(model), head.lower())
         except Exception:  # noqa: BLE001 - a head we cannot find is served without
-            found = None
-        head = str(found) if found is not None else ""
+            head = ""
     seeing = str(mmproj or "")
     if seeing.lower() == "auto":
         seeing = projector_for(model, "auto")

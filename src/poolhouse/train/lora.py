@@ -16,7 +16,7 @@ What this module owns, end to end:
   the adapter*. `TorchStep.parameters` is the model's whole state dict, which for E4B is
   16G written every ``checkpoint_every`` steps; the adapter is ~80M.
 * ``plan`` -- what fits and what it will cost, before anything is downloaded, refused over
-  the same 30-minute ceiling the bench uses unless the caller said ``--yes``.
+  the same 30-minute ceiling the bench uses; ``--ceiling`` or the environment raises it.
 * ``merge`` / ``export_gguf`` / ``preflight_export`` -- the adapter folded back into the
   base, through ``poolhouse.gguf.export``, ending at a file ``poolhouse-serve up`` can load
   and ``poolhouse.serve.preflight`` has already agreed with.
@@ -34,8 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home
-from poolhouse.hub.admission import PERSON
+from poolhouse import home, provision
 from poolhouse.hub.transfer import base_folder
 from poolhouse.train.step import TorchStep
 from poolhouse.units import span
@@ -55,12 +54,12 @@ DEFAULT_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj",
                    "gate_proj", "up_proj", "down_proj")
 
 PEFT_MISSING = (
-    "a LoRA needs peft, which is not installed: pip install 'poolhouse[train-lora]' "
-    "(or pip install peft). Without it the tool-calls recipe is a full fine-tune, which "
-    "works for a small base and needs ~128G of optimizer state for an 8B one."
+    "a LoRA needs peft (the train-lora extra), which is not here and could not be installed. Without it the "
+    "tool-calls recipe is a full fine-tune, which works for a small base and needs ~128G of optimizer state "
+    "for an 8B one."
 )
 
-# Over this many minutes a training run is refused unless --yes. The same rule and the same
+# Over this many minutes a training run is refused. The same rule and the same
 # number as `poolhouse.bench.estimate.CEILING_MIN`, kept here rather than imported so
 # that starting a fine-tune does not drag the whole bench package in: a training run is
 # hours where a bench run is minutes, which is exactly why it must be a decision.
@@ -96,7 +95,7 @@ ACT_BYTES_PER_TOKEN_PER_B = 70_000
 
 
 class OverCeiling(RuntimeError):
-    """The estimated wall clock is over the ceiling and nobody said ``--yes``."""
+    """The estimated wall clock is over the ceiling."""
 
 
 # -- the settings ------------------------------------------------------------------------
@@ -131,12 +130,11 @@ class Lora:
 
 
 def require_peft() -> Any:
-    """The ``peft`` module, or a ``ValueError`` that names the extra to install."""
+    """The ``peft`` module, installed first when it is not here, or a ``ValueError`` saying why it could not be."""
     try:
-        import peft
+        return provision.module("peft", "train-lora")
     except ImportError as exc:                                  # pragma: no cover - env
-        raise ValueError(PEFT_MISSING) from exc
-    return peft
+        raise ValueError(f"{PEFT_MISSING} {exc}") from exc
 
 
 def attach(model: Any, lora: Lora) -> Any:
@@ -240,7 +238,7 @@ def merge(base: str, adapter: Path | str, out: Path | str, *, device: str = "cpu
     if not (adapter / "adapter_config.json").is_file():
         raise FileNotFoundError(f"no adapter under {adapter}; train one first")
 
-    base = base_folder(base, trust=PERSON)
+    base = base_folder(base)
     model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32)
     model.to(device)
     merged = PeftModel.from_pretrained(model, str(adapter)).merge_and_unload()
@@ -367,7 +365,7 @@ class Fit:
         return (f"error: estimated {span(self.seconds)}, over the {self.ceiling_min:g} min "
                 f"ceiling -- a fine-tune is hours, so it is a decision and not an accident. "
                 f"Train fewer steps (--set steps=N), raise the ceiling (--ceiling MINUTES, "
-                f"or {CEILING_ENV}), measure first (--dry-run), or pass --yes.")
+                f"or {CEILING_ENV}), or measure first (--dry-run).")
 
     def as_dict(self) -> dict[str, Any]:
         return {"base": self.base, "device": self.device, "batch": self.batch,
@@ -524,11 +522,9 @@ def preflight_export(gguf: Path | str, *, binary: Path | str | None = None,
     from poolhouse.serve.preflight import Preflight
 
     if binary is None:
-        from poolhouse.serve.binary import BinaryNotFound, find_binary
+        from poolhouse.serve.binary import require_binary
 
-        binary = find_binary()
-        if binary is None:
-            raise BinaryNotFound("no llama-server to preflight the export with")
+        binary = require_binary()
     spec = ServerSpec(model=str(Path(gguf).expanduser()), context=context)
     return Preflight(spec, binary=binary, **seams)
 
@@ -540,9 +536,9 @@ def summarise(report: Any) -> str:
     return "; ".join(f"{c.name}: {c.detail}" for c in report.checks if not c.ok)
 
 
-def refuse_over_ceiling(fit: Fit, *, yes: bool) -> None:
-    """Raise `OverCeiling` unless the run is short enough or somebody said ``--yes``."""
-    if fit.over and not yes:
+def refuse_over_ceiling(fit: Fit) -> None:
+    """Raise `OverCeiling` unless the run is short enough."""
+    if fit.over:
         raise OverCeiling(fit.refusal())
 
 

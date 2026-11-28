@@ -17,12 +17,14 @@ from pathlib import Path
 
 import psutil
 import pytest
+from machine_guard import stop_started
 
-from poolhouse.serve import LlamaServerBackend, ServerManager
+from poolhouse.serve import LlamaServerBackend, ServerManager, admission, node_memory
+from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.broker import Ask, Broker, BrokerError
 from poolhouse.serve.process import kill_process_tree, pid_exists
 from poolhouse.testing.canned import canned_binary
-from tests.model_approval import approved
+from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -51,7 +53,7 @@ def models(tmp_path):
     for name in (f"first-M1-{tag}.gguf", f"second-M2-{tag}.gguf"):
         path = tmp_path / name
         path.write_bytes(b"GGUF" + b"\x00" * 64)
-        approved(path)
+        pinned(path)
         out.append(str(path))
     return out
 
@@ -198,6 +200,30 @@ def test_a_held_server_is_not_stopped_on_request_and_a_foreign_one_never(
         foreign.wait(timeout=10)
 
 
+def test_an_idle_server_makes_room_for_all_a_start_takes_not_its_weights_alone(broker, models, holders, monkeypatch, tmp_path):
+    """The first server's memory is mostly its prompt cache, and the third fits only if all of it is given back; the held one stays."""
+    third = tmp_path / f"third-M3-{tmp_path.name}.gguf"
+    third.write_bytes(b"GGUF" + b"\x00" * 64)
+    pinned(third)
+    cached = {"context": 512, "cache_ram_mb": 4096}
+    takes = {name: -(-admission.estimate_bytes(ServerSpec(model=name, **spec)) // admission.MIB)
+             for name, spec in ((models[0], cached), (models[1], {"context": 512}), (str(third), cached))}
+    for module in (admission, node_memory):   # the records and the node's table are given the same budget
+        monkeypatch.setattr(module, "budget_mb", lambda: sum(takes.values()) - 1)
+    monkeypatch.setenv(admission.ENV_WAIT, "2")
+    broker.room = lambda: node_memory.free_bytes(broker.table)
+    a, b = holders(), holders()
+    idle = broker.lease(Ask(purpose="first", models=(models[0],), pid=a.pid, spec=cached), timeout=30)
+    held = broker.lease(ask(models[1], b.pid, purpose="second"), timeout=30)
+    idle_pid = broker.servers[idle.port].pid
+    broker.release(idle.lease)
+
+    got = broker.lease(Ask(purpose="third", models=(str(third),), pid=holders().pid, spec=cached), timeout=15)
+
+    assert {held.port, got.port} == set(broker.servers)
+    assert not pid_exists(idle_pid)
+
+
 def _owned_scan(process, port, model):
     """Supply only this fixture's server through the broker's injected scanner seam."""
     if process.poll() is not None:
@@ -268,6 +294,67 @@ def test_a_restarted_broker_keeps_a_live_holders_lease(broker, models, holders, 
     assert held.purpose == "chat"
     assert not successor.reap(), "a held server was unloaded as idle after the restart"
     assert pid_exists(held.pid)
+
+
+def test_a_broker_that_took_over_from_one_that_handed_over_owns_the_server_its_holder_uses(
+        broker, models, holders, llama_binary, tmp_path):
+    """The broker that leased a server may be gone (it handed over to newer code); a server with a live holder is the
+    successor's, not an orphan the next start would stop."""
+    from poolhouse.ownership import recorded_servers
+    from poolhouse.serve.leases import orphaned
+
+    a = holders()
+    first = broker.lease(ask(models[0], a.pid), timeout=30)
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait(timeout=30)
+    state = tmp_path / "servers.json"
+    records = json.loads(state.read_text(encoding="utf-8"))
+    records[str(first.port)]["owner_pid"] = gone.pid
+    state.write_text(json.dumps(records), encoding="utf-8")
+    assert orphaned(recorded_servers(state)[first.port], strict=True)
+
+    successor = Broker(ServerManager(LlamaServerBackend(binary=llama_binary), state_file=state),
+                       idle_s=0.0, room=lambda: None, scan=lambda: [])
+    successor.adopt()
+    assert recorded_servers(state)[first.port]["owner_pid"] == os.getpid()
+    assert not orphaned(recorded_servers(state)[first.port], strict=True)
+    assert pid_exists(successor.servers[first.port].pid)
+
+
+HANDING_OVER = """
+import sys
+from pathlib import Path
+from poolhouse.serve import LlamaServerBackend, ServerManager
+from poolhouse.serve.broker import Ask, Broker
+from poolhouse.serve.broker_lifecycle import retire
+
+binary, state, model, holder = sys.argv[1:5]
+broker = Broker(ServerManager(LlamaServerBackend(binary=Path(binary)), state_file=Path(state)),
+                idle_s=3600.0, room=lambda: None, scan=lambda: [])
+grant = broker.lease(Ask(purpose="chat", models=(model,), pid=int(holder), label="holder", spec={"context": 512}), timeout=30)
+assert retire(broker, carrying=True)
+print(grant.port, broker.servers[grant.port].pid, flush=True)
+"""
+
+
+def test_a_server_survives_the_exit_of_the_broker_that_handed_over(models, holders, llama_binary, tmp_path):
+    """A broker that started a server stops it as it exits; one that handed over must not, or the holders lose it and the
+    successor finds nothing to take in."""
+    holder = holders()
+    state = tmp_path / "servers.json"
+    done = subprocess.run([sys.executable, "-c", HANDING_OVER, str(llama_binary), str(state), models[0], str(holder.pid)],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    port, pid = (int(word) for word in done.stdout.split())
+    try:
+        time.sleep(1.0)  # the exit hook has run by now
+        assert pid_exists(pid), "the broker took the server down with it as it exited"
+        successor = Broker(ServerManager(LlamaServerBackend(binary=llama_binary), state_file=state),
+                           idle_s=3600.0, room=lambda: None, scan=lambda: [])
+        successor.adopt()
+        assert {p for p, _ in successor.servers[port].holders.values()} == {holder.pid}
+    finally:
+        kill_process_tree(pid)
 
 
 def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
@@ -381,9 +468,7 @@ def test_processes_lease_through_the_broker_they_start(tmp_path, llama_binary, m
             proc.kill()
             proc.wait(timeout=10)
         record = json.loads(broker_wire.record_path().read_text())
-        for server in broker_wire.status()["servers"]:
-            if server["pid"]:
-                kill_process_tree(server["pid"])
+        stop_started(broker_wire.status()["servers"])
         kill_process_tree(record["pid"])
 
 
@@ -580,7 +665,5 @@ def test_paused_vision_child_releases_its_broker_model_lease(tmp_path, llama_bin
         path = broker_wire.record_path()
         if path.exists():
             record = json.loads(path.read_text())
-            for server in broker_wire.status()['servers']:
-                if server['pid']:
-                    kill_process_tree(server['pid'])
+            stop_started(broker_wire.status()['servers'])
             kill_process_tree(record['pid'])

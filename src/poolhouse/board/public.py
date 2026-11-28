@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse.board import approval as approvals, place, session as sessions
+from poolhouse.board import autoapprove, place, session as sessions
 from poolhouse.board.approval import Approval, Ask
 from poolhouse.board.client import Client
 from poolhouse.board.tasks import Tasks
@@ -246,45 +246,33 @@ class Board:
         """The projects this device's node knows (each project is a board)."""
         return list(self._session.call("project_list"))
 
-    def request_approval(self, asks: Sequence[Ask], *, note: str = "", task: str = "", ttl_s: int = 0, expect_policy: str = "") -> Approval:
-        """Ask the person, on their phone, for one to eight grants for this session; the `Approval` to wait on.
+    def request_approval(self, asks: Sequence[Ask], *, note: str = "", task: str = "", expect_policy: str = "") -> Approval:
+        """Ask for one to eight grants for this session; the `Approval`, decided before it is returned.
 
-        The node writes the question in plain words and keeps it until the person's key answers; `Approval.wait` returns
-        ``pending`` when its time runs out, which is not a failure. ``note`` is your own words (160 plain characters), shown
-        to the person as yours.
+        This device's key signs at once what the caller may have. An agent asking for a grant it may not have
+        (`poolhouse.board.autoapprove.refusal`), or anyone asking for one a pool counts only from its admin key, is refused at once with the
+        reason (`Denied`), before any request exists. ``note`` is your own words (160 plain characters), shown as yours.
         """
-        return approvals.request(self._session, approvals.wire(list(asks), note=note, task=task, ttl_s=ttl_s, expect_policy=expect_policy))
-
-    def approval(self, handle: str) -> Approval:
-        """A request this session made, by its handle."""
-        return Approval(self._session, dict(self._session.call("approval_status", id=handle)))
-
-    def approvals(self, state: str = "") -> list[Approval]:
-        """The newest requests this session made (only those in ``state`` when given)."""
-        return [Approval(self._session, dict(raw)) for raw in self._session.call("approvals", **({"state": state} if state else {}))["approvals"]]
-
-    def offer_phone(self) -> str:
-        """A link that adds one more phone when its person opens it on that phone (valid ten minutes, once); needs a phone added already.
-
-        The new phone is added only after a phone already added approves it, so the link is safe to hand to the person.
-        """
-        return str(self._session.call("phone_offer")["link"])
+        return autoapprove.request(self._session, list(asks), note=note, task=task, expect_policy=expect_policy)
 
 
 def connect(*, agent: str = "", token_file: str = "", board: str = "", cwd: str | Path | None = None) -> Board:
     """The caller's session on this device's board.
 
-    The board is ``board``, else $POOLHOUSE_BOARD, else the project of ``cwd`` (the working directory). The session
-    is the one registered as ``agent`` (else $POOLHOUSE_WORKSPACE_AGENT), or the token in ``token_file`` or
-    $POOLHOUSE_WORKSPACE_TOKEN; with none of those, `poolhouse.Denied`. Sessions register through the harness
-    hooks or `poolhouse-workspace`; `ph.board.register` makes one for a script.
+    The board is ``board``, else $POOLHOUSE_BOARD, else the existing project of ``cwd`` (the working directory).
+    Codex resolves its registered native session first; other harnesses retain their existing selector rules.
+    Otherwise ``agent``, its environment default or a token selects the registered session. This call creates neither
+    a project nor a session. Unknown projects are refused; project setup is separate. `ph.board.register` explicitly
+    makes a script session on an existing project or selected board.
     """
     return Board(sessions.connect(token_file=token_file, agent=agent, board=board, cwd=Path(cwd) if cwd else None))
 
 
 def register(name: str = "python", *, board: str = "", cwd: str | Path | None = None) -> Board:
-    """Register a session for a script under ``name`` and return it; registering the same name again from the same terminal returns the same session."""
+    """Explicitly register a script session on an existing project or selected board, never create a project.
+    Registering the same name again from the same terminal returns the same session."""
     node = Client()
-    where = place.resolve(node, Path(cwd) if cwd else None, board)
-    got = sessions.register(node, where, sessions.Native("script", "python", f"{name}-{terminal_id()}"))
-    return Board(sessions.Session(node, where, got.token, got.name))
+    where = place.existing(node, Path(cwd) if cwd else None, board)
+    native = sessions.Native("script", "python", f"{name}-{terminal_id()}")
+    got = sessions.register(node, where, native)
+    return Board(sessions.Session(node, where, got.token, got.name, renew=lambda: sessions.register(node, where, native).token))

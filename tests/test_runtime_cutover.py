@@ -13,6 +13,7 @@ from poolhouse import (
     node_launch,
     node_supervise,
     runtime,
+    runtime_age,
     runtime_deploy,
     runtime_source,
     runtime_store,
@@ -20,18 +21,7 @@ from poolhouse import (
 )
 from poolhouse.lock import Busy, only_one
 
-
-@pytest.fixture
-def source(tmp_path, monkeypatch):
-    repo = tmp_path / "source"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "dev")
-    head = commit(repo, "file")
-    git(repo, "update-ref", "refs/remotes/origin/dev", head)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
-    runtime_store.write_state({"checkout": str(repo)})
-    return repo, head
+pytest_plugins = ["cutover_kit"]
 
 
 @pytest.fixture(autouse=True)
@@ -165,8 +155,7 @@ def test_person_unmerged_exception_does_not_authorize_a_different_recovery_commi
     repo, head = source
     unrelated = commit(repo, "unpublished")
     chosen = runtime.Runtime(tmp_path / "runtime", unrelated, "0", runtime.identity())
-    monkeypatch.setattr(runtime_source.person, "marked", lambda: False)
-    monkeypatch.setattr(runtime_source.person, "is_terminal", lambda _stream: True)
+    monkeypatch.setattr(runtime_source.caller, "marked", lambda: False)
     with pytest.raises(runtime_deploy.DeployError, match="published at origin"):
         runtime_deploy.switch(chosen, runtime_deploy.Plan(repo, head, None, allow_unmerged=True))
 
@@ -193,7 +182,7 @@ def test_busy_landing_keeps_the_prepared_runtime_and_current_selection(source, m
     finally:
         runner.release()
     assert len(prepared) == 1 and prepared[0].prefix.is_dir()
-    assert runtime_store.verified_at(prepared[0].prefix) > 0
+    assert runtime_age.verified_at(prepared[0].prefix) > 0
     assert selected.read_bytes() == b"existing-selection"
 
 
@@ -460,7 +449,7 @@ def test_observer_recovery_uses_current_restored_node_instead_of_failed_previous
 
 
 @pytest.mark.parametrize("changed", ["busy", "identity", "signature", "denied"])
-def test_release_race_or_refusal_preserves_child_and_obeys_cooldown(source, tmp_path, monkeypatch, changed):
+def test_release_race_or_refusal_preserves_child_and_obeys_the_retry_gap(source, tmp_path, monkeypatch, changed):
     repo, _ = source
     state = tmp_path / "node"
     state.mkdir()
@@ -481,7 +470,7 @@ def test_release_race_or_refusal_preserves_child_and_obeys_cooldown(source, tmp_
         elif changed == "signature":
             node_supervise.point(state, tmp_path / "other", "other")
         else:
-            raise node_supervise.node_key.KeyUnavailable("refused", denied=True)
+            raise node_supervise.node_key.KeyUnavailable("refused")
         return None
 
     monkeypatch.setattr(node_supervise.node_key, "release", release)
@@ -489,7 +478,6 @@ def test_release_race_or_refusal_preserves_child_and_obeys_cooldown(source, tmp_
         for _ in range(2):
             assert node_supervise._cutover(WaitingChild(), state, [], binding, lambda: False) is None
         assert calls == ["release"]
-        assert binding.denials == int(changed == "denied")
     finally:
         if changed == "busy":
             runner.release()
@@ -517,8 +505,7 @@ def test_person_node_exception_is_exact_and_keeps_authentication(source, tmp_pat
     monkeypatch.setattr(node_binary, "verified", lambda *args, **kwargs: None)
     monkeypatch.setattr(runtime_store, "rejected", lambda _: False)
     monkeypatch.setattr(runtime_store, "epoch_of", lambda _: 0)
-    monkeypatch.setattr(runtime_source.person, "marked", lambda: not person)
-    monkeypatch.setattr(runtime_source.person, "is_terminal", lambda _: person)
+    monkeypatch.setattr(runtime_source.caller, "marked", lambda: not person)
     allowed = unpublished if exact else "0" * 40
     if person and exact:
         node_supervise._admitted(binary, "sha", repo, allow_unmerged_commit=allowed)
@@ -527,7 +514,7 @@ def test_person_node_exception_is_exact_and_keeps_authentication(source, tmp_pat
             node_supervise._admitted(binary, "sha", repo, allow_unmerged_commit=allowed)
 
 
-def test_three_denied_releases_stop_future_authorization_requests(source, tmp_path, monkeypatch):
+def test_a_refused_release_is_asked_again_at_every_retry_gap_never_given_up_on(source, tmp_path, monkeypatch):
     repo, _ = source
     state = tmp_path / "node"
     state.mkdir()
@@ -542,10 +529,10 @@ def test_three_denied_releases_stop_future_authorization_requests(source, tmp_pa
 
     def release(_):
         calls.append(clock[0])
-        raise node_supervise.node_key.KeyUnavailable("refused", denied=True)
+        raise node_supervise.node_key.KeyUnavailable("refused")
 
     monkeypatch.setattr(node_supervise.node_key, "release", release)
-    for _ in range(5):
+    for _ in range(6):
         assert node_supervise._cutover(WaitingChild(), state, [], binding, lambda: False) is None
-        clock[0] += node_supervise.keystore.COOLDOWN_S + 1
-    assert len(calls) == binding.denials == node_supervise.DENIED_GIVE_UP == 3
+        clock[0] += node_supervise.MAX_DELAY_S + 1
+    assert len(calls) == 6, "the keystore is asked at the supervisor's own longest retry gap, for as long as the person has not opened it"

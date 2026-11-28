@@ -14,6 +14,7 @@ from typing import Any
 from poolhouse import errors
 from poolhouse.board import session as sessions
 from poolhouse.log import warn
+from poolhouse.redact.secrets import env_secrets, redact
 
 __all__ = ["BoardEvents", "Events", "acting", "agent_process", "identity"]
 
@@ -29,7 +30,8 @@ def guarded(what: str, call: Callable[[], Any]) -> Any:
     try:
         return call()
     except BOARD_ERRORS as error:
-        warn(f"test: board notice ({what}) not sent: {error}")
+        reason, _ = redact(str(error), env_secrets(os.environ))
+        warn(f"test: board notice ({what}) not sent: {reason}")
         return None
 
 
@@ -46,8 +48,9 @@ def acting() -> sessions.Session | None:
     """The session of the identity the harness assigned this process or of the native session that started it, or None when it has neither."""
     if not agent_process():
         return None
-    opened = guarded("session", sessions.connect)
-    return opened if opened is not None and guarded("session", lambda: opened.name) else None
+    with sessions.only_existing():   # running tests makes no identity or token
+        opened = guarded("session", sessions.connect)
+        return opened if opened is not None and guarded("session", lambda: opened.name) else None
 
 
 def identity(s: sessions.Session) -> dict[str, str]:

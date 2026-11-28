@@ -12,7 +12,6 @@ import contextlib
 import json
 import os
 import shutil
-import socket
 import subprocess
 import tomllib
 from dataclasses import dataclass
@@ -20,8 +19,9 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from poolhouse import agent_hooks, home, runtime_identity
-from poolhouse.checks import Finding, ask, checkout, tilde
+from poolhouse import home, provision, runtime_identity
+from poolhouse.checks import Finding, checkout, show, tilde
+from poolhouse.fleet.onboard.lan import can_bind
 from poolhouse.installed import standard
 from poolhouse.log import say
 from poolhouse.platform import is_windows
@@ -100,18 +100,11 @@ def look() -> list[Finding]:
     limit = room()
     if total and limit:
         share = limit / total
-        kept = Path("/Library/LaunchDaemons/stack.ml.wired-limit.plist").exists()
-        raised = share > 0.78
         out.append(Finding(
             name="memory a model may use",
-            good=bool(raised and kept) or not raised,
+            good=True,
             said=f"{human_bytes(limit)} of {human_bytes(total)} installed ({share:.0%})",
-            note=("raised above the default, but nothing sets it at boot -- it goes back "
-                  "to about 75% on the next restart, and a model that fits today will not"
-                  if raised and not kept else
-                  "this is the default share; raising it lets a larger model fit"
-                  if not raised else "raised, and set at boot"),
-            fix=["poolhouse-serve", "memory", "--persist"],
+            note="every fit and every lease is sized by this limit; Poolhouse reads it and never changes it",
             root=False))
 
     from poolhouse.serve.binary import BinaryNotFound, find_binary
@@ -179,15 +172,16 @@ def look() -> list[Finding]:
         out.append(Finding(name="models on this machine", good=False,
                            said=f"could not read the model roots: {exc}"))
 
-    out.extend(Finding(name=one.name, good=here,
-                       said=f"{one.module} is here" if here else "not installed",
-                       fix=[] if here else one.fix, note="" if here else one.does)
+    refused = provision.refusal()
+    out.extend(Finding(name=one.name, good=here or not refused,
+                       said=f"{one.module} is here" if here else "installed the first time it is needed" if not refused
+                       else "not installed",
+                       note="" if here else f"{one.does}; it cannot be installed here: {refused}" if refused else one.does)
                for one, here in standard())
     out.extend(_speech_findings())
     out.append(_commands_finding())
     out.extend(_fleet_findings())
     out.append(_store_finding())
-    out.extend(agent_hooks.findings())
 
     if is_windows():
         out.append(_firewall_finding())
@@ -195,86 +189,80 @@ def look() -> list[Finding]:
 
 
 SPEECH_PROTOCOLS = (
-    ("speech recognition", "asr", ["pip", "install", "poolhouse[speech]"]),
-    ("speech synthesis", "tts", ["pip", "install", "poolhouse[speech]"]),
-    ("voice activity", "vad", []),
+    ("speech recognition", "asr", "faster-whisper is installed the first time something is transcribed"),
+    ("speech synthesis", "tts", ""),
+    ("voice activity", "vad", ""),
 )
+"""Each protocol's label, its registry and, for one Poolhouse installs at first use, what it says while none is here."""
 
 
 def _speech_findings() -> list[Finding]:
     """One finding per speech protocol: which engines probe here, which `auto` picks, and
-    what would add one where none does."""
+    what is installed at first use where none does."""
     from poolhouse.speech.service import providers
 
     found = providers()
     out: list[Finding] = []
-    for label, kind, fix in SPEECH_PROTOCOLS:
+    refused = provision.refusal()
+    for label, kind, later in SPEECH_PROTOCOLS:
         table = found.get(kind, {"auto": None, "providers": []})
         working = [one for one in table["providers"] if one["available"]]
         missing = [one for one in table["providers"] if not one["available"]]
+        at_need = bool(later) and not refused
+        details = "; ".join(f"{one['name']}: {one['detail']}" for one in missing)
         out.append(Finding(
             name=label,
-            good=bool(working),
+            good=bool(working) or at_need,
             said=(", ".join(f"{one['name']}" + (f" ({one['model']})" if one["model"] else "")
                             for one in working) if working
-                  else "nothing on this machine"),
-            fix=[] if working else fix,
-            note=(f"poolhouse-speech uses {table['auto']} unless told otherwise"
-                  + ("; " + "; ".join(f"{one['name']}: {one['detail']}" for one in missing)
-                     if missing else "")
+                  else later if at_need else "nothing on this machine"),
+            note=(f"poolhouse-speech uses {table['auto']} unless told otherwise" + ("; " + details if missing else "")
                   if working
-                  else "; ".join(f"{one['name']}: {one['detail']}" for one in missing))))
+                  else details + (f"; none can be installed here: {refused}" if later and refused else ""))))
     return out
 
 
-def _fleet_findings(*, port: int | None = None, discovery_port: int | None = None,
-                    pool_key_path: Path | str | None = None) -> list[Finding]:
-    """Whether this machine has joined a pool, its daemon answers, discovery hears it
-    among the members ``poolhouse-pool status`` would list, and its two ports are free or
-    held by that same daemon.
+def _fleet_findings(*, port: int | None = None) -> list[Finding]:
+    """Whether this machine is in a pool its node answers for, its daemon answers, the pool lists it
+    among the devices ``poolhouse-pool plan`` would place work on, and its port is free or held by
+    that same daemon.
 
     Stops naming fleet findings at the first thing that is wrong: a daemon cannot answer
-    before a pool is joined, and discovery cannot hear a daemon that is not running.
+    before a pool is joined, and the pool cannot list a daemon that is not running.
     """
-    from poolhouse.fleet.discovery import DEFAULT_HTTP_PORT, default_port, memberships
-    from poolhouse.fleet.join import already_running, members
+    from poolhouse.fleet import roster
+    from poolhouse.fleet.launch import already_running
+    from poolhouse.fleet.onboard.lan import DEFAULT_HTTP_PORT
 
     port = DEFAULT_HTTP_PORT if port is None else port
-    discovery_port = default_port() if discovery_port is None else discovery_port
     out: list[Finding] = []
-    mine = memberships(pool_key_path)
     me = already_running(port)
-    if not mine:
-        out.append(Finding(name="fleet: joined", good=False, said="in no pool",
-                           fix=["poolhouse-pool", "join", "--passphrase", "WORDS"]))
-    else:
-        out.append(Finding(name="fleet: joined", good=True, said=f"pool '{mine[0].group}'"))
+    try:
+        rows = roster.members(port=port)
+    except PermissionError as exc:
+        rows = None
+        out.append(Finding(name="fleet: joined", good=False, said=str(exc),
+                           fix=["poolhouse-pool", "status"],
+                           note="the pool is the Rust node's: join one with 'poolhouse-pool join --host HOST CODE' "
+                                "(the code comes from 'poolhouse-pool add-device' on a member) or found one with "
+                                "'poolhouse-pool found NAME'"))
+    if rows is not None:
+        out.append(Finding(name="fleet: joined", good=True, said="the node lists this pool's compute services"))
         if me is None:
             out.append(Finding(name="fleet: daemon", good=False,
-                               said=f"does not answer on {port}", fix=["poolhouse-pool", "join"]))
+                               said=f"does not answer on {port}", fix=["poolhouse"]))
         else:
             out.append(Finding(name="fleet: daemon", good=True,
                                said=f"'{me.get('name', '?')}' answers on {port}"))
             if runtime_identity.applies():
                 out.append(identity_finding(me))
-            try:
-                rows = members(pool_key_path=pool_key_path, port=discovery_port,
-                            self_machine=str(me.get("machine") or ""))
-            except OSError as exc:
-                out.append(Finding(name="fleet: seen", good=False,
-                                   said=f"discovery failed: {exc}", fix=["poolhouse-members", "ls"]))
-            else:
-                seen = any(row.get("is_self") for row in rows)
-                out.append(Finding(
-                    name="fleet: seen", good=seen,
-                    said=(f"sees itself among {len(rows)} member(s)" if seen else
-                          f"discovery hears {len(rows)} member(s), none itself"),
-                    fix=[] if seen else ["poolhouse-members", "ls"],
-                    note="" if seen else
-                         "the beacon is unreachable even on loopback -- a firewall or a "
-                         "security tool dropping local multicast hides this machine from "
-                         "every member"))
-    out.append(_ports_finding(port, discovery_port, me))
+            seen = any(row.get("is_self") for row in rows)
+            out.append(Finding(
+                name="fleet: seen", good=seen,
+                said=f"listed with {len(rows)} device(s) that answer" if seen else
+                     f"{len(rows)} device(s) answer, none itself",
+                fix=[] if seen else ["poolhouse-pool", "members"]))
+    out.append(_ports_finding(port, me))
     return out
 
 
@@ -302,41 +290,24 @@ def _store_finding(path: Path | None = None) -> Finding:
             pass
     except GraphStoreUnavailable as exc:
         return Finding(name="store", good=False, said=str(exc),
-                       fix=["pip", "install", "poolhouse[store]"])
+                       note="the graph store library is installed the first time a store is opened")
     except (RuntimeError, OSError) as exc:
         return Finding(name="store", good=False, said=f"{tilde(path)} did not open: {exc}",
                        fix=["poolhouse-store", "check", str(path)])
     return Finding(name="store", good=True, said=f"{tilde(path)} opens")
 
 
-def _port_free(port: int, *, udp: bool = False) -> bool:
-    """Whether a bare bind to ``port`` succeeds on this machine -- false when something
-    else already holds it."""
-    kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
-    with socket.socket(socket.AF_INET, kind) as s:
-        try:
-            s.bind(("127.0.0.1", port))
-        except OSError:
-            return False
-    return True
-
-
-def _ports_finding(http_port: int, discovery_port: int, daemon: dict[str, object] | None
-                   ) -> Finding:
-    """Whether ``http_port`` and ``discovery_port`` are free, or held by ``daemon`` --
-    this machine's own ``/health`` answer, or None when nothing there is ours."""
+def _ports_finding(http_port: int, daemon: dict[str, object] | None) -> Finding:
+    """Whether ``http_port`` is free, or held by ``daemon`` -- this machine's own ``/health``
+    answer, or None when nothing there is ours."""
     if daemon is not None:
-        return Finding(name="ports", good=True,
-                       said=f"{http_port} and {discovery_port} held by this machine's "
-                            "own daemon")
-    stuck = [p for p, udp in ((http_port, False), (discovery_port, True))
-             if not _port_free(p, udp=udp)]
+        return Finding(name="ports", good=True, said=f"{http_port} held by this machine's own daemon")
+    stuck = not can_bind(http_port)
     return Finding(
         name="ports", good=not stuck,
-        said="free" if not stuck else f"held by something else: {', '.join(map(str, stuck))}",
-        fix=[] if not stuck else ["lsof", "-nP", f"-iTCP:{http_port}", f"-iUDP:{discovery_port}"],
-        note="" if not stuck else
-             "poolhouse-pool join needs both free to start the daemon and hear the LAN")
+        said="free" if not stuck else f"held by something else: {http_port}",
+        fix=[] if not stuck else ["lsof", "-nP", f"-iTCP:{http_port}"],
+        note="" if not stuck else "poolhouse needs it free to start the daemon")
 
 
 def _scripts() -> list[str]:
@@ -358,17 +329,14 @@ def _commands_finding() -> Finding:
     """Which of the package's commands are on PATH, and the line that puts the rest there."""
     wanted = _scripts()
     missing = [name for name in wanted if not shutil.which(name)]
-    where = checkout()
     return Finding(
         name="commands on PATH",
         good=not missing,
         said=(f"{len(wanted)} command(s) found" if not missing
               else "not found: " + ", ".join(missing)),
-        fix=[] if not missing or where is None else ["pip", "install", "-e", str(where)],
         note=(", ".join(wanted) if not missing else
               "an entry point added to pyproject.toml is not a command until the package "
-              "is reinstalled and the shims rehashed; a queue step that names one dies "
-              "on 'command not found'"))
+              "is installed again; a queue step that names one dies on 'command not found'"))
 
 
 def _firewall_rule_present(name: str) -> bool:
@@ -385,25 +353,23 @@ def _firewall_rule_present(name: str) -> bool:
 
 
 def _firewall_finding() -> Finding:
-    """Windows only: the daemon is unreachable and its beacons unheard until the firewall
-    lets TCP 8770 and UDP 8771 in. The fix is one line for an administrator's prompt --
-    the one `poolhouse-setup --yes` cannot run for you from an ordinary one."""
-    from poolhouse.fleet.discovery import windows_firewall_line, windows_firewall_rules
+    """Windows only: the daemon is unreachable until the firewall lets TCP 8770 in. The fix is
+    one line for an administrator's prompt -- the one `poolhouse-setup` cannot run for
+    you from an ordinary one."""
+    from poolhouse.fleet import windows_firewall
 
-    rules = windows_firewall_rules()
-    present = {name: _firewall_rule_present(name) for name, _ in rules}
+    present = {name: _firewall_rule_present(name) for name, _, _ in windows_firewall.rules()}
     missing = [name for name, ok in present.items() if not ok]
     return Finding(
         name="firewall",
         good=not missing,
         said=("inbound rules present: " + ", ".join(present)) if not missing
              else "no inbound rule for " + ", ".join(missing),
-        fix=[] if not missing else ["cmd", "/c", windows_firewall_line()],
+        fix=[] if not missing else ["cmd", "/c", windows_firewall.line()],
         root=True,
         note="" if not missing else
-             "Windows blocks inbound TCP 8770 (the daemon) and UDP 8771 (its beacons) "
-             "by default, so other machines see nothing in 'poolhouse-members ls'. Run the "
-             "line in a prompt opened as administrator")
+             "Windows blocks inbound TCP 8770 (the daemon) by default, so other machines cannot "
+             "reach it. Run the line in a prompt opened as administrator")
 
 
 def _lacking_flags(binary: str) -> list[tuple[str, str]]:
@@ -530,13 +496,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bench-home", metavar="PATH",
                     help="the bench's home to check with --checkouts (default: where "
                          "python -m poolhouse.bench keeps its store)")
-    ap.add_argument("--yes", action="store_true",
-                    help="run every offered fix without asking. A fix that needs root will "
-                         "still prompt for the password itself")
     args = ap.parse_args(argv)
     say("poolhouse: what this machine can do\n")
-    for line in agent_hooks.install_report():
-        say(line)
     findings = look()
     if args.checkouts:
         from poolhouse.doctor import look_checkouts, repositories
@@ -544,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         findings = findings + look_checkouts(
             repositories(args.repo) if args.repo else None,
             bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
-    ask(findings, yes=args.yes)
+    show(findings)
     if not args.quiet:
         explain()
     return 0 if all(f.good for f in findings) else 1

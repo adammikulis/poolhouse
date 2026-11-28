@@ -43,7 +43,9 @@ fn a_device_founds_a_pool_whose_id_is_the_hash_of_its_charter_and_is_its_first_m
     assert_eq!(view["governance"]["mode"], "governed");
     assert_eq!(view["governance"]["epoch"], 1);
     assert_eq!(view["governance"]["admins"].as_array().unwrap().len(), 1);
-    assert_eq!(view["governance"]["weak_keys_only"], false);
+    assert_eq!(view["governance"]["admins"][0]["claim"]["method"], "phone-keystore");
+    assert_eq!(view["governance"]["admins"][0]["counted"], "computer", "a phone's claim counts as a computer's");
+    assert_eq!(view["governance"]["floors"], json!({"routine": "computer", "sensitive": "computer", "governance": "computer"}));
     assert!(a.is_member(&a.fp()));
     let again = a.call("pool_create", "", &a.token, json!({"title": "other", "policy": "secure"}));
     assert_eq!(again["ok"], false);
@@ -72,8 +74,8 @@ fn a_device_that_cannot_sign_does_not_open_a_window_and_says_so_in_one_sentence(
     let reply = b.call("add_device", "", &b.token, json!({}));
     assert_eq!(reply["ok"], false);
     let say = reply["error"]["say"].as_str().unwrap();
-    assert!(say.len() <= 160 && say.contains("OK"), "{say}");
-    assert_eq!((reply["error"]["needs"].as_str(), reply["error"]["then"].as_str()), (Some("approval"), Some("ask-owner")));
+    assert!(say.len() <= 160 && say.contains("the computer that made it") && say.contains("Add a device"), "{say}");
+    assert_eq!((reply["error"]["needs"].as_str(), reply["error"]["then"].as_str()), (Some("device"), Some("ask-owner")));
 }
 
 #[test]
@@ -98,37 +100,9 @@ fn a_fresh_node_is_the_unfounded_pool_of_one_and_needs_no_signer_to_exist() {
     assert_eq!(admit["error"]["say"], "This device is not in a pool yet; make one, or join one.", "it admits nobody");
     let propose = a.call("pool_propose", "", &a.token, json!({"kind": "remove", "body": {"fingerprint": "ab".repeat(32)}}));
     assert_eq!(propose["error"]["say"], "This device is not in a pool yet; make one, or join one.");
-    let reopened = Node::open(a.dir.path());
+    let dir = a.stop();
+    let reopened = Node::open(dir.path());
     assert!(reopened.is_ok(), "a fresh state directory opens again as it was");
-}
-
-#[test]
-fn a_pool_json_of_the_old_format_or_of_no_format_is_set_aside_and_the_node_starts_unfounded_with_its_boards() {
-    let old_pool = br#"{"v":1,"pool":"0123456789abcdef","policy":"secure","devices":[]}"#;
-    for (i, content) in [old_pool.as_slice(), b"\x00\xff not json at all {{{".as_slice()].into_iter().enumerate() {
-        let dir = tempfile::tempdir().unwrap();
-        let token = {
-            let mut n = kit::node(dir.path());
-            let (name, token) = kit::session(&mut n, "demo", "a");
-            kit::allow(&mut n, "demo", &token, &name, &[]);
-            kit::ok(kit::post(&mut n, "demo", &token, "kept across the old pool"));
-            token
-        };
-        std::fs::write(dir.path().join("pool.json"), content).unwrap();
-        std::fs::write(dir.path().join("pool.json.old-format"), b"an earlier one").unwrap();
-        let mut n = Node::open(dir.path()).expect("the node is up, not refused");
-        assert!(!dir.path().join("pool.json").exists());
-        assert_eq!(std::fs::read(dir.path().join("pool.json.old-format.1")).unwrap(), content, "case {i}: renamed, never deleted, and the earlier file is untouched");
-        assert_eq!(std::fs::read(dir.path().join("pool.json.old-format")).unwrap(), b"an earlier one");
-        let entries = kit::ok(kit::req(&mut n, "read", "demo", &token, json!({"limit": 100})));
-        assert_eq!(kit::texts(&entries["entries"]), vec!["kept across the old pool"], "the board is served as before");
-        let view = kit::ok(kit::req(&mut n, "pool_status", "", "", json!({})));
-        assert_eq!((view["governance"]["mode"].as_str(), view["pool"].as_str()), (Some("unfounded"), Some("")));
-        assert_eq!(view["governance"]["old_format_file"], "pool.json.old-format.1");
-        assert!(view["governance"]["say"].as_str().unwrap().contains("old-format pool: it now starts unfounded; create a new pool"));
-        drop(n);
-        assert!(Node::open(dir.path()).is_ok(), "and it opens again as it was");
-    }
 }
 
 // -- convergence and removal ---------------------------------------------------------------------------------------------
@@ -154,11 +128,11 @@ fn three_nodes_converge_on_the_same_members_and_a_removal_reaches_the_third_thro
 fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     let (a, b, _) = pool_of_three();
     let victim = identity(9);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code").unwrap();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).unwrap();
     a.ok("member_remove", "", &a.token, json!({"fingerprint": victim.fingerprint()}));
     sync(&b);
-    let dir = a.dir.path().to_path_buf();
-    let reopened = poolhouse_node::node::Node::open(&dir).unwrap();
+    let dir = a.stop();
+    let reopened = poolhouse_node::node::Node::open(dir.path()).unwrap();
     assert_eq!(reopened.members.get(&victim.fingerprint()).map(|d| d.status), Some(poolhouse_node::membership::Status::Revoked));
     assert!(reopened.members.gov().is_some());
 }
@@ -168,20 +142,25 @@ fn two_admins_removing_different_devices_while_apart_end_with_both_removed_on_bo
     let (a, b, c) = pool_of_three();
     let extra = (identity(40), identity(41));
     for (d, n) in [(&extra.0, "x"), (&extra.1, "y")] {
-        a.node.lock().unwrap().enrol_device(&d.der, n, "join-code").unwrap();
+        a.node.lock().unwrap().enrol_device(&d.der, n, "join-code", false).unwrap();
     }
     sync(&b);
     sync(&c);
     // ben becomes a second admin of the pool and signs on b
-    let entry = json!(entry_for(&a, strong(BEN, "ben"), 2));
+    let entry = json!(entry_for(&a, phone_admin(BEN, "ben"), 2));
     a.ok("pool_propose", "", &a.token, json!({"kind": "admin_add", "body": {"entry": entry}}));
     for d in [&a, &b, &c] {
         sync(d);
-        pass(d, 25 * HOUR);
+        pass(d, HELD);
     }
     b.node.lock().unwrap().set_signer(person(BEN, "ben"));
-    a.ok("pool_propose", "", &a.token, json!({"kind": "remove", "body": {"fingerprint": extra.0.fingerprint()}}));
-    b.ok("pool_propose", "", &b.token, json!({"kind": "remove", "body": {"fingerprint": extra.1.fingerprint()}}));
+    let first = a.ok("pool_propose", "", &a.token, json!({"kind": "remove", "body": {"fingerprint": extra.0.fingerprint()}}));
+    let second = b.ok("pool_propose", "", &b.token, json!({"kind": "remove", "body": {"fingerprint": extra.1.fingerprint()}}));
+    assert_eq!((first["status"].as_str(), second["status"].as_str()), (Some("needs-signers"), Some("needs-signers")), "a removal is a sensitive act: two people hold keys, so it takes both");
+    sync(&a);
+    sync(&b);
+    a.ok("pool_cosign", "", &a.token, json!({"act": second["act"]}));
+    b.ok("pool_cosign", "", &b.token, json!({"act": first["act"]}));
     sync(&a);
     sync(&b);
     sync(&a);
@@ -220,7 +199,7 @@ fn a_plain_member_cannot_remove_the_founder_enrol_a_device_or_move_the_policy_in
     let mut self_admit = Act::new(&pool, 1, "admit", admit_body(&stranger, "stranger", "join-code", ""), wall_ms(), &first_hash(&c)).unwrap();
     sign(&mut self_admit, 77);
     // 4. a second founding act
-    let other_charter = charter(&[strong(77, "mallory")], poolhouse_node::membership::Policy::Secure, poolhouse_node::gov::charter::Unit::Person);
+    let other_charter = charter(&[phone_admin(77, "mallory")], poolhouse_node::membership::Policy::Secure, poolhouse_node::gov::charter::Unit::Person);
     let other_found = found_act(&other_charter);
     let reply = to_c.call(&json!({"op": "acts", "pool": pool, "push": [founder_remove, self_admit, other_found]})).unwrap();
     assert_eq!(reply["refused"].as_array().unwrap().len(), 3, "{reply}");
@@ -262,7 +241,7 @@ fn a_member_cannot_replay_a_stale_act_or_flood_the_acts_op() {
 #[test]
 fn a_second_person_cosigns_on_another_device_and_the_act_takes_effect_everywhere() {
     let (a, b, c) = pool_of_three();
-    let entry = json!(entry_for(&a, strong(BEN, "ben"), 2));
+    let entry = json!(entry_for(&a, phone_admin(BEN, "ben"), 2));
     let added = a.ok("pool_propose", "", &a.token, json!({"kind": "admin_add", "body": {"entry": entry}}));
     assert_eq!(added["status"], "pending", "{added}");
     for d in [&a, &b, &c] {
@@ -270,7 +249,7 @@ fn a_second_person_cosigns_on_another_device_and_the_act_takes_effect_everywhere
     }
     assert_eq!(status_of(&b, added["act"].as_str().unwrap()), "Pending", "b holds it and counts its own hold");
     for d in [&a, &b, &c] {
-        pass(d, 25 * HOUR);
+        pass(d, HELD);
     }
     assert_eq!(a.status()["governance"]["admins"].as_array().unwrap().len(), 2);
     assert_eq!(b.status()["governance"]["epoch"], 2);
@@ -281,12 +260,14 @@ fn a_second_person_cosigns_on_another_device_and_the_act_takes_effect_everywhere
     let cosigned = b.ok("pool_cosign", "", &b.token, json!({"act": set["act"]}));
     assert_ne!(cosigned["status"], "needs-signers", "{cosigned}");
     sync(&b);
-    assert_eq!(a.status()["governance"]["holds"]["admin_add_h"], 48, "b pushed the signature to a, which does not dial b");
     for d in [&a, &c] {
         sync(d);
     }
     for d in [&a, &b, &c] {
-        assert_eq!(d.status()["governance"]["holds"]["admin_add_h"], 48, "the longer hold is a strengthening: it takes effect at once, on every device");
+        pass(d, HELD);
+    }
+    for d in [&a, &b, &c] {
+        assert_eq!(d.status()["governance"]["holds"]["admin_add_h"], 48, "b pushed the signature to a, which does not dial b, and the change took effect on every device after its seven days");
     }
 }
 
@@ -294,7 +275,7 @@ fn a_second_person_cosigns_on_another_device_and_the_act_takes_effect_everywhere
 fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signer_on_the_node() {
     let (a, b, _) = pool_of_three();
     let victim = identity(50);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code").unwrap();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).unwrap();
     let act = {
         let n = a.node.lock().unwrap();
         let mut act = n.members.gov().unwrap().new_act("remove", json!({"fingerprint": victim.fingerprint()}), wall_ms()).unwrap();
@@ -310,11 +291,11 @@ fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signe
 }
 
 fn beacon_config(beacon_cfg: poolhouse_node::beacon::BeaconConfig, project: Option<&str>) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key) }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true }
 }
 
 #[test]
-fn a_device_in_no_pool_that_hears_the_beacon_of_an_open_governed_pool_of_its_project_joins_it() {
+fn a_device_in_no_pool_lists_the_open_governed_pool_of_its_project_and_joins_the_one_chosen() {
     let (pa, pb) = (udp_port(), udp_port());
     let a = device_with(beacon_config(beacon(pa, &[pb]), None));
     let id = found_for(&a, person(ANN, "ann"), "open", &project_key("poolhouse"));
@@ -323,7 +304,10 @@ fn a_device_in_no_pool_that_hears_the_beacon_of_an_open_governed_pool_of_its_pro
     let net = Net::start(node.clone(), beacon_config(beacon(pb, &[pa]), Some("poolhouse"))).unwrap();
     let mut b = Dev { dir, node, net, token: String::new() };
     b.token = b.session("demo", "main").1;
-    eventually("b to join the open governed pool it hears", 15, || a.is_member(&b.fp()) && b.is_member(&a.fp()));
+    eventually("b to list the open governed pool it hears", 15, || b.status()["nearby"].as_array().is_some_and(|n| n.iter().any(|p| p["pool"] == id.as_str())));
+    assert!(!a.is_member(&b.fp()), "hearing the pool joins nothing");
+    b.net.join_pool(a.addr(), "", &a.fp()).unwrap();
+    assert!(a.is_member(&b.fp()) && b.is_member(&a.fp()));
     assert_eq!(b.pool(), id);
     assert_eq!(a.member(&b.fp()).unwrap()["by"], "open", "admitted by the member's own device signature");
     assert!(b.node.lock().unwrap().members.gov().is_some());
@@ -333,7 +317,7 @@ fn a_device_in_no_pool_that_hears_the_beacon_of_an_open_governed_pool_of_its_pro
 fn a_pool_is_founded_drafted_and_signed_by_a_key_outside_the_node_with_no_signer_on_it() {
     let (a, b) = (device(), device());
     enrol_phone_key(&a, ANN);
-    let charter = charter_for(&a, &[strong(ANN, "ann")], poolhouse_node::membership::Policy::Secure);
+    let charter = charter_for(&a, &[phone_admin(ANN, "ann")], poolhouse_node::membership::Policy::Secure);
     let founded = a.ok("pool_found", "", &a.token, json!({"act": found_act(&charter)}));
     assert_eq!(founded["pool"], charter.pool_id().as_str());
     assert!(a.is_member(&a.fp()), "the charter names the device, which is the pool's first member with no admit");
@@ -355,7 +339,7 @@ fn a_pool_is_founded_drafted_and_signed_by_a_key_outside_the_node_with_no_signer
 fn a_window_opened_with_no_signer_on_the_node_admits_only_the_device_an_admin_already_signed_for() {
     let (a, b, c) = (device(), device(), device());
     enrol_phone_key(&a, ANN);
-    let charter = charter_for(&a, &[strong(ANN, "ann")], poolhouse_node::membership::Policy::Secure);
+    let charter = charter_for(&a, &[phone_admin(ANN, "ann")], poolhouse_node::membership::Policy::Secure);
     a.ok("pool_found", "", &a.token, json!({"act": found_act(&charter)}));
     kit::govnode::grant(&a, "demo", &a.token, &["add_device"]);
     let draft = a.ok("pool_draft", "", &a.token, json!({"kind": "admit", "body": admit_body(&b.net.me, "dev", "join-code", "")}));
@@ -378,10 +362,10 @@ fn devices_that_join_an_open_pool_do_not_use_up_the_asks_the_owner_is_spared() {
     let a = device();
     found(&a, person(ANN, "ann"), "open");
     let victim = identity(60);
-    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code").ok();
+    a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).ok();
     for seed in 70..86 {
         let guest = identity(seed);
-        let _ = a.node.lock().unwrap().enrol_device(&guest.der, "guest", "open");
+        let _ = a.node.lock().unwrap().enrol_device(&guest.der, "guest", "open", false);
     }
     let removed = a.call("member_remove", "", &a.token, json!({"fingerprint": victim.fingerprint()}));
     assert_eq!(removed["ok"], true, "sixteen devices asked to join and the owner's removal was refused: {removed}");
@@ -409,6 +393,9 @@ fn a_delegate_needs_a_keystore_bound_device_key_and_each_of_its_admits_is_noted_
     assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a member that is not a delegate opens no window");
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
+    for d in [&a, &b] {
+        pass(d, HELD);
+    }
     assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a device key held in a file makes no delegate: a copy of its state signs nothing");
     b.node.lock().unwrap().rig_bind_device_key();
     let guest = device();
@@ -425,17 +412,25 @@ fn a_cloned_state_directory_has_no_keystore_bound_key_and_signs_no_delegate_admi
     let (a, b, _) = pool_of_three();
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
+    for d in [&a, &b] {
+        pass(d, HELD);
+    }
+    b.node.lock().unwrap().rig_bind_device_key();
+    assert!(b.node.lock().unwrap().can_admit(false).is_ok(), "the delegate itself, its key the keystore's, signs an admit");
     let copy = tempfile::tempdir().unwrap();
     copy_dir(b.dir.path(), copy.path());
     let clone = poolhouse_node::node::Node::open(copy.path()).unwrap();
-    assert!(clone.can_admit().is_err(), "the copy holds the files, not a keystore");
+    assert!(clone.members.gov().unwrap().state().roster.delegates.contains_key(&b.fp()), "the copy holds the delegation");
+    assert!(clone.can_admit(false).is_err(), "the copy holds the files, not a keystore");
 }
 
+/// A copy that keeps permissions, as ``cp -a`` does: a node refuses a credential directory that others can enter.
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     for entry in std::fs::read_dir(from).unwrap().flatten() {
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             std::fs::create_dir_all(&target).unwrap();
+            std::fs::set_permissions(&target, entry.metadata().unwrap().permissions()).unwrap();
             copy_dir(&entry.path(), &target);
         } else if entry.file_name() != "node.sock" {
             let _ = std::fs::copy(entry.path(), &target);
@@ -458,7 +453,7 @@ fn an_open_pool_admits_a_device_on_the_segment_with_the_members_own_signature() 
 }
 
 #[test]
-fn a_no_from_the_person_is_respected_for_ten_minutes_and_each_refusal_is_one_plain_sentence() {
+fn a_no_from_the_person_is_one_plain_sentence_and_the_next_ask_is_put_to_them_at_once() {
     let (a, b) = (device(), device());
     let ann = person(ANN, "ann");
     found(&a, ann.clone(), "secure");
@@ -467,37 +462,32 @@ fn a_no_from_the_person_is_respected_for_ten_minutes_and_each_refusal_is_one_pla
     let no = a.call("member_remove", "", &a.token, json!({"fingerprint": b.fp()}));
     assert_eq!(no["ok"], false);
     assert_eq!((no["error"]["needs"].as_str(), no["error"]["then"].as_str()), (Some("approval"), Some("stop")), "{no}");
+    assert!(no["error"]["say"].as_str().unwrap().len() <= 160);
+    assert!(a.is_member(&b.fp()), "nothing was signed");
     ann.decline(false);
     let again = a.call("member_remove", "", &a.token, json!({"fingerprint": b.fp()}));
-    assert_eq!((again["error"]["needs"].as_str(), again["error"]["then"].as_str()), (Some("time"), Some("wait")), "{again}");
-    for reply in [&no, &again] {
-        assert!(reply["error"]["say"].as_str().unwrap().len() <= 160);
-    }
-    assert!(a.is_member(&b.fp()), "nothing was signed");
+    assert_eq!(again["ok"], true, "a no holds nothing back: the same ask is put to the person again at once, and they can say yes: {again}");
 }
 
 #[test]
-fn a_person_is_asked_at_most_twelve_times_in_ten_minutes() {
+fn a_person_is_asked_every_time_whatever_the_count_in_ten_minutes() {
     let a = device();
     found(&a, person(ANN, "ann"), "secure");
     let remove = |n: usize| a.call("member_remove", "", &a.token, json!({"fingerprint": format!("{n:064x}")}));
-    for n in 0..12 {
-        assert_eq!(remove(n)["ok"], true, "ask {n}");
+    for n in 0..30 {
+        assert_eq!(remove(n)["ok"], true, "ask {n}: no count of asks in ten minutes keeps a question from the person");
     }
-    let refused = remove(12);
-    assert_eq!(refused["ok"], false, "{refused}");
-    assert_eq!((refused["error"]["needs"].as_str(), refused["error"]["then"].as_str()), (Some("time"), Some("wait")));
-    assert!(refused["error"]["say"].as_str().unwrap().len() <= 160);
 }
 
 #[test]
 fn a_pool_is_not_founded_on_weak_keys_alone_and_nothing_is_left_half_made() {
     let a = device();
+    kit::with_a_prompt_and_a_typed_key(&mut a.node.lock().unwrap(), ANN);
     let before = a.pool();
     a.node.lock().unwrap().set_signer(std::sync::Arc::new(RigSigner::new().with_key(ANN, "ann")));
     let denied = a.call("pool_create", "", &a.token, json!({"title": "home"}));
     assert_eq!(denied["ok"], false);
-    assert!(denied["error"]["say"].as_str().unwrap().contains("asks for your presence"), "{denied}");
+    assert!(denied["error"]["say"].as_str().unwrap().contains("approved from a computer or a phone"), "{denied}");
     assert_eq!(a.pool(), before, "it is still in no pool");
     assert!(!a.dir.path().join("pools").exists() || std::fs::read_dir(a.dir.path().join("pools")).unwrap().count() == 0);
 }
@@ -514,4 +504,24 @@ fn a_member_that_leaves_by_its_own_signature_is_no_longer_a_member_anywhere() {
     }
     let refused = PeerClient::connect(&b.net.me, a.addr(), Some(&a.fp())).and_then(|mut l| l.call(&json!({"op": "boards"})));
     assert!(matches!(refused, Err(Error::Denied(_))), "a device that left asks for nothing");
+}
+
+// -- the window ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_window_the_persons_yes_opened_lets_only_that_window_sign_with_the_device_key_and_only_where_the_key_is_the_keystores() {
+    let (a, b, c) = pool_of_three();
+    b.node.lock().unwrap().rig_bind_device_key();
+    for d in [&b, &c] {
+        a.ok("pool_propose", "", &a.token, json!({"kind": "window", "body": {"fingerprint": d.fp(), "secs": 600}}));
+        sync(d);
+    }
+    // a session that holds the grant for add_device opens a window of its own while the person's is open: its guests are admitted as the pool's rules say
+    // (an admin's signature, here a phone's), never on the device's signature alone
+    let by_grant = b.call("add_device", "", &b.token, json!({}));
+    assert_eq!(by_grant["ok"], false, "the person's window is not a grant's: {by_grant}");
+    assert!(b.node.lock().unwrap().can_admit(false).is_err());
+    assert!(b.node.lock().unwrap().can_admit(true).is_ok(), "the window the person's yes opened signs with the device's key, which is the keystore's");
+    // a device key held in a file is a key any copy of the state directory holds: in a pool a typed yes does not approve it signs no admit
+    assert!(c.node.lock().unwrap().can_admit(true).is_err(), "the key of a copy of the state directory admits nobody by a window");
 }

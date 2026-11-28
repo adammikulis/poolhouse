@@ -5,11 +5,13 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import harness_claims_kit as harness_claims
 import pytest
 from harness_kit import checkouts, commit
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import claude, harness_claims, harnesshook, harnessid, harnessing
+from poolhouse import claude, harnesshook, harnessid, harnessing
+from poolhouse.board import place
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
@@ -20,8 +22,10 @@ from poolhouse.workspace import (
 
 
 @pytest.fixture
-def setup(workspace_node, tmp_path):  # noqa: F811
+def setup(workspace_node, tmp_path, monkeypatch):  # noqa: F811
     kit = SimpleNamespace(node=workspace_node, base=limits.root(), **vars(checkouts(tmp_path)))
+    monkeypatch.delenv('POOLHOUSE_BOARD')
+    workspace_node.board = place.resolve(workspace_node.client, kit.primary)
     kit.lead = workspace_node.member('lead')
     kit.sender = workspace_node.member('worker', parent=kit.lead)
     kit.name = kit.sender.name
@@ -51,7 +55,7 @@ def test_scoped_done_blocks_retained_checkout_after_claim_release(setup):
     claim(kit)
     kit.s.release('worktree', str(kit.checkout.resolve()))
     for _ in range(3):
-        with pytest.raises(Denied, match=r'checkout.*worker/change'):
+        with pytest.raises(lifecycle.CompletionPending, match=r'checkout.*worker/change'):
             done(kit)
     assert kit.checkout.exists()
     with pytest.raises(Denied, match='verified cleanup'):
@@ -157,16 +161,17 @@ def test_deleted_unique_branch_does_not_prove_recorded_work_landed(setup):
 
 
 @pytest.mark.redteam
-def test_harness_stop_uses_authenticated_owner_and_refuses_lingering_scope(setup):
+def test_turn_end_is_not_gated_and_session_exit_refuses_the_owners_lingering_scope(setup):
     kit = setup
     claim(kit)
-    rail = harnesshook.Rail('plan-and-go', kit.name, roots=[str(kit.checkout)])
-    result = harnesshook.stop(rail)
-    assert result['decision'] == 'block' and str(kit.checkout) in result['reason']
-    other = harnesshook.Rail('plan-and-go', kit.node.member('other', parent=kit.lead).name, roots=[str(kit.checkout)])
-    assert harnesshook.stop(other) == {}
+    assert harnesshook.stop(harnesshook.Rail('plan-and-go', kit.name, roots=[str(kit.checkout)])) == {}
+    ending = harnessid.HarnessSession(kit.name, base=kit.base)
+    with pytest.raises(ValueError, match='verified cleanup') as refused:
+        ending.require_clean()
+    assert str(kit.checkout.resolve()) in str(refused.value)
+    harnessid.HarnessSession(kit.node.member('other', parent=kit.lead).name, base=kit.base).require_clean()
     lifecycle.cleanup(kit.base, kit.name, str(kit.checkout), owner_of(kit.s))
-    assert harnesshook.stop(rail) == {}
+    ending.require_clean()
 
 
 def test_claude_settings_wire_stop_and_subagent_stop():
@@ -180,7 +185,7 @@ def test_claude_settings_wire_stop_and_subagent_stop():
 def opened(kit, monkeypatch, messages):
     """The harness session of the worker over its recorded checkouts, as a launcher opens it."""
     session = harnessid.HarnessSession(kit.name, base=kit.base)
-    args = argparse.Namespace(project=str(kit.checkout), parent='', name=kit.name, permissions='ask-dangerous',
+    args = argparse.Namespace(project=str(kit.checkout), parent='', name=kit.name, permissions='guarded',
                               execution_mode='execute', protect=[], orders_from='owner', session_factory=lambda *args: session)
     return harnessing.opened(args, 'codex', ('http://127.0.0.1:9', 'fixture', 0), messages.append)
 

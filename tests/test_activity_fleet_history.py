@@ -8,7 +8,6 @@ from test_fleet_ui import Serving
 
 from poolhouse.activity import writer
 from poolhouse.activity.log import ActivityLog
-from poolhouse.fleet import routes
 from tests.activity_support import person, ring
 
 __all__ = ['person', 'ring']
@@ -46,14 +45,14 @@ def test_installed_history_extension_reads_redacted_actions(history):
 @pytest.mark.redteam
 def test_history_requires_ui_header_and_joined_session(history, monkeypatch):
     assert history.call('/ui/history/events', ui_header=False)[0] == 403
-    monkeypatch.setattr(routes, 'in_pool', lambda _: True)
+    monkeypatch.setattr(history.ui, 'founded', lambda: True)
     assert history.call('/ui/history/events', cookie='')[0] == 401
     cookie = history.ui.sessions.cookie_header(history.ui.sessions.open('person', 'launch-ticket'))
     assert history.call('/ui/history/events', cookie=cookie)[0] == 200
 
 
 @pytest.mark.slow
-def test_history_groups_agents_expands_actions_and_filters_on_mobile(history, playwright):
+def test_history_groups_agents_expands_actions_and_filters_on_mobile(history, playwright, tmp_path):
     from playwright.sync_api import expect
 
     with playwright.chromium.launch(headless=True) as browser:
@@ -79,5 +78,5 @@ def test_history_groups_agents_expands_actions_and_filters_on_mobile(history, pl
         viewer.locator('#history-search').fill('')
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.screenshot(path='/private/tmp/poolhouse-agent-history-mobile.png', full_page=True)
+        page.screenshot(path=str(tmp_path / 'agent-history-mobile.png'), full_page=True)
         assert not errors

@@ -2,8 +2,7 @@
 
 The node (``poolhouse-node run --lan``) takes the project of the repository it runs in and listens for an open pool of that
 project; it joins the one it hears and founds none, because a pool is founded by a person's key (docs/node.md, "The unfounded
-pool of one"). Two devices that pool with no person's key are the daemons of a pool in dev mode (docs/fleet.md, "Two devices on a
-LAN"). Nothing here asks for a key file: this reads who is in the node's pool from the running node.
+pool of one"). Nothing here asks for a key file: this reads who is in the node's pool from the running node.
 """
 
 from __future__ import annotations
@@ -12,11 +11,22 @@ import json
 import sys
 from pathlib import Path
 
-from poolhouse import node_health
+from poolhouse import errors, node_health
 from poolhouse.checks import Finding
-from poolhouse.home import state as state_root
+from poolhouse.files import write_text
 
 LAN = "--lan"
+NAME_FILE = "device-name"
+"""The file in the node's state directory that holds the name the person gave this device (`poolops.rs` reads it)."""
+
+
+def name_device(state: Path, name: str) -> None:
+    """Tell the node of ``state`` what the person calls this device. A pool this device founds or joins from now on lists it by that name,
+    not by its host name; a pool it is in already keeps the name it has. Nothing is written where there is no node state."""
+    held = state / NAME_FILE
+    if not state.is_dir() or (held.is_file() and held.read_text(encoding="utf-8", errors="replace") == name):
+        return
+    write_text(held, name)
 
 
 def network_args(*, project: str = "", project_dir: str = "") -> list[str]:
@@ -31,7 +41,7 @@ def network_args(*, project: str = "", project_dir: str = "") -> list[str]:
 def ask(state: Path | None = None) -> tuple[dict | None, str]:
     """The pool the node of ``state`` belongs to and, when no node answers, why not (the error the connection or the node gave)."""
     try:
-        return node_health.call(state or state_root("node"), "pool_status"), ""
+        return node_health.call(state or node_health.default_state(), "pool_status"), ""
     except (OSError, ValueError) as exc:
         return None, f"{type(exc).__name__}: {exc}"
 
@@ -39,6 +49,37 @@ def ask(state: Path | None = None) -> tuple[dict | None, str]:
 def status(state: Path | None = None) -> dict | None:
     """The pool the node of ``state`` belongs to (id, project, policy, members), or None when no node answers."""
     return ask(state)[0]
+
+
+def governance(raw: object) -> dict:
+    """Reject an incomplete node response rather than treating it as no pool."""
+    if not isinstance(raw, dict):
+        raise errors.Error("The pool node returned an invalid governance state.")
+    mode = raw.get("mode")
+    governed_fields = {"name", "epoch", "charter_hash", "admins", "floors", "approved_from", "thresholds", "holds",
+                       "pending", "dispute", "waiting_for_signers", "delegates", "refused"}
+    if mode == "unfounded":
+        valid = ({"mode", "say"} <= raw.keys() and not governed_fields.intersection(raw)
+                 and isinstance(raw.get("say"), str) and bool(raw["say"].strip()))
+    elif mode == "governed":
+        expected = {"mode", *governed_fields}
+        epoch = raw.get("epoch")
+        digest = raw.get("charter_hash")
+        dispute = raw.get("dispute")
+        valid = (expected <= raw.keys()
+                 and isinstance(raw.get("name"), str) and bool(raw["name"].strip())
+                 and type(epoch) is int and epoch >= 0 and isinstance(digest, str) and len(digest) == 64
+                 and all(c in "0123456789abcdef" for c in digest)
+                 and isinstance(raw.get("admins"), list) and isinstance(raw.get("floors"), dict) and isinstance(raw.get("approved_from"), str)
+                 and isinstance(raw.get("thresholds"), dict) and isinstance(raw.get("holds"), dict)
+                 and (raw.get("pending") is None or isinstance(raw["pending"], dict))
+                 and (dispute is None or (isinstance(dispute, dict) and isinstance(dispute.get("say"), str) and bool(dispute["say"].strip())))
+                 and all(isinstance(raw.get(key), list) for key in ("waiting_for_signers", "delegates", "refused")))
+    else:
+        valid = False
+    if not valid:
+        raise errors.Error("The pool node returned an invalid governance state.")
+    return raw
 
 
 def rows(pool: dict) -> list[dict]:
@@ -51,7 +92,7 @@ def rows(pool: dict) -> list[dict]:
 
 
 def render(pool: dict, *, as_json: bool) -> str:
-    """The text `poolhouse-members ls` prints for a pool."""
+    """The text `poolhouse-pool members` prints for a pool."""
     if as_json:
         return json.dumps({"pool": pool.get("pool"), "project": pool.get("project"), "policy": pool.get("policy"),
                            "build": pool.get("build"), "members": rows(pool)}, indent=2)

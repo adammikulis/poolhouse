@@ -6,9 +6,9 @@ folders), never a path outside them.
 
 Each file has a sharing level (`sharing.py`). Programs are ``open``; a model is ``owner`` unless
 said otherwise, because a model whose licence status is not known is treated as restricted.
-For an ``owner`` file the first transfer asks the person at the terminal to confirm they
-accepted its licence (typing the licence id back), and writes down who, when, which licence and
-its URL. Without a terminal nothing is recorded and the file stays withheld.
+For an ``owner`` file the licence is recorded as accepted only when the command names it
+(``--accept-licence ID``, refused to an agent), with who, when, which licence and its URL.
+Without that nothing is recorded and the file stays withheld; nothing is asked.
 """
 
 from __future__ import annotations
@@ -16,35 +16,38 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, macauth
+from poolhouse import home, macauth, sentinel
+from poolhouse.caller import AgentRefused
 from poolhouse.log import say, warn
-from poolhouse.sentinel.human import HumanRequired, mint
+from poolhouse.sentinel.permit import mint
 from poolhouse.units import parse_duration
 
-from ..discovery import memberships
+from ..service_pool import Pool, default as default_pool
 from ..tls import TlsUnavailable, identity
 from . import modelstore
-from .join_code import DEFAULT_SHARE_PORT
 from .manifest import SHARING_LEVELS, Entry, Signer, verify
-from .memberfirst import quarantine_veto
-from .requests import Devices
-from .sharing import OPEN, OWNER, Licences
+from .sharing import OPEN, OWNER, Access, Licences
 from .signing import KeyStoreError, SigningKeys
-from .signing_cli import confirm_signing
-from .transfer import Share, ShareServer, mac_gate
+from .transfer import Share, ShareServer
 
-__all__ = ["add_share", "cmd_share"]
+__all__ = ["DEFAULT_SHARE_PORT", "add_share", "cmd_share", "quarantine_veto"]
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SHARE_PORT = 8773
+"""Where ``pool share`` listens unless told otherwise."""
 
 SUFFIX_KIND = {".whl": "wheel", ".gz": "sdist", ".zip": "sdist", ".gguf": "model",
                ".safetensors": "model"}
 
 
 def add_share(sub: Any, common: Any) -> None:
-    p = common(sub.add_parser("share", help="serve files, with a signed manifest, to joined "
+    p = common(sub.add_parser("share", help="serve files, with a signed manifest, to the "
                                             "devices of this pool"))
     p.add_argument("--dir", default="", help="the files to share (a flat folder)")
     p.add_argument("--models", action="store_true",
@@ -55,7 +58,7 @@ def add_share(sub: Any, common: Any) -> None:
                    help="with --models: look only in these folders (repeatable)")
     p.add_argument("--for", dest="span", default="10m")
     p.add_argument("--port", type=int, default=DEFAULT_SHARE_PORT,
-                   help="the port to listen on (default: the one join records; 0: any)")
+                   help="the port to listen on (0: any)")
     p.add_argument("--host", default="", help="the address to listen on (default: every "
                                               "interface)")
     p.add_argument("--sharing", action="append", default=[], metavar="NAME=LEVEL",
@@ -65,6 +68,8 @@ def add_share(sub: Any, common: Any) -> None:
                    help="the licence a model comes under")
     p.add_argument("--source", action="append", default=[], metavar="NAME=URL",
                    help="where a model comes from, for a device that must fetch it itself")
+    p.add_argument("--accept-licence", action="append", default=[], metavar="ID",
+                   help="record that this licence id was accepted, so an owner-level file under it is shared")
 
 
 def _joins(items: list[str]) -> dict[str, str]:
@@ -85,15 +90,18 @@ def _entries(share_dir: Path, args: argparse.Namespace) -> list[Entry]:
     return out
 
 
-def _confirm_licences(entries: list[Entry], licences: Licences) -> None:
-    """Ask once, at a terminal, for each owner-level file whose licence is not on record."""
+def _confirm_licences(entries: list[Entry], licences: Licences, accepted: list[str]) -> None:
+    """Record the licence of each owner-level file whose licence is not on record and that the command named."""
     for entry in entries:
         if entry.sharing != OWNER or not entry.licence or licences.accepted(entry):
             continue
+        warn(f"{entry.name} is under {entry.licence} ({entry.licence_url or 'no URL'}).")
+        if entry.licence not in accepted:
+            warn(f"{entry.name} stays withheld: pass --accept-licence {entry.licence} once the licence is accepted.")
+            continue
         try:
-            warn(f"{entry.name} is under {entry.licence} ({entry.licence_url or 'no URL'}).")
             licences.record(mint("accept-licence", entry.licence), entry)
-        except HumanRequired as exc:
+        except AgentRefused as exc:
             warn(f"{entry.name} stays withheld: {exc}")
 
 
@@ -101,14 +109,44 @@ def _emit(args: argparse.Namespace, document: dict[str, Any], text: str) -> None
     say(json.dumps(document, indent=1, default=str) if args.json else text)
 
 
+def quarantine_veto(entry: Entry) -> str:
+    """The serving side's veto: why a file sentinel holds in quarantine is not handed out.
+    A download is quarantined under its sha256 (`poolhouse.net.hold`)."""
+    try:
+        if sentinel.default().store.blocked("artifact", f"download:{entry.sha256}"):
+            return "this copy is in quarantine on the serving device"
+    except (OSError, ImportError, ValueError) as exc:
+        logger.warning("could not ask sentinel about %s, withholding it: %s", entry.name, exc)
+        return "the serving device could not check its quarantine"
+    return ""
+
+
+def service_gate(pool: Pool):
+    """The gate a `ShareServer` asks: a request signed with the secret the node derives for two of its authorized services."""
+    def secrets_now() -> list[str]:
+        own = pool.own().fingerprint
+        return [pool.secret(row.fingerprint) for row in pool.services() if row.fingerprint != own]
+
+    auth = macauth.Authenticator(secrets_now)
+
+    def gate(method: str, target: str, headers: Any, who: str) -> Access | None:
+        return Access() if auth.check(method, target, headers, None, who).ok else None
+    return gate
+
+
 def cmd_share(args: argparse.Namespace) -> int:
     directory = Path(args.state) if args.state else home.state("onboard")
-    share_dir, held = Path(args.dir) if args.dir else directory, memberships()
+    share_dir, pool = Path(args.dir) if args.dir else directory, default_pool()
     bad = [v for v in _joins(args.sharing).values() if v not in SHARING_LEVELS]
-    if not held or bad or not (args.models or (share_dir.is_dir() and args.dir)):
-        _emit(args, {"error": "needs a pool, --dir (or --models) and sharing levels of "
+    if bad or not (args.models or (share_dir.is_dir() and args.dir)):
+        _emit(args, {"error": "needs --dir (or --models) and sharing levels of "
                               f"{'/'.join(SHARING_LEVELS)}"},
-              "error: needs a pool and --dir (or --models)")
+              "error: needs --dir (or --models)")
+        return 2
+    try:
+        pool.own()
+    except PermissionError as exc:
+        _emit(args, {"error": str(exc)}, f"error: {exc}")
         return 2
     skipped: list[str] = []
     paths = roots = None
@@ -124,15 +162,13 @@ def cmd_share(args: argparse.Namespace) -> int:
             entries, paths, skipped = store.entries, store.paths, store.skipped
         else:
             entries = _entries(share_dir, args)
-        raw = keys.sign(entries, serial=modelstore.next_serial(directory / "share-serial.json"),
-                        confirm=confirm_signing)
+        raw = keys.sign(entries, serial=modelstore.next_serial(directory / "share-serial.json"))
     except (TlsUnavailable, KeyStoreError) as exc:
         _emit(args, {"error": str(exc)}, f"error: {exc}")
         return 2
     licences = Licences(directory / "licences.json")
-    _confirm_licences(entries, licences)
-    devices = Devices(directory / "devices.json")
-    gate = mac_gate(macauth.derive(held[0].key), devices.all)
+    _confirm_licences(entries, licences, args.accept_licence)
+    gate = service_gate(pool)
     span = parse_duration(args.span) or 600.0
     with ShareServer(Share(share_dir, raw, verify(raw, keys.public), licences, quarantine_veto,
                            paths, roots or ()),

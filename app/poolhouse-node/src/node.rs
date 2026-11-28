@@ -14,23 +14,35 @@ use crate::cert::{self, Identity as CertIdentity};
 use crate::facts::Facts;
 use crate::grants::book::Book;
 use crate::grants::person::Persons;
-use crate::gov::signer::{KeyBinding, Signer};
+use crate::gov::signer::Signer;
 use crate::membership::Pool;
 use crate::device::{self, fingerprint, Custody, Supplied};
+use crate::device_trust::DeviceTrust;
+use crate::sharing::Sharing;
 use crate::error::{Error, Result};
 use crate::fold::{self, check_local, Context, Entry};
 use crate::fsutil::{private_dir, write_atomic};
-use crate::identity::{self, Holder, Ident, ModelState, Registry, Tokens, Who};
+use crate::identity::{self, Assigned, Holder, Ident, ModelState, Registry, Tokens, Who};
 use crate::lease::Leases;
 use crate::limits::Rates;
 use crate::lineage::{shares, Anchor, Asking, Peer};
-use crate::landtrust::LandTrust;
 use crate::links::Links;
 use crate::quarantine::Quarantine;
 use crate::registry::Projects;
 use crate::row::{valid_name, Kind};
 use crate::subs::Subs;
 use crate::tally::Tally;
+use crate::sys::{try_lock, Lock};
+
+#[path = "update_activity.rs"]
+#[allow(dead_code)] // Partial accounting; no production drain/controller or complete writer inventory.
+pub(crate) mod update_activity;
+
+#[path = "managed_jobs/mod.rs"]
+#[allow(dead_code)] // Private pending data only; no RPC, caller issuer or execution consumer.
+mod managed_jobs;
+
+pub const INSTANCE_LOCK: &str = "node.lock";
 
 pub const READ_DEFAULT: usize = 200;
 pub const READ_MAX: usize = 1000;
@@ -38,9 +50,13 @@ pub const READ_MAX: usize = 1000;
 pub const MAX_BOARDS: usize = 256;
 /// How many boards the live sessions of one process tree hold at most.
 pub const MOST_BOARDS_PER_LINEAGE: usize = 32;
-/// What a request with a token the node does not hold is told.
+/// How the answer to a token the node does not hold begins; a client that keeps a token registers its session again and asks once more
+/// when it reads these words (`UNKNOWN_TOKEN` in `board/session.py`).
+pub const NOT_KNOWN: &str = "the token is not known";
+/// What a request with a token the node does not hold is told: the session registers again by itself, so nobody is sent anywhere.
 const UNKNOWN_TOKEN: &str =
-    "the token is not known: its session was retired (an idle session is retired after a day, and so is one its parent ends) or never registered; start a new session";
+    "the token is not known: its session was retired to free its resources (an idle session is), moved on after the process the token was registered from ended, or never registered; \
+     registering the harness's session again, which a client does by itself, gives it a token";
 
 /// One board this node holds and the names registered on it.
 pub struct Hosted {
@@ -68,12 +84,13 @@ pub struct Node {
     pub cert: CertIdentity,
     /// The pool this device belongs to and its record of the devices in it.
     pub members: Pool,
+    pub services: crate::services::Services,
     /// The keys of the person, whose signature makes a grant count.
     pub persons: Persons,
     /// What agents asked of the person and what became of it (`approvals`), and the phones the person answers from (`phone`).
     pub approvals: crate::approvals::Approvals,
     /// What keeps a request that is made again and again from wearing the person down, and what the node knows of what the person said.
-    pub fatigue: crate::approvals::fatigue::Fatigue,
+    pub answered: crate::approvals::answered::Answered,
     pub evidence: Box<dyn crate::approvals::context::Evidence>,
     pub phones: crate::phone::Phones,
     /// The certificate of the endpoint a phone talks to, and the port it listens on (0 while it does not).
@@ -88,7 +105,9 @@ pub struct Node {
     /// Where a sealed notification goes.
     pub pusher: Box<dyn crate::phone::push::Pusher>,
     /// The other devices whose board entries this device counts; empty by default.
-    pub land_trust: LandTrust,
+    pub device_trust: DeviceTrust,
+    /// With which members this device shares each board.
+    pub sharing: Sharing,
     pub facts: Facts,
     pub boards: BTreeMap<String, Hosted>,
     pub tokens: Tokens,
@@ -117,10 +136,10 @@ pub struct Node {
     pub network: String,
     /// Who signs for a person when an act of the pool needs it (`gov::signer`); None until one is connected.
     pub signer: Option<Arc<dyn Signer>>,
-    /// Whether this device's key is held by the operating system's keystore or in a file; only the first may be a delegate.
-    pub key_binding: KeyBinding,
-    /// When a person last said no to a kind of act: the same kind is not asked again for ten minutes.
-    pub declined: BTreeMap<String, Instant>,
+    pub(crate) activity: update_activity::Registry,
+    pending_jobs: Option<managed_jobs::Book>,
+    /// Last field: exclusive storage custody outlives every writable field and shared Node owner.
+    _instance: Lock,
 }
 
 /// A native session as its harness names it: the model it says it runs, the harness and its own session id.
@@ -152,6 +171,63 @@ impl Access {
 }
 
 impl Node {
+    // No production caller/provider. A pending request never invokes migration.
+    #[allow(dead_code)]
+    fn prepare_local_allocation_format(&mut self)->std::result::Result<(),managed_jobs::Failure> {
+        if self.leases.allocation_fence.is_some() {return self.recover_local_allocations();}
+        let id=self.pending_jobs()?.initialize_allocation_authority()?;
+        if self.pending_jobs()?.allocation_identity()?.2 {return Err(managed_jobs::Failure::Invalid);}
+        let fence=crate::lease::allocation_format::Fence {authority:id,generation:1};
+        let bytes=crate::lease::allocation_format::encode(&self.leases.table,&fence).map_err(|_|managed_jobs::Failure::Invalid)?;
+        self.leases.allocation_parent=Some(self.pending_jobs()?.allocation_parent()?);
+        // Preserve the incompatible save mode even if publication acknowledgment is
+        // lost; no subsequent legacy save may erase a possibly committed fence.
+        self.leases.allocation_fence=Some(fence);
+        self.pending_jobs()?.write_allocation_format(&bytes)?;
+        self.leases.table.local_allocations_unresolved.store(false,std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+    fn recover_local_allocations(&mut self)->std::result::Result<(),managed_jobs::Failure> {
+        let fence=self.leases.allocation_fence.clone();
+        if fence.is_none() && !self.dir.join("managed-pending").try_exists().map_err(|e|managed_jobs::Failure::Io(e.kind()))? {return Ok(());}
+        #[cfg(unix)] {
+            let parent=self._instance.checked_parent(&self.dir,INSTANCE_LOCK).map_err(|e|managed_jobs::Failure::Io(e.kind()))?;
+            let mut book=managed_jobs::Book::open_existing(parent,self.activity.clone())?;
+            match book.allocation_identity() {
+                Ok((id,generation,unsettled))=> {
+                    if let Some(fence)=&fence {
+                        book.verify_allocation_format()?;
+                        if id!=fence.authority || generation!=fence.generation {return Err(managed_jobs::Failure::Invalid);}
+                    } else if unsettled {return Err(managed_jobs::Failure::Invalid);}
+                    // Without genuine providers every unsettled obligation is
+                    // unknown capacity, not a finite default or grant from DATA.
+                    self.leases.table.local_allocations_unresolved.store(unsettled,std::sync::atomic::Ordering::Release);
+                },
+                Err(managed_jobs::Failure::Invalid) if fence.is_none() && !book.has_allocation_authority()=>{},
+                Err(e)=>return Err(e),
+            }
+            book.bind_allocation_projection(self.leases.table.local_allocations_unresolved.clone());
+            if fence.is_some() {self.leases.allocation_parent=Some(book.allocation_parent()?);}
+            self.pending_jobs=Some(book);Ok(())
+        }
+        #[cfg(not(unix))] {Err(managed_jobs::Failure::Unavailable)}
+    }
+    #[allow(dead_code)]
+    fn pending_jobs(&mut self) -> std::result::Result<&mut managed_jobs::Book, managed_jobs::Failure> {
+        if self.pending_jobs.is_none() {
+            #[cfg(unix)] {
+                let parent=self._instance.checked_parent(&self.dir,INSTANCE_LOCK)
+                    .map_err(|e|managed_jobs::Failure::Io(e.kind()))?;
+                self.pending_jobs=Some(if self.leases.allocation_fence.is_some() {
+                    managed_jobs::Book::open_existing(parent,self.activity.clone())?
+                } else {managed_jobs::Book::open(parent,self.activity.clone())?});
+            }
+            #[cfg(not(unix))] return Err(managed_jobs::Failure::Io(std::io::ErrorKind::Unsupported));
+        }
+        let book=self.pending_jobs.as_mut().ok_or(managed_jobs::Failure::Invalid)?;
+        book.bind_allocation_projection(self.leases.table.local_allocations_unresolved.clone());Ok(book)
+    }
+
     /// Open the node whose state lives in ``dir`` (a directory only its owner can enter).
     pub fn open(dir: &Path) -> Result<Node> {
         Node::open_with(dir, None)
@@ -160,21 +236,32 @@ impl Node {
     /// Open the node of ``dir`` as the device ``supplied`` is the key of, or as the one its key file names when nothing is supplied.
     pub fn open_with(dir: &Path, supplied: Option<&Supplied>) -> Result<Node> {
         private_dir(dir)?;
+        let instance = try_lock(&dir.join(INSTANCE_LOCK))?
+            .ok_or_else(|| Error::Denied("a node already runs on this state directory".into()))?;
         let (key, custody) = device::load(dir, supplied)?;
+        identity::ensure_person_secret(dir)?;
+        crate::root_auth::ensure(dir)?;
         let cert = cert::load_or_create(dir, &key)?;
         let members = Pool::load(dir)?;
         let facts = Facts::open(&dir.join("peers.json"))?;
         let writes = crate::writes::WriteLimits::open(dir)?;
+        let activity = update_activity::Registry::new();
         let mut node = Node {
-            dir: dir.into(), pool: String::new(), cert, members, persons: Persons::open(&dir.join("persons.json"))?,
-            approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, fatigue: crate::approvals::fatigue::Fatigue::open(&dir.join("fatigue.json"))?,
+            dir: dir.into(), pool: String::new(), cert, members, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
+            approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
             evidence: Box::new(crate::approvals::context::Unrecorded), phones: crate::phone::Phones::open(&dir.join("phones.json"))?,
-            phone_cert: crate::phone::cert::load_or_create(dir)?, phone_port: 0, local_server: Weak::new(), firsts: crate::presence::Firsts::new(crate::presence::default_presence()), offer: None, pusher: Box::new(crate::phone::push::NoPusher), land_trust: LandTrust::open(&dir.join("land_trust.json"))?, facts, key, custody, boards: BTreeMap::new(),
+            phone_cert: crate::phone::cert::load_or_create(dir)?, phone_port: 0, local_server: Weak::new(), firsts: crate::presence::Firsts::new(crate::presence::default_presence()), offer: None, pusher: Box::new(crate::phone::push::NoPusher), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
             tokens: Tokens::open(&dir.join("tokens.json"))?, links: Links::open(&dir.join("links.json"))?,
-            projects: Projects::open(&dir.join("projects.json"))?, leases: Leases::open(dir)?, rates: Rates::default(), board_grace_ms: writes.board_grace_s * 1000, writes, log_bounds: crate::logbounds::Bounds::default(), log_rotate_percent: crate::logbounds::ROTATE_PERCENT, asking: Asking::default(),
+            projects: Projects::open(&dir.join("projects.json"))?, leases: Leases::open(dir, activity.clone())?, rates: Rates::default(), board_grace_ms: writes.board_grace_s * 1000, writes, log_bounds: crate::logbounds::Bounds::default(), log_rotate_percent: crate::logbounds::ROTATE_PERCENT, asking: Asking::default(),
             stop: Arc::new(AtomicBool::new(false)), started: Instant::now(), folds: 0,
-            build: crate::build::Build::from_env(), network: crate::netif::network().into(), signer: None, key_binding: KeyBinding::File, declined: BTreeMap::new(),
+            build: crate::build::Build::from_env(), network: crate::netif::network().into(), signer: None, activity, pending_jobs:None, _instance: instance,
         };
+        if node.recover_local_allocations().is_err() {
+            // Keep other node services available, but never reset or grant compute
+            // while established allocation accounting cannot be reconstructed.
+            node.leases.table.local_allocations_unresolved.store(true,std::sync::atomic::Ordering::Release);
+            eprintln!("node: local allocation recovery unavailable; new compute remains unavailable");
+        }
         let root = dir.join("boards");
         if root.is_dir() {
             crate::reap::clear_trash(&root);
@@ -246,21 +333,22 @@ impl Node {
     }
 
     /// The parent a registration names and the lineage its token is bound to. A token given makes the new session a subagent of the
-    /// token's owner, and the new token carries the owner's lineage; a token of the very session being registered proves the
-    /// registrant holds it (``true``) and registers it again as what it is.
-    fn parent_of(&self, board: &str, token: Option<&str>, who: (&str, &str), from: &[Anchor]) -> Result<(String, bool, Vec<Anchor>)> {
-        let Some(token) = token else { return Ok((String::new(), false, from.to_vec())) };
-        let Some(holder) = self.tokens.resolve(token).filter(|h| h.board == board) else {
+    /// token's owner, and the new token carries the owner's lineage; a token of the very session being registered registers it again as
+    /// what it is.
+    fn parent_of(&self, board: &str, token: Option<&str>, who: (&str, &str), from: &[Anchor]) -> Result<(String, Vec<Anchor>)> {
+        let Some(token) = token else { return Ok((String::new(), from.to_vec())) };
+        let Some(holder) = self.tokens.resolve(token) else { return Err(Error::Denied(UNKNOWN_TOKEN.into())) };
+        if holder.board != board {
             return Err(Error::Denied("a parent must be a session of this board".into()));
-        };
+        }
         let held = self.tokens.lineage_of(token).unwrap_or_default().to_vec();
         let names = self.boards.get(board).map(|h| &h.names);
         if names.and_then(|n| n.find(who.0, who.1)) != Some(holder.name.as_str()) {
-            return Ok((holder.name.clone(), false, held));
+            return Ok((holder.name.clone(), held));
         }
         let parent = names.and_then(|n| n.get(&holder.name)).map(|i| i.parent.clone()).unwrap_or_default();
         let bound = if parent.is_empty() { from.to_vec() } else { held };
-        Ok((parent, true, bound))
+        Ok((parent, bound))
     }
 
     /// Drop the tokens of sessions idle for `identity::IDLE_MS` when the node holds as many as it will.
@@ -318,8 +406,8 @@ impl Node {
     }
 
     /// Register a session on ``board`` (creating the board on first use) from the process ``peer``; a token given makes
-    /// the new session a subagent of the token's owner. A main session that is already registered gets a token only from
-    /// the lineage it was registered from. A node hosts a bounded number of boards, and one process tree makes a bounded number
+    /// the new session a subagent of the token's owner. A main session that is already registered gets a token from any process: it
+    /// moves to the process's lineage when the one it had has ended, and stays with a lineage that still runs otherwise (`Registry::admit`). A node hosts a bounded number of boards, and one process tree makes a bounded number
     /// of them. The identity entry of a new or returning session is written for it, to its share of the log, and a registration
     /// the log refuses leaves the registry as it was. Returns name, token, whether new. The harness of the person's own session is
     /// not registered here (`register_person`).
@@ -332,7 +420,14 @@ impl Node {
 
     /// Register the person's own session of the native id ``session`` on ``board``: a main session of the harness and model the person's
     /// UI uses, which the node marks as the person's. A token given must be this session's own; a session of any other is no parent for it.
-    pub fn register_person(&mut self, board: &str, own_token: Option<&str>, session: &str, peer: &Peer) -> Result<Value> {
+    /// The session is proven and not claimed: ``proof`` is the secret the node keeps for the person in the state directory's `person` folder,
+    /// which the harness's deny lists keep from a process an agent started (a file of the account: a process outside those lists reads it, and on a computer
+    /// with no prompt of the system's own the typed yes it can then ask for is approval by "a program running as you could approve it"). What the person's session may
+    /// then do without a grant is each an answer at the computer's own prompt for that very operation (`presence`).
+    pub fn register_person(&mut self, board: &str, own_token: Option<&str>, session: &str, proof: &str, peer: &Peer) -> Result<Value> {
+        if !identity::proves_person(&self.dir, proof) {
+            return Err(Error::Denied("The person's own session is registered with the secret this node keeps for the person (in its `person` folder); this process does not hold it, so it is an agent's session.".into()));
+        }
         let native = Native { model: identity::PERSON_MODEL, harness: identity::PERSON_HARNESS, session };
         self.enter(board, own_token, native, peer, true)
     }
@@ -351,7 +446,7 @@ impl Node {
         if fresh {
             self.make_room_for_a_board(&lineage)?;
         }
-        let (parent, proven, bound) = self.parent_of(board, parent_token, (&harness, session), &lineage)?;
+        let (parent, bound) = self.parent_of(board, parent_token, (&harness, session), &lineage)?;
         if person && !parent.is_empty() {
             return Err(Error::Denied("the person's session has no parent: it is registered with no token, or with its own".into()));
         }
@@ -371,16 +466,22 @@ impl Node {
         let (model, state) = if inherited.is_empty() { (model, ModelState::Claimed) } else { (inherited, ModelState::Inherited) };
         let hosted = self.host(board)?;
         let now = hosted.board.now_ms();
-        let (name, created) = hosted.names.assign(Who { harness: &harness, session, parent: &parent }, &model, state, now, &lineage, proven)?;
+        let Assigned { name, created, moved } = hosted.names.assign(Who { harness: &harness, session, parent: &parent }, &model, state, now, &lineage)?;
         hosted.board.group(&name, &hosted.names.tree(&name));
         if person {
             hosted.names.mark_person(&name)?;
         }
         if created || revived {
-            if let Err(refused) = self.write_identity(board, &name) {
+            let written = if person { self.write_person_identity(board, &name) } else { self.write_identity(board, &name) };
+            if let Err(refused) = written {
                 self.host(board)?.names.restore(&name, before.map(|(_, i)| i))?;
                 return Err(refused);
             }
+        }
+        if moved {
+            // The session left a lineage that ended: the tokens of that lineage end with it, and the ones of a lineage that still runs stay.
+            self.tokens.revoke_unrunning(board, &name)?;
+            self.regroup(board)?;
         }
         let origin = self.host(board)?.board.origin().to_string();
         let token = self.tokens.issue(board, &name, &bound)?;
@@ -410,9 +511,7 @@ impl Node {
         let mut label = |o: &str| labels.get(o).cloned().unwrap_or_default();
         let is_local = |n: &str| names.contains(n);
         let (entries, rejected) = fold::fold(&rows, Context { own_origin: &own, label: &mut label, is_local: &is_local });
-        for (id, why) in rejected {
-            board.reject(&id, &why)?;
-        }
+        board.record_rejected(&rejected)?;
         Ok(entries)
     }
 
@@ -465,6 +564,14 @@ impl Node {
         let hosted = self.hosted(board)?;
         let ident = hosted.names.get(name).cloned().ok_or_else(|| Error::Denied("no such session".into()))?;
         hosted.board.append(Kind::Identity, name, identity_body(name, &ident)?, "")?;
+        Ok(())
+    }
+
+    /// Registration proven by the person's secret uses the node reserve, leaving the last stretch for their decisions.
+    fn write_person_identity(&mut self, board: &str, name: &str) -> Result<()> {
+        let hosted = self.hosted(board)?;
+        let ident = hosted.names.get(name).cloned().ok_or_else(|| Error::Denied("no such session".into()))?;
+        hosted.board.append_node(Kind::Identity, name, identity_body(name, &ident)?, "")?;
         Ok(())
     }
 

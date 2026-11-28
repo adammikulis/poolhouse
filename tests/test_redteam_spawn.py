@@ -52,19 +52,12 @@ def finding(marker: Path) -> checks.Finding:
     return checks.Finding(name="x", good=False, said="broken", fix=["touch", str(marker)])
 
 
-def test_the_only_shell_line_is_one_the_person_was_shown_and_confirmed(tmp_path, monkeypatch):
-    marker = tmp_path / "ran"
-    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: False))
-    checks.ask([finding(marker)])
-    assert not marker.exists()
-    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: True))
-    for refusal in ("", "n", "no", "yes please", "y; rm -rf ~"):
-        monkeypatch.setattr("builtins.input", lambda _prompt="", said=refusal: said)
-        checks.ask([finding(marker)])
-        assert not marker.exists(), refusal
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
-    checks.ask([finding(marker)])
-    assert marker.exists()
+def test_a_fix_line_is_shown_quoted_and_never_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("nothing is asked"))
+    hostile = tmp_path / "ran; touch injected"
+    assert checks.show([finding(hostile)]) == 1
+    assert not hostile.exists() and not (tmp_path / "injected").exists(), "looking changes nothing"
+    assert f"fix: touch '{hostile}'" in capsys.readouterr().out
 
 
 class Recorded:

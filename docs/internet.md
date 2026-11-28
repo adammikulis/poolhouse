@@ -15,17 +15,17 @@ done = net.download(url, dest, net.Want(sha256=digest, require_digest=True))
 
 | Step | What happens | Where |
 |---|---|---|
-| Policy | A host is reached only if it is on the allow-list (`huggingface.co`, `*.hf.co`, `github.com` and its release hosts, `nominatim.openstreetmap.org`, the host of `$HF_ENDPOINT`, hosts in `$POOLHOUSE_NET_ALLOW_HOSTS`) or a person approved it. An approval is a row in `net/approvals.jsonl` with who, when, why and an optional expiry. `NeedsApproval` names the `allowed` argument of `net.Policy` first and then the command. `net.get` and `net.download` take a `pipeline` argument and go through `net.default()` (the list above) without one; a program that reaches hosts of its own passes `pipeline=net.Pipeline(policy=net.Policy(allowed=(...)))`, or `pipeline=net.library()`, whose policy lists every host (`policy.ANYWHERE`) with the same address, redirect, size, scan and hold checks; a model file kept through it is not pinned as a pull, so serving it asks like any file nobody pinned. The app and agent code passes `pipeline=net.default()` itself, and `net.use(pipeline)` replaces both. Web pages a model reads use the origin rule below instead. | `net/policy.py`, `net/pipeline.py` |
-| Address | The name is resolved once, every address must be public (no loopback, private, link-local, the cloud metadata address, carrier-grade NAT, multicast, or any of those wrapped in IPv6), the connection goes to the address that was checked, and the check repeats on every redirect hop. A redirect from HTTPS to HTTP is refused. | `httpguard.py` |
+| Policy | A host is reached only if it is on the allow-list (`huggingface.co`, `*.hf.co`, `github.com` and its release hosts, `nominatim.openstreetmap.org`, the host of `$HF_ENDPOINT`, hosts in `$POOLHOUSE_NET_ALLOW_HOSTS`) or a person approved it. An approval is a row in `net/approvals.jsonl` with who, when, why and an optional expiry. `NeedsApproval` names the `allowed` argument of `net.Policy` first and then the command. `net.get` and `net.download` take a `pipeline` argument; without one the caller named the URL and they go through `net.named()`, which also fetches any https URL (no reputation hold; plain http still needs a listed host; a model that came over an unlisted hop is not pinned as a pull; digest and scan checks unchanged); a program that reaches hosts of its own passes `pipeline=net.Pipeline(policy=net.Policy(allowed=(...)))`, or `pipeline=net.library()`, whose policy lists every host (`policy.ANYWHERE`) with the same address, redirect, size, scan and hold checks; a model file kept through it is not pinned as a pull, so serving it asks like any file nobody pinned. The app and agent code passes `pipeline=net.default()` itself, and `net.use(pipeline)` replaces both. Web pages a model reads use the origin rule below instead. | `net/policy.py`, `net/pipeline.py` |
+| Address | The name is resolved once, every address must be public (no loopback, private, link-local, site-local, the cloud metadata address, carrier-grade NAT, multicast, or any of those wrapped in IPv6, and no address of this machine or of a network one of its interfaces is on), the connection goes to the address that was checked, and the check repeats on every redirect hop. A redirect from HTTPS to HTTP is refused. | `httpguard.py` |
 | TLS | Certificates are verified against the system store; there is no switch to turn that off. | `httpguard.py` |
 | Credentials | A token goes to the host it was given for, over HTTPS (a private mirror the person named may use HTTP). `Authorization`, `Cookie`, `Proxy-Authorization` and `X-Api-Key` are dropped on a redirect to another host. No cookie jar exists. | `net/pipeline.py`, `httpguard.py` |
-| Limits | Bytes (declared and actual, after decompression, with a ratio cap), redirects, a deadline for the whole transfer and a wait per socket read. A body that stops early is `Truncated`; a body over the cap is `TooLarge`. | `httpguard.py`, `net/download.py` |
+| Limits | Bytes (declared and actual, after decompression, with a ratio cap), redirects, a wait per socket read, and a deadline for a whole page or API answer. A file saved to disk has no total deadline: it must deliver 8 KiB of the file a second averaged over each 60 s (headers, chunk framing and compressed bytes that expand to nothing do not count), and a connection that drops, goes silent or trickles is taken up again from the staged bytes (waiting 1 to 30 s between attempts). A cancel is checked at every read. It is `Truncated` after 10 attempts in a row without 64 KiB of new data (4 when no byte ever arrived), when an attempt fails after the file has been started over more than 3 times, or when cancelled; a body over the cap is `TooLarge`, and bytes after the end of a compressed body are refused. | `httpguard.py`, `net/download.py` |
 | Staging | A download is written to `net/staging` under the state root (mode 0700), never to its final path. A partial file stays there and the next call resumes it (`Range` with `If-Range` when the server gave a validator; without one only when a SHA-256 is pinned). Staged partials older than a week are swept. | `net/download.py` |
 | Digest | When a manifest lists a SHA-256 (Hugging Face LFS listings, GitHub release assets) the file must match. `require_digest` refuses a download that has none before any request is made. A digest is not a signature: it shows the bytes are the ones the release lists, not who built them. | `net/download.py` |
 | Format | A `.gguf` must have GGUF magic, a known version and sane counts. A `.safetensors` must have a header that parses as JSON, known dtypes and tensor spans inside the data and not overlapping; tensors are never loaded. A PDF must have its header and a trailer, and is flagged for `/JavaScript`, `/Launch`, `/OpenAction` and embedded files. An archive is audited without extracting it: entry count, unpacked size, compression ratio, links and devices, absolute or climbing paths, and archives inside archives. Native-executable magic is refused for any data kind. Pickle suffixes (`.pt`, `.bin`, `.ckpt`, `.pkl`, ...) are refused as weights. A `text/html` answer for a binary kind is refused. | `net/sniff.py` |
 | Scan | Every available scanner looks at the file (below). Infected files are never kept. | `net/scan.py`, `net/scanners.py` |
 | Promotion | The file is moved to its final path in one step, and `<file>.provenance.json` is written beside it: URL, final URL, redirects, time, SHA-256, size, kind, a subset of response headers, the host, the scan line, warnings. The same row is appended to `net/downloads.jsonl`. | `net/provenance.py` |
-| Failure | A file that fails a check is handed to sentinel's quarantine store (kind `artifact`, moved to `.poolhouse-quarantine/`), sentinel raises its event, and the failure is recorded in the index with the reason. | `net/hold.py` |
+| Failure | A file that fails a check is deleted, never kept for anyone to release: the failure is raised to the caller, recorded in the index with the reason (outcome `held`, no path) and as the event `net.download.held`. A model pull whose bytes are not the sha256 the Hub lists is fetched once more before it fails. | `net/hold.py` |
 
 Nothing downloaded is executed, imported or loaded with `trust_remote_code` by the pipeline.
 llama.cpp builds and the Python runtime are unpacked only by the command the person ran to
@@ -54,8 +54,18 @@ one `taint.Label(Level.UNTRUSTED, origin)` takes where the taint ledger is in us
   that only fetched content mentioned is fetched only when its host is allow-listed or
   approved. An agent loop calls `net.untrusted.shared().typed(text)` with what the person
   typed (`graph.conversation` does).
-- The browser a model drives (`web.look`, rendered reads) runs with every request checked and
-  downloads off.
+- The browser a model drives (`web.look`, rendered reads) connects only through a proxy on a
+  loopback port of its own (`scrape/browserguard.py`), loopback addresses included. The proxy
+  resolves each host once, refuses it unless every address is public and is not this machine's or
+  on its network, and connects to the address it checked, so redirects, forms, WebSockets and a
+  name whose answer changes are held to the one rule; WebRTC sends no datagram around it, and
+  downloads are off. It serves only the browser it was made for, which holds that proxy's own
+  password; any other program gets a 407, and a connection that sends no request within ten seconds
+  is closed.
+- A model's tool call that reads or looks at a page or a saved datasheet installs what the call
+  itself needs the first time (the browser, Pillow, the PDF readers). What outside content chooses
+  is not installed: a picture's format reader beyond Pillow, and a browser for a page that comes
+  back thin to a plain read.
 
 ## Every path
 
@@ -79,7 +89,7 @@ reaches the internet on its own.
 | 11 | Web search | `web.py` | `ddgs` library (its own HTTP); SearXNG by urllib | SearXNG through the pipeline; titles and snippets cleaned | `ddgs` makes its own requests; its answers are untrusted text |
 | 12 | Page reading | `web.py`, `scrape/polite.py` | urllib with a resolve-then-connect check, trafilatura's own fetcher | pipeline (address pinned, every hop checked), hidden-content removal, fence, label | |
 | 13 | Rendered pages, screenshots | `web.py`, `scrape/browser.py` | Playwright navigates anywhere the page links | requests checked, downloads off | the browser resolves names itself, so a name that changes answer between the check and the load is not caught |
-| 14 | PDF and file download | `scrape/download.py`, `web.py` | stream, type and first-bytes check | pipeline: staging, format, scan, provenance, quarantine | |
+| 14 | PDF and file download | `scrape/download.py`, `web.py` | stream, type and first-bytes check | pipeline: staging, format, scan, provenance, deleted when a check fails | |
 | 15 | Document download for ingest | `media/download.py`, `ingest/run.py` | urllib stream | pipeline | |
 | 16 | Geocoding | `geo.py` | urllib | pipeline | place names leave the machine |
 | 17 | Hub and release lookups | `fleet/catalogue.py`, `fleet/weights.py`, `fleet/llama.py` | urllib | pipeline | |
@@ -89,7 +99,7 @@ reaches the internet on its own.
 | 21 | Fleet devices | `fleet/*` | signed, TLS-pinned LAN traffic | unchanged | not the internet |
 | 22 | Model servers and chat endpoints | `client/*`, `claude.py`, `bench/*` | urllib to the endpoint the person configured | unchanged | a remote provider's answers are model output |
 | 23 | Metrics address | `fleet/ui.py` | a page a signed-in person typed | unchanged | any address, behind a session |
-| 24 | Decider checkpoint files | `decide/fetch.py` | `hf_hub_download` (its own transport, hash checked after the file was kept) | pipeline: pinned size and SHA-256 required, laid out as the repository is, held when they differ | |
+| 24 | Decider checkpoint files | `decide/fetch.py` | `hf_hub_download` (its own transport, hash checked after the file was kept) | pipeline: pinned size and SHA-256 required, laid out as the repository is, deleted when they differ | |
 | 25 | Injection classifier model | `guard/classifier.py` | `snapshot_download` | pipeline, with the Hub's own size and SHA-256 per file | the Hub's hash is as good as the Hub |
 | 26 | Onboarding: joining, manifest and file transfer | `fleet/onboard/join_code.py`, `fleet/onboard/transfer.py` | own connections to a device | unchanged transport (the device's certificate is pinned), but a public address is refused at every connection (`fleet/onboard/lan.py`) | a device on a tailnet or VPN counts as this network |
 | 27 | Decide backend | `decide/logprob.py`, `decide/router.py` | `poolhouse.http` to `POOLHOUSE_DECIDE_URL` | loopback only unless the host is named in `POOLHOUSE_FETCH_ALLOW_HOSTS` | a decider sees every call it judges, so a remote one is an explicit choice |

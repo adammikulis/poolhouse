@@ -1,4 +1,4 @@
-"""`poolhouse node permission`: make macOS ask for Local Network permission for Poolhouse, and say what the person answered.
+"""`poolhouse local-network permission`: make macOS ask for Local Network permission for Poolhouse, and say what the person answered.
 
 It launches Poolhouse.app once with `probe`, which joins the beacon multicast group, sends one datagram of its own to it (and one to the router) and
 listens for it coming back (`poolhouse-node probe`). The first time, macOS shows the Local Network prompt for "Poolhouse" and
@@ -6,9 +6,9 @@ holds the probe's traffic until the person answers, so the probe waits up to 30 
 hears. This is the only place that touches multicast on this Mac outside a node the person turned the network on for; tests
 parse results and build command lines, and open no sockets.
 
-    poolhouse node permission [--seconds N]
-    poolhouse node build [--binary PATH] [--icon SVG]
-    poolhouse node key [--migrate]
+    poolhouse local-network permission [--seconds N]
+    poolhouse local-network build [--binary PATH] [--icon SVG]
+    poolhouse local-network key
 """
 
 from __future__ import annotations
@@ -20,10 +20,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from poolhouse import node_app, node_health, node_key, node_launch
+from poolhouse import node_app, node_key, node_launch
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
-from poolhouse.sentinel import human
 
 GRANTED, DENIED, NOT_ASKED = "GRANTED", "DENIED", "NOT ASKED"
 SECONDS = 30
@@ -73,7 +72,7 @@ def explanation(verdict_: str, result: dict | None) -> str:
     if verdict_ == GRANTED:
         return "Poolhouse heard its own message on this network, so Local Network access is allowed."
     if verdict_ == NOT_ASKED:
-        return "Poolhouse did not run, so macOS was not asked. Build it with `poolhouse node build` and try again."
+        return "Poolhouse did not run, so macOS was not asked. Build it with `poolhouse local-network build` and try again."
     detail = f" ({result.get('error') or result.get('last_error')})" if result and (result.get("error") or result.get("last_error")) else ""
     return ("Poolhouse could not hear itself on this network" + detail + ". If you clicked Don't Allow, turn Poolhouse on in "
             "System Settings > Privacy & Security > Local Network, then run this again.")
@@ -83,7 +82,7 @@ def permission(seconds: int = SECONDS) -> str:
     """Run the probe through Poolhouse.app once and return the verdict; the bundle must have been built."""
     bundle = node_app.bundle_path()
     if not node_app.executable_path(bundle).is_file():
-        warn(f"node permission: {bundle} is not built; run `poolhouse node build` first")
+        warn(f"node permission: {bundle} is not built; run `poolhouse local-network build` first")
         return NOT_ASKED
     with tempfile.TemporaryDirectory(prefix="poolhouse-probe") as scratch:
         out = Path(scratch) / "probe.json"
@@ -106,37 +105,17 @@ WHERE = {"keystore": "the keystore", "passphrase": "a file under a passphrase (w
 
 
 def _key_command(args) -> int:
-    """``poolhouse node key [--migrate]``: say where the device key is kept; with ``--migrate``, move it out of its file."""
+    """``poolhouse local-network key``: say where the device key is kept."""
     state = Path(args.state) if args.state else node_launch.default_state()
-    if not args.migrate:
-        say(f"the device key is kept in {WHERE.get(node_key.status(state)['custody'], 'an unknown place')}")
-        return 0
-    try:
-        human.require_person("move the device key")
-        moved = node_key.migrate(state)
-    except (human.HumanRequired, OSError) as why:
-        warn(f"node key: {why}")
-        return 2
-    if not moved["moved"]:
-        say(moved["why"])
-        return 0
-    say(f"the device key is now kept in {WHERE[moved['custody']]}; a backup or copy of this device's files made before now still holds the old key file")
-    if node_health.node_health(state) is not None:
-        try:
-            node_launch.stop_node(state)
-            node_launch.ensure_node(state)
-        except OSError as why:
-            warn(f"node key: the key moved, and the node did not start again: {why}")
-            return 1
+    say(f"the device key is kept in {WHERE.get(node_key.status(state)['custody'], 'an unknown place')}")
     return 0
 
 
 GROUP = Group("poolhouse.node_permission", "The macOS identity of the LAN node: build it, and ask for Local Network permission.")
 GROUP.add("permission", _permission_command, help="ask macOS for Local Network permission for Poolhouse and say the answer",
           options=[flag("--seconds", type=int, default=SECONDS, help="how long the probe waits to hear itself")])
-GROUP.add("key", _key_command, help="say where the device key is kept; --migrate moves it out of its file into the keystore",
-          options=[flag("--state", default="", help="the node's state directory (default: the machine's)"),
-                   flag("--migrate", action="store_true", help="move the key (a person at a terminal)")])
+GROUP.add("key", _key_command, help="say where the device key is kept",
+          options=[flag("--state", default="", help="the node's state directory (default: the machine's)")])
 GROUP.add("build", node_app.build_command, help="build and sign Poolhouse.app from the node binary", options=[
     flag("--binary", default="", help="the node binary (default: the selected runtime's)"),
     flag("--icon", default="", help="an SVG for the icon (default: the Poolhouse mark)")])

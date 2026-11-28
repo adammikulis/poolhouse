@@ -13,6 +13,7 @@ import dataclasses
 import json
 import math
 import os
+import re
 import secrets
 import select
 import socket
@@ -22,10 +23,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, jobs, maintenance, optional, spawned
+from poolhouse import home, jobs, maintenance, optional, runtime_age, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say as say_out
+from poolhouse.ownership import lease_file
 from poolhouse.platform import on_quit, private_file
 from poolhouse.serve import broker_runtime, guarded, provenance
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
@@ -34,7 +36,6 @@ from poolhouse.serve.broker_lifecycle import retire
 from poolhouse.serve.decision_process import MAX_FRAME
 from poolhouse.serve.decision_residents import DecisionOwner, validate_record, validate_result
 from poolhouse.serve.events import Caller, Growth
-from poolhouse.serve.leases import lease_file
 from poolhouse.serve.ports import DEFAULT_HOST
 from poolhouse.serve.process import owns_connection, pid_exists, started_at
 
@@ -131,22 +132,26 @@ class _Server(socketserver.ThreadingTCPServer):
         with self.broker._cond:
             self.broker._cond.notify_all()
 
+    def retiring(self, *, carrying: bool) -> bool:
+        """Seal the broker and stop serving when it has no work (`broker_lifecycle.retire`); whether it did."""
+        if not retire(self.broker, carrying=carrying):
+            return False
+        self.closing.set()
+        threading.Thread(target=self.shutdown, daemon=True).start()
+        return True
+
     def answer(self, body: dict[str, Any], *, connected: Any = None) -> dict[str, Any]:
         if body.get("token") != self.token:
             return {"ok": False, "error": "wrong broker token"}
         op, pid = body.get("op"), int(body.get("pid") or 0)
-        if isinstance(body.get("options"), dict):
-            body["options"].pop("iq", None)
+        wire_options(body.get("options"))
         if op == "ping":
             return {"ok": True, "pid": os.getpid(), "runtime": self.runtime}
         if op == "idle-retire":
             if connected is None or not connected():
                 raise PermissionError("Only a connected process may request idle broker retirement.")
-            if not retire(self.broker):
-                return {"ok": True, "retiring": False}
-            self.closing.set()
-            threading.Thread(target=self.shutdown, daemon=True).start()
-            return {"ok": True, "retiring": True}
+            # a broker older than the selected runtime hands over with its servers (``carrying``); any other keeps them
+            return {"ok": True, "retiring": self.retiring(carrying=bool(body.get("carrying")) and runtime_age.is_older())}
         if self.closing.is_set() and op != "status":
             raise RuntimeError("The broker is retiring; reconnect to its replacement.")
         if op == "decision":
@@ -249,6 +254,35 @@ def spec_from(body: dict[str, Any]) -> ServerSpec:
     return ServerSpec(**{k: tuple(v) if isinstance(v, list) else v for k, v in body.items()})
 
 
+WIRE_BACKEND = {"build", "quiet", "sandboxed"}
+"""What a caller of the machine's broker may say of the backend that starts its server: which named build (judged like
+every other route to a binary), and whether it is quiet or sandboxed. Never which file to execute."""
+
+
+def named_backend(wanted: dict[str, Any]) -> dict[str, Any]:
+    """``wanted`` as the broker will build a backend from it; a path to a binary or a vendor directory, an option this
+    broker has not got, or a sandbox switched off, is refused, so that the wire is no way round the policy that judges the
+    binary."""
+    unknown = sorted(set(wanted) - WIRE_BACKEND)
+    if unknown:
+        raise ValueError(f"the broker starts servers with its own binary: {', '.join(unknown)} may not be named over its socket")
+    if wanted.get("sandboxed") is False:
+        raise ValueError("a caller of the broker may not switch the sandbox of its server off")
+    build = wanted.get("build")
+    if build is not None and not (isinstance(build, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", build)):
+        raise ValueError("a build is named by a plain name, never a path")
+    return dict(wanted)
+
+
+def wire_options(options: Any) -> None:
+    """``options`` as a caller of the machine's broker may give them: the quantisation mode is the broker's own, and the
+    backend is named, never a path (`named_backend`)."""
+    if isinstance(options, dict):
+        options.pop("iq", None)
+        if isinstance(options.get("backend"), dict):
+            options["backend"] = named_backend(options["backend"])
+
+
 class RemoteBroker:
     """The machine's broker, reached over its socket, for a `ServerManager` to start
     servers through."""
@@ -307,10 +341,12 @@ class RemoteBroker:
 def broker_for(manager: Any) -> Any:
     """The broker ``manager`` starts servers through: the machine's, over its socket, when
     the manager keeps the machine's records and starts llama.cpp the ordinary way; else one
-    that runs in this process over the manager's own records."""
+    that runs in this process over the manager's own records (also when the backend names a binary or a vendor
+    directory, which the machine's broker is never told)."""
     backend = manager.backend
     if (os.environ.get(LOCAL_ENV) != "1" and type(backend) is LlamaServerBackend
-            and Path(manager.state_file) == lease_file()):
+            and Path(manager.state_file) == lease_file() and set(backend.options()) <= WIRE_BACKEND
+            and backend.options().get("sandboxed") is not False):
         return RemoteBroker(backend)
     return Broker(manager)
 
@@ -358,9 +394,10 @@ def serve(*, idle_s: float = IDLE_S, quiet_s: float = QUIET_S, say=say_out,
 
 def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: float) -> None:
     """Reap every second, take in servers started since the last look every
-    ``ADOPT_EVERY_S``, and stop the server once the broker's record is gone or it has had
-    nothing to supervise for ``quiet_s``."""
-    looked = busy = time.monotonic()
+    ``ADOPT_EVERY_S``, hand over when the selected runtime is newer than the code it runs
+    and nothing it holds is lost by that, and stop the server once the broker's record is
+    gone or it has had nothing to supervise for ``quiet_s``."""
+    looked = busy = checked = time.monotonic()
     while not done.wait(REAP_EVERY_S):
         broker.reap()
         now = time.monotonic()
@@ -370,6 +407,12 @@ def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: flo
             looked = now
         if broker.supervising():
             busy = now
+        if now - checked >= ADOPT_EVERY_S:
+            checked = now
+            if runtime_age.is_older() and server.retiring(carrying=True):
+                broker.say("broker handing over: the selected runtime is newer than the code it runs; "
+                           "the next call starts one on the selected runtime and its holders are taken in")
+                return
         why = ("its record is gone" if _record().get("pid") != os.getpid()
                else f"nothing to supervise for {quiet_s:.0f}s" if now - busy >= quiet_s else "")
         if why:
@@ -448,6 +491,34 @@ def running() -> int | None:
     record = _answering()
     return int(record["pid"]) if record else None
 
+
+HANDOVER_WAIT_S = 15.0
+
+
+def replace_stale() -> str:
+    """Ask the machine's broker to hand over when it runs code older than the selected runtime, and wait for it to go.
+
+    One of ``"no broker"``, ``"current"`` (it runs the selected runtime), ``"gone"`` (it handed over; the next call starts
+    one on the selected runtime, which takes in the servers and their holders), or ``"busy"`` (it has work it cannot hand
+    over; a newer broker asks again by itself every ``ADOPT_EVERY_S`` and goes when that work ends, and one too old to know
+    that is kept until it is idle, like any other retirement).
+    """
+    record = _answering()
+    if record is None:
+        return "no broker"
+    if not runtime_age.is_older(record["pid"]):
+        return "current"
+    born = record.get("pid_started")
+    reply = _send(record, {"op": "idle-retire", "carrying": True, "pid": os.getpid()}, timeout=5.0,
+                  expected={"pid": record["pid"], "started": born} if born is not None else None)
+    if not reply.get("ok") or not reply.get("retiring"):
+        return "busy"
+    until = time.monotonic() + HANDOVER_WAIT_S
+    while pid_exists(record["pid"]) and started_at(record["pid"]) == born:
+        if time.monotonic() >= until:
+            return "busy"
+        time.sleep(0.1)
+    return "gone"
 
 
 def _checked(op: str, start: bool) -> dict[str, Any]:

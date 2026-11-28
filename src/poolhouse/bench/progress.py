@@ -67,7 +67,7 @@ def serving_lines() -> list[str]:
     for `status` here, so what is measuring and what it is measuring against are read
     together and nobody polls ports by hand."""
     try:
-        from poolhouse.serve.leases import lease_file, recorded_servers
+        from poolhouse.ownership import lease_file, recorded_servers
         from poolhouse.serve.ops import look
     except Exception:  # noqa: BLE001 - no serving side installed is no servers
         return []
@@ -149,7 +149,7 @@ def _how_said(how: Mapping[str, Any]) -> list[str]:
     served.append(f"{how.get('cache_type') or '?'} cache")
     if how.get("reasoning_budget") is not None:
         served.append(f"thinking budget {int(how['reasoning_budget'])}")
-    served.append((f"{context // 1024}k context" if context else "the model's own context")
+    served.append((f"{context // 1024}k context" if context else "the largest context that fits")
                   + f" across {slots} slot" + ("s" if slots != 1 else ""))
     return [f"  asking: {said}", "  serving: " + "; ".join(served)]
 

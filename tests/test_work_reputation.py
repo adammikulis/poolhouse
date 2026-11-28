@@ -101,14 +101,12 @@ def test_person_reputation_route_is_read_only_and_session_guarded(work, tmp_path
     from launch_support import signed
     from test_fleet_ui import Serving
 
-    from poolhouse.fleet import routes
-
     monkeypatch.setattr(node_launch, 'default_state', lambda: work.node.state)
     monkeypatch.setattr(work_reputation, 'WorkLedger', lambda: work.ledger)
     server = signed(Serving(tmp_path))
     try:
         assert server.call('/ui/work-reputation/standings', ui_header=False)[0] == 403
-        monkeypatch.setattr(routes, 'in_pool', lambda _: True)
+        monkeypatch.setattr(server.ui, 'founded', lambda: True)
         assert server.call('/ui/work-reputation/standings', cookie='')[0] == 401
         cookie = server.ui.sessions.cookie_header(server.ui.sessions.open('person', 'launch-ticket'))
         assert server.call('/ui/work-reputation/standings', method='POST', body={}, cookie=cookie)[0] == 405
@@ -155,7 +153,7 @@ def test_history_shows_verified_score_and_expandable_parent_evidence(work, tmp_p
             expect(viewer.get_by_text('result.json', exact=False)).to_be_visible()
             expect(viewer.get_by_text(f'Account identity: {work.agent_id}', exact=True)).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.screenshot(path='/private/tmp/poolhouse-work-reputation-history.png', full_page=True)
+            page.screenshot(path=str(tmp_path / 'work-reputation-history.png'), full_page=True)
     finally:
         server.close()
 
@@ -288,7 +286,7 @@ def test_historical_awards_without_verified_family_stay_with_their_workers(work)
     assert first['agent'] == work.agent_id and first['economy']['balance'] == 15
 
 
-def test_awards_ratings_and_usage_are_linked_graph_evidence_and_migration_is_once(work, monkeypatch):
+def test_awards_ratings_and_usage_are_linked_graph_evidence(work, monkeypatch):
     _historical(work, reviewed_evidence(work))
     graph = work.ledger.sealed.graph()
     assert len(graph.nodes('work_award')) == 1
@@ -296,18 +294,8 @@ def test_awards_ratings_and_usage_are_linked_graph_evidence_and_migration_is_onc
     assert len(graph.nodes('work_rating')) == 1 and len(graph.nodes('work_usage')) == 1
     assert any(edge['rel'] == 'earned' for edge in graph.edges())
     assert any(edge['rel'] == 'supported_by' for edge in graph.edges())
-    assert work.ledger.migrate_credit_awards() == 0
-    node = graph.nodes('work_evidence')[0]
-    historical = {**node['attrs']}
-    historical.pop('award')
-    def remove_award(current):
-        current.upsert_node({**node, 'attrs': historical})
-    work.ledger.sealed.edit(remove_award)
-    assert standing(work)['own']['economy']['pending_awards'] == 1
-    assert work.ledger.migrate_credit_awards() == 1
-    assert work.ledger.migrate_credit_awards() == 0
     monkeypatch.setattr('poolhouse.reputation.economy.BASE_CREDITS', 1000)
-    assert standing(work)['own']['economy']['balance'] == 10
+    assert standing(work)['own']['economy']['balance'] == 15, 'an award is immutable: a later policy changes none'
 
 
 def test_forgetting_source_risk_preserves_work_awards_and_discards_stale_backup(work):

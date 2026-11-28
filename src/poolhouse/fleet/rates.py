@@ -8,7 +8,7 @@ from pathlib import Path
 from poolhouse import home
 from poolhouse.records import Document
 
-__all__ = ["Rates", "default_path"]
+__all__ = ["Rates"]
 
 ALPHA = 0.3
 """EWMA weight for a new observation. Low enough that one slow run -- a thermal blip, a"""
@@ -18,11 +18,6 @@ _DOC: Document[dict[str, float]] = Document(
     default=lambda: home.state("rates.json"), env="POOLHOUSE_RATES",
     build=lambda held: {str(k): float(v) for k, v in held.items()},
     unbuild=lambda seen: dict(sorted(seen.items())), empty=dict)
-
-
-def default_path() -> Path:
-    """Where this machine keeps its measured rates. ``POOLHOUSE_RATES`` moves it."""
-    return _DOC.path()
 
 
 class Rates:

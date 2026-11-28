@@ -86,6 +86,18 @@ fn write(node: &mut Node, board: &str, actor: &str, mut body: Map<String, Value>
     node.host(board)?.board.append_person(Kind::Grant, actor, body)
 }
 
+/// What a pool says to a key enrolled on this device that signs a grant of the ``risk`` class (`routine`, `sensitive` or `irreversible`) of an act
+/// that stays on this device while the key sits below the pool's sensitive floor; none for a routine grant, for a device in no pool and for a key at
+/// the floor. An act that reaches beyond the device needs an admin key of the pool, which `Authority` checks.
+fn below_floor(node: &Node, key: &str, risk: &str) -> Option<String> {
+    if risk == crate::approvals::content::ROUTINE {
+        return None;
+    }
+    let floor = node.members.gov()?.state().chain.latest().charter.floors.sensitive;
+    let level = node.persons.get(key).map_or(crate::gov::keys::Level::Weak, |k| k.claim.counted());
+    (level < floor).then(|| format!("This pool needs a key approved from {} for that, and this key is approved from {}, so nothing was approved.", floor.shown(), level.shown()))
+}
+
 fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = carrier(node, token, board)?;
     let body = signed_body("issue", board, p, &["gid", "to", "action", "scope", "at_ms", "until_ms", "uses", "conditions", "person"]);
@@ -99,6 +111,9 @@ fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     }
     if !node.persons.signed(&parsed.person, &signing_bytes(&body), sig) {
         return Err(Error::Denied("a grant counts only when a person key enrolled on this node signed it".into()));
+    }
+    if let Some(why) = below_floor(node, &parsed.person, crate::approvals::content::risk_of(&parsed.action).0) {
+        return Err(Error::Denied(why));
     }
     if standing(node, board)?.grants.iter().any(|g| g.status != "ignored" && g.issue.gid == parsed.gid) {
         return Err(Error::Invalid("that grant id is already on the board".into()));
@@ -148,15 +163,15 @@ fn distrust(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Valu
         return Ok(json!({"key": key, "distrusted": true, "entry": ""}));
     }
     let row = write(node, POOL_BOARD, "node", body, sig)?;
-    let floor = node.members.grants_floor_ms;
     let pool = node.host(POOL_BOARD)?;
-    pool.book.refresh(&pool.board, floor);
+    pool.book.refresh(&pool.board);
     Ok(json!({"key": key, "distrusted": true, "entry": row.id()}))
 }
 
 fn shown(g: &Grant, mine: bool) -> Value {
     let body = &g.row.body;
-    json!({"gid": g.issue.gid, "action": g.issue.action, "to": body["to"], "scope": body["scope"], "at_ms": g.issue.at_ms, "until_ms": g.issue.until_ms,
+    let (starts_ms, ends_ms) = (g.issue.at_ms, g.issue.until_ms);
+    json!({"gid": g.issue.gid, "action": g.issue.action, "to": body["to"], "scope": body["scope"], "at_ms": g.issue.at_ms, "until_ms": g.issue.until_ms, "starts_ms": starts_ms, "ends_ms": ends_ms,
            "uses": g.issue.uses, "used": g.used, "review": g.issue.review, "status": g.status, "why": g.why, "person": g.issue.person,
            "entry": g.row.id(), "carried_by": g.row.actor, "mine": mine})
 }
@@ -240,7 +255,8 @@ fn enroll(node: &mut Node, token: &str, p: &Map<String, Value>, peer: &Peer) -> 
     if !verifies(public, &message, text(p, "proof")?) {
         return Err(Error::Denied("a person key signs its own enrolment".into()));
     }
-    if node.persons.is_empty() {
+    // The first key of this computer: when none is enrolled yet (a phone's may be), and the secret its own prompt made comes with it.
+    if node.persons.is_empty() || (!node.persons.has_computer_key() && !text(p, "secret")?.is_empty()) {
         if !node.firsts.take(crate::presence::Purpose::Key, text(p, "secret")?, text(p, "public")?, node.now_ms()) {
             return Err(Error::Denied("the first person key is enrolled by `poolhouse-workspace grants-setup`, with the one-time secret the operating system's prompt makes when the person says yes".into()));
         }

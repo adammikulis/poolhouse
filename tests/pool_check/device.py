@@ -27,7 +27,6 @@ from pool_check.wire import PRESENCE
 
 ROOT = dock.ROOT
 BOARD = "demo"
-SYNC_MS = "400"
 RIG = "/rig"
 STATE = "/pc/node"
 CONTAINER_NODE = "/usr/local/bin/poolhouse-node"
@@ -67,8 +66,10 @@ class Device:
     admin_token: str = ""
     admin_name: str = ""
     extra: list[str] = field(default_factory=list)
-    phone_key: str = ""
-    """The public key (hex) the node of this device holds as a phone's from its next start: the key the pool check's pools are governed by."""
+    key: str = ""
+    """The public key (hex) planted in the node's person keys from its next start at `key_level`: the key the pool check's pools are governed by."""
+    key_level: str = "phone"
+    """The level the planted key is recorded at: `phone`, `native`, `computer` or `weak`. Planted, not custody: nothing behind it is a phone or a prompt."""
     driver: Driver | None = field(default=None, repr=False)
 
     state_text = ""
@@ -154,7 +155,7 @@ class Device:
         raise NotImplementedError
 
     def root_of_checkout(self) -> PurePath:
-        """The checkout of this tree on this device (the one `scripts/test_on.py` is in), as that device spells paths."""
+        """The checkout of this tree on this device (the one `scripts/testkit/on_device.py` is in), as that device spells paths."""
         raise NotImplementedError
 
     def session_env(self) -> dict[str, str]:
@@ -179,8 +180,8 @@ class Device:
         return out["result"]
 
     def planted(self) -> list[str]:
-        """The arguments that have `wire.py start` write ``phone_key`` into the node's person keys file before the node starts."""
-        return ["--phone-key", self.phone_key] if self.phone_key else []
+        """The arguments that have `wire.py start` plant ``key`` at ``key_level`` in the node's person keys file before the node starts."""
+        return ["--key", self.key, "--level", self.key_level] if self.key else []
 
     def start_node(self, *more: str) -> dict:
         raise NotImplementedError
@@ -320,7 +321,7 @@ class LocalDevice(Device):
         shutil.rmtree(Path(self.state_text) / name, ignore_errors=True)
 
     def start_node(self, *more):
-        args = ["--listen", self.listen_text(), "--sync-ms", SYNC_MS, *PRESENCE, *self.build_args, *self.extra, *more]
+        args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
         flags = [f"--arg={a}" for a in args]
         return self.wire("start", "--state", self.state_text, "--binary", str(self.binary), *flags, *self.planted())["result"]
 
@@ -396,7 +397,7 @@ class ContainerDevice(Device):
         self.box.connect(world.net)
 
     def start_node(self, *more):
-        args = ["--listen", f"0.0.0.0:{self.port}", "--sync-ms", SYNC_MS, *PRESENCE, *self.build_args, *self.extra, *more]
+        args = ["--listen", f"0.0.0.0:{self.port}", *PRESENCE, *self.build_args, *self.extra, *more]
         flags = [f"--arg={a}" for a in args]
         return self.wire("start", "--state", STATE, "--binary", CONTAINER_NODE, *flags, *self.planted())["result"]
 
@@ -488,7 +489,7 @@ class WslHostedDevice(Device):
         return f"{ALL_INTERFACES}:{self.port}"
 
     def start_node(self, *more):
-        args = ["--listen", self.listen_text(), "--sync-ms", SYNC_MS, *PRESENCE, *self.build_args, *self.extra, *more]
+        args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
         return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
 
     def kill_node(self):

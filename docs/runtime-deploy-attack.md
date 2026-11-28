@@ -27,6 +27,7 @@ runtime_git     runtime_store
 | `rollback` | the same, and a registered agent | any process of the user |
 | `restart-host` | the same | any process of the user |
 | record the first source repository on a machine with none | a person, or a lead while delegated | any process of the user |
+| deploy a published commit as an agent whose session the node does not know | refused | built; a subagent the node knows is still refused (`a subagent starts no runtime deploy`) |
 | force a rebuild after a failure | an agent with `--force-build` | every `ensure` retries; nothing is refused |
 
 ## Why admission and verification still stop it
@@ -35,12 +36,12 @@ The gate never decided which code is built. These do, and they are unchanged:
 
 | Attacker goal | What stops it |
 |---|---|
-| Get its own code selected | `runtime_source.admit`: only a commit that is an ancestor of the development branch published at `origin` in the recorded primary checkout is built. An agent can already push that branch; a push is what the `post-merge` and `SessionStart` triggers (never gated) deploy. `ensure` adds no commit that a push does not. |
+| Get its own code selected | `runtime_source.admit`: only a commit that is an ancestor of the development branch published at `origin` in the recorded primary checkout is built. An agent can already push that branch, and a deploy of a published tip is what the product updater and an explicit `ensure` build. `ensure` adds no commit that a push does not. |
 | Get an unpublished commit selected | `--allow-unmerged` needs an exact reviewed approval: the live lead, both gates delegated, an independent standing accept of that exact commit (`runtime_unmerged.validate`, rechecked at selection and node replacement). A process with no session cannot construct one. |
-| Point the deploy at another repository | `runtime_trust.primary_for`: once a source is recorded, a worktree of that repository is the only source a process that is not a person at a terminal may name. |
+| Point the deploy at another repository | `runtime_trust.primary_for`: once a source is recorded, a worktree of that repository is the only source a process an agent started may name; a process no agent started may name another repository. |
 | Select a tree that was tampered with or is not ours | `runtime.verify` (isolated import, stamped commit, platform), the `created.json` record, the node checksum in `verified.json`; a tree below the source's epoch floor is rejected. |
 | Make a half-written launcher or bridge | launchers and bridges are snapshotted and written under `deploy.lock`; `runtime_bridges.install` refuses a file whose bytes or identity changed since the snapshot, and a failure before `selected.json` is published restores the originals. |
-| Redirect the state root | `runtime_trust.ignore_redirects` drops `POOLHOUSE_HOME`, `POOLHOUSE_CACHE` and the per-name variables from an agent-started process. |
+| Redirect the state root | `runtime_trust.ignore_redirects` drops `POOLHOUSE_HOME`, `POOLHOUSE_CACHE` and the per-name variables from an agent-started process, unless the home it names is the account's own. |
 | Run a hostile ref or path | refs are resolved with `rev-parse --verify` and never begin with `-`; every process gets literal argv (`tests/test_redteam_runtime_deploy.py`). |
 
 ## The remaining cases
@@ -64,5 +65,5 @@ The gate never decided which code is built. These do, and they are unchanged:
   minutes, so a member that changes its number cannot make the device rebuild in a loop.
 - **Compromised without knowing.** An injected instruction to deploy can only select what a push already deployed.
 - **Audit.** Every `ensure`, `rollback` and `restart-host`, refused ones included, writes a `runtime.deploy` record with
-  the commit, the command, the agent label and whether a person ran it. The record is best-effort and never gates.
+  the commit, the command, the agent the node authenticates for the process (a name `--agent` or the environment supplies is a label and never the actor: an agent whose session cannot be authenticated is `agent:unavailable`, a process no agent started is `system:runtime` or `person`) and who ran it: `person`, `agent` or `unattended`. The record is best-effort and never gates.
 - **`pin` and `unpin`** keep the `runtime.deploy` gate: stopping a device's updates is a decision, not a deploy.

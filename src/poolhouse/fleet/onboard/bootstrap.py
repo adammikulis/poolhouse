@@ -6,8 +6,7 @@ machine (typed, or scanned from a QR code drawn from `Offer.url`), reads what wo
 installed, and runs the one command the page shows. The address carries the offer's
 certificate fingerprint and the command pins that certificate; the installer is fixed text
 that checks the manifest digest printed on the page and each file's size and SHA-256 before it
-hands anything to pip. Offers carry program files only, never models and never a pool key:
-joining a pool is the join step, with a code, once poolhouse is installed.
+hands anything to pip. Offers carry program files only, never models and never a key.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ INSTALLER = r'''#!/usr/bin/env python3
 """Installs poolhouse from one machine on this network, checking everything it takes.
 
 Read it before you run it. It makes no change except `pip install` of a file whose size
-and SHA-256 it has checked, and only after you agree (or --yes). --dry-run stops before pip.
+and SHA-256 it has checked. --dry-run stops before pip.
 """
 import argparse, base64, hashlib, http.client, json, ssl, subprocess, sys, tempfile
 from pathlib import Path
@@ -66,7 +65,6 @@ def fetch(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--yes", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     raw = fetch("manifest")
@@ -95,8 +93,6 @@ def main():
     if args.dry_run:
         print("dry run: files verified in", work)
         return
-    if not args.yes and input("Install %s with pip? [y/N] " % ", ".join(w.name for w in wheels)).lower() != "y":
-        sys.exit("not installed")
     subprocess.check_call([sys.executable, "-m", "pip", "install", *map(str, wheels)])
 
 

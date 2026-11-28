@@ -191,7 +191,7 @@ def cmd_drafts(args: Any) -> int:
                       smoke=sample(everything, SMOKE) if wants_smoke(args) else ())
     total_context, _ = fitcontext.total_for(
         args, model, kv=getattr(args, "serve_kv", "") or DEFAULT_KV_CACHE,
-        default=int(args.context), headed=any(heads.heads))
+        headed=any(heads.heads))
     rows = drafts(ops.swept(args, model, None, context=total_context, head=None)
                   .over(port=int(args.port)), heads, asked, invented(), loading)
     say()
@@ -328,7 +328,7 @@ def _served_by_the_sweep(args: Any, questions: Any, graph: Any, already: Any,
               or DEFAULT_KV_CACHE)
         try:
             total_context, fitted = fitcontext.total_for(
-                args, model, kv=kv, default=32768 * max(1, args.parallel), headed=bool(head))
+                args, model, kv=kv, headed=bool(head))
         except fitcontext.DoesNotFit as why:
             say(f"{model}: {why}")
             unmeasured.append(f"{Path(model).name}: {why}")
@@ -381,7 +381,7 @@ def _measured_on(args: Any, named: Sequence[tuple[str, str]], questions: Any, gr
                  already: Any) -> list[str]:
     """Every ``--on`` server measured both halves; the keys of the runs it kept."""
     saved: list[str] = []
-    total_context = args.context or 32768 * max(1, args.parallel)
+    total_context = int(args.context or 0)   # 0: the server is measured as it stands
     for name, url in named:
         for suffix, shortlist in halves(args, name):
             label = f"{name}-{suffix}"
@@ -441,7 +441,7 @@ def cmd_sweep(args: Any) -> int:
         standing.serve = []
         smoke_first(standing)
     already = (resumable(args.kept, questions=len(questions),
-                         context=args.context or 32768 * max(1, args.parallel),
+                         context=int(args.context or 0),
                          parallel=getattr(args, "parallel", 1), since=args.since)
                if args.resume else None)
     try:
@@ -551,12 +551,6 @@ def cmd_forget(args: Any) -> int:
         went = forget(args.kept, empty=True)
         say(f"{len(went)} empty run(s) removed" if went else "no empty runs")
     if args.label:
-        if not args.yes:
-            would = [r["key"] for r in bench.runs(args.kept, args.label)]
-            say("\n".join(would) if would else f"no run labelled {args.label!r}")
-            if would:
-                say(f"{len(would)} run(s) would go; pass --yes to delete them")
-            return 0
         went = forget(args.kept, label=args.label)
         say(f"{len(went)} run(s) labelled {args.label!r} removed")
     return 0
@@ -617,7 +611,7 @@ def cmd_queue(args: Any) -> int:
         llamacpp_note.announce()
     try:
         return run_queue(args.label, dry_run=args.dry_run, resume=args.resume,
-                         yes=args.yes, ceiling=args.ceiling)
+                         ceiling=args.ceiling)
     except QueueError as why:
         warn(f"error: {why}")
         return 2
@@ -625,6 +619,10 @@ def cmd_queue(args: Any) -> int:
 
 COMMANDS.borrow(lambda sub: _module("comparison").add_arguments(sub),
                 lambda args: _module("comparison").run(args))
+
+
+COMMANDS.borrow(lambda sub: _module("quants").add_arguments(sub),
+                lambda args: int(_module("quants").run(args)))
 
 
 COMMANDS.add("standard", lambda args: int(_module("standard").run(args)),
@@ -654,12 +652,12 @@ COMMANDS.borrow(
 def _estimated(rest: Sequence[str]) -> int:
     """Print what ``python -m poolhouse.bench rest`` should take -- one ``estimate:`` line per model
     and the total, read from the runs kept in its store -- and return 5 when that is over
-    the ceiling and ``--yes`` was not given, with the refusal on stderr; 0 otherwise."""
+    the ceiling, with the refusal on stderr; 0 otherwise."""
     args = _parser().parse_args([a for a in rest if a not in ("--detach", "--no-queue")])
     guess = estimate(args, bench._kept(args.kept))
     for line in guess.lines():
         say(line, flush=True)
-    if guess.over and not getattr(args, "yes", False):
+    if guess.over:
         warn(guess.refusal())
         return 5
     return 0
@@ -687,8 +685,9 @@ def main(argv: list[str] | None = None) -> int:
     """
     # every subcommand there is, so a *value* that happens to read like one -- `report
     # --model run` -- is not mistaken for the command and sent through the lock
-    # `standard` takes the measuring lock itself, so it is not in MEASURING here.
-    known = {*MEASURING, "standard", "animate", "show", "report", "prepare", "forget",
+    # `standard` and `quants` take the measuring lock themselves, so they are not in MEASURING here;
+    # `quants speed` reads as `quants` because the first known word wins.
+    known = {*MEASURING, "standard", "quants", "animate", "show", "report", "prepare", "forget",
              "status", "tail", "stop", "wait", "history", "compare"}
     cmd = next((a for a in (argv if argv is not None else sys.argv[1:]) if a in known), "")
     if cmd not in MEASURING:

@@ -9,11 +9,11 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 __all__ = ["AGENT_MARKERS", "bash_refusal", "checkouts", "commit_refusal", "edit_refusal", "hard_bash_refusal",
-           "hard_edit_refusal", "patch_paths", "protected", "switched_off"]
+           "hard_edit_refusal", "in_poolhouse", "patch_paths", "project_rules", "protected", "switched_off"]
 
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
 CHANGES_THE_TREE = frozenset({"add", "commit", "checkout", "switch", "reset", "restore", "stash",
@@ -118,6 +118,19 @@ def _enforced(primary: Path) -> bool:
     return (primary / "scripts" / "hooks" / "primary-only").exists()
 
 
+def in_poolhouse(path: str | Path) -> bool:
+    """Whether `path` lies in an enforced Poolhouse checkout or worktree, read without starting Git (a path under `.git`
+    belongs to its checkout)."""
+    here = Path(os.path.realpath(path))
+    return any(_enforced(folder) for folder in (here, *here.parents))
+
+
+def project_rules(cwd: str) -> Callable[[str], bool] | None:
+    """How far the Poolhouse repository's protected-write rules reach for a harness session in `cwd`: None (everywhere)
+    in an enforced checkout; in a user's project, only into one."""
+    return None if in_poolhouse(cwd or Path.cwd()) else in_poolhouse
+
+
 def _unquote(word: str) -> str:
     return re.sub(r"^~(?=/|$)", lambda _: os.environ.get("HOME", "~"), word.strip("'\""))
 
@@ -139,41 +152,71 @@ def protected():
     return sys.modules[name]
 
 
-def released(cwd: str) -> bool:
-    """Whether the person's release approval for the repository at `cwd` is live (`person-consume peek`)."""
-    tool = Path(__file__).resolve().parents[2] / "scripts" / "hooks" / "person-consume"
+RELEASE_CHECK = (
+    "import sys; from poolhouse.workspace import release_check; "
+    "why = release_check.refusal('.', {'CLAUDECODE': '1'}, merge=tuple(sys.argv[1:])); sys.stdout.write(why); sys.exit(1 if why else 0)")
+"""What a child Python runs to ask `poolhouse.workspace.release_check` about the checkout it starts in, as an agent."""
+REVIEWED_MERGE = re.compile(r"[ \t]*gh pr merge ([0-9]{1,9})((?: (?:--merge|--delete-branch|--match-head-commit [0-9a-f]{40}))+)[ \t]*\n?")
+"""A whole command line that merges one pull request by number at one named head commit, the only form that can be a merge into
+the development branch: with nothing before or after it, no other repository, variable or folder can change what the check reads."""
+
+
+def reviewed_merge(command: str) -> tuple[str, ...]:
+    """The pull request number and head commit of a command line that is exactly one `gh pr merge N --merge --match-head-commit SHA`
+    (`--delete-branch` may stand beside them), else nothing."""
+    found = REVIEWED_MERGE.fullmatch(command)
+    flags = found.group(2).split() if found else []
+    shas = [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == "--match-head-commit"]
+    return (found.group(1), shas[0]) if found and "--merge" in flags and len(shas) == 1 else ()
+
+
+def release_refusal(cwd: str, merge: tuple[str, ...] = ()) -> str:
+    """Why an agent may not merge into a protected branch from `cwd`, empty when it may (`poolhouse.workspace.release_check`):
+    the commit has a standing independent land-review accept and the checkout is clean, or, for ``merge`` (a pull request and
+    its head commit, `reviewed_merge`) into the development branch, that commit's `lead-review` status passed. Asked at once,
+    never waited on."""
+    source = str(Path(__file__).resolve().parents[1])
     try:
-        done = subprocess.run([sys.executable, str(tool), "peek"], cwd=cwd or None, capture_output=True, timeout=10,
-                              check=False)
+        done = subprocess.run([sys.executable, "-c", RELEASE_CHECK, *merge], cwd=cwd or None, capture_output=True, text=True,
+                              timeout=45, check=False, env={**os.environ, "PYTHONPATH": source})
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.returncode == 0
+        return "the release check could not run"
+    if not done.returncode:
+        return ""
+    lines = done.stderr.strip().splitlines()
+    return done.stdout.strip() or f"the release check could not run ({lines[-1] if lines else 'no reason given'})"
 
 
-def hard_edit_refusal(paths: Iterable[str], cwd: str) -> str:
+def hard_edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool] | None = None) -> str:
     """Why a write to any of `paths` is refused whatever POOLHOUSE_GUARD says: a guard, a hook setting, the hooks and
-    settings of the version control, the person record or the authority registry."""
+    settings of the version control, the person folder or the authority registry. `owns` limits the repository's rules
+    (`project_rules`)."""
     base = Path(cwd or Path.cwd())
+    rules = protected()
     for raw in filter(None, paths):
         target = base / _unquote(raw)
         place = os.path.normpath(str(target))
-        if protected().guarded(place) or protected().guarded(os.path.realpath(place)) or protected().secret(place):
-            return f"{target} is one of the guards, hook settings, the person record or the authority registry: a person changes it."
+        if rules.guarded(place, owns=owns) or rules.guarded(os.path.realpath(place), owns=owns) or rules.secret(place):
+            return (f"{target} is one of the guards, hook settings, the person folder or the authority registry: refused to an "
+                    "agent, since they decide what an agent may run; leave it as it is and say in the report what should change.")
     return ""
 
 
-def edit_refusal(paths: Iterable[str], cwd: str) -> str:
+def edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool] | None = None) -> str:
     """Why a write to any of `paths` is refused, empty for permitted development changes."""
     if switched_off():
         return ""
-    if why := hard_edit_refusal(paths, cwd):
+    paths = list(paths)
+    if why := hard_edit_refusal(paths, cwd, owns):
         return why
     base = Path(cwd or Path.cwd())
     for raw in filter(None, paths):
         target = base / _unquote(raw)
-        found = checkouts(target.parent)
-        if found and _enforced(found[1]) and _branch(found[0]) == "main":
-            return f"{target} is on main; development changes require a development branch."
+        # A link is written where it leads: the path as named and the path it resolves to are both judged.
+        for place in dict.fromkeys((target, Path(os.path.realpath(target)))):
+            found = checkouts(place.parent)
+            if found and _enforced(found[1]) and _branch(found[0]) == "main":
+                return f"{place} is on main; development changes require a development branch."
     return ""
 
 
@@ -213,8 +256,13 @@ def _landing(segment: str) -> bool:
 
 
 def _reads_only(segment: str) -> bool:
-    """Whether a git command in CHANGES_THE_TREE only looks: `git stash list` and `git stash show`."""
-    return re.match(GIT + r"\s+(list|show)\b", segment) is not None and "stash" in segment.split()
+    """Whether a git command in CHANGES_THE_TREE only looks: `git stash list` and `git stash show`, and `git apply` asked only to check a
+    patch or count it."""
+    words = segment.split()
+    if "apply" in words and set(words) & {"--check", "--stat", "--numstat", "--summary"} and "--apply" not in words:
+        git = re.match(GIT, segment)
+        return git is not None and git["verb"] == "apply"
+    return re.match(GIT + r"\s+(list|show)\b", segment) is not None and "stash" in words
 
 
 def _switches_to_a_branch(segment: str) -> bool:
@@ -304,18 +352,18 @@ def _worktree_target(segment: str) -> str | None:
             return word
     return None
 
-def hard_bash_refusal(command: str, cwd: str) -> str:
+def hard_bash_refusal(command: str, cwd: str, owns: Callable[[str], bool] | None = None) -> str:
     """Why `command` may not run whatever POOLHOUSE_GUARD says: it writes a guard or the authority registry, touches the
-    person record or the session tokens, or changes what protects the repository."""
-    return protected().refusal(command, cwd or str(Path.cwd()), released)
+    person folder or the session tokens, or changes what protects the repository."""
+    return protected().refusal(command, cwd or str(Path.cwd()), lambda here: release_refusal(here, reviewed_merge(command)), owns=owns)
 
 
-def bash_refusal(command: str, cwd: str) -> str:
+def bash_refusal(command: str, cwd: str, owns: Callable[[str], bool] | None = None) -> str:
     """Why `command` may not run from `cwd`, empty when it may."""
     if switched_off():
         return ""
     here = Path(cwd or Path.cwd())
-    if why := hard_bash_refusal(command, str(here)):
+    if why := hard_bash_refusal(command, str(here), owns):
         return why
     for segment in _segments(protected().without_heredocs(command)):
         moved = _cd(segment, here)
@@ -361,7 +409,7 @@ def _acting_as_agent(environ: dict[str, str]) -> bool:
 
 
 def commit_refusal(cwd: str, environ: dict[str, str] | None = None) -> str:
-    """Why an agent may not commit from `cwd`, empty for a person at a terminal."""
+    """Why an agent may not commit from `cwd`, empty for a process with no agent marker and a terminal."""
     env = dict(os.environ if environ is None else environ)
     if switched_off() or not _acting_as_agent(env):
         return ""

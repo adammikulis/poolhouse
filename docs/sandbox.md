@@ -13,10 +13,18 @@ A `Policy` names everything a process may touch. Anything not named is refused.
 | `read` | trees it may read (plus the system trees every process reads: linker, frameworks, zoneinfo) |
 | `write` | trees it may read and write |
 | `exec` | the programs it may start; the command itself is added |
-| `net` | `Net.deny()`, `Net.loopback()`, or `Net.only(*ports)` (loopback, those ports) |
+| `net` | `Net.deny()`, `Net.loopback()` (macOS only: Linux has no way to give the host's loopback without the host's network), or `Net.only(*ports)` (those ports of the host's loopback). On macOS no choice lets the process bind or listen on an address (below) |
+| `unix_namespaces` | macOS: one short private folder whose Unix sockets the process serves on and reaches; it makes sockets there and no other file |
 | `env` | the whole environment; nothing is inherited |
-| `limits` | wall clock (kills the process group), CPU seconds, file size, open files, output bytes |
+| `limits` | wall clock (kills the process group), CPU seconds, file size, open files, output bytes, processes the run may add |
 | `gpu` | what Metal needs (below) and nothing else |
+| `signal_children` | macOS: the process may signal the processes it started, and no other (a Linux process has no other to signal) |
+| `deny_read`, `deny_write` | protected paths, frozen and (`deny_read`) hidden, whether or not they exist yet: Seatbelt denies the operations on them, bubblewrap binds them read-only (below) |
+
+**No bind on macOS.** Seatbelt names a host only as `localhost` or `*`, and `localhost` matches the wildcard and the machine's network address
+(verified on macOS 26: a program allowed to bind `localhost:N` listened on `0.0.0.0:N` and on the network address). So no profile allows a bind
+of an IP address, and none allows inbound traffic without refusing the bind that rule would carry. A confined process that serves does so on a
+Unix socket (`unix_namespaces`), or on a loopback socket its parent bound and handed to it (`Net.only(accept=...)`).
 
 Every path is validated before it reaches a profile: absolute, existing, no control character,
 no `..`, `.`, empty or trailing-slash segment, and no symlink on the way (`name the resolved
@@ -29,8 +37,8 @@ Backends sit behind one `Backend` protocol (`available`, `wrap`, `denials`):
 | Backend | Where | State |
 |---|---|---|
 | `seatbelt` | macOS, `sandbox-exec -p <profile> -- argv` | implemented, tested against the real tool |
-| `bubblewrap` | Linux, `bwrap --unshare-all --die-with-parent --new-session --clearenv ...` | read grants, network denial, model relay and GPU discovery tested on WSL |
-| `container` | any | stub that raises `NotImplementedError`; plan below |
+| `bubblewrap` | Linux, `bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL --die-with-parent --new-session --clearenv ...` | read grants, network denial, the relay for named ports, nested namespaces, capabilities and the process allowance tested on Ubuntu 24.04 (bubblewrap 0.9.0); model relay and GPU discovery tested on WSL |
+| `windows` | native Windows | unavailable, with the reason (a container's loopback exemption opens every port, not one) and, when WSL2 is installed, the route that works; it starts nothing |
 | none | | `run` raises `SandboxUnavailable` and does not start the command |
 
 Untrusted execution fails closed. Running without a sandbox takes an explicit
@@ -50,8 +58,8 @@ used here anyway.
 - **Mitigations:** it logs one warning per process saying the tool is deprecated;
   `poolhouse security sandbox status` and `poolhouse security status` print it; the binary's
   existence is checked before each use; untrusted execution is refused when it is missing.
-- **Replacement path:** a container backend (below) for CPU-only work, behind the same
-  `Backend` protocol, so the change is one file.
+- **Replacement path:** none is written. A container backend for CPU-only work would sit behind the same
+  `Backend` protocol, so the change would be one file.
 - **GPU workloads have no non-deprecated replacement.** Containers and virtual machines on macOS
   cannot use Metal. A model server on the GPU can only be confined with Seatbelt today. This stays
   true until Apple ships GPU access for containers; nothing in this repository can change that.
@@ -85,20 +93,48 @@ macOS (Seatbelt), checked by `tests/test_sandbox_seatbelt.py` against the real `
 - a child process inherits the sandbox;
 - a program outside the exec list is not started;
 - the network is refused unless the policy allows loopback or the named ports;
-- the environment is exactly the policy's;
+- the environment is exactly the policy's; a native `KERN_PROCARGS2` read of a synthetic same-user process
+  was refused on macOS 26.6 (`tests/test_sandbox_process_environment.py`); this does not establish isolation of other
+  process-information channels or of the separate agent harness sandboxes;
 - the wall-clock limit kills the command's process group and no other process; CPU, file-size
   and output limits stop the command;
+- the serial number, the hardware UUID and the provisioning UDID cannot be read: a profile with no GPU denies the registry's property
+  reads (`iokit-get-properties`, which `(deny iokit*)` does not cover) and the `gethostuuid` system call (`IDENTIFIER_CHANNELS`), and
+  `ioreg`, `system_profiler` and `gethostuuid` print or return none (`tests/test_redteam_isolation_macos.py`); a policy with a GPU keeps both;
+- what stays readable is declared beside the rule that grants it (`seatbelt.EXPOSURES`): the name, pid, parent pid and user id of the
+  user's processes (X1) and the machine class, host name, limits and load (X2); a test lists every system name of the machine and fails
+  on one readable outside them;
+- `Policy.signal_children` lets the command signal its own children and no other process;
+- `sandbox.confined()` tells a process whether the operating system confines it (`sandbox_check` of the process itself);
 - a refusal is read from the system log (each run's profile carries a unique tag), becomes an
   `Result.denials` entry, a `sandbox.denied` event and a `SandboxViolation` naming the operation
   and path.
+
+**The open box** (`Policy(open=True)`, macOS) is the one policy that allows by default: the coding box of the isolated launcher. It
+refuses named harms instead (`sandbox/seatbelt_open.py`): writes outside `write`, the `private` trees, other processes, a network
+beyond loopback and every IP bind, unnamed system services and devices. A write grant of a folder every program shares (`SHARED`, `/tmp`
+among them) reaches no unix socket under it. `sandbox.confined()` knows it by the service it refuses.
+What it allows and refuses, and why, is in [design-isolated-launcher.md](design-isolated-launcher.md) 5.2.
 
 Known limits:
 
 - Metadata (existence, size) is readable only for the allow-listed trees and their ancestor
   directories; contents outside the allow-list cannot be read.
-- A process that calls `setsid` leaves the group the runner kills. It stays inside the sandbox.
-- macOS does not enforce `RLIMIT_AS` or a useful `RLIMIT_NPROC` (the process limit is per user), so
-  there is no memory or process-count ceiling.
+- A process that calls `setsid` leaves the group the runner kills. It stays inside the sandbox. `process_tree.end(tree, stalled=...)` ends it
+  and every other process of the run: it stops each member (listing again until a pass finds none new, so none forks meanwhile), kills
+  each, and waits until none is alive; a member is signalled only while its pid and start time are the ones the tree noted, and a member
+  that cannot be ended, or whose start time was never read, is reported as a survivor after `stalled` seconds with none ending. The run
+  itself still ends with the group kill.
+- macOS does not enforce `RLIMIT_AS`, and neither does the Mach footprint limit (a 500 MB allocation succeeds under both), so there is no memory
+  ceiling: memory is watched by the parent, not enforced here. `Limits.processes` is a process-count ceiling the kernel enforces:
+  `RLIMIT_NPROC` counts every process of the user, so the ceiling is what the user has when the run starts plus the allowance, and the
+  kernel refuses the fork that crosses it (`EAGAIN`; `tests/test_sandbox_linux.py`).
+  The allowance covers the run's own helpers as well as the command's processes, and other processes of the user that start meanwhile use
+  some of it: it bounds the run, it does not count it. The three shipped policies (`bash`, `mcp_server`, `model_server`) set it to
+  `run.fair_share()`: the room the system leaves the user (its per-user process limit, less what the user has) divided by the runs of this
+  process alive plus one (docs/design-isolated-launcher.md, "Numbers and their sources"). On macOS the kernel counts processes and not
+  threads, so threads are not bounded (1500 ran with an allowance of 40); on Linux it counts both, and the ceiling adds the user's threads.
+  A child that calls `setsid` leaves the group the wall clock kills; the allowance still bounds it.
 - Refusals are read from one `log stream` (`denial_log.py`) that the first confined command of a
   process starts and that runs until the process ends; the kernel does not keep its reports for
   `log show`. Reading them waits for a refusal of the reader's own to come back through the stream
@@ -109,8 +145,8 @@ Known limits:
   failed with "Operation not permitted" and the stream carried no refusal for it),
   `Result.denials_unavailable` is set, `Result.check()` raises `SandboxViolation`, and a
   `sandbox.denials-unavailable` event (warning) goes to the sentinel. Only events sent by the
-  kernel's Sandbox extension count as refusals, and only for a run the process watched. Bubblewrap and
-  the container backend keep no refusal log at all: a failed run on them reports
+  kernel's Sandbox extension count as refusals, and only for a run the process watched. Bubblewrap
+  keeps no refusal log at all: a failed run on it reports
   `sandbox.denials-unavailable` with the detail "this backend keeps no refusal log" and
   `Result.check()` raises.
 - The kernel cuts a refusal report over about 1010 bytes at its end, which removes the profile's tag
@@ -174,6 +210,27 @@ Known limits:
 - Refusals that every confined process provokes at start-up (preference files, a few Mach
   services, `net.routetable`) are filtered out of `Result.denials`.
 
+## Attack first: the network, new namespaces and the process count
+
+The attacker is code that runs inside a confined process with the person's user id: a command a model chose, an MCP server, a model
+server, and every program any of them writes and starts. It wants the services on the host's loopback (the node, the broker, the
+approval page, the model server's own port), more processes than the run was given, and a way out of the profile. Each row has the
+probe that failed on the code before the change and passes on the code after it (`tests/test_sandbox_linux.py`, in a container with
+bubblewrap).
+
+| # | Attack | Defence | Probe |
+|---|---|---|---|
+| P1 | Linux: with `Net.only` or `Net.loopback` reach any host port, the LAN or the internet, a pathname or abstract Unix socket of the host | no `--share-net`; every mode runs in its own network namespace; a named port is reached only through a relay | a confined process connects to a port the policy did not name, to a wildcard listener (through the host's own address too) and to the host's abstract socket (refused), and to the named port (works) |
+| P2 | Linux: enter a nested user namespace to regain capabilities, then mount, `ptrace` or open raw sockets | `--unshare-user --disable-userns --cap-drop ALL` | `unshare(CLONE_NEWUSER)` fails inside; the capability sets in `/proc/self/status` are empty |
+| P3 | Linux: use the relay as a deputy: another port, another host, a second socket the parent did not make | the host end connects to `127.0.0.1` and the one port its socket was made for; nothing in the byte stream names a destination; the socket directory is the parent's, mounted read-only | the sockets present inside are exactly the named ports; a connection through a socket reaches that port and no other |
+| P4 | Linux: flood the relay, hold connections open, outlive the run | at most 32 connections per port; relays and sockets end with the run (`finish`); a directory a killed parent left is swept when the next relay is made | connections past the bound are closed; after `finish` the socket directory is gone; a directory of a dead process is removed |
+| P5 | downgrade: a bubblewrap that lacks `--disable-userns`, or a policy that asks for the host's whole loopback on Linux; a different `bwrap` found on `PATH` after the probe | the backend reports itself unavailable with the reason; `Net.loopback()` on Linux raises `PolicyError` naming `Net.only`; `wrap` runs the binary `available` probed | the unavailable reason names the missing option; the refusal is raised before a process starts; the probed path is the one run |
+| P6 | fork without end (a fork bomb), or hold many threads so that a count of processes undercounts the kernel's | `RLIMIT_NPROC` set to what the user has (processes, and on Linux threads) plus the policy's allowance: the kernel refuses the fork that crosses it | a confined loop forks until `EAGAIN` and stops within the allowance, with 300 threads of the same user running (Linux) |
+
+The other cases of AGENTS.md section 1 do not change: nothing here handles a key, a signature, a membership or an approval, so a copied
+or cloned pool or device, a replay, a forged signature, a stolen phone, approval fatigue and a takeover have no new surface, and a
+malicious or compromised agent is the attacker described above. Not defended: a kernel or `sandbox-exec` or bubblewrap bug.
+
 ## GPU
 
 `Policy(gpu=True)` adds two rules to the profile:
@@ -197,9 +254,9 @@ linked by absolute path) and a working directory it can read. The base profile a
 | Call site | Policy | Layer behind it |
 |---|---|---|
 | `poolhouse.sandbox.tools.SandboxedBash`, the shell tool for an `Agent` | `bash`: read the project, write a scratch directory, no network, 120 s | the guard's tool-policy and taint rails (`bash` is an `exec` sink: text from outside cannot reach it) |
-| `McpTools.stdio(...)` | `mcp_server`: read the interpreter, project and `reads`, write a scratch directory, loopback only, `env` as the whole environment | the guard; the server is not started when no sandbox is available |
+| `McpTools.stdio(...)` | `mcp_server`: read the interpreter, project and `reads`, write a scratch directory, reach the loopback and listen on nothing, `env` as the whole environment | the guard; the server is not started when no sandbox is available |
 | `poolhouse.harness` (Claude Agent SDK) | Claude Code's sandbox for Bash: on, no per-command opt-out, `failIfUnavailable`, no network domains | the guard's `PreToolUse` hooks; not driven end to end in this change (see below) |
-| `LlamaServerBackend(sandboxed=True)` or `POOLHOUSE_SANDBOX_SERVE=1` | `model_server`: read the binary's directory and the files in the command line, loopback, GPU | opt-in; the Broker leases the server as before |
+| `LlamaServerBackend(sandboxed=True)` or `POOLHOUSE_SANDBOX_SERVE=1` | `model_server`: read the binary's directory and the files in the command line, no network, a Unix socket relayed to loopback, GPU | opt-in; the Broker leases the server as before |
 
 Not routed: `llama-server` and the Broker daemon by default (opt-in only), `checks.py`'s
 `shell=True` fix line (typed by the person and confirmed), `subprocess` calls in `serve`, `bench`,
@@ -210,28 +267,46 @@ Sandbox events go to the sentinel bus through `sentinel.adapters.sandbox_listene
 `sandbox.denied` (warning), `sandbox.denials-unavailable` (warning), `sandbox.failure-unreported` (notice), `sandbox.unavailable` (warning), `sandbox.unsandboxed` (warning),
 `sandbox.timeout` (notice).
 
-## Replacement path: container backend
-
-Written when Apple's `container` (or a VM runner) is installed and measured:
-`Container.wrap` turns the policy into `container run --rm --network none --read-only` with the
-read trees mounted read-only, the write trees read-write, an explicit `--env` list and the limits
-as `--cpus`/`--memory`, and a Linux build of the tool inside the image. It serves CPU-only work
-(shells, MCP servers, converters). It cannot serve GPU work. Until then `Container.wrap` raises
-`NotImplementedError` and `available()` is false.
-
 ## Linux
 
-`bubblewrap.arguments` builds the argv: `--unshare-all`, `--share-net` only when the policy keeps
-loopback, read-only binds for `read`/`exec`, binds for `write`, `--clearenv` with `--setenv` for
-each variable. Network-denied reads and GPU visibility are exercised on WSL by
-`tests/test_wsl_backend.py`. Network-sharing modes do not restrict destinations, and
-executable visibility follows the mounted filesystem; the executable allow-list needs
-additional enforcement.
+`bubblewrap.arguments` builds the argv: `--unshare-all` (user, IPC, PID, network, UTS and cgroup namespaces), `--unshare-user
+--disable-userns --cap-drop ALL` (the process cannot make a user namespace of its own, which is how an unprivileged process regains
+capabilities, and holds none), read-only binds for `read`/`exec`, binds for `write`, `--clearenv` with `--setenv` for each variable.
+No policy shares the host's network. The process sees its own loopback and nothing else; `Net.only(*ports)` reaches those ports of
+the host's loopback through a relay, and `Net.loopback()` (every port) raises `PolicyError` because it cannot be given without the
+host's whole network. A policy with no network is not given the host's `/etc/hosts` and `/etc/resolv.conf`.
+
+The relay (`netrelay.py` in the parent, `netforward.py` in the namespace): the parent makes a directory it alone can enter
+(`poolhouse-net-<pid>-<start>-...` under the temporary directory), listens on one Unix socket in it per named port and connects each
+accepted connection to `127.0.0.1` and that port. The directory is bound read-only into the namespace at `/run/poolhouse/net`, and the
+process that runs first inside (`python -I -S netforward.py`) listens on the same ports of the namespace's loopback, carries each
+connection to the socket for its port from a process of its own, then becomes the command. The interpreter that runs it is bound
+read-only with its standard library (and its shared library, when it has one), and the directories of installed packages inside those
+trees are hidden. Neither end copies a destination from the bytes it carries, each port carries at most 32 connections at once (one
+over is closed), and the sockets and the directory end with the run (`Bubblewrap.finish`); a directory a killed parent left is removed when the
+next relay is made. A command can connect to the named ports and, through the sockets it finds, to the same ports; to no other port, to
+no address beyond the machine, to no Unix socket of the host and to no abstract socket of the host.
+
+A path in `deny_write` or `deny_read` is frozen with a read-only bind over itself, after the bind of the tree that holds it: nothing below it can be
+written, created, renamed or removed, and it cannot itself be renamed. A name that does not exist is bound to the null device, which makes an empty
+read-only placeholder in the writable tree, so the name cannot be created; a path to hide is covered by an empty read-only tree, or by the null device.
+Only a path directly under a writable tree (or that tree itself) is held: a deeper one is refused, because the directories above it could be renamed and
+the name made again beside the frozen one. The namespace also binds the null device read-only at `/run/poolhouse/confined`, which
+`sandbox.confined()` reads (a character device no unprivileged process can make). These are VERIFIED only as the bubblewrap behaviour the design measured
+(docs/design-isolated-launcher.md, 5.6 B-ns, B-placeholder); `tests/test_sandbox_linux.py` runs them on a host that can make the namespaces.
+What a namespace leaves visible is declared as X3 (`bubblewrap.ACCOUNT_AND_HOST_FILES`): the `/etc` files it binds.
+
+A bubblewrap older than 0.8.0 has no `--disable-userns`: the backend reports itself unavailable and says so, and no command runs more
+loosely. `wrap` runs the binary `available` probed. The Linux boundary is tested by `tests/test_sandbox_linux.py` on a host that can make
+the namespaces (Ubuntu 24.04, bubblewrap 0.9.0, a container started with `seccomp=unconfined` and `systempaths=unconfined`, since Docker's
+defaults refuse user namespaces); elsewhere the real-process tests skip with the availability check's reason. Network-denied reads and GPU
+visibility are exercised on WSL by `tests/test_wsl_backend.py`. Executable visibility follows the mounted filesystem; the executable
+allow-list needs additional enforcement. Still readable on Linux: `/proc/cmdline`, `/proc/version`, the boot id and the kernel host name.
 
 ## Commands
 
 `poolhouse security sandbox status` prints the backend, whether it can run and the deprecation
-note. `poolhouse security sandbox test` runs five guarantees against real confined processes and
+note. `poolhouse security sandbox test` runs six guarantees against real confined processes and
 exits 1 when one fails.
 
 ## Sandboxed model server
@@ -239,16 +314,16 @@ exits 1 when one fails.
 `LlamaServerBackend(sandboxed=True)` or `POOLHOUSE_SANDBOX_SERVE=1` starts the model under
 the `model_server` policy: the GPU, the binary's install tree, the directories of the files
 on its command line, and the slot-save directory. The Windows WSL launcher enables this
-automatically. On Linux, the model has no network and listens on a private Unix socket in
-a writable temporary directory. Its trusted supervisor relays the socket through host
-loopback and exits with the model. On macOS, the policy grants loopback directly.
+automatically. The model has no network and listens on a private Unix socket in
+a short writable directory under `/tmp`. Its trusted supervisor relays the socket through host
+loopback and exits with the model.
 Downloads happen through the broker before the confined process starts. A failed start
 appends the sandbox's refusals to the `ServerFailed` message. GPU inference, MTP,
 multimodal projectors, and sharded models require live model validation.
 
 ## Tests and measurements
 
-- `tests/test_sandbox_policy.py` (pure), `tests/test_sandbox_seatbelt.py` (real `sandbox-exec`),
+- `tests/test_sandbox_policy.py` (pure), `tests/test_sandbox_seatbelt.py` (real `sandbox-exec`), `tests/test_sandbox_linux.py` (real `bwrap`),
   `tests/test_sandbox_integration.py`, `tests/test_sandbox_redteam.py` and
   `tests/test_sandbox_gpu.py` (slow: a real `llama-server` offloading every layer inside the
   profile, plus a decoy read and a connection out refused). The Seatbelt tests skip cleanly

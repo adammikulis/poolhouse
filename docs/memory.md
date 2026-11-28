@@ -22,7 +22,7 @@ exists). The project id is `git:<origin url>` when the repository has an `origin
 and names the store directory. A git repository therefore keeps its memory when the folder is
 moved, renamed or cloned again with the same origin, and every worktree of one repository shares
 it. A folder with no origin is identified by its path: after moving it, run
-`poolhouse-memory relink OLD_PATH` inside the new location (person only) to move the old project's
+`poolhouse-memory relink OLD_PATH` inside the new location (gate `memory.admin`) to move the old project's
 facts into the new one (the new store must be empty; the old one is emptied). The project's name
 and root are kept inside the sealed file, and `poolhouse-memory projects` lists every project
 that has memory.
@@ -135,13 +135,13 @@ runs hostile text through every path).
   open and that item is deleted once every file reads back. With no usable keystore the
   store fails closed: reads see an empty, `locked` store, writes raise `KeyUnavailable` naming
   the fallback. The fallback is explicit: `POOLHOUSE_MEMORY_KEYS=passphrase` derives the key with
-  scrypt from `$POOLHOUSE_MEMORY_PASSPHRASE` or a prompt on a terminal. A file records which mode
+  scrypt from `$POOLHOUSE_MEMORY_PASSPHRASE` (with it unset the store is locked at once, with that reason; nothing is asked at a terminal). A file records which mode
   it was written in and is never opened by the other.
 - **Integrity.** The AES-GCM tag covers the ciphertext and header. A file that fails it falls
   back to the previous copy (`recovered`), otherwise the store reads empty and refuses writes
   (`tampered`) until `poolhouse-memory forget --all`. Replacing the file with an older sealed
   copy made under the same key is not detected.
-- **Rekey.** `poolhouse-memory rekey` (person only) chooses a new salt, re-seals the store and
+- **Rekey.** `poolhouse-memory rekey` (gate `memory.admin`) chooses a new salt, re-seals the store and
   the previous copy under the key it gives, and the old key is no longer used; an interruption
   leaves a file that still opens under its own salt. Old ciphertext still opens for whoever
   holds the master key; `poolhouse-security keystore-reset` is what ends that. A version 1 file
@@ -262,7 +262,7 @@ poolhouse-memory add TEXT --scope user|project [--kind K --source S --model M --
 poolhouse-memory edit ID TEXT
 poolhouse-memory confirm ID
 poolhouse-memory forget ID
-poolhouse-memory forget --all [--yes]
+poolhouse-memory forget --all --scope user|project|both
 poolhouse-memory link ID supersedes|contradicts|related OTHER
 poolhouse-memory unlink ID REL OTHER
 poolhouse-memory rekey
@@ -275,8 +275,8 @@ every command: [--scope user|project] [--project PATH]
 
 `list`, `export` and `stats` cover both scopes unless `--scope` is given; `add` requires it. A
 command naming a fact id (`show`, `edit`, `confirm`, `forget`, `link`) finds it in whichever scope
-holds it and asks for `--scope` when both do. `forget --all` asks which scope (`user`, `project`
-or `both`); with `--yes` it needs `--scope`.
+holds it and is refused at once, with the reason, when both do and no `--scope` is given.
+`forget --all` needs `--scope` (`user`, `project` or `both`) and forgets at once, with no confirmation.
 
 ## Not yet
 

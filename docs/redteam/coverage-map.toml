@@ -12,7 +12,21 @@
 
 [ratchet]
 uncovered = 51
-partial = 193
+partial = 180
+
+[[group]]
+match = ["egress:isolation/model_bridge.py:ModelBridge._relay", "egress:isolation/egress_proxy.py:_dial"]
+status = "covered"
+count = 2
+tests = ["tests/test_redteam_isolation_bridge.py::test_the_model_bridge_serves_only_its_routes_and_pins_the_model", "tests/test_redteam_isolation_bridge.py::test_a_hostile_upstream_answer_is_framed_by_the_bridge_or_refused_and_never_passed_as_it_came", "tests/test_redteam_isolation_bridge.py::test_the_servers_key_is_added_and_the_sessions_token_never_reaches_the_server", "tests/test_redteam_isolation_bridge.py::test_a_connect_tunnel_is_counted_per_direction_and_cut_when_bytes_out_pass_the_registry_bound_while_a_download_is_not", "tests/test_redteam_isolation_bridge.py::test_the_egress_proxy_refuses_a_name_that_resolves_into_a_range_it_may_never_reach", "tests/test_redteam_isolation_bridge.py::test_the_default_dial_connects_to_the_address_it_is_given_and_to_nothing_else"]
+note = "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
+
+[[group]]
+match = ["egress:isolation/probe.py:request", "spawn:isolation/probe.py:said_by", "spawn:isolation/probe.py:tool", "spawn:isolation/proof.py:_said"]
+status = "covered"
+count = 4
+tests = ["tests/test_redteam_isolation_proof.py::test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attempt", "tests/test_redteam_isolation_proof.py::test_a_proof_with_a_weakened_profile_stops_the_launch", "tests/test_redteam_isolation_proof.py::test_project_content_cannot_change_the_probe"]
+note = "The probe's own requests and programs run inside the real Seatbelt profile: each reaches only the parent's bridge and fixed system tools, every argv is a literal of the probe, and nineteen weakened profiles each let a named attempt through and stop the launch. The parent's one program is a fixed `ioreg`, `ifconfig` or `sysctl` with no input of the project's."
 
 [[group]]
 match = ["parser:fleet/producer_devices.py", "handler:fleet/producer_devices.py:Devices.discover", "handler:fleet/producer_devices.py:Devices.inspect", "handler:fleet/producer_devices.py:Devices.control", "egress:fleet/producer_devices.py:Devices.request"]
@@ -39,7 +53,7 @@ note = "Real isolated storage and offer-registry tests at controlled child and m
 match = ["parser:fleet/producer_member.py", "handler:fleet/producer_member.py:answer"]
 status = "covered"
 count = 2
-tests = ["tests/test_producer_member.py::test_real_sealed_tls_uses_actual_current_caller_not_record_fields", "tests/test_producer_member.py::test_duplicate_and_nonfinite_fields_never_dispatch_over_actual_tls", "tests/test_producer_member.py::test_missing_service_and_mismatched_tls_identity_fail_closed", "tests/test_producer_member.py::test_only_publisher_action_can_carry_maximum_record_over_sealed_tls", "tests/test_producer_member.py::test_metadata_budget_is_fixed_before_provider_dispatch", "tests/test_producer_member.py::test_no_tls_channel_or_current_membership_cannot_dispatch", "tests/test_producer_member.py::test_only_fixed_action_has_large_request_budget"]
+tests = ["tests/test_producer_member.py::test_real_sealed_tls_uses_actual_current_caller_not_record_fields", "tests/test_producer_member.py::test_duplicate_and_nonfinite_fields_never_dispatch_over_actual_tls", "tests/test_producer_member.py::test_missing_service_fails_closed", "tests/test_producer_member.py::test_tls_caller_that_is_not_the_sealed_member_cannot_dispatch", "tests/test_producer_member.py::test_only_publisher_action_can_carry_maximum_record_over_sealed_tls", "tests/test_producer_member.py::test_metadata_budget_is_fixed_before_provider_dispatch", "tests/test_producer_member.py::test_no_tls_channel_or_current_pool_cannot_dispatch", "tests/test_producer_member.py::test_only_fixed_action_has_large_request_budget"]
 note = "Actual sealed TLS adapter tests bind the authenticated caller certificate and pool, reject substituted identities and malformed fixed schemas, and limit large bodies to publishing. Provider source capability, grant checks and full factory composition remain separate requirements."
 
 [[group]]
@@ -48,7 +62,6 @@ status = "covered"
 count = 4
 tests = ["tests/test_producer_admission.py::test_actual_inbox_receipt_wins_after_lost_ack_and_execution_revocation", "tests/test_producer_admission.py::test_capacity_marker_commits_before_429_and_remains_terminal_when_capacity_frees", "tests/test_producer_admission.py::test_raising_inside_outer_transaction_does_not_forge_durable_negative", "tests/test_producer_admission.py::test_explicit_retry_new_attempt_cannot_replay_old_hmac_nonce", "tests/test_producer_admission.py::test_changed_signed_tuple_or_record_never_enters_inbox", "tests/test_producer_admission.py::test_actual_source_is_reloaded_before_new_admission", "tests/test_producer_admission.py::test_stale_passed_subscription_cannot_hide_actual_capacity_or_revoked_grant", "tests/test_producer_admission.py::test_current_revocation_before_commit_rolls_back_inbox_or_negative", "tests/test_producer_admission.py::test_concurrent_admission_and_negative_settlement_cannot_lose_accepted_inbox", "tests/test_producer_admission.py::test_corrupted_referenced_event_cannot_become_positive_or_negative_proof", "tests/test_producer_admission.py::test_receipt_denial_happens_before_intent_or_inbox_reads", "tests/test_producer_admission.py::test_historical_revocation_during_accepted_lookup_never_returns_proof"]
 note = "Isolated actual store, stream and publication-log transactions verify exact admission identities, accepted-inbox precedence, terminal rejection markers, retry fencing, current source reload and independent historical authorization before and after lookup. Factory authorization callbacks and the real outer HTTP commit-before-rejection wrapper are not claimed by these module tests."
-
 
 [[group]]
 match = ["handler:fleet/producer_connections.py:Connections.register", "handler:fleet/producer_connections.py:Connections.check"]
@@ -215,7 +228,6 @@ status = "n/a"
 tests = ["tests/test_studio_resident_service.py::test_resident_mint_observes_persisted_intent_before_prepare", "tests/test_studio_resident_service.py::test_only_named_presubmit_busy_is_pending", "tests/test_studio_resident_service.py::test_guard_preflight_never_turns_resource_denial_into_review"]
 note = "Internal resident execution permit under the authorized principal and private worker proof; no person authority, signing permission or human grant is minted"
 
-
 [[group]]
 match = ["route:fleet/studio_webhooks.py:/studio/ingest/*", "route:fleet/api.py:/studio/ingest/*"]
 status = "covered"
@@ -273,7 +285,14 @@ tests = ["tests/test_studio_native_picks.py::test_native_endpoint_never_accepts_
 note = "Original-source selection requires the authenticated Studio principal and a current resource callback. Exact native callbacks additionally require the private local app launch proof, nonce and single-use chooser claim; hostile browser headers, forged proofs, stale authority and injected fields cannot mint a watch source."
 
 [[group]]
-match = ["spawn:serve/python_runtime.py:command"]
+match = ["spawn:provision.py:_install"]
+status = "covered"
+count = 1
+tests = ["tests/test_provision.py::test_the_installer_takes_no_destination_or_module_path_from_the_environment", "tests/test_provision.py::test_a_system_python_is_never_installed_into", "tests/test_provision.py::test_an_extra_follows_the_extras_it_names_keeps_its_markers_and_never_names_poolhouse", "tests/test_provision.py::test_what_the_lock_does_not_hold_is_not_installed", "tests/test_provision.py::test_a_locked_install_is_held_to_its_digests_by_uv_and_by_pip"]
+note = "The only process started is the environment's own interpreter running ensurepip with a fixed argument list. What is installed is what the project declares for an extra, at the releases and digests of the project's lock, never a name from input and never poolhouse from an index; a system interpreter is refused, and variables that move the destination or the module path are removed."
+
+[[group]]
+match = ["spawn:serve/python_runtime.py:command.ready"]
 status = "covered"
 count = 1
 tests = ["tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back", "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade", "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import", "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"]
@@ -292,13 +311,6 @@ status = "covered"
 count = 2
 tests = ["tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token", "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused", "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host", "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"]
 note = "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
-
-[[group]]
-match = ["route:fleet/onboard/join_code.py:/onboard/v1/requests/*"]
-status = "covered"
-count = 1
-tests = ["tests/test_onboard_join_code.py::test_a_request_nobody_accepted_cannot_start_an_exchange", "tests/test_onboard_join_code.py::test_a_confirmation_cannot_be_replayed", "tests/test_onboard_join_code.py::test_plain_http_is_refused_even_from_this_machine", "tests/test_onboard_join_code.py::test_oversize_and_malformed_bodies_are_refused", "tests/test_onboard_join_code.py::test_a_member_cannot_be_swapped_for_another_mid_conversation"]
-note = "Join exchanges require accepted requests over the protected transport; malformed and oversized bodies, replayed confirmations and replacement members are refused."
 
 [[group]]
 match = ["route:fleet/studio_routes.py:/ui/studio/destinations*", "route:fleet/studio_routes.py:/ui/studio/deliveries*"]
@@ -335,7 +347,6 @@ count = 1
 tests = ["tests/test_studio_pool_library.py"]
 note = "Current enrolled pool discovery pins encrypted devices. Exact destination guards refuse redirects, bounded sealed responses reject malformed packages and nonmonotonic pages, and bounded error bodies prevent a malicious device exhausting memory. Immutable versions and safe offline warnings preserve local publication."
 
-
 [[group]]
 match = ["parser:client/systemone.py"]
 status = "covered"
@@ -362,10 +373,10 @@ status = "covered"
 count = 3
 tests = ["tests/test_agent_identity.py::test_delegated_setup_refuses_before_app_load_api_or_browser",
          "tests/test_agent_identity.py::test_delegated_setup_revalidates_after_browser_before_exchange",
-         "tests/test_agent_identity.py::test_an_agent_marker_refuses_every_use_of_the_key_before_any_request",
+         "tests/test_agent_identity.py::test_an_agent_marker_refuses_every_use_of_the_key_at_once_and_before_any_request",
          "tests/test_agent_identity.py::test_a_token_that_is_wider_or_longer_than_asked_is_not_given_out",
          "tests/test_agent_identity.py::test_an_installation_that_reaches_another_repository_is_refused"]
-note = "App setup requires the selected installed holder, eligible root session and delegated gate, rechecks actor/source, and never exports its key; raw token and online check stay person-only and installation/token scopes cannot widen"
+note = "App setup requires the selected installed holder, eligible root session and delegated gate, rechecks actor/source, and never exports its key; raw token and online check are refused to an agent at once and installation/token scopes cannot widen"
 
 [[group]]
 match = ["listener:coordination/relay.py:forward"]
@@ -387,7 +398,6 @@ status = "covered"
 count = 2
 tests = ["tests/test_net_loopback.py", "tests/test_local_coordination.py::test_host_tls_checks_owned_ca_anonymous_auth_and_restores_pin"]
 note = "The shared bounded transport refuses nonliteral or nonloopback destinations before networking, never follows redirects or ambient proxies, and verifies fresh CA/server-name TLS. Explicit anonymous metadata refusal and custom Host behavior are tested. The nested exact-URL guard is conservatively discovered through its refusal constructor; it opens no second connection."
-
 
 [[group]]
 match = ["spawn:coordination/docker.py:Docker.call"]
@@ -450,12 +460,10 @@ note = "lists the sender's own checkout with a fixed argv; the receiving side ne
 match = ["human:fleet/autostart_apply.py:install", "human:fleet/autostart_apply.py:rollback"]
 status = "covered"
 count = 2
-tests = ["tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent",
-         "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_with_no_terminal",
-         "tests/test_redteam_human_floor.py::test_no_tool_an_agent_is_offered_is_a_human_only_action",
-         "tests/test_autostart_apply.py::test_an_agent_is_refused_install_and_rollback_before_anything_is_read",
-         "tests/test_autostart_apply.py::test_no_terminal_means_no_install",
-         "tests/test_autostart_apply.py::test_the_person_must_type_the_manifest_id",
+tests = ["tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+         "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+         "tests/test_redteam_automatic_floor.py::test_no_tool_an_agent_is_offered_is_a_human_only_action",
+         "tests/test_autostart_apply.py::test_an_agent_is_refused_install_and_rollback_at_once_before_anything_is_read",
          "tests/test_autostart_apply.py::test_an_expired_manifest_is_refused_and_nothing_is_written",
          "tests/test_autostart_apply.py::test_a_manifest_prepared_on_another_device_is_refused",
          "tests/test_autostart_apply.py::test_replaying_an_installed_manifest_is_refused",
@@ -495,35 +503,13 @@ tests = ["tests/test_autostart_hostile.py::test_an_error_or_a_non_json_answer_is
 note = "the health probe reads one loopback URL from the verified manifest; an error status, non-JSON body, slow answer or closed port is an unhealthy unit, never an exception"
 
 [[group]]
-match = ["parser:workspace/person_transcript.py"]
-status = "covered"
-count = 1
-tests = ["tests/test_redteam_person_statement.py::test_no_typed_phrasing_becomes_an_authorization",
-         "tests/test_person_hooks.py::test_a_prompt_the_person_did_not_type_leaves_no_record",
-         "tests/test_person_hooks.py::test_a_missing_transcript_entry_fails_closed_after_a_bounded_wait",
-         "tests/test_person_hooks.py::test_an_unreadable_transcript_and_a_mismatched_text_fail_closed",
-         "tests/test_person_hooks.py::test_a_transcript_the_calling_agent_wrote_elsewhere_records_nothing",
-         "tests/test_person_hooks.py::test_a_hundred_megabyte_transcript_is_read_from_its_tail_within_the_hook_budget"]
-note = "a transcript entry that is not a typed human prompt on a pinned Claude Code version, is missing, unreadable or differs from the hook prompt records nothing; a forged line by a same-user process is the documented threat-model limit"
-
-[[group]]
-match = ["spawn:workspace/person_targets.py:_run"]
-status = "covered"
-count = 1
-tests = ["tests/test_person_hooks.py::test_another_commit_another_repository_or_another_remote_does_not_match",
-         "tests/test_person_guards.py::test_an_approval_covers_exactly_one_fast_forward_to_the_approved_commit"]
-note = "fixed git argument vectors with a timeout; the repository, remote, commit and tree an authorization binds are read from git, never from prompt or model text"
-
-[[group]]
 match = ["spawn:fleet/projects.py:local_root"]
 status = "covered"
 count = 1
 tests = ["tests/test_project_registration.py::test_windows_registration_in_wsl_uses_literal_argv_and_verified_git_root",
          "tests/test_project_registration.py::test_registration_refuses_invalid_path_without_spawning",
          "tests/test_project_registration.py::test_registration_refuses_invalid_wsl_translation",
-         "tests/test_project_registration.py::test_windows_drive_path_is_not_translated_outside_wsl",
-         "tests/test_project_registration.py::test_registration_rejects_unauthenticated_caller_before_path_translation",
-         "tests/test_project_registration.py::test_sealed_wsl_registration_checks_identity_before_persisting"]
+         "tests/test_project_registration.py::test_windows_drive_path_is_not_translated_outside_wsl"]
 note = "WSL drive paths reach a fixed literal argument vector; bounded absolute paths and authenticated local Dev admission are checked before translation, and mismatched Git identities cannot persist"
 
 [[group]]
@@ -550,24 +536,6 @@ tests = ["tests/test_workspace_backlog.py::test_repository_infers_github_origin_
          "tests/test_workspace_backlog.py::test_repository_rejects_traversal_owner_in_origin"]
 note = "Origin URLs are read with a fixed argv, timeout and checkout directory; hostile URL syntax does not become a repository"
 
-
-[[group]]
-match = ["egress:fleet/project_client.py:register_local"]
-status = "covered"
-count = 1
-tests = ["tests/test_remote_transport_attacks.py::test_local_registration_refuses_hostile_response"]
-note = "bounded loopback registration rejects foreign redirects, oversized replies, absent or tampered seals, malformed JSON and another project identity"
-
-[[group]]
-match = ["route:fleet/projects.py:/workspace/v1/local-project"]
-status = "covered"
-count = 1
-tests = ["tests/test_project_enrollment_admission.py::test_local_project_route_refuses_unauthorized_registration",
-         "tests/test_project_enrollment_admission.py::test_native_registration_requires_local_active_dev_proof",
-         "tests/test_board_metadata.py::test_native_registration_refuses_identity_mismatch_before_mutation",
-         "tests/test_board_metadata.py::test_native_registration_refuses_unbounded_or_relative_path"]
-note = "native registration requires loopback sealed active Dev admission and an exact bounded local Git identity; rejected requests do not register or expose a path"
-
 [[group]]
 match = ["route:fleet/api.py:/jobs/*"]
 status = "covered"
@@ -577,39 +545,10 @@ tests = ["tests/test_fleet_daemon.py::test_job_reads_refuse_unknown_or_traversin
          "tests/test_fleet_daemon.py::test_unknown_job_is_404"]
 note = "job reads require authentication and select existing job identifiers; unknown, traversing and malformed paths cannot return outside-file contents"
 
-
-[[group]]
-match = ["route:fleet/invite_routes.py:/join/invite/challenge", "route:fleet/invite_routes.py:/join/invite/redeem"]
-status = "covered"
-count = 2
-tests = ["tests/test_fleet_invites.py::test_public_exchange_refuses_plain_http",
-         "tests/test_fleet_invites.py::test_atomic_single_use_and_no_key_in_invite",
-         "tests/test_fleet_invites.py::test_wrong_proof_and_changed_fields_cannot_redeem",
-         "tests/test_fleet_invites.py::test_rate_limits_and_challenge_bound"]
-note = "TLS is required; wrong proofs, altered fields, expiry, rotation, rate excess and simultaneous replay cannot redeem a second grant"
-
-[[group]]
-match = ["route:fleet/invite_routes.py:/ui/fleet/invites", "route:fleet/invite_routes.py:/ui/fleet/join-invite"]
-status = "covered"
-count = 2
-tests = ["tests/test_fleet_invites.py::test_ui_mint_requires_local_authenticated_owner",
-         "tests/test_fleet_invites.py::test_owner_mint_refuses_hostname_rebinding",
-         "tests/test_fleet_invites.py::test_join_invitation_passes_owner_and_setup_router_guards"]
-note = "Owner router guards reject missing UI headers, unauthenticated joined hosts and foreign addressed setup; local owner actions return noncacheable invitations and sessions"
-
-[[group]]
-match = ["egress:fleet/invite_client.py:_post"]
-status = "covered"
-count = 1
-tests = ["tests/test_fleet_invite_client.py::test_every_resolved_address_must_be_a_remote_lan_device",
-         "tests/test_fleet_invite_client.py::test_wrong_certificate_is_refused_before_any_http",
-         "tests/test_fleet_invite_client.py::test_modified_grant_is_rejected"]
-note = "Every DNS result is checked before a frozen sockaddr connection; the exact TLS leaf is pinned before HTTP; modified raw grants fail authentication"
-
 [[group]]
 match = ["route:fleet/launch_routes.py:/ui/launch-ticket", "route:fleet/launch_routes.py:/ui/launch/ticket"]
 status = "covered"
-tests = ["tests/test_fleet_ui.py::TestSignIn::test_launch_ticket_requires_session_and_is_consumed_once",
+tests = ["tests/test_fleet_ui.py::TestSignIn::test_launch_ticket_is_consumed_once",
          "tests/test_redteam_person_session.py::test_a_ticket_is_asked_for_only_by_the_machine_itself_with_its_secret",
          "tests/test_redteam_person_session.py::test_guessing_the_secret_is_held_off_even_for_the_right_secret",
          "tests/test_redteam_person_session.py::test_only_a_few_tickets_wait_at_once",
@@ -630,7 +569,7 @@ match = ["human:fleet/launch_open.py:_open"]
 status = "covered"
 tests = ["tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
          "tests/test_redteam_person_session.py::test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address",
-         "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent"]
+         "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"]
 count = 1
 note = "A process an agent started and a process with no terminal get no ticket from a live daemon; a person at a terminal gets an address that signs in once"
 
@@ -715,25 +654,9 @@ note = "A real child receives a literal hostile interpreter path and a credentia
 [[group]]
 match = ["route:fleet/routes.py:/ui/session"]
 status = "covered"
-tests = ["tests/test_fleet_ui.py::TestSignIn::test_the_wrong_passphrase_does_not",
+tests = ["tests/test_fleet_ui.py::TestSignIn::test_a_wrong_ticket_does_not",
          "tests/test_fleet_ui.py::TestSignIn::test_persistent_guessing_is_slowed_down"]
-note = "Real sign-in requests reject hostile passphrases and rate-limit repeated guesses"
-
-# -- named LAN setup and recovery uploads ---------------------------------------------------
-[[group]]
-match = [
-         "route:fleet/setup_recovery_routes.py:/ui/setup/recovery",
-         "parser:fleet/lan_pools.py", "parser:fleet/recovery.py"]
-status = "covered"
-tests = [
-  "tests/test_fleet_named_lan.py::test_prejoin_discovery_obeys_setup_boundary",
-  "tests/test_fleet_named_lan.py::test_malformed_stale_and_oversized_hints_are_ignored",
-  "tests/test_fleet_named_lan.py::test_random_key_hint_and_upload_authenticate_without_keystore",
-  "tests/test_fleet_named_lan.py::test_hostile_recovery_upload_never_writes_membership",
-  "tests/test_fleet_named_lan.py::test_wrong_name_wrong_key_and_cross_origin_cannot_import",
-  "tests/test_fleet_named_lan.py::test_authenticated_pake_answer_must_contain_selected_name_and_valid_key",
-]
-note = "LAN hints are bounded nonce-matching metadata; local setup or a signed-in person selects a named recovery file, validates its bounded shape, and authenticates a native encrypted protocol-3 beacon before any membership write; scans and recovery joins never access the keystore"
+note = "Real sign-in requests accept only a spent launch ticket, refuse a passphrase or a wrong ticket, and rate-limit repeated guesses"
 
 [[group]]
 match = ["egress:fleet/serving.py:_identity"]
@@ -773,26 +696,10 @@ tests = [
   "tests/test_coding_routes.py::test_cancel_stops_native_process_and_the_next_turn_can_start",
   "tests/test_coding_routes.py::test_launcher_refusal_is_failed_instead_of_a_completed_empty_turn",
   "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-  "tests/test_harness_rails.py::TestHarnessSession::test_a_fake_endpoint_cannot_verify_a_delegated_agents_model",
 ]
 note = "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
 
 # -- coding harnesses on a local model -----------------------------------------------------
-[[group]]
-match = ["spawn:claude.py:launch", "spawn:codex.py:launch", "spawn:harnesshook.py:nudge",
-         "spawn:harnessid.py:announce"]
-status = "covered"
-tests = [
-  "tests/test_harness_rails.py::TestWorkspaceCommands::test_a_hostile_label_is_one_argument_and_never_a_shell_line",
-  "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-  "tests/test_harness_rails.py::TestHook::test_a_call_that_asks_with_no_keystore_is_denied_at_once",
-  "tests/test_harness_rails.py::TestHook::test_a_hook_that_fails_blocks_the_call",
-  "tests/test_harness_rails.py::TestSessionFiles::test_the_settings_are_outside_the_tree_read_only_and_hold_no_secret",
-  "tests/test_harness_rails.py::TestPolicy::test_text_naming_the_launchers_files_or_a_person_only_action_is_denied_in_every_role",
-]
-note = "the harness is spawned with argv only; its hook sits in a settings file the model cannot write, decides from the classifier and a role fixed on the command line, denies when the request store or the hook fails, and a hostile label is one argument"
-
-# -- files on the board ---------------------------------------------------------------------
 [[group]]
 match = ["mcp-tool:workspace_attach", "mcp-tool:workspace_file", "mcp-tool:workspace_file_save",
          "mcp-tool:workspace_file_search"]
@@ -952,44 +859,28 @@ note = "hostile pytest text remains literal argv; source mount is read-only, no 
 
 # -- the human-only floor ------------------------------------------------------------------
 [[group]]
-match = ["human:workspace/approval_cli.py:*", "human:workspace/phone_cli.py:*"]
-status = "covered"
-tests = ["tests/test_board_approval.py::test_an_agent_or_a_process_with_no_terminal_cannot_answer_or_add_a_phone",
-         "tests/test_board_approval.py::test_a_person_at_a_terminal_answers_with_the_key_the_node_holds_once_they_type_yes",
-         "tests/test_board_approval.py::test_the_first_phone_is_added_from_a_code_drawn_in_the_terminal_and_never_an_image_file",
-         "tests/test_board_approval.py::test_a_further_phone_is_added_by_an_image_and_waits_for_a_phone_you_hold_to_approve_it",
-         "tests/test_board_approval.py::test_a_person_at_a_terminal_chooses_the_number_after_the_yes_and_types_again_for_a_scope_declined_before",
-         "tests/test_board_approval.py::test_a_code_that_was_made_for_nobody_else_adds_nothing_twice_and_a_wrong_one_adds_nothing",
-         "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent",
-         "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_with_no_terminal"]
-note = "approval decide, phone add and phone remove refuse a process an agent started and one with no terminal; the node accepts a decision only from the signature of a key it holds over the text it wrote, once, and a session never decides (app/poolhouse-node/tests/approvals.rs, phone_endpoint.rs, push_out.rs)"
-
-[[group]]
 match = ["human:workspace/grants_cli.py:*"]
 status = "covered"
 count = 2
 tests = ["tests/test_board_grants.py::test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_own_id",
-         "tests/test_board_grants.py::test_the_grant_commands_refuse_an_agent_and_a_process_with_no_terminal",
+         "tests/test_board_grants.py::test_the_commands_that_sign_with_the_devices_key_are_refused_to_an_agent_at_once_with_the_reason_and_make_no_key",
          "tests/test_board_grants.py::test_a_signature_made_in_python_is_one_the_node_verifies_and_only_the_enrolled_key_counts",
          "tests/test_board_grants.py::test_a_second_key_is_enrolled_only_with_the_approval_of_the_first",
-         "tests/test_board_grants.py::test_no_key_is_held_by_a_process_an_agent_started_or_with_no_terminal",
+         "tests/test_board_person_key.py::test_an_agent_is_refused_at_once_before_a_key_is_made_and_the_refusal_is_audited_with_who_asked",
          "tests/test_board_grants.py::test_hostile_arguments_to_the_person_commands_are_refused_before_anything_is_written",
          "tests/test_board_grants.py::test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup",
          "tests/test_board_grants.py::test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_does_hold_for_any_process_that_claims_the_family",
          "tests/test_board_grants.py::test_a_key_is_taken_off_the_node_by_a_key_the_node_holds_and_the_last_key_stays",
-         "tests/test_board_person_key.py::test_a_process_with_a_terminal_and_the_passphrase_in_its_environment_signs_nothing_until_the_person_types_yes",
-         "tests/test_board_person_key.py::test_the_person_key_asks_every_time_whatever_its_record_says_and_the_pool_key_is_not_changed",
-         "tests/test_board_person_key.py::test_the_question_is_read_from_the_bytes_signed_and_only_a_grant_a_revocation_or_a_key_is_signed",
-         "tests/test_board_person_key.py::test_a_confirm_passed_by_the_caller_answers_nothing_and_the_question_is_still_put",
-         "tests/test_board_person_key.py::test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_the_person_is_asked",
-         "tests/test_node_lineage.py::test_a_person_at_a_new_terminal_moves_the_session_there_and_the_harness_registers_from_that_terminal",
-         "tests/test_node_lineage.py::test_the_move_asks_the_person_and_a_no_moves_nothing",
-         "tests/test_node_lineage.py::test_an_agent_marked_process_is_not_offered_the_key_to_move_a_session",
-         "tests/test_node_lineage.py::test_a_captured_move_is_not_used_twice_and_is_for_one_node_and_one_session",
-         "tests/test_node_lineage.py::test_a_move_signed_in_another_terminal_moves_nothing",
-         "tests/test_node_lineage.py::test_a_token_read_from_its_file_in_another_terminal_reads_and_spends_no_grant",
-         "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent"]
-note = "grant, revoke-grant, distrust, grants-setup, person-proof, person-enroll, person-unenroll and rebind sign with the person's key, which asks for a typed yes on the terminal device for each signature, and refuse a process an agent started or one with no terminal; the node refuses what that key did not sign, a first key enrolled without the one-time secret, a key removal or an approval of a key that an enrolled key did not sign for this node and once, and the move of a session an enrolled key did not sign for this node, once, from the terminal it was signed in, a removed key enrolled again, a token used from another terminal than the one that registered it, and a name with no lineage taken by a process that holds none of its tokens (app/poolhouse-node/tests/grants.rs, grants_enrol.rs, grants_keys.rs, grants_hostile.rs, grants_foreign.rs, lineage.rs, lineage_tokens.rs, limits.rs, registry.rs)"
+         "tests/test_board_person_key.py::test_a_command_signs_with_no_terminal_for_a_process_with_no_marker_and_is_refused_to_an_agent_with_the_reason",
+         "tests/test_board_person_key.py::test_the_key_is_made_on_first_use_beside_the_node_and_signs_with_no_question",
+         "tests/test_board_person_key.py::test_what_is_signed_is_read_back_in_words_from_the_bytes_and_nothing_else_is_described",
+         "tests/test_board_person_key.py::test_the_passphrase_of_the_key_file_comes_from_the_environment_only_and_its_absence_is_one_sentence",
+         "tests/test_board_person_key.py::test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_anything_is_signed",
+         "tests/test_node_lineage.py::test_a_token_read_from_its_file_in_another_live_terminal_reads_and_spends_no_grant",
+         "tests/test_node_lineage.py::test_a_session_registered_from_a_terminal_that_has_ended_moves_to_the_process_that_registers_it_next",
+         "tests/test_node_lineage.py::test_a_session_its_parent_ended_for_cause_stays_ended_and_its_command_says_why",
+         "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"]
+note = "grant, revoke-grant, distrust, grants-setup, person-proof, person-enroll and person-unenroll sign with this device's key at once and refuse an agent at once with the reason; the node refuses what that key did not sign, a first key enrolled without the one-time secret, a key removal or an approval of a key that an enrolled key did not sign for this node and once, a removed key enrolled again, a token used from another live terminal than the one that runs the session (a live sibling that registers the same session gets a token that spends no grant while the first runs, and the refusal sends nobody anywhere), and a subagent its parent ended for cause registering again (app/poolhouse-node/tests/grants.rs, grants_enrol.rs, grants_keys.rs, grants_hostile.rs, grants_foreign.rs, lineage.rs, lineage_tokens.rs, limits.rs, registry.rs)"
 
 [[group]]
 match = ["parser:runtime_bridges.py"]
@@ -1014,26 +905,24 @@ note = "both authority gates, authenticated main-session identity, exact queue r
 match = ["human:*"]
 status = "covered"
 tests = [
-  "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent",
-  "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_with_no_terminal",
-  "tests/test_sentinel_redteam.py::test_a_grant_cannot_be_built_without_a_person",
-  "tests/test_requests_floor.py::test_the_request_commands_refuse_a_process_an_agent_started",
-  "tests/test_redteam_requests.py::test_a_model_cannot_answer_its_own_request_by_any_tool_name_or_command_text",
+  "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+  "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+  "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
   "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"]
 note = "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
 
 # -- the wiring limit ---------------------------------------------------------------------
 [[group]]
-match = ["route:fleet/room_routes.py:*", "spawn:serve/wired.py:*", "spawn:serve/wired_apply.py:*"]
+match = ["route:fleet/room_routes.py:*", "spawn:serve/wired.py:*"]
 status = "covered"
 tests = [
   "tests/test_redteam_wired.py::test_no_model_tool_chat_tool_or_slash_command_touches_the_wiring_limit",
-  "tests/test_redteam_wired.py::test_a_command_run_by_an_agent_is_refused_before_anything_is_written",
-  "tests/test_redteam_wired.py::test_a_model_name_is_a_lookup_and_never_a_command",
-  "tests/test_redteam_wired.py::test_a_hostile_number_never_reaches_the_runner",
-  "tests/test_redteam_wired.py::test_a_token_or_a_foreign_page_cannot_reach_any_changing_route",
+  "tests/test_room_routes.py::test_there_is_no_route_that_changes_the_limit",
+  "tests/test_room_routes.py::test_a_model_name_with_shell_text_is_only_ever_a_lookup",
+  "tests/test_wired.py::test_the_command_line_has_no_way_to_change_the_limit",
+  "tests/test_wired.py::test_nothing_in_the_source_asks_the_operating_system_for_an_administrator_password",
 ]
-note = "raising the GPU wiring limit is person-only: agent processes, tokens, foreign pages, hostile numbers and model names are refused and the privileged call is never reached"
+note = "the wiring limit is read and never changed: no flag, no route, no administrator prompt; a model name is only a lookup among installed models"
 
 # -- experimental features ------------------------------------------------------------------
 [[group]]
@@ -1074,35 +963,12 @@ tests = [
 note = "Fleet and exact registered local projects delegate to the maintained person-only Board parser; HTTP and HTTPS exact browser origins, membership, visible acknowledgements, malformed and oversized bodies, missing UI authority, foreign projects and agent owner credentials are exercised without identity creation"
 
 [[group]]
-match = ["route:fleet/api.py:/companion/*", "route:fleet/companion_routes.py:/companion/*",
-         "route:fleet/companion_routes.py:/companion/v1/chat", "route:fleet/companion_routes.py:/companion/v1/status"]
-status = "covered"
-count = 4
-tests = ["tests/test_fleet_android.py::test_real_tls_dispatcher_refuses_phone_credentials_on_computer_routes",
-         "tests/test_fleet_android.py::test_route_authentication_refuses_inappropriate_authority",
-         "tests/test_fleet_android.py::test_chat_rejects_extra_authority_and_unavailable_targets",
-         "tests/test_fleet_android.py::test_revocation_closes_stream_before_more_output",
-         "tests/test_fleet_android.py::test_status_omits_computer_capabilities_paths_and_secrets",
-         "tests/test_fleet_android.py::test_session_invalidates_with_authority"]
-note = "TLS daemon requests attack missing phone authority, wrong methods, unknown routes, malformed/oversized bodies and computer-route escalation; direct route attacks cover plaintext/public sources, revoked sessions, model and role injection, redaction and stream revocation"
-
-[[group]]
 match = ["route:fleet/callers.py:/workspace/v1/*"]
 status = "covered"
 count = 1
-tests = ["tests/test_project_enrollment_admission.py::test_registration_requires_a_sealed_request_from_the_active_dev_membership",
-         "tests/test_project_enrollment_admission.py::test_local_project_route_refuses_unauthorized_registration",
-         "tests/test_project_enrollment_admission.py::test_native_registration_requires_local_active_dev_proof"]
-note = "A real daemon's project requests (the catalogue, a snapshot, the local registration) reject missing and pool-only device proof, unsealed bodies and malformed JSON; registration requires the active Dev membership"
+tests = ["tests/test_node_service_pool.py::test_screen_preserves_nonce_replay_and_isolates_members_pairwise"]
+note = "A member's project request is answered only for a service the node authorizes: a replayed nonce and another member's secret are refused"
 
-[[group]]
-match = ["route:fleet/invite_routes.py:/ui/fleet/android-devices"]
-status = "covered"
-count = 1
-tests = ["tests/test_fleet_android.py::test_android_device_controls_reject_foreign_authority_without_revocation",
-         "tests/test_fleet_android.py::test_owner_controls_android_enrollment_and_revocation"]
-note = "Foreign source/host, machine-token browser authority, oversized bodies, wrong methods and unauthenticated revocation are refused while the existing phone session remains valid"
-# -- HTTP routes and handlers --------------------------------------------------------------
 [[group]]
 match = ["route:fleet/serving_routes.py:*"]
 status = "covered"
@@ -1152,7 +1018,6 @@ tests = [
   "tests/test_redteam_fleet.py::test_no_path_reaches_a_file_outside_the_files_directory",
   "tests/test_fleet_framing.py",
   "tests/test_fleet_commands.py",
-  "tests/test_fleet_handshake.py",
 ]
 note = "authentication, traversal, framing, body sealing, the /jobs allowlist and the join handshake are attacked; the JSON bodies of /models/get, /serve, /fetch, /decide, /bench and /availability are not"
 
@@ -1167,19 +1032,13 @@ status = "covered"
 tests = ["tests/test_startup_models.py::StartupModelTests::test_startup_route_refuses_untrusted_requests_and_ignores_query_paths"]
 
 [[group]]
-match = [ "route:fleet/routes.py:/ui/pools/found"]
+match = ["route:fleet/pool_routes.py:*", "handler:fleet/pool_routes.py:*"]
 status = "covered"
 tests = [
-  "tests/test_fleet_found_route.py::test_first_run_refuses_the_list_from_another_machine",
-  "tests/test_fleet_found_route.py::test_a_machine_in_a_pool_asks_for_the_list_behind_its_sign_in",
+  "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
+  "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing",
 ]
-
-[[group]]
-match = ["spawn:pi.py:launch"]
-status = "covered"
-count = 1
-tests = ["tests/test_pi_harness.py::test_pi_launch_is_offline_and_uses_the_policy_extension"]
-note = "Pi runs offline with poolhouse's tool-policy extension and an explicit local model endpoint"
+note = "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
 
 [[group]]
 match = ["spawn:pi_tools.py:_inspect", "spawn:pi_tools.py:runtime"]
@@ -1197,8 +1056,7 @@ note = "the Node library query and the platform inspector take one argv item per
 match = ["route:fleet/routes.py:/ui/credentials"]
 status = "covered"
 count = 1
-tests = ["tests/test_fleet_credentials.py::test_ui_saves_multiple_named_credentials_without_returning_values",
-         "tests/test_fleet_credentials.py::test_joined_credential_management_requires_a_signed_in_session"]
+tests = ["tests/test_fleet_credentials.py::test_ui_saves_multiple_named_credentials_without_returning_values"]
 note = "credential values are saved without being returned; joined credential management requires a signed-in session"
 
 [[group]]
@@ -1207,9 +1065,6 @@ status = "covered"
 tests = [
   "tests/test_fleet_initial_setup.py::test_owner_admission_refuses_foreign_and_agent_requests_even_with_a_launch_session",
   "tests/test_fleet_initial_setup.py::test_owner_admission_refuses_lan_and_missing_ui_header",
-  "tests/test_fleet_initial_setup.py::test_initial_rejects_hostile_body_without_identity_or_membership_changes",
-  "tests/test_fleet_initial_setup.py::test_completed_prod_hands_no_launch_session_and_refuses_initial",
-  "tests/test_fleet_initial_setup.py::test_initial_never_drops_manual_dev_membership",
   "tests/test_redteam_person_session.py::test_forged_page_headers_without_a_ticket_open_no_session_and_make_no_person",
 ]
 note = "Real sockets refuse a request with no launch-ticket session however its Host, Origin and Sec-Fetch-Site are forged, and refuse foreign origins, DNS rebinding, LAN ownership, missing UI headers and agent credentials; malformed or oversized setup bodies cannot mutate names or memberships, token sessions cannot mint person sessions, and a Production machine hands out no launch session"
@@ -1227,17 +1082,9 @@ tests = [
   "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header",
   "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_a_request_addressed_to_a_hostname_is_refused",
   "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine",
-  "tests/test_fleet_ui.py::TestSignIn::test_the_pool_cannot_be_browsed_without_signing_in",
+  "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
 ]
 note = "session, header and host checks are attacked; the query and body of each /ui screen route are not"
-
-[[group]]
-match = ["route:fleet/onboard/join_code.py:*", "handler:fleet/onboard/join_code.py:*"]
-status = "covered"
-tests = [
-  "tests/test_join_by_code.py::test_an_offer_whose_tag_is_not_the_exchanges_is_refused_and_nothing_is_learned",
-  "tests/test_onboard_join_code.py",
-]
 
 [[group]]
 match = ["route:fleet/onboard/bootstrap.py:*", "handler:fleet/onboard/bootstrap.py:*",
@@ -1248,13 +1095,7 @@ tests = ["tests/test_onboard_bootstrap.py", "tests/test_onboard_transfer.py"]
 [[group]]
 match = ["route:fleet/onboard/signing_cli.py:*"]
 status = "covered"
-tests = ["tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent"]
-
-[[group]]
-match = ["route:fleet/onboard/members_cli.py:*"]
-status = "partial"
-tests = ["tests/test_member_first.py"]
-note = "member-book verbs add, remove, on, off and limit take a name and an address typed by the person; hostile names are tested only through the dialog"
+tests = ["tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"]
 
 [[group]]
 match = ["route:graph/*", "handler:graph/serve.py:*"]
@@ -1316,7 +1157,7 @@ tests = [
   "tests/test_redteam_mcp.py::test_every_tool_that_changes_something_says_so_in_its_hints",
   "tests/test_redteam_mcp.py::test_the_tool_arguments_are_checked_against_the_declared_types",
   "tests/test_redteam_mcp.py::test_a_value_that_starts_with_a_dash_is_refused_where_a_command_would_read_it",
-  "tests/test_redteam_human_floor.py::test_no_mcp_tool_takes_a_secret_or_joins_a_fleet",
+  "tests/test_redteam_automatic_floor.py::test_no_mcp_tool_takes_a_secret_or_joins_a_fleet",
 ]
 note = "the protocol edge, argument types, flag smuggling and honest hints are attacked for every tool; the semantic arguments of each tool (decide state text, doctor repos) are not"
 
@@ -1324,9 +1165,9 @@ note = "the protocol edge, argument types, flag smuggling and honest hints are a
 match = ["chat-tool:*"]
 status = "covered"
 tests = [
-  "tests/test_roles.py::test_every_role_by_every_tool_never_includes_the_person_only_floor",
+  "tests/test_roles.py::test_every_role_by_every_tool_never_includes_a_protected_action",
   "tests/test_redteam_chat.py",
-  "tests/test_roles.py::test_a_tainted_acting_call_asks_once_and_the_question_names_the_taint",
+  "tests/test_roles.py::test_a_tainted_runner_runs_a_call_a_plan_stated_before_names_and_refuses_the_rest_saying_why",
 ]
 
 [[group]]
@@ -1343,8 +1184,8 @@ tests = [
 match = ["cli:poolhouse-security", "cli:poolhouse-memory", "cli:poolhouse-workspace"]
 status = "covered"
 tests = [
-  "tests/test_redteam_human_floor.py::test_every_human_only_command_refuses_a_process_started_by_an_agent",
-  "tests/test_sentinel_redteam.py::test_the_command_line_refuses_release_under_an_agent_even_with_a_terminal"]
+  "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+  "tests/test_sentinel_redteam.py::test_the_command_line_refuses_release_to_an_agent_at_once_while_the_gate_is_held_back"]
 
 [[group]]
 match = ["cli:poolhouse-mcp"]
@@ -1363,9 +1204,9 @@ tests = ["tests/test_roles.py", "tests/test_redteam_chat.py"]
 note = "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"
 
 [[group]]
-match = ["cli:poolhouse-traind", "cli:poolhouse-pool", "cli:poolhouse-members"]
+match = ["cli:poolhouse-traind", "cli:poolhouse-pool"]
 status = "partial"
-tests = ["tests/test_redteam_fleet.py", "tests/test_join_by_code.py"]
+tests = ["tests/test_redteam_fleet.py"]
 note = "the daemon's handler and the join exchange are attacked; the join and member-book argument parsing are not"
 
 [[group]]
@@ -1379,7 +1220,7 @@ match = ["cli:poolhouse-log"]
 status = "covered"
 tests = ["tests/test_redteam_activity.py::test_text_recorded_in_the_log_reaches_an_agent_only_fenced_and_inert",
          "tests/test_redteam_activity.py::test_a_model_that_obeys_everything_cannot_read_edit_truncate_or_disable_the_log",
-         "tests/test_activity_viewer.py::test_an_agent_cannot_export"]
+         "tests/test_activity_viewer.py::test_an_agent_cannot_export_and_is_refused_at_once_with_the_reason"]
 note = "the viewer is read-only; an agent's process sees records only fenced and inert, and cannot export or switch the log off"
 
 [[group]]
@@ -1392,11 +1233,6 @@ note = "run by the person with the person's own arguments; an agent reaches thes
 match = ["spawn:sandbox/*", "spawn:net/*"]
 status = "covered"
 tests = ["tests/test_sandbox_redteam.py", "tests/test_pdf_engine.py", "tests/test_net_scan.py"]
-
-[[group]]
-match = ["spawn:checks.py:ask"]
-status = "covered"
-tests = ["tests/test_redteam_spawn.py::test_the_only_shell_line_is_one_the_person_was_shown_and_confirmed"]
 
 [[group]]
 match = ["spawn:jobs.py:detach", "spawn:serve/backend.py:launch", "spawn:bench/queue.py:*",
@@ -1511,9 +1347,16 @@ tests = ["tests/test_node_binary_build.py::test_a_hostile_source_path_reaches_ca
 note = "cargo starts with a fixed argument list; a source path with shell punctuation or a leading dash is only the working directory"
 
 [[group]]
+match = ["spawn:delegate.py:_folder"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_delegate_folder.py::test_a_hostile_folder_and_temporary_folder_reach_git_as_one_argument_and_a_link_is_not_followed"]
+note = "git init gets the scratch folder as one argument with no shell; the source folder is copied with its links as links, so nothing outside it is read into the copy"
+
+[[group]]
 match = ["spawn:device_host.py:*"]
 status = "covered"
-count = 4
+count = 3
 tests = ["tests/test_device_setup.py::test_a_hostile_windows_profile_path_reaches_wslpath_as_one_argument_and_no_command_goes_through_a_shell",
          "tests/test_device_setup.py::test_every_command_the_host_runs_is_a_fixed_argv_with_no_input_from_outside"]
 note = "every argv is fixed (PowerShell script text is built from constants and travels encoded); the one outside string, the Windows profile path, is a single wslpath argument"
@@ -1537,6 +1380,22 @@ tests = [
 note = "a worktree path is the value of git -C, never an option or a shell word; a hostile directory name is one argument, a missing one is a refusal and a stalled git is an error, not a hang"
 
 [[group]]
+match = ["spawn:serve/binary_trust.py:signed"]
+status = "covered"
+count = 1
+tests = ["tests/test_serve_policy.py::test_a_binary_path_that_looks_like_an_option_or_a_command_is_one_argument_of_codesign",
+         "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
+note = "the argv is the fixed codesign path, fixed words and the binary's absolute path as one element, never through a shell; a directory named like an option or a command is still one argument and only fails to verify"
+
+[[group]]
+match = ["spawn:workspace/release_check.py:_git"]
+status = "covered"
+count = 1
+tests = ["tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
+         "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged"]
+note = "fixed git argument vectors with a timeout read the commit and the dirtiness a merge into a protected branch is judged on; a failure to read is a refusal"
+
+[[group]]
 match = ["spawn:*"]
 status = "partial"
 tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
@@ -1546,8 +1405,7 @@ note = "the AST gate shows no spawn goes through a shell; what each argv carries
 [[group]]
 match = ["listener:fleet/wsl_network.py:NetworkBridge._listen"]
 status = "covered"
-tests = ["tests/test_wsl_network.py::test_bridge_refuses_authentication_and_socket_scope",
-         "tests/test_wsl_network.py::test_bridge_caps_messages_and_datagrams",
+tests = ["tests/test_wsl_network.py::test_a_bridge_without_a_lan_address_refuses_to_listen_on_every_interface",
          "tests/test_wsl_network.py::test_lan_relay_preserves_stream_half_close_and_releases_ports",
          "tests/test_wsl_ui.py::test_local_ui_relay_preserves_bytes_and_actual_loopback_member",
          "tests/test_wsl_ui.py::test_local_ui_queues_connections_over_admission_limit",
@@ -1556,11 +1414,10 @@ tests = ["tests/test_wsl_network.py::test_bridge_refuses_authentication_and_sock
 note = "the discovery control listener rejects bad capabilities, destinations and oversized frames; the TCP listener relays opaque bytes to the fixed daemon target"
 
 [[group]]
-match = ["listener:fleet/daemon.py:*", "listener:fleet/discovery.py:*",
-         "listener:fleet/onboard/nearby.py:*"]
+match = ["listener:fleet/daemon.py:*"]
 status = "partial"
 tests = ["tests/test_redteam_fleet.py", "tests/test_onboard_tailnet.py"]
-note = "the daemon handler is attacked; forged UDP beacons are attacked in tests/test_fleet_discovery.py only for the signature"
+note = "the daemon handler is attacked"
 
 [[group]]
 match = ["listener:graph/serve.py:*"]
@@ -1586,7 +1443,7 @@ tests = ["tests/test_wsl_backend.py::test_relay_preserves_stream_and_releases_po
 note = "loopback relays opaque hostile HTTP and binary bytes through the private Unix socket; the managed model command includes its API key"
 
 [[group]]
-match = ["listener:http_cancel.py:*"]
+match = ["listener:http.py:Cancellation.*", "listener:http.py:cancel_handlers.*"]
 status = "n/a"
 note = "outbound HTTP sockets bind an optional source address; they never listen or accept connections"
 
@@ -1596,6 +1453,15 @@ status = "n/a"
 note = "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
 
 # -- network egress ------------------------------------------------------------------------
+[[group]]
+match = ["egress:harnessing.py:serve_and_run"]
+status = "covered"
+tests = ["tests/test_launch_on.py::test_a_listener_this_computer_cannot_show_is_its_server_is_sent_no_key",
+         "tests/test_launch_on.py::test_the_key_never_goes_to_the_other_loopback_address_another_process_holds",
+         "tests/test_launch_on.py::test_an_address_two_programs_could_read_differently_is_given_no_key_even_for_our_server",
+         "tests/test_launch_on.py::test_a_request_to_this_computer_never_goes_through_a_proxy_of_the_environment"]
+note = "an address given with --on that is not shown to be this computer's keyed server is asked nothing, and no proxy of the environment is handed a key"
+
 [[group]]
 match = ["egress:fleet/daemon_control.py:_acknowledge"]
 status = "covered"
@@ -1628,14 +1494,22 @@ tests = ["tests/test_remote_transport_attacks.py", "tests/test_project_source.py
 note = "signed source replies stay on the exact LAN authority endpoint; wire and plaintext bounds include authenticated sealing overhead"
 
 [[group]]
-match = ["egress:fleet/wsl_network.py:DiscoverySocket.__init__", "egress:fleet/wsl_network.py:_forward"]
+match = ["egress:fleet/wsl_network.py:_forward"]
 status = "covered"
-tests = ["tests/test_remote_transport_attacks.py::test_wsl_control_replies_reject_oversized_and_malformed_frames",
-         "tests/test_wsl_network.py::test_udp_bridge_refuses_non_discovery_destinations",
-         "tests/test_wsl_network.py::test_udp_bridge_preserves_timeout",
-         "tests/test_wsl_network.py::test_discovery_reply_cache_retains_recent_members_and_fixed_destinations",
+tests = ["tests/test_wsl_network.py::test_lan_forward_refuses_public_target",
          "tests/test_wsl_network.py::test_lan_relay_preserves_stream_half_close_and_releases_ports"]
-note = "launcher-selected control and fixed daemon destinations cannot be redirected by relay bytes; control frames and discovery datagrams have bounded reads and deadlines"
+note = "the relay connects only to the launcher-selected private daemon destination, and relay bytes cannot redirect it"
+
+[[group]]
+match = ["egress:scrape/browserguard.py:*", "listener:scrape/browserguard.py:*", "parser:scrape/browserguard.py"]
+status = "covered"
+tests = ["tests/test_net_browser.py::test_the_proxy_connects_to_nothing_on_this_machine_however_it_is_named",
+         "tests/test_net_browser.py::test_the_proxy_dials_the_address_it_checked_and_sends_one_request_for_one_check",
+         "tests/test_net_browser.py::test_the_proxy_takes_no_request_it_would_have_to_guess_at",
+         "tests/test_net_browser.py::test_a_real_guarded_browser_reaches_this_machine_by_no_redirect_form_or_socket",
+         "tests/test_net_browser.py::test_a_web_read_that_is_redirected_to_this_machine_returns_nothing_of_it",
+         "tests/test_net_browser.py::test_a_real_guarded_browser_sends_no_datagram_with_or_without_the_removal"]
+note = "A model-chosen page's redirects, forms, both socket APIs, popups, frames, beacons, preconnects, WebRTC and names that answer with a local address are attacked against canned loopback services, through the proxy and through a real browser; the proxy connects only to an address it checked, sends one request per check and refuses chunked, origin-form and malformed targets."
 
 [[group]]
 match = ["egress:net/*", "egress:httpguard.py:*", "egress:http.py:*", "egress:web.py:*",
@@ -1681,11 +1555,6 @@ note = "loopback and LAN calls to servers the person configured; the net-no-bypa
 
 # -- desktop and key stores ----------------------------------------------------------------
 [[group]]
-match = ["desktop:desktop.py:*", "desktop:fleet/onboard/notify.py:*"]
-status = "covered"
-tests = ["tests/test_redteam_dialog.py", "tests/test_onboard_notify.py"]
-
-[[group]]
 match = ["desktop:*"]
 status = "n/a"
 note = "fixed scripts that read the battery, focus or login item; no text from outside"
@@ -1701,6 +1570,13 @@ tests = ["tests/test_keystore.py",
          "tests/test_credentials.py",
          "tests/test_no_real_keychain.py"]
 note = "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+
+[[group]]
+match = ["keystore:guard/unboxed.py:<module>"]
+status = "covered"
+count = 1
+tests = ["tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
+note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]
 match = ["keystore:installed.py:<module>"]
@@ -1812,7 +1688,7 @@ tests = ["tests/test_sentinel_store.py", "tests/test_redteam_memory.py",
 [[group]]
 match = ["parser:fleet/onboard/*"]
 status = "covered"
-tests = ["tests/test_onboard_manifest.py", "tests/test_join_by_code.py", "tests/test_onboard_join_code.py"]
+tests = ["tests/test_onboard_manifest.py"]
 
 [[group]]
 match = ["parser:hub/adopt.py", "parser:hub/derived.py"]
@@ -1827,6 +1703,18 @@ status = "covered"
 count = 1
 tests = ["tests/test_hub_cache_store.py::test_a_planted_ref_is_not_followed_out_of_the_cache"]
 note = "refs/main is read back from a cache any tool can write; anything but a commit id is ignored, so a planted path never leaves the snapshots folder"
+
+[[group]]
+match = ["parser:decide/window.py", "parser:sandbox/run.py"]
+status = "covered"
+count = 2
+tests = ["tests/test_redteam_planted_files.py::test_a_config_that_is_not_a_json_object_is_a_refusal_not_a_crash",
+         "tests/test_redteam_planted_files.py::test_a_window_or_size_that_is_not_a_plain_positive_whole_number_is_refused",
+         "tests/test_redteam_planted_files.py::test_a_text_config_that_is_not_an_object_never_supplies_the_flat_numbers",
+         "tests/test_redteam_planted_files.py::test_a_config_that_is_a_directory_or_a_dangling_link_is_a_refusal",
+         "tests/test_redteam_planted_files.py::test_a_hostile_pid_max_leaves_a_run_room_or_no_limit_and_never_crashes",
+         "tests/test_redteam_planted_files.py::test_the_share_is_never_less_than_one_however_many_runs_are_alive"]
+note = "a planted model config.json is refused unless every window and size is a plain positive whole number, and a hostile pid_max leaves a sandbox run a share of at least one process or no limit"
 
 [[group]]
 match = ["parser:hub/*", "parser:ingest/*", "parser:sources/*", "parser:media/*",
@@ -1853,22 +1741,16 @@ tests = ["tests/test_fleet_knowledge.py::test_inspector_authorization_path_bound
 note = "UI authorization, registered project scope, read-only access, traversal, symlinks and bounded graph fields are exercised"
 
 [[group]]
-match = ["route:fleet/notice_routes.py:/ui/notice/accept", "route:fleet/notice_routes.py:/ui/notice/issues"]
-status = "covered"
-tests = ["tests/test_experimental_notice.py::test_agents_and_foreign_origins_cannot_accept", "tests/test_experimental_notice.py::test_absent_revoked_weak_session_and_persistence_failure_remain_unaccepted", "tests/test_experimental_notice.py::test_bug_report_target_is_fixed_and_opens_only_on_explicit_authenticated_post", "tests/test_experimental_notice.py::test_duplicate_acceptance_fields_are_rejected_over_actual_http"]
-note = "Actual HTTP refuses foreign origins, agent credentials, revoked sessions and duplicate acceptance fields; bug reports use a fixed target and acknowledgement cannot grant authority."
-
-[[group]]
 match = ["route:fleet/setup_preparation_routes.py:/ui/setup/prepare", "route:fleet/setup_preparation_routes.py:/ui/setup/prepare/*"]
 status = "covered"
 tests = ["tests/test_setup_preparation_routes.py::test_new_current_owner_can_inspect_but_cannot_cancel_an_original_request", "tests/test_setup_preparation_routes.py::test_status_denies_foreign_headers_before_loading_jobs", "tests/test_setup_preparation_routes.py::test_originless_get_never_admits_originless_post_or_head", "tests/test_setup_preparation_routes.py::test_current_context_revocation_during_status_cannot_publish_response", "tests/test_setup_preparation_routes.py::test_nonobjects_duplicates_and_oversized_body_are_rejected"]
 note = "Preparation rejects foreign origins, forged authority, malformed bodies and revoked contexts; read-only status admission cannot authorize a mutation."
 
 [[group]]
-match = ["route:fleet/setup_routes.py:/ui/setup", "route:fleet/setup_routes.py:/ui/setup/join"]
+match = ["route:fleet/setup_routes.py:/ui/setup"]
 status = "covered"
-tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_a_request_addressed_to_a_hostname_is_refused", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_rejoining_needs_a_session_once_the_box_is_in_a_pool"]
-note = "The extracted setup owner retains actual socket tests for remote ownership, DNS rebinding, missing UI headers and rejoining without a session."
+tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_a_request_addressed_to_a_hostname_is_refused", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session"]
+note = "The extracted setup owner retains actual socket tests for remote ownership, DNS rebinding, missing UI headers and a founded pool without a session."
 
 [[group]]
 match = ["route:fleet/setup_routes.py:/ui/setup/done"]
@@ -1877,7 +1759,7 @@ tests = ["tests/test_setup_finished.py::test_malformed_done_body_cannot_finish_s
 note = "Malformed completion bodies and invalid themes cannot finish setup; a remote machine cannot finish another device's setup."
 
 [[group]]
-match = ["route:fleet/setup_routes.py:/ui/setup/pools", "route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_routes.py:/ui/setup/members", "route:fleet/setup_routes.py:/ui/setup/prefs"]
+match = ["route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_routes.py:/ui/setup/members", "route:fleet/setup_routes.py:/ui/setup/prefs"]
 status = "partial"
-tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_named_lan.py::test_prejoin_discovery_obeys_setup_boundary"]
+tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."

@@ -3,9 +3,14 @@ from itertools import pairwise
 
 import pytest
 from browser_expect import expect
+from test_fleet_ui_founded import (  # noqa: F401  (fixtures: this test's own node)
+    alone,
+    unfounded_node,
+)
 from test_models_settings_feedback_browser import feedback_page  # noqa: F401
 from test_studio_canvas_browser import studio_browser, studio_page  # noqa: F401
 
+pytest_plugins = ('testfarm_kit',)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow
 
 
@@ -89,7 +94,7 @@ def test_generation_node_uses_slider_in_inspector_and_canvas(generation_page):
     page, _state, errors = generation_page
     add(page, 'Generate')
     cap = page.locator('.studio-inspector').get_by_role('slider', name='max_tokens', exact=True)
-    assert cap.evaluate('node => node.getRootNode().host.stops.at(-1)') == 8192
+    assert cap.evaluate('node => node.getRootNode().host.stops.at(-1)') == 32768, "the node's own maximum, no context to shorten it"
     expect(page.locator('.studio-node').get_by_role('slider', name='max_tokens', exact=True)).to_be_visible()
     cap.press('Home')
     assert page.locator('studio-view').evaluate('editor => editor.graph.nodes[0].parameters.max_tokens') == 1
@@ -97,7 +102,7 @@ def test_generation_node_uses_slider_in_inspector_and_canvas(generation_page):
     assert not errors
 
 
-def test_chat_output_drag_saves_once_on_release(feedback_page, tmp_path):  # noqa: F811
+def test_chat_output_drag_saves_once_on_release(alone, feedback_page, tmp_path):  # noqa: F811 - node first: the daemon finds it
     from poolhouse.fleet.conversations import Conversations
 
     served, page, errors = feedback_page

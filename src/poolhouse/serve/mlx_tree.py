@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, hub
+from poolhouse import home, hub, provision
 from poolhouse.hub import room
 from poolhouse.hub.modelfile import safetensors_header
 from poolhouse.serve import kvcache, python_runtime
@@ -80,14 +80,9 @@ def resident_bytes(where: Path | None) -> int:
     return held
 
 
-def kv_bytes(config: Mapping[str, Any], context: int, bits: int | None) -> tuple[int, int, int]:
-    """``(bytes, attention layers, layers)`` of the KV cache for ``context`` tokens.
-
-    Only attention layers keep a KV cache; a recurrent layer's state is not quantised and not
-    counted here. A ``bits``-bit cache stores ``bits / 8`` bytes a value plus a 16-bit scale
-    and bias per ``GROUP_SIZE`` values; ``None`` is f16, 2 bytes. 0 bytes when the config does
-    not say how wide the heads are.
-    """
+def attention_shape(config: Mapping[str, Any]) -> tuple[int, int, int, int]:
+    """``(attention layers, layers, KV heads, head width)`` a model's config says; 0 where it does
+    not say. Only attention layers keep a KV cache; a recurrent layer's state is not counted."""
     text = config.get("text_config") or config
     layers = int(text.get("num_hidden_layers") or 0)
     kinds = text.get("layer_types")
@@ -101,6 +96,17 @@ def kv_bytes(config: Mapping[str, Any], context: int, bits: int | None) -> tuple
     width = int(text.get("head_dim") or 0)
     if not width and text.get("num_attention_heads"):
         width = int(text.get("hidden_size") or 0) // int(text["num_attention_heads"])
+    return each, layers, heads, width
+
+
+def kv_bytes(config: Mapping[str, Any], context: int, bits: int | None) -> tuple[int, int, int]:
+    """``(bytes, attention layers, layers)`` of the KV cache for ``context`` tokens.
+
+    A ``bits``-bit cache stores ``bits / 8`` bytes a value plus a 16-bit scale and bias per
+    ``GROUP_SIZE`` values; ``None`` is f16, 2 bytes. 0 bytes when the config does not say how
+    wide the heads are.
+    """
+    each, layers, heads, width = attention_shape(config)
     per_value = 2.0 if not bits else bits / 8 + 4 / 64
     return int(2 * each * heads * width * context * per_value), each, layers
 
@@ -156,7 +162,7 @@ class MlxTreeBackend(ServerBackend):
                 "--kv-bits", str(kvcache.effective(spec).bits or 0)]
         if kind in ("dflash", "mtp"):
             argv += ["--drafter-model", str(spec.draft).removeprefix(PREFIX)]
-        return argv
+        return argv + [one for one in spec.extra_args if one == "--ngram-rows"]
 
     def start(self, spec: ServerSpec, *, lease: Lease, timeout: float = 300.0,
               **starting: bool) -> ServerInfo:
@@ -167,6 +173,11 @@ class MlxTreeBackend(ServerBackend):
         """
         argv = self.command(spec)
         claim_port(spec, lease)
+        if python_runtime.source_checkout():   # the server runs in this environment: its libraries are put here first
+            try:
+                provision.ensure("spec", "mlx", "mlx_lm", "mlx_vlm")
+            except ImportError as exc:
+                raise ServerFailed(str(exc)) from exc
         if starting.get("preflight", True):
             report = report_for(spec, limit_bytes=room())
             if not report.ok:

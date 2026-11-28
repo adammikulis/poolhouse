@@ -7,7 +7,6 @@ from dataclasses import replace
 import pytest
 
 from poolhouse import sandbox
-from poolhouse.sandbox.bubblewrap import arguments
 from poolhouse.sandbox.seatbelt import profile
 
 pytest_plugins = ["tests.sandbox_kit"]
@@ -94,13 +93,6 @@ def test_final_profile_exclusions_override_allows_and_freeze_read_secrets(tmp_pa
     assert '(deny file-write-unlink (literal ' in text
 
 
-@pytest.mark.parametrize("field", ["deny_read", "deny_write"])
-def test_bubblewrap_fails_closed_for_exclusion_policies(tmp_path, field):
-    held = sandbox.Policy(**{field: (str(tmp_path / "future"),)}).validated()
-    with pytest.raises(sandbox.PolicyError, match="cannot enforce"):
-        arguments(held, "/bin/sh")
-
-
 def test_native_exclusions_preserve_sibling_edits_and_deny_secret_reads(tmp_path, seatbelt):
     from tests.sandbox_kit import policy
 
@@ -184,11 +176,11 @@ def test_backend_revalidates_aliases_created_after_policy_validation(tmp_path):
 
 
 def test_exclusions_cannot_be_downgraded_to_unsandboxed_execution(tmp_path):
-    from poolhouse.sandbox.container import Container
+    from tests.sandbox_kit import AbsentBackend
 
     marker = tmp_path / "ran"
     held = sandbox.Policy(deny_write=(str(tmp_path / "control"),))
     with pytest.raises(sandbox.PolicyError, match="cannot run without"):
-        sandbox.run(["/usr/bin/touch", str(marker)], held, via=Container(),
+        sandbox.run(["/usr/bin/touch", str(marker)], held, via=AbsentBackend(),
                     unsandboxed=sandbox.AllowUnsandboxed("requested fallback"))
     assert not marker.exists()

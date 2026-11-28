@@ -1,7 +1,7 @@
 """A llama-server poolhouse did not start is reported, counted, and adopted only on request.
 
 Adoption is off until ``POOLHOUSE_ADOPT_UNMANAGED`` or the ``adopt_unmanaged`` limit says
-``auto`` or ``ask``. Even then the listener is identified before anything is sent to it. The
+``auto``; there is no mode that asks anybody. Even then the listener is identified before anything is sent to it. The
 hostile listener below is a real process that answers like llama-server on loopback; the
 checks that refuse it read the real process table.
 """
@@ -20,10 +20,10 @@ import pytest
 
 from poolhouse import gate, limits
 from poolhouse.http import Server
+from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import admission, unmanaged
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Broker
-from poolhouse.serve.leases import lease_file, recorded_servers
 from poolhouse.serve.manager import ServerManager, stop_all_servers
 from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import pid_exists
@@ -58,12 +58,12 @@ def served():
 def test_adoption_is_off_unless_it_is_asked_for(monkeypatch):
     monkeypatch.delenv(unmanaged.ENV, raising=False)
     assert unmanaged.mode() == "off"
-    limits.changed(adopt_unmanaged="ask")
-    assert unmanaged.mode() == "ask"
-    monkeypatch.setenv(unmanaged.ENV, "auto")
-    assert unmanaged.mode() == "auto", "the environment wins over the limits file"
+    limits.changed(adopt_unmanaged="auto")
+    assert unmanaged.mode() == "auto"
+    monkeypatch.setenv(unmanaged.ENV, "off")
+    assert unmanaged.mode() == "off", "the environment wins over the limits file"
     monkeypatch.setenv(unmanaged.ENV, "sometimes")
-    assert unmanaged.mode() == "ask", "a word that is not a mode is ignored"
+    assert unmanaged.mode() == "auto", "a word that is not a mode is ignored"
     monkeypatch.delenv(unmanaged.ENV)
     limits.changed(adopt_unmanaged="sometimes")
     assert unmanaged.mode() == "off"
@@ -172,7 +172,7 @@ def test_a_llama_server_is_counted_against_the_memory_and_listed_as_unmanaged(
     try:
         broker.adopt()
         with pytest.raises(admission.AdmissionRefused, match=f"unmanaged.51000.{process.pid}"):
-            broker.start(ServerSpec(model=weights, port=free_port()), timeout=5)
+            broker.start(ServerSpec(context=4096, model=weights, port=free_port()), timeout=5)
         process.kill()
         process.wait()
         assert not [lease for lease in serve_leases.listing()["leases"] if lease["tag"].startswith("unmanaged.")]
@@ -186,7 +186,7 @@ def lease_beside(tmp_path, served_port: int, *, model: str, roam: bool, state=No
     told: list[str] = []
     manager.say = told.append
     return manager, told, lambda: manager.lease(
-        ServerSpec(model=model, port=served_port), roam=roam, preflight=False)
+        ServerSpec(context=4096, model=model, port=served_port), roam=roam, preflight=False)
 
 
 def test_by_default_a_busy_port_with_an_unmanaged_server_is_left_alone(served, tmp_path,
@@ -242,7 +242,7 @@ def test_adopted_servers_survive_every_way_poolhouse_stops_servers(served, tmp_p
     monkeypatch.setattr(unmanaged, "listener", listener_of(pid=process.pid))
     manager = ServerManager(FakeBackend(), state_file=lease_file())
     try:
-        manager.lease(ServerSpec(model="model.gguf", port=fake.port), roam=False, preflight=False)
+        manager.lease(ServerSpec(context=4096, model="model.gguf", port=fake.port), roam=False, preflight=False)
         from poolhouse.serve import ops
         from poolhouse.serve.reclaim import _recorded
 
@@ -293,23 +293,16 @@ def test_auto_does_not_adopt_a_server_serving_something_else(served, tmp_path, m
     assert any("not adopting" in line and "model" in line for line in told)
 
 
-def test_ask_adopts_only_when_the_confirm_hook_says_yes(served, tmp_path, monkeypatch):
+def test_ask_is_not_a_mode_so_nothing_waits_for_a_confirmation(served, tmp_path, monkeypatch):
     fake, process = served(), sleeping()
     monkeypatch.setenv(unmanaged.ENV, "ask")
     monkeypatch.setattr(unmanaged, "listener", listener_of(pid=process.pid))
-    asked: list[str] = []
     try:
         manager, _, lease = lease_beside(tmp_path, fake.port, model="model.gguf", roam=True)
-        assert lease().port != fake.port, "no hook set: nothing is adopted"
-
-        manager.confirm = lambda what: asked.append(what) or False
+        assert unmanaged.mode() == "off"
+        assert not hasattr(manager, "confirm")
         assert lease().port != fake.port
-        assert asked and str(process.pid) in asked[0] and str(fake.port) in asked[0]
         assert recorded_servers(tmp_path / "servers.json").get(fake.port) is None
-
-        manager.confirm = lambda what: True
-        assert lease().port == fake.port
-        assert recorded_servers(tmp_path / "servers.json")[fake.port]["unmanaged"]
     finally:
         process.kill()
         process.wait()

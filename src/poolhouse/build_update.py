@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import devbranch, node_pool, person, runtime, runtime_store
+from poolhouse import caller, devbranch, node_pool, runtime, runtime_store
 from poolhouse.activity import writer
 from poolhouse.fleet import updates
 from poolhouse.lock import held_by
@@ -163,7 +163,7 @@ def _record(result: Result, cause: str, fails: int, next_at: float, now: float) 
 
 def _audit(result: Result, agent: str = "") -> Result:
     writer.record(KIND, actor=f"agent:{agent}" if agent else None, subject=str(runtime_store.selection().get("commit", "")), outcome=result.action,
-                  meta={"command": "update", "agent": agent, "person": not person.marked(), "detail": result.detail[:150]})
+                  meta={"command": "update", "agent": agent, "person": not caller.marked(), "detail": result.detail[:150]})
     return result
 
 

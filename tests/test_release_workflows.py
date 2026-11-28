@@ -8,6 +8,9 @@ not by the pull request triggering it.
 
 from __future__ import annotations
 
+import ast
+import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -95,15 +98,73 @@ def test_no_checkout_takes_its_ref_from_an_input(step):
     assert "inputs." not in str((step.get("with") or {}).get("ref", ""))
 
 
-def test_concurrent_runs_of_one_ref_share_a_group():
-    assert CI["concurrency"]["group"] == "ci-${{ github.ref }}"
+def test_development_pushes_have_their_own_concurrency_group():
+    assert CI["concurrency"]["group"] == (
+        "ci-${{ github.ref }}${{ github.event_name == 'push' && github.ref == 'refs/heads/0.3dev' && ':push' || '' }}")
 
 
 @pytest.mark.parametrize("name", ["ci.yml", "release-dry-run.yml", "pool-check.yml"])
-def test_only_a_superseded_pull_request_run_is_cancelled(name):
-    """A newer push cancels the older run of a pull request and no run of any other event."""
+def test_only_superseded_pull_requests_and_ci_development_pushes_are_cancelled(name):
     concurrency = read(name)["concurrency"]
-    assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    expected = ("${{ github.event_name == 'pull_request' || "
+                "(github.event_name == 'push' && github.ref == 'refs/heads/0.3dev') }}"
+                if name == "ci.yml" else "${{ github.event_name == 'pull_request' }}")
+    assert concurrency["cancel-in-progress"] == expected
+
+
+def concurrency_expression(expression, event, ref):
+    # Interpret only the literal, equality and short-circuit operations used by
+    # the exact pinned expressions, without executing workflow text as Python.
+    source = expression.replace("github.event_name", "event").replace("github.ref", "ref")
+
+    def value(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return {"event": event, "ref": ref}[node.id]
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+            return value(node.left) == value(node.comparators[0])
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+            result = value(node.values[0])
+            for operand in node.values[1:]:
+                if (isinstance(node.op, ast.And) and not result) or (isinstance(node.op, ast.Or) and result):
+                    return result
+                result = value(operand)
+            return result
+        raise AssertionError("unsupported concurrency expression")
+
+    return value(ast.parse(source.replace("&&", " and ").replace("||", " or ").strip(), mode="eval").body)
+
+
+def concurrency_group(event, ref):
+    return re.sub(r"\$\{\{ (.*?) \}\}",
+                  lambda match: str(concurrency_expression(match[1], event, ref)), CI["concurrency"]["group"])
+
+
+@pytest.mark.parametrize(("incoming", "existing", "ref", "cancelled"), [
+    ("push", "push", "refs/heads/0.3dev", True),
+    ("push", "workflow_dispatch", "refs/heads/0.3dev", False),
+    ("push", "schedule", "refs/heads/0.3dev", False),
+    ("workflow_dispatch", "push", "refs/heads/0.3dev", False),
+    ("pull_request", "pull_request", "refs/pull/42/merge", True),
+    ("push", "push", "refs/heads/main", False),
+    ("push", "push", "refs/heads/release-please--branches--main", False),
+    ("push", "push", "refs/heads/otherdev", False),
+    ("push", "push", "refs/tags/0.3dev", False),
+    ("schedule", "schedule", "refs/heads/main", False),
+])
+def test_supersession_preserves_other_event_runs(incoming, existing, ref, cancelled):
+    expression = CI["concurrency"]["cancel-in-progress"][3:-3]
+    cancel = concurrency_expression(expression, incoming, ref)
+    same_group = concurrency_group(incoming, ref) == concurrency_group(existing, ref)
+    assert bool(cancel and same_group) is cancelled
+
+
+def test_development_push_group_cannot_collide_with_a_literal_branch_suffix():
+    # A colon cannot occur inside a Git ref; a hyphen could alias another branch.
+    current = concurrency_group("push", "refs/heads/0.3dev")
+    assert current != concurrency_group("workflow_dispatch", "refs/heads/0.3dev-push")
+    assert current != concurrency_group("push", "refs/heads/0.3dev-push")
 
 
 def test_a_shard_that_hangs_ends_within_thirty_minutes():
@@ -454,10 +515,80 @@ def test_the_smoke_screenshots_are_not_published():
     assert uploads and all(cleared < i for i in uploads)
 
 
-def test_a_development_push_does_not_run_the_full_suite():
-    """The shards, the required test check and the Windows job run on a pull request, the nightly schedule, a
-    dispatch and a push to main; a push to a development branch runs only the jobs without such a condition."""
-    for job in ("shards", "test", "windows"):
-        condition = CI["jobs"][job]["if"]
-        assert "github.event_name != 'push'" in condition and "refs/heads/main" in condition, (job, condition)
-    assert "if" not in CI["jobs"]["gates"] or "push" not in CI["jobs"]["gates"]["if"]
+def job_runs(job, event, ref, base=""):
+    """Whether the `if` of a ci.yml job holds, read with only the operators and functions those conditions use."""
+    condition = CI["jobs"][job].get("if")
+    if condition is None:
+        return True
+    source = condition
+    for name, plain in (("github.event_name", "event"), ("github.base_ref", "base"), ("github.ref", "ref")):
+        source = source.replace(name, plain)
+    source = source.replace("&&", " and ").replace("||", " or ")
+    names = {"event": event, "ref": ref, "base": base}
+    calls = {"always": lambda: True, "endsWith": lambda text, end: text.endswith(end)}
+
+    def value(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return names[node.id]
+        if isinstance(node, ast.Call):
+            return calls[node.func.id](*[value(one) for one in node.args])
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Eq, ast.NotEq)):
+            same = value(node.left) == value(node.comparators[0])
+            return same if isinstance(node.ops[0], ast.Eq) else not same
+        if isinstance(node, ast.BoolOp):
+            found = (value(one) for one in node.values)
+            return all(found) if isinstance(node.op, ast.And) else any(found)
+        raise AssertionError(f"unsupported job condition: {condition}")
+
+    return bool(value(ast.parse(source.strip(), mode="eval").body))
+
+
+DEV_PULL = ("pull_request", "refs/pull/42/merge", "0.3dev")
+FULL_RUNS = [("pull_request", "refs/pull/42/merge", "main"), ("schedule", "refs/heads/main", ""),
+             ("workflow_dispatch", "refs/heads/0.3dev", ""), ("push", "refs/heads/main", "")]
+
+
+@pytest.mark.parametrize("job", ["shards", "test"])
+def test_the_full_suite_runs_for_main_the_schedule_and_a_dispatch_and_for_nothing_of_development(job):
+    """It is slow and may be red: a pull request into a development branch and a push of one never wait for it. A skipped job
+    still reports its check, so the check the repository requires is answered."""
+    assert all(job_runs(job, *run) for run in FULL_RUNS)
+    assert not job_runs(job, *DEV_PULL)
+    assert not job_runs(job, "push", "refs/heads/0.3dev")
+
+
+@pytest.mark.parametrize("job", ["gates", "privacy", "licenses"])
+def test_the_quick_required_checks_run_on_every_pull_request(job):
+    assert all(job_runs(job, *run) for run in [DEV_PULL, *FULL_RUNS, ("push", "refs/heads/0.3dev", "")])
+
+
+def test_the_affected_tests_run_on_a_development_pull_request_only():
+    assert job_runs("affected", *DEV_PULL)
+    assert not any(job_runs("affected", *run) for run in [*FULL_RUNS, ("push", "refs/heads/0.3dev", "")])
+
+
+def test_the_affected_tests_run_the_selection_of_the_pull_requests_changes_on_macos():
+    job = CI["jobs"]["affected"]
+    assert job["runs-on"].startswith("macos-") and job["timeout-minutes"] <= 45
+    checkout = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0, "a failure is run again on the base commit"
+    run = next(s["run"] for s in job["steps"] if "affected_push.py" in str(s.get("run", "")))
+    assert 'affected_push.py "$GITHUB_BASE_REF"' in run and "HEAD^1" in run
+
+
+@pytest.mark.parametrize("name", ["redteam.yml", "pool-check.yml", "release-dry-run.yml"])
+def test_a_long_workflow_waits_for_a_pull_request_into_main(name):
+    assert read(name)["on"]["pull_request"]["branches"] == ["main"]
+
+
+def test_ci_installs_browser_dependencies_before_the_slow_suites():
+    project = tomllib.loads((WORKFLOWS.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert any("scrape" in dependency for dependency in project["project"]["optional-dependencies"]["test"])
+    for name in ("shards", "macos"):
+        steps = CI["jobs"][name]["steps"]
+        browser = next(i for i, step in enumerate(steps) if "playwright install" in str(step.get("run", "")))
+        tests = next(i for i, step in enumerate(steps) if step.get("name") == "tests")
+        assert browser < tests
+        assert "chromium" in steps[browser]["run"]

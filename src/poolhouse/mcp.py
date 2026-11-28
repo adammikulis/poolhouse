@@ -9,7 +9,7 @@ terminal, and the handle (log path and pid) comes back at once. ``bench_status``
 ``bench_history`` read the same files ``python -m poolhouse.bench status|history`` read.
 
 The protocol is spoken two ways, chosen at startup: the ``mcp`` SDK's ``FastMCP`` when it
-is installed (``pip install 'poolhouse[mcp]'``), and otherwise a small JSON-RPC loop over
+is here (the ``mcp`` extra), and otherwise a small JSON-RPC loop over
 newline-delimited stdio that answers ``initialize``, ``tools/list``, ``tools/call`` and
 ``ping`` -- the four an MCP client needs to list and call tools. The tool table and the
 functions are shared, so the two differ only in transport; ``--builtin`` forces the loop.
@@ -202,7 +202,7 @@ def serve_status(port: int = 8080) -> list[dict[str, Any]]:
 
 
 _NOT_A_TOOL_ARGUMENT = ("--iq", "--port", "--escalate", "--binary", "--build", "--root")
-"""``up`` flags a model may not set through ``extra``: the IQ mode is a person's, the broker
+"""``up`` flags a model may not set through ``extra``: the IQ mode is a model-quality choice for the command line, the broker
 picks the port, and growing a server, the binary and the fleet root are not a tool's to choose."""
 
 
@@ -217,8 +217,8 @@ def serve_up(model: str, *, context: int = 0, draft: str = "",
     for one in extra or []:
         flag = str(one).split("=", 1)[0]
         if flag in _NOT_A_TOOL_ARGUMENT or flag.startswith(("--iq-", "--iq_")):
-            raise ValueError(f"{flag} is a person's to set, not a tool argument")
-    argv = ["up", _not_an_option(model, "model"), "--no-wait", "--parallel", "1"]
+            raise ValueError(f"{flag} is not a tool argument: set it on the command line")
+    argv = ["up", _not_an_option(model, "model"), "--no-wait", "--parallel", "1", "--no-repin"]
     if context:
         argv += ["--context", str(context)]
     if draft:
@@ -282,7 +282,7 @@ _BENCH_FLAGS = frozenset({
     "--label-suffix", "--serve-mlock", "--serve-no-flash-attn", "--serve-mmproj", "--n-max",
     "--reasoning-budget", "--plain-only", "--resume", "--shortlist", "--shortlist-for",
     "--margin", "--smoke", "--sample", "--short", "--trace", "--no-trace", "--temperature",
-    "--top-p", "--top-k", "--min-p", "--n-predict", "--card", "--anyway", "--ceiling", "--yes",
+    "--top-p", "--top-k", "--min-p", "--n-predict", "--card", "--anyway", "--ceiling",
     "--no-smoke", "--per-question", "--no-queue", "--no-prefetch",
 })
 """The ``python -m poolhouse.bench`` subcommands and flags a tool may pass: none takes a path to run, a
@@ -346,13 +346,11 @@ def bench_show(last: int = 0, since: str = "", extract: bool = False,
 
 
 def fleet_members(timeout_s: float = 2.0) -> list[dict[str, Any]]:
-    """Every member on the LAN holding this machine's pool key: what each serves, its
-    room, whether it is busy or measuring, and its commit (``poolhouse-pool status``)."""
-    from poolhouse.fleet.join import members
-    from poolhouse.fleet.launch import already_running
+    """Every compute device of the pool this machine's node lists that answers: what each
+    serves, its room, whether it is busy or measuring, and its commit."""
+    from poolhouse.fleet import roster
 
-    me = already_running() or {}
-    return members(timeout_s=timeout_s, self_machine=str(me.get("machine") or ""))
+    return roster.members(timeout_s=timeout_s)
 
 
 def world_make(kind: str = "company", size: str = "small", seed: int = 0,
@@ -597,7 +595,7 @@ def sdk_available() -> bool:
 
 def build_sdk_server() -> Any:
     """An ``MCPServer`` carrying the same tools, with their behaviour hints and structured
-    results; needs ``pip install 'poolhouse[mcp]'`` (mcp 2.3 or later)."""
+    results; needs the ``mcp`` extra (mcp 2.3 or later), without which the built-in loop serves the same tools."""
     from mcp.server.mcpserver import MCPServer
     from mcp_types import ToolAnnotations
 

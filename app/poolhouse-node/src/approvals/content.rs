@@ -18,19 +18,22 @@ pub fn risk_of(action: &str) -> (&'static str, &'static str) {
         "sync_now" => (ROUTINE, "It swaps board entries with the pool's devices and changes nothing else."),
         "link_read" => (SENSITIVE, "Another board can read what this one holds: it leaves this board, and a link cannot take it back."),
         "link_remove" => (ROUTINE, "It ends a sharing link, and sharing can be made again."),
+        "pool_leave" => (ROUTINE, "It makes this device leave the pool; the pool goes on without it."),
         "note_verify" => (ROUTINE, "It records that a note's command was run; it runs nothing."),
         "add_device" => (SENSITIVE, "It makes a code that lets another device join this pool."),
         "join_pool" => (SENSITIVE, "It joins this device to another pool and shares its boards with it."),
+        "board_share" => (SENSITIVE, "Another device can read and write the boards of this computer that you share with it."),
         "shard_call" => (SENSITIVE, "It sends tests and their files to run on another device."),
         "shard_consent" => (SENSITIVE, "It lets other devices run code here."),
-        "land_trust" => (SENSITIVE, "It makes this device count the tasks, grants and reviews another device wrote."),
+        "service_bind" => (SENSITIVE, "It lets the pool recognize this computer's compute service."),
+        "device_trust" => (SENSITIVE, "It makes this device count the tasks, grants and reviews another device wrote."),
         "task_authority" => (SENSITIVE, "It acts for you on tasks, including accepting them and marking them done."),
         "quarantine_release" => (SENSITIVE, "It releases a held message that may carry instructions meant to mislead an agent."),
         "link_write" => (SENSITIVE, "Another board can write into this one."),
         "source_add" => (SENSITIVE, "It makes a folder part of a project, so the project's agents can read it."),
         "phone_add" => (SENSITIVE, "The new phone can approve everything this phone can."),
         "member_remove" => (IRREVERSIBLE, "A removed device is never added back; it has to join as a new device."),
-        "file_delete" => (IRREVERSIBLE, "The file's bytes are overwritten and cannot be got back."),
+        "file_delete" => (SENSITIVE, "The file moves to a trash for seven days and is then overwritten; it can be brought back until then."),
         "phone_remove" => (IRREVERSIBLE, "A removed phone's key is never accepted again."),
         _ => (SENSITIVE, "It is not an action this node knows the cost of."),
     }
@@ -53,7 +56,7 @@ pub fn riskiest<'a>(levels: impl Iterator<Item = &'a str>) -> &'static str {
 
 /// Whether a request for ``action`` connects something, so the text states the pool's join policy.
 pub fn connects(action: &str) -> bool {
-    matches!(action, "add_device" | "join_pool" | "link_read" | "link_write" | "shard_call" | "shard_consent" | "sync_now" | "phone_add")
+    matches!(action, "add_device" | "join_pool" | "board_share" | "link_read" | "link_write" | "shard_call" | "shard_consent" | "sync_now" | "phone_add" | "service_bind")
 }
 
 /// A short phrase for what ``action`` does, for a title.
@@ -62,12 +65,14 @@ pub fn label_of(action: &str) -> &'static str {
         "add_device" => "add a device",
         "join_pool" => "join a pool",
         "member_remove" => "remove a device",
+        "board_share" => "share boards with a device",
         "sync_now" => "sync the pool",
         "link_read" | "link_write" => "share a board",
         "link_remove" => "end a sharing link",
         "shard_call" => "run tests on another device",
         "shard_consent" => "accept tests from other devices",
-        "land_trust" => "trust another device's entries",
+        "service_bind" => "connect this computer's compute service",
+        "device_trust" => "trust another device's entries",
         "task_authority" => "act on tasks",
         "note_verify" => "verify a note",
         "quarantine_release" => "release a held message",
@@ -123,10 +128,12 @@ pub fn sentence(action: &str, resource: &str) -> String {
         "member_remove" => format!("Remove the device {named} from the pool."),
         "add_device" => "Make a short code that lets one more device join this pool.".into(),
         "join_pool" => format!("Join this device to the pool at {named}."),
+        "board_share" => format!("Change which boards of this computer the device {named} is shared."),
         "sync_now" => "Swap board entries with the pool's devices now.".into(),
         "shard_call" => format!("Send test runs to the device {named}."),
         "shard_consent" => format!("Let other devices send test runs here ({named})."),
-        "land_trust" => format!("Count the board entries of the device {named} as if they were made here."),
+        "service_bind" => "Let the pool recognize this computer's compute service for this session.".into(),
+        "device_trust" => format!("Count the board entries of the device {named} as if they were made here."),
         "task_authority" => format!("Act for you on tasks ({named}): assign, review, mark done."),
         "note_verify" => format!("Record that a note's command was run ({named})."),
         "quarantine_release" => format!("Release the held message {named} so agents can read it."),
@@ -141,7 +148,7 @@ pub fn sentence(action: &str, resource: &str) -> String {
 
 /// The `POOL:` line: the join policy of this node's pool and what it means for the person.
 pub fn pool_line(policy: &str, joining: bool) -> String {
-    let means = |p: &str| if p == "open" { "Devices on the same network join without asking." } else { "Each device needs your code to join." };
+    let means = |p: &str| if p == "open" { "A device on the same network can join without a code and is shared no board until you share one." } else { "Each device needs your code to join." };
     match joining {
         true => format!("POOL: this device's pool is {}; the pool it would join states its own policy when this device connects.", policy.to_uppercase()),
         false => format!("POOL: {}. {}", policy.to_uppercase(), means(policy)),
@@ -269,25 +276,6 @@ pub fn phone_text(adding: bool, phone: &str, key: &str, by: &str, policy: &str, 
     (format!("{} the phone {phone}", if adding { "Add" } else { "Remove" }), out.join("\n"), risk)
 }
 
-/// The request to move the main session ``session`` of ``board`` to the terminal that asked: what the person is shown and what is signed.
-pub fn rebind_text(session: &str, board: &str, policy: &str, ctx: &Context, expires_ms: u64) -> (String, String, &'static str) {
-    let why = "The terminal that asked then acts as the session, with the grants approved for it.";
-    let out = [
-        "FLAG: A terminal asked to take this session over. Approve only if you ran the command there just now and it shows the number you choose below.".to_string(),
-        pool_line(policy, false),
-        format!("RISK: {}. {why}", SENSITIVE.to_uppercase()),
-        "WHO: A terminal on this device, through `poolhouse-workspace rebind`.".into(),
-        format!("ASK: Move the session {session} on board {board} to the terminal that asked."),
-        format!("SCOPE: From then on only that terminal registers as {session}; the tokens it holds now stop working and the grants approved for it go with it."),
-        if ctx.pick.is_empty() { "NOTE: No number is matched.".into() } else { "PICK: After your fingerprint you choose the number that terminal shows, out of three. A wrong choice counts as a decline.".into() },
-        "CANNOT: Nothing else changes. No grant is added or widened.".into(),
-        "WHY: A person ran `poolhouse-workspace rebind` in a terminal.".into(),
-        "DENY: If you deny, nothing changes and the session stays where it is.".into(),
-        format!("EXPIRES: This request ends at {}.", utc(expires_ms)),
-    ];
-    (format!("Move the session {session}"), out.join("\n"), SENSITIVE)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +298,6 @@ mod tests {
     #[test]
     fn the_pool_line_says_what_the_policy_means_and_what_a_change_would_do() {
         assert!(pool_line("secure", false).starts_with("POOL: SECURE. Each device needs your code"));
-        assert!(pool_line("open", false).contains("without asking"));
+        assert_eq!(pool_line("open", false), "POOL: OPEN. A device on the same network can join without a code and is shared no board until you share one.");
     }
 }

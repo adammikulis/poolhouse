@@ -10,6 +10,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::{json, Value};
 
 use crate::cert::{cert_fingerprint, valid_fingerprint};
+use crate::device::Custody;
 use crate::error::{Error, Result};
 use crate::fsutil::hex;
 use crate::grants::spec::SKEW_MS;
@@ -18,17 +19,14 @@ use crate::node::Node;
 use crate::poolops::wall_ms;
 
 use super::act::{Act, ActSig, SigKind};
-use super::charter::{Charter, Class, First, Unit};
+use super::charter::{floor_class, shown_whole, Charter, Class, First, Floors, Unit, NO_COUNTING_KEY, UNSHOWABLE_NAME};
 use super::describe::{describe, founding_line, quoted};
-use super::keys::{Alg, AdminKey, Role, Strength};
+use super::keys::{fingerprint_of, Alg, AdminKey, Claim, Level, Role};
 use super::pool::{ActStatus, GovPool, Ingest};
-use super::signer::{KeyBinding, Signer, SignerKey};
+use super::signer::{Signer, SignerKey};
+use crate::presence::card::{Draft, Generated};
 
 const MOST_REPLIES: usize = 8;
-/// How long a person's no to a kind of act is respected before the same kind is asked again, and the window in which a person is
-/// asked at most `MOST_ASKS` times: requests do not go on until the person accepts from exhaustion.
-const COOLDOWN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-const MOST_ASKS: usize = 12;
 
 fn no_pool() -> Error {
     Error::say("denied", "This device is not in a pool yet; make one, or join one.", "approval", "ask-owner")
@@ -50,22 +48,29 @@ fn declined(why: &str) -> Error {
     Error::say("denied", why, "none", "stop")
 }
 
-/// How many signers an act of ``kind`` needs: a class, or one strong admin (`None`).
-fn class_of(kind: &str) -> Result<Option<Class>> {
+/// What a member that did not make the pool says when asked to let a device in: where that is done, by the maker's name.
+fn made_elsewhere(maker: &str) -> Error {
+    Error::say("denied", &format!("This computer cannot add devices to the pool. Open Poolhouse on {}, the computer that made it, and choose Add a device.", quoted(maker)), "device", "ask-owner")
+}
+
+/// How many signers an act of ``kind`` needs: a class, or one key at the sensitive floor (`None`).
+pub(super) fn class_of(kind: &str) -> Result<Option<Class>> {
     match kind {
         "admit" | "veto" => Ok(None),
-        "remove" | "cancel" | "delegate_end" => Ok(Some(Class::Routine)),
-        "admin_add" | "admin_remove" | "set_threshold" | "set_holds" | "set_mode" | "delegate" => Ok(Some(Class::Sensitive)),
-        _ => Err(Error::Invalid("a person's key signs an admit, a removal, a change of admins or thresholds, a delegate, a cancel or a veto".into())),
+        "cancel" | "delegate_end" => Ok(Some(Class::Routine)),
+        "remove" | "window" => Ok(Some(Class::Sensitive)),
+        "admin_add" | "admin_remove" | "set_threshold" | "set_holds" | "set_mode" | "set_floors" | "recovery_replace" | "delegate" => Ok(Some(Class::Governance)),
+        _ => Err(Error::Invalid("a person's key signs an admit, a removal, a change of admins, thresholds or floors, a delegate, a cancel or a veto".into())),
     }
 }
 
-/// The keys of ``signer`` that count in ``charter``, one per person (or per key under `unit: key`), at most ``need``.
-fn keys_for(signer: &dyn Signer, charter: &Charter, need: usize, weak_ok: bool, skip: &[&str]) -> Vec<SignerKey> {
+/// The keys of ``signer`` that count in ``charter`` at the floor of ``floor`` (any admin key when none), one per person (or per key under
+/// `unit: key`), at most ``need``.
+fn keys_for(signer: &dyn Signer, charter: &Charter, floor: Option<Class>, need: usize, skip: &[&str]) -> Vec<SignerKey> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut chosen = Vec::new();
     for key in signer.keys().into_iter().filter(|k| !skip.contains(&k.public.as_str())) {
-        let Some(listed) = charter.admin(&key.public).filter(|l| l.role == Role::Admin && (weak_ok || charter.is_strong(&key.public))) else { continue };
+        let Some(listed) = charter.admin(&key.public).filter(|l| l.role == Role::Admin && floor.is_none_or(|c| charter.counts(l, c))) else { continue };
         let who = if charter.thresholds.unit == Unit::Person { listed.person.clone() } else { key.public.clone() };
         if seen.len() < need && seen.insert(who) {
             chosen.push(key);
@@ -106,14 +111,48 @@ fn charter_of(act: &Value) -> Result<(Act, Charter)> {
     Ok((found, charter))
 }
 
-/// The name of the pool an act a person's keys signed elsewhere would found, for the grant that lets a session found it; what this device
+/// The name and anchor of the pool an act a person's keys signed elsewhere would found, for the grant that lets a session found it; what this device
 /// derives about the keys is not read, so a session that holds no grant learns none of it.
-pub fn founding_name(act: &Value) -> Result<String> {
-    Ok(charter_of(act)?.1.name)
+pub fn founding_name(act: &Value) -> Result<(String, String)> {
+    let charter = charter_of(act)?.1;
+    Ok((charter.name.clone(), charter.anchor()))
 }
 
-const NO_STRONG_KEY: &str = "A pool needs a strong key, one that asks for your presence each time it signs, and that charter lists none.";
-const UNCONFIRMED_STRONG_KEY: &str = "That charter calls a key strong that is not a phone's key on this device, so I will not make that pool.";
+/// What the operating system's prompt says to found the pool of ``c``, written from its name, its policy, its first key and whether its first
+/// computer may admit devices, and nothing a session said: the yes adds a key, and what the key allows.
+pub fn founding_prompt(c: &Charter) -> String {
+    let keys: Vec<String> = c.admins.iter().filter(|k| k.role == Role::Admin).map(|k| crate::phone::words(&k.fingerprint())).collect();
+    let (label, key) = (if keys.len() == 1 { "Key" } else { "Keys" }, keys.join(", "));
+    let (open, anyone) = if c.policy == Policy::Open { ("OPEN ", " Anyone on this network can join it.") } else { ("", "") };
+    let allows = if c.first.delegate {
+        " Your yes adds a key for this computer that approves changes and admits devices for 30 days."
+    } else {
+        " Your yes adds a key held by a typed yes. A program running as you could use it."
+    };
+    format!("Poolhouse - make the {open}pool {}.{anyone}{allows} {label} {key}.", c.name)
+}
+
+/// What the operating system's prompt says to sign ``act``, written from its kind, the device it names by the words of its fingerprint (a
+/// device's own name is the device's to choose and cannot be shown whole) and the pool's name.
+pub(crate) fn act_prompt(act: &Act, g: &GovPool) -> String {
+    let pool = &g.state().chain.latest().charter.name;
+    let device = |fingerprint: &str| crate::phone::words(fingerprint);
+    // the key a governance yes adds or removes, by the words of its fingerprint: the yes is for that key
+    let key = |public: &Value| crate::phone::words(&fingerprint_of(public.as_str().unwrap_or("")));
+    match (act.kind.as_str(), act.body["fingerprint"].as_str()) {
+        ("admin_add", _) => format!("Poolhouse - your yes adds the key {} as an admin of the pool {pool}, which then approves its changes.", key(&act.body["entry"]["key"])),
+        ("recovery_replace", _) => format!("Poolhouse - your yes makes the key {} the recovery key of the pool {pool}.", key(&act.body["entry"]["key"])),
+        ("admin_remove", _) => format!("Poolhouse - your yes removes the key {} from the admins of the pool {pool}.", key(&act.body["key"])),
+        ("remove", Some(fp)) => format!("Poolhouse - remove the device {} from the pool {pool}. It stops working with every device at once.", device(fp)),
+        ("admit", _) => format!("Poolhouse - add a new device to the pool {pool}."),
+        ("delegate", Some(fp)) => format!("Poolhouse - let the device {} admit devices to the pool {pool} for 30 days.", device(fp)),
+        (kind, _) => format!("Poolhouse - change who governs the pool {pool} ({}).", kind.replace('_', " ")),
+    }
+}
+
+/// What a drafted change says of a card when the session that drafted it is not the person's own: only that session is asked at the prompt.
+const NO_CARD_FOR_AN_AGENT: &str = "Only the person's own session answers a change at the computer's prompt: an agent asks the person to run the command.";
+const OVERSTATED_KEY: &str = "That charter says a key is held in a way this device did not record for it, so I will not make that pool.";
 const OTHER_FIRST: &str = "That charter puts another computer in the pool first, and a pool is made on the computer it names: draft it again here.";
 
 fn reply(g: &GovPool, id: &str, kept: Ingest) -> Result<Value> {
@@ -138,9 +177,12 @@ fn propose(g: &mut GovPool, signer: Option<&Arc<dyn Signer>>, kind: &str, body: 
     let signer = signer.ok_or_else(no_signer)?;
     let charter = g.state().chain.state_for(&act).ok_or_else(unknown_epoch)?.charter.clone();
     let named = if kind == "veto" { g.acts().get(act.body["act"].as_str().unwrap_or("")).and_then(|a| a.body["key"].as_str().map(str::to_string)) } else { None };
-    let mut keys = keys_for(signer.as_ref(), &charter, class.map_or(1, |c| charter.needed(c)), kind == "delegate_end", &[]);
+    let mut keys = keys_for(signer.as_ref(), &charter, floor_class(kind), class.map_or(1, |c| charter.needed(c)), &[]);
     if let Some(key) = named {
         keys = signer.keys().into_iter().filter(|k| k.public == key).collect();
+    }
+    if keys.is_empty() && kind == "cancel" {
+        keys = signer.keys().into_iter().filter(|k| charter.admin(&k.public).is_some_and(|l| l.role == Role::Recovery)).take(1).collect();
     }
     if keys.is_empty() {
         return Err(not_admin());
@@ -153,27 +195,56 @@ fn propose(g: &mut GovPool, signer: Option<&Arc<dyn Signer>>, kind: &str, body: 
 }
 
 impl Node {
-    /// The strength of ``public`` in a charter this device founds: strong for a key a phone enrolled on this device, weak for every other.
-    pub fn key_strength(&self, public: &str) -> Strength {
-        if self.persons.is_phone_key(public) { Strength::Strong } else { Strength::Weak }
+    /// The claim a charter this device drafts makes for ``public``: what this device's person keys record for it, and for a key not
+    /// enrolled yet what the way this device asks a person would record when the person says yes for that key.
+    pub fn key_claim(&self, public: &str) -> Claim {
+        self.persons.claim_of(public).unwrap_or_else(|| self.firsts.pool_key_claim())
     }
 
-    /// The first device a charter this device makes names: this device, called by its host name.
+    /// The first device a charter this device makes names: this device, called what the person called it.
     fn first_device(&self) -> First {
-        First::of(&self.cert.der, &crate::poolops::host_name())
+        First::of(&self.cert.der, &self.own_name())
     }
 
-    /// The founding act in ``act`` and its charter, when the strong keys it lists are keys this device derives as strong and at
-    /// least one is an admin key: without one nobody could admit a device. The first device it names is this one, so a charter copied
-    /// to another device makes no pool there.
-    fn founding_of(&self, act: &Value) -> Result<(Act, Charter)> {
-        let (found, charter) = charter_of(act)?;
-        let confirmed = |k: &&AdminKey| k.strength == Strength::Strong && self.key_strength(&k.key) == Strength::Strong;
-        if !charter.admins.iter().filter(confirmed).any(|k| k.role == Role::Admin) {
-            return Err(declined(NO_STRONG_KEY));
+    /// A charter of ``admins`` that this device drafts. Where a key above a typed yes is listed the floors are `Computer` and the first computer
+    /// may admit devices for thirty days without asking; where none is, and this computer can make none (it raises no prompt of its own, or the
+    /// key cannot be kept in its keystore: ``sealed`` false), the pool is approved by a typed yes at every floor and its first computer gets no
+    /// such power. A computer that can make a key above a typed yes never drafts the second.
+    fn drafted_charter(&self, name: &str, policy: Policy, project: &str, admins: Vec<AdminKey>, sealed: bool, at_ms: u64) -> Charter {
+        let counting = admins.iter().any(|k| k.role == Role::Admin && k.level() > Level::Weak);
+        let typed = !counting && (!sealed || !self.firsts.can_hold_counting_key());
+        let mut charter = Charter::new(name, policy, project, admins, self.first_device(), at_ms);
+        if typed {
+            charter.floors = Floors::typed();
+        } else {
+            charter.first = charter.first.delegating();
         }
-        if charter.admins.iter().any(|k| k.strength == Strength::Strong && !confirmed(&k)) {
-            return Err(declined(UNCONFIRMED_STRONG_KEY));
+        charter
+    }
+
+    /// The claim of a key this device makes for a pool: through the operating system's prompt and the keystore when this computer can, else a
+    /// typed yes (the keystore without the prompt) or a file.
+    fn made_claim(&self, sealed: bool) -> Claim {
+        match (self.firsts.can_hold_counting_key(), sealed) {
+            (true, true) => Claim::keystore_prompt(),
+            (false, true) => Claim::keystore_typed(),
+            (_, false) => Claim::file(),
+        }
+    }
+
+    /// The founding act in ``act`` and its charter, when every key it lists that counts says it is held the way this device recorded it
+    /// (a key that counts for nothing needs no record) and at least one is an admin key above `Weak`: without one nobody could admit a
+    /// device. The first device it names is this one, so a charter copied to another device makes no pool there.
+    fn founding_of(&self, act: &Value, enrolling: Option<&(String, Claim)>) -> Result<(Act, Charter)> {
+        let (found, charter) = charter_of(act)?;
+        // a key is held the way this device recorded it, or the way it is about to record it for the key the person's yes made for this charter
+        let recorded = |key: &str| self.persons.claim_of(key).or_else(|| enrolling.filter(|(public, _)| public == key).map(|(_, claim)| *claim));
+        let overstated = |k: &AdminKey| k.claim.is_some_and(|c| c.counted() > Level::Weak && Some(c) != recorded(&k.key));
+        if charter.admins.iter().any(overstated) {
+            return Err(declined(OVERSTATED_KEY));
+        }
+        if charter.counting(Class::Sensitive).next().is_none() {
+            return Err(declined(NO_COUNTING_KEY));
         }
         if charter.first.cert != hex(&self.cert.der) {
             return Err(declined(OTHER_FIRST));
@@ -188,24 +259,13 @@ impl Node {
 
     /// A rig's stand-in for a device key the operating system's keystore holds: only such a key may belong to a delegate.
     pub fn rig_bind_device_key(&mut self) {
-        self.key_binding = KeyBinding::Keystore;
+        self.custody = Custody::Keystore;
     }
 
-    /// Run ``f``, which asks a person to sign an act of ``kind``, unless that person said no to this kind a moment ago; a no starts
-    /// the wait.
-    fn asking<T>(&mut self, kind: &str, f: impl FnOnce(&mut Node) -> Result<T>) -> Result<T> {
-        if self.declined.get(kind).is_some_and(|at| at.elapsed() < COOLDOWN) {
-            return Err(Error::say("denied", "You said no a moment ago, so I will not ask again for ten minutes.", "time", "wait"));
-        }
-        if !self.rates.permits("pool-ask", MOST_ASKS, COOLDOWN) {
-            return Err(Error::say("denied", "I have asked you a lot in the last few minutes, so I will wait before asking again.", "time", "wait"));
-        }
-        self.rates.record("pool-ask", COOLDOWN);
-        let out = f(self);
-        if let Err(Error::Say { needs: "approval", then: "stop", .. }) = &out {
-            self.declined.insert(kind.to_string(), std::time::Instant::now());
-        }
-        out
+    /// Whether the key of this device is kept by the operating system's keystore, which hands it only to the process that starts the node:
+    /// a copy of the state directory holds no such key, so only this device's key may sign a delegate's admit.
+    fn keystore_keyed(&self) -> bool {
+        self.custody == Custody::Keystore
     }
 
     /// Run ``f`` on the governed pool, then bring this device's record of the members up to date, write what changed and note each
@@ -228,7 +288,7 @@ impl Node {
         }).collect();
         for (d, by) in now.into_iter().filter(|(d, _)| before.get(&d.fingerprint) != Some(&d.status)) {
             let event = match d.status {
-                Status::Active if by.starts_with("delegate") => "delegate_admit",
+                Status::Active if by.starts_with("delegate") || by.starts_with("window") => "delegate_admit",
                 Status::Active => "member_added",
                 Status::Revoked => "member_removed",
                 Status::Left => "member_left",
@@ -255,15 +315,26 @@ impl Node {
         Ok(due)
     }
 
-    /// Whether this device can admit a device now: only in a pool, and then with a signer whose key is an admin, or as a live delegate.
-    pub fn can_admit(&self) -> Result<()> {
+    /// Whether this device may sign the admit of the one device that proves the code of a window the person's yes opened (``window``): the window is open, and
+    /// this device's key is one only this process can use (the keystore's) or the pool is one a typed yes approves, where a copy of the state directory
+    /// can approve anything already.
+    fn window_signs(&self, g: &GovPool, window: bool) -> bool {
+        window && g.state().roster.open_now.contains(&self.cert.fingerprint()) && (self.keystore_keyed() || g.state().chain.latest().charter.floors.sensitive == Level::Weak)
+    }
+
+    /// Whether this device can admit a device now: only in a pool, and then with a signer whose key is an admin, as a live delegate, or by the window the
+    /// person's yes opened (``window``).
+    pub fn can_admit(&self, window: bool) -> Result<()> {
         let g = self.members.gov().ok_or_else(no_pool)?;
-        if self.key_binding == KeyBinding::Keystore && g.state().roster.delegates.contains_key(&self.cert.fingerprint()) {
+        let me = self.cert.fingerprint();
+        if self.window_signs(g, window) || (self.keystore_keyed() && g.state().roster.delegates.contains_key(&me)) {
             return Ok(());
         }
+        let charter = &g.state().chain.latest().charter;
         match &self.signer {
+            None if charter.first.cert != hex(&self.cert.der) => Err(made_elsewhere(&charter.first.name)),
             None => Err(no_signer()),
-            Some(s) if keys_for(s.as_ref(), &g.state().chain.latest().charter, 1, false, &[]).is_empty() => Err(not_admin()),
+            Some(s) if keys_for(s.as_ref(), charter, floor_class("admit"), 1, &[]).is_empty() => Err(not_admin()),
             Some(_) => Ok(()),
         }
     }
@@ -277,14 +348,14 @@ impl Node {
         let signer = self.signer.clone().ok_or_else(no_signer)?;
         let now = wall_ms();
         let held = signer.keys();
-        let admins: Vec<AdminKey> = held.iter().map(|k| AdminKey { key: k.public.clone(), alg: Alg::of_public(&k.public).unwrap_or(Alg::Ed25519), role: Role::Admin, strength: self.key_strength(&k.public), person: k.person.clone(), since: 1, acceptance: String::new(), label: k.label.clone() }).collect();
+        let admins: Vec<AdminKey> = held.iter().map(|k| AdminKey { key: k.public.clone(), alg: Alg::of_public(&k.public).unwrap_or(Alg::Ed25519), role: Role::Admin, claim: Some(self.key_claim(&k.public)), person: k.person.clone(), since: 1, acceptance: String::new(), label: k.label.clone() }).collect();
         if admins.is_empty() {
             return Err(no_signer());
         }
-        if !admins.iter().any(|k| k.strength == Strength::Strong) {
-            return Err(declined("A pool needs a key that asks for your presence each time it signs, and none is connected yet."));
+        if !admins.iter().any(|k| k.level() > Level::Weak) && self.firsts.can_hold_counting_key() {
+            return Err(declined(NO_COUNTING_KEY));
         }
-        let mut charter = Charter::new(name, policy, project, admins, self.first_device(), now);
+        let mut charter = self.drafted_charter(name, policy, project, admins, true, now);
         let (anchor, summary) = (charter.anchor(), founding_line(&charter));
         for key in charter.admins.iter_mut() {
             key.acceptance = signer.sign(&key.key, &key.acceptance_message(&anchor, ""), &summary)?;
@@ -297,21 +368,25 @@ impl Node {
 
     /// Admit the device with certificate ``der``: by an admin's signature, or by this device's own where it may (an open pool's
     /// member that checked the device is on its segment, `how` = `open`; a live delegate).
-    pub fn gov_admit(&mut self, der: &[u8], name: &str, how: &str) -> Result<Device> {
+    pub fn gov_admit(&mut self, der: &[u8], name: &str, how: &str, window: bool) -> Result<Device> {
         let fp = cert_fingerprint(der);
         match self.members.get(&fp) {
             Some(d) if d.status == Status::Active => return Ok(d.clone()),
             Some(d) if d.status == Status::Revoked => return Err(declined(&format!("{} was removed from this pool and does not come back; it needs a new certificate.", quoted(&d.name)))),
             _ => {}
         }
-        let (signer, binding, key, me) = (self.signer.clone(), self.key_binding, self.key.clone(), self.cert.fingerprint());
+        let (signer, keyed, key, me) = (self.signer.clone(), self.keystore_keyed(), self.key.clone(), self.cert.fingerprint());
+        let by_window = match self.members.gov() {
+            Some(g) => self.window_signs(g, window),
+            None => false,
+        };
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
         let body = json!({"cert": hex(der), "name": name, "how": how, "via": if how == "open" { "segment" } else { "" }});
         let admit = move |n: &mut Node| n.with_gov(|g, wall| {
             let mut act = g.new_act("admit", body, wall)?;
             let (charter, roster) = (g.state().chain.latest().charter.clone(), &g.state().roster);
             let live = roster.devices.get(&me).is_some_and(|d| d.status == Status::Active);
-            let delegate = live && binding == KeyBinding::Keystore && roster.delegates.contains_key(&me);
+            let delegate = live && ((keyed && roster.delegates.contains_key(&me)) || by_window);
             if how == "open" {
                 if charter.policy != Policy::Open || !live {
                     return Err(declined("This pool takes a device only when a person approves it."));
@@ -321,7 +396,7 @@ impl Node {
                 device_sign(&mut act, &key, &me);
             } else {
                 let signer = signer.as_ref().ok_or_else(no_signer)?;
-                let keys = keys_for(signer.as_ref(), &charter, 1, false, &[]);
+                let keys = keys_for(signer.as_ref(), &charter, floor_class("admit"), 1, &[]);
                 if keys.is_empty() {
                     return Err(not_admin());
                 }
@@ -332,8 +407,7 @@ impl Node {
             let kept = g.ingest(act, wall);
             reply(g, &id, kept).map(|_| ())
         });
-        // a device signing by its own key asks no person, so it takes nothing from the asks a person is spared; the peer limits how many it takes in
-        if how == "open" { admit(self)? } else { self.asking("admit", admit)? }
+        admit(self)?;
         match self.members.get(&fp) {
             Some(d) if d.status == Status::Active => Ok(d.clone()),
             _ => Err(declined("That device was not admitted: the pool's rules did not allow it.")),
@@ -349,7 +423,7 @@ impl Node {
             return Ok(done.clone());
         }
         let (signer, body) = (self.signer.clone(), self.with_cut("remove", json!({"fingerprint": fingerprint})));
-        self.asking("remove", |n| n.with_gov(|g, wall| propose(g, signer.as_ref(), "remove", body, wall).map(|_| ())))?;
+        self.with_gov(|g, wall| propose(g, signer.as_ref(), "remove", body, wall).map(|_| ()))?;
         match self.members.get(fingerprint) {
             Some(d) if d.status == Status::Revoked => Ok(d.clone()),
             _ => Err(declined("That removal needs more signatures before it takes effect.")),
@@ -372,18 +446,18 @@ impl Node {
     pub fn pool_propose(&mut self, kind: &str, body: Value) -> Result<Value> {
         let signer = self.signer.clone();
         let body = self.with_cut(kind, body);
-        self.asking(kind, |n| n.with_gov(|g, wall| propose(g, signer.as_ref(), kind, body, wall)))
+        self.with_gov(|g, wall| propose(g, signer.as_ref(), kind, body, wall))
     }
 
     /// Add this device's signer's signatures to the act ``id`` the pool holds.
     pub fn pool_cosign(&mut self, id: &str) -> Result<Value> {
         let signer = self.signer.clone().ok_or_else(no_signer)?;
-        self.asking("cosign", |n| n.with_gov(|g, wall| {
+        self.with_gov(|g, wall| {
             let mut act = g.acts().get(id).cloned().ok_or_else(|| Error::Invalid("this device holds no such act".into()))?;
             let charter = g.state().chain.state_for(&act).ok_or_else(unknown_epoch)?.charter.clone();
             let class = class_of(&act.kind)?;
             let signed = act.admin_keys().into_iter().map(str::to_string).collect::<Vec<_>>();
-            let keys = keys_for(signer.as_ref(), &charter, class.map_or(1, |c| charter.needed(c)), act.kind == "delegate_end", &signed.iter().map(String::as_str).collect::<Vec<_>>());
+            let keys = keys_for(signer.as_ref(), &charter, floor_class(&act.kind), class.map_or(1, |c| charter.needed(c)), &signed.iter().map(String::as_str).collect::<Vec<_>>());
             if keys.is_empty() {
                 return Err(not_admin());
             }
@@ -391,7 +465,7 @@ impl Node {
             sign_with(&mut act, signer.as_ref(), &keys, &summary)?;
             let kept = g.ingest(act, wall);
             reply(g, id, kept)
-        }))
+        })
     }
 
     /// Hand the pool an act a person's key signed elsewhere (the typed-yes path, a phone, another device's signer).
@@ -410,7 +484,8 @@ impl Node {
     }
 
     /// Become a member of the governed pool ``found`` founded, which the device that admitted this one described: the admin-set acts
-    /// in effect there (``settled``) and the rest that stand. This device must be in it, and must not be in a pool of its own.
+    /// in effect there (``settled``), the acts of the delegates that are live there (their holds ran before this device arrived, so they
+    /// are taken as held, and run thirty days from the join) and the rest that stand. This device must be in it, and must not be in a pool of its own.
     pub fn adopt_governed(&mut self, found: Act, settled: Vec<Act>, delegates: Vec<Act>, rest: Vec<Act>) -> Result<()> {
         if !self.members.can_join_other() {
             return Err(Error::Denied("a device that is in a pool does not change pool".into()));
@@ -418,7 +493,7 @@ impl Node {
         let wall = wall_ms();
         let mut pool = GovPool::create(&self.dir, found)?;
         pool.ingest_many(settled, wall, true);
-        pool.ingest_many(delegates, wall, false);
+        pool.ingest_many(delegates, wall, true);
         pool.ingest_many(rest, wall, true);
         if !pool.devices().get(&self.cert.fingerprint()).is_some_and(|d| d.status == Status::Active) {
             let dir = pool.dir().to_path_buf();
@@ -449,43 +524,97 @@ impl Node {
     /// Found the pool of an act a person's keys signed elsewhere (each key's acceptance is inside its charter). The charter names
     /// this device, which is the pool's first member.
     pub fn pool_found(&mut self, act: &Value) -> Result<Value> {
-        let (found, charter) = self.founding_of(act)?;
+        self.pool_found_with(act, None)
+    }
+
+    /// Like `pool_found`, enrolling ``enrolling`` (the public half and claim of the key the person's yes made for this charter) in the person keys once the
+    /// pool is founded: a founding that fails leaves no key behind.
+    pub fn pool_found_with(&mut self, act: &Value, enrolling: Option<&(String, Claim)>) -> Result<Value> {
+        let (found, charter) = self.founding_of(act, enrolling)?;
         let id = self.start_pool(found)?;
+        if let Some((public, claim)) = enrolling {
+            self.persons.add_claimed_key(crate::grants::person::ED25519, public, "this computer's key for a pool", wall_ms(), *claim)?;
+        }
         self.record_event("pool_created", &id, &format!("{} ({})", charter.name.chars().take(40).collect::<String>(), charter.policy.name()))?;
         Ok(json!({"pool": id, "name": charter.name, "policy": charter.policy.name(), "epoch": 1}))
     }
 
-    /// The charter of a pool of ``keys`` (each `{key, person, label}`, an admin, strong when this device derives it so) with every
+    /// The charter of a pool of ``keys`` (each `{key, person, label}`, an admin, with the claim this device derives for it) with every
     /// acceptance blank, and the bytes each key signs to accept it: for keys that sign elsewhere, which hand the accepted charter back
     /// through `pool_found`.
-    pub fn pool_draft_found(&self, name: &str, policy: Policy, project: &str, keys: &Value) -> Result<Value> {
+    pub fn pool_draft_found(&mut self, by: Option<&str>, name: &str, policy: Policy, project: &str, keys: &Value) -> Result<Value> {
+        if !shown_whole(name) {
+            return Err(Error::Invalid(UNSHOWABLE_NAME.into()));
+        }
         let listed = keys.as_array().filter(|k| !k.is_empty() && k.len() <= super::MAX_ADMINS).ok_or_else(|| Error::Invalid("a pool names one to sixteen admin keys".into()))?;
         let text = |k: &Value, field: &str| k[field].as_str().unwrap_or("").to_string();
-        let mut admins = Vec::new();
+        let (mut admins, mut generated, mut sealed) = (Vec::new(), None::<Generated>, true);
         for k in listed {
-            if !k.as_object().is_some_and(|o| o.keys().all(|f| matches!(f.as_str(), "key" | "person" | "label"))) {
-                return Err(Error::Invalid("a key is named by its key, person and label; how strong it is, this device says".into()));
+            if !k.as_object().is_some_and(|o| o.keys().all(|f| matches!(f.as_str(), "key" | "person" | "label" | "computer" | "sealed"))) {
+                return Err(Error::Invalid("a key is named by its key, person and label, or asked for with `computer`; how it is held, this device says".into()));
+            }
+            if k["computer"] == Value::Bool(true) {
+                // A key is enrolled only if this node made it for this very card: the caller never supplies the key a yes enrols.
+                if by.is_none() {
+                    return Err(Error::Denied("Only the person's own session has a key made for this computer; an agent asks the person to run the command.".into()));
+                }
+                if generated.is_some() || !text(k, "key").is_empty() {
+                    return Err(Error::Invalid("a card makes one key for this computer, and a key the node makes is not named".into()));
+                }
+                sealed = k["sealed"] != Value::Bool(false);
+                let made = self.make_pool_key(self.made_claim(sealed))?;
+                admins.push(AdminKey { alg: Alg::Ed25519, claim: Some(made.claim), key: made.public.clone(), role: Role::Admin, person: text(k, "person"), since: 1, acceptance: String::new(), label: text(k, "label") });
+                generated = Some(made);
+                continue;
             }
             let key = text(k, "key");
-            admins.push(AdminKey { alg: Alg::of_public(&key).unwrap_or(Alg::Ed25519), strength: self.key_strength(&key), key, role: Role::Admin, person: text(k, "person"), since: 1, acceptance: String::new(), label: text(k, "label") });
+            admins.push(AdminKey { alg: Alg::of_public(&key).unwrap_or(Alg::Ed25519), claim: Some(self.key_claim(&key)), key, role: Role::Admin, person: text(k, "person"), since: 1, acceptance: String::new(), label: text(k, "label") });
         }
         if let Some(bad) = admins.iter().find(|k| !super::keys::valid_public(&k.key)) {
             return Err(Error::Invalid(format!("{} is not a public key", bad.key.chars().take(16).collect::<String>())));
         }
-        let charter = Charter::new(name, policy, project, admins, self.first_device(), wall_ms());
+        let charter = self.drafted_charter(name, policy, project, admins, sealed, wall_ms());
         let anchor = charter.anchor();
         let accept: Vec<Value> = charter.admins.iter().map(|k| json!({"key": k.key, "alg": k.alg, "sign_bytes": hex(&k.acceptance_message(&anchor, ""))})).collect();
-        Ok(json!({"charter": charter.body(), "anchor": anchor, "accept": accept, "summary": founding_line(&charter)}))
+        let payloads: Vec<Vec<u8>> = charter.admins.iter().map(|k| k.acceptance_message(&anchor, "")).collect();
+        let sentence = founding_prompt(&charter);
+        let card = match by {
+            Some(by) => self.firsts.cards.add(by, Draft { sentence: &sentence, payloads: &payloads, founding: Some(anchor.clone()), generated }, wall_ms()),
+            None => Err(NO_CARD_FOR_AN_AGENT),
+        };
+        let (card_id, card_why) = match card {
+            Ok(id) => (Value::String(id), Value::Null),
+            Err(why) => (Value::Null, Value::String(why.into())),
+        };
+        let counting = charter.counting(Class::Sensitive).next().is_some();
+        Ok(json!({"charter": charter.body(), "anchor": anchor, "accept": accept, "summary": founding_line(&charter), "counting": counting, "typed": charter.floors.any_typed(),
+                  "approved": charter.floors.sensitive.approval(), "card": card_id, "card_why": card_why}))
+    }
+
+    /// A key for a pool, made here: its public half and the seed the person's session is given once, when the person says yes for the card it is in.
+    fn make_pool_key(&self, claim: Claim) -> Result<Generated> {
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|e| Error::Denied(format!("this computer could not make a key: {e}")))?;
+        Ok(Generated { public: hex(SigningKey::from_bytes(&seed).verifying_key().as_bytes()), seed, claim })
     }
 
     /// The act of ``kind`` this device's pool would take next, with the bytes a person's key signs and what the person is shown: for
     /// a key that signs elsewhere and hands the act back through `pool_submit`.
-    pub fn pool_draft(&mut self, kind: &str, body: Value) -> Result<Value> {
+    pub fn pool_draft(&mut self, by: Option<&str>, kind: &str, body: Value) -> Result<Value> {
         let body = self.with_cut(kind, body);
         let g = self.members.gov().ok_or_else(no_pool)?;
         let act = g.new_act(kind, body, wall_ms())?;
         super::body::parse(&act).map_err(|e| declined(&e.to_string()))?;
-        Ok(json!({"act": act, "sign_bytes": hex(&act.sign_bytes()), "summary": describe(&act, g)}))
+        let (summary, prompt) = (describe(&act, g), act_prompt(&act, g));
+        let card = match by {
+            Some(by) => self.firsts.cards.add(by, Draft { sentence: &prompt, payloads: &[act.sign_bytes()], founding: None, generated: None }, wall_ms()),
+            None => Err(NO_CARD_FOR_AN_AGENT),
+        };
+        let (card_id, card_why) = match card {
+            Ok(id) => (Value::String(id), Value::Null),
+            Err(why) => (Value::Null, Value::String(why.into())),
+        };
+        Ok(json!({"act": act, "sign_bytes": hex(&act.sign_bytes()), "summary": summary, "card": card_id, "card_why": card_why}))
     }
 
     /// An `admin_remove` keeps every act of that key this device holds, whatever the caller names: a cut the caller chose would strike what the person was never shown. A `remove` names the logs of the device that
@@ -505,21 +634,19 @@ impl Node {
     /// How this device's pool is governed, as `pool_status` shows it.
     pub fn gov_view(&self) -> Value {
         let Some(g) = self.members.gov() else {
-            let old = &self.members.retired;
-            let say = if old.is_empty() { "This device is a pool of one with no admins; ask me to make a pool when you want others to join it.".to_string() } else { format!("{} The old file is {old}.", crate::membership::OLD_FORMAT) };
-            return json!({"mode": "unfounded", "say": say, "old_format_file": old});
+            return json!({"mode": "unfounded", "say": "This device is a pool of one with no admins; ask me to make a pool when you want others to join it."});
         };
         let (s, now) = (g.state(), g.clock.now_ms());
         let latest = s.chain.latest();
         let c = &latest.charter;
-        let admins: Vec<Value> = c.admins.iter().map(|k| json!({"fingerprint": k.fingerprint(), "role": k.role, "strength": k.strength, "person": k.person, "label": k.label, "since": k.since})).collect();
+        let admins: Vec<Value> = c.admins.iter().map(|k| json!({"fingerprint": k.fingerprint(), "role": k.role, "claim": k.claim, "counted": k.level(), "person": k.person, "label": k.label, "since": k.since})).collect();
         let secs = |at: i64| (at.saturating_sub(now) / 1000).max(0);
         let pending = s.chain.pending.as_ref().map(|p| json!({"acts": p.acts, "takes_effect_in_s": secs(p.effective_ms)}));
         let dispute = s.chain.dispute.as_ref().map(|d| json!({"contested": d.contested, "why": d.why, "ends_in_s": secs(d.ends_ms), "say": format!("Two admins disagree about {}. Changes to who runs this pool are paused.", quoted(&c.name))}));
         let waiting: Vec<Value> = s.chain.short.iter().chain(s.roster.short.iter()).take(MOST_REPLIES).map(|(id, (have, need, why))| json!({"act": id, "have": have, "need": need, "why": why})).collect();
         let delegates: Vec<&String> = s.roster.delegates.keys().collect();
         json!({
-            "mode": "governed", "name": c.name, "epoch": latest.n, "charter_hash": latest.hash, "admins": admins, "weak_keys_only": c.weak_only(),
+            "mode": "governed", "name": c.name, "epoch": latest.n, "charter_hash": latest.hash, "admins": admins, "floors": c.floors, "approved_from": c.floors.sensitive.shown(), "approved": c.floors.sensitive.approval(),
             "thresholds": c.thresholds, "holds": c.holds, "pending": pending, "dispute": dispute, "waiting_for_signers": waiting, "delegates": delegates,
             "refused": g.refusals().iter().rev().take(MOST_REPLIES).collect::<Vec<_>>(),
         })

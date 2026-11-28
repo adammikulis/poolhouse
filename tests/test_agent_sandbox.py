@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
-import shlex
 import socket
 import subprocess
 import sys
@@ -72,6 +72,66 @@ def test_the_person_key_custody_is_closed_to_reads_and_writes_and_to_every_file_
         assert custody in files["denyRead"] and custody in files["denyWrite"]
     for tool in ("Read", "Edit", "Write"):
         assert f"{tool}(/{custody}/**)" in settings["permissions"]["deny"], tool
+
+
+def test_denied_paths_include_their_physical_locations_when_state_and_nested_directories_are_symlinks(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    actual_state = tmp_path / "actual-state"
+    (actual_state / "node" / "person").mkdir(parents=True)
+    (home / ".poolhouse").symlink_to(actual_state, target_is_directory=True)
+    actual_ssh = tmp_path / "actual-ssh"
+    actual_ssh.mkdir()
+    (home / ".ssh").symlink_to(actual_ssh, target_is_directory=True)
+    layout = profile.Layout(home=home, state=home / ".poolhouse", primary=tmp_path / "checkout")
+    read, write = profile.deny_read(layout), profile.deny_write(layout)
+    assert str(actual_state / "node" / "person") in read and str(actual_state / "node" / "person") in write
+    assert str(actual_ssh) in read and str(actual_ssh) in write
+
+
+def test_a_writable_state_directory_cannot_be_a_symlink_outside_the_state_root(tmp_path):
+    home, state, outside = (tmp_path / name for name in ("home", "state", "outside"))
+    for directory in (home, state, outside):
+        directory.mkdir()
+    (state / "workspace").symlink_to(outside, target_is_directory=True)
+    layout = profile.Layout(home=home, state=state, primary=tmp_path / "checkout")
+    with pytest.raises(ValueError, match="outside"):
+        profile.write_roots(layout)
+
+
+def test_a_writable_child_cannot_redirect_to_the_state_or_home_itself(tmp_path):
+    home, state = tmp_path / "home", tmp_path / "state"
+    (state / "node").mkdir(parents=True)
+    (home / ".cache").mkdir(parents=True)
+    (state / "workspace").symlink_to(state / "node", target_is_directory=True)
+    layout = profile.Layout(home=home, state=state, primary=tmp_path / "checkout")
+    with pytest.raises(ValueError, match="redirect"):
+        profile.write_roots(layout)
+    (state / "workspace").unlink()
+    (home / ".cache" / "poolhouse").symlink_to(home, target_is_directory=True)
+    with pytest.raises(ValueError, match="redirect"):
+        profile.write_roots(layout)
+
+
+def test_a_primary_git_directory_cannot_redirect_the_sandbox_write_root(tmp_path):
+    checkout, outside = tmp_path / "checkout", tmp_path / "outside"
+    checkout.mkdir()
+    outside.mkdir()
+    (checkout / ".git").symlink_to(outside, target_is_directory=True)
+    layout = profile.Layout(home=tmp_path / "home", state=tmp_path / "state", primary=checkout)
+    with pytest.raises(ValueError, match="outside"):
+        profile.write_roots(layout)
+
+
+def test_existing_symlink_targets_under_the_shared_worktree_pattern_are_denied(tmp_path):
+    checkout = tmp_path / "checkout"
+    worktree = checkout / ".git" / "worktrees" / "feature"
+    worktree.mkdir(parents=True)
+    target = tmp_path / "worktree-config"
+    target.write_text("private")
+    (worktree / "config.worktree").symlink_to(target)
+    layout = profile.Layout(home=tmp_path / "home", state=tmp_path / "state", primary=checkout)
+    assert str(target) in profile.deny_write(layout)
 
 
 def test_the_file_tools_are_refused_every_path_the_sandbox_denies_to_reads(layout):
@@ -145,28 +205,11 @@ def test_prepare_stages_files_with_matching_digests(layout):
     assert manifest["expires"] == 1000.0 + stage.LIFETIME
     for item in manifest["files"]:
         assert stage.digest((target / item["name"]).read_bytes()) == item["sha256"]
-    assert {item["destination"] for item in manifest["files"]} >= {
-        "/Library/Application Support/ClaudeCode/managed-settings.json"}
+    assert all(sorted(item) == ["name", "sha256"] for item in manifest["files"])
 
 
-def test_install_command_is_one_sudo_line_carrying_the_digests(layout):
-    stage.prepare(layout, "device-1")
-    command = stage.install_command(layout.state)
-    assert command.startswith("sudo sh -c ") and "\n" not in command
-    for item in stage.load(layout.state)["files"]:
-        assert item["sha256"] in command
-    assert "install -m 644" in command
-
-
-def test_installed_reports_absent_match_and_differs(layout, tmp_path, monkeypatch):
-    destination = tmp_path / "managed-settings.json"
-    monkeypatch.setitem(stage.DESTINATIONS["darwin"], "claude-managed-settings.json", str(destination))
-    target = stage.prepare(layout, "device-1")
-    assert (str(destination), "absent") in stage.installed(layout.state)
-    destination.write_bytes((target / "claude-managed-settings.json").read_bytes())
-    assert (str(destination), "match") in stage.installed(layout.state)
-    destination.write_text("{}")
-    assert (str(destination), "differs") in stage.installed(layout.state)
+def test_nothing_can_install_the_staged_files_over_a_harnesss_own_settings():
+    assert [name for name in ("DESTINATIONS", "install_command", "installed") if hasattr(stage, name)] == []
 
 
 def test_staged_files_expire(layout):
@@ -176,7 +219,7 @@ def test_staged_files_expire(layout):
     assert not stage.expired(layout.state / "elsewhere")
 
 
-def test_command_line_prepares_and_reports_without_touching_destinations(tmp_path):
+def test_command_line_prepares_and_reports_and_prints_no_command_that_writes_global_settings(tmp_path):
     base = [sys.executable, str(ROOT / "scripts" / "agent-sandbox"),
             "--home", str(tmp_path / "home"), "--state", str(tmp_path / "state")]
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
@@ -184,11 +227,11 @@ def test_command_line_prepares_and_reports_without_touching_destinations(tmp_pat
     prepared = subprocess.run([*base, "prepare"], capture_output=True, text=True, env=env, check=False,
                               cwd=ROOT)
     assert prepared.returncode == 0, prepared.stderr
-    assert "sudo sh -c" in prepared.stdout
+    assert "sudo" not in prepared.stdout and "/etc/" not in prepared.stdout and "/Library/" not in prepared.stdout
     reported = subprocess.run([*base, "status"], capture_output=True, text=True, env=env, check=False,
                               cwd=ROOT)
     assert reported.returncode == 0
-    assert "managed-settings.json" in reported.stdout
+    assert "claude-managed-settings.json" in reported.stdout and "/Library/" not in reported.stdout and "/etc/" not in reported.stdout
     refused = subprocess.run([*base, "install"], capture_output=True, text=True, env=env, check=False,
                              cwd=ROOT)
     assert refused.returncode != 0
@@ -215,6 +258,37 @@ def test_a_read_probe_fails_when_the_file_reads(tmp_path):
     assert probe._denied_read("token", tmp_path / "none").status == probe.SKIP
 
 
+def test_a_probe_does_not_treat_a_disk_error_as_a_sandbox_denial(tmp_path, monkeypatch):
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "no space")
+    monkeypatch.setattr(Path, "open", full)
+    assert probe._denied_write("write", tmp_path / "new").status == probe.SKIP
+
+
+def test_a_probe_does_not_treat_a_read_error_as_a_sandbox_denial(tmp_path, monkeypatch):
+    target = tmp_path / "file"
+    target.write_text("canary")
+    def io_error(*_args, **_kwargs):
+        raise OSError(errno.EIO, "read failed")
+    monkeypatch.setattr(Path, "open", io_error)
+    assert probe._denied_read("read", target).status == probe.SKIP
+
+
+def test_a_network_failure_or_http_refusal_is_not_a_proven_sandbox_block(monkeypatch):
+    class Broken:
+        def __init__(self, *_args, **_kwargs):
+            raise OSError(errno.ENETUNREACH, "network unavailable")
+    monkeypatch.setattr(probe.http.client, "HTTPSConnection", Broken)
+    assert probe.fetch_state("example.invalid") == "unknown"
+    class Refused:
+        def __init__(self, *_args, **_kwargs): pass
+        def request(self, *_args): pass
+        def getresponse(self): return type("Reply", (), {"status": 403})()
+        def close(self): pass
+    monkeypatch.setattr(probe.http.client, "HTTPSConnection", Refused)
+    assert probe.fetch_state("example.invalid") == "reached"
+
+
 def test_connect_state_tells_refused_from_open():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -235,21 +309,15 @@ def test_git_probe_pushes_to_a_local_bare_repository():
 
 
 def test_inside_needs_a_refusal_and_no_open_line():
-    passed, failed = probe.Result("a", probe.PASS), probe.Result("b", probe.FAIL)
-    assert probe.inside([passed])
-    assert not probe.inside([passed, failed])
-    assert not probe.inside([probe.Result("c", probe.SKIP)])
-    assert probe.render([passed]).startswith("PASS  a")
-
-
-def test_the_install_command_installs_the_staged_files_when_run_without_sudo(layout, tmp_path, monkeypatch):
-    places = {name: str(tmp_path / "root" / name) for name in stage.DESTINATIONS["darwin"]}
-    monkeypatch.setitem(stage.DESTINATIONS, "darwin", places)
-    stage.prepare(layout, "device-1")
-    argv = shlex.split(stage.install_command(layout.state))[1:]
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert all(state == "match" for _, state in stage.installed(layout.state))
+    passed = [probe.Result(name, probe.PASS) for name in probe.REQUIRED] + [probe.Result(probe.PLATFORM_CHECKS["darwin"], probe.PASS)]
+    assert probe.inside(passed, "darwin")
+    assert not probe.inside(passed[1:], "darwin"), "missing evidence cannot prove confinement"
+    assert not probe.inside([*passed, probe.Result("b", probe.FAIL)], "darwin")
+    assert not probe.inside([*passed, probe.Result("sensitive check", probe.SKIP)], "darwin"), "skipping a check cannot prove confinement"
+    assert not probe.inside([item for item in passed if not item.name.startswith("env ")], "darwin"), "scrub checks cannot be omitted"
+    assert not probe.inside([item for item in passed if item.name != probe.PLATFORM_CHECKS["darwin"]], "darwin"), "the platform check is required"
+    assert not probe.inside(passed, "linux"), "another platform's check proves nothing here"
+    assert probe.render(passed).startswith("PASS  ")
 
 
 def covered(path, roots):
@@ -258,22 +326,19 @@ def covered(path, roots):
 
 
 def test_the_sandbox_writes_its_own_stores_and_nothing_of_the_owners(layout):
-    import gaterun
-
     roots = profile.write_roots(layout)
     cache = layout.home / ".cache"
     for needed in ("test-reuse-sandbox/ab12/entries/x.json", "test-reuse-sandbox/ab12/jobs/j/log", "test-cargo-sandbox/targets/k/debug/x",
                    "test-cargo-sandbox/workspaces/k/app/poolhouse-node/src/main.rs", "test-cargo-sandbox/test-node/k/poolhouse-node",
                    "dev-test-slots/mutex.lock"):
         assert covered(cache / needed, roots), needed
-    gate = gaterun.steps_folder(cache / "test-reuse-sandbox", "ab12")
     for hostile in ("test-reuse/ab12/entries/forged.json", "test-reuse/ab12/chain.jsonl", "test-reuse/ab12/latest/" + "0" * 64,
                     "test-reuse", "test-cargo/workspaces/k/app/poolhouse-node/src/main.rs", "test-cargo/targets/k/debug/poolhouse-node",
                     "test-cargo/test-node/k/poolhouse-node", "test-gate/ab12/step.json", "x", "test-reuse-evil/x",
                     "test-reuse-sandbox/../test-reuse/ab12/chain.jsonl", "test-cargo-sandbox/../test-cargo/targets/k/x",
                     "test-reuse-sandbox/../.ssh/id_ed25519"):
         assert not covered(cache / hostile, roots), hostile
-    assert not covered(gate / "step.json", roots) and not covered(layout.home / ".cache", roots)
+    assert not covered(layout.home / ".cache", roots)
     assert not covered(layout.home / ".config" / "gh" / "hosts.yml", roots)
 
 

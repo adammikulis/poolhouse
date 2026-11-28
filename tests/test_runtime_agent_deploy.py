@@ -7,12 +7,13 @@ by a list that keeps what the command asked it to record. `pin` and `unpin` keep
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
 import pytest
 from test_runtime_deploy import builder, commit, world  # noqa: F401
 
-from poolhouse import authority, runtime_cli, runtime_deploy, runtime_store, runtime_trust
+from poolhouse import authority, jobs, runtime_cli, runtime_deploy, runtime_store, runtime_trust
 from poolhouse.activity import writer
 from poolhouse.board.session import AGENT_ENV
 
@@ -47,15 +48,16 @@ def selected():
     return runtime_store.selection().get("commit", "")
 
 
-def test_an_agent_s_ensure_deploys_and_is_audited_with_the_agent_and_asks_no_authority(lead, monkeypatch, capsys):
+def test_an_agent_s_ensure_deploys_and_is_audited_as_an_agent_whose_name_no_session_vouches_for_and_asks_no_authority(lead, monkeypatch, capsys):
     repo, _, _ = lead
     monkeypatch.setenv(AGENT_ENV, "runtime-agent")
     head = commit(repo, "a")
     assert runtime_cli.main(["ensure"]) == 0, capsys.readouterr().out
     assert selected() == head
     [entry] = deploys()
-    assert (entry.outcome, entry.meta["command"], entry.meta["agent"]) == ("switched", "ensure", "runtime-agent")
+    assert (entry.outcome, entry.meta["command"]) == ("switched", "ensure")
     assert entry.meta["person"] is False and entry.meta["caller"] == "agent"
+    assert (entry.actor, entry.meta["agent"]) == ("agent:unavailable", ""), "a name the process claims is a label, never the actor"
     assert not [row for row in authority.audit_rows() if row["event"] == "authority.use"]
 
 
@@ -65,7 +67,7 @@ def test_an_agent_with_no_session_deploys_and_is_audited_without_a_name(lead, mo
     head = commit(repo, "a")
     assert runtime_cli.main(["ensure"]) == 0 and selected() == head
     [entry] = deploys()
-    assert (entry.outcome, entry.meta["agent"], entry.meta["caller"], entry.actor) == ("switched", "", "agent", None)
+    assert (entry.outcome, entry.meta["agent"], entry.meta["caller"], entry.actor) == ("switched", "", "agent", "agent:unavailable")
 
 
 def test_the_gate_being_the_person_s_refuses_nothing_and_the_selection_moves(lead):
@@ -109,6 +111,49 @@ def test_a_process_no_agent_started_is_audited_as_unattended(lead, monkeypatch):
     monkeypatch.delenv(AGENT_ENV, raising=False)
     assert runtime_cli.main(["ensure"]) == 0 and selected() == head
     assert deploys()[-1].meta["caller"] == "unattended" and deploys()[-1].meta["person"] is False
+
+
+def the_background_start(monkeypatch):
+    """What `ensure --background` asks `jobs.detach` to start, and the environment it would start it in; nothing is started."""
+    asked = {}
+
+    def detach(module, argv, **_named):
+        asked.update(module=module, argv=list(argv), env=dict(os.environ))
+        return SimpleNamespace(pid=0)
+
+    monkeypatch.setattr(jobs, "detach", detach)
+    return asked
+
+
+def test_a_lead_with_no_session_refreshes_to_a_published_commit_in_the_background_as_the_system(lead, monkeypatch, capsys):
+    repo, _, _ = lead
+    first = commit(repo, "a")
+    assert runtime_cli.main(["ensure"]) == 0 and selected() == first
+    head = commit(repo, "b")
+    for name in (AGENT_ENV, "POOLHOUSE_BOARD"):
+        monkeypatch.delenv(name, raising=False)
+    asked = the_background_start(monkeypatch)
+    assert runtime_cli.main(["ensure", "--background"]) == 0, capsys.readouterr().err
+    assert asked["module"] == "poolhouse.runtime_cli" and not set(runtime_cli.IDENTITY) & asked["env"].keys(), "the build carries no agent"
+    assert os.environ["CLAUDECODE"] == "1", "and the command that started it keeps its own environment"
+    assert "--agent" not in asked["argv"] and selected() == first
+    for name in runtime_cli.IDENTITY:
+        monkeypatch.delenv(name, raising=False)
+    RECORDS.clear()
+    assert runtime_cli.main(asked["argv"]) == 0 and selected() == head
+    [entry] = deploys()
+    assert (entry.actor, entry.outcome, entry.meta["agent"]) == ("system:runtime", "switched", "")
+
+
+def test_a_background_refresh_needs_no_delegation_and_a_subagent_starts_none(lead, monkeypatch, capsys):
+    repo, _, _ = lead
+    commit(repo, "a")
+    asked = the_background_start(monkeypatch)
+    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
+    monkeypatch.setenv(authority.SUBAGENT_ENV, "helper")
+    assert runtime_cli.main(["ensure", "--background"]) == 1 and "subagent" in capsys.readouterr().err and not asked
+    monkeypatch.delenv(authority.SUBAGENT_ENV)
+    assert runtime_cli.main(["ensure", "--background"]) == 0 and asked["argv"][0] == "ensure", "the gate is the person's and the refresh goes on"
 
 
 def test_dev_delegates_the_deploy_gate_and_prod_keeps_it_with_the_person(tmp_path, monkeypatch):

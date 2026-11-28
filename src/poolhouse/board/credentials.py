@@ -15,10 +15,10 @@ from poolhouse import private_counters
 from poolhouse.board.client import Denied
 from poolhouse.files import writing
 from poolhouse.private_path import problem, redirected, windows_mount
-from poolhouse.sentinel import human
+from poolhouse.sentinel import permit
 from poolhouse.windows_private import restrict, validate
 
-__all__ = ["cursors", "forget", "load", "prepare", "private", "remember", "store"]
+__all__ = ["boards", "cursors", "forget", "load", "prepare", "private", "remember", "store"]
 
 
 def _directory(path: Path) -> Path:
@@ -46,7 +46,7 @@ def prepare(state: Path) -> Path:
     """The client folder under the node's ``state``, made owner-only and registered with sentinel so no tool call names it;
     ValueError when it is a symlink or reparse point, sits inside a git work tree or on a Windows-mounted filesystem."""
     path = state / "client"
-    human.protect(path)
+    permit.protect(path)
     if os.name == "nt":
         validate(state)
         validate(path)
@@ -97,6 +97,21 @@ def store(state: Path, board: str, name: str, token: str, parent: str = "") -> P
     return target
 
 
+def person_secret(state: Path) -> str:
+    """The secret the node keeps for the person's own session in ``<state>/person/ui.secret``; `Denied` when this process cannot read it.
+
+    What keeps it from an agent is the harness and nothing else: the file is the account's (mode 0600 in a 0700 folder keeps other accounts out, not a
+    process of the same user), Claude Code's sandbox and sandbox-runtime deny the folder to what an agent starts, and so do the file tools' rules. A
+    process outside those (an agent under the staged Codex fragment, which has no per-path read deny; a hook, an MCP server or an excluded command that
+    runs unsandboxed) reads it. It is only the right to ask the node for the first key, a pool's card or a window: nobody is asked, so a process
+    that holds it is "a program running as you", and that is what the pool's `computer` level says."""
+    path = state / "person" / "ui.secret"
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        raise Denied("denied", f"the person's own session is registered with the secret the node keeps at {path}, which this process cannot read") from None
+
+
 def load(state: Path, board: str, name: str) -> str:
     """``name``'s token on ``board``; `Denied` when there is none or its file is not private."""
     path = state / "client" / board / f"{name}.token"
@@ -104,6 +119,14 @@ def load(state: Path, board: str, name: str) -> str:
     if why:
         raise Denied("denied", f"no usable token for {name} on {board}: {path} {why}")
     return path.read_text(encoding="utf-8").strip()
+
+
+def boards(state: Path, name: str) -> list[str]:
+    """The boards on which this client keeps a token for ``name``, in the order of their ids."""
+    try:
+        return sorted(each.name for each in (state / "client").iterdir() if not problem(each / f"{name}.token"))
+    except OSError:
+        return []
 
 
 def cursors(state: Path, board: str, name: str) -> dict[str, dict[str, int]]:

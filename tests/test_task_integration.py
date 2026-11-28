@@ -7,11 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import harness_claims_kit as harness_claims
 import pytest
+from github_support import REPO, serve
 from node_kit import node_binary, workspace_node  # noqa: F401
 from taskboard_kit import accepted, board as _board_fixture
 
-from poolhouse import harness_claims
 from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
@@ -74,6 +75,7 @@ def project(board, tmp_path, monkeypatch, request):
     repo.git(primary, 'push', '-u', 'origin', '0.2dev')
     template = project_root / 'source-template'
     repo.git(primary, 'worktree', 'add', '-b', 'source-template', str(template))
+    board.node.client.call('source_add', '', board.project_owner.token, id=board.node.board, kind='git', path=str(primary))
     localagent.save(board.base, replace(localagent.load(board.base, 'native-worker'), project=str(template)))
     creator = board.person if param == 'human_creator' else board.parent
     board.task = Tasks(creator).create({**board.spec, 'source_key': 'native-integration'})
@@ -140,6 +142,51 @@ def test_reviewed_native_patch_runs_maintained_gates_then_fast_forwards_developm
 
 
 @pytest.mark.redteam
+def requires_pull_requests(project, tmp_path, monkeypatch):
+    """Origin as a GitHub repository whose rules take development only by pull request: git still pushes to the local bare
+    remote, and a canned `gh` (tests/github_support.py) answers the rules and creates the pull request."""
+    address = f'https://github.com/{REPO}.git'
+    repo.git(project['primary'], 'config', f"url.{project['origin']}.insteadOf", address)
+    repo.git(project['primary'], 'config', 'remote.origin.url', address)
+    return serve(tmp_path, monkeypatch, {'repos/{owner}/{repo}/rules/branches/0.2dev': [
+        {'type': 'deletion'}, {'type': 'pull_request', 'parameters': {}}]})
+
+
+def merge_on_origin(project, tmp_path, branch):
+    """What the server does when the pull request is merged: a merge commit of ``branch`` on development."""
+    server = tmp_path / 'server'
+    repo.git(tmp_path, 'clone', '-q', '--branch', '0.2dev', str(project['origin']), str(server))
+    repo.git(server, 'config', 'user.name', 'Isolated server')
+    repo.git(server, 'config', 'user.email', 'server@example.test')
+    repo.git(server, 'merge', '--no-ff', '-m', 'Merge pull request', f'origin/{branch}')
+    repo.git(server, 'push', '-q', 'origin', '0.2dev')
+    return repo.git(server, 'rev-parse', 'HEAD')
+
+
+def test_development_that_takes_only_pull_requests_gets_one_and_is_finished_after_its_merge(
+        board, project, tmp_path, monkeypatch):
+    board.board.review(board.task['id'], accepted())
+    log = requires_pull_requests(project, tmp_path, monkeypatch)
+    before = repo.git(project['primary'], 'rev-parse', 'HEAD')
+    waiting = integrate(board, publish=True)
+    assert waiting['state'] == 'blocked' and f'https://github.com/{REPO}/pull/7' in waiting['reason'], waiting.get('reason')
+    head = repo.git(project['origin'], 'for-each-ref', '--format=%(refname:short)', 'refs/heads/*/integrate-*')
+    assert repo.git(project['origin'], 'rev-parse', head) == waiting['commit']
+    assert repo.git(project['origin'], 'rev-parse', 'refs/heads/0.2dev') == before, 'development is never pushed'
+    assert repo.git(project['primary'], 'rev-parse', 'HEAD') == before and project['source'].exists()
+    assert ('branch', '0.2dev') not in claims_of(board), 'a waiting review holds no other integration'
+    [created] = [line for line in log.read_text().splitlines() if line.startswith('CREATE ')]
+    assert f'--base 0.2dev --head {head}' in created and 'Author-agent: ' + board.child.name in created
+    assert integrate(board, publish=True)['state'] == 'blocked', 'asking again before the merge opens no second one'
+    assert sum(line.startswith('CREATE ') for line in log.read_text().splitlines()) == 1
+    merged = merge_on_origin(project, tmp_path, head)
+    done = integrate(board, publish=True)
+    assert done['state'] == 'published' and done['publication_verified'], done.get('reason')
+    assert repo.git(project['primary'], 'rev-parse', 'HEAD') == merged
+    assert repo.git(project['origin'], 'rev-parse', 'refs/heads/0.2dev') == merged
+    assert not project['source'].exists() and detail(board)['state'] == 'completed'
+
+
 def test_unaccepted_and_unrelated_requests_make_no_git_changes(board, project):
     for who in (board.parent, board.reviewer):
         with pytest.raises(Denied):
@@ -558,3 +605,35 @@ def test_cleanup_refuses_a_foreign_worktree_lock(board, project):
     result = integrate(board)
     assert result['state'] == 'blocked' and 'lock owned by another operation' in result['reason']
     assert source.exists() and locked.read_text().strip() == 'foreign live operation'
+
+
+def test_authenticated_worker_integrates_with_its_own_live_source_claims_without_manual_release(board, project, monkeypatch):
+    source = str(project['source'])
+    branch = project['worktree']['branch']
+    assert claims_of(board)[('worktree', source)] == board.worker_id
+    assert claims_of(board)[('branch', branch)] == board.worker_id
+    board.board.review(board.task['id'], accepted())
+    release = type(board.child).release
+
+    def own_release(session, kind, key, held_by=''):
+        if session is board.child:
+            assert held_by != board.worker_id, 'same-actor integration tried to return its own session as a child'
+        return release(session, kind, key, held_by)
+
+    monkeypatch.setattr(type(board.child), 'release', own_release)
+    result = integrate(board, who=board.child)
+    assert result['state'] == 'completed', result.get('reason', result)
+    assert not project['source'].exists()
+    assert ('worktree', source) not in claims_of(board)
+    assert ('branch', branch) not in claims_of(board)
+    assert not any(row['state'] == 'scope_returned' for row in detail(board)['integration_events'])
+
+
+def test_independent_reviewer_cannot_return_another_workers_live_source_claim(board, project):
+    Tasks(board.reviewer).review(board.task['id'], accepted())
+    result = integrate(board, who=board.reviewer)
+    assert result['state'] == 'blocked'
+    assert 'registered parent' in result['reason']
+    assert project['source'].exists()
+    assert claims_of(board)[('worktree', str(project['source']))] == board.worker_id
+    assert claims_of(board)[('branch', project['worktree']['branch'])] == board.worker_id

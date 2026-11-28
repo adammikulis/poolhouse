@@ -15,7 +15,7 @@ trails master by days or weeks; the newest `bNNNN` tag is cut from master roughl
 | `rollback` | Back to the most recent earlier build that is still installed and still matches its pin. |
 | `pin BUILD` / `pin --off` | Makes BUILD active and stops tracking: `update` refuses until `pin --off`. |
 | `list` | The builds under `~/.poolhouse/llama.cpp/builds/`, which is active, previous or pinned, and the kept failures. |
-| `prune [--keep N] [--yes]` | Lists the good tracked builds beyond the newest 3 (never the active, previous or pinned one, never `failed/`) and deletes them only after you type `yes`. Nothing prunes on its own. |
+| `prune [--keep N]` | Deletes the good tracked builds beyond the newest 3 (never the active, previous or pinned one, never `failed/`) and says each. Nothing prunes on its own. |
 
 Exit codes: 0 done, 1 the new build failed its smoke test (the active build is unchanged), 2 an
 error (missing tool, unknown ref, pinned, upstream not reachable), 3 the source host needs approval.
@@ -113,10 +113,12 @@ the old build active and keeps the new one under `failed/`.
 4. a vendor directory and the cache directory;
 5. Homebrew's and the login shell's directories, then PATH.
 
-The managed active build is used only when its pin verifies (`llamacpp_trust.problem`): a pinned
-binary must hash to its pin; a build `update` made and whose pin was lost must hash to the
-`sha256` in its `BUILD.json`; any other managed binary is pinned on first use. A mismatch
-quarantines the file like a model (sentinel moves it aside) and `find_binary` raises
-`BinaryTampered` instead of falling through to Homebrew, for that call and the ones after it.
-`llama-cpp rollback` switches to the previous build. An environment override is the owner's
+A managed binary whose pin no longer matches is never a reason to stop serving (`binary.vetted`, `binary_trust.vet`). A rebuilt one
+that something vouches for is re-pinned and used: the digest in the `BUILD.json` of Poolhouse's own build, a macOS signature that
+verifies and chains to Apple, or a Homebrew Cellar file owned by the user. One nothing vouches for (a `BUILD.json` recording another
+digest, a patched file, a pin that was lost and a file that is not what the build recorded) is not run: the newest earlier mainline
+build that still hashes to its own record replaces it, and with none kept a good build is made the way `poolhouse-serve build` makes
+one (the verified commit from source with a compiler, else the verified release, the other if that fails), made `current` and pinned. `BinaryTampered` is raised only when that fails as well, and names it. Each step is a
+warning in the log (`NOT TRUSTED`, `FELL BACK`, `RECOVERED`, `RE-PINNED`). A binary no pin or `BUILD.json` knows is pinned on first
+use. `llama-cpp rollback` still switches `current` to the previous build when you want that. An environment override is the owner's
 explicit choice and is not checked.

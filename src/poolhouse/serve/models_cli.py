@@ -8,14 +8,13 @@ import json
 from collections.abc import Callable
 
 from poolhouse import hub
-from poolhouse.hub import cli as hub_cli, hf_cache, origins
-from poolhouse.hub.admission import PERSON
+from poolhouse.hub import cli as hub_cli, hf_cache, origins, uploads
 from poolhouse.log import say, warn
-from poolhouse.serve import estimate as est, models_adopt, models_migrate, suggest as pick
+from poolhouse.serve import estimate as est, models_adopt, suggest as pick
 from poolhouse.units import human_bytes
 
 COMMANDS = ("list", "where", "info", "which", "fit", "suggest", "pull", "snapshot", "search",
-            "recommend", "machine", "migrate", "adopt")
+            "recommend", "machine", "adopt")
 
 
 def _emit(args: argparse.Namespace, payload: object, text: Callable[[], None]) -> int:
@@ -51,7 +50,9 @@ def add(sub: argparse._SubParsersAction) -> None:
     for one in (fit, suggest):
         one.add_argument("--goal", choices=("agent", "chat", "long-context", "fast"),
                          default="agent")
-    fit.add_argument("--context", type=int, default=4096, help="tokens per slot")
+    fit.add_argument("--context", type=int, default=0,
+                     help="tokens per slot (default: what `poolhouse-serve up` serves, the "
+                          "largest this machine holds for the model)")
     fit.add_argument("--parallel", type=int, default=1)
     fit.add_argument("--kv", default=est.DEFAULT_KV, help="cache type, e.g. q8_0 or q8_0/f16")
     fit.add_argument("--ngl", default="auto", help="layers on the GPU, or auto")
@@ -59,8 +60,6 @@ def add(sub: argparse._SubParsersAction) -> None:
     suggest.add_argument("--max-verdict", choices=("green", "yellow", "red"), default="green")
     pull = make("pull", "download hf:owner/repo[/file.gguf][:QUANT]", arg="ref")
     pull.add_argument("--dest", help="plain folder to download into (default: the Hugging Face hub cache)")
-    pull.add_argument("--no-members", action="store_true",
-                      help="do not ask paired devices first; download from the Hub (also POOLHOUSE_NO_MEMBERS=1)")
     snapshot = make("snapshot", "download a public Hub model or dataset into the persistent Hugging Face cache",
                     arg="repo")
     snapshot.add_argument("--repo-type", choices=("model", "dataset"), default="model")
@@ -74,9 +73,7 @@ def add(sub: argparse._SubParsersAction) -> None:
                      default="agent")
     rec.add_argument("--query", default="", help="also rank what the Hub offers for this")
     make("machine", "the memory this machine has for a model")
-    make("migrate", "move the old <state>/models store into the Hugging Face hub cache: plan, then run",
-         arg="action")
-    adopt = make("adopt", "take the models kept outside the hub cache (the decider, the weights views, the "
+    adopt =make("adopt", "take the models kept outside the hub cache (the decider, the weights views, the "
                  "drafters) into it: plan, then run", arg="action")
     adopt.add_argument("--offline", action="store_true",
                        help="do not ask the Hub: vouch for files by their download record or their structure")
@@ -92,11 +89,14 @@ def _list(args: argparse.Namespace) -> int:
     found = hub.discover(formats=args.format or hub.FORMATS, include=args.source,
                          companions=args.all, kind=args.kind)
     came = {m.id: origins.latest(m.path.name, m.size_bytes) for m in found}
+    news = uploads.current()
     rows = [[m.name[:40], m.kind, human_bytes(m.size_bytes), m.quantization, m.format, m.source,
              _from(came[m.id]), "" if m.is_complete else "incomplete", m.id[:60]] for m in found]
-    return _emit(args, [m.as_dict() | {"from_member": came[m.id]} for m in found], lambda: (
+    shown = [m.as_dict() | {"from_member": came[m.id], "updates": [c["text"] for c in news if c["repo"] == m.repo]} for m in found]
+    return _emit(args, shown, lambda: (
         _table(rows, ["NAME", "KIND", "SIZE", "QUANT", "FORMAT", "SOURCE", "FROM", "", "ID"]),
-        say(f"\n{len(found)} models, {human_bytes(sum(m.size_bytes for m in found))}")))
+        say(f"\n{len(found)} models, {human_bytes(sum(m.size_bytes for m in found))}"),
+        [say(change["text"]) for change in news]))
 
 
 def _from(line: dict | None) -> str:
@@ -162,7 +162,8 @@ def _which(args: argparse.Namespace) -> int:
 
 def _fit(args: argparse.Namespace) -> int:
     ngl = args.ngl if args.ngl == "auto" else int(args.ngl)
-    got = est.estimate(args.model, context=args.context, parallel=args.parallel,
+    context = args.context or pick.largest_fit(args.model, slots=args.parallel, kv=args.kv).context
+    got = est.estimate(args.model, context=context, parallel=args.parallel,
                        kv_cache_type=args.kv, n_gpu_layers=ngl, batch=args.batch)
     machine = hub.machine_memory()
     rated = est.verdict(got, machine)
@@ -201,7 +202,7 @@ def _pull(args: argparse.Namespace) -> int:
             warn(f"\r{p.phase:11} {p.fraction:6.1%}  {human_bytes(p.bytes_per_second)}/s  "
                  f"{p.file}", end="", flush=True)
 
-    got = hub.pull(args.ref, args.dest, show, members=False if args.no_members else None, trust=PERSON)
+    got = hub.pull(args.ref, args.dest, show)
     warn("")
     return _emit(args, {"path": str(got)}, lambda: say(str(got)))
 
@@ -239,18 +240,12 @@ def _machine(args: argparse.Namespace) -> int:
                                                got.as_dict().items()])
 
 
-def _migrate(args: argparse.Namespace) -> int:
-    if args.action not in ("plan", "run"):
-        raise SystemExit("poolhouse-models migrate takes plan or run")
-    return models_migrate.command(args.action, as_json=args.json)
-
-
 def _adopt(args: argparse.Namespace) -> int:
     return models_adopt.command(args.action, as_json=args.json, offline=args.offline)
 
 
 def _snapshot(args: argparse.Namespace) -> int:
-    path = hf_cache.fetch(args.repo, revision=args.revision, repo_type=args.repo_type, trust=PERSON)
+    path = hf_cache.fetch(args.repo, revision=args.revision, repo_type=args.repo_type)
     return _emit(args, {"repo": args.repo, "repo_type": args.repo_type,
                         "requested_revision": args.revision,
                         "resolved_revision": path.name, "path": str(path)},
@@ -260,7 +255,7 @@ def _snapshot(args: argparse.Namespace) -> int:
 RUN: dict[str, Callable[[argparse.Namespace], int]] = {
     "list": _list, "where": _where, "info": _info, "which": _which, "fit": _fit,
     "suggest": _suggest, "pull": _pull, "search": _search, "recommend": _recommend,
-    "machine": _machine, "snapshot": _snapshot, "migrate": _migrate, "adopt": _adopt,
+    "machine": _machine, "snapshot": _snapshot, "adopt": _adopt,
 }
 
 

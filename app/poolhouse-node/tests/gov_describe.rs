@@ -14,14 +14,14 @@ fn summary(dev: &Dev, kind: &str, body: Value) -> String {
 }
 
 #[test]
-fn an_admin_add_names_the_person_the_strength_and_the_key() {
+fn an_admin_add_names_the_person_the_level_and_the_key() {
     let a = device();
     found(&a, person(ANN, "ann"), "secure");
-    let added = entry_for(&a, strong(BEN, "ben"), 2);
+    let added = entry_for(&a, phone_admin(BEN, "ben"), 2);
     let say = summary(&a, "admin_add", json!({"entry": added}));
-    assert!(say.contains("ben") && say.contains("strong") && say.contains(&added.fingerprint()[..12]), "{say}");
+    assert!(say.contains("ben") && say.contains("your phone") && say.contains(&added.fingerprint()[..12]), "{say}");
     let weak_one = entry_for(&a, weak(BEN, "ben"), 2);
-    assert!(summary(&a, "admin_add", json!({"entry": weak_one})).contains("weak"));
+    assert!(summary(&a, "admin_add", json!({"entry": weak_one})).contains("counts for nothing"));
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn an_admin_remove_names_the_key_and_its_person() {
 fn an_admin_remove_keeps_every_act_the_key_signed_whatever_the_caller_names_and_says_how_many() {
     let a = device();
     found(&a, person(ANN, "ann"), "secure");
-    a.node.lock().unwrap().gov_admit(&ident(30).der, "laptop", "join-code").unwrap();
+    a.node.lock().unwrap().gov_admit(&ident(30).der, "laptop", "join-code", false).unwrap();
     let held = a.node.lock().unwrap().members.gov().unwrap().acts().values().filter(|x| x.admin_keys().contains(&public(ANN).as_str())).count();
     assert!(held > 0, "the founder signed the admit of a device");
     let drafted = a.ok("pool_draft", "", &a.token, json!({"kind": "admin_remove", "body": {"key": public(ANN), "cut": []}}));

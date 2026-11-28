@@ -11,10 +11,12 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 
 import pytest
 
-from poolhouse.lock import Busy, held, held_by, only_one, release, take
+from poolhouse import lock
+from poolhouse.lock import Busy, held, held_by, only_one, pid_alive, release, take
 
 
 def test_a_second_holder_is_refused_rather_than_allowed_to_overlap(tmp_path):
@@ -142,6 +144,29 @@ def test_asking_who_holds_it_neither_waits_nor_blanks_the_record(tmp_path):
     assert held_by(path) == ""
 
 
+def test_somebody_asking_who_holds_a_free_lock_never_refuses_an_attempt_that_does_not_wait(tmp_path, monkeypatch):
+    path = tmp_path / "cutover.lock"
+    with only_one(path, wait=False):
+        pass
+    asking, answer, said = threading.Event(), lock.release, []
+
+    def slowly(handle):
+        """The asker keeps what it took for a moment, as a process the scheduler set aside would."""
+        if threading.current_thread().name == "asker":
+            asking.set()
+            time.sleep(0.02)
+        answer(handle)
+
+    monkeypatch.setattr(lock, "release", slowly)
+    asker = threading.Thread(target=lambda: said.append(held_by(path)), name="asker")
+    asker.start()
+    assert asking.wait(5), "the asker holds the lock now"
+    with only_one(path, wait=False):
+        pass
+    asker.join(5)
+    assert said == [""]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks are POSIX")
 @pytest.mark.parametrize("target_exists", [True, False])
 def test_a_lock_file_that_is_a_symlink_is_refused_and_its_target_left_alone(tmp_path, target_exists):
@@ -234,3 +259,12 @@ def test_denial_after_actual_acquisition_releases_only_that_lock(tmp_path):
     assert checks == [1, 1]
     with only_one(path, wait=False):
         assert str(os.getpid()) in path.read_text()
+
+
+def test_a_process_is_alive_only_when_it_started_when_the_record_says():
+    import psutil
+
+    started = psutil.Process().create_time()
+    assert pid_alive(os.getpid(), started, tolerance=0.5)
+    assert not pid_alive(os.getpid(), started + 3600, tolerance=2.0)  # the pid was recycled: somebody else
+    assert not pid_alive(2 ** 22 - 1, started, tolerance=2.0)

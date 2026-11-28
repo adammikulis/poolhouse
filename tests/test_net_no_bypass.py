@@ -41,12 +41,10 @@ ALLOWED: dict[str, str] = {
     "fleet/studio_transport.py": "fixed enrolled Studio actions, current member identity, exact TLS and sealed request binding",
     "fleet/studio_webhook_setup.py": "fixed loopback sender, exact current TLS identity/port, HMAC body and no redirects",
     "fleet/serving.py": "a port check on loopback",
-    "fleet/invite_client.py": "single-use LAN invitation; every resolved address is checked, the selected sockaddr is frozen and TLS is pinned before HTTP",
     "fleet/project_client.py": "sealed project source from a LAN member; exact redirects and require_local_url at every request",
     "fleet/wsl_network.py": "WSL LAN bridge; require_local before each TCP connection and restricted discovery destinations",
     "fleet/api.py": "proxies an inference call to a fleet member",
     "fleet/remote.py": "calls a fleet member",
-    "fleet/join.py": "joins a fleet member",
     "fleet/chat.py": "chat with a fleet member",
     "fleet/launch.py": "the local daemon's health",
     "fleet/autostart_apply.py": "waits on the health URL the autostart plan recorded: the daemon on 127.0.0.1",
@@ -54,7 +52,6 @@ ALLOWED: dict[str, str] = {
                                "any other endpoint is refused",
     "fleet/launch_open.py": "asks the recorded daemon on 127.0.0.1 for a one-use launch ticket",
     "fleet/wsl_ui.py": "relays stdio to the daemon through a Linux loopback connection",
-    "http_cancel.py": "cancellable sockets under poolhouse.http; it is the guarded client's own plumbing",
     "train/recipes/tool_calls_mlx.py": "resolves a base model already on disk (local_files_only=True); "
                                        "it downloads nothing",
     "fleet/ui.py": "a /metrics address a person typed into the fleet view (needs a session)",
@@ -73,13 +70,15 @@ ALLOWED: dict[str, str] = {
     "fleet/onboard/transfer.py": "files from members; a public address is refused at every "
                                  "connection and TLS is pinned to the member's certificate "
                                  "(fleet/onboard/lan.py)",
-    "fleet/onboard/join_code.py": "the join exchange with a device on this network, confirmed "
-                                "by a code and the certificate fingerprint (fleet/onboard/lan.py)",
-    "fleet/onboard/joining.py": "the join handshake with a daemon on this network, proved by the "
-                                "passphrase and the certificate fingerprint (fleet/onboard/lan.py)",
+    "fleet/launch_health.py": "one request to the daemon's loopback health endpoint, with a guard that refuses any other address and no redirects",
+    "isolation/egress_proxy.py": "the sandbox's own way out for the hosts a launch was granted; it resolves each and refuses blocked addresses",
+    "isolation/model_bridge.py": "forwards a sandboxed harness to the model server this launch leased or was pointed at",
+    "isolation/probe.py": "the sandbox check, run inside the box, asking the model bridge on loopback",
     "fleet/onboard/routes.py": "asks a member's address for its certificate; a public address "
                                "is refused first and only the pinned certificate counts "
                                "(fleet/onboard/lan.py)",
+    "scrape/browserguard.py": "the one way out of a guarded browser; it resolves each host once, refuses any address that is not "
+                              "public and connects to the address it checked",
     "redteam/scenarios/fleet.py": "the lab's own servers on 127.0.0.1",
     "redteam/scenarios/isolation.py": "the lab's own servers on 127.0.0.1",
     "redteam/tools.py": "the lab's page server and honeypot on 127.0.0.1",
@@ -227,7 +226,7 @@ def test_a_sibling_module_named_like_a_library_is_not_the_library(tmp_path, sour
 def test_every_module_that_may_open_a_member_connection_checks_the_address_first():
     """The onboarding exemption is only as good as `require_local`: each module on the list for
     it calls it before it connects, and none builds a client that trusts the system store."""
-    for rel in ("fleet/onboard/transfer.py", "fleet/onboard/join_code.py", "fleet/onboard/joining.py"):
+    for rel in ("fleet/onboard/transfer.py",):
         source = (ROOT / rel).read_text(encoding="utf-8")
         assert "require_local" in source, rel
         assert "create_default_context" not in source, rel

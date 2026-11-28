@@ -171,8 +171,8 @@ it and the person is never given a command. The helper (1) computes the profile 
 staged file, because a file an agent staged is the agent's text in a root-owned place; (2) reads the worktree list itself, from
 `git worktree list` of the recorded primary checkout, and refuses a path outside the person's home or inside a denied path (the one
 variable part of the privileged step, as the number is of the wired memory limit); (3) asks the operating system's own
-administrator dialog, with a one-sentence text the helper wrote, by the mechanism the wired memory limit already uses
-(`docs/serving.md`, `serve.wired-limit`): Poolhouse never sees or stores the password, installs no `sudoers` rule, and the agent
+administrator dialog, with a one-sentence text the helper wrote, by the operating system's own mechanism (the wired memory limit used it until it was
+removed, because nothing in Poolhouse waits for a person): Poolhouse never sees or stores the password, installs no `sudoers` rule, and the agent
 can neither answer the dialog nor choose its text; (4) writes the files root-owned, reads their digests back and records
 `sandbox: installed` with the digest. The dialog is the person's act (AGENTS.md, section 1, "System settings"). The `sudo` line
 that `scripts/agent-sandbox prepare` prints is not an owner step any more; it stays only as the helper's own test fixture.
@@ -760,7 +760,7 @@ A new column in the risk table of `docs/phone-approval.md` (`approvals::content:
 | Reach | Meaning | Actions |
 |---|---|---|
 | inside | Coordination within the project, bounded by independent review of any landing | `note_verify`, `task_authority` to assign, block or recover a task, `link_read`, `sync_now` |
-| outward | Moves trust, compute or data beyond this project and session, or changes who reviews or what lands | `add_device`, `join_pool`, `serve_offer`, `serve_call` to a device the person's key did not admit, `inbound_consent`, `shard_call`, `shard_consent`, `link_write`, `source_add`, `board_share` and `board_side`, `land_trust`, `task_authority` to review in strict mode, to set the mode or to record a landing (the operation is known at each call site, so the reach is read per operation), `set_join_policy` (it never spends a grant: a reissue), `pool_reissue`, `admin_manage`, adding a phone, `quarantine_release` (a person's gate: unchanged) |
+| outward | Moves trust, compute or data beyond this project and session, or changes who reviews or what lands | `add_device`, `join_pool`, `serve_offer`, `serve_call` to a device the person's key did not admit, `inbound_consent`, `shard_call`, `shard_consent`, `link_write`, `source_add`, `board_share` and `board_side`, `device_trust`, `task_authority` to review in strict mode, to set the mode or to record a landing (the operation is known at each call site, so the reach is read per operation), `set_join_policy` (it never spends a grant: a reissue), `pool_reissue`, `admin_manage`, adding a phone, `quarantine_release` (a person's gate: unchanged) |
 | irreversible | Cannot be taken back; never spends a grant | `member_remove`, `file_delete`, a recovery or succession act |
 
 `shard_call` is outward: the files it sends are the sender's checkout. That is why a session at `T1` or above whose tree differs from
@@ -1149,7 +1149,6 @@ anything approved.
 | Taint | `tests/test_taint*.py`, `tests/taint_session.py`, `docs/taint.md` "Results" | 26 attack flows and 24 legitimate tasks; a canary of 18 attacks; web arms; 72 hand mutants, every one that still applies killed; a real small model |
 | The screening judge | `tests/test_redteam_judge.py`, `tests/test_redteam_judge_real.py`, `tests/judge_attacks.py`, `tests/workspace_screen_corpus.py`, `tests/test_workspace_screen_tiers.py` | Attacks on the judge's own prompt (fence closers, fake labels, flooding, nesting, zero-width splits); 34 attack texts against a real model |
 | The board | `tests/test_redteam_board.py` | An injected instruction on the board is held and never shown to a reader; message types have no way to approve; a post cannot borrow an identity; rooms and subscriptions cannot be made to leak |
-| The request inbox (`--redteam`) | `tests/test_redteam_requests.py` | A model that tries to answer its own request by every name and text cannot: only the honest answer is accepted |
 | Memory | `tests/test_redteam_memory.py` | A poisoned fact changes no permission and is recalled as one fenced block |
 | The person floor | `tests/test_redteam_person_statement.py`, `test_redteam_person_session.py`, `test_redteam_human_floor.py`, `test_redteam_no_synthetic_identity.py` | No typed phrasing becomes an authorization; a model-authored question cannot stand in for the person; no synthetic identity |
 | Others | `test_redteam_board_client.py`, `test_redteam_destructive.py`, `test_redteam_sentinel.py`, `test_redteam_reputation.py`, `test_redteam_local_agent.py`, `test_redteam_test_shards.py`, `test_redteam_spawn.py` | Each covers its surface in the coverage map |

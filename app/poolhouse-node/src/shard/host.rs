@@ -85,6 +85,8 @@ struct Job {
 
 pub struct Shards {
     node: Arc<Mutex<Node>>,
+    #[allow(dead_code)] // Mandatory production owner, wired into launch in the next reviewed batch.
+    pub(super) live_workers: Arc<super::worker::LiveWorkers>,
     root: PathBuf,
     stop: Arc<AtomicBool>,
     jobs: Mutex<BTreeMap<String, Job>>,
@@ -123,7 +125,8 @@ impl Shards {
         let root = dir.join(SHARDS);
         let _ = std::fs::remove_dir_all(&root);
         crate::fsutil::private_dir(&root)?;
-        Ok(Arc::new(Shards { node, root, stop, jobs: Mutex::new(BTreeMap::new()), refused: Mutex::new(BTreeMap::new()) }))
+        let live_workers=super::worker::LiveWorkers::new(node.clone())?;
+        Ok(Arc::new(Shards { node, live_workers, root, stop, jobs: Mutex::new(BTreeMap::new()), refused: Mutex::new(BTreeMap::new()) }))
     }
 
     pub fn handle(self: &Arc<Shards>, node: &mut Node, fp: &str, op: &str, req: &Value) -> Result<Value> {
@@ -259,6 +262,14 @@ impl Shards {
             }
             job.dir.clone()
         };
+        // The watcher is started before what it watches, so a device with no thread for it starts no shard.
+        let (hand, handed) = std::sync::mpsc::channel::<(std::process::Child, String, String)>();
+        let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
+        std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
+            if let Ok((child, owner, lease)) = handed.recv() {
+                host.watch(&id, (child, owner), &lease, allowed_s);
+            }
+        })?;
         let lease = self.take_slots(node, &spec)?;
         let child = match launch(&consent, &spec, &dir) {
             Ok(c) => c,
@@ -272,9 +283,7 @@ impl Shards {
         if let Some(j) = lock(&self.jobs)?.get_mut(&spec.id) {
             j.phase = Phase::Running;
         }
-        let (host, id) = (self.clone(), spec.id.clone());
-        let owner = fp.to_string();
-        std::thread::spawn(move || host.watch(&id, (child, owner), &lease, spec.timeout_s + GRACE_S));
+        hand.send((child, fp.to_string(), lease)).map_err(|_| Error::Damaged("the shard watcher ended".into()))?;
         Ok(json!({"id": req["id"], "state": "running", "python": version}))
     }
 
@@ -287,7 +296,7 @@ impl Shards {
         rpc::tick(node, &[POOL_BOARD])?;
         let (now, id) = (node.leases.now(), format!("l{}", random_hex(8)?));
         let tree = node.tree_leases(POOL_BOARD, &name);
-        let id = node.leases.table.enqueue(&node.leases.cfg, now, &request, (id, tree))?;
+        let id = node.leases.enqueue(now, &request, (id, tree))?;
         rpc::tick(node, &[POOL_BOARD])?;
         let held = node.leases.table.find(&id).is_some_and(|l| l.state == State::Held);
         if !held {

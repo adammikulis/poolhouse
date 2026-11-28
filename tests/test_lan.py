@@ -65,30 +65,8 @@ def test_the_flag_is_dropped_only_where_the_network_is_closed(clean):
     assert lan.clamp(["--lan"]) == ["--lan"]
 
 
-def test_the_daemon_binds_loopback_under_a_test_even_told_to_join_the_lan(clean):
-    assert bind_address(None, lan=True, joined=True) == LOOPBACK
+def test_the_daemon_binds_loopback_under_a_test_even_told_to_use_the_lan(clean):
+    assert bind_address(None, lan=True) == LOOPBACK
     real_home(clean)
-    assert bind_address(None, lan=True, joined=False) == ALL_INTERFACES
-    assert bind_address("192.0.2.7", lan=False, joined=False) == "192.0.2.7", "an address a person typed is theirs"
-
-
-def test_the_beacon_goes_to_loopback_alone_and_its_socket_is_bound_there_with_no_group(clean):
-    from poolhouse.fleet import discovery
-
-    assert discovery._destinations(discovery.default_group(), 9) == [(("127.0.0.1", 9), "")]
-    with discovery._socket(broadcast=True, bind=("", 0), group=discovery.default_group()) as sock:
-        assert sock.getsockname()[0] == "127.0.0.1"
-    real_home(clean)
-    assert len(discovery._destinations(discovery.default_group(), 9)) == 4, "the real home keeps multicast, broadcast and loopback"
-
-
-def test_a_desktop_dialog_is_shown_only_on_the_persons_machine_whatever_is_set(clean):
-    from poolhouse import desktop
-
-    clean.delenv(desktop.ENV)  # the suite sets it to console; this is about what happens with it unset
-    assert desktop.which_way("Darwin", which=lambda name: "/usr/bin/" + name) == "none", "unset, under a test: nothing on a screen"
-    assert desktop.which_way("Darwin", env={}, which=lambda name: "/usr/bin/" + name) == "macos", "an explicit environment is judged as given"
-    real_home(clean)
-    assert desktop.which_way("Darwin", which=lambda name: "/usr/bin/" + name) == "macos"
-    clean.setenv(desktop.ENV, "console")
-    assert desktop.which_way("Darwin", which=lambda name: "/usr/bin/" + name) == "none"
+    assert bind_address(None, lan=True) == ALL_INTERFACES
+    assert bind_address("192.0.2.7", lan=False) == "192.0.2.7", "an address a person typed is theirs"

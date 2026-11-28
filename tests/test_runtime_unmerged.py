@@ -34,6 +34,7 @@ def reviewed(tmp_path, monkeypatch, workspace_node):
     Project.commit(project.root, "chore: runtime source marker")
     monkeypatch.delenv("POOLHOUSE_BOARD", raising=False)
     board = place.resolve(workspace_node.client, project.root)
+    monkeypatch.chdir(project.root)
     workspace_node.board = board
     reviewer = workspace_node.member("source-reviewer")
     lead = workspace_node.member("runtime-owner")
@@ -81,7 +82,7 @@ def test_bool_only_agent_exception_never_authorizes_source(reviewed):
 def test_person_floor_blocks_each_gate(reviewed, gate):
     granted = approval(reviewed)
     authority.set_state([gate], authority.PERSON, by=granted.actor)
-    with pytest.raises(runtime_source.DeployError, match="for a person"):
+    with pytest.raises(runtime_source.DeployError, match=r"is refused to an agent.*held back from agents"):
         runtime_unmerged.validate(granted, granted.primary, granted.commit)
 
 
@@ -209,9 +210,10 @@ def test_cli_builds_a_typed_exact_reviewed_plan(reviewed):
     assert plan.allow_unmerged.commit == plan.commit == reviewed[4]
 
 
-@pytest.mark.parametrize("extra", [("--ref", "HEAD"), ("--ref", "a" * 7), ("--agent", "another-agent")])
-def test_cli_rejects_aliases_short_shas_and_other_actors(reviewed, extra):
-    with pytest.raises(runtime_source.DeployError, match="full commit SHA"):
+@pytest.mark.parametrize("extra,reason", [(("--ref", "missing-runtime-ref"), "git rev-parse failed"),
+                                        (("--agent", "another-agent"), "caller's own identity")])
+def test_cli_rejects_unknown_refs_and_other_actors(reviewed, extra, reason):
+    with pytest.raises(runtime_source.DeployError, match=reason):
         runtime_cli.plan_from(cli_args(reviewed, *extra))
 
 

@@ -28,15 +28,16 @@ from typing import Any
 from poolhouse import errors, home, hub, jobs, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
+from poolhouse.ownership import recorded_servers
 from poolhouse.platform import stop_pid
-from poolhouse.serve import admission, broker_wire, provenance
+from poolhouse.serve import broker_wire, engines, provenance
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
-from poolhouse.serve.leases import recorded_servers
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.serve.reclaim import busy_now
+from poolhouse.tolerant import known_only
 from poolhouse.units import human_bytes
 
 __all__ = ["Hold", "Refusal", "Terms", "check_fits", "down", "find", "holds", "joined", "run_holder",
@@ -88,7 +89,7 @@ class Hold:
         held = read_json(path, {})
         names = {f.name for f in dataclasses.fields(cls)}
         try:
-            return cls(**{k: v for k, v in held.items() if k in names}) if held else None
+            return cls(**known_only(held, names, what="a hold")) if held and isinstance(held, dict) else None
         except TypeError:
             return None
 
@@ -171,14 +172,14 @@ def check_fits(spec: ServerSpec, *, budget: int | None = None, total: int | None
                ask: str = "") -> int:
     """The bytes ``spec`` will take; raises `Refusal` when it could not fit on this machine
     even with nothing else running, saying the longest context that does."""
-    wanted = admission.estimate_bytes(spec)
+    wanted = engines.wanted_bytes(spec)
     budget = hub.room() if budget is None else budget
     if not wanted or not budget or wanted <= budget:
         return wanted
     low, high, best = 0, int(spec.context) // 256, 0
     while low <= high:
         mid = (low + high) // 2
-        if admission.estimate_bytes(dataclasses.replace(spec, context=mid * 256)) <= budget:
+        if engines.wanted_bytes(dataclasses.replace(spec, context=mid * 256)) <= budget:
             best, low = mid * 256, mid + 1
         else:
             high = mid - 1
@@ -192,9 +193,7 @@ def check_fits(spec: ServerSpec, *, budget: int | None = None, total: int | None
         lines.append("  the weights alone do not fit")
     installed = hub.total_memory() if total is None else total
     if installed and wanted <= installed * 0.9:
-        lines.append(f"  the limit can be raised by a person (never by an agent): "
-                     f"poolhouse-serve memory --for {ask or name} --ctx {int(spec.context)} "
-                     f"--apply")
+        lines.append("  a higher wired memory limit would hold it, and Poolhouse does not change that limit")
     raise Refusal(*lines)
 
 

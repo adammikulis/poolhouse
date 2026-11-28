@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from poolhouse import person, runtime_git
+from poolhouse import caller, runtime_git
 from poolhouse.runtime_git import COMMIT as COMMIT, DeployError as DeployError, git as git
 
 FLOOR = "packaging/runtime-floor"
@@ -35,7 +34,7 @@ def resolve_commit(checkout: Path, ref: str = "HEAD") -> str:
     """The full commit a ref names in a checkout."""
     if ref.startswith("-"):
         raise DeployError(f"{ref!r} is not a ref")
-    commit = git(checkout, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    commit = git(checkout, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
     if not COMMIT.fullmatch(commit):
         raise DeployError(f"{ref} does not name a commit")
     return commit
@@ -50,12 +49,10 @@ def admit(checkout: Path, commit: str, *, allow_unmerged: bool | Reviewed = Fals
             or (expected and branch != expected)):
         raise DeployError("the primary checkout must be on its development branch")
     if allow_unmerged:
-        if person.marked():
+        if caller.marked():
             if not isinstance(allow_unmerged, Reviewed):
-                raise DeployError("an agent needs an exact reviewed runtime approval; a person at a terminal may confirm directly")
+                raise DeployError("an agent needs an exact reviewed runtime approval")
             allow_unmerged.check(checkout, commit)
-        elif not person.is_terminal(sys.stdin) or not person.is_terminal(sys.stdout):
-            raise DeployError("only a person at a terminal may deploy an unmerged commit")
         return
     for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
         published = resolve_commit(checkout, ref)

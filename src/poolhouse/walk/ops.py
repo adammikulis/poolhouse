@@ -9,6 +9,7 @@ raised. The browser comes from `poolhouse.scrape.browser`.
 from __future__ import annotations
 
 import contextlib
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home
+from poolhouse.fleet.onboard.lan import loopback_host
 from poolhouse.scrape.browser import Window, browser
 
 __all__ = ["FLEET", "FLEET_STEPS", "FLEET_VIEWS", "GRAPH", "PAGES", "Stop", "Walk",
@@ -71,7 +73,6 @@ class Walk:
     out: Path = Path()
     screens: tuple[str, ...] = ()
     headless: bool = True
-    passphrase: str = ""
     setup: bool = False
     ask: str = ""
     say: str = ""
@@ -121,9 +122,11 @@ def _first_line(exc: BaseException) -> str:
 
 
 def _window(what: Walk) -> Window:
-    """The browser this walk opens: bundled Chromium, on a profile of its own."""
+    """The browser this walk opens: bundled Chromium, on a profile of its own. Only a base on this machine is the project's
+    own page; any other is opened with Chromium's sandbox on."""
     return Window(profile=home.cache("walk"), width=what.width, height=what.height,
                   headless=what.headless, channel="chromium",
+                  own_pages=loopback_host(urllib.parse.urlsplit(what.base).hostname or ""),
                   timeout_ms=int(what.timeout_s * 1000))
 
 
@@ -273,29 +276,16 @@ def _setup(walker: Walker) -> None:
     walker.through("done", partial(_open_app, walker.page))
 
 
-def _signed(page: Any, passphrase: str) -> None:
-    page.fill("#p", passphrase)
-    page.click("#signin-go")
-    page.wait_for_selector("#app:not([hidden])")
-
-
 def _sign_in(walker: Walker) -> str:
-    """The passphrase screen, and past it; returns why the app is still shut, or ""."""
+    """The sign-in screen; returns why the app is still shut, or ""."""
     page = walker.page
     if page.locator("#signin").is_hidden():
         if walker.wants("sign-in"):
-            walker.skip("sign-in", "this machine is in no pool; nothing asks for a "
-                                   "passphrase")
+            walker.skip("sign-in", "nothing asks for a sign-in")
     else:
         if walker.wants("sign-in"):
             walker.stop("sign-in", "#signin")
-        if not walker.what.passphrase:
-            return "this pool wants its passphrase; --passphrase signs in"
-        try:
-            _signed(page, walker.what.passphrase)
-        except walker.failure as exc:
-            walker.failed("sign-in", f"the passphrase was refused: {_first_line(exc)}")
-            return "the passphrase was refused"
+        return "this page signs in from the Poolhouse window of a computer in the pool"
     if page.locator("#first-run").is_visible():
         return "this machine is still in first-run; --setup walks the wizard through it"
     return ""

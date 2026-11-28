@@ -1,13 +1,14 @@
-"""The push check runs the tests a push can break, in real git repositories, and refuses the push when one fails or none can be chosen."""
+"""Explicit pre-publication validation selects affected tests; the fast Git hook does not run this helper."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests.test_pre_push import commit, git, push
+from tests.test_pre_push import commit, git
 
 REPO = Path(__file__).resolve().parent.parent
 RUNNER = '''#!/usr/bin/env python3
@@ -39,10 +40,16 @@ def repo(tmp_path):
     return work
 
 
-def landing(work: Path, log: Path, **env: str) -> subprocess.CompletedProcess:
-    """The agent's push of HEAD over the commit origin holds."""
+def landing(work: Path, log: Path, *, tip: str = "", **env: str) -> subprocess.CompletedProcess:
+    """Explicit validation of HEAD against the remote tip, independently of the ref-only hook."""
     old = git(work, "rev-parse", "origin/0.9dev")
-    return push(work, "0.9dev", base=old, CLAUDECODE="1", STUB_LOG=str(log), **env)
+    tip = tip or git(work, "rev-parse", "HEAD")
+    return subprocess.run([sys.executable, str(REPO / "scripts/hooks/pushed"), "0.9dev"],
+                          cwd=work, text=True, capture_output=True,
+                          input=f"refs/heads/0.9dev {tip} refs/heads/0.9dev {old}\n",
+                          env={**os.environ, "PYTHON": sys.executable,
+                               "CLAUDECODE": "1", "STUB_LOG": str(log), **env})
+
 
 
 def calls(log: Path) -> list[dict]:
@@ -56,6 +63,18 @@ def test_a_push_that_breaks_a_test_it_did_not_touch_is_refused(repo, tmp_path):
     assert "FAILED tests/test_untouched.py::test_value" in done.stderr
     assert "run it again with: scripts/test all tests/test_untouched.py --redteam" in done.stderr
     assert "the push breaks the tests above" in done.stderr
+
+
+def test_a_test_that_fails_once_under_load_and_passes_alone_is_named_and_not_held_against_the_push(repo, tmp_path):
+    flaky = ("import os\nfrom pathlib import Path\n\nfrom poolhouse import mod\n\nSEEN = Path(os.environ['STUB_LOG']).with_suffix('.seen')\n\n\n"
+             "def test_value():\n    first = not SEEN.exists()\n    SEEN.touch()\n    assert mod.VALUE == 1 and not first\n")
+    commit(repo, "tests/test_untouched.py", flaky)
+    git(repo, "push", "-q", "origin", "0.9dev")
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 10\n")
+    done = landing(repo, tmp_path / "log")
+    assert done.returncode == 0, done.stderr
+    assert "failed for the load and are not held against the push" in done.stderr
+    assert "FAILED tests/test_untouched.py::test_value" in done.stderr
 
 
 def test_a_test_that_was_already_red_before_the_push_is_named_and_not_held_against_it(repo, tmp_path):
@@ -76,6 +95,17 @@ def test_an_old_red_test_does_not_hide_a_test_the_push_breaks(repo, tmp_path):
     assert done.returncode != 0
     assert "run it again with: scripts/test all tests/test_untouched.py --redteam" in done.stderr
     assert "tests/test_red.py" not in done.stderr.split("run it again with:")[1]
+
+
+def test_a_new_failing_test_file_does_not_make_an_old_red_test_look_new(repo, tmp_path):
+    commit(repo, "tests/test_red.py", "from poolhouse import mod\n\n\ndef test_was_red():\n    assert mod.VALUE == 99\n")
+    git(repo, "push", "-q", "origin", "0.9dev")
+    commit(repo, "tests/test_fresh.py", "from poolhouse import mod\n\n\ndef test_fresh():\n    assert mod.VALUE == 99\n")
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 9\n")
+    done = landing(repo, tmp_path / "log")
+    assert done.returncode != 0
+    assert "already red before this push" in done.stderr and "FAILED tests/test_red.py::test_was_red" in done.stderr
+    assert "run it again with: scripts/test all tests/test_fresh.py --redteam" in done.stderr
 
 
 def test_a_new_test_that_fails_is_a_failure_of_the_push(repo, tmp_path):
@@ -150,10 +180,9 @@ def test_a_checkout_without_the_runner_refuses_the_push_with_its_cause(repo, tmp
 def test_a_push_of_a_commit_that_is_not_checked_out_is_refused_with_the_command_that_works(repo, tmp_path):
     older = git(repo, "rev-parse", "HEAD")
     commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 8\n")
-    done = push(repo, "0.9dev", sha=older, base=git(repo, "rev-parse", "origin/0.9dev"), CLAUDECODE="1",
-                STUB_LOG=str(tmp_path / "log"))
+    done = landing(repo, tmp_path / "log", tip=older)
     assert done.returncode != 0
-    assert "git push origin HEAD:refs/heads/0.9dev" in done.stderr
+    assert "git push origin HEAD\n" in done.stderr and "refs/heads/0.9dev" not in done.stderr
 
 
 def test_a_path_no_rule_can_place_runs_the_guards_and_says_so(repo, tmp_path):

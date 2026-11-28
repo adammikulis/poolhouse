@@ -12,7 +12,6 @@ from poolhouse.studio.packages import export_package, import_package
 from poolhouse.studio.store import Conflict, digest
 from poolhouse.studio.templates import templates
 
-from .discovery import load_pool_key
 from .request_fields import field, object_body
 from .session import parse_cookie
 from .studio_artifacts import artifact_files, open_artifact, stream_artifact
@@ -20,6 +19,14 @@ from .studio_decision_setup import configure as configure_decision
 from .studio_library import provider as pool_library
 from .studio_service import initialize, scope as _binding
 from .studio_stream_routes import route as stream_route
+
+
+def _accepted(route):
+    """The Studio engine and the request's principal, once the engine accepts that principal."""
+    engine, principal = route._service()
+    if not engine.authorize(principal, None, {}):
+        raise PermissionError("Sign in again to use Studio.")
+    return engine, principal
 
 
 class StudioRoutes:
@@ -49,21 +56,21 @@ class StudioRoutes:
         session = ui.sessions.get(sid)
         if sid and session is None:
             raise PermissionError("This session ended. Sign in again to use Studio.")
-        if session:
-            principal = {"id": digest({"session": sid}), "scope": _binding(ui), "owner": session.credentialed}
-            ui._studio_principals[principal["id"]] = lambda: ui.sessions.get(sid) is not None
-            ui._studio_origins[principal["id"]] = lambda: (ui.sessions.get(sid).origin if ui.sessions.get(sid) else "")
-        else:
+        if not session:
+            # A device is always in its node's pool, so a request with no session has no Studio authority.
             principal = {"id": digest({"local": self.client_ip, "scope": _binding(ui)}), "scope": _binding(ui), "owner": True}
-            ip, host, token = self.client_ip, self.host_header, self.header("X-Poolhouse-Setup", "")
-            ui._studio_principals[principal["id"]] = lambda: not load_pool_key(ui.pool_key_path) and not ui.may_setup(ip, host, token)
+            ui._studio_principals[principal["id"]] = lambda: False
+            return ui.studio, principal
+        principal ={"id": digest({"session": sid}), "scope": _binding(ui), "owner": session.credentialed}
+        ui._studio_principals[principal["id"]] = lambda: ui.sessions.get(sid) is not None
+        ui._studio_origins[principal["id"]] = lambda: (ui.sessions.get(sid).origin if ui.sessions.get(sid) else "")
         return ui.studio, principal
 
     def _studio(self) -> bool:
         if self.path == "/ui/studio/nodes" and self.method == "GET":
             nodes = node_catalog()
             if self.ui.runner is not None and self.ui.root:
-                engine, _ = self._service()
+                engine, _ = _accepted(self)
                 availability = getattr(engine.adapters, "availability", lambda nodes: {})(nodes)
                 nodes = [{**node, "requirements": availability.get(node["type"], [])} for node in nodes]
             self.send(200, {"nodes": nodes})
@@ -72,9 +79,9 @@ class StudioRoutes:
             self.send(200, {"templates": templates()})
             return True
         if self.path == "/ui/studio/validate" and self.method == "POST":
+            engine, principal = _accepted(self)
             checked = validate_graph(field(object_body(self), "graph", dict, {}))
             if checked["valid"]:
-                engine, principal = self._service()
                 remote = [node for node in checked["graph"]["nodes"] if engine._remote(node)]
                 local = [node for node in checked["graph"]["nodes"] if node not in remote]
                 checked["errors"].extend(engine.adapters.validate(local))
@@ -82,10 +89,8 @@ class StudioRoutes:
                 checked["valid"] = not checked["errors"]
             self.send(200, checked)
             return True
-        engine, principal = self._service()
+        engine, principal = _accepted(self)
         store, scope = engine.store, principal["scope"]
-        if not engine.authorize(principal, None, {}):
-            raise PermissionError("Sign in again to use Studio.")
         if (self.path.startswith(("/ui/studio/sources", "/ui/studio/subscriptions", "/ui/studio/destinations", "/ui/studio/deliveries"))
                 and stream_route(self, self.ui.studio_streams, principal)):
             return True
