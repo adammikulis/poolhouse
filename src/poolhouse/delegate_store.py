@@ -16,9 +16,11 @@ from poolhouse.board.names import valid_name
 from poolhouse.delegate_record import ENDED
 from poolhouse.files import read_json, write_json
 
-__all__ = ["Delegate", "finished", "folder", "graded", "keep", "load", "log_file", "names", "note", "result", "save", "save_result", "set_phase",
-           "set_progress", "set_status", "status"]
+__all__ = ["STOPPED_WHY", "Delegate", "ask_stop", "finished", "folder", "graded", "keep", "load", "log_file", "names", "note", "result", "save",
+           "save_result", "set_phase", "set_progress", "set_status", "status", "stop_why"]
 
+STOPPED_WHY = "stopped by the lead"
+"""What the record says of a stop asked in no other words."""
 PROGRESS = ("turns", "tool", "phase", "round", "now", "model", "heard", "tests", "spent", "notices", "told")
 """What a status keeps when its state changes."""
 _STATUS = threading.Lock()
@@ -184,3 +186,16 @@ def result(name: str) -> dict[str, Any]:
 
 def finished(name: str) -> bool:
     return status(name).get("state") in ENDED
+
+
+def ask_stop(name: str, why: str = "") -> None:
+    """Keep who stops delegate ``name`` and why, before its runner is signalled; the first to ask is the one the record names."""
+    path = folder(name) / "stop.json"
+    if not path.exists():
+        write_json(path, safetext.utf8({"why": why or STOPPED_WHY}))
+
+
+def stop_why(name: str) -> str:
+    """Why a stop of delegate ``name`` ends its run, in the words of who asked; `STOPPED_WHY` for a stop signal nobody asked through `stop`."""
+    found = read_json(folder(name) / "stop.json", {})
+    return str(found.get("why") or STOPPED_WHY) if isinstance(found, dict) else STOPPED_WHY

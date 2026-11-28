@@ -252,22 +252,30 @@ def test_a_delegate_whose_plugin_never_asked_the_hook_is_ended_as_failed(unsandb
     assert "without poolhouse's plugin" in row["error"]
 
 
-def test_a_stopped_delegate_with_no_sandbox_reports_what_it_had_come_to(unsandboxed):
+def test_a_stopped_delegate_with_no_sandbox_reports_what_it_had_come_to_and_who_stopped_it(unsandboxed, monkeypatch):
     node, lead, project, _outside = unsandboxed
+    why = "stopped by the card runner, since a chat asks"
     assert started("--task", "mode:linger", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
+    asked: list[int] = []
+    # The run goes on in this process, so `stop` is given it as the delegate's: it signals it and finds it still ending.
+    monkeypatch.setattr(delegate.jobs, "alive", lambda _kind, home: os.getpid())
+    monkeypatch.setattr(delegate.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
 
     def stop_when_working():
         deadline = time.time() + 60
         while time.time() < deadline and store.status(name).get("turns") != 2:
             time.sleep(0.05)
-        os.kill(os.getpid(), signal.SIGTERM)
+        asked.append(delegate.main(["stop", name, "--why", why]))
 
-    threading.Thread(target=stop_when_working, daemon=True).start()
+    stopping = threading.Thread(target=stop_when_working, daemon=True)
+    stopping.start()
     assert delegate_run.run(name) == 1
+    stopping.join(30)
     row = store.result(name)
     assert (row["state"], row["turns"], row["input_tokens"]) == ("stopped", 2, 10), row
     assert "no sandbox" in row["text"]
+    assert (row["error"], store.status(name)["detail"], asked) == (why, why, [1])
 
 
 @pytest.mark.parametrize("words", [["--permissions", "guarded"], ["--permissions", "yolo"], ["--edit"]])

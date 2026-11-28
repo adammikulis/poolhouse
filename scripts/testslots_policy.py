@@ -1,4 +1,4 @@
-"""Admission policy for the test broker: shortest estimated work first, with aging so no request waits forever."""
+"""Admission policy for the test broker: shortest estimated work first, with aging so no request and no run waits forever."""
 from __future__ import annotations
 
 import os
@@ -58,6 +58,14 @@ def estimate(data: dict) -> float:
     if isinstance(value, (int, float)):
         return float(value)
     return 0.0 if run_class(data) == INTERACTIVE else UNKNOWN_BACKGROUND_S
+
+
+def carried(data: dict, run_waited: float) -> float:
+    """The estimate a request is published with: its run's, counted for at most ``max_wait`` seconds, less what the run has waited.
+
+    A run asks once for each test, so its waiting is carried from request to request: shorter runs pass a long one for no
+    longer than that in all. The result orders the request and never makes it aged by itself."""
+    return max(0.0, min(estimate(data), max_wait()) - run_waited)
 
 
 def aged(data: dict, now: float) -> bool:
