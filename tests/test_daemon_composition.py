@@ -4,6 +4,7 @@ from poolhouse.api import pool
 from poolhouse.board import model_uploads
 from poolhouse.cli import daemon as composition
 from poolhouse.fleet import autostart
+from poolhouse.schedule import spawn
 
 
 def test_daemon_entrypoint_runs_the_daemon_with_its_arguments(monkeypatch):
@@ -15,7 +16,7 @@ def test_daemon_entrypoint_runs_the_daemon_with_its_arguments(monkeypatch):
 
     monkeypatch.setattr(composition.daemon, "run", start)
     assert composition.main(["--no-web"]) == 7
-    assert received == [(["--no-web"], {"pool_actions": pool, "announcer": model_uploads.board_notice})]
+    assert received == [(["--no-web"], {"pool_actions": pool, "announcer": model_uploads.board_notice, "scheduler": spawn.keep})]
 
 
 def test_autostart_uses_composed_daemon(monkeypatch):

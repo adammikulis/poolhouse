@@ -15,6 +15,13 @@ uncovered = 51
 partial = 180
 
 [[group]]
+match = ["spawn:schedule/code.py:*"]
+status = "covered"
+count = 2
+tests = ["tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job", "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled", "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"]
+note = "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+
+[[group]]
 match = ["egress:isolation/model_bridge.py:ModelBridge._relay", "egress:isolation/egress_proxy.py:_dial"]
 status = "covered"
 count = 2
