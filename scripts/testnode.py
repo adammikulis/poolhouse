@@ -246,6 +246,13 @@ def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str =
     return SharedBuild(staged, target)
 
 
+def artifact_folders(target: Path, package: str) -> list[Path]:
+    """The folders under ``target`` where Cargo leaves what it compiled for ``package``: the shared ``debug/deps`` before Cargo
+    1.100, and one ``debug/build/<package>/<unit>/out`` for each compiled unit from 1.100 on. Cargo calls this layout its own
+    to change, so where a build's JSON messages are at hand, the files they name are the ones to read."""
+    return [target / "debug" / "deps", *sorted((target / "debug" / "build" / package).glob("*/out"))]
+
+
 def fetch(cargo: str, work: Path, environment: dict[str, str]) -> None:
     """Download what the lock file of ``work`` names and the cargo home lacks (the exact versions, by their checksums), so the
     ``--offline`` builds that follow find it. Nothing lacking takes no network."""

@@ -66,7 +66,7 @@ def executable(output, target):
                 and spec.get('kind') == ['bin'] and row.get('profile', {}).get('test') is True
                 and row.get('package_id', '').rsplit('#', 1)[-1].startswith('poolhouse-app@')):
             path = Path(row.get('executable') or '')
-            if (path.is_absolute() and path.parent == target / 'debug' / 'deps'
+            if (path.is_absolute() and path.parent in testnode.artifact_folders(target, 'poolhouse-app')
                     and path.name.startswith('poolhouse_app-') and regular(path)):
                 return path
     raise testnode.BuildError('Cargo did not produce the expected native app test executable')

@@ -97,9 +97,10 @@ def test_suspended_inert_fixture_is_cancelled_and_reaped(tmp_path):
     version = _execute([str(rustc), "--version", "--verbose"], tmp_path, environment)
     # Exact maintained Cargo.lock/compiler target key, with no staging or build.
     key = hashlib.sha256(b"\n".join([(ROOT / "app/Cargo.lock").read_bytes(), version])).hexdigest()[:testnode.KEY_LENGTH]
-    dependencies = testnode.cargo_root() / "targets" / key / "debug/deps"
-    candidates = list(dependencies.glob("liblibc-*.rlib"))
+    folders = testnode.artifact_folders(testnode.cargo_root() / "targets" / key, "libc")
+    candidates = [found for folder in folders for found in folder.glob("liblibc-*.rlib")]
     assert len(candidates) == 1, "one exact maintained libc artifact required"
+    dependencies = candidates[0].parent
     image = tmp_path / "inert-child"
     _execute([str(clang), "-isysroot", str(sdk), "-fno-modules", "-fno-implicit-modules", "-std=c11",
               "-Wall", "-Wextra", "-Werror", str(ROOT / "tests/fixtures/native_inert_child.c"), "-o", str(image)], tmp_path, environment)
