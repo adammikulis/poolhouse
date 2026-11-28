@@ -24,9 +24,11 @@ from poolhouse.platform import start_process
 from poolhouse.schedule import code, who
 from poolhouse.serve.process import kill_process_tree
 
-__all__ = ["Run", "bench", "delegate", "receipt", "remove", "unusable"]
+__all__ = ["STOP_S", "Run", "bench", "delegate", "receipt", "remove", "stop_delegate", "unusable"]
 
 LOOK_S = 1.0
+STOP_S = 600.0
+"""The longest a command that no cancel may cut short, starting or stopping a delegate, is given."""
 STARTED = re.compile(r"^(?:started (\S+) \(pid|(\S+) is already running that task)", re.MULTILINE)
 
 
@@ -41,6 +43,8 @@ class Run:
     child: Callable[[int], None] = lambda _pid: None
     """Told the process of the step in flight, 0 when there is none, so a job's next process can find one left running."""
     look_s: float = LOOK_S
+    delegating: Callable[[str], None] = lambda _name: None
+    """Told the delegate the step in flight waits for, "" once it is over, for the same reason."""
 
     def say(self, line: str) -> None:
         with contextlib.suppress(OSError):  # a full disk: the line is lost and the step in flight goes on being watched
@@ -51,14 +55,17 @@ class Run:
     def folder(self) -> Path:
         return record.folder(self.job["id"])
 
-    def command(self, argv: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
-        """Run ``argv`` with its output in the job's log: ``(exit, why it was stopped)``."""
+    def command(self, argv: list[str], *, cwd: Path, env: dict[str, str], within: float = 0.0) -> tuple[int, str]:
+        """Run ``argv`` with its output in the job's log: ``(exit, why it was stopped)``. With ``within`` it is not stopped
+        for the job's sake, only when it runs longer than that many seconds."""
+        until = time.monotonic() + within
+        stop = self.stop if not within else (lambda: "" if time.monotonic() < until else f"it ran past {within:g} seconds")
         child = start_process(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT)
         why = ""
         try:
             self.child(child.pid)
             while child.poll() is None:
-                if why := self.stop():
+                if why := stop():
                     break
                 time.sleep(self.look_s)
         finally:
@@ -86,6 +93,8 @@ def bench(run: Run, step: dict[str, Any]) -> tuple[str, str]:
     kept = receipt(run, step)
     kept.unlink(missing_ok=True)
     env = {**code.environment(copy), paths.BENCH_RECEIPT_ENV: str(kept)}
+    if run.job["by"].get("sessions"):  # an agent's job takes only what an agent may, and shows no prompt
+        env["POOLHOUSE_NONINTERACTIVE"] = "1"
     return _ended(*run.command(argv, cwd=run.folder / "work", env=env))
 
 
@@ -128,13 +137,25 @@ def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
     return words + (["--no-review"] if asked["no_review"] else [])
 
 
+def stop_delegate(run: Run, name: str, cwd: Path | None = None) -> None:
+    """End the delegate ``name`` that a step of the job waited for, if it still runs, and stop waiting for it once it is over.
+    ``cwd`` is where it was started; the folder the job was added from when not given."""
+    if delegate_record.state_of(name)[0] in delegate_record.LIVE:
+        added = run.job["by"].get("cwd")
+        where = cwd or (Path(added) if added and Path(added).is_dir() else run.folder / "work")
+        run.command(_own("poolhouse.delegate", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
+    if delegate_record.state_of(name)[0] not in delegate_record.LIVE:
+        run.delegating("")
+
+
 def _one_delegate(run: Run, asked: dict[str, Any], model: str, label: str) -> tuple[str, str]:
     where = Path(asked["project"] or run.job["by"].get("cwd") or run.folder / "work")
     if not where.is_dir():
         return "failed", f"the folder {where} is gone"
     run.say(f"delegate to {model}")
     begin = run.log.tell()
-    code_, why = run.command(_own("poolhouse.delegate", *start_words(asked, model, label)), cwd=where, env=dict(os.environ))
+    code_, why = run.command(_own("poolhouse.delegate", *start_words(asked, model, label)), cwd=where, env=dict(os.environ),
+                             within=STOP_S)
     if code_ or why:
         return _ended(code_, why)
     with Path(run.log.name).open("rb") as said:
@@ -144,12 +165,15 @@ def _one_delegate(run: Run, asked: dict[str, Any], model: str, label: str) -> tu
         return "failed", "the delegate did not say what it started"
     name = found[1] or found[2]
     until = time.monotonic() + asked["hours"] * 3600
-    while delegate_record.state_of(name)[0] in delegate_record.LIVE:
-        why = run.stop() or ("" if time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
-        if why:
-            run.command(_own("poolhouse.delegate", "stop", name), cwd=where, env=dict(os.environ))
-            return "failed", f"{name}: {why}"
-        time.sleep(run.look_s)
+    try:
+        run.delegating(name)
+        while delegate_record.state_of(name)[0] in delegate_record.LIVE:
+            why = run.stop() or ("" if time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
+            if why:
+                return "failed", f"{name}: {why}"
+            time.sleep(run.look_s)
+    finally:
+        stop_delegate(run, name, where)
     seen = delegate_record.view(name)
     state, detail = delegate_record.state_of(name)
     spent = seen.get("spent") or {}

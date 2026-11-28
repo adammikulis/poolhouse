@@ -43,26 +43,27 @@ def serving(tmp_path):
 
 def test_the_routes_list_show_and_cancel_and_nothing_makes_or_changes_a_job(serving):
     job = waiting()
-    status, body, _headers = serving.call("/ui/schedule")
+    window = signed_in(serving)
+    status, body, _headers = serving.call("/ui/schedule", cookie=window)
     assert status == 200, body
     [row] = body["jobs"]
     assert (row["id"], row["state"], row["by"], row["steps"][0]["state"]) == (job, "waiting", "claude-lead", "queued"), row
     assert "port 8080 is in use" in row["why"] and row["starts"] and row["latest_start"]
-    status, body, _headers = serving.call(f"/ui/schedule/{job}")
+    status, body, _headers = serving.call(f"/ui/schedule/{job}", cookie=window)
     assert status == 200 and "waiting" in body["output"], body
     for method, path in (("POST", "/ui/schedule"), ("POST", f"/ui/schedule/{job}"), ("GET", f"/ui/schedule/{job}/cancel"),
                          ("DELETE", f"/ui/schedule/{job}")):
-        status, body, _headers = serving.call(path, method=method, body={"steps": []})
+        status, body, _headers = serving.call(path, method=method, body={"steps": []}, cookie=window)
         assert status in (404, 405), (method, path, status, body)
     assert [one["id"] for one in record.jobs()] == [job] and record.load(job)["state"] == "waiting"
-    assert serving.call("/ui/schedule/s-20260101-00000000")[0] == 404
-    status, body, _headers = serving.call(f"/ui/schedule/{job}/cancel", method="POST", body={}, cookie=signed_in(serving))
+    assert serving.call("/ui/schedule/s-20260101-00000000", cookie=window)[0] == 404
+    status, body, _headers = serving.call(f"/ui/schedule/{job}/cancel", method="POST", body={}, cookie=window)
     assert status == 200 and body["job"]["state"] == "cancelled", body
     assert body["job"]["steps"][0]["state"] == "not run", "an ended job shows no step as still queued"
     assert "the person in the app" in record.load(job)["why"]
 
 
-def test_a_local_program_with_no_signed_in_window_cancels_nothing_in_a_pool_nobody_founded(serving):
+def test_a_local_program_with_no_signed_in_window_reads_and_cancels_nothing_in_a_pool_nobody_founded(serving):
     """A sandboxed process that may reach loopback sends what the page sends, and holds no credential."""
     job = waiting()
     cancel = f"/ui/schedule/{job}/cancel"
@@ -70,7 +71,9 @@ def test_a_local_program_with_no_signed_in_window_cancels_nothing_in_a_pool_nobo
         status, body, _headers = serving.call(cancel, method="POST", body={}, cookie=cookie)
         assert status == 403 and "poolhouse open" in body["error"] and "poolhouse schedule cancel" in body["error"], (status, body)
     assert record.load(job)["state"] == "waiting" and record.load(job)["cancel"] is None
-    assert serving.call("/ui/schedule")[0] == 200
+    for path in ("/ui/schedule", f"/ui/schedule/{job}"):
+        status, body, _headers = serving.call(path)
+        assert status == 403 and "jobs" not in body and "output" not in body, (status, body)
 
 
 def test_the_routes_keep_the_pages_own_checks_and_answer_no_other_computer_or_page(serving, monkeypatch):

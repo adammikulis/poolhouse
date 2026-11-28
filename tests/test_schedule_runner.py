@@ -25,7 +25,7 @@ from poolhouse.serve import broker_holds, gpu
 from poolhouse.serve.broker import Broker
 from poolhouse.serve.process import started_at
 
-pytest_plugins = ["serve_node", "reservation_kit"]
+pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases"), pytest.mark.slow]
 REPO = Path(__file__).resolve().parents[1]
 REPORT = ["quants", "report", "--set", "qwen3.8-27b"]
@@ -214,6 +214,34 @@ def test_a_job_whose_process_ended_while_it_ran_is_failed_and_nothing_is_run_aga
     kept = record.load(made["id"])
     assert "during step 1" in kept["why"] and "nothing is run again" in kept["why"]
     assert kept["results"]["1"]["state"] == "failed" and "2" not in kept["results"] and "quants" not in record.log_tail(made["id"])
+
+
+def test_a_delegate_an_earlier_process_left_running_is_stopped_when_its_job_is_cancelled(device_broker, delegate_command):
+    broker, _process = device_broker
+    clock = Clock()
+    made = job([bench(1, REPORT)], at=clock.now - 60, latest=clock.now + 600)
+    record.update(made["id"], lambda kept: kept.update(
+        state="running", started=clock.now - 30, delegating="plumb-1", cancel={"by": "user tester", "at": clock.now},
+        results={"1": {"state": "running", "why": "", "seconds": 0}}))
+    assert drive(made, broker, clock) == "failed"
+    assert delegate_command.exists() and not record.load(made["id"])["delegating"]
+
+
+def test_a_job_waits_for_a_delegate_its_earlier_process_left_running(device_broker, delegate_command):
+    broker, _process = device_broker
+    clock = Clock()
+    made = job([bench(1, REPORT)], at=clock.now - 60, latest=clock.now + 600)
+    record.update(made["id"], lambda kept: kept.update(state="running", started=clock.now - 30, delegating="plumb-1"))
+    sleep = clock.sleep
+
+    def ends_after_a_while(seconds: float) -> None:
+        sleep(seconds)
+        if clock.slept >= 60:
+            delegate_command.touch()
+
+    clock.sleep = ends_after_a_while
+    assert drive(made, broker, clock) == "failed"
+    assert clock.slept >= 60
 
 
 def installed(tmp_path: Path, name: str, *, schedules: bool) -> Path:

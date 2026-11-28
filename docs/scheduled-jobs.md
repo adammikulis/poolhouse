@@ -13,7 +13,7 @@ poolhouse schedule cancel ID
 
 `--at` takes `2026-11-28 23:07`, `23:07` (the next one), `+30m` or `now`, in local time. `--window` (default `1h`) is how long
 after `--at` the job may still start. `--dry-run` checks every line, prints what would run and schedules nothing. The app shows
-the same jobs under Work, Scheduled. Its button that cancels one works in a window signed in with a credential (the app, or
+the same jobs under Work, Scheduled, with a button that cancels one, to a window signed in with a credential (the app, or
 `poolhouse open`), in a pool nobody founded too.
 
 `add` returns only once the job's own process holds it, and prints that process. When no process takes the job within 90
@@ -35,8 +35,9 @@ while a process holds the job.
 - A run cut off by a restart is `failed` and is not run again; the next time runs.
 - Whoever scheduled it is told when the outcome changes (the first run that fails, the first that passes again) and when it is
   cancelled, not at every run.
-- Its name is its identity: adding a job with `--every` cancels the older repeating jobs of the same name once the new one is
-  held (a run in progress is stopped). Adding it again is how it is changed; `list --json` shows what is there.
+- Its name and the folder it was added from are its identity: adding a job with `--every` cancels the older repeating jobs of
+  that name from that folder once the new one is held (a run in progress is stopped), and `--dry-run` names them. Adding it
+  again is how it is changed; `list --json` shows what is there.
 - A new code copy and interpreter are taken only when it is added again (below). The span is a length of time, so a `24h` job
   moves by an hour against the clock when daylight saving changes.
 - While it waits it keeps nothing awake. Its log keeps the newer half once past 8 MiB.
@@ -79,9 +80,11 @@ A job runs later, so what it runs and reads as settings is copied when it is sch
 - The environment: the search path, the model cache variables and where Poolhouse keeps its state, so a process started again
   by the daemon runs with them and not with the daemon's.
 
-Not copied: the interpreter and its installed libraries, the model files, and the llama.cpp builds. A runtime deploy keeps
-every installed runtime that a job which has not ended names; an interpreter outside the installed runtimes (a checkout's
-virtual environment) is yours to keep.
+Not copied: the interpreter and its installed libraries, the programs on the search path, the model files, and the llama.cpp
+builds. A runtime deploy keeps every installed runtime that a job which has not ended names; an interpreter outside the
+installed runtimes (a checkout's virtual environment) is not kept for the job. **Whoever can write such an interpreter, its
+libraries or a folder of the stored search path changes what the job runs, a sandboxed process that may write the checkout
+included**, for every run of a job that repeats.
 
 ## When it runs
 
@@ -128,18 +131,23 @@ whose session is gone, is announced on the project's board. A notice that cannot
 
 A stored job is a command that runs later with the account's reach.
 
-- `add` and `cancel` are decided at once (`poolhouse.schedule.who`): refused to a process under any sandbox, to a delegate or
+- `add` and `cancel` are decided at once (`poolhouse.schedule.who`): refused to a process under a sandbox the system reports
+  (macOS: any; Windows: an AppContainer), to a delegate or
   a board's local agent and whatever they start, to a process marked as an agent's that the node places in no session, and when
   the node cannot say who asks. An agent session in no sandbox, lead or helper, and a person's terminal pass.
 - A delegate step's gates are decided when the job is made and again before every run, as for the session that scheduled it:
-  a gate held back from agents later fails the next run of an agent's job.
+  a gate held back from agents later fails the next run of an agent's job, and an agent's job takes no delegate model from a
+  publisher an agent may not take one from.
+- The bench steps of an agent's job run marked as an agent's (`POOLHOUSE_NONINTERACTIVE`), so a model is fetched with an
+  agent's trust and nothing prompts.
+- A cancel, the job's time limit, a replacement or the end of the job's process stops the delegate a step waits for.
 - No page and no network request creates or changes a job. The app's routes list, show and cancel, on this computer alone,
-  and cancel only for a window signed in with a credential.
+  and only for a window signed in with a credential.
 - Only the kinds above run, as argument lists, never through a shell.
 - Records are under `<state>/schedule`, for this account alone. One another account can write, a link, or another account's
   file is not read.
-- An agent's file tools and shell commands may not write anything under `<state>/schedule` (`poolhouse.protectedwrites`, as
-  for the authority registry); reading a job's record and log stays allowed.
+- An agent's file tools, and the shell commands the rules can read, may not write under `<state>/schedule`
+  (`poolhouse.protectedwrites`, as for the authority registry); reading a job's record and log stays allowed.
 - A job's process keeps only the variables naming the account, the search path, the model cache and Poolhouse's state, so it
   carries no session's token and nothing that changes what code is loaded.
 - Every creation (with a digest of the steps and the commit), start, end of a run, cancel and refusal is in the authority audit log
@@ -147,5 +155,8 @@ A stored job is a command that runs later with the account's reach.
 
 Not covered: **the stored records and code copies are not sealed.** The runner trusts what it reads there and does not check it
 against the digest in the audit log. A process of this account that is in no sandbox can edit a record or a copy and change
-what a job runs, as it can already run anything; the rule above stops an agent's tools and the shell commands it can read, not
-every program such a command may start.
+what a job runs, as it can already run anything; the rule above stops an agent's tools and the plain shell commands it can
+read, not an archive unpacked over the folder, inline code that builds the path, or a program such a command starts.
+
+Nothing deletes an ended job: its record, log and copies stay (the code copy of a bench job is some tens of MB), and
+`runner.log` and the log of a run in progress have no cap.

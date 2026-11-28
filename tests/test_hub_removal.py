@@ -138,6 +138,22 @@ def test_a_build_a_running_process_names_stays(cache):
     assert served.read_bytes() == b"x" * 100
 
 
+@pytest.mark.parametrize("how", ["link", "relative"])
+def test_a_build_a_process_reaches_by_a_link_or_a_relative_name_stays(cache, tmp_path, how):
+    served = cache / "snapshots" / "aaa" / "BF16" / "m-BF16-00001-of-00002.gguf"
+    other = tmp_path / "served.gguf"
+    other.symlink_to(served)
+    word, folder = (str(other), tmp_path) if how == "link" else (f"--model=./{served.name}", served.parent)
+    child = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(60)", word], cwd=folder)
+    try:
+        with pytest.raises(ValueError, match=f"in use and stays: pid {child.pid}"):
+            removal.remove(BF16)
+    finally:
+        child.kill()
+        child.wait()
+    assert served.read_bytes() == b"x" * 100
+
+
 def test_the_models_command_says_what_it_would_remove_then_removes_it(cache, capsys):
     assert models_cli.run(["remove", BF16, "--dry-run", "--json"]) == 0
     [said] = json.loads(capsys.readouterr().out)

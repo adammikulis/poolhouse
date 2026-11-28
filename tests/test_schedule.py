@@ -4,6 +4,7 @@ process for it. Nothing is measured and no model is loaded; the bench lines are 
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import stat
@@ -35,6 +36,7 @@ from poolhouse.lock import only_one
 from poolhouse.schedule import cli, code, execute, runner, spawn, steps, who
 from poolhouse.serve import broker_wire
 
+pytest_plugins = ["schedule_kit"]
 REPO = Path(__file__).resolve().parents[1]
 ME = {"who": "user tester pid 1", "sessions": []}
 AGENT = ancestry.Session("board-1", "claude-lead", "", "claude-code")
@@ -669,3 +671,82 @@ def test_a_recurring_job_that_no_process_takes_leaves_the_one_it_would_replace(t
     with pytest.raises(ValueError, match="was not scheduled"):
         repeated(tmp_path, "sweep", 7200, begin=untaken)
     assert record.load(first)["state"] == "waiting" and not record.load(first)["cancel"]
+
+
+# -- what a job runs as ---------------------------------------------------------------------
+
+SESSION = {"board": "b1", "name": "claude-lead", "parent": "", "harness": "claude-code"}
+
+
+@pytest.fixture
+def delegated(monkeypatch):
+    """A process with no marker and no confinement, where the gates stand as they do by default."""
+    for name in (*caller.AGENT_MARKERS, authority.FLOOR_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(caller, "confined", lambda: False)
+
+
+def test_a_bench_step_of_an_agents_job_runs_as_an_agents_and_a_persons_as_a_persons(delegated):
+    def marked(sessions: list) -> bool:
+        job = {"id": "s-20261128-0a0b0c0d", "by": {"sessions": sessions}, "code": {"python": sys.executable}, "pins": {}}
+        seen: dict = {}
+        run = execute.Run(job, io.BytesIO(), lambda: "")
+        run.command = lambda _argv, **how: seen.update(how["env"]) or (0, "")  # PLUMBING: the environment alone is read
+        assert execute.bench(run, {"n": 1, "argv": ["show"]}) == ("ok", "")
+        return any(seen.get(name) for name in caller.AGENT_MARKERS)
+
+    assert marked([SESSION]) and not marked([])
+
+
+def test_an_agents_job_takes_no_delegate_model_from_a_publisher_an_agent_may_not_use(tmp_path, delegated):
+    file = job_file(tmp_path, "delegate --model hf:somebody-else/repo/x.gguf --task x\n")
+    asked = cli.Asked(time.time() + 60, time.time() + 120)
+    agent = {"who": "agent", "sessions": [SESSION]}
+    with pytest.raises(caller.AgentRefused, match="somebody-else"):
+        cli.add_job(file, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)
+    assert record.jobs() == []
+    assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
+    known = job_file(tmp_path, "delegate --model hf:unsloth/repo/x.gguf --task x\n")
+    assert cli.add_job(known, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
+
+
+def a_delegate_step(tmp_path, stop) -> tuple:
+    made = scheduled(tmp_path, DELEGATE)
+    log = (record.folder(made["id"]) / "log").open("ab", buffering=0)
+    return execute.Run(made, log, stop, look_s=0.05), made["steps"][0]
+
+
+@pytest.mark.parametrize("how", ["cancelled", "told to stop"])
+def test_a_delegate_step_that_must_end_stops_its_delegate(tmp_path, delegate_command, how):
+    def stop() -> str:
+        if how == "told to stop":
+            raise SystemExit(143)
+        return "cancelled by user tester"
+
+    run, step = a_delegate_step(tmp_path, stop)
+    named: list[str] = []
+    run.delegating = named.append
+    if how == "cancelled":
+        state, why = execute.delegate(run, step)
+        assert state == "failed" and "cancelled by user tester" in why
+    else:
+        with pytest.raises(SystemExit):
+            execute.delegate(run, step)
+    assert delegate_command.exists(), "the delegate was told to stop and the telling ran to its end"
+    assert named == ["plumb-1", ""]
+
+
+def test_a_job_that_repeats_replaces_only_the_one_added_from_the_same_folder(tmp_path, unboxed, monkeypatch, capsys):
+    def add(where: Path) -> str:
+        where.mkdir(exist_ok=True)
+        at = time.time() + 60
+        return cli.add_job(job_file(where, DELEGATE), cli.Asked(at, at + 60, name="nightly", every=3600.0), identity=ME,
+                           cwd=where, begin=lambda _job: None)["id"]
+
+    alpha, beta = add(tmp_path / "alpha"), add(tmp_path / "beta")
+    assert [one["state"] for one in record.jobs()] == ["waiting", "waiting"]
+    monkeypatch.chdir(tmp_path / "beta")
+    capsys.readouterr()
+    assert cli.main(["add", "night.queue", "--at", "+30m", "--every", "2h", "--name", "nightly", "--dry-run"]) == 0
+    said = capsys.readouterr().out
+    assert f"would replace {beta}" in said and alpha not in said

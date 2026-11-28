@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from poolhouse import authority, caller, home
+from poolhouse.hub import admission, publishers, remote
 from poolhouse.isolation import ancestry
 from poolhouse.sandbox import confinement
 
@@ -54,14 +55,18 @@ def refused_here() -> str:
 
 def delegate_gates(found: Sequence[Mapping[str, Any]], sessions: Sequence[object]) -> None:
     """The gates a delegate's start passes, decided for whoever scheduled it (``sessions``, empty for a person): the job's own
-    process starts it outside every agent, so a gate held back from agents is asked of the agent when the job is made and again
-    before each run, `AgentRefused` at once."""
+    process starts it outside every agent, so a gate held back from agents, and a publisher an agent takes no model from, are
+    asked of the agent when the job is made and again before each run, `AgentRefused` at once."""
     attested = "an agent's session is above it" if sessions else ""
     for step in found:
         if step["kind"] != "delegate":
             continue
         authority.require("workspace.agents", "schedule a delegate run", attested=attested)
         asked = step["delegate"]
+        for model in asked["models"] if sessions else ():
+            if model.startswith("hf:") and not (publishers.trusted(repo := remote.parse(model).repo) or admission.allowed(repo)):
+                raise _refuse("scheduling a delegate run", f"Refused: {model} is from {repo}, whose publisher an agent takes no "
+                                                           f"model from on its own, now or later.")
         if asked["project"] or asked["edit"]:
             authority.require("isolation.grant", "schedule a delegate on a project", attested=attested,
                               scope=authority.Scope(project=asked["project"]))

@@ -147,11 +147,16 @@ def _check_period(asked: Asked) -> None:
         raise ValueError("--window is no longer than --every: a run may start until the next one is due")
 
 
+def _named(name: str, folder: str) -> list[dict[str, Any]]:
+    """The jobs that repeat, have not ended, are called ``name`` and were added from ``folder``."""
+    return [one for one in record.jobs() if one.get("every") and one.get("name") == name and one["state"] not in record.ENDED
+            and (one.get("by") or {}).get("cwd") == folder]
+
+
 def _replace(made: Mapping[str, Any], by: str) -> None:
-    """Cancel each older job that repeats under the name of ``made``, which does from now on what they did."""
-    for one in record.jobs():
-        if (one["id"] != made["id"] and one.get("every") and one.get("name") == made["name"] and one["state"] not in record.ENDED
-                and one["created"] <= made["created"]):
+    """Cancel each older job that ``made``, which repeats, does from now on the work of: same name, same folder."""
+    for one in _named(made["name"], made["by"]["cwd"]):
+        if one["id"] != made["id"] and one["created"] <= made["created"]:
             record.cancel(one["id"], f"{by}, replaced by {made['id']}")
             say(f"{made['id']} replaces {one['id']}, which is cancelled")
 
@@ -217,7 +222,7 @@ def _listed(job: Mapping[str, Any]) -> None:
     flag("file", help="the job file: bench queue lines, `delegate` and `remove-model` lines"),
     flag("--at", required=True, help="when it may start: 2026-11-28 23:07, 23:07, +30m or now"),
     flag("--window", default="", help=f"how long after its time it may still start (default: {WINDOW}, or --every)"),
-    flag("--every", default="", metavar="SPAN", help="run again this often (90m, 24h) until cancelled; replaces the job of its name"),
+    flag("--every", default="", metavar="SPAN", help="run again this often (90m, 24h) until cancelled; replaces the one of its name added from this folder"),
     flag("--name", default="", help="what to call it (default: the file's name)"),
     flag("--code", default="", metavar="DIR", help="the source checkout whose bench the job runs (default: this one)"),
     flag("--python", default="", metavar="PATH", help="the interpreter of the bench steps (default: this one)"),
@@ -241,6 +246,8 @@ def add(args: argparse.Namespace) -> int:
             _prepare(job, checkout=args.code, python=args.python or sys.executable, cwd=here)(Path(held))
             say(f"{file}: {len(job['steps'])} step(s), start {record.when(at)}, latest start {record.when(latest)}{repeats}")
             _listed(job)
+        for one in _named(args.name or file.stem, str(here)) if every else []:
+            say(f"would replace {one['id']}, which repeats under that name from this folder")
         found = job.get("code") or {}
         if found.get("copied"):
             say(f"code: {found.get('commit', '?')[:12] or 'no commit'} of {found.get('checkout')}"

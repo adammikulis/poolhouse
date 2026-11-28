@@ -13,6 +13,7 @@ import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from poolhouse import activity, hub, procscan
 from poolhouse.hub import remote
@@ -99,17 +100,32 @@ def plan(ref: str) -> Removal:
     return Removal(ref, tuple(files), tuple(stored), size)
 
 
+def _reached(word: str, process: Any) -> set[str]:
+    """Where the command-line word ``word`` of ``process`` leads, read as the file it names (after ``=`` for a flag), from the
+    process's own folder; empty for a word that is no file's name."""
+    text = word.partition("=")[2] if word.startswith("-") else word
+    path = Path(text)
+    if not (os.sep in text or text.endswith(".gguf")) or any(len(part) > 255 for part in path.parts):
+        return set()
+    if not path.is_absolute():
+        try:
+            path = Path(process.cwd()) / path
+        except procscan.UNREADABLE:
+            return set()
+    return {str(_real(path)), os.path.realpath(path)}
+
+
 def in_use(paths: Iterable[Path]) -> str:
     """Which running process names one of ``paths``, or the file it leads to, on its command line, by that name or any other
     way to the same place; "" when none does."""
     paths = list(paths)
     places = {str(each) for path in paths for each in (_real(path), os.path.realpath(path))}
     names = places | {str(path) for path in paths}
-    for _process, info in procscan.readable(["pid", "cmdline"]):
+    for process, info in procscan.readable(["pid", "cmdline"]):
         words = info.get("cmdline") or ()
         line = " ".join(words)
         if info.get("pid") != os.getpid() and (any(name in line for name in names)
-                                               or any(Path(word).is_absolute() and str(_real(Path(word))) in places for word in words)):
+                                               or any(_reached(word, process) & places for word in words)):
             return f"pid {info.get('pid')} is running with it"
     return ""
 

@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from poolhouse import caller, runtime, schedule_record as record
+from poolhouse import caller, delegate_record, runtime, schedule_record as record
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.log import say, warn
 from poolhouse.schedule import execute, notice, spawn, who
@@ -247,6 +247,12 @@ class Runner:
         held = {"pid": pid, "started": started_at(pid)} if pid else None
         self.keep(lambda job: job.update(child=held))
 
+    def _delegating(self, name: str) -> None:
+        self.keep(lambda job: job.update(delegating=name))
+
+    def _step_run(self, job: dict[str, Any]) -> execute.Run:
+        return execute.Run(job, self._log, self._stop, self._child, self.world.look_s, self._delegating)
+
     def _device_again(self) -> str:
         """Hold the device for the next bench step, waiting for it should it have been lost; why it could not be held."""
         began = self.world.clock()
@@ -262,7 +268,7 @@ class Runner:
 
     def _run_steps(self) -> str:
         job = self.read()
-        run = execute.Run(job, self._log, self._stop, self._child, self.world.look_s)
+        run = self._step_run(job)
         self.awake.hold("running")
         failed_smoke, bad, step, ran = 0, False, None, False
         # what a later removal rests on: whether a step kept a result, and the first measuring step that kept nothing usable
@@ -328,10 +334,17 @@ class Runner:
     def _interrupted(self, job: dict[str, Any]) -> str:
         """End a job whose earlier process is gone. A step it left running is waited for, never ended, unless cancelled or past the
         job's time: its result is not known either way."""
-        child = job.get("child") or {}
-        while child.get("pid") and child.get("started") and pid_alive(child["pid"], child["started"], tolerance=1.0):
+        child, name = job.get("child") or {}, str(job.get("delegating") or "")
+        while True:
+            alive = bool(child.get("pid") and child.get("started")
+                         and pid_alive(child["pid"], child["started"], tolerance=1.0))
+            if not alive and not (name and delegate_record.state_of(name)[0] in delegate_record.LIVE):
+                break
             if self._stop():
-                kill_process_tree(child["pid"], grace_s=60.0)
+                if alive:
+                    kill_process_tree(child["pid"], grace_s=60.0)
+                if name:
+                    execute.stop_delegate(self._step_run(job), name)
                 break
             self._checked("a step an earlier process of this job started is still running")
             self.world.sleep(POLL_S)
