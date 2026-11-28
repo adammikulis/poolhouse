@@ -146,9 +146,12 @@ def after(args: argparse.Namespace, found: dict, head: str) -> str:
     if args.attack:
         return ("The merge also needs the ordinary accept, from another agent (the one that spawned the author):\n"
                 f"    scripts/lead-review {args.number} {head} --verdict accept --note TEXT")
-    flags = "--merge" if found.get("baseRefName") == "main" else "--merge --delete-branch"
+    if found.get("baseRefName") == "main":
+        return ("A merge into main also needs the owner's authorization (AGENTS.md). When the checks pass, an agent other than "
+                f"this reviewer runs this as the whole command, from a clean checkout of {head}:\n"
+                f"    gh pr merge {args.number} --merge --match-head-commit {head}")
     return ("When the required checks pass, run this as the whole command:\n"
-            f"    gh pr merge {args.number} {flags} --match-head-commit {head}")
+            f"    gh pr merge {args.number} --merge --delete-branch --match-head-commit {head}")
 
 
 def review(args: argparse.Namespace) -> str:

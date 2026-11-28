@@ -133,7 +133,8 @@ capabilities, not only the feature.
 **Every change to the development branch is reviewed on its pull request.** `scripts/lead-review` records each verdict
 on the exact commit and holds who may give it, which findings block, which changes need an attack review besides the
 spawning agent's, and what a standing reject stops (docs/landing.md, "Review of a pull request"); the merge guard applies
-the same rules. No agent accepts its own work, and the owner is never required. All agents use the owner's GitHub
+the same rules. A pull request into `main` is reviewed with the same command (docs/landing.md, "Pull requests into
+main"). No agent accepts its own work, and the owner is never required. All agents use the owner's GitHub
 sign-in, so GitHub cannot record a formal approval: the required `lead-review` commit status records the process and is
 not a security boundary. The keystore, privileged OS settings, release gates and release checks remain separate
 automatic rules.

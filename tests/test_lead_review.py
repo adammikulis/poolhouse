@@ -196,3 +196,36 @@ def test_a_subagent_running_the_review_in_auto_mode_acts_as_itself_and_not_as_it
     guard = runpy.run_path(str(GUARD))
     assert guard["ACTS_AS_A_SESSION"].search(f"scripts/lead-review 12 {'a' * 40} --verdict accept --note ok")
     assert guard["ACTS_AS_A_SESSION"].search("cd scripts && ./lead-review 12 abc1234 --note ok")
+
+
+def guarded(world, who, command):
+    """The Bash guard's answer to ``who`` running ``command`` in the project's checkout."""
+    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(world.project.root)}
+    return subprocess.run([sys.executable, str(GUARD)], input=json.dumps(event), env=env(world, who), text=True,
+                          capture_output=True, timeout=120, check=False)
+
+
+def into_main(world, **found):
+    """Origin holds `main`, and the pull request targets it."""
+    if not git(world.project.root, "ls-remote", "origin", "refs/heads/main"):
+        git(world.project.root, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/main")
+    world.answers("main", author_agent=world.author.name, **found)
+
+
+def test_the_merge_command_for_main_keeps_the_head_branch_and_names_the_owner_and_who_may_run_it(world):
+    into_main(world)
+    done = run(world, world.lead)
+    assert done.returncode == 0, done.stderr
+    command = next(line.strip() for line in done.stdout.splitlines() if line.strip().startswith("gh pr merge"))
+    assert command == f"gh pr merge 12 --merge --match-head-commit {world.head}", "the head branch is kept"
+    assert "owner's authorization" in done.stdout and "other than this reviewer" in done.stdout, done.stdout
+    into_main(world, review="SUCCESS")
+    assert guarded(world, world.lead, command).returncode == 2, "the reviewer's own accept does not release main"
+    other = guarded(world, world.other, command)
+    assert other.returncode == 0, other.stderr
+
+
+@pytest.mark.parametrize("who,why", [("author", "its own work"), ("sibling", "the agent that spawned")])
+def test_no_author_gets_its_own_work_accepted_into_main(world, who, why):
+    into_main(world)
+    refused(world, run(world, getattr(world, who)), why)

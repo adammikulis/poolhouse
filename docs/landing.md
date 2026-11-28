@@ -77,6 +77,40 @@ revert keeps git's `This reverts commit SHA` line, or carries `Reverts-merge: #N
 review comments of merged pull requests and those trailers and reports rejects per merged change, defects found after
 merge, reverts and review time.
 
+## Pull requests into main
+
+A promotion, a release and a dependency update reach `main` by pull request. A merge into `main` needs the owner's
+authorization (AGENTS.md); no code checks that authorization, so the rule does. GitHub requires no check on `main` today
+(docs/github-protection.md, "Main branch ruleset").
+
+`scripts/lead-review` reviews them under the same rules, the attack verdict included: the agents the description names do
+not accept it, and a description naming none is accepted only when a bot opened it. Only the named agents are left out, so
+a promotion's description names every agent whose accept must not count. After an accept it prints
+
+```sh
+gh pr merge <PR> --merge --match-head-commit <SHA>
+```
+
+which keeps the head branch, for an agent other than that reviewer, from a clean checkout of `<SHA>`: the guard counts the
+standing `land-review` accepts of that commit and leaves out the caller's own.
+
+| Check | Where it comes from |
+| --- | --- |
+| `gates`, `privacy`, `licenses` | `ci.yml`, which runs on every pull request with no branch or path filter; `gates` and the privacy job run the base commit's checkers and hooks, so those `main` holds |
+| `lead-review` | the status `scripts/lead-review` sets; no workflow sets it |
+
+- **Promotion** (`promote/<date>`): the runs start with the pull request (read for #49, whose `gates`, `privacy` and
+  `licenses` reported). GitHub starts no `pull_request` run while the pull request conflicts with `main`.
+- **Dependency updates** (Dependabot): the runs start (read for #78).
+- **release-please**: its `pull_request` runs are held as `action_required` and run nothing. `release-please.yml`
+  dispatches `ci.yml` and `release-dry-run.yml` on the release branch; on #68 the dispatched `gates`, `privacy` and
+  `licenses` runs are on the head commit, and the pull request's check list is empty. Whether a required check accepts a
+  dispatched run, and whether closing and reopening the pull request starts runs that report, has not been tried. The
+  guard refuses an agent the API call that releases a held run.
+- GitHub reports an open pull request into `main` as `BLOCKED` (read for #68, which has no required check; the `update`
+  rule of `default` is the likely cause). `gh pr merge` on a blocked pull request asks for `--admin`, which no agent
+  uses; an agent's merge into `main` has not been tried.
+
 ## The push hook
 
 `scripts/hooks/pre-push` is a fast ref guard. An agent can push a branch forward. A push to `main` passes only with a
