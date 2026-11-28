@@ -40,9 +40,8 @@ from poolhouse import (
     lock,
 )
 from poolhouse.board import session as sessions
-from poolhouse.board.client import NodeError
 from poolhouse.client import counters
-from poolhouse.errors import Denied
+from poolhouse.errors import Error
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission, broker_wire
 from poolhouse.serve.broker import BrokerError
@@ -603,7 +602,7 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
             while True:
                 try:
                     kind, text = step(root, host)
-                except (Denied, NodeError, OSError, RuntimeError, ValueError) as why:
+                except (Error, OSError, RuntimeError, ValueError) as why:   # a refused ask for the model too (`holding.Refusal`)
                     kind, text = "waiting", f"waiting: {type(why).__name__}: {why}"
                 if text != said or looks % TELL_EVERY == 0:
                     if text != said:

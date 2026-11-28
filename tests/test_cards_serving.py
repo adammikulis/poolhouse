@@ -5,6 +5,7 @@ The model server is the test's canned plumbing stand-in, which loads and runs no
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import socket
 import subprocess
@@ -176,6 +177,21 @@ def test_a_person_who_asks_for_the_card_model_in_the_runners_shape_keeps_it_when
     assert their.id == theirs.lease and their.idle_s == 0, "on their own terms, not the runner's idle time"
     [server] = broker_wire.status()["servers"]
     assert [each["pid"] for each in server["holders"]] == [their.pid] and listening(theirs.port)
+
+
+def test_a_refused_ask_for_the_card_model_leaves_the_runner_waiting_with_the_reason(root, served):
+    class Looked(Exception):
+        pass
+
+    def looked(_seconds: float, _pid: int = 0) -> None:
+        raise Looked
+
+    limits.changed(memory_bytes=256 * MIB)   # the card model no longer fits this device at all
+    host, said = dataclasses.replace(runner(), sleep=looked), []
+    with pytest.raises(Looked):   # it comes to rest between looks instead of ending
+        cards_run.run(root, host, said.append)
+    assert any("refused:" in line and "this machine lets a model use" in line for line in said), said
+    assert holding.holds() == []
 
 
 def test_the_runner_never_takes_a_persons_hold_for_its_own(root, served):
