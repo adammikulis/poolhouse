@@ -19,7 +19,8 @@ from typing import Any
 
 from poolhouse.bench.backends import timings_of
 
-__all__ = ["Material", "Plan", "Turn", "call_matches", "corpus", "needle", "segments", "session", "tool_checks"]
+__all__ = ["Material", "Plan", "Turn", "call_matches", "corpus", "holds_required", "needle", "segments", "session",
+           "structured_checks", "tool_checks"]
 
 SYSTEM = ("You are a careful software engineer. Answer from the text you are given. When a tool is offered and the "
           "answer is in a file, call the tool.")
@@ -77,13 +78,15 @@ class Material:
 
 @dataclass(frozen=True)
 class Turn:
-    """How one request is sent: what it is, the level it belongs to, its output cap and whether the model thinks."""
+    """How one request is sent: what it is, the level it belongs to, its output cap, whether the model thinks and
+    the JSON schema the reply is held to."""
 
     kind: str
     level: int
     limit: int
     think: bool = False
     tools: bool = False
+    schema: Mapping[str, Any] | None = None
 
 
 def corpus(root: Path, chars: int) -> str:
@@ -235,6 +238,36 @@ def call_matches(calls: Sequence[Mapping[str, Any]] | None, expected: Mapping[st
 
     return function.get("name") == expected["name"] and all(
         same(given.get(key), want) for key, want in expected["args"].items())
+
+
+def holds_required(text: str, schema: Mapping[str, Any]) -> bool:
+    """Whether ``text`` is a JSON object holding every key ``schema`` requires, each array at its ``minItems``."""
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(got, dict) or not all(key in got for key in schema.get("required", ())):
+        return False
+    return all(isinstance(got.get(key), list) and len(got[key]) >= want["minItems"]
+               for key, want in schema.get("properties", {}).items() if "minItems" in want)
+
+
+def structured_checks(ask: Callable[..., Any], items: Sequence[Mapping[str, Any]],
+                      watch: Callable[[], Any] | None = None) -> list[dict[str, Any]]:
+    """Each item asked once under its JSON schema: the request's timings and whether the reply fits."""
+    out = []
+    for item in items:
+        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": item["ask"]}]
+        span = watch() if watch else None
+        turn = Turn("structured", 0, item.get("limit", 1024), schema=item["schema"])
+        reply = ask(messages, turn, lambda *_: None)
+        watched = span.close() if span else {}
+        timings = timings_of(reply)
+        out.append({"kind": "structured", "level": 0, "item": item["id"], "finish": reply.finish_reason,
+                    "correct": holds_required(reply.content or "", item["schema"]),"text": (reply.content or "")[:4000],
+                    **{key: timings.get(key) for key in ("prompt_n", "cache_n", "prompt_ms", "predicted_n",
+                                                         "predicted_ms", "draft_n", "draft_n_accepted")}, **watched})
+    return out
 
 
 def tool_checks(ask: Callable[..., Any], items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

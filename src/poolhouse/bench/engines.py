@@ -38,6 +38,7 @@ from poolhouse.bench import (
     serve as bench_serve,
     system,
 )
+from poolhouse.bench.backends import timings_of
 from poolhouse.bench.holding import Watching, machine_memory, process_tree, serving_pids
 from poolhouse.bench.keep import save
 from poolhouse.bench.underway import ended, remember
@@ -183,13 +184,16 @@ def flags_of(pids: Sequence[int]) -> list[str]:
 
 
 def asker(url: str) -> Callable[..., Any]:
-    """``ask(messages, turn, on_piece, tools=None)``: one streamed greedy request on ``url``."""
+    """``ask(messages, turn, on_piece, tools=None)``: one streamed greedy request on ``url``, held to the turn's
+    JSON schema when it has one."""
     def ask(messages: list[dict[str, Any]], turn: workload.Turn, on_piece: Callable[..., None],
             tools: list[dict[str, Any]] | None = None, depth: int | None = None) -> Any:
         client = Client(url, request=Request(temperature=0.0, n_predict=turn.limit, spec_draft_max=depth),
                         transport=Transport(timeout=REQUEST_S))
+        held = {"response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": turn.schema}}
+                } if turn.schema else {}
         return client.chat(messages, tools=tools or (workload.TOOLS if turn.tools else None), think=turn.think,
-                           on_delta=on_piece, timeout=REQUEST_S)
+                           on_delta=on_piece, timeout=REQUEST_S, **held)
     return ask
 
 
@@ -284,8 +288,10 @@ def checks(args: Any, url: str, keep: Callable[[dict[str, Any]], None]) -> None:
         keep(row)
     for item in codeitems.load([args.code]):
         reply = ask([{"role": "user", "content": item.ask}], workload.Turn("code-check", 0, 1024), lambda *_: None)
+        timings = timings_of(reply)
         keep({"kind": "code-check", "item": item.id, "correct": codeitems.grade(item, reply.content or ""),
-              "text": reply.content or ""})
+              "text": reply.content or "", **{key: timings.get(key) for key in (
+                  "prompt_n", "cache_n", "prompt_ms", "predicted_n", "predicted_ms", "draft_n", "draft_n_accepted")}})
 
 
 def opened(args: Any, pids: Sequence[int]) -> gpuwatch.Span:
@@ -327,6 +333,9 @@ def measure(args: Any, config: Mapping[str, Any], arm: Arm, turn: int) -> None:
         try:
             workload.session(asker(url), plan, workload.Material(
                 ROOT, keep, lambda: opened(args, pids), f"r{turn}", text))
+            for row in workload.structured_checks(asker(url), config.get("structured", ()),
+                                                  lambda: opened(args, pids)):
+                keep(row)
             if turn == args.first_round and not args.no_checks:
                 checks(args, url, keep)
             record["completed"] = True

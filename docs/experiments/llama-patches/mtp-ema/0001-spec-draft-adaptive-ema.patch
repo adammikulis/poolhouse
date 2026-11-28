@@ -1,0 +1,142 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index c322b5c..f68834a 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -4217,6 +4217,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.speculative.draft.n_max = value;
+         }
+     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_N_MAX"));
++    add_opt(common_arg(
++        {"--spec-draft-adaptive"},
++        string_format("size each draft from measured acceptance rather than always drafting --spec-draft-n-max (default: %s)", params.speculative.draft.adaptive ? "true" : "false"),
++        [](common_params & params) {
++            params.speculative.draft.adaptive = true;
++        }
++    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_LOOKUP, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC_DRAFT_ADAPTIVE"));
+     add_opt(common_arg(
+         {"--spec-draft-n-min"}, "N",
+         string_format("minimum number of draft tokens to use for speculative decoding (default: %d)", params.speculative.draft.n_min),
+diff --git a/common/common.h b/common/common.h
+index 22724e8..c5e65f2 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -364,6 +364,9 @@ struct common_params_speculative_draft {
+     ggml_type cache_type_k = GGML_TYPE_F16; // KV cache data type for the K
+     ggml_type cache_type_v = GGML_TYPE_F16; // KV cache data type for the V
+ 
++    // size each draft from measured acceptance instead of always drafting n_max
++    bool adaptive = false;
++
+     common_cpu_params cpuparams;
+     common_cpu_params cpuparams_batch;
+ 
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index db54aef..fa5eeeb 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -200,7 +200,56 @@ struct common_speculative_impl {
+     int64_t t_draft_us  = 0; // total time spent in generating drafts in this implementation in microseconds.
+     int64_t t_accept_us = 0; // total time spent in accumulation of this implementation in microseconds.
+ 
+-    common_speculative_impl(common_speculative_type type, uint32_t n_seq, int32_t n_max) : type(type), n_seq(n_seq), n_max(n_max) {}
++    // Adaptive draft length (--spec-draft-adaptive), used by draft-mtp. A per-seq EMA of accepted
++    // tokens sizes each draft. A full accept is a lower bound only, so it probes upward; a partial
++    // accept saw the exact stopping point, so it is averaged in.
++    std::vector<float>   acc_ema;      // per-seq EMA of accepted tokens per draft
++    std::vector<int32_t> n_last_draft; // per-seq size of the draft just issued
++    bool adaptive_n = false;           // enabled by --spec-draft-adaptive
++
++    static constexpr float acc_ema_alpha  = 0.25f; // ~4-step memory
++    static constexpr float acc_ema_probe  = 1.0f;  // additive growth on a clean draft
++    static constexpr float acc_ema_init   = 2.0f;
++
++    void update_acc_ema(llama_seq_id seq_id, uint16_t n_accepted) {
++        if (seq_id < 0 || (size_t) seq_id >= acc_ema.size()) {
++            return;
++        }
++        const int32_t n_drafted = n_last_draft[seq_id];
++        if (n_drafted > 0 && (int32_t) n_accepted >= n_drafted) {
++            acc_ema[seq_id] += acc_ema_probe;   // censored: lower bound, probe up
++        } else {
++            acc_ema[seq_id] = (1.0f - acc_ema_alpha) * acc_ema[seq_id] + acc_ema_alpha * (float) n_accepted;
++        }
++        n_last_draft[seq_id] = 0;
++    }
++
++    // reset on a new prompt / reused server slot; never mid-generation, since
++    // tracking content drift within a response is the point of the EMA
++    void reset_acc_ema(llama_seq_id seq_id) {
++        if (seq_id >= 0 && (size_t) seq_id < acc_ema.size()) {
++            acc_ema[seq_id]      = acc_ema_init;
++            n_last_draft[seq_id] = 0;
++        }
++    }
++
++    // effective draft length for this step, never above the configured n_max
++    int32_t adaptive_n_draft(llama_seq_id seq_id, int32_t n_cfg, int32_t n_min) {
++        if (!adaptive_n || seq_id < 0 || (size_t) seq_id >= acc_ema.size()) {
++            return n_cfg;
++        }
++        const int32_t n_want = (int32_t) std::lround(acc_ema[seq_id]);
++        const int32_t n      = std::max(std::max(1, n_min), std::min(n_cfg, n_want));
++        acc_ema[seq_id]      = std::min(acc_ema[seq_id], (float) n_cfg); // do not let the probe run away
++        n_last_draft[seq_id] = n;
++        return n;
++    }
++
++    common_speculative_impl(common_speculative_type type, uint32_t n_seq, int32_t n_max) : type(type), n_seq(n_seq), n_max(n_max) {
++        // start optimistic so a predictable prefix is not throttled from step one
++        acc_ema.assign(n_seq, acc_ema_init);
++        n_last_draft.assign(n_seq, 0);
++    }
+ 
+     virtual ~common_speculative_impl() = default;
+ 
+@@ -1981,6 +2030,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+         n_mtp_layers = std::max(1, (int) llama_model_n_layer_nextn(llama_get_model(ctx_dft)));
+ 
+         SPC_TRC("%s", "adding speculative implementation 'draft-mtp'\n");
++        adaptive_n = this->params.adaptive;
++        if (adaptive_n) {
++            SPC_INF("%s", "adaptive draft length enabled (--spec-draft-adaptive)\n");
++        }
+         SPC_TRC("- n_max=%d, n_min=%d, p_min=%.2f, n_embd=%d, backend_sampling=%d\n", this->params.n_max, this->params.n_min, this->params.p_min, n_embd, (int) this->params.backend_sampling);
+         SPC_TRC("- gpu_layers=%d, cache_k=%s, cache_v=%s, ctx_tgt=%s, ctx_dft=%s, devices=[%s]\n",
+                 this->params.n_gpu_layers,
+@@ -2078,6 +2131,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+         // reset here rather than per round, or two identical requests differ
+         common_sampler_reset(smpls[seq_id].get());
+ 
++        reset_acc_ema(seq_id);
++
+         const int32_t N = (int32_t) prompt.size();
+         if (N <= 0) {
+             return;
+@@ -2322,6 +2377,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+ 
+                 auto * smpl = smpls[seq_id].get();
+ 
++                // MTP drafts sequentially, so a shorter draft saves draft passes
++                // as well as target verification work.
++                const int32_t n_draft_eff = adaptive_n_draft(seq_id, params.n_max, params.n_min);
++
+                 const llama_token id_sampled = common_sampler_sample(smpl, ctx_dft, i_last[seq_id], true);
+                 const float * h_row = llama_get_embeddings_nextn_ith(ctx_dft, i_last[seq_id]);
+ 
+@@ -2355,7 +2414,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+                     dp.result_q->emplace_back(cur_p->data, cur_p->data + cur_p->size);
+                 }
+ 
+-                if (params.n_max <= (int) result.size()) {
++                if (n_draft_eff <= (int) result.size()) {
+                     drafting[seq_id] = false;
+                     n_drafting--;
+                     continue;
+@@ -3675,6 +3734,7 @@ void common_speculative_accept(common_speculative * spec, llama_seq_id seq_id, u
+             impl->n_acc_tokens += n_accepted;
+         }
+ 
++        impl->update_acc_ema(seq_id, n_accepted);
+         impl->accept(seq_id, n_accepted, false);
+         impl->n_call_accept++;
+     }

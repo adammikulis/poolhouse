@@ -88,6 +88,25 @@ def test_a_tool_call_matches_only_with_the_name_and_every_argument():
     assert not workload.call_matches(None, expected)
 
 
+def test_a_structured_reply_holds_every_required_key_and_each_list_at_its_least_length():
+    schema = {"required": ["cases"], "properties": {"cases": {"type": "array", "minItems": 2}}}
+    assert workload.holds_required('{"cases": [1, 2]}', schema)
+    assert not workload.holds_required('{"cases": [1]}', schema)
+    assert not workload.holds_required('{"other": [1, 2]}', schema)
+    assert not workload.holds_required('{"cases": [1, 2]', schema)
+
+
+def test_the_adaptive_campaign_compares_each_drafting_against_depth_four_on_one_head_and_model():
+    held = json.loads(engines.CAMPAIGN.with_name("engines-qwen3.8-adaptive-mtp.json").read_text(encoding="utf-8"))
+    arms = engines.arms_of(held, "mac")
+    assert {(arm.model, arm.head, arm.kv) for arm in arms} == {("iq2", "full-q4", "q8_0")}
+    assert (arms[0].build, arms[0].spec_type, arms[0].draft_n_max) == ("current", "draft-mtp", 4)
+    assert all("2048" in arm.extra_args for arm in arms)
+    for key in ("levels", "agent_levels", "generate", "chars_per_token"):
+        assert held[key] == CAMPAIGN[key], key
+    assert held["files"]["iq2"] == CAMPAIGN["files"]["iq2"] and held["files"]["full-q4"] == CAMPAIGN["files"]["full-q4"]
+
+
 def test_gpu_time_is_summed_per_process_from_apples_listing():
     text = ('+-o AGXDeviceUserClient\n {\n "AppUsage" = ({"accumulatedGPUTime"=5},{"accumulatedGPUTime"=7})\n'
             ' "IOUserClientCreator" = "pid 41, llama-server"\n }\n'

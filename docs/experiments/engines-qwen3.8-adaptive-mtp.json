@@ -1,0 +1,48 @@
+{
+ "campaign": "qwen3.8-flash-next-adaptive-mtp",
+ "note": "Adaptive MTP draft depth against fixed depth 4 on Qwen3.8-Flash-Next, run by `python -m poolhouse.bench engines --config docs/experiments/engines-qwen3.8-adaptive-mtp.json`. The named builds are llama.cpp 6d8a8886f with one patch each, from docs/experiments/llama-patches/<name>: `poolhouse-serve build --name <name> --repo ggml-org/llama.cpp --ref 6d8a8886fa44a4a404c58ace93052ea680193981` with POOLHOUSE_LLAMA_PATCHES naming that folder. Model, head, levels and text are those of engines-qwen3.8-flash.json.",
+ "levels": [4096, 32768, 131072, 204800],
+ "agent_levels": [32768, 131072],
+ "generate": 256,
+ "chars_per_token": 4.0,
+ "structured": [
+  {"id": "rate-limiter", "limit": 1024, "ask": "Give ten test cases for a rate limiter: for each a name, the request times in seconds and the expected decisions.",
+   "schema": {"type": "object", "additionalProperties": false, "required": ["cases"], "properties": {"cases": {"type": "array", "minItems": 10, "maxItems": 10, "items": {"type": "object", "additionalProperties": false, "required": ["name", "times", "allowed"], "properties": {"name": {"type": "string", "maxLength": 60}, "times": {"type": "array", "maxItems": 6, "items": {"type": "number"}}, "allowed": {"type": "array", "maxItems": 6, "items": {"type": "boolean"}}}}}}}},
+  {"id": "inventory", "limit": 1024, "ask": "List twelve parts of a workshop inventory with a part number, a name, a quantity, a unit price and whether it needs reordering.",
+   "schema": {"type": "object", "additionalProperties": false, "required": ["parts"], "properties": {"parts": {"type": "array", "minItems": 12, "maxItems": 12, "items": {"type": "object", "additionalProperties": false, "required": ["number", "name", "quantity", "price", "reorder"], "properties": {"number": {"type": "string", "pattern": "^P-[0-9]{4}$"}, "name": {"type": "string", "maxLength": 40}, "quantity": {"type": "integer"}, "price": {"type": "number"}, "reorder": {"type": "boolean"}}}}}}},
+  {"id": "review", "limit": 1024, "ask": "Review this function and report each problem with its line, its severity and a fix.\n\n1 def mean(values):\n2     total = 0\n3     for i in range(len(values) + 1):\n4         total = values[i]\n5     return total / len(values)",
+   "schema": {"type": "object", "additionalProperties": false, "required": ["problems", "summary"], "properties": {"problems": {"type": "array", "minItems": 3, "maxItems": 5, "items": {"type": "object", "additionalProperties": false, "required": ["line", "severity", "fix"], "properties": {"line": {"type": "integer"}, "severity": {"type": "string", "enum": ["low", "medium", "high"]}, "fix": {"type": "string", "maxLength": 200}}}}, "summary": {"type": "string", "maxLength": 300}}}}
+ ],
+ "files": {
+  "iq2": {
+   "repo": "unsloth/Qwen3.8-Flash-Next-GGUF",
+   "shards": [
+    {"path": "UD-IQ2_XS/Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", "bytes": 10946618},
+    {"path": "UD-IQ2_XS/Qwen3.8-Flash-Next-UD-IQ2_XS-00002-of-00003.gguf", "bytes": 47021008288},
+    {"path": "UD-IQ2_XS/Qwen3.8-Flash-Next-UD-IQ2_XS-00003-of-00003.gguf", "bytes": 28800138432, "sha256": "05716382c280d999b81afff92b2d527fadbfd926ac225ffdc273f2d1d13331c6"}
+   ]
+  },
+  "full-q4": {
+   "repo": "unsloth/Qwen3.8-Flash-Next-GGUF",
+   "shards": [{"path": "MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf", "bytes": 2786204800, "sha256": "8087dbb39fc73f79ac069b1debe4069a44b73ada900c8bd761569d43a5a90231"}]
+  }
+ },
+ "devices": {
+  "mac": {
+   "arms": [
+    {"name": "base-4", "engine": "llama.cpp", "model": "iq2", "head": "full-q4", "draft_n_max": 4, "extra_args": ["-ub", "2048"],
+     "tune": {"loads": [{"head": "full-q4", "draft_n_max": 4, "depths": [4]}]}},
+    {"name": "port-4", "engine": "llama.cpp", "build": "mtp-count", "model": "iq2", "head": "full-q4", "draft_n_max": 4, "extra_args": ["-ub", "2048"],
+     "tune": {"loads": [{"head": "full-q4", "draft_n_max": 4, "depths": [4]}]}},
+    {"name": "count-3-8", "engine": "llama.cpp", "build": "mtp-count", "model": "iq2", "head": "full-q4", "spec_type": "draft-mtp-adaptive", "draft_n_max": 8, "extra_args": ["-ub", "2048"],
+     "tune": {"loads": [{"head": "full-q4", "spec_type": "draft-mtp-adaptive", "draft_n_max": 8, "depths": [8]}]}},
+    {"name": "count-3-12", "engine": "llama.cpp", "build": "mtp-count", "model": "iq2", "head": "full-q4", "spec_type": "draft-mtp-adaptive", "draft_n_max": 12, "extra_args": ["-ub", "2048"],
+     "tune": {"loads": [{"head": "full-q4", "spec_type": "draft-mtp-adaptive", "draft_n_max": 12, "depths": [12]}]}},
+    {"name": "ema-3-8", "engine": "llama.cpp", "build": "mtp-ema", "model": "iq2", "head": "full-q4", "draft_n_max": 8, "extra_args": ["-ub", "2048", "--spec-draft-adaptive", "--spec-draft-n-min", "3"],
+     "tune": {"loads": [{"head": "full-q4", "draft_n_max": 8, "depths": [8]}]}},
+    {"name": "ema-3-12", "engine": "llama.cpp", "build": "mtp-ema", "model": "iq2", "head": "full-q4", "draft_n_max": 12, "extra_args": ["-ub", "2048", "--spec-draft-adaptive", "--spec-draft-n-min", "3"],
+     "tune": {"loads": [{"head": "full-q4", "draft_n_max": 12, "depths": [12]}]}}
+   ]
+  }
+ }
+}
