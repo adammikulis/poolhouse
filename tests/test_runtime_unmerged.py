@@ -8,6 +8,7 @@ from git_world import Project, git
 from poolhouse import (
     authority,
     node_binary,
+    node_launch,
     node_supervise,
     runtime,
     runtime_cli,
@@ -17,7 +18,7 @@ from poolhouse import (
     runtime_unmerged,
     worktreerules,
 )
-from poolhouse.board import place, session as board_session
+from poolhouse.board import credentials, place, session as board_session
 from poolhouse.board.client import Denied
 from poolhouse.fleet import runtime_wheel
 from poolhouse.workspace import landing
@@ -215,6 +216,20 @@ def test_cli_builds_a_typed_exact_reviewed_plan(reviewed):
 def test_cli_rejects_unknown_refs_and_other_actors(reviewed, extra, reason):
     with pytest.raises(runtime_source.DeployError, match=reason):
         runtime_cli.plan_from(cli_args(reviewed, *extra))
+
+
+def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_before_a_reviewed_deploy_is_planned(reviewed, monkeypatch):
+    _, node, lead, _, sha, _ = reviewed
+    credentials.forget(node.state, node.board, lead.name)
+    monkeypatch.setenv("POOLHOUSE_SESSION_ID", lead.session)
+    monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
+    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    args = cli_args(reviewed, "--no-update")
+    planned = []
+    monkeypatch.setattr(runtime_cli, "_run", lambda _args, plan: planned.append(plan) or runtime_deploy.Outcome("switched", plan.commit))
+    assert runtime_cli._ensure(args) == 0
+    [plan] = planned
+    assert plan.agent == plan.allow_unmerged.actor == lead.name and plan.allow_unmerged.commit == sha
 
 
 def test_cli_rejects_background_reviewed_deployment(reviewed):

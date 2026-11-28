@@ -31,7 +31,7 @@ set -eu
 REPO="${POOLHOUSE_REPO:-adammikulis/poolhouse}"
 API="https://api.github.com/repos/$REPO/releases/latest"
 GIT_URL="https://github.com/$REPO"
-PYTHON="3.13"
+PYTHON_VERSION="3.13"
 EXTRAS="store,hub,web,plot,graph,coordinator,agents,claude,memory,github-app"
 MODE="${POOLHOUSE_MODE:-app}"
 MODELS="${POOLHOUSE_MODELS:-}"
@@ -102,11 +102,11 @@ verify_sha256() {
 # -- python -------------------------------------------------------------------
 # Say how to get one; never install a system Python behind somebody's back.
 find_python() {
-  if have "python$PYTHON"; then
-    PY="$(command -v "python$PYTHON")"
+  if have "python$PYTHON_VERSION"; then
+    PY="$(command -v "python$PYTHON_VERSION")"
     return 0
   fi
-  die "poolhouse runs on Python $PYTHON. Install it from https://www.python.org/downloads/, then run this again."
+  die "poolhouse runs on Python $PYTHON_VERSION. Install it from https://www.python.org/downloads/, then run this again."
 }
 
 # -- the app (default) --------------------------------------------------------
@@ -243,10 +243,12 @@ link_scripts() {
   TO="${POOLHOUSE_DEST:-$HOME/.local/bin}"
   [ "$MODE" = system ] && TO="${POOLHOUSE_DEST:-/usr/local/bin}"
   mkdir -p "$TO" 2>/dev/null || true
-  for name in poolhouse poolhouse-traind poolhouse-pool poolhouse-serve \
-              poolhouse-models poolhouse-setup poolhouse-doctor poolhouse-mcp; do
-    [ -x "$FROM/$name" ] || continue
-    ln -sf "$FROM/$name" "$TO/$name" 2>/dev/null || true
+  for path in "$FROM"/poolhouse*; do
+    [ -x "$path" ] || continue
+    name=$(basename "$path")
+    # a regular file already there is a bridge `poolhouse runtime ensure` wrote, or the person's own: it stays
+    if [ -e "$TO/$name" ] && [ ! -L "$TO/$name" ]; then continue; fi
+    ln -sf "$path" "$TO/$name" 2>/dev/null || true
   done
   say "console scripts in $TO"
   case ":$PATH:" in
@@ -255,13 +257,29 @@ link_scripts() {
   esac
 }
 
+# Removes the links an earlier install made from $1 into the command directory, so `poolhouse runtime ensure` can write its bridges there.
+unlink_scripts() {
+  FROM="$1"
+  TO="${POOLHOUSE_DEST:-$HOME/.local/bin}"
+  for path in "$TO"/poolhouse*; do
+    [ -L "$path" ] || continue
+    case "$(readlink "$path")" in "$FROM"/*) rm -f "$path" ;; esac
+  done
+}
+
+# Succeeds when the runtime selected for the checkout $1 verifies; the install is not done before that.
+runtime_selected() {
+  "$BIN/python" -m poolhouse.runtime_cli status --json --checkout "$1" 2>/dev/null \
+    | "$BIN/python" -c 'import json, sys; raise SystemExit(0 if json.load(sys.stdin).get("healthy") else 1)'
+}
+
 # -- dev: a checkout that follows development ----------------------------------------
 install_dev() {
   step "developer"
   have git || die "this needs git"
   TRACK="${POOLHOUSE_TRACK:-0.3dev}"
   SRC="${POOLHOUSE_SRC:-$HOME/.local/share/poolhouse/src}"
-  if [ -d "$SRC/.git" ]; then
+  if [ -e "$SRC/.git" ]; then
     [ "$(git -C "$SRC" branch --show-current)" = "$TRACK" ] \
       || die "$SRC must be on $TRACK; choose a separate POOLHOUSE_SRC for this install"
     say "updating $SRC"
@@ -275,8 +293,10 @@ install_dev() {
   say "immutable install of $SRC"
   (cd "$SRC" && "$BIN/pip" install --quiet ".[$EXTRAS]") \
     || die "pip could not install $SRC"
-  "$BIN/python" -c 'import sys; from pathlib import Path; from poolhouse.fleet.runtime_wheel import install_checkout; code, note = install_checkout(Path(sys.argv[1]), timeout=1800); print(note); raise SystemExit(code)' "$SRC" \
+  unlink_scripts "$BIN"
+  "$BIN/python" -m poolhouse.runtime_cli ensure --checkout "$SRC" --no-update \
     || die "could not install the committed runtime from $SRC"
+  runtime_selected "$SRC" || die "no runtime is selected after installing $SRC: run  $BIN/python -m poolhouse.runtime_cli status --checkout $SRC"
   link_scripts "$BIN"
 }
 
