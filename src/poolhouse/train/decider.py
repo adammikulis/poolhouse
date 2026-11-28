@@ -52,11 +52,6 @@ from poolhouse.train.trainer import Trainer
 
 __all__ = ["Result", "Settings", "check_inputs", "train"]
 
-SMALL_DATA = 500
-"""Training cases under which the model card says the run checks the pipeline and nothing else."""
-
-GROUP_KEY = "id"
-
 
 DECIDER_TARGETS = (*DEFAULT_TARGETS, "in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj")
 """The projections the reference recipe puts a LoRA on: attention and MLP, plus the recurrent
