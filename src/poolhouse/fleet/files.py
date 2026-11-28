@@ -82,17 +82,6 @@ def safe_relpath(root: Path, relpath: str) -> Path:
     return target
 
 
-def byte_range(header: str) -> tuple[int, int | None]:
-    """Start and end from a Range header, or (0, None)."""
-    if not header.startswith("bytes="):
-        return 0, None
-    head, _, tail = header.split("=", 1)[1].split(",")[0].strip().partition("-")
-    try:
-        return int(head or 0), (int(tail) if tail else None)
-    except ValueError:
-        return 0, None
-
-
 @dataclass
 class Fetch:
     """One device-to-device transfer in flight."""

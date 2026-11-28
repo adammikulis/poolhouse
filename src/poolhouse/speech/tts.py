@@ -15,7 +15,6 @@ from poolhouse.speech.protocols import (
     Speech,
 )
 
-KOKORO_SAMPLE_RATE = 24000
 PIPER_DEFAULT_RATE = 22050
 
 
