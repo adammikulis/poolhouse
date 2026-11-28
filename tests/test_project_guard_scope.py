@@ -1,5 +1,5 @@
 """The harness hook's Poolhouse-repository rules stay in the enforced Poolhouse checkout: a user's project keeps only the
-protection of the person folder, the session tokens and the authority registry."""
+protection of the person folder, the session tokens and the authority registry. Code that only prints a protected name runs."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ PROJECT = ("gh pr merge 3", "gh release create v1", "gh auth login", "gh workflo
            "git config core.hooksPath .githooks", "git -c core.hooksPath=.githooks commit -m x",
            "curl -X POST https://api.github.com/repos/a/b/issues -d title=x", "chmod +x .git/hooks/pre-commit",
            "echo '#!/bin/sh' > .git/hooks/pre-commit", "sed -i s/a/b/ .git/config",
-           "GIT_CONFIG_GLOBAL=/dev/null git status", "python -c 'print(\".git/hooks\")'")
+           "GIT_CONFIG_GLOBAL=/dev/null git status", "python -c 'open(\".git/hooks/pre-commit\", \"w\")'")
 KEPT = ("cat ~/.poolhouse/person/key", "cat ~/.poolhouse/node/client/p/lead.token",
         "echo x > ~/.poolhouse/authority.json", "python -c 'open(\".poolhouse/authority.json\")'")
 

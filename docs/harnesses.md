@@ -410,7 +410,7 @@ poolhouse-delegate wait NAME
 poolhouse-delegate status [NAME]
 poolhouse-delegate follow NAME [--once]
 poolhouse-delegate result NAME
-poolhouse-delegate stop NAME
+poolhouse-delegate stop NAME [--why TEXT]
 poolhouse-delegate grade NAME correct|partly|wrong|unusable --critique TEXT [--check "RUN => SAW"] [--survived PERCENT] [--facts DIGEST|drop] [--as AGENT]
 poolhouse-delegate record NAME
 poolhouse-delegate summary [--model TEXT] [--kind WORD] [--json]

@@ -49,9 +49,13 @@ poolhouse-delegate cards split ID | retry ID | hold --why TEXT
 
 The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each card as it stands: one
 added or changed since is `unreleased` and waits for the next release. The runner works only on a computer that can sandbox its delegate, and only
-for a lead that is live. It starts a card only when the model is already served with room for it, nothing else holds, claims or waits for it or the
-device and it has been unused for ten minutes. A card's delegate takes a server already up and never starts one, and the runner stops it when someone
-else comes for the model. Where no model broker answers, as after one was replaced, the runner starts one, which loads no model.
+for a lead that is live. It starts a card only when the model is already served with room for it and nothing else holds, claims, asks or waits for it
+or the device: at once, with no wait after its own cards. After someone else was seen with the model it leaves it to them until it has been unused for
+a minute (`cards run --idle-minutes N`), whether the runner, `cards wait` or a grade saw them, and after the runner is started again. A card's delegate takes a server already up and never starts one, and the runner stops it when someone else
+comes for the model: a process outside the delegate's own that holds a server, claims the device, waits for either or asks the card's server through
+Poolhouse, which the stopped run's result names. Poolhouse's own canary check counts as nobody's use. The server's count of waiting requests names
+nobody, so it stops no delegate; a program that asks the server directly, with no lease, is served between the delegate's requests. Where no model
+broker answers, as after one was replaced, the runner starts one, which loads no model.
 
 The runner starts each delegate from the project's own folder and names none, which is the default reach: it asks for no widening, so `--detach`
 works from an agent's session, although the node places the detached process in no session. What admits the start is what admits an attached one: the

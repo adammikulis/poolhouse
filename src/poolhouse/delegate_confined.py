@@ -54,7 +54,7 @@ from poolhouse.isolation.workspace import Turn
 from poolhouse.log import say as log
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["HELD", "NO_PROGRESS_S", "STOPPED_WHY", "Hooks", "Stopped", "Stream", "admit", "converse", "follow", "held", "tools_of", "unsandboxable",
+__all__ = ["HELD", "NO_PROGRESS_S", "Hooks","Stopped", "Stream", "admit", "converse", "follow", "held", "tools_of", "unsandboxable",
            "work_pass"]
 
 READ_TOOLS = ("read", "glob", "grep")
@@ -315,10 +315,6 @@ class Stream:
                               cache_read_tokens=self.tokens["read"], cache_creation_tokens=self.tokens["write"], turns=self.turns,
                               seconds=round(self.model_s, 2), session_id=self.session, subtype=self.error.split(":")[0] if self.error else self.reason)
         return harness.Answer(text="\n".join(self.texts if failed else self.last or self.texts), spent=spent, is_error=failed, why=why)
-
-
-STOPPED_WHY = "stopped by the lead"
-"""Why a run the stop signal ended is over."""
 
 
 class Stopped(SystemExit):
@@ -621,7 +617,7 @@ class _Boxed:
                     status, read = process.returncode, True
                 except (SystemExit, KeyboardInterrupt) as stop:
                     box.close(publish=False, keep_patch=keep)
-                    raise Stopped(stream.answer(status, STOPPED_WHY)) from stop
+                    raise Stopped(stream.answer(status, store.stop_why(rec.name))) from stop
                 except (Denied, OSError, RuntimeError, ValueError) as error:
                     why, read = f"{type(error).__name__}: {error}", True
                     say(why)
@@ -679,8 +675,9 @@ class _Boxed:
                     if not publish:   # failed, not accepted, stopped, or an error on its way out
                         opened.box.close(publish=False, keep_patch=True)
         except (SystemExit, KeyboardInterrupt) as stop:
-            said = getattr(stop, "answer", None) if self.last is None else replace(self.last, is_error=True, why=STOPPED_WHY)
-            raise Stopped(self._came_to(said or harness.Answer("", harness.Usage(), is_error=True, why=STOPPED_WHY), None)) from stop
+            why = store.stop_why(self.rec.name)
+            said = getattr(stop, "answer", None) if self.last is None else replace(self.last, is_error=True, why=why)
+            raise Stopped(self._came_to(said or harness.Answer("", harness.Usage(), is_error=True, why=why), None)) from stop
         return self._came_to(latest, outcome)
 
     def change(self) -> str:
