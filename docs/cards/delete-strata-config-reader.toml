@@ -1,0 +1,15 @@
+title = "Delete the Strata run configuration reader nothing calls"
+row = "Functions and one protocol"
+task = """
+Nothing calls the module function `read_config` of src/poolhouse/serve/strata/backend.py. Confirm with `git grep -n -w -e read_config -- src tests
+scripts docs ':!docs/cards'` (only the definition), then delete the whole function with its docstring, and the line `import json`, which only it used
+(confirm with `git grep -n -w json -- src/poolhouse/serve/strata/backend.py`: the other hits are file names and `write_json` or `request_json`). Keep
+`_config_path`, `_find` and every other import. Never print or read a server's run configuration file. This is a removal: change no test, and report
+it as exempt from fail first.
+"""
+read = ["src/poolhouse/serve/strata/backend.py:1-48", "src/poolhouse/serve/strata/backend.py:244-271"]
+write = ["src/poolhouse/serve/strata/backend.py"]
+check = "scripts/test all tests/test_serve_strata.py"
+step = 5
+closes = true
+memory = false
