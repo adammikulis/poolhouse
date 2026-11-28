@@ -19,10 +19,9 @@ The local delegate takes no work until rows 1 to 4 here are landed and installed
 | 5 | A server with too few slots is grown only for a lease that asks for its engine | `ServerManager._slots_shortfall` compares model, slots and context but not the engine: compare it, with a test | `src/poolhouse/serve/manager.py` |
 | 6 | A measurement is given its own lease through `Broker.start` | It does not set `ASKING` as the queued path does, so the measurement's own lease is refused as a second load: set it, with a test | `src/poolhouse/serve/broker.py` |
 | 7 | `poolhouse-serve down` says stopped only when the server process has ended | It does not read the broker's answer to the stop, so the process can run on as an orphan: read it and confirm the end, with a test | `src/poolhouse/serve/ops.py` |
-| 8 | Delegate work resumes, one small testable task at a time | The two runtime selection tests that fail on development (the runtime they build cannot import `poolhouse.lazy`), the test-node build step test that exits 127 (the CI step now runs `cargo fetch`, which the test's search path lacks), and `scripts/test quick --explain` running tests | `tests/test_runtime_selection.py`, `tests/test_testnode.py`, `scripts/test` |
-| 9 | Card runner follow-ups | Tighten the check the runner reruns: what its confinement reaches, and a module that exits 0 early counting as a pass. A lead whose terminal was killed without ending the session reads as live; a stop that fails marks the card ready; decide whether a delegate's session should place the process that started it | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
-| 10 | A card's self-check costs in proportion to its work | One two-line removal took 83 review turns and 36 minutes; each pass may take 100 turns whatever the change. Bound it by the size of the change | `src/poolhouse/delegate_review.py` |
-| 11 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools, replacing the lead-only server | Design, build and attack pass, by a lead: confinement and access rules | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
+| 8 | Card runner follow-ups | Tighten the check the runner reruns: what its confinement reaches, and a module that exits 0 early counting as a pass. A lead whose terminal was killed without ending the session reads as live; a stop that fails marks the card ready; decide whether a delegate's session should place the process that started it | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
+| 9 | A card's self-check costs in proportion to its work | One two-line removal took 83 review turns and 36 minutes; each pass may take 100 turns whatever the change. Bound it by the size of the change | `src/poolhouse/delegate_review.py` |
+| 10 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools, replacing the lead-only server | Design, build and attack pass, by a lead: confinement and access rules | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 
 ## 2. Security of pool membership (active)
 
@@ -67,7 +66,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Risk-tiered reviews in the merge check, then reviewed branches editing guard code | Pull request and attack pass for the first; the second lands after it | branch `worktree-agent-a46c203791603610b`, branch `backup/guard-rule` |
 | The guard and the rule on a person's global settings agree | The owner decides | `tests/test_protected_writes.py` |
 | Comparison of agent-to-agent protocols (the tried protocol did not pass; its code stays unmerged) | Land only the comparison document | branch `backup/acp-trial` |
-| Failing on development | Red-team coverage floor, `cargo-audit`, `npm-audit`, the macOS affected-tests job's Swift toolchain error | CI |
 | The commit hooks' name list and the guard's handling of `llama-server --help` | Fix both | `scripts/hooks` |
 | A workspace command a hook runs starts quickly: importing the command takes about 0.4 s (900 modules), and SubagentStart runs three in turn (2 s a helper) | Import each command's module when that command runs, and `board.client` without the updater and sandbox modules; budget the module count | `src/poolhouse/workspace/cli.py`, `src/poolhouse/node_launch.py`, `scripts/hooks/claude-subagent-start` |
 
@@ -106,8 +104,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | `bench` builds a `telemetry.Call` itself | `Call.from_reply(reply, 0.0)` in the backend instead of the client's own record | `src/poolhouse/bench/backends.py` |
 | Installing at first use works where the `uv` on PATH cannot run | A pyenv shim with no version for the folder exits 127 and the install fails: try that the program runs, else install with Poolhouse's own means, with a test | `src/poolhouse/net/uvinstall.py` |
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
-| Every documented variable is read by the source or listed as external | The test fails for `POOLHOUSE_TEST_OPENCODE`, which only a test reads | `tests/test_documented_env_vars.py`, `docs/harnesses.md`, `docs/switches.md` |
-| A chat view test of the pool page fails now and then | Find why and fix it | `tests/test_fleet_page.py` |
 | Constants and test helpers nothing reads | Delete them, one card each | `src/poolhouse`, `tests` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
