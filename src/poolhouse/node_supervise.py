@@ -82,17 +82,19 @@ def supervisor_stop_event(state: Path) -> str:
 
 
 def pointer(state: Path) -> dict:
-    """The binary a swap chose for this state directory ({binary, sha256}), or {} when the selected runtime decides."""
+    """The binary chosen for this state directory ({binary, sha256}, and ``built`` when the first-need build chose it), or {} when the selected
+    runtime decides."""
     row = read_json(state / POINTER, {})
     return row if isinstance(row, dict) else {}
 
 
-def point(state: Path, binary: Path | None, sha: str = "") -> None:
-    """Choose the binary the next start runs; None goes back to the selected runtime's."""
+def point(state: Path, binary: Path | None, sha: str = "", *, built: bool = False) -> None:
+    """Choose the binary the next start runs; None goes back to the selected runtime's. ``built`` marks a choice nobody made: the node built
+    from this checkout because none existed, which a runtime selected later replaces (`resolve`)."""
     if binary is None:
         (state / POINTER).unlink(missing_ok=True)
     else:
-        write_json(state / POINTER, {"binary": str(binary), "sha256": sha})
+        write_json(state / POINTER, {"binary": str(binary), "sha256": sha, **({"built": True} if built else {})})
 
 
 def signature(state: Path) -> tuple[bytes, bytes]:
@@ -106,9 +108,10 @@ def signature(state: Path) -> tuple[bytes, bytes]:
 
 
 def resolve(state: Path) -> tuple[Path, str]:
-    """The verified binary a start runs and its checksum: the pointer's when set, else the selected runtime's."""
+    """The verified binary a start runs and its checksum: the pointer's when somebody chose one (a pin or a swap), else the selected runtime's,
+    else the one built here for want of both. A runtime selected after that build replaces it: only a choice somebody made outranks a runtime."""
     chosen = pointer(state)
-    if chosen:
+    if chosen and not (chosen.get("built") and runtime.selection_prefix() is not None):
         binary = Path(str(chosen.get("binary", "")))
         if not binary.is_file() or node_binary.sha256(binary) != chosen.get("sha256"):
             raise node_binary.NodeBinaryError(f"{binary} does not match the checksum it was chosen with; refusing to start it")

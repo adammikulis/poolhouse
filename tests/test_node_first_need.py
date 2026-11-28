@@ -1,4 +1,5 @@
-"""A node nobody built is built the first time one is needed, and a node that cannot be had is one plain line, never a traceback."""
+"""A node nobody built is built the first time one is needed, one that no longer starts is built again, and a node that cannot be had is one plain
+line, never a traceback."""
 
 from __future__ import annotations
 
@@ -23,37 +24,103 @@ from poolhouse.board import client as board_client
 
 @pytest.fixture
 def bare(tmp_path, monkeypatch):
-    """A state directory with no node chosen, no runtime selected, cargo on the path and installing at need allowed."""
+    """A state directory with no node chosen, no runtime selected, cargo on the path and installing at need allowed; `node_binary.build` is a
+    recorder that writes a node file (each build is different, so a rebuilt node has another checksum)."""
     state = tmp_path / "node"
     state.mkdir()
     monkeypatch.setenv(provision.SWITCH, "on")
     monkeypatch.setattr(runtime, "selection_prefix", lambda: None)
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
-    built = tmp_path / "built" / "poolhouse-node"
+    built = tmp_path / "target" / "poolhouse-node"
     built.parent.mkdir()
-    built.write_bytes(b"a node")
     made: list[Path] = []
-    monkeypatch.setattr(node_binary, "build", lambda source, **_: made.append(source) or built)
+
+    def build(source, **_):
+        made.append(source)
+        built.write_bytes(f"a node, build {len(made)}".encode())
+        return built
+    monkeypatch.setattr(node_binary, "build", build)
     return state, built, made
 
 
 def test_the_first_start_builds_the_node_from_this_checkout_and_chooses_it(bare):
     state, built, made = bare
     node_launch.provide(state)
-    assert node_supervise.pointer(state) == {"binary": str(built), "sha256": node_binary.sha256(built)}
+    assert node_supervise.pointer(state) == {"binary": str(built), "sha256": node_binary.sha256(built), "built": True}
     assert len(made) == 1 and (made[0] / "app" / "poolhouse-node" / "Cargo.toml").is_file()
     node_launch.provide(state)
     assert len(made) == 1, "asked again, it builds nothing: one device, one build"
 
 
-def test_a_node_that_is_chosen_or_installed_is_never_built_over(bare, tmp_path, monkeypatch):
+@pytest.mark.parametrize("damage", ["gone", "changed"])
+def test_a_built_node_that_is_gone_or_no_longer_matches_is_built_again_and_chosen_again(bare, damage):
     state, built, made = bare
+    node_launch.provide(state)
+    before = node_supervise.pointer(state)
+    if damage == "gone":
+        built.unlink()
+    else:
+        built.write_bytes(b"cargo clean and a rebuild by somebody else")
+    node_launch.provide(state)
+    after = node_supervise.pointer(state)
+    assert len(made) == 2 and after["sha256"] == node_binary.sha256(built) and after["sha256"] != before["sha256"] and after["built"] is True
+    assert node_supervise.resolve(state) == (built, after["sha256"]), "the node starts again"
+
+
+def test_a_pin_that_is_gone_is_built_over_and_the_join_check_repairs_it(bare):
+    state, built, made = bare
+    built.write_bytes(b"an old node somebody pinned")
+    node_supervise.point(state, built, node_binary.sha256(built))
+    built.unlink()
+    step = node_join_check.step_binary(node_join_check.Check(state=state, port=1, beacon_port=2, wait_s=0, binary=None))
+    assert step.ok and len(made) == 1
+    assert node_supervise.resolve(state) == (built, node_binary.sha256(built))
+
+
+def test_the_join_check_chooses_again_the_node_it_is_given_over_a_pointer_that_no_longer_matches(bare):
+    state, built, made = bare
+    built.write_bytes(b"pinned")
+    node_supervise.point(state, built, node_binary.sha256(built))
+    built.write_bytes(b"rebuilt")
+    step = node_join_check.step_binary(node_join_check.Check(state=state, port=1, beacon_port=2, wait_s=0, binary=built))
+    assert step.ok and made == [] and node_supervise.resolve(state) == (built, node_binary.sha256(built))
+
+
+def installed_runtime(tmp_path: Path) -> Path:
+    prefix = tmp_path / "runtime"
+    source = tmp_path / "runtime-node"
+    source.write_bytes(b"a runtime's node")
+    node_binary.install(prefix, source)
+    return prefix
+
+
+def test_a_node_that_somebody_chose_or_a_runtime_installed_is_never_built_over(bare, tmp_path, monkeypatch):
+    state, built, made = bare
+    built.write_bytes(b"chosen")
     node_supervise.point(state, built, node_binary.sha256(built))
     node_launch.provide(state)
     node_supervise.point(state, None)
-    monkeypatch.setattr(runtime, "selection_prefix", lambda: tmp_path)
+    prefix = installed_runtime(tmp_path)
+    monkeypatch.setattr(runtime, "selection_prefix", lambda: prefix)
     node_launch.provide(state)
     assert made == []
+    node_binary.location(prefix).write_bytes(b"tampered")
+    with pytest.raises(node_binary.NodeBinaryError, match="checksum"):
+        node_launch.provide(state)
+    assert made == [], "a runtime whose node is refused is not built over either"
+
+
+def test_a_runtime_selected_after_the_first_build_replaces_it_and_a_pin_does_not_give_way(bare, tmp_path, monkeypatch):
+    state, built, _ = bare
+    node_launch.provide(state)
+    prefix = installed_runtime(tmp_path)
+    assert node_supervise.resolve(state)[0] == built
+    monkeypatch.setattr(runtime, "selection_prefix", lambda: prefix)
+    assert node_supervise.resolve(state)[0] == node_binary.location(prefix), "the selected runtime wins over the node built here for want of one"
+    pinned = tmp_path / "pinned-node"
+    pinned.write_bytes(b"pinned")
+    node_supervise.point(state, pinned, node_binary.sha256(pinned))
+    assert node_supervise.resolve(state)[0] == pinned, "what somebody chose outranks a runtime, as it always did"
 
 
 @pytest.mark.parametrize("held, says", [
@@ -76,22 +143,34 @@ def test_a_node_that_cannot_be_built_is_one_plain_line_that_never_teaches_cargo(
     assert made == [] and node_supervise.pointer(state) == {}
 
 
-def test_the_node_is_provided_before_anything_asks_which_binary_to_start(bare, monkeypatch):
-    state, _, _ = bare
-    order: list[str] = []
+class Stop(Exception):
+    """What the stand-in supervisor start raises, so a test of `ensure_node` ends where the node would start."""
+
+
+def refuse_to_start(monkeypatch):
     monkeypatch.setattr(node_launch, "node_health", lambda s: None)
-    monkeypatch.setattr(node_launch, "provide", lambda s: order.append("provide"))
+    monkeypatch.setattr(node_launch, "supervised", lambda s: False)
 
-    class Stop(Exception):
-        pass
-
-    def resolve(s):
-        order.append("resolve")
+    def start(s, extra):
         raise Stop
-    monkeypatch.setattr(node_supervise, "resolve", resolve)
+    monkeypatch.setattr(node_launch, "_start_supervisor", start)
+
+
+def test_a_node_that_starts_builds_nothing_and_a_patched_resolve_is_all_ensure_node_asks(bare, monkeypatch):
+    state, _, made = bare
+    refuse_to_start(monkeypatch)
+    monkeypatch.setattr(node_supervise, "resolve", lambda s: (Path("node"), "sum"))
     with pytest.raises(Stop):
         node_launch.ensure_node(state, extra=[])
-    assert order == ["provide", "resolve"]
+    assert made == []
+
+
+def test_ensure_node_builds_before_it_starts_a_supervisor_when_nothing_starts(bare, monkeypatch):
+    state, built, made = bare
+    refuse_to_start(monkeypatch)
+    with pytest.raises(Stop):
+        node_launch.ensure_node(state, extra=[])
+    assert len(made) == 1 and node_supervise.pointer(state)["binary"] == str(built)
 
 
 def test_a_missing_node_is_an_error_the_commands_print_not_a_traceback(monkeypatch, capsys):
