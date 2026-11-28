@@ -173,9 +173,8 @@ def automatic(source, tmp_path, monkeypatch):
     monkeypatch.setattr(runtime_cli, "_audited", lambda *a, **kw: None)
     starts = []
     monkeypatch.setattr(runtime_cli, "_start_background", starts.append)
-    args = argparse.Namespace(hook_refresh=True, background=True, checkout=str(repo), agent="", settle=False,
-                              now=False, force=False, force_build=False, allow_unmerged=False, automatic_from="",
-                              ref="HEAD", timeout=1, wait=1, launchers="")
+    args = argparse.Namespace(hook_refresh=True, background=True, checkout=str(repo), agent="", force=False,
+                              allow_unmerged=False, automatic_from="", ref="HEAD", timeout=1, launchers="")
     return args, plan, chosen, starts, snapshot
 
 
@@ -194,15 +193,13 @@ def test_status_note_does_not_relabel_the_selected_commit_as_the_new_source(auto
     assert chosen.commit != plan.commit and not runtime_deploy.current(plan)
 
 
-@pytest.mark.parametrize("change", ["explicit", "force", "force-build", "rejected", "floor", "selection"])
+@pytest.mark.parametrize("change", ["explicit", "force", "rejected", "floor", "selection"])
 def test_explicit_or_unverified_or_changed_ownership_cannot_use_the_automatic_skip(automatic, monkeypatch, change):
     args, plan, _chosen, starts, snapshot = automatic
     if change == "explicit":
         args.hook_refresh = False
     elif change == "force":
         args.force = True
-    elif change == "force-build":
-        args.force_build = True
     elif change == "rejected":
         monkeypatch.setattr(runtime_store, "rejected", lambda prefix: True)
     elif change == "floor":
@@ -250,7 +247,7 @@ def unpublished(workspace_node, automatic, monkeypatch):
     return args, plan, chosen, starts, snapshot
 
 
-def test_real_unpublished_documentation_hook_does_not_start_a_publication_waiter(unpublished, capsys):
+def test_real_unpublished_documentation_hook_omits_the_refresh_and_starts_no_build(unpublished, capsys):
     from poolhouse import runtime_source
 
     args, plan, chosen, starts, _snapshot = unpublished
@@ -264,15 +261,13 @@ def test_real_unpublished_documentation_hook_does_not_start_a_publication_waiter
     assert chosen.commit[:7] in output and chosen.commit != plan.commit
 
 
-@pytest.mark.parametrize("change", ["code", "force", "force-build", "explicit", "rejected", "floor", "selection"])
-def test_nonmatching_unpublished_hooks_keep_the_normal_publication_waiter(unpublished, monkeypatch, change):
+@pytest.mark.parametrize("change", ["code", "force", "explicit", "rejected", "floor", "selection"])
+def test_nonmatching_unpublished_hooks_take_the_normal_path_and_leave_the_build_to_the_push(unpublished, monkeypatch, change, capsys):
     args, plan, chosen, starts, snapshot = unpublished
     if change == "code":
         save(plan.checkout, "src/poolhouse/__init__.py", "VALUE = 2")
     elif change == "force":
         args.force = True
-    elif change == "force-build":
-        args.force_build = True
     elif change == "explicit":
         args.hook_refresh = False
     elif change == "rejected":
@@ -286,11 +281,12 @@ def test_nonmatching_unpublished_hooks_keep_the_normal_publication_waiter(unpubl
             return snapshot if len(seen) == 1 else (*snapshot[:1], "e" * 40, *snapshot[2:])
         monkeypatch.setattr(runtime_deploy, "automatic_selection", switched)
     assert runtime_cli._ensure(args) == 0
-    assert len(starts) == 1 and "--await-published" in starts[0]
+    said = capsys.readouterr().out
+    assert starts == [] and "the refresh that follows its push builds it" in said and "documentation-only" not in said
     assert chosen.commit == snapshot[1]
 
 
-def test_unpublished_prospective_mismatch_never_enters_deployment(unpublished, monkeypatch):
+def test_unpublished_prospective_mismatch_never_enters_deployment(unpublished, monkeypatch, capsys):
     from dataclasses import replace
 
     args, plan, _chosen, starts, _snapshot = unpublished
@@ -301,7 +297,8 @@ def test_unpublished_prospective_mismatch_never_enters_deployment(unpublished, m
 
     monkeypatch.setattr(runtime_cli, "plan_from", moved)
     assert runtime_cli._ensure(args) == 0
-    assert len(starts) == 1 and "--await-published" in starts[0]
+    said = capsys.readouterr().out
+    assert starts == [] and "the refresh that follows its push builds it" in said and "documentation-only" not in said
 
 
 def test_unpublished_noop_still_validates_automatic_baseline(unpublished):
