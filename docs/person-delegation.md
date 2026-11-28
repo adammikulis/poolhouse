@@ -37,7 +37,7 @@ Paths relative to the repository root.
   `subagent`.
 - `authority.py` registry: a `delegated` gate passes a lead agent when `CLAUDECODE` or
   `POOLHOUSE_AGENT` is set. `runtime.deploy` (group `runtime`) is the gate for `Poolhouse runtime
-  pin` and `unpin` and, with `runtime.deploy-unmerged`, for `ensure --allow-unmerged`; `ensure`, `rollback` and `restart-host` are audited and not gated (docs/runtime-deploy-attack.md): Dev delegates it, Prod keeps it with the person. That is an environment test, not evidence the owner said
+  pin` and `unpin` and, with `runtime.deploy-unmerged`, for `ensure --allow-unmerged`; `ensure` of a published tip and `restart-host` are audited and not gated, and `rollback` is audited and asks an agent-started process for a live lead session instead of a gate (docs/runtime-deploy-attack.md): Dev delegates it, Prod keeps it with the person. That is an environment test, not evidence the owner said
   anything.
 - `sentinel/human.py`: `HumanGrant` (action, subject, 120 s) minted after a terminal
   confirmation; `_FORBIDDEN` keeps agent tool arguments off sentinel, authority and log

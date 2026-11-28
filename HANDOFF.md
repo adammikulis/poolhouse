@@ -90,6 +90,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Item | State | Where |
 |---|---|---|
 | Lead agents installing login units | Decided, not built; open findings are in the document | `docs/agent-login-unit-install.md` |
+| The first source repository of the runtime deploy is any process's choice | With no recorded source (or a checkout that has vanished) the sandbox-excluded `poolhouse runtime ensure --checkout PATH` records PATH and builds it outside the sandbox, build backend and smoke included, and a held `runtime.deploy` gate no longer closes that (it did before the gate left `ensure`). The installers run `ensure` under `POOLHOUSE_NONINTERACTIVE`, which is an agent marker, so refusing marked processes would stop an unattended install: decide what makes the first source the installer's or a person's (a path the installer passes and the account confirms, or a build of it inside the sandbox's confinement), and test that a process an agent started cannot choose it (`docs/runtime-deploy-attack.md`, "First use", states the gap) | `src/poolhouse/runtime_trust.py` (`primary_for`), `docs/runtime-deploy-attack.md` |
 | A refused or shut-down pool is deleted after 3 days; a compromised pool is sealed read-only and never restorable | Not built | `docs/design-phone-free-pools.md` |
 | Session credential sandbox | Finish and prove it | `docs/agent-sandbox.md` |
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
