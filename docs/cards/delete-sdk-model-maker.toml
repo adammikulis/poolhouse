@@ -8,7 +8,7 @@ file under contracts/. This is a removal: change no test, and report it as exemp
 """
 read = ["src/poolhouse/client/sdk.py:1-25", "src/poolhouse/client/sdk.py:110-137"]
 write = ["src/poolhouse/client/sdk.py"]
-check = "scripts/test all tests/test_sdk_body_close.py tests/test_fleet_sdk_chat.py"
+check = "scripts/test all tests/test_sdk_body_close.py tests/test_sdk_service_authority.py"
 step = 4
 closes = true
 memory = false

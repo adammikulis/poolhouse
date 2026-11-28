@@ -8,7 +8,7 @@ other `DEFAULT_` names. This is a removal: change no test, and report it as exem
 """
 read = ["src/poolhouse/serve/lifecycle_cli.py:20-50"]
 write = ["src/poolhouse/serve/lifecycle_cli.py"]
-check = "scripts/test all tests/test_serve_cli.py"
+check = "scripts/test all tests/test_serve_kvcache.py tests/test_serve_up_fork_head.py"
 step = 6
 closes = true
 memory = false

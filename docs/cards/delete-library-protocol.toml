@@ -8,7 +8,7 @@ first.
 """
 read = ["src/poolhouse/studio/library.py:1-30"]
 write = ["src/poolhouse/studio/library.py"]
-check = "scripts/test all tests/test_studio_pool_library.py"
-step = 6
+check = "scripts/test all tests/test_studio_contracts.py"
+step = 5
 closes = true
 memory = false
