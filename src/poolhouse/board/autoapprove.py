@@ -15,14 +15,14 @@ import time
 from typing import Any
 
 from poolhouse import caller
-from poolhouse.board import approval, grants, person as person_session, person_key
+from poolhouse.board import approval, grants, person as person_session, person_key, place
 from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.session import Session
 from poolhouse.fleet.onboard.signing import SigningKeys
 
 __all__ = ["POOL", "ensure_key", "refusal", "request"]
 
-POOL = "pool"
+POOL = place.DEVICE
 PENDING = "pending"
 """The state the node gives a request it has not heard an answer to: it never leaves this module, since a request is decided before it is returned."""
 

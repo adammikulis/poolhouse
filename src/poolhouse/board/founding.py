@@ -19,6 +19,7 @@ from poolhouse.board import (
     computer_key,
     credentials,
     grants,
+    place,
     presence,
 )
 from poolhouse.board.client import Client, Denied, NodeError
@@ -268,12 +269,12 @@ def pool_session(client: Client, *, person_session: bool = False) -> Session:
     native = f"python-api-{terminal_id()}"
     if person_session:
         try:
-            got = client.call("register_person", "pool", "", session=native, proof=credentials.person_secret(client.state))
+            got = client.call("register_person", place.DEVICE, "", session=native, proof=credentials.person_secret(client.state))
         except Denied:
             raise Refusal(NOT_THE_DEVICE, needs="device", then="stop") from None
     else:
-        got = client.call("register", "pool", "", model="poolhouse-api", harness="poolhouse-api", session=native)
-    return Session(client, "pool", got["token"], got["name"])
+        got = client.call("register", place.DEVICE, "", model="poolhouse-api", harness="poolhouse-api", session=native)
+    return Session(client, place.DEVICE, got["token"], got["name"])
 
 
 def asking_session(client: Client) -> Session:

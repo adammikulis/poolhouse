@@ -51,10 +51,10 @@ def choose(spec: str, devices: list[dict]) -> list[dict]:
 
 
 class Shards:
-    """One registered session's calls to the shard ops of the devices of its pool."""
+    """One registered session's calls to the shard ops of the devices of its pool. Shards belong to the device, so the session needs no project."""
 
     def __init__(self, session: board_session.Session | None = None) -> None:
-        self.session = session or board_session.connect()
+        self.session = session or board_session.device()
 
     def call(self, device: str, op: str, **args: Any) -> dict:
         """One shard op on ``device`` (its fingerprint); the device's answer."""
