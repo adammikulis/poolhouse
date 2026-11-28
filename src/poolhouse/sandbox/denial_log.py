@@ -31,13 +31,14 @@ from dataclasses import dataclass, field
 from poolhouse.platform import start_grouped
 from poolhouse.sandbox import process_tree
 from poolhouse.sandbox.backend import CUT_REFUSAL_LOG, CUT_UNTRACED_LOG, UNPARSED_REFUSAL_LOG
+from poolhouse.sandbox.confinement import sandbox_exec
 
 __all__ = ["DenialLog", "parse", "shared"]
 
 logger = logging.getLogger("poolhouse.sandbox")
 
 LOG = "/usr/bin/log"
-SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+SANDBOX_EXEC = sandbox_exec()
 PROBE_PROGRAM = "/usr/bin/true"
 PREFIX = "poolhouse-sandbox:"
 PROBE = "probe~"

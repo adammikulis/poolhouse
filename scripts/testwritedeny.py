@@ -30,13 +30,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from poolhouse import home
+from poolhouse.sandbox.confinement import sandbox_exec
 
 ENV = "DEV_TEST_WRITE_DENY"
 """Input: ``0`` turns the denial off for a run. Output: the supervisor sets ``1`` in a child only after
 it wrapped that child, so a value a user sets is never proof (`denied_here` checks by effect)."""
 WRAP_ENV = "DEV_TEST_WRITE_DENY_WRAP"
 """Set by `run_pytest` on a pass that is to be wrapped."""
-SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+SANDBOX_EXEC = sandbox_exec()
 MARKER = "seatbelt"
 
 

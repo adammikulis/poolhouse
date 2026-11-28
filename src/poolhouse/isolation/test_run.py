@@ -2,10 +2,9 @@
 (`isolation.test_fence`), on a copy of its stage.
 
 Only the project's test entry point runs (``scripts/test``). Each run is in a copy of the stage made when it is asked (an APFS clone on macOS),
-under the fence's Seatbelt profile, its own home and Poolhouse state and an allow-listed environment. A test module that applies Seatbelt itself
-runs in a pass of its own without the profile, because macOS cannot nest one: which modules those are is the stage's own list as it was when the
-launch began, never what the session says later. The exit status, the end of the output and the whole output's digest are kept by the launcher
-(`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
+under the fence's Seatbelt profile, its own home and Poolhouse state and an allow-listed environment. Every test runs under that profile, one
+that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
+launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
 
 What a run starts is followed (`sandbox.process_tree`) and carries a marker of the session's runs; the launch's end (`stop`) ends both, so a job
 `scripts/test submit` started outlives its command, for the next command's `wait`. A launch that died is swept by the next (`sweep`). Only a
@@ -54,8 +53,6 @@ CLOCK_ROUNDING = 2.0
 MOST_RUNS = 2
 """Runs of one session at a time; another waits for one to end."""
 PREFIX = "poolhouse-tests-"
-TIERS = ("fast", "full", "slow", "all")
-"""The tiers whose run, named with no file, is every test file of the copy."""
 JOB_QUERIES = ("wait", "result", "status", "cancel", "subscribe")
 """The `scripts/test` commands that ask about a job by its id."""
 JOB = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{4})$", re.MULTILINE)
@@ -63,9 +60,7 @@ JOB = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{4})$", re.MULTILINE)
 MARKER = "POOLHOUSE_TEST_RUN"
 LIVE = "live"
 """The suffix of the file, named for a session's runs' token, that says the session is live and holds when its runs began (`sweep`)."""
-NESTED = ("tests", "seatbelt-modules.txt")
-NOT_FENCED = ("\npoolhouse: {count} test module(s) that apply a sandbox themselves ran without the fence, since macOS cannot apply a second "
-              "sandbox inside one (sandbox_apply: Operation not permitted): {names}\n")
+UNNESTED = "\npoolhouse: a test that applies a sandbox of its own fails in this run: {why}\n"
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 """Git as the launcher runs it on a copy: none of the copy's own settings starts a program."""
@@ -147,14 +142,6 @@ def _given_back(copy: Path) -> None:
             os.close(folder)
 
 
-def _nesting(stage: Path) -> frozenset[str]:
-    """The test modules that apply a sandbox themselves, by the stage's list as it is now, before the session runs."""
-    listed = stage.joinpath(*NESTED)
-    if not listed.is_file() or listed.is_symlink():
-        return frozenset()
-    return frozenset(line.split("#")[0].strip() for line in listed.read_text(encoding="utf-8").splitlines()) - {""}
-
-
 def _forwards(stage: Path) -> bool:
     """Whether the project's test entry point, as the stage holds it now, hands a box's command to the launcher: it names `ENV`."""
     entry = stage / ENTRY
@@ -163,7 +150,7 @@ def _forwards(stage: Path) -> bool:
 
 def _marked(token: str, since: float) -> list[psutil.Process]:
     """The running processes that are positively of the runs ``token`` names, which began at ``since``: this account's, begun since then, and
-    either under their fence's profile (`test_fence.marked`, whatever it runs) or, from a pass without it, holding the token in their
+    either under their fence's profile (`test_fence.marked`, whatever it runs) or, where there is no profile, holding the token in their
     environment. Each is signalled only while it is still the process looked at (`psutil.Process.kill`)."""
     found = []
     for each in serve_process.begun_since(since - CLOCK_ROUNDING):
@@ -206,7 +193,6 @@ class Runs:
     def __init__(self, stage: str) -> None:
         sweep()
         self.stage = Path(stage)
-        self.nesting = _nesting(self.stage)
         self.forwards = _forwards(self.stage)
         """Whether a box's ``scripts/test`` is run by this launcher, so that one it never ran did not happen as printed."""
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
@@ -257,40 +243,19 @@ class Runs:
                 return held
         return self._copy()
 
-    def _passes(self, words: list[str], copy: Path) -> list[tuple[list[str], bool]]:
-        """The runs ``words`` is made of, each with whether it is fenced: a run of test files is split into the files that may be fenced and those
-        that apply a sandbox themselves; a tier named with no file is every test file of the copy."""
-        if len(words) < 2 or words[1] in JOB_QUERIES:
-            return [(words, True)]
-        verb = words[1:2] + ([words[2]] if words[1] == "submit" and len(words) > 2 else [])
-        rest = words[1 + len(verb):]
-        files = [each for each in rest if each.startswith("tests/")]
-        options = [each for each in rest if not each.startswith("tests/")]
-        if not files and verb[-1] in TIERS:
-            files = sorted(path.relative_to(copy).as_posix() for path in (copy / "tests").glob("test_*.py"))
-        if not files:
-            return [(words, True)]
-        nested = [each for each in files if Path(each.split("::")[0]).name in self.nesting]
-        fenced = [each for each in files if each not in nested]
-        return [([ENTRY, *verb, *chosen, *options], not open_) for chosen, open_ in ((fenced, False), (nested, True)) if chosen]
-
     def __call__(self, argv: Sequence[str]) -> Mapping[str, Any]:
-        """Run ``argv`` in its copy of the stage (`_where`), in its passes (`_passes`): the first exit status that is not 0, the end of what was
-        printed, whether that end is all of it, and where it is kept."""
+        """Run ``argv`` in its copy of the stage (`_where`): its exit status, the end of what was printed, whether that end is all of it, and
+        where it is kept."""
         words = command_of(list(argv))
         with self._slots:
             copy = self._where(words)
             log = self.logs / f"{os.getpid()}-{copy.name}-{secrets.token_hex(4)}.log"
-            began, status = time.time(), 0
+            began = time.time()
             with log.open("w+b") as out:
                 log.chmod(0o600)
-                passes = self._passes(words, copy)
-                for each, fenced in passes:
-                    done = self._once(each, copy, out, fenced)
-                    status = status or done
-                    if not fenced:
-                        named = [word for word in each if word.startswith("tests/")]
-                        out.write(NOT_FENCED.format(count=len(named), names=" ".join(named)).encode())
+                status = self._once(words, copy, out)
+                if self.fence.unnested:
+                    out.write(UNNESTED.format(why=self.fence.unnested).encode())
                 out.flush()
                 size = out.seek(0, os.SEEK_END)
                 out.seek(0)
@@ -305,12 +270,11 @@ class Runs:
             self.ran.append(ran)
         return {"exit": status, "output": ran.output, "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": ran.log, "digest": digest}
 
-    def _once(self, words: list[str], copy: Path, out: Any, fenced: bool) -> int:
-        """One pass of ``words`` in ``copy``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
+    def _once(self, words: list[str], copy: Path, out: Any) -> int:
+        """Run ``words`` in ``copy``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
         env = test_fence.environment(self.fence, copy, self.marker)
-        argv = test_fence.wrapped(words, self.fence, self.marker) if fenced and sys.platform == "darwin" else words
-        if fenced:
-            env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and a second profile cannot be applied inside it
+        argv = test_fence.wrapped(words, self.fence, self.marker) if sys.platform == "darwin" else words
+        env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
         process = platform.start_process(argv, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         tree = process_tree.follow(process.pid)
         with self._lock:
@@ -333,5 +297,6 @@ class Runs:
             process_tree.end(tree, stalled=STALLED)
             process_tree.release(tree)
         _end(_marked(self.marker, self.began))
+        self.fence.close()
         shutil.rmtree(self.root, ignore_errors=True)
         (self.logs / f"{self.marker}.{LIVE}").unlink(missing_ok=True)

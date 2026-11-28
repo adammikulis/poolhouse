@@ -20,7 +20,7 @@ import stat
 import sys
 from pathlib import Path
 
-__all__ = ["BOX_MARKER", "MARKER", "confined", "seatbelt_state"]
+__all__ = ["BOX_MARKER", "MARKER", "NESTED_ENV", "SYSTEM_SANDBOX_EXEC", "confined", "sandbox_exec", "seatbelt_state"]
 
 MARKER = "/run/poolhouse/confined"
 """Where the Linux backend binds the null device, read-only, inside the namespace."""
@@ -29,6 +29,10 @@ BOX_MARKER = "com.poolhouse.box"
 allows by default, is told from a process under another program's deny-list."""
 NAME_FILTER = 2
 """``SANDBOX_FILTER_GLOBAL_NAME``: the argument of `sandbox_check` that follows is a service's name."""
+SYSTEM_SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+NESTED_ENV = "POOLHOUSE_NESTED_SANDBOX"
+"""Names the program a fenced test run puts in place of ``sandbox-exec`` (`isolation.test_nest`): its processes are in a sandbox already, inside
+which the system's applies none."""
 NULL_DEVICE = (1, 3)
 """The major and minor number of the null device, which the marker must be."""
 TOKEN_QUERY = 0x8
@@ -44,6 +48,18 @@ def confined() -> bool:
     if os.name == "nt":
         return _windows()
     return True
+
+
+def sandbox_exec() -> str:
+    """The program that applies a Seatbelt profile for this process: the system's, except in a process of a fenced test run (a sandbox that
+    allows by default), where it is the one `NESTED_ENV` names, a file this process cannot write. Anywhere else the variable says nothing."""
+    named = os.environ.get(NESTED_ENV, "")
+    if sys.platform != "darwin" or not named or not Path(named).is_file() or os.access(named, os.W_OK):
+        return SYSTEM_SANDBOX_EXEC
+    try:
+        return named if seatbelt_state(os.getpid()) == "allows" else SYSTEM_SANDBOX_EXEC
+    except (OSError, AttributeError):
+        return SYSTEM_SANDBOX_EXEC
 
 
 def seatbelt_state(pid: int) -> str:

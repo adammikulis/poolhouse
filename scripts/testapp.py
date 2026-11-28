@@ -77,6 +77,7 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
     key = hashlib.sha256((build.staged.parent.name + checksum(Path(__file__))).encode()).hexdigest()
     base = build.target.parent.parent / 'app-tests' / key
     binary, receipt = base / 'poolhouse-app-tests', base / 'receipt.json'
+    testnode.seeded(base, say=say)
     if any(item.is_symlink() for item in (base, *base.parents)):
         raise testnode.BuildError('The native app test cache cannot contain directory links')
     base.mkdir(parents=True, exist_ok=True)

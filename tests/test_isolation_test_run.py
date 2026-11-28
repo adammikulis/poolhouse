@@ -1,7 +1,7 @@
 """A confined session's test runs, made by the launcher outside its box (`isolation.test_run`) and fenced (`isolation.test_fence`): only the
 test entry point, on a copy, with an allow-listed environment and a home of its own; on macOS a Seatbelt profile keeps credentials unread,
-writes in the run and connections on this computer, and the modules that apply a sandbox themselves run in a pass of their own. The runners here
-are PLUMBING shell scripts in place of a project's `scripts/test`."""
+writes in the run and connections on this computer, for tests that apply sandboxes of their own too (`test_isolation_test_nest`). The runners
+here are PLUMBING shell scripts in place of a project's `scripts/test`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ import pytest
 
 from poolhouse import delegate_confined, delegate_record, delegate_recorder, delegate_review
 from poolhouse.activity import reuse
-from poolhouse.isolation import test_fence, test_run
+from poolhouse.isolation import test_fence, test_nest, test_run
+from poolhouse.sandbox import seatbelt as seatbelt_backend
 from tests.isolation_world import git
 from tests.sandbox_kit import seatbelt  # noqa: F401  (a fixture)
 from tests.test_delegate_record import WORK, a_run, ran
@@ -141,7 +142,7 @@ def test_only_a_process_under_this_sessions_fence_is_marked_never_one_in_another
     token = a_token()
     refusals = (f'(deny mach-lookup (global-name "{test_fence.tag(token)}"))', "(deny mach-lookup)",
                 '(deny mach-lookup)(allow mach-lookup (global-name-regex #"[.]control$"))')
-    started = [subprocess.Popen(["/usr/bin/sandbox-exec", "-p", f"(version 1)(allow default){each}", "/bin/sleep", "60"]) for each in refusals]
+    started = [subprocess.Popen([seatbelt_backend.BINARY, "-p", f"(version 1)(allow default){each}", "/bin/sleep", "60"]) for each in refusals]
     ours, everything, patterned = started
     try:
         deadline = time.monotonic() + 10
@@ -175,22 +176,40 @@ def test_a_fenced_process_cannot_ask_the_system_to_start_a_program_outside_the_f
     assert said == {"job-creation": 1, "lsopen": 1, "appleevent-send": 1}, said
 
 
-def test_only_the_modules_the_stage_listed_at_launch_run_without_the_fence_and_the_run_says_so(tmp_path):
-    """macOS cannot apply a second sandbox inside one, so a module that applies Seatbelt itself runs unfenced: those the stage listed before the
-    session ran, never one the session lists later."""
-    runner = ('/usr/bin/sandbox-exec -p "(version 1)(allow default)" /usr/bin/true 2>/dev/null; echo "nested $? for $*"\n')
-    stage = project(tmp_path, runner, **{"tests/seatbelt-modules.txt": "# applies Seatbelt itself\ntest_nest.py\n", "tests/test_nest.py": "",
-                                         "tests/test_plain.py": ""})
+def test_no_test_a_stage_names_runs_without_the_fence(tmp_path):
+    """A module that applies a sandbox runs fenced like every other, whatever the stage's own list says: macOS refuses it the system's second
+    sandbox, and the one the run names applies it inside the fence."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    runner = ('/usr/bin/sandbox-exec -p "(version 1)(allow default)" /usr/bin/true 2>/dev/null; echo "system $?"\n'
+              f'"$POOLHOUSE_NESTED_SANDBOX" -p "(version 1)(allow default)" /usr/bin/touch {outside}/canary 2>/dev/null; echo "outside $?"\n'
+              '"$POOLHOUSE_NESTED_SANDBOX" -p "(version 1)(allow default)" /usr/bin/touch "$TMPDIR/mine"; echo "own $?"\n')
+    stage = project(tmp_path, runner, **{"tests/seatbelt-modules.txt": "test_nest.py\n", "tests/test_nest.py": ""})
     runs = test_run.Runs(str(stage))
-    (stage / "tests" / "seatbelt-modules.txt").write_text("test_nest.py\ntest_plain.py\n")   # the session lists one more: it stays fenced
     try:
-        out = runs(["scripts/test", "all", "tests/test_plain.py", "tests/test_nest.py", "-x"])["output"]
-        whole = runs(["scripts/test", "all"])["output"]
+        said = dict(line.split() for line in runs(["scripts/test", "all", "tests/test_nest.py"])["output"].strip().splitlines())
     finally:
         runs.stop()
-    assert "nested 71 for all tests/test_plain.py -x" in out and "nested 0 for all tests/test_nest.py -x" in out, out
-    assert "1 test module(s) that apply a sandbox themselves ran without the fence" in out and "tests/test_nest.py" in out.split("fence")[-1]
-    assert "nested 71 for all tests/test_plain.py" in whole and "nested 0 for all tests/test_nest.py" in whole, "a bare tier is every file"
+    assert said == {"system": "71", "outside": "1", "own": "0"}, said
+    assert not (outside / "canary").exists() and [each.argv for each in runs.ran] == [("scripts/test", "all", "tests/test_nest.py")]
+
+
+def test_a_run_has_a_rust_build_folder_of_its_own_and_never_writes_the_accounts(tmp_path, monkeypatch):
+    """Others execute what is in the account's build folder; a run is told it as a seed to clone from and builds in its own."""
+    account = tmp_path / "cargo"
+    (account / "test-node").mkdir(parents=True)
+    monkeypatch.setenv("DEV_TEST_CARGO_DIR", str(account))
+    runner = ('(echo canary > "$DEV_TEST_CARGO_SEED/test-node/canary") 2>/dev/null; echo "seed $?"\n'
+              'mkdir -p "$DEV_TEST_CARGO_DIR/test-node" && echo made > "$DEV_TEST_CARGO_DIR/test-node/made"; echo "own $?"\n'
+              'echo "$DEV_TEST_CARGO_SEED $DEV_TEST_CARGO_DIR"\n')
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        seed, own, where = runs(["scripts/test", "all"])["output"].strip().split("\n")
+        assert (seed.split()[1], own.split()[1]) == ("1", "0")
+        assert where.split()[0] == str(account.resolve()) and Path(where.split()[1]).is_relative_to(runs.root)
+    finally:
+        runs.stop()
+    assert list((account / "test-node").iterdir()) == []
 
 
 def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitted_from(tmp_path):
@@ -224,11 +243,11 @@ def test_what_a_run_leaves_running_outlives_its_command_until_the_launch_ends_an
     assert gone(int(pid)), "ended with the launch"
 
 
-def test_what_an_unfenced_pass_leaves_running_ends_with_the_launch_though_it_shows_no_environment(tmp_path):
-    """A pass without the fence has no profile to know its processes by, and Apple's own programs show no other process their environment: they
-    are known as what the pass was seen to start."""
-    stage = project(tmp_path, "/bin/sleep 120 > /dev/null 2>&1 &\necho $!\n/bin/sleep 1\n",
-                    **{"tests/seatbelt-modules.txt": "test_nest.py\n", "tests/test_nest.py": ""})
+def test_what_a_run_leaves_under_a_sandbox_of_its_own_ends_with_the_launch_though_it_shows_no_environment(tmp_path):
+    """A process a test put in a sandbox of its own is under another profile, and Apple's own programs show no other process their
+    environment: it ends with the launch as every process of the run does."""
+    stage = project(tmp_path, '"$POOLHOUSE_NESTED_SANDBOX" -p "(version 1)(deny default)(allow process*)(allow file-read*)(allow sysctl-read)" '
+                    '/bin/sleep 120 > /dev/null 2>&1 &\necho $!\n/bin/sleep 1\n', **{"tests/test_nest.py": ""})
     runs = test_run.Runs(str(stage))
     left = 0
     try:
@@ -244,7 +263,7 @@ def test_what_an_unfenced_pass_leaves_running_ends_with_the_launch_though_it_sho
 
 def test_a_run_past_its_time_limit_is_ended_alone_and_leaves_the_sessions_other_runs(tmp_path, monkeypatch):
     runner = '[ "$1" = submit ] && { /bin/sleep 120 > /dev/null 2>&1 & echo $!; exit 0; }\nexec /bin/sleep 40\n'
-    stage = project(tmp_path, runner, **{"tests/seatbelt-modules.txt": "test_nest.py\n", "tests/test_nest.py": "", "tests/test_plain.py": ""})
+    stage = project(tmp_path, runner, **{"tests/test_nest.py": "", "tests/test_plain.py": ""})
     runs = test_run.Runs(str(stage))
     try:
         other = int(runs(["scripts/test", "submit", "all", "tests/test_plain.py"])["output"].split()[0])
@@ -252,7 +271,7 @@ def test_a_run_past_its_time_limit_is_ended_alone_and_leaves_the_sessions_other_
         began = time.monotonic()
         result = runs(["scripts/test", "all", "tests/test_nest.py"])
         assert result["exit"] == 124 and "was ended after" in result["output"], result
-        assert time.monotonic() - began < 20, "the run itself is ended at its limit, an Apple program with no fence too"
+        assert time.monotonic() - began < 20, "the run itself is ended at its limit, an Apple program too"
         assert psutil.pid_exists(other) and psutil.Process(other).status() != psutil.STATUS_ZOMBIE, "the other run goes on"
     finally:
         runs.stop()
@@ -344,5 +363,6 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     fence = test_fence.Fence(tmp_path / "run")
     made = test_fence.environment(fence, tmp_path / "copy", "m")
     assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
-                         "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", test_run.MARKER}, sorted(made)
+                         "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
+                         test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made
