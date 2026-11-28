@@ -101,8 +101,11 @@ class Runs:
         with self._lock:
             self._count += 1
             copy = self.root / str(self._count)
-        subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
-        _given_back(copy)
+        try:
+            subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
+            _given_back(copy)
+        except subprocess.SubprocessError as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
+            raise OSError(f"the stage could not be copied for a test run: {why}") from why
         return copy
 
     def __call__(self, argv: Sequence[str]) -> Mapping[str, Any]:
