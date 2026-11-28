@@ -61,6 +61,24 @@ def answers(port: int, process: subprocess.Popen) -> None:
     raise SystemExit(f"no daemon answered on {port} within {STARTS_S:.0f}s")
 
 
+def daemon_alone(headless: Path, temporary: Path) -> None:
+    """Start the daemon the app carries by itself, say how long it took to answer, and print what it wrote when it did not."""
+    home = temporary / "alone"
+    said = temporary / "alone.out"
+    with said.open("wb") as out:
+        began = time.monotonic()
+        alone = subprocess.Popen([str(headless), "--port", "8772", "--root", str(home / "traind"), "--no-browser"],
+                                 env={**os.environ, "POOLHOUSE_HOME": str(home)}, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            answers(8772, alone)
+            print(f"the daemon answered {time.monotonic() - began:.1f}s after it was started")
+        except SystemExit:
+            print(said.read_text(encoding="utf-8", errors="replace")[-12000:], flush=True)
+            raise
+        finally:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(alone.pid)], capture_output=True, check=False)
+
+
 def install(setup: Path, folder: Path) -> Path:
     """Run the setup silently; the app's own program in the folder it installs to."""
     run([str(setup), "/S"])
@@ -184,6 +202,8 @@ def main() -> int:
         app = install(setup, folder)
         step("the firewall rules the installer added")
         firewall()
+        step("the daemon the app carries starts by itself")
+        daemon_alone(folder / "poolhouse-headless.exe", temporary)
         step("the app starts and its daemon answers")
         window = subprocess.Popen([str(app)])
         answers(8770, window)
