@@ -13,9 +13,11 @@ from poolhouse import home, worktreerules
 from poolhouse.board.client import Client, Denied, Invalid
 from poolhouse.board.terminal import terminal_id
 
-__all__ = ["BOARD_ENV", "PLACER", "add", "at_path", "board_id", "existing", "find", "remove", "require", "resolve", "take"]
+__all__ = ["BOARD_ENV", "DEVICE", "PLACER", "add", "at_path", "board_id", "existing", "find", "remove", "require", "resolve", "take"]
 
 BOARD_ENV = "POOLHOUSE_BOARD"
+DEVICE = "pool"
+"""The board of this device itself, for what belongs to the device and to no project (its pool, the tests it takes or sends)."""
 PLACER = "poolhouse-place"
 """The harness of the session that adds the project of a board: the node takes a project from a session of its own board."""
 
