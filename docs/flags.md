@@ -18,7 +18,7 @@ suspicious agent and/or device if not already implemented." Tags: **[V path]** r
 | Identity caps | none: live agents, board members, agent tree depth and live sessions per harness or terminal are not capped. | Nothing to signal. |
 | Claims | expired or dead-holder claims are swept; `on_swept`, `on_stolen` callbacks exist. [V `claims.py`] | No consumer is wired to the ledger. [D `docs/earned-trust.md` 1.2] |
 | Reputation | accepted/rejected reviewed tasks, reliability; `work_reputation` says `authority: none`. [V; D `docs/earned-trust.md`] | Standing grants nothing and takes nothing away. |
-| Commit hooks | `scripts/hooks/weakened-assertions` refuses a commit that weakens an assertion; `claude-bash-guard` and `claude-edit-guard` refuse listed actions. [V `scripts/hooks/`; D `CLAUDE.md`] | A refusal in a shell; recorded nowhere the board sees. |
+| Commit hooks | `scripts/hooks/weakened-assertions` reports a commit that weakens an assertion, and the pull request's `gates` job fails on it; `claude-bash-guard` and `claude-edit-guard` refuse listed actions. [V `scripts/hooks/`; D `CLAUDE.md`] | A refusal in a shell; recorded nowhere the board sees. |
 | Sentinel device flags | `DeviceWatch` flags an **address** for forged traffic, flapping, rate. [V `sentinel/rates.py`] | Address, not agent or device identity. |
 | Sentinel `HumanGrant`, `agent_may` | stops an agent reaching sentinel verbs. [V `sentinel/human.py`] | Refusal only. |
 
@@ -113,7 +113,7 @@ events and notify, and the person lifts it. Thresholds are starting values for t
 | `claim_hoarding` | live claims held per identity, or claim/release churn (`on_swept`, `on_stolen`) | 8 live claims, or 20 acquire/release in 10 min | `note` |
 | `lease_churn` | lease acquire/expire/abandon cycles (a3e2 branch `lease` entries) | 10 in 10 min, or a held GPU lease idle past 2x estimate | `note`; `restrict` if repeated daily |
 | `reverted_landing` | a landing later reverted with a reviewer mark of defect (needs the landing record M1) | 1 -> `note`; 2 in 30 d | `note`, then `restrict` (drops one level, per earned-trust 3.4) |
-| `tests_weakened` | `weakened-assertions` hook refusal on this identity's commit, or a review finding a deleted/loosened test | 1 refused commit -> `note`; 3 in 7 d -> `restrict`; an accepted landing that weakens a test -> `suspend` | graded |
+| `tests_weakened` | `weakened-assertions` report on this identity's commit, or a review finding a deleted/loosened test | 1 reported commit -> `note`; 3 in 7 d -> `restrict`; an accepted landing that weakens a test -> `suspend` | graded |
 | `identity_spike` | `agents_live`, `agent_tree_live` or `board_members` refusals, or mints by one parent | 3 refusals in 10 min | `restrict` the parent |
 | `second_process` | one token used from a second pid or device while the first is live (when the node records it) | 1 | `suspend` (tamper class) |
 | `behaviour_change` | a model or version change (`model_state` change) followed by a jump in refusals, rejections or flags, against the pre-change baseline | 2x rate over 20 actions | `note`; per earned-trust the first task on a new model is a probation of its own |

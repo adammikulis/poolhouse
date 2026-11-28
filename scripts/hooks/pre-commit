@@ -1,6 +1,7 @@
 #!/bin/sh
-# Every pre-commit check, in order: no agent commit in the primary checkout, no data file, no person's name, no growth in any budget,
-# and no raised number in budgets.json.
+# Every pre-commit check, in order: no agent commit in the primary checkout, no data file, no person's name, which each stop a commit;
+# then growth in any budget and a raised number in budgets.json, which are reported and never stop one. The pull request's gates job
+# runs both and decides them before the work merges.
 set -e
 
 self=$0
@@ -16,5 +17,7 @@ here=$(cd "$(dirname "$self")" && pwd)
 "${PYTHON:-python3}" "$here/primary-only"
 "${PYTHON:-python3}" "$here/no-data-files"
 "$here/no-real-names" "$@"
-"${PYTHON:-python3}" "$here/budgets" "$@"
-"${PYTHON:-python3}" "$here/budgets-only-fall" "$@"
+for check in budgets budgets-only-fall; do
+    "${PYTHON:-python3}" "$here/$check" "$@" ||
+        echo "pre-commit: $check reported, not refused: the commit goes ahead and the pull request's gates job decides it" >&2
+done
