@@ -50,7 +50,7 @@ def _code() -> tuple[str, ...]:
     """What the interpreter and Poolhouse's code are read from: the interpreter's prefixes and the folder the `poolhouse` package is imported
     from. A folder that holds this account's home, or is it, is never granted: that would give the job every file of the owner."""
     person = Path(os.path.realpath(state_home.user_home()))
-    found = [*interpreter_reads(), *toolchain.interpreter_trees(), _package_root(), *(each for each in LIBRARIES if os.path.isdir(each))]
+    found = [*interpreter_reads(), *toolchain.interpreter_trees(), _package_root(), *(each for each in LIBRARIES if Path(each).is_dir())]
     return tuple(dict.fromkeys(each for each in found if not person.is_relative_to(each)))
 
 

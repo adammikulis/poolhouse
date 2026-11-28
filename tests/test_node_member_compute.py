@@ -25,7 +25,16 @@ from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
 from poolhouse import http, node_health, sealing
 from poolhouse.board.service_binding import Keeper
-from poolhouse.fleet import api, app_identity, chat, chat_routes, deciding, roster, service_pool, tls
+from poolhouse.fleet import (
+    api,
+    app_identity,
+    chat,
+    chat_routes,
+    deciding,
+    roster,
+    service_pool,
+    tls,
+)
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
