@@ -43,6 +43,15 @@ fn scalar(bytes: &[u8]) -> Option<([u8; 32], &[u8])> {
     (out != [0; 32]).then_some((out, tail))
 }
 
+/// An uncompressed point on P-256. ring checks a peer's key in full before it agrees with it, so the
+/// answer is that agreement's, with a key made for this call and thrown away.
+pub(crate) fn p256_point(bytes: &[u8]) -> bool {
+    use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
+    EphemeralPrivateKey::generate(&ECDH_P256, &ring::rand::SystemRandom::new())
+        .and_then(|own| agree_ephemeral(own, &UnparsedPublicKey::new(&ECDH_P256, bytes), |_| ()))
+        .is_ok()
+}
+
 /// Strict DER and low-S form; cryptographic verification additionally checks scalar range.
 pub fn canonical_p256(sig: &[u8]) -> bool {
     let [0x30, len, rest @ ..] = sig else { return false };
@@ -65,8 +74,7 @@ pub fn verify(bytes: &[u8], signature: &str, node: &str, tls: &str) -> Result<Ve
     let key: [u8; 65] = hex(&t.key).ok_or(())?.try_into().map_err(|_| ())?;
     let push = hex(&t.push).ok_or(())?;
     let offer: [u8; 32] = hex(&t.offer).ok_or(())?.try_into().map_err(|_| ())?;
-    if p256::PublicKey::from_sec1_bytes(&key).is_err() || p256::PublicKey::from_sec1_bytes(&push).is_err()
-        || key[0] != 4 || push.len() != 65 || push[0] != 4 { return Err(()); }
+    if !p256_point(&key) || !p256_point(&push) { return Err(()); }
     let sig = hex(signature).ok_or(())?;
     if !canonical_p256(&sig) || ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_ASN1, key).verify(bytes, &sig).is_err() { return Err(()); }
     Ok(Verified { digest: Sha256::digest(bytes).into(), key, offer,
