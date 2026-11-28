@@ -69,6 +69,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Comparison of agent-to-agent protocols (the tried protocol did not pass; its code stays unmerged) | Land only the comparison document | branch `backup/acp-trial` |
 | Failing on development | Red-team coverage floor, `cargo-audit`, `npm-audit`, the macOS affected-tests job's Swift toolchain error | CI |
 | The commit hooks' name list and the guard's handling of `llama-server --help` | Fix both | `scripts/hooks` |
+| A workspace command a hook runs starts quickly: importing the command takes about 0.4 s (900 modules), and SubagentStart runs three in turn (2 s a helper) | Import each command's module when that command runs, and `board.client` without the updater and sandbox modules; budget the module count | `src/poolhouse/workspace/cli.py`, `src/poolhouse/node_launch.py`, `scripts/hooks/claude-subagent-start` |
 
 ## 6. Later
 
@@ -107,7 +108,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Every documented variable is read by the source or listed as external | The test fails for `POOLHOUSE_TEST_OPENCODE`, which only a test reads | `tests/test_documented_env_vars.py`, `docs/harnesses.md`, `docs/switches.md` |
 | A chat view test of the pool page fails now and then | Find why and fix it | `tests/test_fleet_page.py` |
-| A finished role rename script left in `docs/notes` | Delete it | `docs/notes/rename-roles-codemod.py` |
 | Constants and test helpers nothing reads | Delete them, one card each | `src/poolhouse`, `tests` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
