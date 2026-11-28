@@ -179,6 +179,6 @@ def test_restart_host_asks_no_authority_and_is_audited(lead, capsys, monkeypatch
 def test_pin_and_unpin_keep_the_gate_for_an_agent_started_process(lead, capsys):
     authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
     assert runtime_cli.main(["pin"]) == 1
-    assert "for a person" in capsys.readouterr().err
+    assert "the gate runtime.deploy is held back from agents" in capsys.readouterr().err
     assert deploys()[-1].outcome == "refused" and deploys()[-1].meta["command"] == "pin"
     assert not runtime_store.read_state().get("pinned")
