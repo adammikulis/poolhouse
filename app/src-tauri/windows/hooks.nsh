@@ -15,7 +15,7 @@
 
 !macro PoolhouseRules COMMANDS
   FileOpen $0 "$PLUGINSDIR\poolhouse-firewall.cmd" w
-  FileWrite $0 "${COMMANDS}"
+  FileWrite $0 '${COMMANDS}'   ; single quotes: the commands hold double quotes
   FileClose $0
   UserInfo::GetAccountType
   Pop $1

@@ -91,3 +91,12 @@ def test_a_folder_this_process_made_is_made_the_accounts_alone(tmp_path):
     folder.mkdir()
     windows_private.restrict(folder)
     assert windows_private.problem(folder) == ""
+
+
+def test_the_rule_commands_are_written_whole_in_a_quote_they_do_not_contain():
+    """makensis splits a FileWrite whose text holds its own quote into many parameters and refuses the script."""
+    script = HOOKS.read_text(encoding="utf-8").replace("\\\n", "")
+    written = re.search(r"FileWrite \$0 (.)\$\{COMMANDS\}(.)", script)
+    assert written and written.group(1) == written.group(2)
+    passed = re.findall(r"!insertmacro PoolhouseRules (.)(.*?)\1\n", script, re.S)
+    assert passed and all(written.group(1) not in text for _, text in passed)
