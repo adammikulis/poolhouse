@@ -257,6 +257,9 @@ def run_ci_step(script: str, tmp_path: Path, python: str) -> tuple[int, str, str
     tools.mkdir(exist_ok=True)
     (tools / "python").write_text(python)
     (tools / "python").chmod(0o755)
+    # PLUMBING ONLY: a canned cargo that succeeds at the one command a step runs besides the build, fetching the locked crates.
+    (tools / "cargo").write_text('#!/bin/sh\n[ "$1 $2" = "fetch --locked" ]\n')
+    (tools / "cargo").chmod(0o755)
     env = tmp_path / "github-env"
     env.write_text("")
     done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, check=False, cwd=tmp_path,
