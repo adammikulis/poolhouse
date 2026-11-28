@@ -30,7 +30,7 @@ from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
 from poolhouse.ownership import recorded_servers
 from poolhouse.platform import stop_pid
-from poolhouse.serve import broker_wire, engines, provenance
+from poolhouse.serve import broker_wire, engines, inuse, provenance, stopping
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
@@ -400,10 +400,13 @@ def _release(manager: Any, granted: Any) -> None:
 
 
 # ------------------------------------------------------------------------------------ down
-def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tuple[Hold, str]]:
-    """Release each hold; what happened to its server, one line each."""
+def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tuple[Hold, str, bool]]:
+    """Release each hold; for each, what happened to its server in one line, and whether it was left running with nobody
+    holding it. A server is said to be stopped only when its process has ended."""
     out = []
     for one in holds_:
+        # read before the release takes it off the record
+        entry = recorded_servers(manager.state_file).get(one.port) or {}
         event = _STOPS.get(one.id)
         if event is not None:
             event.set()
@@ -413,9 +416,22 @@ def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tupl
         deadline = time.monotonic() + wait_s
         while _path(one.id).exists() and time.monotonic() < deadline:
             time.sleep(POLL_S)
-        users = _users(manager, one.port)
-        out.append((one, f"still used by {users}; left running" if users else "server stopped"))
+        out.append((one, *_ending(manager, one.port, entry)))
     return out
+
+
+def _ending(manager: Any, port: int, entry: dict[str, Any]) -> tuple[str, bool]:
+    """What became of the server of the record ``entry`` on ``port`` once its hold was released (`down`)."""
+    if users := _users(manager, port):
+        return f"still used by {users}; left running", False
+    if not port:
+        return "no server was up for it", False
+    if entry.get("unmanaged"):
+        return "poolhouse did not start that server; left running", False
+    if (pid := stopping.runs_on(entry)) is None:
+        return "server stopped", False
+    why = inuse.why_in_use(port, entry, manager.state_file) or "it did not end when its lease was released"
+    return f"the server is still running (pid {pid}): {why}", True
 
 
 def _users(manager: Any, port: int) -> str:

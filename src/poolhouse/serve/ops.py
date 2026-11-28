@@ -25,6 +25,7 @@ from poolhouse.fleet.serving import Serving
 from poolhouse.log import warn
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import (
+    admission,
     broker_wire,
     chat_template as chat_template_mod,
     engines,
@@ -35,6 +36,8 @@ from poolhouse.serve import (
     preflight as preflight_mod,
     profile as profile_mod,
     reclaim as reclaim_mod,
+    stopping,
+    tablestate,
     tensors as tensors_mod,
 )
 from poolhouse.serve.backend import (
@@ -61,7 +64,7 @@ __all__ = ["FIT_HEAD", "PROBE_TIMEOUT", "Drafting", "Limits",
            "cache_of", "down", "drafted", "escalate", "fit_markdown", "fit_page", "judge",
            "limits", "look", "manager_for", "measure", "memory", "orphans", "preflight",
            "processes", "reclaim", "reclaim_once", "resolve_spec", "servings",
-           "status", "tensors", "up", "withdraw"]
+           "status", "tensors", "up", "with_table", "withdraw"]
 
 PROBE_TIMEOUT = 2.0
 
@@ -117,6 +120,7 @@ class Snapshot:
     kv_cache: str = ""
     kv_notes: tuple[str, ...] = ()
     engine: str = ""                      # the engine the lease record names, "" for a server with no record
+    table: tablestate.Table | None = None  # what `with_table` measured of the model's lookup table
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,13 +161,14 @@ class Started:
 
 @dataclass(frozen=True, slots=True)
 class Stopped:
-    """A server released: its port, the pid, and whether that pid was still running."""
+    """A server released: its port, the pid, whether that pid was running before it was stopped and whether it still is."""
 
     port: int
     base_url: str
     pid: int | None
     was_running: bool
     owner_pid: int | None = None
+    still_running: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +286,16 @@ def judge(manager: ServerManager, snapshot: Snapshot, spec: ServerSpec) -> Snaps
     return replace(snapshot, verdict="adopt" if info is not None else "start")
 
 
+def with_table(snapshot: Snapshot, records: Mapping[int, Mapping[str, Any]]) -> Snapshot:
+    """``snapshot`` with what is measured now of its model's lookup table (`tablestate.measure`); unchanged for a server with
+    no record, or whose model has none."""
+    entry = records.get(snapshot.port) or {}
+    if not (model := str(entry.get("model") or "")):
+        return snapshot
+    found = hub.located(model, loose=True) or model
+    return replace(snapshot, table=tablestate.measure(found, _int_or_none(entry.get("pid"))))
+
+
 def cache_of(model: str) -> tuple[Path, int] | None:
     """The model root ``model`` lies under, with its weight bytes; the file's own
     directory when it is under none; None when neither is there."""
@@ -330,7 +345,7 @@ def status(*, port: int, model: str = "", context: int = 0, parallel: int = 1) -
             snapshot = judge(
                 manager, snapshot,
                 ServerSpec(model=wanted, port=one, context=context, parallel=parallel))
-        found.append(snapshot)
+        found.append(with_table(snapshot, records))
     return Status(tuple(ports), tuple(found), tuple(foreign))
 
 
@@ -715,7 +730,8 @@ def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
 
 
 def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
-    """Stop the server this machine recorded on ``port`` and withdraw it from the fleet."""
+    """Stop the server this machine recorded on ``port`` and withdraw it from the fleet. `Refused`, with the broker's answer
+    where it gave one, unless the server's process has ended."""
     records = recorded_servers(lease_file())
     entry = records.get(port)
     url = base_url_for(port)
@@ -736,22 +752,29 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
     # a person's `down` stops the server; an agent's never takes one from under whoever holds it
     if caller.marked() and (used := inuse.held_by(port, entry, lease_file())):
         raise Refused(f"{url} is left running: {used}.", "  it stops once they let go.")
-    if owner is not None and owner == broker_wire.running():
-        broker_wire.stop(port, force=True)
-        return Stopped(port, url, pid, pid_exists(pid), owner), withdraw(root, port)
-    if owner is not None and owner != pid and pid_exists(owner):
+    if pid is None and admission.live(entry):
+        raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
+    brokers = owner is not None and owner == broker_wire.running()
+    if not brokers and owner is not None and owner != pid and pid_exists(owner):
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
 
     running = pid_exists(pid)
-    ServerManager(state_file=lease_file()).release(
-        ServerInfo(base_url=str(entry.get("base_url") or url), port=port, pid=pid,
-                   backend=str(entry.get("backend") or "")))
+    answer = broker_wire.stop(port, force=True) if brokers else {"unknown": True}
+    if answer.get("unknown"):   # no broker holds it: the record alone says it is ours to end
+        ServerManager(state_file=lease_file()).release(
+            ServerInfo(base_url=str(entry.get("base_url") or url), port=port, pid=pid,
+                       backend=str(entry.get("backend") or "")))
+        answer = {"stopped": True}
+    refused = "" if answer["stopped"] else str(answer.get("why"))
+    if pid_exists(pid) if refused else stopping.runs_on(entry):
+        raise Refused(f"{url} is still running (pid {pid}): {refused or 'it did not end when it was stopped'}.",
+                      "  its record is kept; run this again once it can be stopped.")
     return Stopped(port, url, pid, running, owner), withdraw(root, port)
 
 
 def orphans(*, root: str | Path | None = None) -> list[tuple[Stopped, str]]:
-    """Stop every recorded server whose leasing process has gone; leave every other."""
+    """Stop every recorded server whose leasing process has gone, saying which still run; leave every other."""
     records = recorded_servers(lease_file())
     found = [(port, entry) for port, entry in sorted(records.items())
              if orphaned(entry) and not inuse.why_in_use(port, entry, lease_file())]
@@ -762,8 +785,9 @@ def orphans(*, root: str | Path | None = None) -> list[tuple[Stopped, str]]:
         pid = int(entry["pid"])
         manager.release(ServerInfo(base_url=str(entry.get("base_url") or url), port=port,
                                    pid=pid, backend=str(entry.get("backend") or "")))
-        out.append((Stopped(port, url, pid, True, _int_or_none(entry.get("owner_pid"))),
-                    withdraw(root, port)))
+        left = stopping.runs_on(entry) is not None
+        out.append((Stopped(port, url, pid, True, _int_or_none(entry.get("owner_pid")), left),
+                    "" if left else withdraw(root, port)))
     return out
 
 

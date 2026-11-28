@@ -369,11 +369,9 @@ class ServerManager(Admitting):
 
         if why := guarded.blocked(spec.model):
             raise guarded.SentinelRefused(why)
-        now = time.monotonic()
-        until = self._unavailable_until.get(spec.port, 0.0)
-        if now < until:
+        if left := self.cooling(spec.port):
             raise ServerFailed(
-                f"port {spec.port} was marked unavailable {until - now:.1f}s ago; "
+                f"port {spec.port} was marked unavailable {left:.1f}s ago; "
                 "not retrying yet (negative cache)"
             )
 
@@ -381,6 +379,10 @@ class ServerManager(Admitting):
         if refused:
             raise ServerFailed(refused)
         return spec
+
+    def cooling(self, port: int) -> float:
+        """The seconds until a start on ``port`` is tried again after one failed there; 0 when it may be now."""
+        return max(0.0, self._unavailable_until.get(port, 0.0) - time.monotonic())
 
     def _with_mtp(self, spec: ServerSpec, escalate: bool) -> tuple[ServerSpec, mtp.Plan]:
         """``spec`` with the MTP head it is served with by default, and the plan that chose it.
@@ -441,10 +443,11 @@ class ServerManager(Admitting):
     def _slots_shortfall(self, spec: ServerSpec) -> ServerSpec | None:
         """The settings actually running on ``spec.port``, if the only way they disagree with
         ``spec`` is holding fewer slots than asked. ``None`` for any other disagreement,
-        or for nothing answering at all -- an escalation is a repair for one specific
-        mismatch, not a second way to adopt."""
+        another engine among them, or for nothing answering at all -- an escalation is a
+        repair for one specific mismatch, not a second way to adopt."""
         base_url = f"http://{DEFAULT_HOST}:{spec.port}"
-        if not is_healthy(base_url, timeout=1.0):
+        other = admission.engine_difference(spec.engine, self._load().get(str(spec.port)) or {})
+        if other or not is_healthy(base_url, timeout=1.0):
             return None
         models = reported_models(base_url)
         params = serving_params(base_url)

@@ -1,12 +1,25 @@
-"""A flag that is set inside a block, for the context that entered it."""
+"""A context variable bound to a value inside a block, and the flag that is set inside one."""
 
 from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
 from contextvars import ContextVar
+from typing import TypeVar
 
-__all__ = ["ScopedFlag"]
+__all__ = ["ScopedFlag", "bound"]
+
+Value = TypeVar("Value")
+
+
+@contextlib.contextmanager
+def bound(variable: ContextVar[Value], value: Value) -> Iterator[None]:
+    """``variable`` is ``value`` for the code inside, and as it was before once the block ends."""
+    token = variable.set(value)
+    try:
+        yield
+    finally:
+        variable.reset(token)
 
 
 class ScopedFlag:
@@ -18,11 +31,8 @@ class ScopedFlag:
     @contextlib.contextmanager
     def held(self) -> Iterator[None]:
         """Set the flag for the code inside."""
-        token = self._set.set(True)
-        try:
+        with bound(self._set, True):
             yield
-        finally:
-            self._set.reset(token)
 
     def is_set(self) -> bool:
         """Whether the caller is inside a `held` block."""

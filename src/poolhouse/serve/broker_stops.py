@@ -113,14 +113,17 @@ class BrokerStops:
         return False
 
     def stop(self, port: int, *, force: bool = False) -> dict[str, Any]:
-        """Stop the server on ``port``. Left running while anyone holds it or a request is on it, unless ``force``."""
+        """Stop the server on ``port``. Left running while anyone holds it or a request is on it, unless ``force``, and while it
+        loads, when there is no process to end yet. ``unknown`` in the answer: no server of this broker is on the port."""
         with self._cond:
             held = self.servers.get(port)
             if held is None:
-                return {"stopped": False, "why": f"nothing the broker knows is on port {port}"}
+                return {"stopped": False, "unknown": True, "why": f"nothing the broker knows is on port {port}"}
             if not held.ours:
                 return {"stopped": False, "why": f"port {port} was not started through poolhouse"}
-            if (held.holders or held.loading) and not force:
+            if held.loading:
+                return {"stopped": False, "why": f"port {port} is still loading; stop it once it is up"}
+            if held.holders and not force:
                 return {"stopped": False, "why": self._held_said(held)}
         if not force and (why := self._in_use(held)):
             return {"stopped": False, "why": f"port {port}: {why}"}

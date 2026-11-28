@@ -546,19 +546,24 @@ def cmd_down(args: argparse.Namespace) -> int:
         for stopped, said in found:
             if said:
                 warn(said)
+            if stopped.still_running:
+                warn(f"error: {stopped.base_url} is still running (pid {stopped.pid}): it did not end when it was stopped")
+                continue
             say(f"stopped {stopped.base_url} (pid {stopped.pid}), orphaned by pid "
                 f"{stopped.owner_pid}")
-        return 0
+        return int(any(stopped.still_running for stopped, _said in found))
 
     which = str(getattr(args, "target", "") or (args.port or ""))
     manager = ops.manager_for()
     found = [h for h in holding.holds() if h.id == which] or holding.target(which)
     if found:
-        for released, said_of in holding.down(found, manager=manager):
+        done = holding.down(found, manager=manager)
+        for released, said_of, ran_on in done:
             say(f"released lease {released.id} on port {released.port}: {said_of}")
-            with contextlib.suppress(OSError):
-                warn(ops.withdraw(args.root, released.port))
-        return 0
+            if not ran_on:
+                with contextlib.suppress(OSError):
+                    warn(ops.withdraw(args.root, released.port))
+        return int(any(ran_on for *_, ran_on in done))
     if not which.isdigit():
         say(f"no lease held for {which or 'anything'}; `poolhouse-serve status` lists them")
         return 1

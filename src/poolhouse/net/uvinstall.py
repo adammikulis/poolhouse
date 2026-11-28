@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from poolhouse import safelaunch
@@ -13,11 +14,30 @@ from poolhouse.net import packages
 
 REDIRECTS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 KEPT = {"PIP_CONFIG_FILE", "PIP_DISABLE_PIP_VERSION_CHECK"}
+PROBE_S = 30.0
+"""How long a uv is given to say its version."""
 
 
-def program(path: str | None = None) -> str | None:
-    """The uv executable on the search path or in the pyenv shims, never one in the current directory, or None."""
-    return safelaunch.which("uv", path) or safelaunch.which("uv", str(user_home() / ".pyenv" / "shims"))
+def program(environment: Mapping[str, str] | None = None) -> str | None:
+    """The first uv that runs, under ``environment`` and from an empty folder as an install starts it: on the search path, in the
+    pyenv shims, then in a pyenv version itself; never one in the current directory. None when none runs: a pyenv shim with no
+    version chosen for the folder is on the path and exits 127."""
+    environment = dict(os.environ if environment is None else environment)
+    pyenv = user_home() / ".pyenv"
+    folders = [*environment.get("PATH", os.defpath).split(os.pathsep), str(pyenv / "shims"),
+               *(str(found) for found in sorted(pyenv.glob("versions/*/bin"), reverse=True))]
+    found = (safelaunch.which("uv", folder) for folder in dict.fromkeys(folders) if folder)
+    return next((tool for tool in found if tool and _runs(tool, environment)), None)
+
+
+def _runs(tool: str, environment: dict[str, str]) -> bool:
+    """Whether ``tool`` starts and says its version."""
+    try:
+        with safelaunch.empty_directory() as nowhere:
+            return not subprocess.run([tool, "--version"], capture_output=True, timeout=PROBE_S, env=environment, cwd=nowhere,
+                                      check=False).returncode
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def link_mode() -> str:
@@ -33,11 +53,12 @@ def _plain(environment: dict[str, str]) -> bool:
 
 def install(python: Path, spec: str | Sequence[str] | Path, *, timeout: float, environment: dict[str, str],
             offline: bool = False) -> subprocess.CompletedProcess | None:
-    """`uv pip install` the spec or specs into the interpreter's environment; None when uv is missing or the environment redirects
+    """`uv pip install` the spec or specs into the interpreter's environment; None when no uv runs or the environment redirects
     sources. ``offline`` installs from uv's cache alone and exits non-zero when that does not hold everything. A ``spec`` that is a
     path names a requirements file with digests: exactly its releases are installed, and a file that does not match fails."""
-    tool = program(environment.get("PATH"))
-    if tool is None or not _plain(environment):
+    clean = {name: value for name, value in environment.items() if not name.startswith(("UV_", "PIP_"))}
+    tool = program(clean) if _plain(environment) else None
+    if tool is None:
         return None
     if isinstance(spec, Path):
         specs = ["--require-hashes", "--no-deps", "--only-binary", ":all:", "--requirement", str(spec)]
@@ -46,7 +67,6 @@ def install(python: Path, spec: str | Sequence[str] | Path, *, timeout: float, e
         for one in specs:
             if url := one.partition(" @ ")[2]:
                 packages._admit(url, packages.policy.default())
-    clean = {name: value for name, value in environment.items() if not name.startswith(("UV_", "PIP_"))}
     with safelaunch.empty_directory() as nowhere:
         return subprocess.run([tool, "pip", "install", "--no-config", *(["--offline"] if offline else []), "--link-mode",
                                link_mode(), "--python", safelaunch.absolute(python), *specs],

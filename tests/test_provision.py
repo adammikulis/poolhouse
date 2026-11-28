@@ -200,6 +200,38 @@ def test_uv_is_asked_for_every_requirement_and_for_the_cache_alone_when_told(mon
     assert "--offline" not in ran[1] and ran[1][-1] == "a>=1" and "--require-hashes" not in ran[1]
 
 
+def _tool(folder, body):
+    folder.mkdir(parents=True)
+    made = folder / "uv"
+    made.write_text(f"#!/bin/sh\n{body}\n")
+    made.chmod(0o755)
+    return str(made)
+
+
+#: what a pyenv shim does in a folder no version of it is chosen for
+SHIM = 'echo "pyenv: uv: command not found" >&2; exit 127'
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in programs are shell scripts")
+def test_a_uv_that_cannot_run_is_no_uv_and_the_install_goes_on_without_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(uvinstall, "user_home", lambda: tmp_path / "home")
+    _tool(tmp_path / "home" / ".pyenv" / "shims", SHIM)
+    environment = {"PATH": str(tmp_path / "home" / ".pyenv" / "shims")}
+    assert uvinstall.install(tmp_path / "python", "a>=1", timeout=30, environment=environment) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in programs are shell scripts")
+@pytest.mark.parametrize("where", ["bin", ".pyenv/versions/3.13.5/bin"])
+def test_a_working_uv_is_found_past_a_shim_that_cannot_run(monkeypatch, tmp_path, where):
+    home = tmp_path / "home"
+    monkeypatch.setattr(uvinstall, "user_home", lambda: home)
+    _tool(home / ".pyenv" / "shims", SHIM)
+    working = _tool(home / where, "exit 0")
+    search = [str(home / ".pyenv" / "shims"), *([str(home / where)] if where == "bin" else [])]
+    done = uvinstall.install(tmp_path / "python", "a>=1", timeout=30, environment={"PATH": os.pathsep.join(search)})
+    assert done is not None and done.returncode == 0 and done.args[0] == working
+
+
 def test_a_locked_install_is_held_to_its_digests_by_uv_and_by_pip(monkeypatch, tmp_path):
     ran = []
     monkeypatch.setattr(uvinstall, "program", lambda path=None: "/opt/uv")
