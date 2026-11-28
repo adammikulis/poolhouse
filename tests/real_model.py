@@ -241,7 +241,7 @@ class Real:
     def serving(self, use: str, *, sandboxed: bool = False, **spec: Any) -> Iterator[Served]:
         """A real server on the model pinned for ``use``, leased through the broker and released on exit.
 
-        ``spec`` overrides `ServerSpec` fields (``context``, ``n_gpu_layers``, ``mmproj=None`` for no projector).
+        ``spec`` overrides `ServerSpec` fields (``context``, ``n_gpu_layers``, ``mmproj="none"`` for no projector).
         """
         binary, model = self._ready(use)
         wanted = USES[use]

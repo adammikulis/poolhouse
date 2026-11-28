@@ -421,6 +421,13 @@ class TestSessions:
         assert serve_cli.main(["up", str(files[0]), "--engine", "strata", "--draft", "dflash2", "--context", "32768"]) == 0
         assert [(spec.engine, spec.draft, spec.spec_type) for spec in asked_for] == [("strata", None, "dflash2")]
 
+    def test_up_with_an_engine_and_text_only_names_it_no_projector(self, canned, monkeypatch):
+        _manager, files = canned
+        asked_for: list[ServerSpec] = []
+        monkeypatch.setattr(lifecycle_cli, "_lease", lambda _args, spec, *_a, **_k: asked_for.append(spec) or 0)
+        assert serve_cli.main(["up", str(files[0]), "--engine", "strata", "--mmproj", "none", "--context", "32768"]) == 0
+        assert [(spec.mmproj, spec.vision) for spec in asked_for] == [(None, False)]
+
     def test_the_coding_launchers_take_the_engine(self):
         ap = harnessing.parser("claude", "Claude Code", 8080, 1)
         assert ap.parse_args(["--engine", "strata"]).engine == "strata" and ap.parse_args([]).engine == ""

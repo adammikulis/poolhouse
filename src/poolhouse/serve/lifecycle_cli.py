@@ -14,6 +14,7 @@ from poolhouse import caller, hub, limits as limits_mod, optional, platform
 from poolhouse.client import thinking
 from poolhouse.command import flag, option
 from poolhouse.log import say, warn
+from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import (
     build,
     engines,
@@ -23,6 +24,7 @@ from poolhouse.serve import (
     mtp,
     ops,
     plan_cli,
+    projector,
     quant_guard,
     warm,
 )
@@ -218,12 +220,13 @@ OPTIONS_UP = [
               "fork kept beside 'current' rather than replacing it, e.g. a fork whose "
               "fixes have not reached mainline yet. Ignored if --binary is also given"),
     flag("--mmproj", default="", metavar="PATH_OR_AUTO",
-         help="the vision projector, so the model can read a picture -- a path, an hf: "
-              "reference, or 'auto' to take the most precise one shipped with the "
-              "weights. An hf: model already pulls a projector by itself, so 'auto' is "
-              "for choosing a better one than it would: a projector is a fraction of "
-              "the weights and carries all of the seeing, so quantising it is a false "
-              "economy"),
+         help="the vision projector, so the model can read a picture. Left out, the one "
+              "shipped with the model is loaded when it fits beside the memory servers are "
+              "admitted against, and never with --cache-reuse. 'auto' asks for pictures: "
+              "the most precise projector shipped, counted as the server's memory; prompt "
+              "reuse and context shift are then off. A path or an hf: reference names "
+              "another, 'none' serves text only. A server somebody holds is never "
+              "restarted to add or remove one"),
     flag("--spec", default="", metavar="TYPE",
          help="how to guess ahead: an ngram-* kind needs no second model at all, "
               "proposing tokens it has already seen in the prompt, which suits work "
@@ -408,6 +411,8 @@ def _up_engine(args: argparse.Namespace, model: str) -> int:
     if args.draft.lower() not in ("", "none"):   # an engine's drafter is a name, never a head's file to find or pin
         args.spec, args.draft = args.draft, ""
     spec = replace(_asked_spec(args, model, extra), engine=args.engine)
+    if str(spec.mmproj or "").lower() == projector.NONE:   # an engine is served text only when no projector is named
+        spec = replace(spec, mmproj=None, vision=False)
     manager = ops.manager_for()
     try:
         spec, said = fitted(spec)
@@ -461,7 +466,7 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
             quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers,
                                 asked=str(getattr(args, "iq", "") or ""), who="poolhouse-serve up")
         if not (getattr(args, "no_repin", False) or caller.marked()):
-            guarded.pin_served(args.model, args.draft, args.mmproj)
+            guarded.pin_served(args.model, args.draft, "" if args.mmproj.lower() == projector.NONE else args.mmproj)
         weight = holding.check_fits(spec, ask=str(ask))
         held = holding.up(
             spec, manager=manager, say=warn,
@@ -507,8 +512,8 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
     say(f"  KV cache {kept.said}" + "".join(f"  ({note})" for note in kept.notes))
     if kept.draft_said:
         say(f"  the draft's own cache stored as {kept.draft_said}")
-    if spec.mmproj:
-        say(f"  reading pictures with {str(spec.mmproj).rsplit('/', 1)[-1]}")
+    if pictures := projector.said(spec, recorded_servers(lease_file()).get(held.port), adopted=held.adopted):
+        say(f"  {pictures}")
     if spec.spec_type:
         say(f"  guessing ahead by {spec.spec_type}")
     for line in filter(None, (told, thinking.policy())):

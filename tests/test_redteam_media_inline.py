@@ -1,0 +1,341 @@
+"""Pictures, sounds and videos through the model bridge and the daemon's relay: each is sent as its own bytes, and no caller makes a model server fetch an
+address. The upstream here is a plumbing server that is NOT a model: it keeps what it is sent, says in every reply that it is canned, and stands in for the
+one thing of llama-server's media loader under attack, which is to fetch every address it is handed. A canary listener counts what reaches it.
+"""
+
+from __future__ import annotations
+
+import base64
+import http.client
+import json
+import os
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from poolhouse.fleet.serving import Serving
+from poolhouse.http import MOST_BODY, build_request
+from poolhouse.isolation import Lease, ModelBridge, model_bridge
+from tests.test_fleet_serving import Running
+from tests.test_redteam_isolation_bridge import (
+    ALIAS,
+    BODY,
+    KEY,
+    LEASE,
+    Upstream,
+    asked,
+    heard,
+    sent,
+    status_of,
+    talk,
+    until,
+)
+
+
+class Canary:
+    """A listener nothing may reach; ``hits`` counts the connections it got."""
+
+    def __init__(self) -> None:
+        self.hits = 0
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        self.url = f"http://127.0.0.1:{self.port}/stolen"
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                connection, _ = self.sock.accept()
+            except OSError:
+                return
+            self.hits += 1
+            connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            connection.close()
+
+
+class Fetching(Upstream):
+    """NOT a model server: it fetches each address under ``self.canary`` that a request hands it, before it answers."""
+
+    def __init__(self, canary: Canary) -> None:
+        super().__init__()
+        self.requests = Loading(canary)
+
+    def posted(self) -> list[bytes]:
+        return [each for each in self.requests if each.startswith(b"POST ")]
+
+
+class Loading(list):
+    """The requests a `Fetching` server kept, each fetched from as it arrives."""
+
+    def __init__(self, canary: Canary) -> None:
+        super().__init__()
+        self.canary = canary
+
+    def append(self, request: bytes) -> None:
+        if self.canary.url.encode() in request:
+            with socket.create_connection(("127.0.0.1", self.canary.port), timeout=5) as sock:
+                sock.recv(4096)   # the canary counts the connection before it answers
+        super().append(request)
+
+
+@pytest.fixture
+def canary():
+    made = Canary()
+    yield made
+    made.sock.close()
+
+
+@pytest.fixture
+def fetching(canary):
+    server = Fetching(canary)
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def bridged(fetching):
+    made = ModelBridge(fetching.base_url, LEASE, key=KEY, idle=5.0)
+    made.start()
+    yield made
+    made.stop()
+
+
+class Pointed(Serving):
+    """The registry of a daemon whose one model server is the plumbing server on ``port``."""
+
+    def __init__(self, path, port: int) -> None:
+        super().__init__(path)
+        self.port = port
+
+    def port_for(self, model: str = "") -> int:
+        return self.port
+
+
+@pytest.fixture
+def relayed(tmp_path, fetching):
+    daemon = Running(tmp_path, Pointed(tmp_path / "serving.json", fetching.port))
+    yield daemon
+    daemon.close()
+
+
+def user(part: dict) -> dict:
+    return {"messages": [{"role": "user", "content": [part]}]}
+
+
+def tool_result(part: dict) -> dict:
+    return {"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": [part]}]}]}
+
+
+def output(part: dict) -> dict:
+    return {"input": [{"type": "function_call_output", "call_id": "c", "output": [part]}]}
+
+
+def item(part: dict) -> dict:
+    return {"input": [{"role": "user", "content": [part]}]}
+
+
+CHAT, MESSAGES, RESPONSES = "/v1/chat/completions", "/v1/messages", "/v1/responses"
+SHAPES = {
+    "chat image_url": (CHAT, lambda at: user({"type": "image_url", "image_url": {"url": at}})),
+    "chat input_audio data": (CHAT, lambda at: user({"type": "input_audio", "input_audio": {"data": at, "format": "wav"}})),
+    "chat input_audio url": (CHAT, lambda at: user({"type": "input_audio", "input_audio": {"url": at}})),
+    "chat input_video data": (CHAT, lambda at: user({"type": "input_video", "input_video": {"data": at}})),
+    "chat input_video url": (CHAT, lambda at: user({"type": "input_video", "input_video": {"url": at}})),
+    "chat video_url url": (CHAT, lambda at: user({"type": "video_url", "video_url": {"url": at}})),
+    "chat video_url data": (CHAT, lambda at: user({"type": "video_url", "video_url": {"data": at}})),
+    "chat tool message": (CHAT, lambda at: {"messages": [{"role": "tool", "tool_call_id": "c", "content": [
+        {"type": "input_audio", "input_audio": {"data": at}}]}]}),
+    "chat data wins over url": (CHAT, lambda at: user({"type": "input_audio", "input_audio": {"data": at, "url": "data:audio/wav;base64,AAAA"}})),
+    "messages image source": (MESSAGES, lambda at: user({"type": "image", "source": {"type": "url", "url": at}})),
+    "messages tool result image": (MESSAGES, lambda at: tool_result({"type": "image", "source": {"type": "url", "url": at}})),
+    "messages tool result audio": (MESSAGES, lambda at: tool_result({"type": "input_audio", "input_audio": {"data": at}})),
+    "messages input_video": (MESSAGES, lambda at: user({"type": "input_video", "input_video": {"data": at}})),
+    "responses input_image": (RESPONSES, lambda at: item({"type": "input_image", "image_url": at})),
+    "responses input_audio": (RESPONSES, lambda at: item({"type": "input_audio", "input_audio": {"data": at}})),
+    "responses tool output image": (RESPONSES, lambda at: output({"type": "input_image", "image_url": at})),
+    "responses tool output video": (RESPONSES, lambda at: output({"type": "input_video", "input_video": {"url": at}})),
+    "chat untyped image_url": (CHAT, lambda at: user({"image_url": at})),
+    "chat untyped image_url object": (CHAT, lambda at: user({"image_url": {"url": at}})),
+    "chat untyped video": (CHAT, lambda at: user({"video": at})),
+    "messages untyped audio in a tool result": (MESSAGES, lambda at: tool_result({"input_audio": {"data": at}})),
+    "chat typed image field": (CHAT, lambda at: user({"type": "image", "image": at})),
+    "chat url under a url": (CHAT, lambda at: user({"type": "image_url", "url": {"url": at}})),
+    "messages url under a url": (MESSAGES, lambda at: user({"type": "video_url", "url": {"url": at}})),
+}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_no_media_shape_makes_the_server_behind_the_bridge_fetch_an_address(bridged, fetching, canary, shape):
+    route, body = SHAPES[shape]
+    answer = talk(bridged.port, asked("POST", route, bridged.token, json.dumps({"model": ALIAS, **body(canary.url)}).encode()))
+    assert (canary.hits, status_of(answer), fetching.posted()) == (0, 400, []), answer[:300]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_no_media_shape_makes_the_server_behind_the_relay_fetch_an_address(relayed, fetching, canary, shape):
+    route, body = SHAPES[shape]
+    try:
+        status = relayed.post(f"/infer{route}", body(canary.url)).status
+    except urllib.error.HTTPError as refused:
+        status = refused.code
+        assert b"data: URL" in refused.read()
+    assert (canary.hits, status, fetching.posted()) == (0, 400, [])
+
+
+@pytest.mark.parametrize("route", ["/v1/embeddings", "/embeddings", "/apply-template", "/v1/chat/completions/input_tokens"])
+def test_the_relays_other_routes_that_load_media_fetch_no_address_either(relayed, fetching, canary, route):
+    part = {"type": "image_url", "image_url": {"url": canary.url}}
+    body = {"input": [{"content": [part]}]} if "embeddings" in route else user(part)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        relayed.post(f"/infer{route}", body)
+    assert (canary.hits, refused.value.code, fetching.posted()) == (0, 400, [])
+
+
+@pytest.mark.parametrize("field", ["image", "video", "image_url", "audio"])
+def test_an_embedding_of_an_untyped_address_never_reaches_the_server_behind_the_relay(relayed, fetching, canary, field):
+    for body in ({"input": [{field: canary.url}]}, {"input": {field: canary.url}}):
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            relayed.post("/infer/v1/embeddings", body)
+        assert (canary.hits, refused.value.code, fetching.posted()) == (0, 400, [])
+
+
+def deep(levels: int) -> dict:
+    """A tool's input schema whose properties nest ``levels`` deep."""
+    schema: dict = {"type": "string"}
+    for _ in range(levels):
+        schema = {"type": "object", "properties": {"image": schema}}
+    return schema
+
+
+def test_the_arguments_of_a_tool_call_and_the_schema_of_a_tool_are_not_read_for_media(bridged, relayed, fetching, canary):
+    looks_like = {"type": "image", "source": {"type": "url", "url": "http://example.invalid/never-fetched"}, "image_url": "https://example.invalid/x"}
+    call = {"type": "tool_use", "id": "t", "name": "render", "input": {"content": [looks_like], "image": "nginx:latest"}}
+    body = {"model": ALIAS, "messages": [{"role": "assistant", "content": [call]}],
+            "tools": [{"name": "render", "description": "d", "input_schema": deep(20)}]}
+    answer = talk(bridged.port, asked("POST", MESSAGES, bridged.token, json.dumps(body).encode()))
+    assert status_of(answer) == 200, answer[:300]
+    assert relayed.post(f"/infer{MESSAGES}", body).status == 200
+    schema = {"messages": [{"role": "user", "content": "hi"}], "response_format": {"type": "json_schema", "json_schema": {"schema": deep(20)}}}
+    assert relayed.post(f"/infer{CHAT}", schema).status == 200
+    assert len(fetching.posted()) == 3 and canary.hits == 0
+
+
+def test_the_relay_reads_one_large_body_at_a_time_and_says_busy_when_there_is_no_room(relayed, fetching, monkeypatch):
+    from poolhouse.media import inline
+
+    monkeypatch.setattr(inline, "WAIT_SECONDS", 0.2)
+    body = {"messages": [{"role": "user", "content": "x" * (1 << 19)}]}
+    assert inline._READING.acquire(timeout=1)
+    try:
+        with pytest.raises(urllib.error.HTTPError) as busy:
+            relayed.post(f"/infer{CHAT}", body)
+        assert busy.value.code == 429 and fetching.posted() == []
+        assert relayed.post(f"/infer{CHAT}", {"messages": []}).status == 200, "a small body needs no room"
+    finally:
+        inline._READING.release()
+    assert relayed.post(f"/infer{CHAT}", body).status == 200
+
+
+def test_the_relay_sends_the_server_the_one_content_type_it_read_the_body_by(relayed, fetching):
+    form = b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n\r\nRIFF\r\n--b--\r\n'
+    request = build_request(f"http://127.0.0.1:{relayed.port}/infer/v1/audio/transcriptions", data=form, method="POST",
+                            headers={"Content-Type": "multipart/form-data; boundary=b"}, token=relayed.token)
+    connection = http.client.HTTPConnection("127.0.0.1", relayed.port, timeout=20)
+    try:
+        connection.putrequest("POST", "/infer/v1/audio/transcriptions", skip_accept_encoding=True)
+        for name, value in [*request.header_items(), ("Content-Type", "application/json")]:
+            connection.putheader(name, value)
+        if not request.has_header("Content-length"):
+            connection.putheader("Content-Length", str(len(request.data)))
+        connection.endheaders(request.data)
+        assert connection.getresponse().status == 200
+    finally:
+        connection.close()
+    head = fetching.posted()[0].partition(b"\r\n\r\n")[0].lower()
+    assert head.count(b"content-type:") == 1 and b"multipart/form-data" in head
+
+
+def picture(size: int) -> str:
+    return "data:image/png;base64," + base64.b64encode(os.urandom(size)).decode()
+
+
+def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_beside_it_keeps_its_own_limit(bridged, relayed, fetching):
+    shot, wave = picture(3 << 20), base64.b64encode(b"RIFF" + os.urandom(1 << 20)).decode()
+    parts = [{"type": "image_url", "image_url": {"url": shot}}, {"type": "input_audio", "input_audio": {"data": wave, "format": "wav"}}]
+    body = {"model": ALIAS, "messages": [{"role": "user", "content": parts}]}
+    answer = talk(bridged.port, asked("POST", CHAT, bridged.token, json.dumps(body).encode()), patience=20)
+    assert status_of(answer) == 200, answer[:300]
+    assert relayed.post(f"/infer{CHAT}", body).status == 200
+    for passed in fetching.posted():
+        assert json.loads(passed.partition(b"\r\n\r\n")[2])["messages"] == body["messages"]
+    assert len(fetching.posted()) == 2
+    screenshot = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": shot.partition(",")[2]}}
+    answer = talk(bridged.port, asked("POST", MESSAGES, bridged.token, json.dumps({"model": ALIAS, **tool_result(screenshot)}).encode()), patience=20)
+    assert status_of(answer) == 200, answer[:300]
+    wordy = {"model": ALIAS, "messages": [{"role": "user", "content": [parts[0], {"type": "text", "text": "x" * (LEASE.window * 4)}]}]}
+    answer = talk(bridged.port, asked("POST", CHAT, bridged.token, json.dumps(wordy).encode()), patience=20)
+    assert status_of(answer) == 413 and len(fetching.posted()) == 3, answer[:300]
+    most = LEASE.window * 4 + MOST_BODY
+    head = asked("POST", CHAT, bridged.token).replace(b"Content-Length: 0", b"Content-Length: " + str(most + 1).encode())
+    assert status_of(talk(bridged.port, head)) == 413
+
+
+def test_a_request_with_a_picture_is_read_only_in_its_turn_and_then_reaches_the_server_whole(monkeypatch):
+    read: list[int] = []
+    pin = model_bridge.pin
+    monkeypatch.setattr(model_bridge, "pin", lambda body, *args, **kwargs: read.append(len(body)) or pin(body, *args, **kwargs))
+    hold = threading.Event()
+    held = Upstream(hold)
+    made = ModelBridge(held.base_url, Lease(ALIAS, 4096, 1), key=KEY, idle=1.0)
+    made.start()
+    try:
+        first = sent(made.port, asked("POST", MESSAGES, made.token, BODY))
+        assert held.entered.wait(5)
+        content = user({"type": "image_url", "image_url": {"url": picture(2 << 20)}})
+        request = asked("POST", CHAT, made.token, json.dumps({"model": ALIAS, **content}).encode())
+        leaves = sent(made.port, request[:4096])
+        assert until(lambda: made.busy() == 2)
+        answers: list[bytes] = []
+        stays = threading.Thread(target=lambda: answers.append(talk(made.port, request, patience=20)), daemon=True)
+        stays.start()
+        assert until(lambda: made.busy() == 3)
+        leaves.close()
+        time.sleep(1.5)   # longer than the idle limit
+        assert read == [len(BODY)] and len(held.requests) == 1 and not answers, "no picture is read while it waits, and none is refused"
+        hold.set()
+        stays.join(20)
+        assert (status_of(heard(first)), [status_of(each) for each in answers]) == (200, [200])
+        assert held.body(1)["messages"] == content["messages"] and len(held.requests) == 2, "the one that left never reached the server"
+        assert until(lambda: made.busy() == 0)
+    finally:
+        hold.set()
+        made.stop()
+        held.close()
+
+
+def raw_post(daemon, path: str, body: bytes, headers: dict[str, str]) -> int:
+    request = build_request(f"http://127.0.0.1:{daemon.port}{path}", data=body, method="POST", headers=headers, token=daemon.token)
+    try:
+        return urllib.request.urlopen(request, timeout=30).status   # noqa: S310 (a loopback address of this test, and a body no helper would send)
+    except urllib.error.HTTPError as refused:
+        return refused.code
+
+
+def test_the_relay_sends_on_the_body_it_read_and_passes_an_audio_form_as_it_came(relayed, fetching, canary):
+    kind = {"Content-Type": "application/json"}
+    twice = f'{{"messages":[{{"role":"user","content":[{{"type":"image_url","image_url":{{"url":"{canary.url}","url":"data:,"}}}}]}}]}}'
+    assert raw_post(relayed, f"/infer{CHAT}", twice.encode(), kind) == 400
+    assert raw_post(relayed, f"/infer{CHAT}", b"not json", kind) == 400
+    form = b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n\r\nRIFF\x00\xff\r\n--b--\r\n'
+    assert raw_post(relayed, f"/infer{CHAT}", form, {"Content-Type": "multipart/form-data; boundary=b"}) == 400
+    assert fetching.posted() == [] and canary.hits == 0
+    assert raw_post(relayed, "/infer/v1/audio/transcriptions", form, {"Content-Type": "multipart/form-data; boundary=b"}) == 200
+    assert fetching.posted()[0].partition(b"\r\n\r\n")[2] == form
+    assert raw_post(relayed, f"/infer{CHAT}", b'{"messages": []}', {**kind, "Content-Encoding": "gzip"}) == 200
+    assert b"content-encoding" not in fetching.posted()[1].partition(b"\r\n\r\n")[0].lower()
