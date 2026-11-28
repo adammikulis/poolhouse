@@ -21,14 +21,21 @@ fn swift(arguments: &[String]) -> Output {
     output
 }
 
+/// The directory `text` names, with its links followed. It belongs to root or to the account running this
+/// build (an Xcode that account installed already supplies the compiler run here), and not everyone may
+/// write it.
 fn runtime_directory(text: &str) -> PathBuf {
     assert!(!text.contains(['\n', '\r', '\0']), "invalid Swift runtime directory");
     let path = PathBuf::from(text);
     assert!(path.is_absolute(), "Swift runtime directory must be absolute");
     let canonical = path.canonicalize().expect("Swift runtime directory is unavailable");
     let metadata = fs::metadata(&canonical).expect("Swift runtime directory cannot be inspected");
-    assert!(canonical == path && metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o002 == 0,
-            "Swift runtime directory is not a system toolchain input");
+    // Cargo made the output directory for this build, so its owner is the account running it.
+    let output = env::var_os("OUT_DIR").expect("missing app build output");
+    let builder = fs::metadata(output).expect("the app build output cannot be inspected").uid();
+    assert!(metadata.is_dir() && [0, builder].contains(&metadata.uid()) && metadata.mode() & 0o002 == 0,
+            "Swift runtime directory {} is not a system toolchain input (owner {}, mode {:o})",
+            canonical.display(), metadata.uid(), metadata.mode() & 0o7777);
     canonical
 }
 

@@ -12,9 +12,54 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _environment(tmp_path):
+    from native_cargo import ACCOUNT
+
+    return {**os.environ, 'HOME': str(tmp_path), 'TMPDIR': str(tmp_path),
+            'RUSTUP_HOME': str(ACCOUNT / '.rustup'), 'CARGO_HOME': str(ACCOUNT / '.cargo'),
+            'CARGO_TARGET_DIR': str(tmp_path / 'target'), 'CARGO_BUILD_JOBS': '1'}
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='macOS public SDK')
+def test_a_swift_toolchain_its_builder_installed_is_a_build_input_and_one_all_may_write_is_not(tmp_path):
+    """An Xcode unpacked by an account belongs to it and is selected through a link (every hosted macOS runner)."""
+    from native_cargo import RUN_S, testnode
+
+    crate = tmp_path / 'runtime'
+    (crate / 'src').mkdir(parents=True)
+    (crate / 'Cargo.toml').write_text('[package]\nname="swift-runtime-check"\nversion="0.0.0"\nedition="2021"\n'
+                                      '[dependencies]\nserde_json="1"\n')
+    helper = (ROOT / 'app/src-tauri/native_service_build.rs').read_text().replace('//!', '//')
+    (crate / 'src/helper.rs').write_text(helper + '\npub fn probe(text: &str) -> PathBuf { runtime_directory(text) }\n')
+    (crate / 'src/main.rs').write_text('''mod helper;
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    std::env::set_var("OUT_DIR", &arguments[0]);
+    println!("{}", helper::probe(&arguments[1]).display());
+}
+''')
+    installed = (tmp_path / 'Xcode_1.app/usr/lib/swift').resolve()
+    installed.mkdir(parents=True)
+    (tmp_path / 'Xcode.app').symlink_to(tmp_path / 'Xcode_1.app')
+    shared = tmp_path / 'shared'
+    shared.mkdir()
+    shared.chmod(0o777)
+
+    def probe(directory):
+        return subprocess.run([testnode.tool('cargo'), 'run', '--offline', '--quiet', '--manifest-path',
+                               str(crate / 'Cargo.toml'), '--', str(tmp_path), str(directory)],
+                              env=_environment(tmp_path), capture_output=True, text=True, timeout=RUN_S)
+
+    accepted = probe(tmp_path.resolve() / 'Xcode.app/usr/lib/swift')
+    assert accepted.returncode == 0, accepted.stderr
+    assert accepted.stdout.strip() == str(installed)
+    refused = probe(shared.resolve())
+    assert refused.returncode != 0 and 'is not a system toolchain input' in refused.stderr, refused.stderr
+
+
 @pytest.mark.skipif(sys.platform != 'darwin', reason='macOS public SDK')
 def test_actual_swift_archive_links_to_checked_rust_mapper(tmp_path):
-    from native_cargo import ACCOUNT, RUN_S, testnode
+    from native_cargo import RUN_S, testnode
 
     crate = tmp_path / 'builder'
     (crate / 'src').mkdir(parents=True)
@@ -31,9 +76,7 @@ fn main() {{
 ''')
     output = tmp_path / 'native'
     output.mkdir()
-    environment = {**os.environ, 'HOME': str(tmp_path), 'TMPDIR': str(tmp_path),
-                   'RUSTUP_HOME': str(ACCOUNT / '.rustup'), 'CARGO_HOME': str(ACCOUNT / '.cargo'),
-                   'CARGO_TARGET_DIR': str(tmp_path / 'target'), 'CARGO_BUILD_JOBS': '1'}
+    environment = _environment(tmp_path)
     built = subprocess.run([testnode.tool('cargo'), 'run', '--offline', '--quiet',
                             '--manifest-path', str(crate / 'Cargo.toml'), '--', str(output)],
                            env=environment, capture_output=True, text=True, timeout=RUN_S)
