@@ -15,6 +15,7 @@ import inspect
 import json
 import math
 import os
+import shutil
 import site
 import socket
 import struct
@@ -1121,6 +1122,15 @@ def _public_suffix_list_is_the_bundled_one():
     module.TLD_EXTRACTOR = kept
 
 
+def link_or_copy(source: Path, target: Path) -> None:
+    """``target`` as a link to the folder ``source``, or as a copy of it where the account may not make links
+    (Windows without Developer Mode refuses with WinError 1314): a run never stops for a privilege the account lacks."""
+    try:
+        target.symlink_to(source, target_is_directory=True)
+    except OSError:
+        shutil.copytree(source, target)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _real_home(tmp_path_factory):
     """The real state and cache roots, captured before the session moves ``HOME``,
@@ -1145,7 +1155,7 @@ def _real_home(tmp_path_factory):
         # the graph engine installs its fts and vector extensions under HOME on first use: link the machine's downloaded ones
         if (account / ".lbdb" / "extension").is_dir():
             (away / ".lbdb").mkdir()
-            (away / ".lbdb" / "extension").symlink_to(account / ".lbdb" / "extension", target_is_directory=True)
+            link_or_copy(account / ".lbdb" / "extension", away / ".lbdb" / "extension")
         mp.setenv("HOME", str(away))
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
