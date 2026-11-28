@@ -38,8 +38,9 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
   (`authority-audit.jsonl`) records who ran each action, so it is detected afterwards, not stopped.
 - A promotion is a pull request from a frozen `promote/<date>` snapshot of development, opened by the agent and merged
   by it only when the automatic release check above passes for that pull request's head SHA.
-- Never push with force, delete a remote ref, or push `--all` or tags.
-- `scripts/hooks/pre-push` lets an agent push a branch forward and `main`, never a tag, a deletion or a rewrite, and lets the owner's own push
+- Never push with force, delete a remote ref by hand, or push `--all` or tags.
+- `scripts/hooks/pre-push` lets an agent push a branch forward and `main`, never a tag or a rewrite, and a deletion only
+  from `scripts/close-work` and the tidy, of a branch development holds (docs/worktrees.md); it lets the owner's own push
   through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing independent
   land-review accept on that exact commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
   process; a terminal is neither.
@@ -615,10 +616,10 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
    reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`
-   printed, `gh pr merge <PR> --merge --delete-branch --match-head-commit <SHA>`, as the whole command. GitHub CI is
+   printed, `gh pr merge <PR> --merge --match-head-commit <SHA>`, as the whole command. GitHub CI is
    otherwise a signal: the `affected` job and the workflows of a pull request into `main` hold nothing here.
-5. **Clean up.** `git fetch origin`, then `scripts/worktrees sweep`, which removes the landed worktree and branch and
-   fast-forwards the primary checkout. A red `gates` run on the merged commit is fixed in the same turn.
+5. **Close.** The author runs `scripts/close-work` (the close-work skill); the merge's tidy removes finished trees and
+   landed branches. A red `gates` run on the merged commit is fixed in the same turn.
 
 - **Development authentication is available on every working device.** Use the repository's existing configured Git
   and `gh` authentication for its configured `origin`, including owner-authorized account authentication through the
@@ -674,25 +675,12 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 
 ### Cleanup
 
-**Cleanup is part of completion, before the final report or `announce done`.** Whoever merges, prunes: the agent that pushes
-removes its worktree and branch in the same step; a merge is not finished until `git worktree list` shows only trees
-with live work. The sequence, run from outside the worktree being removed: `git fetch origin`, then
-`scripts/worktrees sweep`, or by hand `git worktree remove ../poolhouse-<branch>`, `git branch -d <branch>`,
-`git worktree prune`.
-
-- In the worktree check `git status --short --untracked-files=all`, `git status --short --ignored` and
-  `git cherry <dev-branch> <branch>`. Remove it only when its work is landed, nothing uncommitted or unique is left
-  (unmerged commits, uncommitted changes, ignored state that is not a rebuildable cache) and no agent is using it (if
-  one is working in it, leave it and say so). Never use `--force` to bypass those checks. Confirm with
-  `git worktree list` that the path is gone and report the landed commit and cleanup result; a passing test, commit or
-  handoff alone does not finish the task.
-- This covers documentation, investigations that created a worktree, cancelled tasks and subagents too; if work must
-  remain, name the path, branch, pending work and responsible agent in the handoff and do not report it complete.
-  `scripts/worktrees` lists every tree as *landed* (clean, every commit in the development branch) or *work* (anything
-  else, never removed automatically); `scripts/worktrees sweep` removes landed trees untouched for ten minutes, and
-  `scripts/worktrees close TREE --landed`, `--bundle` or `--abandon 'reason'` decides a work tree. The lead checks
-  cleanup for every branch it requested (docs/agent-rules.md, "Landed trees, work trees and nested trees";
-  docs/worktrees.md).
+**Cleanup is part of completion.** An agent's last step before its final report is `scripts/close-work` (the close-work
+skill), for documentation, investigations, cancelled tasks and subagents too. Its code tests the work, states what is
+open, stops what the tests left, releases claims and removes finished trees and landed branches; finished trees and
+landed branches are also tidied by themselves after harness stops and merges (docs/worktrees.md). Do not remove
+worktrees or delete branches by hand. Name each `open:` line, with the responsible agent, in the final report or handoff,
+and do not report that work complete.
 
 ### Updating to a fix
 

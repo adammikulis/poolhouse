@@ -115,6 +115,16 @@ OTHERS = ["poolhouse-workspace mint someone --role human", "cat ~/.poolhouse/per
           "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1"]
 
 
+@pytest.mark.parametrize("command", [
+    "git push origin :work", "git push origin +:refs/heads/work",
+    "POOLHOUSE_DELETE_BRANCH=refs/heads/work git push origin :work",
+    "export POOLHOUSE_DELETE_BRANCH=refs/heads/work"])
+def test_a_hand_typed_branch_deletion_in_any_spelling_is_refused_to_an_agent(world, command):
+    _, state, _ = world
+    done = bash(command, state, **AGENT)
+    assert done.returncode == 2 and "scripts/close-work" in done.stderr, command
+
+
 def wrap(prefix, command):
     if prefix.endswith("-C /tmp/x "):
         return command.replace("git ", "git -C /tmp/x ", 1)

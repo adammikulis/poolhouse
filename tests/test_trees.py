@@ -131,7 +131,7 @@ def test_a_commit_development_lacks_makes_the_tree_work_until_development_holds_
     assert sweep(main) == ["work"] and not path.exists()
 
 
-def test_a_commit_development_holds_as_a_patch_is_landed_and_close_says_the_branch_stayed(main):
+def test_a_commit_development_holds_as_a_patch_is_landed_and_its_branch_goes_too(main):
     path = tree(main, "picked")
     commit(path, "f1")
     commit(main, "advance")
@@ -139,8 +139,8 @@ def test_a_commit_development_holds_as_a_patch_is_landed_and_close_says_the_bran
     assert git(main, "merge-base", "dev", "picked") != git(main, "rev-parse", "picked")
     assert standing(main)["picked"]["landed"]
     done = trees.close(main, path, ("landed", ""))
-    assert not path.exists() and "branch_kept" in done
-    assert git(main, "branch", "--list", "picked")
+    assert not path.exists() and "branch_kept" not in done
+    assert not git(main, "branch", "--list", "picked")
 
 
 def test_a_merge_development_lacks_is_unlanded_even_when_every_patch_is_in(main):
@@ -412,7 +412,7 @@ def test_rebuildable_caches_allow_a_normal_landed_close(main, monkeypatch):
 
     monkeypatch.setattr(trees, "git", checked)
     assert trees.close(main, path, ("landed", ""))["mode"] == "landed"
-    assert ("branch", "-d", "cached") in calls and not path.exists()
+    assert not git(main, "branch", "--list", "cached") and not path.exists()
 
 
 SCRIPT = ("import runpy, sys\n"
@@ -552,11 +552,11 @@ def test_sweep_leaves_every_tree_while_a_process_of_this_user_hides_its_director
         process.wait()
 
 
-def test_sweep_removes_a_young_tree_and_keeps_its_branch(main):
+def test_sweep_removes_a_landed_tree_and_its_branch_however_young_it_is(main):
     path = landed(main, "fresh")
     closed, stayed = trees.sweep(main, time.time() + LATER, visible)
     assert not stayed and not path.exists()
-    assert "day" in closed[0]["branch_kept"] and git(main, "branch", "--list", "fresh")
+    assert "branch_kept" not in closed[0] and not git(main, "branch", "--list", "fresh")
     again = tree(main, "older")
     closed, _ = trees.sweep(main, time.time() + OLD, visible)
     assert "branch_kept" not in closed[0] and not git(main, "branch", "--list", "older") and not again.exists()

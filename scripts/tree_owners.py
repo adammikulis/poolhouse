@@ -11,19 +11,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
 import subagent_records
 import workspace_hook
 
+from poolhouse import tidy
+
 STAGE = "worktrees sweep"
 
 
-def claimed() -> set[str]:
-    """The keys of the live worktree and branch claims; empty, with a warning, when the board does not answer."""
+def claimed(root: Path | None = None) -> set[str]:
+    """The keys of the live worktree and branch claims; empty, with a warning, when the board does not answer. A claim of
+    the agent that finished the tree of ``root``'s repository it names does not count."""
     done = workspace_hook.run(["poolhouse-workspace", "claims", "--json"], STAGE)
     try:
-        rows = json.loads(done.stdout) if done else []
+        return tidy.claim_keys(done.stdout, tidy.finished_claims(root) if root else set()) if done else set()
     except ValueError as error:
         workspace_hook.warning(STAGE, f"claims were not JSON: {error}")
         return set()
-    return {row["key"] for row in rows if isinstance(row, dict) and row.get("kind") in ("branch", "worktree")
-            and isinstance(row.get("key"), str)}
 
 
 def registered() -> set[str]:
@@ -39,6 +40,6 @@ def registered() -> set[str]:
     return found
 
 
-def owned() -> set[str]:
+def owned(root: Path | None = None) -> set[str]:
     """Every path, branch and directory name a live agent holds."""
-    return claimed() | registered()
+    return claimed(root) | registered()

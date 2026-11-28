@@ -1,3 +1,8 @@
 #!/bin/sh
-# Compatibility hook: merging source never builds or updates installed software.
+# A merge may have landed branches: finished worktrees and the branches development holds are tidied in the background
+# (poolhouse.tidy), on the person's machine and in a repository whose hooks are installed. Merging source never builds or updates
+# installed software.
+here=$(cd "$(dirname "$0")" && pwd)
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE PYTHONPATH="$here/../../src" "${PYTHON:-python3}" -m poolhouse.tidy \
+    --background . </dev/null >/dev/null 2>&1 || :
 exit 0
