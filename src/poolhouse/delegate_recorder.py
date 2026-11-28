@@ -29,6 +29,8 @@ SILENT = frozenset({"cd", "export", "set", "test", "[", "true", "mkdir"})
 """The commands that may stand beside a test run on its line: they print nothing that could be read as its result."""
 CUTS = frozenset({"head", "tail", "tee"})
 """The commands a test run's output may be piped into: they cut or copy it, and add nothing to it."""
+WITNESSED = frozenset({"attempt", "result", "test"})
+"""The kinds of event a review is told the work's test runs from (`delegate_review.tested`)."""
 REREAD = 32_000
 """The tokens a step may read without the server's cache, past which, when it also reused less than half of the conversation the step before left,
 the history was read again."""
@@ -73,7 +75,13 @@ class Recorder:
         self.contexts: dict[tuple[str, int], int] = {}
         """The tokens of each pass's conversation as its last step left it, by phase and round: about what its next prompt holds, in a later
         attempt too."""
-        self._lock = threading.RLock()
+        self.witnessed: list[dict[str, Any]] = []
+        """The events of `WITNESSED` kinds as this process wrote them: what a review is told of the work's test runs, read from here and not
+        from the record's file, which a test the work runs outside its box can write."""
+        self.submitted: dict[str, str] = {}
+        """The files each background test job was submitted with (`delegate_candidate.stamp`), by its id: what its `wait` or `result` is
+        judged by, whatever the files are by the time it is asked."""
+        self.lock = threading.RLock()
 
     def hide(self, *values: str) -> None:
         delegate_record.hide(self.name, *values)
@@ -81,7 +89,10 @@ class Recorder:
     @_never_ends_a_run
     def add(self, kind: str, **fields: Any) -> None:
         """One event of the record; anything but a notice to the lead is also when the run was last heard."""
-        delegate_record.append(self.name, kind, **fields)
+        row = delegate_record.append(self.name, kind, **fields)
+        if row and kind in WITNESSED:
+            with self.lock:
+                self.witnessed.append(row)
         if kind != "notice":
             store.note(self.name, heard=time.time())
 
@@ -89,7 +100,7 @@ class Recorder:
         return delegate_record.cleaned(value, limit, delegate_record.hidden(self.name))
 
     def spend(self, **more: float) -> None:
-        with self._lock:
+        with self.lock:
             for key, value in more.items():
                 self.spent[key] = round(self.spent.get(key, 0) + value, 2)
             store.note(self.name, spent=dict(self.spent))
@@ -256,9 +267,15 @@ class Pass:
         self.recorder.add("result", tool=tool, status=str(state.get("status") or ""), exit=exit_status, seconds=_seconds(state, began), output=output,
                          **told)
         command = str(arguments.get("command") or "")
-        if tool in SHELL and (test := delegate_testrun.read(command, output, exit_status)) and _own(command, test):
+        verb, job = delegate_testrun.job(command, output) if tool in SHELL else ("", "")
+        if verb == "submit":   # it printed a job's id, no result: the job's files are the ones it was submitted with
+            with self.recorder.lock:
+                self.recorder.submitted[job] = self._stamps.pop(command, "")
+        elif tool in SHELL and (test := delegate_testrun.read(command, output, exit_status)) and _own(command, test):
+            with self.recorder.lock:
+                files = self.recorder.submitted.get(job, "") if verb in ("wait", "result") else self._stamps.pop(command, "")
             test = {**test, "setup": self.recorder.clean(test["setup"]), "command": self.recorder.clean(command, 300), "phase": self.ask.phase,
-                    "files": self._stamps.pop(command, "")}
+                    "files": files}
             self.recorder.add("test", **test)
             store.note(self.recorder.name, tests={**test, "at": time.time()})
         with self._lock:

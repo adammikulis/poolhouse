@@ -714,7 +714,11 @@ class _Boxed:
                     if left := delegate_candidate.carry(changes, captured.directory, Path(box.profile.stage)):
                         raise RuntimeError(f"{len(left)} changed file(s) could not be carried into this pass's copy of the project")
                     if ask.session:
-                        delegate_resume.carry_conversation(delegate_resume.held_at(self.talk, ask), box.home / "data")
+                        held_talk = delegate_resume.held_at(self.talk, ask)
+                        if delegate_resume.intact(held_talk):
+                            delegate_resume.carry_conversation(held_talk, box.home / "data")
+                        else:   # a test run outside a box can write it: a conversation changed since it was held is not taken up
+                            self.say("the held conversation changed after it was kept, so it is not taken up")
                     start.append(delegate_candidate.staged(box)[0])
 
                 ran = self._ran(ask, opened, before)
