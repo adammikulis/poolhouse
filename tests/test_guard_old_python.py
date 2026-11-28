@@ -7,7 +7,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -117,18 +116,22 @@ def test_what_tells_a_hook_failure_loads(python, tree) -> None:
     assert done.returncode == 0, (python, done.stderr[-1200:])
 
 
+POSSESSIVE = ("(?>", "++", "*+", "?+", "}+")
+"""How a pattern says that a repetition or a group gives nothing back, which `re` reads from Python 3.11."""
+
+
 def _newer_in_the_reader(source: str) -> list[str]:
-    """What ``source`` holds that Python 3.9 cannot take: a name or a call it lacks, or a repetition `re` cannot give up."""
+    """What ``source`` holds that Python 3.9 cannot take: a name or a call it lacks, or a repetition `re` cannot read."""
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.ImportFrom) and node.module == "datetime" and "UTC" in {name.name for name in node.names}:
             found.append(f"datetime.UTC, line {node.lineno}")
         elif isinstance(node, ast.Call):
-            found += [f"slots=, line {node.lineno}" for word in node.keywords if word.arg in ("slots", "kw_only", "strict")]
+            found += [f"{word.arg}=, line {node.lineno}" for word in node.keywords if word.arg in ("slots", "kw_only", "strict")]
             if getattr(node.func, "attr", "") == "compile" and node.args:
                 found += [f"possessive repetition, line {part.lineno}" for part in ast.walk(node.args[0])
                           if isinstance(part, ast.Constant) and isinstance(part.value, str)
-                          and re.search(r"\(\?>|(?<!\\)[*+?}]\+", part.value)]
+                          and any(mark in part.value for mark in POSSESSIVE)]
     return found
 
 
