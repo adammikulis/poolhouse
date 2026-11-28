@@ -100,3 +100,16 @@ def test_the_rule_commands_are_written_whole_in_a_quote_they_do_not_contain():
     assert written and written.group(1) == written.group(2)
     passed = re.findall(r"!insertmacro PoolhouseRules (.)(.*?)\1\n", script, re.S)
     assert passed and all(written.group(1) not in text for _, text in passed)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the owner and access list are Windows's")
+def test_the_daemon_can_hold_managed_code_in_a_state_folder_windows_made(monkeypatch, tmp_path):
+    """The folder Windows makes inherits the profile's entries (SYSTEM, Administrators) and, for an elevated process, the
+    Administrators group as owner; the daemon's first report reads managed code under it and ended there."""
+    from poolhouse import maintenance
+
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
+    with maintenance.read():
+        pass
+    with maintenance.read():
+        pass
