@@ -108,7 +108,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Every documented variable is read by the source or listed as external | The test fails for `POOLHOUSE_TEST_OPENCODE`, which only a test reads | `tests/test_documented_env_vars.py`, `docs/harnesses.md`, `docs/switches.md` |
 | A chat view test of the pool page fails now and then | Find why and fix it | `tests/test_fleet_page.py` |
-| Constants and test helpers nothing reads | Delete them, one card each | `src/poolhouse`, `tests` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
 | A delegate's sandbox cannot run a test that opens a graph store (its full-text extension is downloaded at first use and the box has no network), nor the node contract tests (the box leaves out `contracts/node/domains/credentials.toml`) | Give the box the installed extension and that source file, then card the `absorb` and `tidy` splits | `src/poolhouse/graph/store.py`, `src/poolhouse/isolation` |
