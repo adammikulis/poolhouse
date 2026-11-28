@@ -34,7 +34,7 @@ def notice(user: str, home_dir: Path | str, platform: str = "") -> str:
     environment names one, else ``<home>/.poolhouse``), not a keystore backend, so it works under sudo
     and touches no prompt.
     """
-    root = home.home() if os.environ.get(home.ROOT_ENV) else home.expand(home_dir) / home.DEFAULT_NAME
+    root = home.home() if os.environ.get(home.ROOT_ENV) else home.checked(home.expand(home_dir) / home.DEFAULT_NAME)
     held = read_json(root / "keystore" / "provisioned.json", {})
     if not (held.get("at") if isinstance(held, dict) else None):
         return (f"{user} has no poolhouse keystore key yet. At boot {LOCKED}. Run `{UNLOCK_COMMAND}` once "

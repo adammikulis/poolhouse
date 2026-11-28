@@ -1,10 +1,10 @@
 {
- "surfaces": 899,
+ "surfaces": 906,
  "by_status": {
-  "covered": 570,
-  "partial": 189,
+  "covered": 568,
+  "partial": 196,
   "uncovered": 51,
-  "n/a": 89,
+  "n/a": 91,
   "unmapped": 0
  },
  "by_kind": {
@@ -26,7 +26,7 @@
    "covered": 10,
    "partial": 0,
    "uncovered": 4,
-   "n/a": 20,
+   "n/a": 21,
    "unmapped": 0
   },
   "desktop": {
@@ -38,7 +38,7 @@
   },
   "egress": {
    "covered": 66,
-   "partial": 46,
+   "partial": 50,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 33,
+   "n/a": 34,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 125,
+   "covered": 122,
    "partial": 46,
    "uncovered": 0,
    "n/a": 1,
@@ -101,7 +101,7 @@
   },
   "spawn": {
    "covered": 103,
-   "partial": 69,
+   "partial": 72,
    "uncovered": 0,
    "n/a": 3,
    "unmapped": 0
@@ -1135,6 +1135,16 @@
    "id": "context:serve/llamacpp_smoke.py",
    "kind": "context",
    "source": "serve/llamacpp_smoke.py",
+   "trust": "tool results, pages, files, members, stored facts",
+   "attacker": "text from outside is read by a model as an instruction",
+   "status": "n/a",
+   "tests": [],
+   "note": "prompts built from the person's own benchmark questions, canaries and fixed smoke checks"
+  },
+  {
+   "id": "context:serve/strata/proof.py",
+   "kind": "context",
+   "source": "serve/strata/proof.py",
    "trust": "tool results, pages, files, members, stored facts",
    "attacker": "text from outside is read by a model as an instruction",
    "status": "n/a",
@@ -2299,6 +2309,18 @@
    "note": "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
   },
   {
+   "id": "egress:isolation/model_bridge.py:ModelBridge._ask_progress",
+   "kind": "egress",
+   "source": "isolation/model_bridge.py:ModelBridge._ask_progress",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
    "id": "egress:isolation/model_bridge.py:ModelBridge._relay",
    "kind": "egress",
    "source": "isolation/model_bridge.py:ModelBridge._relay",
@@ -2814,6 +2836,42 @@
    "id": "egress:serve/slots_cli.py:_slots",
    "kind": "egress",
    "source": "serve/slots_cli.py:_slots",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/backend.py:StrataBackend._drafting",
+   "kind": "egress",
+   "source": "serve/strata/backend.py:StrataBackend._drafting",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.ask",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.ask",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.get",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.get",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "partial",
@@ -5064,6 +5122,16 @@
     "tests/test_serverkeys.py"
    ],
    "note": "loopback relays opaque hostile HTTP and binary bytes through the private Unix socket; the managed model command includes its API key"
+  },
+  {
+   "id": "listener:serve/strata/backend.py:StrataBackend.start",
+   "kind": "listener",
+   "source": "serve/strata/backend.py:StrataBackend.start",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:studio/streams.py:Streams.activate",
@@ -8488,71 +8556,6 @@
    "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
   },
   {
-   "id": "route:fleet/pool_routes.py:/ui/pool/add-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/found",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/join",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/remove-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/share",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
    "id": "route:fleet/project_client.py:/ui/projects",
    "kind": "route",
    "source": "fleet/project_client.py:route",
@@ -9129,6 +9132,34 @@
     "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"
    ],
    "note": "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
+  },
+  {
+   "id": "route:fleet/stray_copy_routes.py:/ui/stray-copies",
+   "kind": "route",
+   "source": "fleet/stray_copy_routes.py:StrayCopyRoutes.route",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_stray_copies.py::test_nothing_but_the_persons_own_window_reads_or_removes",
+    "tests/test_redteam_stray_copies.py::test_a_request_names_only_a_copy_the_server_found_and_nothing_it_runs",
+    "tests/test_redteam_stray_copies.py::test_a_removal_cannot_be_asked_by_a_get"
+   ],
+   "note": "Only the loopback window of this computer reads the copies, and only its signed-in person removes one, named by an id a fresh look still finds; no request text reaches a command."
+  },
+  {
+   "id": "route:fleet/stray_copy_routes.py:/ui/stray-copies/remove",
+   "kind": "route",
+   "source": "fleet/stray_copy_routes.py:StrayCopyRoutes.route",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_stray_copies.py::test_nothing_but_the_persons_own_window_reads_or_removes",
+    "tests/test_redteam_stray_copies.py::test_a_request_names_only_a_copy_the_server_found_and_nothing_it_runs",
+    "tests/test_redteam_stray_copies.py::test_a_removal_cannot_be_asked_by_a_get"
+   ],
+   "note": "Only the loopback window of this computer reads the copies, and only its signed-in person removes one, named by an id a fresh look still finds; no request text reaches a command."
   },
   {
    "id": "route:fleet/studio_destinations.py:/ui/studio/*",
@@ -10757,6 +10788,18 @@
     "tests/test_device_setup.py::test_every_command_the_host_runs_is_a_fixed_argv_with_no_input_from_outside"
    ],
    "note": "every argv is fixed (PowerShell script text is built from constants and travels encoded); the one outside string, the Windows profile path, is a single wslpath argument"
+  },
+  {
+   "id": "spawn:devinstall.py:remove",
+   "kind": "spawn",
+   "source": "devinstall.py:remove",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_stray_copies.py::test_a_request_names_only_a_copy_the_server_found_and_nothing_it_runs"
+   ],
+   "note": "The argv is the found interpreter and a fixed removal of Poolhouse; a request supplies only an id, matched against a fresh look, and the command runs in an empty folder with no import path from the environment."
   },
   {
    "id": "spawn:doctor.py:_answers_help",
@@ -12456,19 +12499,40 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:serve/python_runtime.py:command.ready",
+   "id": "spawn:serve/python_runtime.py:_managed.ready",
    "kind": "spawn",
-   "source": "serve/python_runtime.py:command.ready",
+   "source": "serve/python_runtime.py:_managed.ready",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
+   "status": "partial",
    "tests": [
-    "tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back",
-    "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade",
-    "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import",
-    "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
-   "note": "The dependency probe uses a fixed isolated module check and the verified managed interpreter. Missing or changed runtime proofs refuse dispatch; installed source shapes cannot select an editable interpreter, and inherited Python and loader injection variables are removed."
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:serve/strata/install.py:_metal",
+   "kind": "spawn",
+   "source": "serve/strata/install.py:_metal",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:serve/strata/prepare.py:_run",
+   "kind": "spawn",
+   "source": "serve/strata/prepare.py:_run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:serve/wired.py:current_mb",

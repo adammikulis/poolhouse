@@ -1,9 +1,9 @@
 """The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config, plugin and serve script, inside the real confinement.
 
 It runs where the release is kept under the account's state root, or in the folder ``POOLHOUSE_TEST_OPENCODE`` names (read, and copied into the
-test's own directory; nothing there is written) and each test skips with that reason elsewhere. NOT A MODEL: the model side is the suite's canned server (`poolhouse.testing.canned`), whose model id
-(CANNED-NOT-A-MODEL) and every reply are marked. It asks for the tool calls a test names and no model behaviour is under test; the lead is the test
-node's.
+test's own directory; nothing there is written) and each test skips with that reason elsewhere. NOT A MODEL: the model side is the suite's canned
+server (`poolhouse.testing.canned`), whose model id (CANNED-NOT-A-MODEL) and every reply are marked. It asks for the tool calls a test names and no
+model behaviour is under test; the lead is the test node's.
 """
 from __future__ import annotations
 
@@ -53,10 +53,10 @@ SAID = canned.marked("done")
 
 
 @pytest.fixture
-def release(_real_home, tmp_path):
+def release(tmp_path):
     """The pinned release as a copy of the test's own (the binary, and the ripgrep kept beside it)."""
     named = os.environ.get("POOLHOUSE_TEST_OPENCODE")
-    kept = Path(named) if named else _real_home.state / "tools" / "opencode" / opencode_install.VERSION / "bin"
+    kept = Path(named) if named else home.machine_asset("tools", "opencode", opencode_install.VERSION, "bin")
     if not all((kept / name).is_file() for name in ("opencode", "rg")):
         pytest.skip(f"the pinned OpenCode {opencode_install.VERSION} is not installed in {kept}, so the real binary cannot be run")
     copy = tmp_path / "release" / "bin"

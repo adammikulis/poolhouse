@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -112,6 +113,17 @@ def test_a_fake_model_reply_is_written_as_the_report(world):
     assert re.search(r"(?im)^- backend: local$", text)
     assert re.search(r"(?im)^- date: \d{4}-\d\d-\d\d$", text)
     assert re.search(r"(?im)^- diff size: \d+ bytes", text)
+
+
+def test_the_reviewer_is_the_installed_command_of_the_state_root_where_there_is_one(world):
+    world.branch("feat/a")
+    installed = world.home / "bin"
+    installed.mkdir(parents=True)
+    for name in ("poolhouse-claude", "poolhouse-serve"):
+        shutil.copy2(world.bin / name, installed / name)
+    done = world.run("--local", "--model", "qwen-fake")
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert world.calls("model-calls")[0].startswith(str(installed / "poolhouse-claude"))
 
 
 def test_a_clear_reply_is_recorded_as_clear(world):

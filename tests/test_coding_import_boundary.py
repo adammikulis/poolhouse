@@ -6,6 +6,8 @@ import os
 import shlex
 import subprocess
 import sys
+import sysconfig
+import venv
 from pathlib import Path
 
 import pytest
@@ -99,9 +101,22 @@ def test_frozen_module_command_requires_verified_runtime_before_launch(monkeypat
         runtime.module_argv("poolhouse.harnesshook", Path("/unselected"), "pre")
 
 
-def test_frozen_command_pins_selected_interpreter_and_ignores_python_environment(hostile, monkeypatch):
+def of_this_tree(prefix: Path) -> runtime.Runtime:
+    """An environment at ``prefix`` whose Poolhouse is this tree's, with this interpreter's packages after it: an isolated child reads no
+    variable, so the copy it imports is the one the environment holds."""
+    venv.EnvBuilder(symlinks=os.name != "nt").create(prefix)
+    site = prefix / "Lib" / "site-packages" if os.name == "nt" else next(prefix.glob("lib/python*/site-packages"))
+    held = [str(Path(runtime.__file__).resolve().parents[1]), *{sysconfig.get_path("purelib"), sysconfig.get_path("platlib")}]
+    (site / "of-this-tree.pth").write_text("".join(f"{folder}\n" for folder in held), encoding="utf-8")
+    return runtime.Runtime(prefix, "1" * 40, "0", runtime.identity())
+
+
+def test_frozen_command_pins_selected_interpreter_and_ignores_python_environment(hostile, tmp_path, monkeypatch):
     project, marker = hostile
-    selected = runtime.Runtime(Path(sys.prefix), "1" * 40, "0", runtime.identity())
+    selected = of_this_tree(tmp_path / "selected")
+    held = subprocess.run([str(selected.python), "-I", "-c", "import poolhouse; print(poolhouse.__file__)"], capture_output=True,
+                          text=True, timeout=30, check=True).stdout.strip()
+    assert Path(held).resolve().is_relative_to(Path(runtime.__file__).resolve().parent), held
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(runtime, "available", lambda: selected)
     command = runtime.module_argv("poolhouse.harnesshook", project, "pre", "--root", str(project))
