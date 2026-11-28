@@ -6,6 +6,8 @@ lead reads the fact and grades, and only then is the fact saved. The model side 
 from __future__ import annotations
 
 import dataclasses
+import sys
+from pathlib import Path
 
 import pytest
 from cards_kit import card, project as card_project, work
@@ -135,6 +137,45 @@ def test_a_check_that_looks_at_its_own_output_runs_as_in_a_delegates_shell_and_i
     looking = dataclasses.replace(found, check="python3 -c 'import os; os.fstat(1); os.fstat(2); print(\"CHECK SAID\")' && test ! -e junk.txt")
     assert cards_check.rerun(root, looking, done, "run-1", log) == ""
     assert "CHECK SAID" in log.read_text(encoding="utf-8")
+
+
+RUNNER = """#!/usr/bin/env python3
+# PLUMBING: a project's test runner, which in a box hands its command to the launcher as this repository's scripts/test does
+import json, os, socket, subprocess, sys
+if os.environ.get("POOLHOUSE_TESTS"):
+    client = json.loads(os.environ["POOLHOUSE_TESTS"])
+    os.execv(client[0], [*client, "scripts/test", *sys.argv[1:]])
+nested = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"]).returncode
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+server.listen()
+print("NESTED", nested, "BOUND", server.getsockname()[1] > 0, "ARGS", sys.argv[1:], "IN", os.getcwd(), "SECRET", "NOT_A_REAL_TOKEN" in os.environ)
+print("1 passed in 0.01s")
+sys.exit(nested)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the box that refuses a nested sandbox and every bind is macOS's")
+def test_a_check_that_nests_a_sandbox_and_binds_a_port_is_run_by_the_launcher_outside_the_box_with_its_real_output(editing, tmp_path, monkeypatch):  # noqa: F811
+    """A box cannot nest a sandbox or bind a loopback port, so a delegate's `scripts/test` is run by the launcher outside it, on a copy of the
+    tree, and the check passes with that run's own output; the launcher's secrets are not in the run's environment."""
+    _node, _lead, checkout = editing
+    root = card_project(checkout)
+    card(root, "junk-card", check="scripts/test all tests/test_x.py && test ! -e junk.txt")
+    (root / "scripts").mkdir()
+    (root / "scripts" / "test").write_text(RUNNER, encoding="utf-8")
+    (root / "scripts" / "test").chmod(0o755)
+    git(root, "add", "HANDOFF.md", "AGENTS.md", "docs", "junk.txt", "left.txt", "scripts/test")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "cards")
+    done = work(root, "HEAD", {"junk.txt": None})
+    [found] = cards.load(root)[0]
+    log = tmp_path / "recheck.log"
+    monkeypatch.setenv("NOT_A_REAL_TOKEN", "not a secret")
+    assert cards_check.rerun(root, found, done, "run-1", log) == "", log.read_text(encoding="utf-8")
+    said = log.read_text(encoding="utf-8")
+    assert "NESTED 0 BOUND True ARGS ['all', 'tests/test_x.py']" in said and "SECRET False" in said, said
+    ran_in = said.split(" IN ")[1].split(" SECRET")[0]
+    assert "poolhouse-tests-" in ran_in and not Path(ran_in).exists(), "a copy of the tree, removed when the box closed"
 
 
 @pytest.mark.parametrize("words", [["release", "--why", "go"], ["hold", "--why", "stop"], ["retry", "junk-card"], ["run", "--once"], ["wait"]])

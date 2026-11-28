@@ -7,7 +7,8 @@ profile names besides the model bridge. A frame is one line of JSON with each fi
 and the protected paths are not in any frame: the launcher closed them into the `Handlers` it passed in, and a frame that carries one more
 field than its kind has is refused. The one `grant` frame is answered, in the same round trip, with one fixed refusal whatever its kind and
 subject; it is logged (the kind and a digest of the subject, never the text), counted for the sentinel, and never reported, queued or waited
-on. Nothing here asks anyone anything.
+on. A `test` frame is a test command the launcher runs outside the box, where the launch gives a way to (`Handlers.tests`,
+`isolation.test_run`), and is answered with its exit status and output. Nothing here asks anyone anything.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ GRANT_REFUSAL = "Grants are launch arguments; none is decided here."
 """The one answer to a `grant` frame: it names nothing the session asked and nothing the launch rule holds (AF2, AF5)."""
 KINDS = ("read", "toolchain", "net", "in-place")
 EVENTS = ("pre", "post", "stop")
-FRAMES = {"hook": {"verb", "event", "payload"}, "workspace": {"verb", "name", "arguments"}, "tools": {"verb"}}
+FRAMES = {"hook": {"verb", "event", "payload"}, "workspace": {"verb", "name", "arguments"}, "tools": {"verb"}, "test": {"verb", "argv"}}
 FAILURES = (Error, OSError, ValueError, LookupError, RuntimeError, TypeError, EOFError, AttributeError, ImportError, ArithmeticError)
 FRAME_TOKENS = 512
 """A session may send one frame a minute for each this many tokens of its window, and never fewer than `MOST_FRAMES`. A frame is a hook event or a
@@ -52,6 +53,8 @@ BUSY = "That is more frames than a session sends in a minute."
 HOOK_FAILED = "The hook could not decide, so the call is blocked."
 NEWS_FAILED = "The lead's messages could not be read ({kind})."
 VERB_FAILED = "The workspace could not run {verb} ({kind})."
+TEST_FAILED = "The launcher could not run the tests ({kind})."
+NO_TESTS = "This launch runs no tests outside its box: its stage is read-only."
 """The fixed sentences of a failure: what failed and its kind, never a path, a name or a word the parent holds (the detail goes to the log)."""
 
 
@@ -66,6 +69,8 @@ class Handlers:
     log: Callable[..., object] = activity.record
     events: Callable[[str, dict[str, object]], None] | None = None
     verbs: Mapping[str, session_verbs.Verb] = field(default_factory=lambda: session_verbs.LEAD)
+    tests: Callable[[list[str]], Mapping[str, Any]] | None = None
+    """Runs one test command outside the box and returns its ``exit`` and ``output`` (`isolation.test_run.Runs`); None where the launch runs none."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +221,8 @@ class SessionBridge:
         if verb == "tools":
             self._count("tools")
             return {"tools": session_verbs.describe(self.handlers.verbs)}
+        if verb == "test":
+            return self._test(frame)
         return self._hook(frame) if verb == "hook" else self._workspace(frame)
 
     def _grant(self, frame: Mapping[str, Any]) -> dict[str, Any]:
@@ -266,4 +273,24 @@ class SessionBridge:
                                   meta={"kind": type(error).__name__, "detail": str(error)[:400]})
             return {"error": VERB_FAILED.format(verb=name, kind=type(error).__name__)}
         self._count("workspace")
+        return {"result": result}
+
+    def _test(self, frame: Mapping[str, Any]) -> dict[str, Any]:
+        """Run the test command of ``frame`` outside the box, where this launch runs tests, and answer with what it printed."""
+        if self.handlers.tests is None:
+            return self._refuse("test", NO_TESTS)
+        argv = frame.get("argv")
+        if not isinstance(argv, list) or not argv or not all(isinstance(each, str) for each in argv):
+            return self._refuse("test", "That is not a test command.")
+        try:
+            result = dict(self.handlers.tests(list(argv)))
+        except FAILURES as error:
+            self._count("test_failed", refused=True)
+            with contextlib.suppress(*FAILURES):   # the detail is the parent's to read, in its log
+                self.handlers.log("isolation.test_failed", subject="test", outcome="failed",
+                                  meta={"kind": type(error).__name__, "detail": str(error)[:400]})
+            return {"error": TEST_FAILED.format(kind=type(error).__name__)}
+        self._count("test")
+        with contextlib.suppress(*FAILURES):
+            self.handlers.log("isolation.test_run", subject="test", outcome="ran", meta={"command": digest(argv), "exit": result.get("exit")})
         return {"result": result}

@@ -44,6 +44,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+if os.environ.get("POOLHOUSE_TESTS"):
+    # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a copy of the
+    # working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
+    _client = json.loads(os.environ["POOLHOUSE_TESTS"])
+    os.execv(_client[0], [*_client, "scripts/test", *sys.argv[1:]])
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
