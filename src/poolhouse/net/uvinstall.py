@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -25,8 +26,15 @@ class Editable:
 
 
 def program(path: str | None = None) -> str | None:
-    """The uv executable on the search path or in the pyenv shims, never one in the current directory, or None."""
-    return safelaunch.which("uv", path) or safelaunch.which("uv", str(user_home() / ".pyenv" / "shims"))
+    """The uv executable on the search path or in the pyenv shims, never one in the current directory, or None. A pyenv shim
+    runs the uv of the Python version its starting directory selects, which in the empty directory an install starts in may be
+    none, so in its place comes the newest uv an installed version holds."""
+    found = safelaunch.which("uv", path) or safelaunch.which("uv", str(user_home() / ".pyenv" / "shims"))
+    shims = Path(found).parent if found else None
+    if os.name == "nt" or shims is None or shims.name != "shims" or not (shims.parent / "versions").is_dir():
+        return found
+    own = [each for each in shims.parent.glob("versions/*/bin/uv") if os.access(each, os.X_OK)]
+    return str(max(own, key=lambda each: each.stat().st_mtime)) if own else None
 
 
 def link_mode() -> str:

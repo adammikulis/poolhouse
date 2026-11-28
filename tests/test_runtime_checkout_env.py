@@ -21,6 +21,7 @@ from test_runtime_deploy import agent, builder, commit, git, plan_for, world  # 
 from poolhouse import (
     authority,
     provision,
+    runtime_checkout_env,
     runtime_cli,
     runtime_deploy,
     runtime_store,
@@ -136,19 +137,13 @@ def installer(request, monkeypatch):
     assert all((done is None) == (request.param == "pip") for done in ran), ran
 
 
-def repaired(checkout):
-    from poolhouse import runtime_checkout_env
-
-    return runtime_checkout_env.repair(checkout)
-
-
 @pytest.mark.parametrize("name", [".venv", "venv"])
 def test_a_stale_copy_is_replaced_by_an_editable_install_and_nothing_else_is_touched(tmp_path, wheels, installer, name):
     checkout = make_checkout(tmp_path / "checkout")
     environment = make_environment(checkout / name, wheels)
     assert imported(environment).is_relative_to(environment.resolve()), "the copy is what the environment imports before"
     before, listed = untouched(environment), distributions(environment)
-    [done] = repaired(checkout)
+    [done] = runtime_checkout_env.repair(checkout)
     assert done.ok, done.line
     assert str(environment) in done.line and "editable install" in done.line and "0.1" in done.line and "\n" not in done.line
     assert imported(environment) == (checkout / "src" / "poolhouse" / "__init__.py").resolve()
@@ -157,17 +152,17 @@ def test_a_stale_copy_is_replaced_by_an_editable_install_and_nothing_else_is_tou
     assert untouched(environment) == before
     assert distributions(environment) == sorted({*listed, "poolhouse-9.0.dist-info"} - {"poolhouse-0.1.dist-info"}), \
         "no dependency of the checkout was resolved or installed"
-    assert repaired(checkout) == [], "a repaired environment needs nothing"
+    assert runtime_checkout_env.repair(checkout) == [], "a repaired environment needs nothing"
 
 
 def test_with_nothing_to_do_nothing_is_run_or_written(tmp_path, wheels, monkeypatch):
     checkout = make_checkout(tmp_path / "checkout")
     monkeypatch.setattr(provision, "editable", lambda *given: pytest.fail("installed with nothing to repair"))
-    assert repaired(checkout) == []
+    assert runtime_checkout_env.repair(checkout) == []
     environment = make_environment(checkout / ".venv", wheels, stale=False)
     held = sorted(str(path) for path in environment.rglob("*"))
     monkeypatch.setattr(subprocess, "Popen", lambda *given, **named: pytest.fail("started a process with nothing to repair"))
-    assert repaired(checkout) == []
+    assert runtime_checkout_env.repair(checkout) == []
     assert sorted(str(path) for path in environment.rglob("*")) == held
 
 
@@ -180,14 +175,14 @@ def test_only_the_checkouts_own_environments_are_looked_at(tmp_path, wheels, mon
     plain.mkdir(parents=True)  # no pyvenv.cfg: not a virtual environment
     (plain / "METADATA").write_text("Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1\n")
     monkeypatch.setattr(provision, "editable", lambda *given: pytest.fail(f"installed into {given[0]}"))
-    assert repaired(checkout) == []
+    assert runtime_checkout_env.repair(checkout) == []
     assert all(imported(each).is_relative_to(each.resolve()) for each in (other, managed))
 
 
 def test_a_repair_that_fails_says_why_and_keeps_the_environment(tmp_path, wheels, installer):
     checkout = make_checkout(tmp_path / "checkout", BROKEN)
     environment = make_environment(checkout / ".venv", wheels)
-    [done] = repaired(checkout)
+    [done] = runtime_checkout_env.repair(checkout)
     assert not done.ok and "was not replaced" in done.line and "cannot build this" in done.line and "\n" not in done.line, done.line
     assert imported(environment).is_relative_to(environment.resolve())
 
@@ -196,7 +191,7 @@ def test_an_environment_with_no_interpreter_is_reported(tmp_path, wheels, instal
     checkout = make_checkout(tmp_path / "checkout")
     environment = make_environment(checkout / ".venv", wheels)
     python_of(environment).unlink()
-    [done] = repaired(checkout)
+    [done] = runtime_checkout_env.repair(checkout)
     assert not done.ok and "was not replaced" in done.line, done.line
 
 
