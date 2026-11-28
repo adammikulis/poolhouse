@@ -4,7 +4,9 @@ found by comparing a folder with the copy taken before the work."""
 from __future__ import annotations
 
 import difflib
+import hashlib
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -19,7 +21,7 @@ from poolhouse.coding_workspace import Change, between
 from poolhouse.guard import harnesses
 from poolhouse.isolation import publication
 
-__all__ = ["Edit", "Folder", "carry", "changed", "diff", "edits", "git", "instructs", "listed", "staged"]
+__all__ = ["Edit", "Folder", "carry", "changed", "diff", "edits", "git", "instructs", "listed", "made", "size", "staged", "stamp"]
 
 SHOWN_BYTES = 512 << 10
 """The largest file whose lines a change shows; a larger one, or one that is not text, is only named."""
@@ -27,6 +29,8 @@ FOLDER_BYTES = 512 << 20
 """The most a folder with no sandbox may hold for a copy of it to be taken."""
 CUT = "\n[the change is cut here: read the files themselves]"
 _NAMED = frozenset(publication.fold(each) for each in harnesses.names())
+_ROW = re.compile(r"(?:added|deleted|changed) .*? \((?:\+(\d+) -(\d+)|not shown: [^)]*)\)")
+"""The line `diff` begins with for one file."""
 
 
 def instructs(path: str) -> bool:
@@ -59,6 +63,28 @@ def edits(before: Path, after: Path, changes: Sequence[Change]) -> list[Edit]:
     """``changes`` as files under the two captured folders."""
     return [Edit(name, None if each.before is None else before / name, None if each.after is None else after / name)
             for each, name in ((each, os.fsdecode(each.path)) for each in changes)]
+
+
+def made(box: Any) -> list[Edit]:
+    """What the confinement ``box`` holds changed now, from the project it was given."""
+    captured, _made = staged(box)
+    base = box.session.base
+    return edits(base.directory, captured.directory, changed(base, captured))
+
+
+def stamp(found: Sequence[Edit]) -> str:
+    """One short name for what the changed files ``found`` are now: it differs once any of them, or which they are, does."""
+    digest = hashlib.sha256()
+    for each in sorted(found, key=lambda edit: edit.path):
+        side = each.after
+        if side is None:
+            held = b"-"
+        elif side.is_symlink():
+            held = b"l" + os.fsencode(side.readlink())
+        else:
+            held = (b"x" if side.stat().st_mode & 0o111 else b"f") + hashlib.sha256(side.read_bytes()).digest()
+        digest.update(os.fsencode(each.path) + b"\0" + held + b"\0")
+    return digest.hexdigest()[:16]
 
 
 def _inside(root: Path, name: str) -> Path | None:
@@ -142,6 +168,13 @@ def diff(changes: Sequence[Edit], limit: int = 0) -> str:
         bodies.append("".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in made))
     text = "\n".join(names) + "\n\n" + "".join(bodies)
     return text[:limit] + CUT if limit and len(text) > limit else text
+
+
+def size(text: str) -> str:
+    """How big the change that `diff` gave as ``text`` is: its files and the lines they gained and lost; empty for a text that lists no file."""
+    rows = [found for line in text.split("\n\n", 1)[0].splitlines() if (found := _ROW.fullmatch(line))]
+    added, removed = (sum(int(each.group(side) or 0) for each in rows) for side in (1, 2))
+    return f"{len(rows)} file(s), +{added} -{removed} lines" if rows else ""
 
 
 def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -> bytes:

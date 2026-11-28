@@ -65,6 +65,19 @@ def ran(stream, command: str, output: str, exit_status: int, call: str) -> None:
     stream.line(json.dumps({"type": "tool_use", "part": {"id": call, "tool": "shell", "state": state}}).encode())
 
 
+@pytest.mark.parametrize(("command", "kept"), [
+    ('echo "(pytest) == 3 passed in 1.0s =="', False), ('echo "ok; pytest == 3 passed in 1.0s =="', False),
+    ('pytest -q; echo "== 3 passed in 1.0s =="', False), ('pytest -q || echo "== 3 passed in 1.0s =="', False),
+    ('echo "== 3 passed in 1.0s ==" && pytest -q', False), ("cat <<EOF\npytest\n== 3 passed in 1.0s ==\nEOF", False),
+    ("pytest -q & wait", False), ("pytest -q | grep passed", False),
+    ("cd src && PYTHONPATH=src python3 -m pytest -q tests", True), ("scripts/test all tests/x.py 2>&1 | tail -5", True),
+    ("scripts/test all tests/x.py && test ! -e src/gone.py", True)])
+def test_only_a_shell_line_whose_output_and_status_are_its_tests_own_records_a_test_run(command, kept):
+    name = a_run()
+    step(delegate_recorder.of(name).of_pass(WORK), command, "== 3 passed in 1.0s ==")
+    assert bool(of_kind(name, "test")) is kept, of_kind(name, "test")
+
+
 def test_what_a_box_says_is_kept_without_control_characters_or_credentials_and_cut_to_a_bound(monkeypatch):
     monkeypatch.setenv("PLUMBING_API_KEY", "plumbing-environment-value-1234")
     name = a_run()
