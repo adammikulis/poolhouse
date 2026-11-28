@@ -12,7 +12,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from poolhouse.files import read_json, write_json
 from poolhouse.graph.concerns import concerns
 
 #: what a request that arrived as a sentence in the chat is called in the review list
@@ -153,27 +152,3 @@ def from_chat(text: str, graph: Mapping[str, Any], client: Any, *, at: str = "",
                "text": " ".join(str(text).split())[:2000], "targets": []}
     k = key(request)
     return k, propose([request], graph, client)[k]
-
-
-def load_or_build(requests_path: Path, proposals_path: Path, graph: Mapping[str, Any],
-                  *, model: Path | str, lease: Mapping[str, Any], n_predict: int,
-                  log: Callable[[str], Any] = lambda _: None) -> dict[str, Any]:
-    """Propose for anything on disk not proposed for yet, writing the proposals back.
-    No pending request means no server is put up."""
-    requests = read_requests(requests_path)
-    done = read_json(proposals_path, {})
-    pending = [r for r in requests if key(r) not in done]
-    if not pending:
-        log(f"requests: {len(requests)} on file, none new")
-        return done
-
-    from poolhouse.client import Client, Request, Transport
-    from poolhouse.serve import serve
-
-    log(f"requests: {len(pending)} to read")
-    with serve(str(model), **lease, reason=f"graph requests read by {Path(str(model)).name}") as server:
-        client = Client(server.base_url, request=Request(slot=0, n_predict=n_predict),
-                        transport=Transport(timeout=300))
-        out = propose(pending, graph, client, done=done, log=log)
-    write_json(proposals_path, out)
-    return out
