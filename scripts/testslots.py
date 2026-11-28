@@ -9,6 +9,7 @@ import os
 import secrets
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -51,6 +52,8 @@ class WaitExpired(TimeoutError):
 
 EXPORT_LEASE = contextvars.ContextVar("export_test_lease", default=True)
 CHECK_CANCELLED = contextvars.ContextVar("check_test_cancelled", default=lambda: None)
+RUN_AGE = contextvars.ContextVar("test_run_age", default=None)
+"""The `RunAge` of the run the caller's leases belong to, or None for a lease on its own; set by `aging`."""
 
 def slots_dir() -> Path:
     d = Path(os.environ.get("DEV_TEST_SLOTS_DIR") or Path.home() / ".cache" / "dev-test-slots")
@@ -376,6 +379,31 @@ def _agent_from_env() -> dict[str, str]:
     return {k: str(data[k]) for k in ("id", "parent", "job") if isinstance(data, dict) and data.get(k)}
 
 
+@dataclass
+class RunAge:
+    """The seconds one run has waited for workers, shared by all its requests.
+
+    A request's age at its grant is what the run had waited when the request was made plus the request's own wait. The run
+    keeps the greatest, so requests that wait side by side are counted once."""
+
+    waited: float = 0.0
+    guard: threading.Lock = field(default_factory=threading.Lock)
+
+    def reach(self, seconds: float) -> None:
+        with self.guard:
+            self.waited = max(self.waited, seconds)
+
+
+@contextlib.contextmanager
+def aging(run: RunAge | None = None) -> Iterator[None]:
+    """Make the leases taken inside belong to one run (``run``, or a new one): each starts as old as the run and ages it."""
+    token = RUN_AGE.set(run or RunAge())
+    try:
+        yield
+    finally:
+        RUN_AGE.reset(token)
+
+
 def _request(want: int, minimum: int | None, label: str, run_class: str) -> tuple[int, int, dict]:
     """The clamped worker range of a lease request and the record that publishes it."""
     auto = int(want) <= 0
@@ -387,7 +415,17 @@ def _request(want: int, minimum: int | None, label: str, run_class: str) -> tupl
     record = {"label": label, "pid": os.getpid(), "want": want, "minimum": minimum, "granted": 0, "since": time.time(),
               "version": policy.VERSION, "class": run_class, "estimate": _env_estimate(), "token": secrets.token_hex(24),
               "agent": _agent_from_env()}
+    run = RUN_AGE.get()
+    record["run_waited"] = 0.0 if run is None else run.waited
+    record["estimate"] = policy.carried(record, record["run_waited"])
     return want, minimum, record
+
+
+def _granted(record: dict, workers: int, waited: float) -> Lease:
+    """The lease of a granted request; its run, if it has one, is now as old as the request."""
+    if run := RUN_AGE.get():
+        run.reach(record["run_waited"] + waited)
+    return Lease(workers, waited)
 
 
 @dataclass
@@ -608,7 +646,7 @@ def lease(want: int, minimum: int | None = None, label: str = "tests", say=lambd
                     f"{len(ahead)} run(s) ahead{': ' + ', '.join(map(str, ahead)) if ahead else ''}")
             time.sleep(FAST_S if owned is not None and owned[1] else SLOW_S)
         with _lease_environment(path, me["token"]):
-            yield Lease(granted, time.monotonic() - t0)
+            yield _granted(me, granted, time.monotonic() - t0)
     finally:
         _release(d, path, held.fd)
 

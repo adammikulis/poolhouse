@@ -312,6 +312,16 @@ def test_stopping_a_delegate_that_reads_a_project_never_removes_the_project(lead
     assert (project / "source.py").exists()
 
 
+def test_a_stop_says_in_the_record_who_stopped_the_delegate_and_why_when_it_is_told(lead_node, detached):
+    node, lead, project = lead_node
+    started("--task", "read", "--project", str(project))
+    started("--task", "read again", "--project", str(project))
+    told, untold = agent_names(node, lead)
+    why = "stopped by the card runner, since port 8080 is in use by the app's chat"
+    assert delegate.main(["stop", told, "--why", why]) == 0 and delegate.main(["stop", untold]) == 0
+    assert [store.status(name)["detail"] for name in (told, untold)] == [why, "stopped by the lead"]
+
+
 def test_an_unknown_delegate_is_refused_with_the_command_that_lists_them(lead_node, capsys):
     for action in ("status", "result", "stop"):
         assert delegate.main([action, "nobody"]) == 2

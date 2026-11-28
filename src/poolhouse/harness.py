@@ -94,6 +94,9 @@ class Answer:
     """For a delegate with no sandbox, whether any writing call went through."""
     review: Any = None
     """For a delegate whose work was self-checked, what that came to (`delegate_review.Outcome`); None for one that was not."""
+    ended: str = ""
+    """Why a delegate's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
+    may be unfinished."""
 
 
 class Harness:
