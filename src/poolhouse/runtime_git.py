@@ -40,6 +40,11 @@ def git(checkout: Path, *words: str, check: bool = True) -> str:
     """Run git in a checkout and return stdout."""
     done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(checkout), *words], capture_output=True, text=True, timeout=60, env=environment())
     if check and done.returncode:
+        if "dubious ownership" in done.stderr:
+            # never passed over (`safe.directory`): what another account can change would become this account's runtime
+            raise DeployError(f"{checkout} belongs to another account of this computer (on Windows also: the Administrators group, "
+                              "when it was cloned from an elevated shell), so its code is not run as this one: clone it as this "
+                              "account, or take ownership of it as this account")
         raise DeployError(f"git {words[0]} failed: {(done.stderr or done.stdout).strip()[:300]}")
     return done.stdout.strip() if done.returncode == 0 else ""
 

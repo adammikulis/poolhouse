@@ -88,3 +88,14 @@ def test_compute_commands_run_in_the_compute_module(monkeypatch):
     monkeypatch.setattr(compute_cli, "cmd_plan", lambda args: calls.append((args.users, args.context, args.apply)) or 3)
     assert pool_cli.main(["plan", "--users", "2", "--context", "4096", "--apply"]) == 3
     assert calls == [(2, 4096, True)]
+
+
+def test_a_device_with_no_node_yet_is_told_in_one_line_what_builds_it(monkeypatch, capsys):
+    from poolhouse import node_binary, pool_cli
+
+    def join(host, code, **kwargs):
+        raise node_binary.NodeBinaryError("no runtime is selected, so there is no node binary to start")
+    monkeypatch.setattr(pool_cli.pool, "join", join)
+    assert pool_cli.main(["join", "join-code", "--host", "device.invalid"]) == 1
+    said = capsys.readouterr().out.strip()
+    assert "\n" not in said and "Traceback" not in said and "poolhouse device-setup" in said

@@ -8,7 +8,7 @@ import os
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
-from poolhouse import errors, node_join
+from poolhouse import errors, node_binary, node_join
 from poolhouse.api import pool
 from poolhouse.fleet import compute_cli
 from poolhouse.fleet.onboard.cli import add_service_commands, run as run_service
@@ -91,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in ("bootstrap", "share", "fetch", "signing"):
             return run_service(args)
         result = _structured(execute(args))
+    except node_binary.NodeBinaryError as exc:
+        said = f"this device has no node to start yet ({exc}): `poolhouse device-setup` builds it, and needs no administrator for that"
+        say(json.dumps({"error": said}) if args.json else said)
+        return 1
     except errors.Error as exc:
         result = {"error": str(exc)}
         if isinstance(exc, pool.Refusal):
