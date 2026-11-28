@@ -35,8 +35,9 @@ UNREADABLE = "The body is not one JSON object with each field once."
 BUSY = "This machine is reading as many large requests as it has room for; ask again in a moment."
 TRANSCRIPTIONS = ("/v1/audio/transcriptions", "/audio/transcriptions")
 LARGE = 1 << 18
-"""A relayed body past this many bytes is read one at a time: reading JSON takes many times its size in memory."""
+"""A relayed body past this many bytes is read one at a time: reading JSON takes many times its size in memory. Chosen, with no measurement."""
 WAIT_SECONDS = 20.0
+"""How long such a body waits to be read before the relay answers it 429. Chosen, with no measurement."""
 _READING = threading.BoundedSemaphore(1)
 
 
