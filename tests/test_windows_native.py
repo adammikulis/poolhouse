@@ -74,3 +74,20 @@ def test_the_installer_adds_and_removes_exactly_those_rules_on_private_networks(
     assert set(re.findall(r'delete rule name="([^"]+)"', script)) == {name for name, _, _ in WANTED}
     config = json.loads((ROOT / "app" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
     assert config["bundle"]["windows"]["nsis"]["installerHooks"] == "windows/hooks.nsh"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the calls are Windows's")
+def test_a_process_windows_does_not_contain_is_not_counted_as_confined():
+    from poolhouse.sandbox import confinement
+
+    assert confinement.confined() is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the owner and access list are Windows's")
+def test_a_folder_this_process_made_is_made_the_accounts_alone(tmp_path):
+    from poolhouse import windows_private
+
+    folder = tmp_path / "private"
+    folder.mkdir()
+    windows_private.restrict(folder)
+    assert windows_private.problem(folder) == ""

@@ -41,7 +41,17 @@ jobs:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
 
+      - name: what Windows itself answers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32 packaging huggingface_hub playwright
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_windows_serving.py tests/test_windows_native.py tests/test_windows_firewall.py tests/test_packaged_app.py tests/test_node_windows.py tests/test_sandbox_windows_backend.py -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "the Windows tests failed" }
+
       - name: build the installer
+        if: ${{ !cancelled() }}
         run: |
           python -m pip install --upgrade pip build
           python packaging/build.py --bundle
@@ -53,15 +63,6 @@ jobs:
           path: dist/bundle/*-setup.exe
           if-no-files-found: error
           retention-days: 7
-
-      - name: what Windows itself answers
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32 packaging huggingface_hub playwright
-          $env:PYTHONPATH = "src"
-          python -m pytest tests/test_windows_serving.py tests/test_windows_native.py tests/test_windows_firewall.py tests/test_packaged_app.py tests/test_node_windows.py -q -n 0 -p no:cacheprovider
-          if ($LASTEXITCODE -ne 0) { throw "the Windows tests failed" }
 
       - name: install it and use it
         if: ${{ !cancelled() }}
