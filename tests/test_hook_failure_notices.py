@@ -355,6 +355,21 @@ def test_a_pass_that_runs_out_of_time_keeps_what_it_read_and_the_next_goes_on(se
     assert all(f"claude-{letter} " in heard for letter in "abc"), heard
 
 
+def test_a_line_longer_than_a_pass_is_stepped_over_while_other_files_grow(session, tmp_path):
+    reader, state = load("hook_failures"), tmp_path / "state"
+    event = {"session_id": SESSION, "transcript_path": str(session)}
+    reader.PASS_BYTES = 10_000
+    append(child(session), "x" * 25_000 + "\n", crash(name="claude-after"))
+    heard = ""
+    for _ in range(6):
+        append(session, "y" * 100 + "\n")  # the session's own is read first and leaves less than a whole pass
+        text, commit = reader.pending(event, state)
+        commit()
+        heard += text
+    kept = json.loads(reader.record_file(state, event).read_text())
+    assert "claude-after" in heard and kept["offsets"][str(child(session))] == child(session).stat().st_size, kept["offsets"]
+
+
 def test_many_moderately_long_lines_are_all_read_and_then_not_again(session):
     append(session, *(crash(stderr=f"ValueError: unknown ids {i} " + "ab.cd." * 600) for i in range(60)))
     assert "60 times" in told(session, limit=LIMIT_S)

@@ -258,6 +258,8 @@ def new_lines(path: Path, offset: int | None, allowed: int) -> tuple[list[bytes]
     with path.open("rb") as handle:
         handle.seek(offset)
         data = handle.read(min(allowed, size - offset))
+        if b"\n" not in data:  # longer than what other files left of this pass: read as much as a whole pass may
+            data += handle.read(max(0, min(PASS_BYTES, size - offset) - len(data)))
     end = data.rfind(b"\n")
     if end < 0:  # a line longer than a whole pass is stepped over; one still being written is read again
         reached = offset + len(data) if len(data) >= PASS_BYTES else offset
