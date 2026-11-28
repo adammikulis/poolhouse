@@ -38,6 +38,9 @@ of its own when this was measured and is now `#audit` entries in the signed log 
 - `worktree_lifecycle.remember` reads first and writes only when the merged record differs.
 - Tests: `tests/test_disk_writes.py` (unchanged input leaves the file byte and mtime identical;
   a changed input is still recorded).
+- The edit guard's index (`scripts/hooks/guard_index.py`, rank 5) holds one line per source file,
+  appends only the lines of changed files, copies a new checkout's lines from another index and
+  deletes an index nobody wrote for 14 days (`tests/test_edit_guard.py`).
 
 ## Kept (not weakened)
 
@@ -47,10 +50,5 @@ fsync and promote on a real change.
 
 ## What remains
 
-- `scripts/hooks/claude-edit-guard` rebuilds and rewrites its whole index (4.5 s, 0.75 MB) after
-  any `src/poolhouse` edit. The fix is an index keyed on `HEAD` plus a per-file (mtime, size) table,
-  re-parsing only changed files in memory and rewriting only when `HEAD` moves, and pruning cache
-  files of removed worktrees. Agents may not edit the guard (PROTECTED in the guard itself), so
-  this is the owner's change.
 - Bytes per SQLite/ladybug touch need `fs_usage` under sudo to quantify.
 - Heartbeat interval for task leases (`HEARTBEAT_S`) was not changed; liveness semantics need a decision.
