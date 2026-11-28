@@ -138,8 +138,8 @@ class Host:
     reexec: Callable[[], None] = cards_keep.reexec
     serve: Callable[[], str] = cards_keep.serve
     unserve: Callable[[], str] = cards_keep.unserve
-    lease: Callable[[], str] = cards_keep.own_lease
-    """The broker lease the runner holds for the card model's server (`cards_keep.serve`); empty for none."""
+    hold: Callable[[], Any] = cards_keep.own_hold
+    """The runner's own hold on the card model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
     remember: Callable[[dict[str, Any]], object] = cards_keep.served_shape
     land: Callable[[Path], list[str]] = cards_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
@@ -345,14 +345,19 @@ def _serving(host: Host) -> tuple[str, str]:
     return "", ""
 
 
-def _wanted_elsewhere(host: Host, lease: str) -> str:
+def _mine(hold: Any) -> set[int]:
+    """The processes of the runner's own ``hold``: its holder, by whose pid the broker's queue and claims name it."""
+    return {int(hold.pid)} if hold is not None and hold.pid else set()
+
+
+def _wanted_elsewhere(host: Host, hold: Any) -> str:
     """Who besides the runner wants the device now: a claim or a wait for one, a measurement, a request that waits, or any ask in the broker's
-    queue but the runner's own (its ``lease``), the card model in another shape too. Empty for nobody."""
+    queue but the runner's own (its holder's pid, or the broker lease it was granted), the card model in another shape too. Empty for nobody."""
     if host.measuring() is not None:
         return "a measurement holds the device"
     status = host.status()
-    asks = [ask for ask in status.get("queue") or [] if not lease or ask.get("lease") != lease]
-    return _others({**status, "queue": asks, "servers": []}, set())
+    asks = [ask for ask in status.get("queue") or [] if ask.get("pid") not in _mine(hold) and not (hold.lease and ask.get("lease") == hold.lease)]
+    return _others({**status, "queue": asks, "servers": []}, _mine(hold))
 
 
 def _own_check(asking: dict[str, Any]) -> bool:
@@ -423,13 +428,16 @@ def _not_free(host: Host) -> tuple[str, str]:
     try:
         if host.measuring() is not None:
             return _taken(host, "a measurement holds the device")
+        hold = host.hold()
+        if hold is not None and hold.status != "ready":   # its own ask, queued or loading, is nobody else's use
+            return f"the card model the runner asked for is {hold.status}", ""
         status = host.status()
-        if why := _others(status, set()):
+        if why := _others(status, _mine(hold)):
             return _taken(host, why)
         model, url = _serving(host)
         if model and not host.takes(model):
             return f"the server of {model} is not one a delegate takes as it stands, and the runner never starts another", ""
-        if not model and not status.get("servers") and not host.servers() and not host.lease():
+        if not model and not status.get("servers") and not host.servers() and hold is None:
             return "", SERVE
         if not model:
             return (f"{host.model} is not being served with room for a card's session, and another server is up or the runner's own is coming; "
@@ -560,7 +568,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     if host.code() != host.started:
         return "update", f"new code is installed ({host.code()}); the runner starts again on it"
     with contextlib.suppress(*UNAVAILABLE):
-        if (lease := host.lease()) and (why := _wanted_elsewhere(host, lease) or _nothing_to_run(root, host)):
+        if (hold := host.hold()) and (why := _wanted_elsewhere(host, hold) or _nothing_to_run(root, host)):
             return "serving", f"{host.unserve()}, since {why}"
     if why := held(root, cards_ledger.read(root)):
         return "held", f"held: {why}"

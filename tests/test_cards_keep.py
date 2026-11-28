@@ -4,14 +4,18 @@ each live lead once what waits for one, and remembers the shape of the card mode
 
 from __future__ import annotations
 
+import os
+import time
 import types
 from pathlib import Path
 
 from cards_kit import card, committed, git, project
 from test_cards_run import release
 
-from poolhouse import cards_keep, cards_ledger, jobs
+from poolhouse import cards_keep, cards_ledger, files, jobs
 from poolhouse.cli import daemon as daemon_cli
+from poolhouse.serve import holding
+from poolhouse.serve.process import started_at
 
 
 class Board:
@@ -79,6 +83,32 @@ def test_the_code_a_runner_from_a_checkout_runs_is_its_commit_a_packed_ref_too(t
     git(source, "pack-refs", "--all")
     monkeypatch.setattr(cards_keep.paths, "source_checkout", lambda: source)
     assert cards_keep.code() == f"source {made}"
+
+
+def test_the_runners_hold_is_found_by_its_own_id_with_its_holders_pid_and_given_back_by_that_id(monkeypatch):
+    """The record `holding.up` keeps, as it keeps it; the hold's id is no broker lease."""
+    pid = os.getpid()
+    made = holding.Hold(id=os.urandom(4).hex(), shape="shape", model="Flash.gguf", context=262_144, parallel=1, status="queued", pid=pid,
+                        started=started_at(pid) or 0.0, since=time.time())
+    holding._write(made)
+    files.write_json(cards_ledger.folder() / cards_keep.SERVED, {"hold": made.id})
+    found = cards_keep.own_hold()
+    assert found is not None and (found.id, found.pid, found.lease) == (made.id, pid, "")
+    downed: list[str] = []
+    monkeypatch.setattr(cards_keep.public, "down", lambda target: downed.append(target) or [target])
+    assert cards_keep.unserve() == f"gave back its hold {made.id}" and downed == [made.id] and cards_keep.unserve() == ""
+    files.write_json(cards_ledger.folder() / cards_keep.SERVED, {"hold": "0badc0de"})
+    assert cards_keep.own_hold() is None and cards_keep.unserve() == "", "a hold whose holder is gone is forgotten"
+
+
+def test_the_runners_server_is_given_back_by_its_holder_once_unused(monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms: seen.append(terms) or types.SimpleNamespace(
+        lease="1a2b3c4d", model=model, state="queued"))
+    monkeypatch.setattr(cards_keep, "served_shape", lambda: {"model": "Flash.gguf", "context": 262_144, "parallel": 1})
+    cards_keep.serve()
+    [terms] = seen
+    assert terms.idle_s == cards_keep.HOLD_IDLE_S > 0 and not terms.wait, "a runner that ends or is held leaves nothing up for long"
 
 
 def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch):

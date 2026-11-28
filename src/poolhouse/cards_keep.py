@@ -26,9 +26,10 @@ from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
-from poolhouse.serve import public
+from poolhouse.serve import holding, public
 
-__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "reexec", "runner_session", "serve", "served_shape", "unserve", "wanted"]
+__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
+           "wanted"]
 
 HARNESS = "cards-runner"
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
@@ -37,6 +38,8 @@ LOW = 2
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
+HOLD_IDLE_S = 15 * 60.0
+"""How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
 NOTICE_KIND = "task"
 
 
@@ -91,27 +94,35 @@ def serve() -> str:
     window), held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against
     the device's memory and queues it when memory is short; it is the one server start, never a second compute job. What came of it."""
     shape = served_shape() or {"model": harnessing.default_model(), "context": harnessing.PREFERRED_WINDOW, "parallel": 1}
-    held = public.up(str(shape["model"]), context=int(shape.get("context") or 0), parallel=int(shape.get("parallel") or 0), wait=False,
-                     reason="the card runner: a card is ready and the device has been unused")
-    files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "lease": held.lease})
-    return f"asked the broker for {held.model}: {held.state}"
+    terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, reason="the card runner: a card is ready and nobody else asks for the device")
+    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms)
+    files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
+    return f"asked the broker for {made.model}: {made.state}"
 
 
-def own_lease() -> str:
-    """The lease `serve` took and has not given back; empty for none."""
+def _kept_hold() -> str:
     kept = files.read_json(_served_file(), {})
-    return str(kept.get("lease") or "") if isinstance(kept, dict) else ""
+    return str(kept.get("hold") or "") if isinstance(kept, dict) else ""
+
+
+def own_hold() -> holding.Hold | None:
+    """The hold `serve` took, while its holder runs: its own ``id`` (which `unserve` gives back), its holder's ``pid`` (what the broker's queue
+    and claims name it by) and, once granted, the broker's ``lease``. None for none; a hold whose holder has ended is forgotten."""
+    ident = _kept_hold()
+    found = next((each for each in holding.holds() if each.id == ident), None) if ident else None
+    if ident and found is None:
+        files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": ""})
+    return found
 
 
 def unserve() -> str:
-    """Give back the lease `serve` took, so whoever waits for the device has it; empty when the runner holds none."""
-    kept = files.read_json(_served_file(), {})
-    lease = str(kept.get("lease") or "") if isinstance(kept, dict) else ""
-    if not lease:
+    """Give back the hold `serve` took, so whoever waits for the device has it; empty when the runner holds none."""
+    ident = _kept_hold()
+    if not ident:
         return ""
-    public.down(lease)
-    files.write_json(_served_file(), {**kept, "lease": ""})
-    return f"gave back its lease {lease}"
+    public.down(ident)
+    files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": ""})
+    return f"gave back its hold {ident}"
 
 
 def _leads(session: Any) -> list[str]:
