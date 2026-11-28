@@ -121,7 +121,7 @@ def test_the_refusal_names_every_gate_it_would_loosen_in_plain_words(strict):
         loosening(["runtime", "autostart.install"], env=LEAD)
     said = str(raised.value)
     assert "runtime.deploy" in said and "autostart.install" in said and "chat.policy" not in said
-    assert "deploy a new runtime build on this device" in said and "outside the agent" in said
+    assert "pin or unpin this device's runtime build" in said and "outside the agent" in said
 
 
 def test_the_audit_row_of_a_loosening_names_the_gates_and_who_ran_it(strict):

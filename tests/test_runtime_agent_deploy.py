@@ -1,8 +1,10 @@
-"""An agent acting on the owner's order deploys the runtime only while the `runtime.deploy` gate is delegated.
+"""`ensure` of a published tip and `restart-host` are attributed and audited, never refused for lack of a person, a lead agent or a session.
+A `rollback` by a process an agent started needs the node to authenticate that agent (revived from its native session id first); a
+person's, or any process no agent started, needs none.
 
-Each test runs the real `poolhouse runtime` command in-process as an agent-started process against a temporary
-git checkout and a temporary runtimes root; only the wheel build is replaced by the deploy tests' fake builder, and the activity log
-(silent under test) by a list that keeps what the command asked it to record.
+Each test runs the real `poolhouse runtime` command in-process against a temporary git checkout and a temporary runtimes root, with
+no board and no node unless it names one; only the wheel build is replaced by the deploy tests' fake builder, and the activity log
+(silent under test) by a list that keeps what the command asked it to record. `pin` and `unpin` keep the `runtime.deploy` gate.
 """
 
 from __future__ import annotations
@@ -10,12 +12,20 @@ from __future__ import annotations
 import os
 from types import SimpleNamespace
 
-import authority_kit
 import pytest
-from test_runtime_deploy import agent, builder, commit, world  # noqa: F401
+from test_runtime_deploy import agent, board_world, builder, commit, world  # noqa: F401
 
-from poolhouse import authority, jobs, runtime_cli, runtime_deploy, runtime_store, runtime_trust
+from poolhouse import (
+    authority,
+    jobs,
+    node_launch,
+    runtime_cli,
+    runtime_deploy,
+    runtime_store,
+    runtime_trust,
+)
 from poolhouse.activity import writer
+from poolhouse.board import credentials
 from poolhouse.board.session import AGENT_ENV
 
 pytestmark = pytest.mark.slow
@@ -25,7 +35,7 @@ RECORDS: list[SimpleNamespace] = []
 
 @pytest.fixture
 def lead(world, monkeypatch):  # noqa: F811
-    """The deploy world as a lead agent's process: marked, naming the recorded checkout, building with the fake builder."""
+    """The deploy world as an agent-started process: marked, naming the recorded checkout, building with the fake builder."""
     repo, launchers, _ = world
     monkeypatch.setenv("CLAUDECODE", "1")
     # the scrub of POOLHOUSE_HOME has its own tests (test_runtime_trust); here the state root must stay the temporary one
@@ -35,10 +45,20 @@ def lead(world, monkeypatch):  # noqa: F811
     runtime_store.write_state({"checkout": str(repo), "launchers": str(launchers)})
     RECORDS.clear()
     monkeypatch.setattr(writer, "record", lambda kind, **said: RECORDS.append(SimpleNamespace(kind=kind, **said)) or True)
+    monkeypatch.setattr(runtime_cli.node_launch, "swap", lambda **kw: {"action": "idle", "detail": "no node runs in this test"})
     fake = {"build": builder()}
     real = runtime_deploy.ensure
     monkeypatch.setattr(runtime_deploy, "ensure", lambda plan, **kw: real(plan, builder=fake["build"], **kw))
     return repo, launchers, fake
+
+
+@pytest.fixture
+def board_lead(board_world, agent, workspace_node, lead, monkeypatch):  # noqa: F811
+    """`lead` on a board whose agent the node knows: a marked process that names its session in the environment alone.
+
+    The board (and with it the state root the node's folder gives) comes first: `lead` records the source checkout under it."""
+    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    return lead
 
 
 def deploys():
@@ -49,55 +69,111 @@ def selected():
     return runtime_store.selection().get("commit", "")
 
 
-def test_a_delegated_agent_s_ensure_deploys_and_is_audited_with_the_agent(lead, agent, capsys):  # noqa: F811
+def test_an_agent_s_ensure_deploys_and_is_audited_as_an_agent_whose_name_no_session_vouches_for_and_asks_no_authority(lead, monkeypatch, capsys):
     repo, _, _ = lead
+    monkeypatch.setenv(AGENT_ENV, "runtime-agent")
     head = commit(repo, "a")
-    assert runtime_cli.main(["ensure"]) == 0, capsys.readouterr().err
+    assert runtime_cli.main(["ensure"]) == 0, capsys.readouterr().out
     assert selected() == head
     [entry] = deploys()
-    assert (entry.outcome, entry.meta["command"], entry.meta["agent"]) == ("switched", "ensure", agent.name)
-    assert entry.meta["person"] is False and entry.meta["authority"] == authority.DELEGATED
-    used = [row for row in authority.audit_rows() if row["event"] == "authority.use"]
-    assert [(row["gate"], row["agent"]) for row in used] == [("runtime.deploy", agent.name)] * 2
+    assert (entry.outcome, entry.meta["command"]) == ("switched", "ensure")
+    assert entry.meta["person"] is False and entry.meta["caller"] == "agent"
+    assert (entry.actor, entry.meta["agent"]) == ("agent:unavailable", ""), "a name the process claims is a label, never the actor"
+    assert not [row for row in authority.audit_rows() if row["event"] == "authority.use"]
 
 
-def test_an_agent_is_refused_while_the_gate_is_the_person_s_and_nothing_is_built(lead, agent, capsys):  # noqa: F811
+def test_an_agent_with_no_session_deploys_and_is_audited_without_a_name(lead, monkeypatch):
+    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    head = commit(repo, "a")
+    assert runtime_cli.main(["ensure"]) == 0 and selected() == head
+    [entry] = deploys()
+    assert (entry.outcome, entry.meta["agent"], entry.meta["caller"], entry.actor) == ("switched", "", "agent", "agent:unavailable")
+
+
+def test_the_gate_being_the_person_s_refuses_nothing_and_the_selection_moves(lead):
     repo, _, _ = lead
     commit(repo, "a")
-    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
-    assert runtime_cli.main(["ensure"]) == 1
-    assert "refused to an agent" in (said := capsys.readouterr().err) and "the gate runtime.deploy is held back from agents" in said, said
-    assert selected() == "" and not runtime_store.candidates()
-    [entry] = deploys()
-    assert (entry.outcome, entry.meta["command"]) == ("refused", "ensure") and entry.meta["agent"] == agent.name
+    authority.set_state(["ALL"], authority.PERSON, by="lead")
+    head = commit(repo, "b")
+    assert runtime_cli.main(["ensure"]) == 0 and selected() == head
+    assert [entry.outcome for entry in deploys()] == ["switched"]
 
 
-def test_revoking_the_delegation_refuses_the_next_deploy_and_keeps_the_selection(lead):
+def test_a_person_rolls_back_without_an_agent_and_asks_no_authority(lead, monkeypatch):
     repo, _, _ = lead
-    first = commit(repo, "a")
-    assert runtime_cli.main(["ensure"]) == 0
-    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
-    commit(repo, "b")
-    assert runtime_cli.main(["ensure"]) == 1
-    assert selected() == first
-    authority_kit.delegate(["runtime.deploy"])
-    assert runtime_cli.main(["ensure"]) == 0 and selected() != first
-
-
-def test_rollback_follows_the_same_gate(lead):
-    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
     first = commit(repo, "a")
     runtime_cli.main(["ensure"])
     commit(repo, "b")
     runtime_cli.main(["ensure"])
-    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
-    assert runtime_cli.main(["rollback"]) == 1 and selected() != first
-    authority_kit.delegate(["runtime.deploy"])
+    second = selected()
+    authority.set_state(["ALL"], authority.PERSON, by="lead")
+    monkeypatch.delenv("CLAUDECODE")  # nothing marks this process as an agent's
+    assert runtime_cli.main(["rollback"]) == 0 and selected() == first != second
+    assert [e.meta["command"] for e in deploys()].count("rollback") == 1
+
+
+def test_an_agent_started_process_that_cannot_be_authenticated_cannot_roll_back(lead, monkeypatch):
+    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    commit(repo, "a")
+    runtime_cli.main(["ensure"])
+    commit(repo, "b")
+    runtime_cli.main(["ensure"])
+    now = selected()
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
+
+
+def two_builds(repo):
+    """Deploy two commits, one after the other; the first one's commit."""
+    first = commit(repo, "a")
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    commit(repo, "b")
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    return first
+
+
+def test_an_authenticated_lead_rolls_back_and_is_audited_by_name(board_lead, agent):  # noqa: F811
+    repo, _, _ = board_lead
+    first = two_builds(repo)
     assert runtime_cli.main(["rollback"]) == 0 and selected() == first
-    assert [e.meta["command"] for e in deploys()].count("rollback") == 2
+    last = deploys()[-1]
+    assert (last.meta["command"], last.outcome, last.actor, last.meta["agent"]) == ("rollback", "switched", f"agent:{agent.name}", agent.name)
 
 
-def test_a_failed_smoke_under_a_delegated_deploy_leaves_the_selection_alone(lead):
+def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_and_rolls_back(board_lead, agent, workspace_node, monkeypatch):  # noqa: F811
+    repo, _, _ = board_lead
+    first = two_builds(repo)
+    credentials.forget(workspace_node.state, workspace_node.board, agent.name)
+    monkeypatch.setenv("POOLHOUSE_SESSION_ID", agent.session)
+    monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
+    assert runtime_cli.main(["rollback"]) == 0 and selected() == first
+    assert deploys()[-1].actor == f"agent:{agent.name}"
+
+
+def test_a_lead_the_node_does_not_know_and_names_no_native_session_cannot_roll_back(board_lead, agent, workspace_node):  # noqa: F811
+    repo, _, _ = board_lead
+    two_builds(repo)
+    now = selected()
+    credentials.forget(workspace_node.state, workspace_node.board, agent.name)
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
+
+
+def test_a_process_that_only_names_a_subagent_cannot_roll_back(lead, monkeypatch):
+    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    two_builds(repo)
+    now = selected()
+    monkeypatch.delenv("CLAUDECODE")
+    monkeypatch.setenv(authority.SUBAGENT_ENV, "helper")
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
+
+
+def test_a_failed_smoke_under_an_agent_s_deploy_leaves_the_selection_alone(lead):
     repo, _, fake = lead
     launchers = runtime_cli._launchers("")
     first = commit(repo, "a")
@@ -110,13 +186,13 @@ def test_a_failed_smoke_under_a_delegated_deploy_leaves_the_selection_alone(lead
     assert deploys()[-1].outcome == "failed"
 
 
-def test_a_process_no_agent_started_is_not_gated(lead, monkeypatch):
+def test_a_process_no_agent_started_is_audited_as_unattended(lead, monkeypatch):
     repo, _, _ = lead
     head = commit(repo, "a")
     monkeypatch.delenv("CLAUDECODE")
-    monkeypatch.delenv(AGENT_ENV)
-    authority.set_state(["ALL"], authority.PERSON, by="lead")
+    monkeypatch.delenv(AGENT_ENV, raising=False)
     assert runtime_cli.main(["ensure"]) == 0 and selected() == head
+    assert deploys()[-1].meta["caller"] == "unattended" and deploys()[-1].meta["person"] is False
 
 
 def the_background_start(monkeypatch):
@@ -131,19 +207,19 @@ def the_background_start(monkeypatch):
     return asked
 
 
-def test_a_lead_with_no_session_refreshes_to_a_published_commit_in_the_background_as_the_system(lead, agent, monkeypatch, capsys):  # noqa: F811
+def test_a_lead_with_no_session_refreshes_to_a_published_commit_in_the_background_as_the_system(lead, monkeypatch, capsys):
     repo, _, _ = lead
     first = commit(repo, "a")
     assert runtime_cli.main(["ensure"]) == 0 and selected() == first
     head = commit(repo, "b")
     for name in (AGENT_ENV, "POOLHOUSE_BOARD"):
-        monkeypatch.delenv(name)
+        monkeypatch.delenv(name, raising=False)
     asked = the_background_start(monkeypatch)
-    assert runtime_cli.main(["ensure", "--background", "--now"]) == 0, capsys.readouterr().err
-    assert asked["module"] == "poolhouse.runtime_cli" and not set(runtime_trust.IDENTITY) & asked["env"].keys(), "the build carries no agent"
+    assert runtime_cli.main(["ensure", "--background"]) == 0, capsys.readouterr().err
+    assert asked["module"] == "poolhouse.runtime_cli" and not set(runtime_cli.IDENTITY) & asked["env"].keys(), "the build carries no agent"
     assert os.environ["CLAUDECODE"] == "1", "and the command that started it keeps its own environment"
     assert "--agent" not in asked["argv"] and selected() == first
-    for name in runtime_trust.IDENTITY:
+    for name in runtime_cli.IDENTITY:
         monkeypatch.delenv(name, raising=False)
     RECORDS.clear()
     assert runtime_cli.main(asked["argv"]) == 0 and selected() == head
@@ -151,15 +227,15 @@ def test_a_lead_with_no_session_refreshes_to_a_published_commit_in_the_backgroun
     assert (entry.actor, entry.outcome, entry.meta["agent"]) == ("system:runtime", "switched", "")
 
 
-def test_a_background_refresh_needs_no_delegation_and_a_subagent_starts_none(lead, agent, monkeypatch, capsys):  # noqa: F811
+def test_a_background_refresh_needs_no_delegation_and_a_subagent_starts_none(lead, monkeypatch, capsys):
     repo, _, _ = lead
     commit(repo, "a")
     asked = the_background_start(monkeypatch)
     authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
     monkeypatch.setenv(authority.SUBAGENT_ENV, "helper")
-    assert runtime_cli.main(["ensure", "--background", "--now"]) == 1 and "subagent" in capsys.readouterr().err and not asked
+    assert runtime_cli.main(["ensure", "--background"]) == 1 and "subagent" in capsys.readouterr().err and not asked
     monkeypatch.delenv(authority.SUBAGENT_ENV)
-    assert runtime_cli.main(["ensure", "--background", "--now"]) == 0 and asked["argv"][0] == "ensure", "the gate is the person's and the refresh goes on"
+    assert runtime_cli.main(["ensure", "--background"]) == 0 and asked["argv"][0] == "ensure", "the gate is the person's and the refresh goes on"
 
 
 def test_dev_delegates_the_deploy_gate_and_prod_keeps_it_with_the_person(tmp_path, monkeypatch):
@@ -170,16 +246,21 @@ def test_dev_delegates_the_deploy_gate_and_prod_keeps_it_with_the_person(tmp_pat
     assert authority.state_of("runtime.deploy") == authority.DELEGATED
 
 
-def test_restart_host_follows_the_same_gate_and_is_audited(lead, capsys):
+def test_restart_host_asks_no_authority_and_is_audited(lead, capsys, monkeypatch):
     repo, _, _ = lead
     commit(repo, "a")
     runtime_cli.main(["ensure"])
-    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
-    assert runtime_cli.main(["restart-host", "--port", "1"]) == 1
-    assert deploys()[-1].outcome == "refused" and deploys()[-1].meta["command"] == "restart-host"
-    authority_kit.delegate(["runtime.deploy"])
-    assert runtime_cli.main(["restart-host", "--port", "1"]) == 0
+    authority.set_state(["ALL"], authority.PERSON, by="lead")
+    monkeypatch.setattr(runtime_cli.runtime_host, "restart", lambda port, root, **kw: runtime_deploy.Outcome("not-running", "a" * 40, "nothing answers"))
+    assert runtime_cli.main(["restart-host", "--port", "8770"]) == 0
     assert "not-running" in capsys.readouterr().out
     last = deploys()[-1]
-    assert (last.outcome, last.meta["command"], last.meta["authority"]) == ("not-running", "restart-host", authority.DELEGATED)
+    assert (last.outcome, last.meta["command"], last.meta["caller"]) == ("not-running", "restart-host", "agent")
 
+
+def test_pin_and_unpin_keep_the_gate_for_an_agent_started_process(lead, capsys):
+    authority.set_state(["runtime.deploy"], authority.PERSON, by="lead")
+    assert runtime_cli.main(["pin"]) == 1
+    assert "the gate runtime.deploy is held back from agents" in capsys.readouterr().err
+    assert deploys()[-1].outcome == "refused" and deploys()[-1].meta["command"] == "pin"
+    assert not runtime_store.read_state().get("pinned")
