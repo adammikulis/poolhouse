@@ -36,7 +36,7 @@ from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import port_is_free
-from poolhouse.serve.process import pid_exists, started_at
+from poolhouse.serve.process import kill_pid, pid_exists, started_at
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.tolerant import known_only
 from poolhouse.units import human_bytes
@@ -406,27 +406,51 @@ def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tupl
     holding it. A server is said to be stopped only when its process has ended."""
     out = []
     for one in holds_:
-        # read before the release takes it off the record
+        latest = Hold.read(_path(one.id))
+        if latest is not None and latest.port:
+            one = latest   # it became ready since it was listed
+        # read before the release takes them off the record and off the broker's list
         entry = recorded_servers(manager.state_file).get(one.port) or {}
+        unstarted = None if one.port else _unstarted(manager, one)
         event = _STOPS.get(one.id)
         if event is not None:
             event.set()
-        elif one.pid:
+        elif one.pid and one.alive():   # signalled only while its number is still the holder's
             with contextlib.suppress(OSError):
-                stop_pid(one.pid)
-        deadline = time.monotonic() + wait_s
-        while _path(one.id).exists() and time.monotonic() < deadline:
+                if unstarted and not unstarted[1]:
+                    kill_pid(one.pid)   # a holder waiting in the queue catches a polite stop and goes on waiting; ending leaves it
+                else:
+                    stop_pid(one.pid)
+        deadline = time.monotonic() + (0.0 if unstarted and unstarted[1] else wait_s)   # a load is not waited for
+        while _path(one.id).exists() and (event is not None or one.alive()) and time.monotonic() < deadline:
             time.sleep(POLL_S)
-        out.append((one, *_ending(manager, one.port, entry)))
+        if event is None and not one.alive():   # a holder that is gone, or never started, removes no record itself
+            for path in (_path(one.id), _request_path(one.id), _joined_path(one.id)):
+                path.unlink(missing_ok=True)
+        out.append((one, *(unstarted or _ending(manager, one.port, entry))))
     return out
+
+
+def _unstarted(manager: Any, hold: Hold) -> tuple[str, bool]:
+    """What releasing a lease with no port yet leaves behind (`down`): nothing while it only queued; once the broker began
+    loading a server for it, the load goes on."""
+    if not hold.pid:
+        return "its holder had not asked for a server yet", False
+    try:
+        servers = manager.broker.snapshot()["servers"]
+        loading = [s["port"] for s in servers if s["loading"] and s["purpose"] == f"serve:{hold.shape}"
+                   and any(h["pid"] == hold.pid for h in s["holders"])]
+    except (BrokerError, OSError, ValueError, KeyError, AttributeError) as why:
+        return f"whether a server is loading for it could not be asked of the broker: {why}", True
+    if loading:
+        return f"its server is still loading on port {loading[0]} and is not stopped yet; its holder stops it once it is up", True
+    return "it was still queued; no server had been started for it", False
 
 
 def _ending(manager: Any, port: int, entry: dict[str, Any]) -> tuple[str, bool]:
     """What became of the server of the record ``entry`` on ``port`` once its hold was released (`down`)."""
     if users := _users(manager, port):
         return f"still used by {users}; left running", False
-    if not port:
-        return "no server was up for it", False
     if entry.get("unmanaged"):
         return "poolhouse did not start that server; left running", False
     if not entry.get("pid"):   # nothing names a process to watch, so the port is what is asked

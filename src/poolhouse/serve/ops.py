@@ -23,7 +23,7 @@ from poolhouse.client.counters import Speculative, read_speculative
 from poolhouse.client.health import serving_params
 from poolhouse.fleet.serving import Serving
 from poolhouse.log import warn
-from poolhouse.ownership import lease_file, recorded_servers
+from poolhouse.ownership import lease_file, recorded_servers, same_process
 from poolhouse.serve import (
     admission,
     broker_wire,
@@ -47,6 +47,7 @@ from poolhouse.serve.backend import (
     ServerSpec,
 )
 from poolhouse.serve.binary import BinaryNotFound
+from poolhouse.serve.children import Children
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.leases import orphaned
 from poolhouse.serve.manager import ServerManager
@@ -730,8 +731,9 @@ def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
 
 
 def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
-    """Stop the server this machine recorded on ``port`` and withdraw it from the fleet. `Refused`, with the broker's answer
-    where it gave one, unless the server's process has ended."""
+    """Stop the server this machine recorded on ``port``, remove its record and withdraw it from the fleet. `Refused`, with
+    the broker's answer where it gave one, when the broker will not stop it or its process runs on. A recorded pid that is no
+    longer that server is not signalled: only the record is removed."""
     records = recorded_servers(lease_file())
     entry = records.get(port)
     url = base_url_for(port)
@@ -759,18 +761,35 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
 
-    running = pid_exists(pid)
+    ours = same_process(entry)   # asked before the stop: whether the recorded pid is still the server the record was written for
     answer = broker_wire.stop(port, force=True) if brokers else {"unknown": True}
-    if answer.get("unknown"):   # no broker holds it: the record alone says it is ours to end
-        ServerManager(state_file=lease_file()).release(
-            ServerInfo(base_url=str(entry.get("base_url") or url), port=port, pid=pid,
-                       backend=str(entry.get("backend") or "")))
+    if answer.get("unknown"):   # no broker holds it: only a process the record proves to be that server is ended
+        if ours:
+            inuse.stopped(port, pid, "asked to stop it, and no broker holds it")
+            stopping.stop_server(Children(), port, pid, record=entry)
         answer = {"stopped": True}
     refused = "" if answer["stopped"] else str(answer.get("why"))
-    if pid_exists(pid) if refused else stopping.runs_on(entry):
+    if ours and (pid_exists(pid) if refused else stopping.runs_on(entry)):
         raise Refused(f"{url} is still running (pid {pid}): {refused or 'it did not end when it was stopped'}.",
                       "  its record is kept; run this again once it can be stopped.")
-    return Stopped(port, url, pid, running, owner), withdraw(root, port)
+    if refused:
+        raise Refused(f"{url} was not stopped: {refused}.",
+                      f"  the process on its record (pid {pid}) is not running; the record is kept.")
+    kept = _drop_record(port, pid, brokers)
+    return Stopped(port, url, pid, ours, owner), "\n".join(filter(None, (kept, withdraw(root, port))))
+
+
+def _drop_record(port: int, pid: int | None, brokers: bool) -> str:
+    """Remove the record of a server that has ended, the running broker's copy first so that it is not written back; what to say
+    when that copy could not be dropped."""
+    said = ""
+    if brokers:
+        try:
+            broker_wire.forget(port, pid)
+        except (broker_wire.BrokerError, OSError) as why:
+            said = f"  the broker did not drop its copy of the record: {why}"
+    ServerManager(state_file=lease_file()).drop_record(port, pid)
+    return said
 
 
 def orphans(*, root: str | Path | None = None) -> list[tuple[Stopped, str]]:

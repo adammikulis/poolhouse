@@ -27,7 +27,7 @@ from typing import Any
 
 from poolhouse import activity, gate
 from poolhouse.client import is_healthy, reported_models, serving_params
-from poolhouse.ownership import recorded_servers
+from poolhouse.ownership import recorded_servers, same_process
 from poolhouse.scopedflag import bound
 from poolhouse.serve import (
     admission,
@@ -695,8 +695,13 @@ class Broker(BrokerStops, BrokerHolds):
             inuse.stopped(held.port, held.pid, why, asker=asker)
         if held.info is not None and not held.info.adopted:
             self.manager._stop_server(held.info, why="")
-        elif held.pid and self.alive(held.pid):
-            kill_process_tree(held.pid)
+        elif held.pid and self.alive(held.pid):   # a number off a record: signalled only while it is still that server
+            entry = recorded_servers(self.manager.state_file).get(held.port) or {}
+            if entry.get("pid") == held.pid and same_process(entry):
+                kill_process_tree(held.pid)
+            else:
+                self.say(f"port {held.port}: pid {held.pid} is not shown to be the server on record; it is left alone and the record forgotten")
+                self.forget(held.port, held.pid)
 
     # ------------------------------------------------------------------ upkeep
     @admitted

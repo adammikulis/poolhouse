@@ -147,6 +147,18 @@ class Admitting:
             with contextlib.suppress(Refused, OSError):
                 self.table.release(str(entry["lease"]))
 
+    def _record_of(self, port: int, pid: int | None) -> dict | None:
+        """The record naming ``pid`` as the server on ``port``: this manager's own entry, else the one on file."""
+        found = (self._mine.get(str(port)), self._load().get(str(port)))
+        return next((one for one in found if isinstance(one, dict) and one.get("pid") == pid), None)
+
+    def drop_record(self, port: int, pid: int | None) -> None:
+        """Take the record of ``port`` naming ``pid`` out of this manager and off the file, whoever wrote it. Nothing is signalled."""
+        own = self._mine.get(str(port))
+        if own is not None and own.get("pid") == pid:
+            self._given_back(self._mine.pop(str(port)))
+        self._given_back(ledger.forget(self.state_file, port, pid))
+
     def _stop_leaked(self, records: dict[int, dict], told: Callable[[str], None]) -> bool:
         """Stop every server whose leasing process has gone; whether any was."""
         stopped = False

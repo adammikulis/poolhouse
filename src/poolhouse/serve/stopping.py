@@ -8,7 +8,7 @@ from typing import Any
 
 from poolhouse import serverkeys
 from poolhouse.lock import pid_alive
-from poolhouse.ownership import START_TOLERANCE_S
+from poolhouse.ownership import START_TOLERANCE_S, same_process
 from poolhouse.serve import exit_guard
 from poolhouse.serve.children import Children, Exit
 
@@ -18,11 +18,14 @@ END_WAIT_S = 10.0
 """How long a server that was told to stop is watched for its process to end."""
 
 
-def stop_server(children: Children, port: int, pid: int | None, *, proc: Any = None, grace_s: float = 5.0) -> list[Exit]:
+def stop_server(children: Children, port: int, pid: int | None, *, record: Mapping[str, Any] | None = None, proc: Any = None,
+                grace_s: float = 5.0) -> list[Exit]:
     """End the server on ``port`` and everything of it that is left: its process tree (waited on when ``proc`` is ours), its
     exit guard and its API key with the file it was handed in. The one way a server of this machine is stopped, the pool's
-    broker's included."""
-    ended = children.end(port, pid, proc=proc, grace_s=grace_s)
+    broker's included. A process that is not our child is signalled by its number only while ``record``, the server's, names
+    it and `ownership.same_process` holds: a stored number may be anybody's by now."""
+    proven = record is not None and record.get("pid") == pid and same_process(dict(record))
+    ended = children.end(port, pid if proven else None, proc=proc, grace_s=grace_s)
     exit_guard.release(pid)
     serverkeys.forget(port)
     return ended

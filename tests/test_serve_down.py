@@ -1,10 +1,12 @@
-"""``poolhouse-serve down`` says a server stopped only when its process has ended.
+"""``poolhouse-serve down`` says a server stopped only when its process has ended, and no stop signals a stored pid that is no
+longer the server it was recorded for.
 
 Every server here is a real process: the lease commands' own over a broker in this process, or a sleeper on the record.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -13,14 +15,15 @@ import sys
 
 import pytest
 
-from poolhouse import hub
-from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.serve import broker_wire, children, cli, holding, ops, public, stopping
-from poolhouse.serve.backend import LlamaServerBackend
+from poolhouse import caller, hub
+from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
+from poolhouse.serve import broker_wire, children, cli, grant, holding, manager as manager_module, ops, public, reclaim, stopping
+from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.broker import Broker, Held
+from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree, pid_exists, started_at
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.registry import record_server
 
@@ -28,14 +31,52 @@ pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
 
 MIB = 1024 * 1024
+GONE = 999_999_998
+
+
+@contextlib.contextmanager
+def asleep(first: str = ""):
+    """A process of this test's own that only sleeps, up once it is yielded."""
+    proc = subprocess.Popen([sys.executable, "-c", f"{first}\nimport time; print('up', flush=True); time.sleep(60)"],
+                            stdout=subprocess.PIPE)
+    try:
+        assert proc.stdout.readline()
+        yield proc
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
+        proc.stdout.close()
 
 
 @pytest.fixture
 def sleeper():
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    yield proc
-    proc.kill()
-    proc.wait(timeout=10)
+    with asleep() as proc:
+        yield proc
+
+
+@pytest.fixture
+def another():
+    """A second process: the owner of a record that is not the one calling ``down``."""
+    with asleep() as proc:
+        yield proc
+
+
+@pytest.fixture
+def deaf():
+    """A process that catches a polite stop and goes on, as a lease holder does while the broker has not answered it."""
+    with asleep("import signal; signal.signal(signal.SIGTERM, lambda *_: None)") as proc:
+        yield proc
+
+
+def written_for(proc) -> dict:
+    """What a record holds to prove its server: the process's start time and command line."""
+    return {"started": started_at(proc.pid), "cmdline": cmdline_digest(proc.pid)}
+
+
+def of_another(proc, wrong: str) -> dict:
+    """A record written for a process that had this pid before ``proc``: its start time or its command line differs."""
+    mine = written_for(proc)
+    return {**mine, **({"started": mine["started"] - 3600} if wrong == "started" else {"cmdline": "0" * 64})}
 
 
 @pytest.fixture
@@ -56,12 +97,17 @@ def machine(tmp_path, monkeypatch):
             kill_process_tree(pid)
 
 
-def leased(tmp_path, capsys) -> tuple[int, int]:
-    """A server taken with ``up``: its port and its process."""
+def weights(tmp_path):
     model = tmp_path / "Qwen3.8-27B-UD-Q4_K_XL.gguf"
     with model.open("wb") as out:
         out.write(b"GGUF" + b"\x00" * 64)
         out.truncate(600 * MIB)
+    return model
+
+
+def leased(tmp_path, capsys) -> tuple[int, int]:
+    """A server taken with ``up``: its port and its process."""
+    model = weights(tmp_path)
     assert cli.main(["up", str(model), "--context", "4096", "--binary", "x", "--no-profile", "--no-mtp", "--json"]) == 0
     port = json.loads(capsys.readouterr().out)["port"]
     return port, recorded_servers(lease_file())[port]["pid"]
@@ -87,20 +133,35 @@ def test_down_of_a_lease_says_still_running_when_the_server_was_left_up(tmp_path
     assert f"still running (pid {pid}): a request is in progress on it" in said
 
 
-def of_the_broker(monkeypatch, broker):
-    """The records this process owns are the machine broker's, and ``broker`` answers for it as its socket does."""
-    monkeypatch.setattr(broker_wire, "running", os.getpid)
-    monkeypatch.setattr(broker_wire, "stop", lambda port, *, force=False: {"ok": True, **broker.stop(port, force=force)})
+@pytest.fixture
+def of_the_broker(monkeypatch):
+    """``of_the_broker(broker, pid)``: the records process ``pid`` (this one unless named) owns are the machine broker's, and
+    ``broker`` answers for it through the handler of its socket. The one asking is a person."""
+    servers = []
+
+    def stands(broker, pid: int | None = None) -> None:
+        server = broker_wire._Server(broker)
+        servers.append(server)
+        monkeypatch.setattr(caller, "marked", lambda env=None: "")
+        monkeypatch.setattr(broker_wire, "running", lambda: pid or os.getpid())
+        monkeypatch.setattr(broker_wire, "call", lambda op, *, timeout=30.0, start=True, **fields: server.answer(
+            {"token": server.token, "op": op, "pid": os.getpid(), **fields}, connected=lambda: True))
+
+    yield stands
+    for server in servers:
+        server.server_close()
 
 
 def a_broker():
-    return Broker(ServerManager(state_file=lease_file()), scan=lambda: [])
+    manager = ServerManager(state_file=lease_file())
+    manager._broker = Broker(manager, scan=lambda: [])
+    return manager._broker
 
 
-def test_down_ends_a_server_the_broker_does_not_know_and_only_then_says_stopped(monkeypatch, sleeper, capsys):
+def test_down_ends_a_server_the_broker_does_not_know_and_only_then_says_stopped(of_the_broker, sleeper, capsys):
     port = free_port()
     record_server(lease_file(), port, pid=sleeper.pid)
-    of_the_broker(monkeypatch, a_broker())
+    of_the_broker(a_broker())
 
     assert cli.main(["down", "--port", str(port)]) == 0
 
@@ -108,12 +169,157 @@ def test_down_ends_a_server_the_broker_does_not_know_and_only_then_says_stopped(
     assert not pid_exists(sleeper.pid)
 
 
-def test_down_reports_what_the_broker_answered_when_the_server_runs_on(monkeypatch, sleeper, capsys):
+def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of_the_broker, sleeper, another, capsys):
+    port = free_port()
+    entry = record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid, **written_for(sleeper))
+    broker = a_broker()
+    broker.manager._mine[str(port)] = dict(entry)
+    of_the_broker(broker, another.pid)
+
+    assert cli.main(["down", "--port", str(port)]) == 0
+
+    assert not pid_exists(sleeper.pid)
+    broker.manager._save()   # the broker's next write of what it holds
+    assert port not in recorded_servers(lease_file())
+    capsys.readouterr()
+    assert cli.main(["down", "--port", str(port)]) == 1
+    assert f"nothing is serving on port {port}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("owner", ["broker", "gone"])
+@pytest.mark.parametrize("wrong", ["started", "cmdline"])
+def test_down_never_signals_a_process_the_record_was_not_written_for(of_the_broker, sleeper, another, capsys, owner, wrong):
+    port = free_port()
+    record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid if owner == "broker" else GONE,
+                  **of_another(sleeper, wrong))
+    of_the_broker(a_broker(), another.pid)
+
+    assert cli.main(["down", "--port", str(port)]) == 0
+
+    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    assert f"nothing was running on port {port}; removed the record" in capsys.readouterr().out
+    assert port not in recorded_servers(lease_file())
+    assert cli.main(["down", "--port", str(port)]) == 1
+    assert f"nothing is serving on port {port}" in capsys.readouterr().out
+
+
+def test_down_does_not_say_stopped_when_the_broker_refuses_and_the_recorded_process_has_ended(of_the_broker, monkeypatch, sleeper,
+                                                                                              another, capsys):
+    port = free_port()
+    record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid)
+    sleeper.kill()
+    sleeper.wait(timeout=10)
+    broker = a_broker()
+    broker.servers[port] = Held(port=port, model="m.gguf", pid=sleeper.pid, ours=False)
+    of_the_broker(broker, another.pid)
+    withdrawn = []
+    monkeypatch.setattr(ops, "withdraw", lambda root, which: withdrawn.append(which) or "")
+
+    assert cli.main(["down", "--port", str(port)]) == 2
+
+    said = capsys.readouterr()
+    assert f"was not stopped: port {port} was not started through poolhouse" in said.err
+    assert "removed the record" not in said.out
+    assert not withdrawn and port in recorded_servers(lease_file())
+
+
+def released(manager, port, pid, monkeypatch):
+    manager.release(ServerInfo(base_url=f"http://127.0.0.1:{port}", port=port, pid=pid, backend="llama.cpp"))
+
+
+def closed(manager, port, pid, monkeypatch):
+    manager._mine[str(port)] = dict(recorded_servers(lease_file())[port])
+    manager.stop_all()
+
+
+def reclaimed(manager, port, pid, monkeypatch):
+    manager.reclaim(port)
+
+
+def idled(manager, port, pid, monkeypatch):
+    monkeypatch.setattr(manager_module, "default_manager", lambda: manager)
+    assert reclaim._stop(port, recorded_servers(lease_file())[port]) is False
+
+
+def broker_stopped(manager, port, pid, monkeypatch):
+    broker = Broker(manager, scan=lambda: [])
+    broker.servers[port] = Held(port=port, model="m.gguf", pid=pid, info=ServerInfo(
+        base_url=f"http://127.0.0.1:{port}", port=port, pid=pid, backend="", adopted=True))
+    assert broker.stop(port, force=True)["stopped"]
+
+
+@pytest.mark.parametrize("stop", [released, closed, reclaimed, idled, broker_stopped])
+def test_no_stop_signals_a_process_the_record_was_not_written_for(monkeypatch, sleeper, another, stop):
+    port = free_port()
+    record_server(lease_file(), port, pid=sleeper.pid, owner_pid=GONE if stop is idled else another.pid,
+                  **of_another(sleeper, "cmdline"))
+
+    stop(ServerManager(state_file=lease_file()), port, sleeper.pid, monkeypatch)
+
+    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    if stop is not closed:   # a closing manager gives up its own records only
+        assert port not in recorded_servers(lease_file()), "a record that proves nothing is forgotten"
+
+
+def test_escalating_never_signals_a_process_the_record_was_not_written_for(tmp_path, machine, sleeper, another, capsys):
+    port, served = leased(tmp_path, capsys)
+    try:
+        record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid, **of_another(sleeper, "started"))
+        spec = ServerSpec(model=weights(tmp_path), port=port, context=4096, parallel=1, slot_save_path=str(tmp_path / "slots"))
+        with grant.broker_grant(), contextlib.suppress(ServerFailed):
+            machine._escalate(spec, Growth(add_slots=1, timeout=20), Caller())
+        assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    finally:
+        kill_process_tree(served)
+
+
+def waiting_lease(holder) -> holding.Hold:
+    """A lease ``up`` took whose holder has asked the broker and has no server yet."""
+    hold = holding.Hold(id="abcd0124", shape="s", model="m.gguf", context=512, parallel=1, status="queued",
+                        pid=holder.pid, started=started_at(holder.pid))
+    holding.hold_dir().mkdir(parents=True, exist_ok=True)
+    holding._write(hold)
+    return hold
+
+
+@pytest.mark.parametrize("loading", [True, False])
+def test_releasing_a_lease_with_no_server_yet_says_what_it_leaves(monkeypatch, deaf, capsys, loading):
+    broker = a_broker()
+    monkeypatch.setattr(ops, "manager_for", lambda binary_arg="", build="": broker.manager)
+    hold = waiting_lease(deaf)
+    port = free_port()
+    if loading:
+        broker.servers[port] = Held(port=port, model="m.gguf", purpose="serve:s", loading=True,
+                                    holders={"l": (deaf.pid, "poolhouse-serve up m.gguf")})
+
+    code = cli.main(["down", hold.id])
+
+    said = capsys.readouterr().out
+    if loading:
+        assert code == 1 and f"its server is still loading on port {port}" in said
+        assert pid_exists(deaf.pid) and holding.holds(), "its holder stays to stop the server once it is up"
+    else:
+        assert code == 0 and "it was still queued; no server had been started for it" in said
+        assert not pid_exists(deaf.pid) and not holding.holds(), "the holder left the queue"
+
+
+def test_releasing_a_lease_never_signals_a_process_that_is_not_its_holder(sleeper):
+    hold = waiting_lease(sleeper)
+    hold.started -= 3600
+    holding._write(hold)
+
+    holding.down([hold], manager=a_broker().manager, wait_s=0.2)
+
+    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    assert not holding.holds()
+
+
+def test_down_reports_what_the_broker_answered_when_the_server_runs_on(of_the_broker, sleeper, capsys):
     port = free_port()
     record_server(lease_file(), port, pid=sleeper.pid)
     broker = a_broker()
     broker.servers[port] = Held(port=port, model="m.gguf", pid=sleeper.pid, ours=False)
-    of_the_broker(monkeypatch, broker)
+    of_the_broker(broker)
 
     assert cli.main(["down", "--port", str(port)]) == 2
 
@@ -122,12 +328,12 @@ def test_down_reports_what_the_broker_answered_when_the_server_runs_on(monkeypat
     assert f"is still running (pid {sleeper.pid}): port {port} was not started through poolhouse" in said.err
 
 
-def test_down_says_stopped_when_the_broker_stopped_it(monkeypatch, sleeper, capsys):
+def test_down_says_stopped_when_the_broker_stopped_it(of_the_broker, sleeper, capsys):
     port = free_port()
     record_server(lease_file(), port, pid=sleeper.pid)
     broker = a_broker()
     broker.servers[port] = Held(port=port, model="m.gguf", pid=sleeper.pid)
-    of_the_broker(monkeypatch, broker)
+    of_the_broker(broker)
 
     assert cli.main(["down", "--port", str(port)]) == 0
 
@@ -135,12 +341,12 @@ def test_down_says_stopped_when_the_broker_stopped_it(monkeypatch, sleeper, caps
     assert not pid_exists(sleeper.pid)
 
 
-def test_down_of_a_start_still_loading_says_so(monkeypatch, capsys):
+def test_down_of_a_start_still_loading_says_so(of_the_broker, capsys):
     port = free_port()
     record_server(lease_file(), port, pid=None, pending=True)
     broker = a_broker()
     broker.servers[port] = Held(port=port, model="m.gguf", loading=True)
-    of_the_broker(monkeypatch, broker)
+    of_the_broker(broker)
 
     assert cli.main(["down", "--port", str(port)]) == 2
 
@@ -174,7 +380,7 @@ def test_down_does_not_say_stopped_of_a_process_that_outlived_the_stop(monkeypat
     monkeypatch.setattr(stopping, "END_WAIT_S", 0.2, raising=False)
     monkeypatch.setattr(children, "kill_process_tree", lambda *a, **k: [])   # the stop that does not take
     port = free_port()
-    record_server(lease_file(), port, pid=sleeper.pid, owner_pid=999_999_998)
+    record_server(lease_file(), port, pid=sleeper.pid, owner_pid=GONE)
 
     code = cli.main(["down", *argv, *([str(port)] if argv == ["--port"] else [])])
 

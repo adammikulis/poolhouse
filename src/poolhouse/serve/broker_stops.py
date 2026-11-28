@@ -29,6 +29,7 @@ class BrokerStops:
         servers: dict[int, Any]
         held_file: Path
         manager: Any
+        managers: dict[str, Any]
         alive: Callable[[int | None], bool]
         say: Callable[[str], Any]
 
@@ -111,6 +112,14 @@ class BrokerStops:
         for port, why in found.items():
             self.say(f"port {port}: left running: {why}")
         return False
+
+    def forget(self, port: int, pid: int | None) -> None:
+        """Drop every copy this broker keeps of the record of ``port`` naming ``pid``, so that none is written back. Nothing
+        is signalled."""
+        with self._cond:
+            managers = [self.manager, *self.managers.values()]
+        for manager in managers:
+            manager.drop_record(port, pid)
 
     def stop(self, port: int, *, force: bool = False) -> dict[str, Any]:
         """Stop the server on ``port``. Left running while anyone holds it or a request is on it, unless ``force``, and while it
