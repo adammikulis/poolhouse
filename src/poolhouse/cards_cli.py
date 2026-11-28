@@ -50,7 +50,8 @@ OPTIONS = (
     flag("--once", action="store_true", help="run: end when one card has an outcome, or none can start; land: return once the review is "
                                               "recorded, and the runner merges it"),
     flag("--detach", action="store_true", help="run: go on in a process of its own, with its output in a log"),
-    flag("--idle-minutes", type=float, default=cards_run.IDLE_S / 60, help="run: how long the model must be unused first (default: %(default)g)"),
+    flag("--idle-minutes", type=float, default=cards_run.IDLE_S / 60,
+         help="run: how long a model someone else used is left to them before a card starts (default: %(default)g)"),
     option("json", help="list: print the listing as JSON"))
 JOB = "runner"
 LAND_WAIT_S = 45 * 60.0
@@ -254,7 +255,7 @@ def _wait(root: Path, host: cards_run.Host) -> int:
         cards_run.watch(root, host)   # settles an ended run and yields the model, whether or not a runner is polling
         if found := cards_run.needs(root):
             break
-        host.sleep(cards_run.POLL_S)
+        cards_run.pause(root, host)
     cards_run.listing(root)
     for line in found:
         say(line)

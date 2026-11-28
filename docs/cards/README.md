@@ -61,13 +61,18 @@ lead that comes later is told what still waits. The device's Poolhouse host (`po
 when a release wants one and none runs: after an update of the host, a runner that ended, and after a reboot where the host starts at login (the
 `pool-daemon` autostart role).
 
-It starts a card only when the model is served with room for it, nothing else holds, claims or waits for it or the device and it has been unused for
-ten minutes. When no server at all is up, it waits the same ten minutes of an unused device and asks the broker for the card model, in the shape last
-seen served, under a lease of its own: one compute job through the broker, which admits it against the device's memory. It gives that lease back as
-soon as anyone else claims or waits for the device, and stops its delegate when someone else comes for the model. A card's delegate takes a server
-already up and never starts one. Where no model broker answers, as after one was replaced, the runner starts one. Between cards, when the code it
-would run has changed (`poolhouse runtime ensure` selected another runtime, or its source checkout moved), it runs again on the new code under the same
-process id; a running card is never broken off for that.
+It starts a card only when the model is already served with room for it and nothing else holds, claims, asks or waits for it or the device: at once,
+with no wait after its own cards. After someone else was seen with the model it leaves it to them until it has been unused for a minute
+(`cards run --idle-minutes N`), whether the runner, `cards wait` or a grade saw them, and after the runner is started again. When no server at all is
+up and nobody else was seen, it asks the broker at once for the card model, in the shape last seen served, under a lease of its own: one compute job
+through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the card model in
+another shape too), anyone claims or waits for the device, or no card is ready. A card's delegate takes a server already up and never starts one, and
+the runner stops it when someone else comes for the model: a process outside the delegate's own that holds a server, claims the device, waits for
+either or asks the card's server through Poolhouse, which the stopped run's result names. Poolhouse's own canary check counts as nobody's use. The
+server's count of waiting requests names nobody, so it stops no delegate; a program that asks the server directly, with no lease, is served between
+the delegate's requests. Where no model broker answers, as after one was replaced, the runner starts one. Between cards, when the code it would run
+has changed (`poolhouse runtime ensure` selected another runtime, or its source checkout moved), it runs again on the new code under the same process
+id; a running card is never broken off for that.
 
 The runner starts each delegate from the project's own folder and names none, which is the default reach: it asks for no widening, so `--detach`
 works from an agent's session, although the node places the detached process in no session. What admits the start is what admits an attached one: the
