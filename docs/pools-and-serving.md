@@ -1238,6 +1238,22 @@ screen has the stop button without a grant. Removing a member ends its calls at 
 * Hard floors hold: one thing on the GPU at a time (the `gpu` lease), agents are never people, no `act_as_person`, no second GPU
   grant, and a model call cannot reach a person's credential.
 
+### 7.6.1 What another member can do on this device's daemon, as built
+
+* The daemon keeps its compute service bound to its node (`board.service_binding.Keeper`) while it listens beyond loopback, so the
+  other devices reach it at the certificate the node vouches for. A device in no pool binds nothing.
+* A member sees only its own jobs, transfers and files, and the `shared` folder the owner fills; `/slots` is cut to capacity numbers.
+* A member's job (`POST /jobs`) runs in a box (`isolation.member_jobs`): it reads the member's folder, Poolhouse's code and the
+  interpreter, writes only its `out` folder, reaches no network and nothing of the owner's home or Poolhouse's state. The daemon reads
+  that folder without following links and never writes it. Where no box can be made (Windows today) no member's job runs. A queued
+  member job is not started again after a restart.
+* A member may not run a bench job (the bench starts a model server and writes the measuring store, neither boxed yet), change when
+  the device works (`/availability`), or name a download source.
+* The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no
+  other program here acts through it. First-run setup from another machine still needs the setup token (`--setup-from-lan`).
+* Not closed: a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
+  per-member erase is not built); a member can fill the disk with files or the processor with its jobs.
+
 ### 7.7 Routing goes only to devices that were really admitted
 
 A fake device (a Sybil enrolled through a member's rows, a cloned identity, an unreviewed open joiner, a removed device still

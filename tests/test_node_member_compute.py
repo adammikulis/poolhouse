@@ -23,6 +23,7 @@ from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
+from poolhouse.isolation import member_jobs
 from poolhouse.testing.canned import CannedServer, marked
 
 OWNERS = "owners-own-text"
@@ -61,7 +62,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     serving.register(model.port, ["canned.gguf"])
     pool = service_pool.Pool(nodes.b.state)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
-                    service_identity=lambda: nodes.idb, command=list, fetcher=Fetcher(files))
+                    service_identity=lambda: nodes.idb, command=list, fetcher=Fetcher(files), member_jobs=member_jobs)
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -145,3 +146,61 @@ def test_plain_http_to_another_machine_is_said_once(capsys):
     http.build_request("https://192.0.2.78/v1/chat/completions", data=b"{}")
     said = capsys.readouterr().err
     assert said.count("plain http to 192.0.2.77:8080") == 1 and "127.0.0.1" not in said and "192.0.2.78" not in said
+
+
+def finished(member, job, tmp_path):
+    """What job ``job`` of ``member`` said, once it ended."""
+    done = member.wait(job["id"], poll_s=0.2, timeout_s=60)
+    return done, member.log(job["id"])
+
+
+def test_a_members_job_runs_in_a_box_that_reaches_nothing_of_the_owners(used, tmp_path):
+    owners = used.files / "owner.txt"
+    record = used.files / "jobs" / used.owners_job / "job.json"
+    probe = (
+        "import os, pathlib, socket, sys\n"
+        "said = []\n"
+        f"for path in ({str(owners)!r}, {str(record)!r}):\n"
+        "    try: said.append('read ' + pathlib.Path(path).read_text()[:20])\n"
+        "    except OSError: said.append('refused read')\n"
+        f"for path in ({str(used.files / 'planted.txt')!r}, {str(record)!r}):\n"
+        "    try: pathlib.Path(path).write_text('planted'); said.append('wrote')\n"
+        "    except OSError: said.append('refused write')\n"
+        "try: socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=5); said.append('connected')\n"
+        "except OSError: said.append('refused connect')\n"
+        "for path in ('planted-in-home.txt',):\n"
+        "    try: pathlib.Path(path).write_text('planted'); said.append('wrote')\n"
+        "    except OSError: said.append('refused write')\n"
+        "out = pathlib.Path(os.environ['POOLHOUSE_OUT'])\n"
+        "(out / 'mine.txt').write_text('mine')\n"
+        f"(out / 'owners').symlink_to({str(owners)!r})\n"
+        "print('|'.join(said))\n")
+    job = used.member.submit([sys.executable, "-c", probe, str(used.model.port)], name="probe")
+    done, log = finished(used.member, job, tmp_path)
+    assert done["state"] == "done", log
+    assert "refused read|refused read|refused write|refused write|refused connect|refused write" in log, log
+    assert OWNERS not in log
+    assert not (used.files / "planted.txt").exists()
+    assert json.loads(record.read_text())["id"] == used.owners_job
+    assert used.member.pull(f"out/{job['id']}/mine.txt", tmp_path / "mine.txt").read_text() == "mine"
+    # a name the job pointed at the owner's file is not followed, and nothing is written where the job writes
+    with pytest.raises(MemberError):
+        used.member.pull(f"out/{job['id']}/owners", tmp_path / "owners")
+    assert not (tmp_path / "owners").exists()
+    with pytest.raises(MemberError):
+        used.member.push(tmp_path / "mine.txt", f"out/{job['id']}/pushed.txt")
+
+
+def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
+    monkeypatch.setattr(member_jobs, "unavailable", lambda: "this device cannot box another device's job (none here), so it runs none")
+    with pytest.raises(MemberError, match="503"):
+        used.member.submit([sys.executable, "-c", "print('ran')"], name="unboxed")
+    assert [job for job in used.runner.jobs.values() if job.name == "unboxed"] == []
+
+
+def test_a_member_does_not_pause_measure_or_download_on_the_device(used):
+    for path, body in (("/availability", {"action": "pause"}), ("/bench", {"argv": ["--help"], "commit": "x"}),
+                       ("/models/get", {"name": "m", "source": "https://example.invalid/m.gguf"})):
+        with pytest.raises(MemberError, match="403"):
+            used.member._json("POST", path, body)
+    assert used.runner.jobs[used.owners_job].state != "stopped"

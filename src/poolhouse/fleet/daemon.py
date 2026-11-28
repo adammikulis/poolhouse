@@ -121,6 +121,9 @@ class DaemonOptions:
     compute_service: Callable[..., Any] | None = None
     """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
     daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
+    member_jobs: Any = None
+    """`poolhouse.isolation.member_jobs`, handed in by the command: the box another device's job runs in here. None runs no other device's
+    job."""
 
 
 class DaemonRuntime:
@@ -146,6 +149,7 @@ class DaemonRuntime:
         self.pool_actions = options.pool_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
+        self.member_jobs = options.member_jobs
 
     def configure(self) -> None:
         self.root = home.expand(self.root) if self.root else default_root()
@@ -256,6 +260,7 @@ class DaemonRuntime:
                 ui_from_lan=self.ui_from_lan or self.setup_from_lan,
                 launcher_control=lambda: self.control,
                 members=self.members,
+                member_jobs=self.member_jobs,
             )
         self.handler = make_handler(self.daemon)
         self.listening = bind_address(self.host, lan=self.lan or self.setup_from_lan)
@@ -492,7 +497,7 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
 
 
 def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: Any = None,
-        compute_service: Any = None) -> int:
+        compute_service: Any = None, member_jobs: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="poolhouse-traind")
     ap.add_argument("--root", default=str(default_root()))
     ap.add_argument(
@@ -667,6 +672,7 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: A
             pool_actions=pool_actions,
             announcer=announcer,
             compute_service=compute_service,
+            member_jobs=member_jobs,
         )
     )
     return 0

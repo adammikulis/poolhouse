@@ -2,23 +2,31 @@
 
 A ``requester`` is the fingerprint of the member's compute certificate, or "" for the owner of this daemon, who sees everything. A member's files live in a
 folder of its own under the daemon's files root; it reads the outputs of the jobs it asked for and the ``shared`` folder, and nothing else.
+
+A member's jobs run in a box that writes only the ``out`` folder of its home (`isolation.member_jobs`). The daemon, which is not boxed, never
+writes there, and reads it only through `open_output`, which follows no link: a job could otherwise point a name it made at a file of the
+owner between the daemon's check of a path and its use.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import stat
 import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from .files import safe_relpath
 from .jobs import DaemonError
 
-__all__ = ["JOBS", "MEMBERS", "SHARED", "file_path", "home", "owns", "slots"]
+__all__ = ["JOBS", "MEMBERS", "OUT", "SHARED", "file_path", "home", "open_output", "owns", "slots"]
 
 JOBS = "jobs"
 MEMBERS = "members"
+OUT = "out"
+"""The folder of a member's home its boxed jobs write, and the daemon does not."""
 SHARED = "shared"
 """The folder of the files root the owner puts what every member may read; no member writes it."""
 SLOT_FIELDS = ("id", "id_task", "n_ctx", "is_processing", "speculative")
@@ -54,7 +62,40 @@ def file_path(files_root: Path, jobs: Mapping[str, Any], relpath: str, requester
         if write or not rest:
             raise DaemonError("the shared folder is read by members and written by the owner")
         return safe_relpath(files_root / SHARED, urllib.parse.quote(rest))
+    if first == OUT and write:
+        raise DaemonError("the out folder is written by a member's jobs alone")
     return safe_relpath(home(files_root, requester), relpath)
+
+
+def in_output(relpath: str) -> bool:
+    """Whether ``relpath`` of a member's home names something its jobs wrote (`OUT`)."""
+    return urllib.parse.unquote(relpath).partition("/")[0] == OUT
+
+
+def open_output(files_root: Path, requester: str, relpath: str) -> BinaryIO:
+    """The file ``relpath`` of ``requester``'s `OUT` folder opened for reading, each folder on the way opened from the one before it and no
+    link followed; `DaemonError` for a link, a folder, a file with another name elsewhere or one that is not there."""
+    safe_relpath(home(files_root, requester), relpath)   # the same names refused as anywhere else
+    if os.open not in os.supports_dir_fd:
+        raise DaemonError("not found")   # no system without it boxes a member's job, so there is nothing a job wrote
+    parts = Path(urllib.parse.unquote(relpath)).parts
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    folder = os.open(home(files_root, requester), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nofollow)
+    try:
+        for part in parts[:-1]:
+            inner = os.open(part, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nofollow, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        fd = os.open(parts[-1], os.O_RDONLY | nofollow, dir_fd=folder)
+    except OSError:
+        raise DaemonError("not found") from None
+    finally:
+        os.close(folder)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(fd)
+        raise DaemonError("not found")
+    return os.fdopen(fd, "rb")
 
 
 def slots(raw: bytes) -> bytes:

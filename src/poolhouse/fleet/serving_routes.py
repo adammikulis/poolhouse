@@ -42,12 +42,12 @@ def _start(handler, can_serve):
         return True
     sid = parse_cookie(handler.cookie)
     session = ui.sessions.get(sid)
-    pooled = ui.founded()
+    unsigned = (handler.cookie, handler.client_ip, handler.host_header, handler.header("X-Poolhouse-Setup", ""))
+    allowed = ui.unsigned(*unsigned) is None
     def current():
         if session is not None:
             return ui.sessions.get(sid) is session
-        return not pooled and not ui.founded() and not ui.may_setup(
-            handler.client_ip, handler.host_header, handler.header("X-Poolhouse-Setup", ""))
+        return allowed and ui.unsigned(*unsigned) is None
     try:
         context = req.get('context')
         if 'context' in req and type(context) is not int:

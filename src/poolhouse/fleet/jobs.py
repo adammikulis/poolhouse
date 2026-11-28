@@ -50,6 +50,8 @@ class Job:
     started with ``--detach`` writes under the bench's home, and the runner reads that."""
     by: str = ""
     """Who asked: the member device's fingerprint and, when it said so, the agent behind the request."""
+    confined: bool = False
+    """Whether it runs in the box another device's job runs in (`isolation.member_jobs`); such a job is never started without one."""
 
     def public(self) -> dict[str, Any]:
         """The view clients see. A launch in progress is still waiting from where they stand;
@@ -94,6 +96,8 @@ class JobRunner:
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._held_because = ""
+        self._boxes: dict[str, Any] = {}
+        """The `isolation.member_jobs.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
         self._records = Records(self.files_root / "jobs")
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._records.close)
@@ -109,6 +113,10 @@ class JobRunner:
             if job.state == 'queued' and job.id.startswith('studio-'):
                 job.state = 'interrupted'
                 job.recovery_note = 'Studio execution requires renewed authorization after restart.'
+                job.finished_at = time.time()
+            elif job.state == 'queued' and job.confined:
+                job.state = 'interrupted'
+                job.recovery_note = "Another device's job is not started again after a restart; it may ask again."
                 job.finished_at = time.time()
             elif job.state == 'queued' and row.get('version') == 2:
                 self._queue.append(job.id)
@@ -251,8 +259,11 @@ class JobRunner:
         self._records.write(job)
 
     # -- submission ------------------------------------------------------
-    def submit(self, name: str, argv: Iterable[str], cwd: str,
-               env: dict[str, str] | None = None, *, job_id: str | None = None) -> Job:
+    def submit(self, name: str, argv: Iterable[str], cwd: str,  # noqa: PLR0913 - one keyword per choice
+               env: dict[str, str] | None = None, *, job_id: str | None = None, by: str = "",
+               confine: Callable[[str], Any] | None = None) -> Job:
+        """Queue ``argv`` to run in ``cwd``. ``by`` is who asked (`Job.by`). ``confine``, given the new job's id, makes the box it runs in
+        (`isolation.member_jobs.confine`): the job is then started with that box's command and environment alone, never without it."""
         argv = [str(a) for a in argv]
         if not argv:
             raise DaemonError("empty argv")
@@ -260,15 +271,17 @@ class JobRunner:
         if not job_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in job_id):
             raise DaemonError("invalid job identity")
         job = Job(id=job_id, name=name or argv[0], argv=argv, cwd=cwd,
-                  submitted_at=time.time(),
+                  submitted_at=time.time(), by=by, confined=confine is not None,
                   env={str(k): str(v) for k, v in (env or {}).items()})
         with self._lock:
             if prior := self.jobs.get(job_id):
-                if (prior.argv, prior.cwd, prior.env) != (job.argv, job.cwd, job.env):
+                if (prior.argv, prior.cwd, prior.env, prior.by, prior.confined) != (job.argv, job.cwd, job.env, job.by, job.confined):
                     raise DaemonError("job identity already names a different execution")
                 return prior
             if self._stop.is_set() or self._records.fd is None:
                 raise DaemonError('the Fleet runner is frozen; submit to its active replacement')
+            if confine is not None:
+                self._boxes[job_id] = confine(job_id)
             self.record(job)
             self.jobs[job_id] = job
             self._queue.append(job_id)
@@ -291,6 +304,7 @@ class JobRunner:
                 raise DaemonError('this interrupted launch requires verified process recovery before releasing capacity')
             if job.state == "queued":
                 self._queue.remove(job_id)
+                self._boxes.pop(job_id, None)
                 job.state = "stopped"
                 job.finished_at = time.time()
                 self.record(job)
@@ -447,7 +461,17 @@ class JobRunner:
             self.record(job)
             self._settled[job.id] = threading.Event()
             job_exit.clear(self.job_dir(job.id))
-            proc = subprocess.Popen(job_exit.command(self.job_dir(job.id), job.argv,
+            argv = job.argv
+            if job.confined:
+                # The exit is recorded outside the box, in the runner's own folder, which the job does not write.
+                start = self._boxes.pop(job.id, None)
+                if start is None:
+                    raise LaunchInterrupted("another device's job starts only in its box, and this one has none")
+                try:
+                    argv, env = start.wrap(job.argv), start.env
+                except RuntimeError as exc:   # no box can be made here now
+                    raise LaunchInterrupted(f"another device's job starts only in its box: {exc}") from None
+            proc = subprocess.Popen(job_exit.command(self.job_dir(job.id), argv,
                                                       setup=proof.setup() if proof else ''),
                                     cwd=job.cwd or None, env=env, stdout=fh, stderr=subprocess.STDOUT,
                                     **process_group_kwargs(), **({'pass_fds': proof.descriptors} if proof else {}))
