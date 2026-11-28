@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -23,6 +24,7 @@ from poolhouse import (
     errors,
     jobs,
     lan,
+    lazy,
     node_binary,
     node_health as health,
     node_pool,
@@ -58,6 +60,33 @@ class NodeUnavailable(OSError, errors.NotRunning):
 def default_state() -> Path:
     """The node's state directory on this machine (`node_health.default_state`, which the fleet reads too)."""
     return health.default_state()
+
+
+SOURCE = Path(__file__).resolve().parents[2]
+"""The source checkout this code runs from, which a first-need build of the node compiles."""
+BUILD_LOCK = "node-build.lock"
+NONE_TO_START = "there is no node binary to start: "
+
+
+def provide(state: Path) -> None:
+    """Make a node binary exist the first time one is needed: with none chosen for ``state`` and no runtime selected, build the node from this
+    checkout (`SOURCE`) and choose it, checksum recorded and checked at every start. One process builds while the others wait and find it built.
+    `NodeBinaryError`, one plain line, when nothing may be built: installing at need is off, this install holds no source, or Rust is not here
+    (Poolhouse never installs it)."""
+    if node_supervise.pointer(state) or runtime.selection_prefix() is not None:
+        return
+    if why := lazy.load("poolhouse.provision", "download_refusal")():
+        raise node_binary.NodeBinaryError(f"{NONE_TO_START}none is chosen or built here, and building one by itself is switched off ({why})")
+    if not (SOURCE / "app" / "poolhouse-node" / "Cargo.toml").is_file():
+        raise node_binary.NodeBinaryError(f"{NONE_TO_START}none is built here and this install holds no source to build one from: `poolhouse runtime ensure` makes one")
+    if not shutil.which("cargo"):
+        raise node_binary.NodeBinaryError(f"{NONE_TO_START}building one needs Rust, which is not installed here and which Poolhouse never installs (https://rustup.rs)")
+    with only_one(state / BUILD_LOCK, timeout=node_binary.BUILD_TIMEOUT, announce=lambda _: None, note="node build"):
+        if node_supervise.pointer(state):
+            return
+        warn("poolhouse: building this device's node from source, once; a few minutes")
+        binary = node_binary.build(SOURCE)
+        node_supervise.point(state, binary, node_binary.sha256(binary))
 
 
 def _until(deadline: float, ready) -> dict | None:
@@ -126,6 +155,7 @@ def ensure_node(state: Path | None = None, *, extra: list[str] | None = None, wa
         return said
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     private_dir(state)  # on Windows the mode above means nothing: this is the owner-only ACL
+    provide(state)
     node_supervise.resolve(state)
     deadline = time.monotonic() + wait_s
     try:
