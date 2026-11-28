@@ -21,7 +21,7 @@ from typing import Any
 from poolhouse import delegate_record, paths, schedule_record as record
 from poolhouse.hub import removal
 from poolhouse.platform import start_process
-from poolhouse.schedule import code
+from poolhouse.schedule import code, who
 from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["Run", "bench", "delegate", "receipt", "remove", "unusable"]
@@ -163,6 +163,7 @@ def delegate(run: Run, step: dict[str, Any]) -> tuple[str, str]:
     """The step's task to a delegate on each of its models, one after the other, so the two never compute at once; what each came
     to is in the log and in the step's result, to compare. `poolhouse-delegate record NAME` has the rest."""
     asked = step["delegate"]
+    who.delegate_gates([step], run.job["by"].get("sessions") or [])
     outcomes = [_one_delegate(run, asked, model, f"{asked['name']}-{run.job['id'][-4:]}-{step['n']}-{index}")
                 for index, model in enumerate(asked["models"], start=1)]
     why = " | ".join(why for _state, why in outcomes)

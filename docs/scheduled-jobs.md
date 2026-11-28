@@ -131,6 +131,8 @@ A stored job is a command that runs later with the account's reach.
 - `add` and `cancel` are decided at once (`poolhouse.schedule.who`): refused to a process under any sandbox, to a delegate or
   a board's local agent and whatever they start, to a process marked as an agent's that the node places in no session, and when
   the node cannot say who asks. An agent session in no sandbox, lead or helper, and a person's terminal pass.
+- A delegate step's gates are decided when the job is made and again before every run, as for the session that scheduled it:
+  a gate held back from agents later fails the next run of an agent's job.
 - No page and no network request creates or changes a job. The app's routes list, show and cancel, on this computer alone,
   and cancel only for a window signed in with a credential.
 - Only the kinds above run, as argument lists, never through a shell.

@@ -16,14 +16,14 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from poolhouse import caller, home
+from poolhouse import authority, caller, home
 from poolhouse.isolation import ancestry
 from poolhouse.sandbox import confinement
 
-__all__ = ["admit", "refused_here"]
+__all__ = ["admit", "delegate_gates", "refused_here"]
 
 SANDBOXED = ("Refused: this process runs in a sandbox, and a scheduled job runs later outside it. Schedule it from a session that "
              "is not sandboxed, or from a terminal.")
@@ -50,6 +50,21 @@ def refused_here() -> str:
     if _sandboxed():
         return SANDBOXED
     return UNATTENDED if ancestry.unattended() else ""
+
+
+def delegate_gates(found: Sequence[Mapping[str, Any]], sessions: Sequence[object]) -> None:
+    """The gates a delegate's start passes, decided for whoever scheduled it (``sessions``, empty for a person): the job's own
+    process starts it outside every agent, so a gate held back from agents is asked of the agent when the job is made and again
+    before each run, `AgentRefused` at once."""
+    attested = "an agent's session is above it" if sessions else ""
+    for step in found:
+        if step["kind"] != "delegate":
+            continue
+        authority.require("workspace.agents", "schedule a delegate run", attested=attested)
+        asked = step["delegate"]
+        if asked["project"] or asked["edit"]:
+            authority.require("isolation.grant", "schedule a delegate on a project", attested=attested,
+                              scope=authority.Scope(project=asked["project"]))
 
 
 def _refuse(action: str, why: str) -> caller.AgentRefused:

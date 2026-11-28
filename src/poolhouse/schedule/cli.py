@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import authority, caller, node_launch, runtime, schedule_record as record
+from poolhouse import caller, node_launch, runtime, schedule_record as record
 from poolhouse.board import place
 from poolhouse.board.client import Client, NodeError
 from poolhouse.command import Group, flag, option
@@ -122,20 +122,6 @@ def _told(identity: Mapping[str, Any], notify: str, cwd: Path) -> tuple[str, str
         return "", agent
 
 
-def _delegate_gates(found: list[dict[str, Any]], identity: Mapping[str, Any]) -> None:
-    """The gates a delegate's start passes, decided now for whoever schedules it: the job's own process starts it later outside
-    every agent, so a gate held back from agents is asked of the agent here, at once."""
-    attested = "an agent's session is above it" if identity.get("sessions") else ""
-    for step in found:
-        if step["kind"] != "delegate":
-            continue
-        authority.require("workspace.agents", "schedule a delegate run", attested=attested)
-        asked = step["delegate"]
-        if asked["project"] or asked["edit"]:
-            authority.require("isolation.grant", "schedule a delegate on a project", attested=attested,
-                              scope=authority.Scope(project=asked["project"]))
-
-
 @dataclass(frozen=True)
 class Asked:
     """What `add` is asked beyond the file: the window it may start in, its name, the code and interpreter of its bench steps
@@ -202,7 +188,7 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
         raise ValueError("--max-hours is more than 0 and at most 168")
     _check_period(asked)
     found = steps.parse(file.read_text(encoding="utf-8"), base=here)
-    _delegate_gates(found, identity)
+    who.delegate_gates(found, identity.get("sessions") or [])
     board, agent = _told(identity, asked.notify, here)
     job = {"name": asked.name or file.stem, "at": asked.at, "latest": asked.latest, "every": asked.every,
            "max_hours": asked.max_hours,

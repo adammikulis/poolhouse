@@ -260,6 +260,24 @@ def test_a_gate_held_back_from_agents_refuses_an_agent_the_delegate_it_would_sta
     assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
 
 
+def test_a_gate_held_back_after_scheduling_stops_the_next_delegate_run_of_an_agents_job(tmp_path, monkeypatch):
+    for name in (*caller.AGENT_MARKERS, authority.FLOOR_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(caller, "confined", lambda: False)
+    agent = {"who": "agent", "sessions": [{"board": "b1", "name": "claude-lead", "parent": "", "harness": "claude-code"}]}
+    asked = cli.Asked(time.time() + 60, time.time() + 120, every=3600.0)
+    made = cli.add_job(job_file(tmp_path, f"delegate --model m --task x --project {tmp_path}\n"), asked, identity=agent,
+                       cwd=tmp_path, begin=lambda _job: None)
+    started: list[str] = []  # PLUMBING: stands where a delegate would be started, so none is
+    monkeypatch.setattr(execute, "_one_delegate", lambda *words: started.append(words[2]) or ("ok", "ran"))
+    run = execute.Run(made, None, lambda: "")
+    assert execute.delegate(run, made["steps"][0]) == ("ok", "ran")
+    authority.set_state(["isolation.grant"], authority.PERSON, by="claude-lead")
+    with pytest.raises(caller.AgentRefused, match="held back from agents"):
+        execute.delegate(run, made["steps"][0])
+    assert started == ["m"]
+
+
 # -- the record -----------------------------------------------------------------------------
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX modes and links")
