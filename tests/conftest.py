@@ -248,6 +248,8 @@ def _no_machine_state(monkeypatch, tmp_path):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "machine-state"))
     monkeypatch.setenv("POOLHOUSE_STORE_MEMORY", str(STORE_MEMORY))
     monkeypatch.setenv("POOLHOUSE_BROKER_LOCAL", "1")
+    # a review recorded in a test asks the hooks' records who runs it (`shellcalls.helper_above`): never those of this machine
+    monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hook-state"))
     for name in _STEERING:
         monkeypatch.delenv(name, raising=False)
 

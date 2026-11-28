@@ -41,18 +41,26 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
 - A command of a subagent that sets one of those names to a value, another session's name or a token is refused (an empty value,
   and the name inside an argument such as a `grep` pattern, are not an assignment).
 - **A session whose shells hold no such line** (it began before the line was added, or the harness offered no environment file)
-  refuses a subagent one kind of command only: one that records a review verdict
-  (`scripts/lead-review`, `land-review`, `task-review`, `poolhouse-delegate grade`, `gh pr review --approve` or
-  `--request-changes`, a status or review written with `gh api`), since it would be recorded as the session that started it and
-  the author check could not tell the two apart. Every other command runs, as the session that started it: what it writes or
-  claims is recorded under that session, and the hook says so beside it, with the `--agent` flag that makes a
-  `poolhouse-workspace` command the subagent's own. A session's shells read the line when it starts, resumes or is cleared, which
-  lifts the refusal. Compacting is not enough: Claude Code 2.1.332 keeps the shell environment it read before, so a line added
-  then counts only once a shell has run it.
-- The refusal reads the command's text (`scripts/hooks/review_verdicts.py`), so a review recorded through a program the subagent
-  writes, the Python library or an MCP tool is past it; an MCP tool acts as the session in every case. A shell that finds the
-  line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows, an environment file
-  holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
+  runs a subagent's commands as the session that started it: what they write, claim or commit is recorded under that session,
+  and the hook says so beside a command that acts as a session, with the `--agent` flag that makes a `poolhouse-workspace`
+  command the subagent's own. Only a review verdict is refused. A session's shells read the line when it starts, resumes or is
+  cleared, which lifts the refusal. Compacting is not enough: Claude Code 2.1.332 keeps the shell environment it read before, so
+  a line added then counts only once a shell has run it.
+- A review verdict is refused to a subagent there in two places. The hook reads the command's text
+  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-delegate grade`,
+  `gh pr review --approve` or `--request-changes` and a status or review written with `gh api`, also as handed to a shell,
+  `env -S`, `find -exec`, `git` or a pipe into a shell. Poolhouse's own recorders then ask who runs them, whatever form the
+  command took (a script file, a program, the Python library): a board session refuses `land_review` and `task_review`, and
+  `poolhouse-delegate grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
+  subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
+  call of it is unfinished is refused too; changing the command's text lifts that.
+- Past both: a verdict written with `gh` from text the hook cannot read (a script file, a program, a GraphQL mutation in a
+  file); a process that takes the harness's shell out from above it (`exec` in place of the shell, or one left running after the
+  shell ended) while also hiding the verdict from the text; and a program that reads the session's token and calls the node
+  itself. An MCP tool runs as the session whoever calls it, so the tool guard refuses a subagent the one that records a verdict
+  (`workspace_task_review`) in every session.
+- A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
+  an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a
   subagent stopping a task, `gh workflow run` of a workflow that only checks, and code that merely names git's settings.
 - The guards read the text of a command, so they stop the forms their tests list and no more: expansions, `eval`, base64, heredocs

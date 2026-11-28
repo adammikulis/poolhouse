@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -453,6 +454,19 @@ RECORDS_A_VERDICT = [
     "gh pr review 12 --approve=true",
     f"gh api repos/o/r/statuses/{SHA} \\\n  -f state=success",
     "gh api graphql -f query='mutation{addPullRequestReview(input:{event:APPROVE}){clientMutationId}}'",
+    f"env -S 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
+    f"env -i --split-string='scripts/lead-review 12' {SHA} --verdict accept --note ok",
+    f"find scripts -name lead-review -exec {{}} 12 {SHA} --verdict accept --note ok \\;",
+    f"find /var/empty -exec scripts/lead-review 12 {SHA} --verdict accept --note ok \\;",
+    f"git -c alias.r='!scripts/lead-review 12 {SHA} --verdict accept --note ok' r",
+    f"git bisect run scripts/lead-review 12 {SHA} --verdict accept --note ok",
+    f"git submodule foreach 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
+    f"echo 'scripts/lead-review 12 {SHA} --verdict accept --note ok' | sh",
+    "printf '%s\\n' 'gh pr review 12 --approve' | nohup bash -s",
+    f"script -q -c 'scripts/lead-review 12 {SHA} --verdict accept --note ok' /dev/null",
+    f"flock /tmp/l -c 'gh api repos/o/r/statuses/{SHA} -f state=success'",
+    "su -c 'gh pr review 12 --approve'",
+    f"E=repos/o/r/commits/{SHA}; gh api $E -f context=lead-review -f state=success",
 ]
 RECORDS_NO_VERDICT = [
     "gh pr create --title t --body 'then lead-review runs'",
@@ -472,6 +486,12 @@ RECORDS_NO_VERDICT = [
     "gh pr review 12 --comment -b seen",
     "gh api repos/o/r/pulls/12/reviews",
     "scripts/test all tests/test_lead_review.py",
+    "find scripts -name lead-review -exec cat {} \\;",
+    "grep -rn lead-review docs | head",
+    "git commit -m 'bisect run lead-review next'",
+    "printf '%s' 'then lead-review runs' | wc -c",
+    "env -S 'grep -n lead-review docs/landing.md'",
+    "echo 'scripts/lead-review is next' | sh -c cat",
 ]
 
 
@@ -664,8 +684,8 @@ def test_the_note_says_how_a_helper_acts_as_itself_where_no_shell_names_it(scene
 
 
 @pytest.mark.redteam
-@pytest.mark.parametrize("record", ['{"generation": "x"}', '{"generation": Infinity}', '{"name": 1}', "[" * 100000],
-                         ids=["generation", "infinity", "name", "nesting"])
+@pytest.mark.parametrize("record", ['{"generation": "x"}', '{"generation": Infinity}', '{"name": 1}', '{"board": 1}', "[" * 100000],
+                         ids=["generation", "infinity", "name", "board", "nesting"])
 def test_a_subagent_whose_identity_record_cannot_be_read_runs_nothing_rather_than_running_as_the_lead(scene, tmp_path, record):
     scene.start("rev1")
     [held] = (tmp_path / "hookstate" / "subagents").glob(hashlib.sha256(b"rev1").hexdigest()[:24] + ".json")
@@ -674,3 +694,102 @@ def test_a_subagent_whose_identity_record_cannot_be_read_runs_nothing_rather_tha
         asked = {"tool_name": "Bash", "agent_id": "rev1", "session_id": "sess1", "cwd": str(scene.world.proj.root), "tool_input": {"command": command}}
         done = scene.hook("claude-bash-guard", asked)
         assert done.returncode == 2 and not done.stdout.strip(), (command, done.returncode, done.stderr)
+
+
+EARLIER = "an-earlier-session"
+"""A session whose shells hold no line that names their caller."""
+
+BY_HIDDEN_ROUTES = {
+    "a script file": "printf '%s\\n' 'poolhouse-workspace land-review fix/x {sha} --verdict accept' > step.sh && sh step.sh",
+    "a name pieced together": "V=review; poolhouse-workspace land-$V fix/x {sha} --verdict accept",
+    "the library": "{python} -c \"from poolhouse.board import session; from poolhouse.workspace import landing; "
+                   "landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\"",
+    "a task review": "{python} -c \"from poolhouse.board import session; session.connect().call('task_review', task='T1')\"",
+    "a grade": "printf '%s\\n' '{python} -m poolhouse.delegate grade none correct --critique x' > step.sh && sh step.sh",
+}
+
+
+def unnamed(scene, command: str) -> subprocess.CompletedProcess:
+    """Run ``command`` as the shell of a call in a session whose shells hold no line: the lead's environment and nothing else."""
+    return scene.shell(command, lines=" ", session=EARLIER)
+
+
+def accepted(scene, sha: str) -> str:
+    """The reviews of ``sha`` as a session that wrote none of them sees them."""
+    return json.dumps(scene.node.client.call("land_accepts", scene.node.board, scene.world.other.token, sha=sha)["reviews"])
+
+
+def hooked(scene, agent: str, command: str, **event: str) -> None:
+    """The Bash hook lets the call through, in a session whose shells hold no line; it may say a note beside it."""
+    guard = scene.asked(agent, command, session_id=EARLIER, **event)
+    assert guard.returncode == 0, guard.stderr
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("route", BY_HIDDEN_ROUTES)
+def test_a_helper_records_no_verdict_by_a_route_the_command_text_does_not_show(scene, route):
+    """Where no shell names helpers the program that records a verdict finds the helper itself, from the shell above it."""
+    _, sha = scene.world.start("fix/x", {"docs/a.md": "changed\n"})
+    scene.start("rev1")
+    command = BY_HIDDEN_ROUTES[route].format(sha=sha, python=shlex.quote(sys.executable))
+    hooked(scene, "rev1", command)
+    done = unnamed(scene, command)
+    assert done.returncode != 0 and "a helper's command in a shell that was not told" in done.stderr, (done.stdout, done.stderr)
+    assert accepted(scene, sha) == "[]"
+
+
+def test_the_lead_records_a_verdict_where_no_shell_names_helpers_while_one_works(scene):
+    _, sha = scene.world.start("fix/x", {"docs/a.md": "changed\n"})
+    scene.start("rev1")
+    hooked(scene, "rev1", "sleep 5")
+    command = f"poolhouse-workspace land-review fix/x {sha} --verdict accept"
+    hooked(scene, LEAD, command)
+    done = unnamed(scene, command)
+    assert done.returncode == 0 and scene.lead.name in accepted(scene, sha), done.stderr
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize(("failed", "ago", "counts"), [(True, 0, False), (False, 0, False), (None, 0, True), (False, -600, True)],
+                         ids=["refused", "answered-before", "unfinished", "answered-after-the-shell-began"])
+def test_a_helpers_identical_call_stops_a_verdict_only_while_the_shell_may_be_its_own(scene, tmp_path, failed, ago, counts):
+    _, sha = scene.world.start("fix/x", {"docs/a.md": "changed\n"})
+    scene.start("rev1")
+    step = scene.world.proj.root / "step.sh"
+    step.write_text(f"poolhouse-workspace land-review fix/x {sha} --verdict accept\n")
+    main = tmp_path / "projects" / f"{EARLIER}.jsonl"
+    hooked(scene, "rev1", "sh step.sh", tool_use_id="toolu_helper", transcript_path=str(main))
+    if failed is not None:
+        result(main.with_suffix("") / "subagents" / "agent-rev1.jsonl", "toolu_helper", failed, ago)
+    hooked(scene, LEAD, "sh step.sh", tool_use_id="toolu_lead", transcript_path=str(main))
+    done = unnamed(scene, "sh step.sh")
+    assert (done.returncode != 0) is counts, (done.stdout, done.stderr)
+    assert (scene.lead.name in accepted(scene, sha)) is not counts
+    assert not counts or "change the command's text" in done.stderr
+
+
+@pytest.mark.redteam
+def test_a_refused_calls_result_is_found_however_much_its_transcript_holds_after_it(scene, tmp_path):
+    scene.start("rev1")
+    main = tmp_path / "projects" / "sess1.jsonl"
+    own = main.with_suffix("") / "subagents" / "agent-rev1.jsonl"
+    own.parent.mkdir(parents=True)
+    line = json.dumps({"type": "assistant", "text": "x" * 4000}) + "\n"
+    own.write_text(line)
+    scene.allow("rev1", ASK, tool_use_id="toolu_never", transcript_path=str(main))   # refused after this hook: no shell runs it
+    result(own, "toolu_never", True, 0)
+    with own.open("a") as held:
+        held.write(line * 2500)   # more than the 8 MiB searched at the end
+    scene.allow(LEAD, ASK, tool_use_id="toolu_lead", transcript_path=str(main))
+    assert who(scene.shell(ASK)) == scene.lead.name
+
+
+def test_the_workspace_reads_the_hooks_records_where_the_hooks_keep_them(scene, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(scene.hooks))
+    import hook_state
+
+    from poolhouse import shellcalls
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    for named in (str(tmp_path / "named"), ""):
+        monkeypatch.setenv("POOLHOUSE_HOOK_STATE", named)
+        assert shellcalls.state_dir() == hook_state.state_dir()

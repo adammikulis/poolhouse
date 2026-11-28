@@ -132,6 +132,15 @@ def test_a_command_in_a_tool_no_guard_knows_meets_the_shell_rules():
     assert hook(TOOLS, subagent).returncode == 2, "a subagent's command in an unknown tool cannot be run as the subagent"
 
 
+def test_a_subagent_records_no_review_verdict_through_the_workspaces_mcp_tool():
+    call = {"tool_name": "mcp__workspace__workspace_task_review", "cwd": str(ROOT), "tool_input": {"id": "T1", "decision": {}}}
+    refused = hook(TOOLS, {**call, "agent_id": "a1"})
+    assert refused.returncode == 2 and "records a review verdict" in refused.stderr, refused.stderr
+    assert hook(TOOLS, call).returncode == 0
+    reading = {**call, "tool_name": "mcp__workspace__workspace_task", "agent_id": "a1"}
+    assert hook(TOOLS, reading).returncode == 0
+
+
 def test_a_path_in_a_tool_no_guard_knows_is_checked_like_the_read_tool():
     for key in ("filePath", "file_path", "path", "notebook_path"):
         asked = {"tool_name": "LSP", "cwd": str(ROOT), "tool_input": {key: "~/.poolhouse/person/harness-sessions.json", "line": 1}}

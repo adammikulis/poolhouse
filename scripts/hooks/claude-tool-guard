@@ -8,7 +8,7 @@ here is a hard rule: POOLHOUSE_GUARD=off does not open it.
 A tool that is not listed is read by the shape of its input, so a tool added tomorrow is covered the day it appears: a string
 under a key that names a path is checked as the Read tool's path is, and a `command` meets the shell rules the Bash guard
 applies (a subagent's command in such a tool is refused, because only the shell of a Bash or Monitor command is given the subagent's
-identity).
+identity). A subagent's call of an MCP tool that records a review verdict is refused, since the tool runs as the session.
 
 Wire it in as a PreToolUse hook on every tool in `.claude/settings.json` (it passes the tools the other two guards hold at once):
 
@@ -38,6 +38,17 @@ def shell_guard():
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+def verdict_refusal(event: dict, name: str) -> str:
+    """Why a subagent may not call a tool that records a review verdict; an empty string for every other call."""
+    import review_verdicts
+
+    if not event.get("agent_id") or not review_verdicts.VERDICT_TOOL.fullmatch(name):
+        return ""
+    return ("blocked: this tool records a review verdict and runs as the session that started you, so the check that nobody reviews "
+            "their own work could not tell you apart. Hand the review to the session that started you.\n\n"
+            "(poolhouse scripts/hooks/claude-tool-guard. No switch opens this rule.)")
 
 
 def command_refusal(event: dict, given: dict, rules) -> str:
@@ -74,7 +85,7 @@ def main() -> int:
     if why:
         print(f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-tool-guard. No switch opens this rule.)", file=sys.stderr)
         return 2
-    if refused := command_refusal(event, given, rules):
+    if refused := verdict_refusal(event, name) or command_refusal(event, given, rules):
         print(refused, file=sys.stderr)
         return 2
     return 0
