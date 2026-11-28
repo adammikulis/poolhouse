@@ -4,7 +4,8 @@
 
 It lists every change this device needs, makes them,
 and ends with READY, or NOT READY and the one fix. Per platform: Windows and WSL get inbound firewall rules (only where the shell is
-already an administrator's; otherwise refused at once with the reason, since nothing here raises an administrator prompt) and WSL gets
+already an administrator's; otherwise that is the one step left for last, printed as the exact command, since nothing here raises an
+administrator prompt and every step that needs none is done first) and WSL gets
 mirrored networking, which is a line in the Windows user's .wslconfig that this never writes (it says what to add; where the line is there already
 WSL restarts, which ends this session, so run the same command again); every platform gets the node (a binary already
 present, else a cargo build; this never installs Rust), started with its network on, then the join check.
@@ -13,6 +14,7 @@ Rerunning changes nothing that is already right. No secret is printed.
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import sys
 from dataclasses import dataclass
@@ -84,7 +86,7 @@ def plan(needs: Needs, *, port: int = node_join.DEFAULT_PORT, beacon: int = node
     """Each change the setup will make on this device, one line each, or the one it stops at."""
     steps = []
     if needs.firewall_missing:
-        steps.append(f"add Windows inbound allow rules for TCP {port} and UDP {beacon} (only where this shell is already an administrator's, else refused with the reason)")
+        steps.append(f"add Windows inbound allow rules for TCP {port} and UDP {beacon} (only where this shell is already an administrator's; otherwise done last: the exact command is printed)")
     if needs.config_missing:
         steps.append(f"stop: {WSL_FIX}")
         return steps
@@ -114,19 +116,34 @@ def announce(steps: list[str]) -> None:
     say("This will change on this device:\n" + "\n".join(f"  - {s}" for s in steps))
 
 
-def prepare(needs: Needs) -> str:
-    """Do the Windows-side changes; the restart message when WSL had to restart, else ''."""
+@dataclass(frozen=True)
+class Prepared:
+    """What preparing left: ``restarting`` when WSL had to restart, ``admin`` the one step only an administrator can do, with its exact command."""
+    restarting: bool = False
+    admin: str = ""
+
+
+def administrator_step() -> str:
+    """The firewall rules as the one step that waits for an administrator: what it is and the exact script to run once in an administrator PowerShell."""
+    return f"the inbound rules need an administrator, and nothing here asks for one: run this once in an administrator PowerShell: {device_host.rules_script()}"
+
+
+def prepare(needs: Needs) -> Prepared:
+    """Do the Windows-side changes a non-administrator shell may make. Rules it may not add are no reason to stop: every other step goes on
+    and the rules come back as ``admin``, the last thing said. WSL needing its restart is ``restarting``."""
+    admin = ""
     if needs.firewall_missing:
-        device_host.add_firewall()
+        with contextlib.suppress(PermissionError):
+            device_host.add_firewall()
         if device_host.firewall_missing():
-            raise node_join.PoolError("the firewall rules were not added: " + device_host.NOT_ELEVATED)
+            admin = administrator_step()
     if needs.config_missing:
-        raise node_join.PoolError(WSL_FIX)
+        raise node_join.PoolError(f"{WSL_FIX}{f'; and {admin}' if admin else ''}")
     if needs.restart_wsl:
         say("Restarting WSL; run the same command again afterwards.")
         device_host.restart_wsl()
-        return "restarting"
-    return ""
+        return Prepared(restarting=True, admin=admin)
+    return Prepared(admin=admin)
 
 
 def binary_of(needs: Needs, repo: Path) -> Path | None:
@@ -138,6 +155,15 @@ def binary_of(needs: Needs, repo: Path) -> Path | None:
     return Path(needs.source.path)
 
 
+def closing(check: node_join_check.Check, ok: bool, admin: str) -> str:
+    """The last lines: how the walk ended, and, when the one administrator's step is still open, that step last with its exact command."""
+    if not admin:
+        return node_join_check.summary(check)
+    if ok:
+        return f"Every step that needs no administrator is done and works. NOT READY until this is done: {admin}"
+    return f"{node_join_check.summary(check)}\nAnd one step is an administrator's: {admin}"
+
+
 def _setup(a) -> int:
     repo = Path(__file__).resolve().parents[2]
     try:
@@ -147,14 +173,15 @@ def _setup(a) -> int:
             say("\n".join(f"  - {s}" for s in steps))
             return 0
         announce(steps)
-        if prepare(needs):
+        done = prepare(needs)
+        if done.restarting:
             return 0
         check = node_join_check.Check(state=default_state(), port=node_join.DEFAULT_PORT, beacon_port=node_join.DEFAULT_BEACON_PORT,
                                       wait_s=a.wait, binary=binary_of(needs, repo))
         node_join.consent(check.port, check.beacon_port)
         ok = node_join_check.walk(check)
-        say(node_join_check.summary(check))
-        return 0 if ok else 1
+        say(closing(check, ok, done.admin))
+        return 0 if ok and not done.admin else 1
     except OSError as exc:
         warn(f"device-setup: NOT READY. {exc}")
         return 1
