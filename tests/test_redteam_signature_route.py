@@ -24,6 +24,8 @@ def attempts(server) -> list[tuple[str, dict]]:
     unchecked = server.ui.sessions.cookie_header(server.ui.sessions.open("setup")).split(";", 1)[0]
     token = server.ui.sessions.cookie_header(server.ui.sessions.open("token", "token")).split(";", 1)[0]
     elsewhere = f"192.0.2.7:{server.port}"
+    neighbour = f"http://127.0.0.1:{server.port + 1}"
+    rebound = f"evil.example:{server.port}"
     return [
         ("no session", {"cookie": "", "headers": page}),
         ("a session no credential opened", {"cookie": unchecked, "headers": page}),
@@ -35,6 +37,8 @@ def attempts(server) -> list[tuple[str, dict]]:
         ("a cross-site fetch", {"cookie": person, "headers": {**page, "Sec-Fetch-Site": "cross-site"}}),
         ("a program that sends no browser header", {"cookie": person, "headers": {}}),
         ("a network address", {"cookie": person, "headers": {**page, "Host": elsewhere, "Origin": f"http://{elsewhere}"}}),
+        ("a page on another port of this computer", {"cookie": person, "headers": {**page, "Origin": neighbour, "Sec-Fetch-Site": "same-site"}}),
+        ("a name rebound to this computer", {"cookie": person, "headers": {**page, "Host": rebound, "Origin": f"http://{rebound}"}}),
     ]
 
 
