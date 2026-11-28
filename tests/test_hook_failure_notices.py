@@ -16,6 +16,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / "scripts" / "hooks"
+SYSTEM = Path("/usr/bin/python3")
+PYTHONS = [sys.executable, *([str(SYSTEM)] if SYSTEM.exists() else [])]
+"""This Python and, where there is one, the system's own: the hooks may run under it and it may be older."""
+READER = HOOKS / "claude-hook-failures"
 SESSION, AGENT = "notice-session", "ab12cd34ef56ab78"
 CRASH = ("Failed with non-blocking status code: Traceback (most recent call last):\n"
          '  File "/x/scripts/hooks/claude-lead-attention", line 9, in <module>\n'
@@ -80,12 +84,13 @@ def append(path: Path, *rows: str) -> None:
         handle.write("".join(rows))
 
 
-def told(transcript: Path, event: str = "PostToolUse", agent: str = "", script: Path = HOOKS / "claude-hook-failures",
+def told(transcript: Path, event: str = "PostToolUse", agent: str = "", script: Path | tuple = READER,
          limit: float = 60) -> str:
-    """The context the hook the settings wire gives at ``event``."""
+    """The context the hook the settings wire gives at ``event``; a ``script`` given as ``(python, path)`` is run by that Python."""
     given = {"hook_event_name": event, "session_id": SESSION, "transcript_path": str(transcript),
              **({"agent_id": agent} if agent else {})}
-    done = subprocess.run([sys.executable, str(script)], input=json.dumps(given), text=True, capture_output=True, timeout=limit,
+    python, path = script if isinstance(script, tuple) else (sys.executable, script)
+    done = subprocess.run([python, "-B", str(path)], input=json.dumps(given), text=True, capture_output=True, timeout=limit,
                           check=False)
     assert done.returncode == 0 and not done.stderr, done.stderr
     if not done.stdout:
@@ -311,8 +316,10 @@ LIMIT_S = 10.0
 """What the settings give the hook."""
 
 
-def test_a_long_line_of_any_shape_is_cleaned_at_once():
+@pytest.mark.parametrize("python", PYTHONS)
+def test_a_long_line_of_any_shape_is_cleaned_at_once(python):
     code = ("import json, sys, time\nsys.path.insert(0, sys.argv[1])\nimport hook_failures as h\nh.clean('warm')\nworst = {}\n"
+            "assert 'poolhouse.redact.secrets' in sys.modules, 'the package patterns did not load'\n"
             "for unit in json.loads(sys.argv[2]):\n"
             "    began = time.monotonic()\n"
             "    text = 'ValueError: ' + unit * (400_000 // len(unit))\n"
@@ -320,17 +327,45 @@ def test_a_long_line_of_any_shape_is_cleaned_at_once():
             "    h.error_line(text)\n    h.classify({'type': 'hook_success', 'stderr': text, 'stdout': ''})\n"
             "    worst[unit] = round(time.monotonic() - began, 2)\n    print(unit, worst[unit], flush=True)\n"
             "assert max(worst.values()) < 1.0, worst\n")
-    done = subprocess.run([sys.executable, "-c", code, str(HOOKS), json.dumps(UNITS)], capture_output=True, text=True,
+    done = subprocess.run([python, "-B", "-c", code, str(HOOKS), json.dumps(UNITS)], capture_output=True, text=True,
                           timeout=60, check=False)
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def test_a_long_error_line_does_not_stop_the_reader_telling_it_and_what_follows(session):
+@pytest.mark.parametrize("python", PYTHONS)
+def test_a_long_error_line_does_not_stop_the_reader_telling_it_and_what_follows(session, python):
     append(session, crash(stderr="ValueError: unknown ids " + "token-" * 700, name="claude-long"), timeout())
-    text = told(session, limit=LIMIT_S)
+    text = told(session, script=(python, READER), limit=LIMIT_S)
     assert "claude-long" in text and "claude-harness-bind" in text, text
     append(session, crash(name="claude-after"))
-    assert "claude-after" in told(session, limit=LIMIT_S)
+    assert "claude-after" in told(session, script=(python, READER), limit=LIMIT_S)
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_the_reader_tells_a_failure_with_the_packages_patterns_under_every_python(session, python):
+    key = "ASIA" + "Q" * 16  # a shape only the package's patterns know; made here, so no file holds one
+    append(session, crash(stderr=f"RuntimeError: refused for {key}"), timeout())
+    text = told(session, script=(python, READER))
+    assert "claude-lead-attention" in text and "claude-harness-bind" in text and "did not do its work" not in text, text
+    assert key not in text and "[REDACTED:aws-key]" in text, text
+
+
+SAME_EVERYWHERE = ("authorization: Bearer [env] refused", "token=basic [env]", "api_key = apikey 'two words' end",
+                   "ran --password --x and --token [env]", "TOKEN=[env] OTHER=abc ://user@host/x eyJa.b c",
+                   "bad b'private words' and \x1b[31mcolour\x1b[0m poolhouse-ws1.abc.def12345", "workspace a: b")
+"""Lines at the edges of what the patterns take whole: a word naming a scheme, a mark already there, a quote, colour codes."""
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_a_line_is_cleaned_the_same_under_every_python(python):
+    code = ("import json, sys\nsys.path.insert(0, sys.argv[1])\nimport hook_failures as h\n"
+            "print(json.dumps([h.clean(line) for line in json.load(sys.stdin)]))\n")
+    done = subprocess.run([python, "-B", "-c", code, str(HOOKS)], input=json.dumps(SAME_EVERYWHERE), capture_output=True, text=True,
+                          timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    cleaned = json.loads(done.stdout)
+    assert cleaned == [load("hook_failures").clean(line) for line in SAME_EVERYWHERE]
+    assert cleaned[0] == "authorization: Bearer [env] refused" and cleaned[1] == "token=basic [env]", cleaned
 
 
 def test_a_long_line_in_the_attention_log_does_not_stop_the_reader(session, tmp_path):

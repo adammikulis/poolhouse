@@ -9,6 +9,10 @@ or result, an environment value or a token. The standard library alone is needed
 Whatever a hook printed may be of any length and shape. Environment values are taken out first, from the text as it was printed,
 since one that is cut or folded onto one line matches nothing. Then a line is cut, at a word, before any pattern reads it, every
 pattern takes linear time, and a pass that has taken its time keeps how far it got and goes on at the next event.
+
+The hooks may run under the Python macOS ships, so this file and what it loads use nothing newer. A pattern takes linear time because
+it enters a run of characters only at its start and each repetition is followed by what it cannot take, so giving back is one step a
+character; where giving back would change the match, a lookahead takes the part and a back-reference keeps it.
 """
 
 from __future__ import annotations
@@ -22,9 +26,10 @@ import re
 import shlex
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+UTC = timezone.utc  # noqa: UP017 -- the shorter name is newer than the Python macOS ships
 FIRST_BYTES = 2_000_000
 """How much of a transcript seen for the first time is read, from its end."""
 PASS_BYTES = 8_000_000
@@ -54,30 +59,32 @@ SOURCE = Path(__file__).resolve().parents[2] / "src"
 
 WORDS = r"(?:token|secret|passw(?:or)?d|passphrase|api[_-]?key|authorization|credential|cookie)"
 """What a name holds when its value is a credential."""
-VALUE = r"""(?:"[^"]*+"?+|'[^']*+'?+|[^\s,;"'\[][^\s,;]*+)"""
-ANSI = re.compile(r"\x1b\[[0-9;?]*+[ -/]*+[@-~]")
-KNOWN = re.compile(r"poolhouse-[a-z]++\d\.\S++|\bsk-[\w-]{8,}+|\bgh[pousr]_\w{8,}+|\bgithub_pat_\w++|\bhf_\w{8,}+"
-                   r"|\bAKIA[0-9A-Z]{12,}+|\bxox[abprs]-[\w-]{8,}+|\bAIza[\w-]{30,}+")
-SCHEME = re.compile(r"(?i)\b(basic|bearer|digest)(\s++)([\w+/.=~-]{8,}+)")
-PAIR = re.compile(rf"(?i)(?<![\w-])(?=[\w-]*?{WORDS})([\w-]++)([\"']?+\s*+[=:]\s*+)"
-                  rf"((?:(?:basic|bearer|token|digest|apikey)\s++)?+){VALUE}")
-FLAG = re.compile(rf"(?i)(?<![\w-])(--?+(?=[\w-]*?{WORDS})[\w-]++)(\s++)(?!-){VALUE}")
-ASSIGNED = re.compile(r"\b([A-Z][A-Z0-9_]{2,}+)=(?!\[)\S++")
-IN_URL = re.compile(r"://[^/\s@]++@")
-DOTTED = re.compile(r"(?<![\w.+-])[\w.+-]++")
-LONG = re.compile(r"(?<![\w+-])(?=[\w+-]*?\d)(?=[\w+-]*?[A-Za-z])[\w+-]{24,}+")
-QUOTED = re.compile(r"""(?:(?<!\w)|(?<=\b[bBrRfFuU])|(?<=\b[rR][bBfF])|(?<=\b[bBfF][rR]))'((?:[^']++|'(?=\w))*+)(?:'|\Z)"""
-                    r"""|"([^"]*+)(?:"|\Z)""")
-"""What a quote opens, to its end or to the end of the line: an apostrophe inside a word opens nothing."""
-NAMEABLE = re.compile(r"[\w.~/\[\]-]{0,120}+")
+VALUE = r"""(?:"[^"]*"?|'[^']*'?|[^\s,;"'\[][^\s,;]*)"""
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+KNOWN = re.compile(r"poolhouse-[a-z]+\d\.\S+|\bsk-[\w-]{8,}|\bgh[pousr]_\w{8,}|\bgithub_pat_\w+|\bhf_\w{8,}"
+                   r"|\bAKIA[0-9A-Z]{12,}|\bxox[abprs]-[\w-]{8,}|\bAIza[\w-]{30,}")
+SCHEME = re.compile(r"(?i)\b(basic|bearer|digest)(\s+)([\w+/.=~-]{8,})")
+PAIR = re.compile(rf"(?i)(?<![\w-])(?=[\w-]*?{WORDS})([\w-]+)([\"']?\s*[=:]\s*)"
+                  rf"(?=((?:(?:basic|bearer|token|digest|apikey)\s+)?))\3{VALUE}")
+"""The third group is taken whole: given back, the word that names a scheme would be read as the value."""
+FLAG = re.compile(rf"(?i)(?<![\w-])(--?(?=[\w-]*?{WORDS})[\w-]+)(\s+)(?!-){VALUE}")
+ASSIGNED = re.compile(r"\b([A-Z][A-Z0-9_]{2,})=(?!\[)\S+")
+IN_URL = re.compile(r"://[^/\s@]+@")
+DOTTED = re.compile(r"(?<![\w.+-])[\w.+-]+")
+LONG = re.compile(r"(?<![\w+-])(?=[\w+-]*?\d)(?=[\w+-]*?[A-Za-z])[\w+-]{24,}")
+QUOTED = re.compile(r"""(?:(?<!\w)|(?<=\b[bBrRfFuU])|(?<=\b[rR][bBfF])|(?<=\b[bBfF][rR]))'((?:[^']+|'(?=\w))*)(?:'|\Z)"""
+                    r"""|"([^"]*)(?:"|\Z)""")
+"""What a quote opens, to its end or to the end of the line: an apostrophe inside a word opens nothing. It matches wherever it opens, so
+nothing is given back."""
+NAMEABLE = re.compile(r"[\w.~/\[\]-]{0,120}")
 PLAIN = str.maketrans({"<": "(", ">": ")", '"': "'"})
 """A told line stands in double quotes and can neither end them nor open or close a tag."""
 EXCEPTION = re.compile(r"[A-Za-z_][\w.]*(?:Error|Exception|Interrupt|Exit|Warning|Denied|Timeout|Expired)\b")
-REPORTED = re.compile(r"^(?:workspace [\w -]{1,80}+:|Traceback \(most recent call last\)).*+$", re.M)
+REPORTED = re.compile(r"^(?:workspace [\w -]{1,80}:|Traceback \(most recent call last\)).*$", re.M)
 TRACE = "Traceback (most recent call last)"
 PREFIX = "Failed with non-blocking status code:"
-SETS = re.compile(r"[A-Za-z_]\w*+\+?+=")
-STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?+Z")
+SETS = re.compile(r"[A-Za-z_]\w*\+?=")
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z")
 TEXTS = ("hook", "event", "what", "line", "first", "last")
 NUMBERS = ("count", "sub", "told", "told_at")
 

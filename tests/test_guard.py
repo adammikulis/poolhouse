@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -33,24 +34,46 @@ SCHEMAS = [
 ]
 
 
-@pytest.mark.parametrize("unit", ["token-", "-secret", "a-", "a.", "eyJ-"])
-def test_a_long_run_of_one_shape_is_searched_in_linear_time(unit):
-    text = unit * (200_000 // len(unit))
+SYSTEM = Path("/usr/bin/python3")
+PYTHONS = [sys.executable, *([str(SYSTEM)] if SYSTEM.exists() else [])]
+"""This Python and, where there is one, the system's own: the agent hooks load the credential patterns under it."""
+
+
+def under(python: str, code: str, given: str) -> subprocess.CompletedProcess:
+    """``code`` run by ``python`` with this checkout's package on its path and ``given`` on its input."""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+    return subprocess.run([python, "-c", code], input=given, text=True, capture_output=True, timeout=30, check=False, env=env)
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+@pytest.mark.parametrize("unit", ["token-", "-secret", "a-", "a.", "eyJ-", ".", "a://a:", "token ="])
+def test_a_long_run_of_one_shape_is_searched_in_linear_time(unit, python):
     code = ("import sys, time\nfrom poolhouse.redact.secrets import redact\ntext = sys.stdin.read()\n"
             "began = time.monotonic()\nredact(text)\nsys.exit(0 if time.monotonic() - began < 2.0 else 1)\n")
-    done = subprocess.run([sys.executable, "-c", code], input=text, text=True, capture_output=True, timeout=30, check=False,
-                          env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")})
+    done = under(python, code, unit * (200_000 // len(unit)))
     assert done.returncode == 0, done.stderr or "took longer than 2 s"
 
 
-@pytest.mark.parametrize("text, kept", [
+AFTER_PUNCTUATION = [
     ("run --api-key=abcdefgh12345 now", "run --[REDACTED:assigned-secret] now"),
     ("x.client_secret: 'abcdefgh12345'", "[REDACTED:assigned-secret]'"),
     ("see git+https://user:hunter22@host/x", "see [REDACTED:url-password]host/x"),
     ("id -eyJabcdefgh12.eyJabcdefgh12.abcdefgh12 end", "id -[REDACTED:jwt] end"),
-])
+]
+
+
+@pytest.mark.parametrize("text, kept", AFTER_PUNCTUATION)
 def test_a_credential_after_punctuation_is_still_found(text, kept):
     assert redact(text)[0] == kept
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_every_python_the_hooks_may_run_under_finds_the_same_credentials(python):
+    code = ("import json, sys\nfrom poolhouse.redact.secrets import redact\n"
+            "print(json.dumps([redact(text)[0] for text in json.load(sys.stdin)]))\n")
+    done = under(python, code, json.dumps([text for text, _ in AFTER_PUNCTUATION]))
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [kept for _, kept in AFTER_PUNCTUATION]
 
 
 @pytest.mark.parametrize("name", ["api_key", "client_secret", "access_token"])

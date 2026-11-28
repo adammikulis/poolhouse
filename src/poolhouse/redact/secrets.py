@@ -8,8 +8,10 @@ from collections.abc import Mapping
 from poolhouse.macauth import PREFIX
 
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    # Each is searched in linear time, on any text: a repetition is bounded or possessive, and a run of characters is entered only at
-    # its start. What the group `keep` holds is what stands in front of the credential in its run, which `redact` leaves in place.
+    # Each is searched in linear time, on any text: a run of characters is entered only at its start, and a repetition is bounded or
+    # followed by what it cannot take. What the group `keep` holds is what stands in front of the credential in its run, which
+    # `redact` leaves in place; a lookahead takes it and a back-reference keeps it, so none of it is given back and read again.
+    # The agent hooks load this file under the Python macOS ships, which has no possessive repetition.
     # They run in this order and an earlier one that takes more of a line can leave a later one nothing to match, with part of its
     # value still shown, so each begins only where a word does.
     ("workspace-token", re.compile(r"\bpoolhouse-ws1\.[A-Za-z0-9._/-]{1,512}\.[A-Za-z0-9_-]{8,}")),
@@ -22,14 +24,14 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("slack-token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
     ("api-key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b")),
     ("google-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("jwt", re.compile(r"(?<![A-Za-z0-9_-])(?P<keep>(?:(?!\beyJ)[A-Za-z0-9_-])*+)"
-                       r"\beyJ[A-Za-z0-9_-]{8,}+\.eyJ[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}\b")),
+    ("jwt", re.compile(r"(?<![A-Za-z0-9_-])(?=(?P<keep>[A-Za-z0-9_-]*?(?=\beyJ)))(?P=keep)"
+                       r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
     ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
     ("url-password", re.compile(
-        r"(?i)(?<![a-z0-9+.-])(?P<keep>(?:(?!\b[a-z])[a-z0-9+.-])*+)\b[a-z][a-z0-9+.-]*+://[^\s/:@]++:[^\s/@]{3,}+@")),
+        r"(?i)(?<![a-z0-9+.-])(?=(?P<keep>[a-z0-9+.-]*?(?=\b[a-z])))(?P=keep)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{3,}@")),
     ("assigned-secret", re.compile(
-        r"(?i)(?<![\w.-])(?P<keep>[.-]*+)(?=[\w.-]*?(?:api[_-]?key|secret|token|passw(?:or)?d|passphrase))[\w.-]++"
-        r"\s*+[:=]\s*+[\"']?[^\s\"',;]{8,}+")),
+        r"(?i)(?<![\w.-])(?=(?P<keep>[.-]*))(?P=keep)(?=[\w.-]*?(?:api[_-]?key|secret|token|passw(?:or)?d|passphrase))[\w.-]+"
+        r"\s*[:=]\s*[\"']?[^\s\"',;]{8,}")),
 )
 
 
