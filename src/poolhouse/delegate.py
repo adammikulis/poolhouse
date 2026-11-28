@@ -27,6 +27,7 @@ from pathlib import Path
 from poolhouse import (
     authority,
     cards_cli,
+    cards_keep,
     cards_ledger,
     cards_run,
     coding_policy,
@@ -439,7 +440,9 @@ def _came_to(rec: store.Delegate, row: dict) -> str:
     flag("--survived", type=int, default=None, metavar="PERCENT", help="how much of the change survived, 0 to 100"),
     flag("--facts", default="", metavar="DIGEST", help="with the lead's checked correct: the digest of the proposed facts it was shown, which "
                                                        "saves them; `drop` discards them"),
-    flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)")])
+    flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
+    flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
+                                             "when its checks pass (`poolhouse-delegate cards land`)")])
 def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor on its model. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
@@ -461,7 +464,7 @@ def grade(args: argparse.Namespace) -> int:
     model = next((each.model for each in agents if each.name == grader.name), "")
     made = delegate_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
     rec = store.load(args.name)
-    lead = rec is not None and grader.name in _leads(rec)
+    lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.card) and _main(grader.name, agents)))
     if lead and (rec.card or rec.memory) and own != grader.name:
         raise Denied(f"{grader.name} leads {args.name}, and its grade comes from its own live session: this command does not run in it")
     if rec and rec.card:
@@ -474,7 +477,19 @@ def grade(args: argparse.Namespace) -> int:
     say(f"graded {args.name} {args.verdict} as {grader.name}{unverified}")
     if rec:
         _followed(rec, lead, made, args.facts)
+    if args.land:
+        accepted = rec is not None and rec.card and (cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}).get("state") == "accepted"
+        if not accepted:
+            say("--land: nothing to land, since this grade accepted no card's work")
+            return 1
+        return cards_cli.land(Path(rec.source), rec.card)
     return 0
+
+
+def _main(name: str, agents: list) -> bool:
+    """Whether ``name`` is a live main session of the board that is no card runner: any such lead may judge a card's work, so work that waits
+    for judgement is picked up by whichever lead comes."""
+    return any(each.name == name and not each.parent and not each.retired and each.harness != cards_keep.HARNESS for each in agents)
 
 
 def _own(client: Client, board: str) -> str:

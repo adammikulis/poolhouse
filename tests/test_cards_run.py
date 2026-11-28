@@ -1,6 +1,7 @@
 """The card runner: held until a lead releases it, a card only on an unused served model, one at a time, its work kept to the card and its check run
-again by the runner, and a lead's grade deciding what happens to it. Git is real; what the computer says of its servers, its sandbox, its lead and
-the runner's own run of a check is given here. No model is served or asked."""
+again by the runner, and a lead's grade deciding what happens to it; with no lead live, it goes on under its own session, asks the broker for the
+card model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
+computer says of its servers, its sandbox, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""
 
 from __future__ import annotations
 
@@ -11,11 +12,12 @@ import os
 import subprocess
 import sys
 import threading
+import types
 from itertools import pairwise
 from pathlib import Path
 
 import pytest
-from cards_kit import card, committed, project, work
+from cards_kit import card, committed, git, project, work
 
 from poolhouse import (
     cards,
@@ -53,6 +55,9 @@ class Computer:
         self.rechecked: list[tuple[str, str]] = []
         self.only_existing: list[bool] = []
         self.board = "board"
+        self.runner = "cards-runner-1"
+        self.code, self.reexecs, self.served, self.given_back, self.told = "code one", 0, [], [], []
+        self.lease = ""
 
     def start(self, words: list[str]) -> int:
         self.asked.append(words)
@@ -79,12 +84,28 @@ class Computer:
         self.rechecked.append((found.id, commit))
         return self.fails
 
+    def serve(self) -> str:
+        self.served.append(self.now)
+        self.lease = "lease-1"
+        return "asked the broker for the card model: starting"
+
+    def unserve(self) -> str:
+        lease, self.lease = self.lease, ""
+        if lease:
+            self.given_back.append(lease)
+        return f"gave back its lease {lease}" if lease else ""
+
+    def reexec(self) -> None:
+        self.reexecs += 1
+
     def host(self, idle_s: float = 0.0) -> cards_run.Host:
         return cards_run.Host(
             self.start, status=self.status, servers=lambda: self.servers, live=lambda _entry: True, measuring=lambda: self.measured,
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
-            sandbox=lambda: self.no_sandbox, family=lambda pid: {pid, *self.below}, lead_gone=lambda _release: self.gone, recheck=self.recheck,
-            clock=lambda: self.now, sleep=lambda _s: None, idle_s=idle_s)
+            sandbox=lambda: self.no_sandbox, family=lambda pid: {pid, *self.below}, recheck=self.recheck,
+            session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
+            serve=self.serve, unserve=self.unserve, remember=lambda _entry: None, land=lambda _root: [],
+            tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s: None, idle_s=idle_s)
 
 
 @pytest.fixture
@@ -141,15 +162,16 @@ def test_a_paused_tier_is_worked_only_when_the_release_names_it(root):
     assert states(root) == {"junk-card": "ready", "left-card": "ready"}
 
 
-def test_a_card_starts_on_a_branch_bound_to_the_releasing_lead_with_memory_and_only_one_runs(root):
+def test_a_card_starts_on_a_branch_under_the_runners_own_session_with_memory_and_only_one_runs(root):
     release(root, "lead-two")
     computer = Computer()
-    assert cards_run.step(root, computer.host()) == ("launched", "junk-card: started run-1 for lead-two")
+    assert cards_run.step(root, computer.host()) == ("launched", "junk-card: started run-1 under cards-runner-1, released by lead-two")
     words = computer.asked[0]
     given = dict(pairwise(words))
-    assert (given["--as"], given["--card"], given["--model"]) == ("lead-two", "junk-card", MODEL) and "--edit" in words and "--memory" in words
+    assert (given["--as"], given["--card"], given["--model"]) == ("cards-runner-1", "junk-card", MODEL) and "--edit" in words
+    assert "--memory" in words and "Your lead is cards-runner-1" in given["--task"], "the session that outlives every lead's"
     assert "--project" not in words and store.load("run-1").source == str(root.resolve()), "the default reach, from the project's own folder"
-    assert "--in-place" not in words and "--no-review" not in words and "Your lead is lead-two" in given["--task"]
+    assert "--in-place" not in words and "--no-review" not in words
     assert cards_run.step(root, computer.host())[0] == "running" and len(computer.asked) == 1
     assert states(root)["junk-card"] == "running"
 
@@ -165,9 +187,8 @@ def test_a_card_starts_on_a_branch_bound_to_the_releasing_lead_with_memory_and_o
     ({"claim_waiters": [{"pid": 78, "name": "gpu-training", "info": {"purpose": "a benchmark"}}]}, "a benchmark"),
     ({"requests": {"gpu": [{"pid": 77, "running": False}]}}, "waits for the gpu"),
     ({"taken_up": False}, "never starts another"),
-    ({"servers": {}}, "never loads a model"),
-    ({"servers": {8080: {**SERVER, "context": 131_072}}}, "never loads a model"),
-    ({"servers": {8080: {**SERVER, "model": "Qwen3.8-27B-UD-Q3_K_XL.gguf"}}}, "never loads a model"),
+    ({"servers": {8080: {**SERVER, "context": 131_072}}}, "another server is up"),
+    ({"servers": {8080: {**SERVER, "model": "Qwen3.8-27B-UD-Q3_K_XL.gguf"}}}, "another server is up"),
 ])
 def test_a_model_that_is_used_claimed_or_not_served_with_room_starts_no_card(root, change, said):
     release(root)
@@ -288,15 +309,65 @@ def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
         child.wait()
 
 
-@pytest.mark.parametrize(("change", "said"), [({"no_sandbox": "this platform has none"}, "only in a sandbox"),
-                                              ({"gone": "lead lead-main has ended"}, "has ended")])
-def test_no_card_starts_without_a_sandbox_or_for_a_lead_that_is_gone(root, change, said):
+def test_no_card_starts_without_a_sandbox(root):
     release(root)
     computer = Computer()
-    for name, value in change.items():
-        setattr(computer, name, value)
+    computer.no_sandbox = "this platform has none"
     kind, text = cards_run.step(root, computer.host())
-    assert (kind, computer.asked) == ("held", []) and said in text
+    assert (kind, computer.asked) == ("held", []) and "only in a sandbox" in text
+
+
+def test_a_card_starts_with_no_lead_live_since_the_release_and_not_any_session_decide_what_runs(root, monkeypatch):
+    release(root, "lead-gone")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    computer = Computer()
+    assert cards_run.step(root, computer.host())[0] == "launched", "nothing asks whether the releasing lead is still live"
+    assert dict(pairwise(computer.asked[0]))["--as"] == "cards-runner-1"
+
+
+def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_once_the_device_is_unused_and_gives_it_back(root):
+    release(root)
+    computer = Computer()
+    computer.servers = {}
+    computer.status = lambda: {"claims": computer.claims, "claim_waiters": [], "queue": computer.queue, "requests": {}, "servers": []}
+    host = computer.host(idle_s=600)
+    assert cards_run.step(root, host) == ("waiting", "waiting: the device has to be unused for 10m 0s first")
+    computer.now += 600
+    assert cards_run.step(root, host) == ("serving", "asked the broker for the card model: starting") and computer.served == [1600.0]
+    computer.queue = [{"pid": 5, "label": f"poolhouse-serve up {MODEL}"}]
+    assert cards_run.step(root, host)[0] == "waiting", "its own lease, queued for memory, is not someone else's"
+    assert computer.given_back == []
+    computer.queue = [{"pid": 77, "label": "poolhouse-chat"}]
+    kind, text = cards_run.step(root, host)
+    assert (kind, computer.given_back) == ("serving", ["lease-1"]) and "poolhouse-chat" in text
+    assert computer.asked == [], "no card started on the way"
+
+
+def test_the_runner_runs_again_on_new_code_only_between_cards(root):
+    release(root)
+    computer = Computer()
+    host = computer.host()
+    assert cards_run.step(root, host)[0] == "launched"
+    computer.code = "code two"
+    assert cards_run.step(root, host)[0] == "running", "a card that runs is never broken off for an update"
+    ended("run-1")
+    assert cards_run.step(root, host)[0] == "settled"
+    assert cards_run.step(root, host)[0] == "update"
+    assert cards_run.run(root, host, lambda _line: None) == 0 and computer.reexecs == 1
+
+
+def test_a_live_lead_is_told_what_waits_and_that_the_queue_is_low(root):
+    release(root)
+    computer = Computer()
+    host = computer.host()
+    cards_run.step(root, host)
+    ended("run-1")
+    cards_run.step(root, host)
+    computer.code = "code two"   # the run below ends at its first look
+    cards_run.run(root, host, lambda _line: None)
+    [news] = computer.told
+    assert any("review branch delegate/run-1" in line for line in news.values()), news
+    assert any(key.startswith("low ") and "queue is low" in line for key, line in news.items()), news
 
 
 def test_nothing_the_runner_starts_or_stops_registers_an_ended_session_again(root):
@@ -413,6 +484,17 @@ def test_a_card_added_or_changed_since_the_release_waits_for_the_next_one(root):
     assert states(root)["junk-card"] == "ready"
 
 
+def test_a_card_landed_on_the_development_branch_after_the_release_runs_without_another(root, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
+    release(root)
+    card(root, "new-card", title="Delete the leftovers", row="Make the junk go away", write='["junk.txt"]')
+    assert states(root)["new-card"] == "unreleased"
+    git(root, "update-ref", "refs/remotes/origin/dev", committed(root))
+    assert states(root)["new-card"] == "ready", "the reviewed pull request that landed it released it"
+    card(root, "new-card", title="Delete the leftovers again", row="Make the junk go away", write='["junk.txt"]')
+    assert states(root)["new-card"] == "unreleased", "a change not landed waits"
+
+
 def test_a_card_that_changes_while_it_runs_is_sent_back(root):
     release(root)
     computer = Computer()
@@ -465,7 +547,8 @@ def test_a_checked_grade_accepts_the_work_and_a_lower_one_returns_the_reasons_to
     ended("run-2")
     cards_run.step(root, computer.host())
     assert "accepted" in graded("correct", True, "run-2") and states(root)["junk-card"] == "accepted"
-    assert cards_run.step(root, computer.host())[0] == "idle" and cards_run.needs(root) == []
+    assert cards_run.step(root, computer.host())[0] == "idle"
+    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-delegate cards land junk-card` opens, reviews and merges its pull request"]
     (root / "docs" / "cards" / "junk-card.toml").unlink()
     cards_run.listing(root)
     assert "junk-card" not in cards_ledger.read(root)["cards"], "its change has landed"

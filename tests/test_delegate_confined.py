@@ -415,21 +415,22 @@ def editing(lead_node, detached, confinable, from_a_terminal, monkeypatch, tmp_p
 
 
 def answering(node, lead, name, text, before=lambda: None):
-    """The lead answers the first question the delegate asks, from another thread: the delegate waits for it."""
-    def answer():
+    """The lead answers the first question the delegate asks, from another thread: the delegate waits for it. A ``text`` that is a function sends
+    the answer itself, in place of the lead's own post."""
+    def answers():
         deadline = time.time() + 120
         while time.time() < deadline and not done.is_set():
             try:
                 if [e for e in node.session(lead).read(inbox=True).entries if e.fields["type"] == "question" and e.sender == name]:
                     before()
-                    node.session(lead).post(name, "answer", text)
+                    text() if callable(text) else node.session(lead).post(name, "answer", text)
                     return
             except (OSError, RuntimeError):   # the node of the test is gone
                 return
             time.sleep(0.05)
 
     done = threading.Event()
-    thread = threading.Thread(target=answer, daemon=True)
+    thread = threading.Thread(target=answers, daemon=True)
     thread.start()
     thread.done = done
     return thread

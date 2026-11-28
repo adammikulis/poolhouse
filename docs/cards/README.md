@@ -37,31 +37,69 @@ need a decision. Those are the lead's. `cards check` refuses a card that changes
 
 ```
 poolhouse-delegate cards check                      # every card against the tree
-poolhouse-delegate cards list                       # state, budget, what waits for the lead
-poolhouse-delegate cards release --why TEXT         # the releasing session becomes every card's lead
+poolhouse-delegate cards list                       # state, budget, what waits for a lead
+poolhouse-delegate cards release --why TEXT         # records the cards as they stand and lets the runner work them
 poolhouse-delegate cards release --why TEXT --tier 5    # also work a paused tier
-poolhouse-delegate cards run --detach               # one card at a time, when the model is free
-poolhouse-delegate cards wait                       # run in the background: returns when a card needs the lead
+poolhouse-delegate cards run --detach               # one card at a time; needs no session once started
 poolhouse-delegate result NAME                      # the report, and every fact it proposed with their digest
-poolhouse-delegate grade NAME correct --critique TEXT --check "RUN => SAW" [--facts DIGEST|drop]
+poolhouse-delegate grade NAME correct --critique TEXT --check "RUN => SAW" [--facts DIGEST|drop] --land
+poolhouse-delegate cards land ID [--once]           # after an accepting grade: push, pull request, your review, checks, merge
+poolhouse-delegate cards answer ID --why TEXT       # answer a running delegate's question
+poolhouse-delegate cards wait                       # optional: returns when a card needs a lead
 poolhouse-delegate cards split ID | retry ID | hold --why TEXT
 ```
 
-The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each card as it stands: one
-added or changed since is `unreleased` and waits for the next release. The runner works only on a computer that can sandbox its delegate, and only
-for a lead that is live. It starts a card only when the model is already served with room for it, nothing else holds, claims or waits for it or the
-device and it has been unused for ten minutes. A card's delegate takes a server already up and never starts one, and the runner stops it when someone
-else comes for the model. Where no model broker answers, as after one was replaced, the runner starts one, which loads no model.
+The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each card as it stands. A
+card added or changed since runs once its file, as it stands, is on the development branch on origin: it got there by a pull request a lead reviewed.
+Any other change is `unreleased` and waits for the next release. The runner works only on a computer that can sandbox its delegate.
+
+Nothing in it waits for a session to stay open. The runner registers a main session of its own on the board (harness `cards-runner`) and starts each
+delegate as that session's subagent, so a run goes on after the lead that released it has ended. A delegate's question waits in that session's inbox;
+any lead answers it with `cards answer`, and unanswered, the delegate goes on or reports when its wait is over. The runner tells each live main session
+once, as a `task` message, what waits for a lead (work to judge, a question, a landing that failed) and when two cards or fewer are left to run; a
+lead that comes later is told what still waits. The device's Poolhouse host (`poolhouse`, `poolhouse-traind`) starts a runner again within a minute
+when a release wants one and none runs: after an update of the host, a runner that ended, and after a reboot where the host starts at login (the
+`pool-daemon` autostart role).
+
+It starts a card only when the model is served with room for it, nothing else holds, claims or waits for it or the device and it has been unused for
+ten minutes. When no server at all is up, it waits the same ten minutes of an unused device and asks the broker for the card model, in the shape last
+seen served, under a lease of its own: one compute job through the broker, which admits it against the device's memory. It gives that lease back as
+soon as anyone else claims or waits for the device, and stops its delegate when someone else comes for the model. A card's delegate takes a server
+already up and never starts one. Where no model broker answers, as after one was replaced, the runner starts one. Between cards, when the code it
+would run has changed (`poolhouse runtime ensure` selected another runtime, or its source checkout moved), it runs again on the new code under the same
+process id; a running card is never broken off for that.
 
 The runner starts each delegate from the project's own folder and names none, which is the default reach: it asks for no widening, so `--detach`
 works from an agent's session, although the node places the detached process in no session. What admits the start is what admits an attached one: the
-release, the lead being live, the sandbox and a registered project.
+release, the sandbox and a registered project.
 
 When a run ends, whoever looks first (the runner, `cards wait` or the grade) settles it: the commit has to change only the files the card writes or
 creates and the edits that land it, and the runner runs the card's check again, itself, on that commit in a sandbox of its own. Nothing the
-delegate's record says of a check counts. Anything else is sent back, and no grade accepts it. Finished work waits on the delegate's own branch: the
-lead reviews it, grades it from its own session, opens the pull request and merges. A grade below `correct` rejects it, and the next run is given the
+delegate's record says of a check counts. Anything else is sent back, and no grade accepts it. Finished work waits on the delegate's own branch for a
+lead: the releasing one or any live main session, grading from its own session. A grade below `correct` rejects it, and the next run is given the
 reasons.
+
+`cards land ID`, or `--land` on the accepting grade, does everything after the judgement (`poolhouse.cards_land`): it checks that the delegate's branch
+is still at the commit graded, pushes it, opens its pull request into the development branch with `Author-agent: <delegate>`, and records the lead's
+accept of that exact commit with `scripts/lead-review`, whose note is the grade's critique and checks. It then waits up to 45 minutes; whenever it
+stops, the runner carries on: once every required check passes it runs `gh pr merge N --merge --delete-branch --match-head-commit SHA`, brings the
+primary checkout up to the merge with `scripts/primary_sync.py`, and when the project is the one the runtime is built from, starts `poolhouse runtime
+ensure --background`; the runner then runs again on the new code. A failed check, a head that moved or a closed pull request lands nothing and waits
+on the card for a lead, who is told.
+
+## What still needs a lead
+
+| Step | Why it is a lead's |
+|---|---|
+| Writing and splitting cards, `cards check` | Choosing the work and its bounds is judgement of the backlog; the runner only tells a lead the queue is low |
+| The first `cards release`, `--tier`, `hold` | Authority over what may run: a release records the cards; later ones run when they land by a reviewed pull request |
+| Reading the branch and grading it (`grade`) | The judgement of the work; a model never grades its own, and no unattended process grades |
+| The review of the exact commit (`cards land` runs `scripts/lead-review` as the lead) | An accept must come from an agent independent of the author |
+| Answering a delegate's question (`cards answer`) | Only a lead knows; unanswered, the delegate goes on or reports when its wait is over |
+| A landing that failed (a red check, a moved head) | Correcting it is new work, or `cards retry` |
+
+Everything else runs with every session closed: the runner and its delegates, the rechecks, the model server through the broker, the merge of
+judged work once its checks pass, the primary checkout, the runtime build, the runner's own update and its start after a reboot, and the notices.
 
 A delegate's first message carries the card, how to reach its lead and the project's rules, quoted from `AGENTS.md` and `docs/agent-policy.md`.
 With memory it also carries what the project remembers about the files. Facts it proposes are saved only when the lead's checked grade accepts the
