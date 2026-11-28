@@ -82,18 +82,19 @@ class Needs:
 
 def plan(needs: Needs, *, port: int = node_join.DEFAULT_PORT, beacon: int = node_join.DEFAULT_BEACON_PORT) -> list[str]:
     """Each change the setup will make on this device, one line each, or the one it stops at."""
-    steps = []
+    firewall = (f"add Windows inbound allow rules for TCP {port} and UDP {beacon} (only where this shell is already an administrator's, "
+                "else refused with the reason)")
+    if needs.config_missing or needs.restart_wsl or needs.source.kind == "missing":
+        stop = (f"stop: {WSL_FIX}" if needs.config_missing else
+                "restart WSL (mirrored networking takes effect then), which ends this session; run the same command again afterwards"
+                if needs.restart_wsl else f"stop: {RUST_FIX}")
+        return [*([firewall] if needs.firewall_missing else []), stop]
+    # the node first: building it needs no administrator, so only the firewall rules wait for one
+    steps = [{"runtime": "use the node of the selected runtime", "found": f"use the node binary at {needs.source.path}",
+              "build": "build the node with cargo (a few minutes)",
+              "missing": f"stop: {RUST_FIX}"}[needs.source.kind]]
     if needs.firewall_missing:
-        steps.append(f"add Windows inbound allow rules for TCP {port} and UDP {beacon} (only where this shell is already an administrator's, else refused with the reason)")
-    if needs.config_missing:
-        steps.append(f"stop: {WSL_FIX}")
-        return steps
-    if needs.restart_wsl:
-        steps.append("restart WSL (mirrored networking takes effect then), which ends this session; run the same command again afterwards")
-        return steps
-    steps.append({"runtime": "use the node of the selected runtime", "found": f"use the node binary at {needs.source.path}",
-                  "build": "build the node with cargo (a few minutes)",
-                  "missing": f"stop: {RUST_FIX}"}[needs.source.kind])
+        steps.append(firewall)
     if needs.source.kind != "missing":
         steps.append(f"start the node with its network on (TCP {port}, UDP discovery {beacon}), and run the join check")
     return steps
@@ -147,10 +148,12 @@ def _setup(a) -> int:
             say("\n".join(f"  - {s}" for s in steps))
             return 0
         announce(steps)
+        # the node is built first, as building needs no administrator: only the firewall rules wait for one
+        binary = None if needs.restart_wsl or needs.config_missing or needs.source.kind == "missing" else binary_of(needs, repo)
         if prepare(needs):
             return 0
         check = node_join_check.Check(state=default_state(), port=node_join.DEFAULT_PORT, beacon_port=node_join.DEFAULT_BEACON_PORT,
-                                      wait_s=a.wait, binary=binary_of(needs, repo))
+                                      wait_s=a.wait, binary=binary or binary_of(needs, repo))
         node_join.consent(check.port, check.beacon_port)
         ok = node_join_check.walk(check)
         say(node_join_check.summary(check))

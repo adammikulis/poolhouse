@@ -34,6 +34,7 @@ from poolhouse.isolation import prompt_watch, wire
 from poolhouse.isolation.gate import check_on
 from poolhouse.isolation.serving import IDLE_SECONDS, Server, tell
 from poolhouse.json_objects import unique_object
+from poolhouse.media import parts
 
 __all__ = ["FORWARDED", "ROUTES", "Lease", "ModelBridge", "pin"]
 
@@ -58,10 +59,6 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 SWITCHES: dict[str, tuple[object, ...]] = {"enable_thinking": (True, False), "preserve_thinking": (True, False), "reasoning_effort": EFFORTS}
 """The only values of `chat_template_kwargs` that reach the server, by name: the template's thinking switches, which a harness turns thinking off
 by. A template reads any name it is given, so every other is dropped."""
-MEDIA = frozenset({"image_url", "image", "input_image", "input_audio", "audio", "audio_url", "file", "input_file", "video_url", "document"})
-"""The content parts that carry a picture, a sound, a video or a file: each is read for a place the server could fetch from."""
-LOCATIONS = ("image_url", "audio_url", "video_url", "file_url", "url")
-DEPTH = 24
 PROMPTS = frozenset({"/v1/messages", "/v1/chat/completions", "/v1/responses"})
 """The routes whose body holds a prompt."""
 PROGRESS_EVERY_S = 10.0
@@ -81,38 +78,12 @@ MESSAGES = {
     "type": "The body must be sent as application/json.",
     "auth": "The token is not this session's.",
     "route": "No such route.",
-    "remote": "A picture, a sound or a file must be sent as its own bytes (a data: URL), never as an address.",
+    "remote": parts.REMOTE,
     "down": "The model server did not answer.",
     "length": "A request with a body states its length.",
     "empty": "This route takes no body.",
     "fault": "The bridge could not read this request; it is not forwarded.",
 }
-
-
-def _media(value: object, depth: int = 0) -> list[dict]:
-    """Every content part under ``value`` that carries a picture, a sound, a video or a file (`MEDIA`), at any depth a message nests them."""
-    if depth > DEPTH:
-        raise wire.Refusal(400, MESSAGES["json"])
-    found: list[dict] = []
-    if isinstance(value, dict):
-        kind = value.get("type")
-        if isinstance(kind, str) and kind in MEDIA:   # a tool's schema has a property named `type` whose value is a dict, a list unhashable here
-            found.append(value)
-        found += [part for each in value.values() if isinstance(each, (dict, list)) for part in _media(each, depth + 1)]
-    elif isinstance(value, list):
-        found += [part for each in value for part in _media(each, depth + 1)]
-    return found
-
-
-def _remote(part: dict) -> bool:
-    """Whether a media part names a place the server could fetch from (a URL that is not `data:`, a file the server holds) and not bytes it was sent."""
-    for key in LOCATIONS:
-        held = part.get(key)
-        named = held.get("url") if isinstance(held, dict) else held
-        if isinstance(named, str) and not named.startswith("data:"):
-            return True
-    source = part.get("source")
-    return "file_id" in part or (isinstance(source, dict) and (source.get("type") in ("url", "file") or "url" in source or "file_id" in source))
 
 
 def pin(body: bytes, alias: str, route: str) -> bytes:
@@ -141,7 +112,11 @@ def pin(body: bytes, alias: str, route: str) -> bytes:
                     if isinstance(value, (bool, str)) and value in SWITCHES.get(name, ())}
         if switches:
             found["chat_template_kwargs"] = switches
-    if any(_remote(part) for part in _media(found)):
+    try:
+        elsewhere = parts.names_elsewhere(found)
+    except parts.TooDeep:
+        raise wire.Refusal(400, MESSAGES["json"]) from None
+    if elsewhere:
         raise wire.Refusal(400, MESSAGES["remote"])
     try:
         return json.dumps(found, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

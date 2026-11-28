@@ -6,6 +6,7 @@ The tests run on every platform: the backend is a plain object and the selection
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 
 import pytest
@@ -14,17 +15,12 @@ from poolhouse import sandbox
 from poolhouse.sandbox import Policy, SandboxUnavailable, run, windows
 
 
-def test_native_windows_is_unavailable_and_says_why_the_network_cannot_be_confined_to_the_model(monkeypatch):
-    monkeypatch.setattr(windows.shutil, "which", lambda name: None)
+@pytest.mark.parametrize("wsl", [None, "C:/Windows/System32/wsl.exe"])
+def test_native_windows_is_unavailable_and_says_why_the_network_cannot_be_confined_to_the_model(monkeypatch, wsl):
+    monkeypatch.setattr(shutil, "which", lambda name: wsl if name == "wsl.exe" else None)
     state = windows.Windows().available()
     assert not state.ok and state.reason == windows.REASON
-    assert "network" in state.reason and "one" in state.reason and "WSL2" not in state.reason
-
-
-def test_native_windows_names_the_wsl2_route_when_it_is_installed(monkeypatch):
-    monkeypatch.setattr(windows.shutil, "which", lambda name: "C:/Windows/System32/wsl.exe" if name == "wsl.exe" else None)
-    state = windows.Windows().available()
-    assert not state.ok and state.reason == windows.REASON + windows.ROUTE and "WSL2" in state.reason
+    assert "network" in state.reason and "one" in state.reason and "WSL" not in state.reason
 
 
 def test_a_command_is_not_started_when_the_backend_is_native_windows(tmp_path):

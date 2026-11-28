@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import wraps
 
-from poolhouse import home, lock, maintenance_windows, private_path
+from poolhouse import home, lock, maintenance_windows, private_path, windows_private
 from poolhouse.files import writing
 from poolhouse.json_objects import unique_object
 
@@ -38,6 +38,8 @@ def _place():
     if any(path.is_symlink() for path in (folder, *folder.parents)):
         raise PermissionError('Managed code admission cannot use linked directories')
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == 'nt' and private_path.problem(folder):
+        windows_private.restrict(folder)   # a folder Windows makes inherits the profile's entries for SYSTEM and Administrators
     if private_path.problem(folder):
         raise PermissionError('Managed code admission requires a private owned directory')
     with _states_lock:

@@ -860,11 +860,8 @@ on (section 13).
 
 ### 5.4 Windows
 
-Two routes, tried in this order.
-
-**Route A, the harness inside WSL2.** The Windows `poolhouse` already runs its daemon and model backend inside Ubuntu on WSL
-(`docs/windows-runtime.md`). A coding agent whose project lives in the WSL filesystem is a Linux session (5.3) in that
-distribution; Windows adds nothing but the check that the distribution is WSL2 and the bubblewrap probe passes.
+Poolhouse runs on Windows itself, with no WSL (`docs/windows-runtime.md`). The route that ran the harness inside WSL2 (route A)
+is gone with it; what remains is
 
 **Route B, a native Windows harness** (`claude.exe`, `codex.exe` started from Windows). Claude Code itself runs commands
 unsandboxed on native Windows (its documentation); Codex ships an `elevated` mode (dedicated low-privilege sandbox users and an
@@ -882,7 +879,7 @@ accepted. Native Windows here is:
 | Git, shell | Claude Code on Windows needs Git for Windows; its tree is a derived read-and-execute grant | no | PREDICTED |
 
 Route B refuses, loudly, until an enforceable per-port loopback rule is shown (P-win-loopback): "this Windows computer cannot confine
-the network of a coding agent to the model" and, when WSL2 is present, it names route A. The WSL2 route (A) is supported. There is
+the network of a coding agent to the model". There is
 no silent weaker mode: no Codex `unelevated` mode, no loopback exemption of every port, no start with the network unconfined.
 Route B is built only after the probe has shown such a rule; the capability report then says "not set up" until its one-time
 setup ran, and the proof still must show a non-bridge loopback port refused.

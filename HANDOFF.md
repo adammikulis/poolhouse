@@ -39,8 +39,8 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 |---|---|---|
 | Access rules for member compute and for a device with no pool | Finish before member compute lands | branch `worktree-agent-ae3737d798aecbad8` |
 | Remote jobs, files and chat between members (on development nothing but tests calls `service_draft` or `service_bind`) | Rest of the tests, pull request | branch `worktree-agent-ae3737d798aecbad8` |
-| Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
-| Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
+| Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112, and the Windows fixes of #111) | Review and land; then on the owner's Windows PC: the installer's firewall prompt, install over an older release, a phone or second device reaching it, a model on the GPU. Coding agents stay refused until a per-port loopback rule is shown (P-win-loopback) | #146 |
+| Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes (its Windows fixes are in #146) | #111 |
 | Android app | Join or found a pool from the app, guest and device-uses screens, then a test on a phone | #114, branch `feat/android-node-mode` |
 | Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; #114 removes the old approval app and its native library | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, #114 |
 | Phone node runs no code from other devices | Wire the node module into the app | branch `backup/phone-node` |

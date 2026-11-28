@@ -77,7 +77,7 @@ def test_the_firewall_script_covers_both_ports_and_the_vm():
     assert device_host.HYPERV_ID in script
     assert "DefaultInboundAction" not in script, "nothing allows all inbound traffic to the WSL machine"
     added = [step for step in script.split("New-NetFirewall")[1:] if "-Action Allow" in step]
-    assert len(added) == 4 and all("-Profile Private" in step or "-Profiles Private" in step for step in added)
+    assert len(added) == 6 and all("-Profile Private" in step or "-Profiles Private" in step for step in added)
 
 
 def test_a_dry_run_lists_the_changes_and_makes_none(monkeypatch, capsys):
@@ -97,6 +97,17 @@ def test_no_flag_is_needed_to_make_the_changes_and_nothing_is_asked(monkeypatch,
     assert added == [1], "the change was made with no yes given"
     with pytest.raises(SystemExit):
         device_setup.main(["--yes"])
+
+
+def test_on_windows_the_node_is_built_before_the_firewall_step_that_alone_needs_an_administrator(monkeypatch, capsys):
+    events = []
+    monkeypatch.setattr(device_setup, "survey", lambda repo: needs(kind="windows", firewall_missing=True, source=device_setup.Source("build")))
+    monkeypatch.setattr(device_setup.node_binary, "build", lambda repo: events.append("built") or Path("/n"))
+    monkeypatch.setattr(device_host, "add_firewall", lambda: events.append("firewall") or (_ for _ in ()).throw(PermissionError(device_host.NOT_ELEVATED)))
+    assert device_setup.main([]) == 1
+    assert events == ["built", "firewall"]
+    said = capsys.readouterr().err
+    assert "NOT READY" in said and device_host.NOT_ELEVATED in said
 
 
 def test_wsl_that_lacks_mirroring_is_told_what_to_add_and_the_users_wslconfig_is_not_written(monkeypatch, tmp_path, capsys):
