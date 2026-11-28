@@ -25,6 +25,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from poolhouse import coding_policy, harnesshook, harnessing, home, isolation, lead_bridge
@@ -242,6 +243,28 @@ def test_a_test_frame_runs_its_command_outside_on_a_copy_of_the_stage_and_hands_
         bridge.stop()
         runs.stop()
     assert not runs.root.exists(), "the copies go when the launch ends"
+
+
+def test_what_a_test_run_leaves_running_outlives_its_command_until_the_launch_ends_and_its_copies_are_one_project(tmp_path):
+    """`scripts/test submit` starts a job that outlives the command and is found by the next command's `wait`: so the runs of one session are
+    one project (the same origin in every copy), and what a run left running is ended when the launch ends, not before."""
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    git(stage, "init", "-q")
+    runs = test_run.Runs(str(stage))
+    try:
+        left = runs(["/bin/sh", "-c", "/bin/sleep 120 > /dev/null 2>&1 & echo $!; git config remote.origin.url"])
+        pid, origin = left["output"].split()
+        assert left["exit"] == 0 and psutil.pid_exists(int(pid)), "a job the command started is still running"
+        again = runs(["git", "config", "remote.origin.url"])
+        assert again["output"].strip() == origin and origin.startswith("poolhouse-test-runs:")
+        assert "origin" not in subprocess.run(["git", "-C", str(stage), "remote"], capture_output=True, text=True, check=True).stdout
+    finally:
+        runs.stop()
+    deadline = time.monotonic() + 10
+    while psutil.pid_exists(int(pid)) and psutil.Process(int(pid)).status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not psutil.pid_exists(int(pid)) or psutil.Process(int(pid)).status() == psutil.STATUS_ZOMBIE, "ended with the launch"
 
 
 def test_a_session_cannot_act_as_another(workspace_node, tmp_path, monkeypatch):

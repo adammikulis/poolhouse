@@ -95,7 +95,10 @@ class Runs:
         self.logs.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.Lock()
         self._count = 0
-        self._running: set[subprocess.Popen[bytes]] = set()
+        self._started: list[subprocess.Popen[bytes]] = []
+        self.origin = f"poolhouse-test-runs:{secrets.token_hex(8)}"
+        """The origin every copy of this session names, so that its copies are one project to `scripts/test`: a job one run submitted is
+        found by the next run's `wait`, and a pass one run stored is reused by the next."""
 
     def _copy(self) -> Path:
         with self._lock:
@@ -104,6 +107,8 @@ class Runs:
         try:
             subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
             _given_back(copy)
+            if (copy / ".git").is_dir():   # the copy's own git directory, never the stage's
+                subprocess.run(["git", "-C", str(copy), "config", "remote.origin.url", self.origin], check=True, capture_output=True, timeout=60)
         except subprocess.SubprocessError as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
             raise OSError(f"the stage could not be copied for a test run: {why}") from why
         return copy
@@ -117,17 +122,14 @@ class Runs:
             log.chmod(0o600)
             process = platform.start_process(words, cwd=copy, env=_environment(copy), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
             with self._lock:
-                self._running.add(process)
+                self._started.append(process)
             try:
                 status: int | None = process.wait(timeout=MOST_SECONDS)
             except subprocess.TimeoutExpired:
                 status = None
-            finally:
-                with contextlib.suppress(OSError):   # what the run left in its group (a broker it detached is in a group of its own)
+                with contextlib.suppress(OSError):
                     platform.terminate_process_group(process, force=True)
                 process.wait()
-                with self._lock:
-                    self._running.discard(process)
             if status is None:
                 out.write(f"\npoolhouse: the run was ended after {MOST_SECONDS:.0f}s\n".encode())
             out.flush()
@@ -137,10 +139,11 @@ class Runs:
         return {"exit": 124 if status is None else status, "output": text[-OUTPUT:], "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": str(log)}
 
     def stop(self) -> None:
-        """End every run still going and remove the copies: the launch's services stop so when it ends."""
+        """End everything the runs started and remove the copies, when the launch ends: each run's process group, which holds what it left
+        running, a test job it submitted among them (`scripts/test submit` outlives its command, so a session can `wait` for it)."""
         with self._lock:
-            running = list(self._running)
-        for process in running:
+            started = list(self._started)
+        for process in started:
             with contextlib.suppress(OSError):
                 platform.terminate_process_group(process, force=True)
         shutil.rmtree(self.root, ignore_errors=True)
