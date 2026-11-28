@@ -10,8 +10,6 @@ import re
 
 from poolhouse.graph import page as graph_page
 
-SHIPPED = ("person", "org", "place", "topic", "opportunity")
-
 
 def graph_with(*kinds: str) -> dict:
     nodes = [{"id": f"{kind}:{i}", "label": f"{kind} {i}", "kind": kind, "attrs": {},
