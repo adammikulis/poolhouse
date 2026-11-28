@@ -286,7 +286,7 @@ def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_besid
     assert status_of(talk(bridged.port, head)) == 413
 
 
-def test_a_request_with_a_picture_is_read_only_with_a_slot_and_a_busy_model_still_answers_429(monkeypatch):
+def test_a_request_with_a_picture_is_read_only_in_its_turn_and_then_reaches_the_server_whole(monkeypatch):
     read: list[int] = []
     pin = model_bridge.pin
     monkeypatch.setattr(model_bridge, "pin", lambda body, *args, **kwargs: read.append(len(body)) or pin(body, *args, **kwargs))
