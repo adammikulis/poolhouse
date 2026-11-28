@@ -35,6 +35,7 @@ from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
 from poolhouse.serve.matching import model_matches
+from poolhouse.serve.ports import port_is_free
 from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.tolerant import known_only
@@ -428,6 +429,10 @@ def _ending(manager: Any, port: int, entry: dict[str, Any]) -> tuple[str, bool]:
         return "no server was up for it", False
     if entry.get("unmanaged"):
         return "poolhouse did not start that server; left running", False
+    if not entry.get("pid"):   # nothing names a process to watch, so the port is what is asked
+        if port_is_free(port):
+            return "no server of it was on record, and nothing is left on its port", False
+        return f"something still answers on port {port}, and no record names its process", True
     if (pid := stopping.runs_on(entry)) is None:
         return "server stopped", False
     why = inuse.why_in_use(port, entry, manager.state_file) or "it did not end when its lease was released"

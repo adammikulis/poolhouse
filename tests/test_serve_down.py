@@ -145,6 +145,16 @@ def test_a_broker_does_not_say_it_stopped_a_server_that_is_still_loading():
     assert port in broker.servers, "the start is still the broker's to look after"
 
 
+def test_down_of_a_lease_whose_server_has_no_record_is_not_called_stopped_while_its_port_answers():
+    hold = holding.Hold(id="abcd0123", shape="s", model="m.gguf", context=512, parallel=1, status="ready")
+    with socket.socket() as answering:
+        answering.bind(("127.0.0.1", 0))
+        answering.listen()
+        hold.port = answering.getsockname()[1]
+        [(_, said, ran_on)] = holding.down([hold], manager=a_broker().manager, wait_s=0.2)
+    assert ran_on and said == f"something still answers on port {hold.port}, and no record names its process"
+
+
 @pytest.mark.parametrize("argv", [["--port"], ["--orphans"]])
 def test_down_does_not_say_stopped_of_a_process_that_outlived_the_stop(monkeypatch, sleeper, capsys, argv):
     monkeypatch.setattr(stopping, "END_WAIT_S", 0.2, raising=False)
