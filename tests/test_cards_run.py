@@ -252,6 +252,65 @@ def test_after_someone_else_used_the_model_a_card_waits_a_short_while_from_when_
     assert cards_run.step(root, host)[0] == "launched"
 
 
+@pytest.mark.parametrize("running", [True, False], ids=["yielded", "seen-while-waiting"])
+def test_a_restarted_runner_still_leaves_the_model_to_whoever_was_seen_with_it(root, running):
+    release(root)
+    computer = Computer()
+    if running:
+        assert cards_run.step(root, computer.host(idle_s=60))[0] == "launched"
+    computer.holders = [{"pid": 77, "label": "the app's chat"}]
+    assert cards_run.step(root, computer.host(idle_s=60))[0] == "waiting"
+    computer.holders = []
+    computer.now += 5
+    kind, text = cards_run.step(root, computer.host(idle_s=60))
+    assert kind == "waiting" and "left unused" in text, text
+    computer.now += 55
+    assert cards_run.step(root, computer.host(idle_s=60))[0] == "launched"
+
+
+LOOKER = """
+import dataclasses, sys
+from pathlib import Path
+from test_cards_run import Computer
+from poolhouse import cards_run, delegate_record
+delegate_record.jobs.alive = lambda _kind, home: 4242
+computer = Computer()
+computer.holders = [{"pid": 77, "label": "the app's chat"}]
+host = dataclasses.replace(computer.host(idle_s=60), clock=cards_run.Host(computer.start).clock)
+print(cards_run.watch(Path(sys.argv[1]), host)[0])
+"""
+"""What `cards wait` or a grade does beside the runner: a process of its own looks at the running card, on the runner's own clock, and sees a
+person."""
+
+
+def test_the_runner_leaves_the_model_to_whoever_another_process_yielded_it_to(root):
+    release(root)
+    computer = Computer()
+    wall = cards_run.Host(computer.start).clock
+    runner = dataclasses.replace(computer.host(idle_s=60), clock=wall)
+    assert cards_run.step(root, runner)[0] == "launched"
+    tests = Path(__file__).resolve().parent
+    paths = os.pathsep.join([str(tests.parent / "src"), str(tests)])
+    looked = subprocess.run([sys.executable, "-c", LOOKER, str(root)], env={**os.environ, "PYTHONPATH": paths}, capture_output=True, text=True,
+                            timeout=60, check=False)
+    assert looked.stdout.split()[-1:] == ["waiting"], looked.stderr
+    assert states(root)["junk-card"] == "ready"
+    kind, text = cards_run.step(root, runner)
+    assert kind == "waiting" and "left unused" in text, text
+    assert cards_run.step(root, dataclasses.replace(runner, clock=lambda: wall() + 60))[0] == "launched"
+
+
+def test_a_clock_set_back_holds_the_runner_no_longer_than_the_wait(root):
+    release(root)
+    computer = Computer()
+    host = computer.host(idle_s=60)
+    computer.holders = [{"pid": 77, "label": "the app's chat"}]
+    assert cards_run.step(root, host)[0] == "waiting"
+    computer.holders = []
+    computer.now -= 3600
+    assert cards_run.step(root, host)[0] == "launched"
+
+
 @pytest.mark.parametrize("seen", [
     {"holders": [canary()], "processing": True},
     {"holders": [canary()], "waiting": 1},

@@ -1,5 +1,5 @@
-"""What the card runner keeps under the state root: for each project, the hold, its release and what became of each card's runs, and the last
-listing, which the web page shows.
+"""What the card runner keeps under the state root: for each project, the hold, its release and what became of each card's runs; the last
+listing, which the web page shows; and, for the computer, when someone else was last seen with the model.
 
 A card's file says what the work is (`poolhouse.cards`); this says where a run of it stands. Nothing here is a second backlog: only cards the
 project holds are listed, and what is kept of accepted work is dropped once its card has landed.
@@ -15,7 +15,7 @@ from typing import Any
 
 from poolhouse import files, home, lock
 
-__all__ = ["VERSION", "edit", "folder", "graded", "landed", "publish", "published", "read", "watching"]
+__all__ = ["VERSION", "edit", "folder", "graded", "landed", "last_seen", "publish", "published", "read", "saw_others", "watching"]
 
 VERSION = 1
 
@@ -90,6 +90,19 @@ def landed(project: Path, present: Collection[str]) -> None:
             del ledger["cards"][ident]
 
     edit(project, change)
+
+
+def saw_others(at: float) -> None:
+    """Keep that someone else had the model or the device at ``at``, on a clock every process shares: whoever looked (the runner, `cards wait` or a
+    grade), the runner that starts the next card reads it, one started since too."""
+    files.write_json(folder() / "seen.json", files.versioned({"at": at}, VERSION))
+
+
+def last_seen() -> float | None:
+    """When `saw_others` was last told of someone, by any process of this computer; None for never."""
+    found = files.read_json(folder() / "seen.json", {})
+    at = found.get("at") if isinstance(found, dict) and found.get("version") == VERSION else None
+    return float(at) if isinstance(at, (int, float)) else None
 
 
 def publish(listing: dict[str, Any]) -> None:

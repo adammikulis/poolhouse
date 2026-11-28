@@ -136,12 +136,11 @@ class Host:
     family: Callable[[int], set[int]] = family
     lead_gone: Callable[[dict[str, Any]], str] = lead_gone
     recheck: Callable[[Path, cards.Card, str, str, Path], str] = cards_check.rerun
-    clock: Callable[[], float] = time.monotonic
+    clock: Callable[[], float] = time.time
+    """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`cards_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
     model: str = CARD_MODEL
     idle_s: float = IDLE_S
-    used_at: float | None = None
-    """When someone else was last seen holding, asking or waiting for the model or the device."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,7 +359,7 @@ def _others(status: dict[str, Any], mine: set[int], port: int | None = None) -> 
 
 def _taken(host: Host, why: str) -> tuple[str, str]:
     """Not free, since ``why``: someone else has the model or the device, so the time it is left to them counts from now."""
-    host.used_at = host.clock()
+    cards_ledger.saw_others(host.clock())
     return why, ""
 
 
@@ -420,8 +419,8 @@ def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, st
     """Stop the delegate of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
     again; the card is ready once the run has ended."""
     name = str(each.entry.get("delegate"))
-    host.used_at = host.clock()
-    if host.start(["stop", name, "--why", f"stopped by the card runner, since {why}"]) == 1:
+    cards_ledger.saw_others(host.clock())   # before the stop: the runner, in this process or not, reads it as soon as the run has ended
+    if host.start(["stop", name, "--why",f"stopped by the card runner, since {why}"]) == 1:
         _record(root, each.card.id, yielding=why)
         return "running", f"{each.card.id}: {name} is still ending, asked to stop since {why}"
     _record(root, each.card.id, state="", why=f"it gave the model up: {why}", delegate="", yielding="")
@@ -506,7 +505,8 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     why, model = _not_free(host)
     if why:
         return "waiting", f"waiting: {why}"
-    if host.used_at is not None and host.clock() - host.used_at < host.idle_s:
+    seen = cards_ledger.last_seen()
+    if seen is not None and abs(host.clock() - seen) < host.idle_s:   # a clock set back holds the runner no longer than this either
         return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {delegate_record.span(host.idle_s)}"
     with sessions.only_existing():
         return _launch(root, host, ready[0], model)
