@@ -141,6 +141,32 @@ def test_a_subagent_records_no_review_verdict_through_the_workspaces_mcp_tool():
     assert hook(TOOLS, reading).returncode == 0
 
 
+def test_a_named_helper_whose_shells_name_it_is_pointed_to_its_own_route_to_a_verdict(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(HOOKS))
+    import shell_identity
+    import subagent_records
+
+    state = tmp_path / "hooks"
+    monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(state))
+    call = {"tool_name": "mcp__workspace__workspace_task_review", "cwd": str(ROOT), "agent_id": "a1", "session_id": "s1",
+            "tool_input": {"id": "T1", "decision": {}}}
+
+    def refusal() -> str:
+        done = hook(TOOLS, call, POOLHOUSE_HOOK_STATE=str(state))
+        assert done.returncode == 2 and "records a review verdict" in done.stderr, done.stderr
+        return done.stderr
+
+    subagent_records.save("a1", name="claude-aaaaaa")
+    before = refusal()   # its shells would run the command as the session
+    assert "Hand the review to the session" in before and "poolhouse-workspace" not in before, before
+    shell_identity.mark_installed(state, "s1")
+    said = refusal()
+    assert "as claude-aaaaaa" in said and "`poolhouse-workspace task-review ID -`" in said and "Hand the review" not in said, said
+    subagent_records.save("a1", name="")
+    unnamed = refusal()
+    assert "Hand the review to the session" in unnamed and "poolhouse-workspace" not in unnamed, unnamed
+
+
 def test_a_path_in_a_tool_no_guard_knows_is_checked_like_the_read_tool():
     for key in ("filePath", "file_path", "path", "notebook_path"):
         asked = {"tool_name": "LSP", "cwd": str(ROOT), "tool_input": {key: "~/.poolhouse/person/harness-sessions.json", "line": 1}}

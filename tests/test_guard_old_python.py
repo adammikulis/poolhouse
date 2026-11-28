@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -31,8 +32,9 @@ def tree(tmp_path) -> Path:
     return tmp_path / "work"
 
 
-def ask(command: str, tree: Path, python: str, hook: str = "claude-bash-guard", tool: str = "Bash") -> subprocess.CompletedProcess:
-    sent = {"tool_name": tool, "cwd": str(tree), "tool_input": {"command": command}}
+def ask(command: str, tree: Path, python: str, hook: str = "claude-bash-guard", tool: str = "Bash",
+        **event: str) -> subprocess.CompletedProcess:
+    sent = {"tool_name": tool, "cwd": str(tree), "tool_input": {"command": command}, **event}
     env = {**os.environ, "HOME": str(tree.parent / "home"), "PYTHONDONTWRITEBYTECODE": "1"}
     return subprocess.run([python, str(HOOKS / hook)], input=json.dumps(sent), text=True, capture_output=True, env=env, timeout=90)
 
@@ -66,10 +68,97 @@ def test_a_command_given_to_another_tool_is_judged(python, tree) -> None:
     assert done.returncode == 0, (python, done.stderr[-600:])
 
 
-GUARD_FILES = [*(HOOKS / name for name in ("claude-bash-guard", "claude-edit-guard", "claude-tool-guard", "rules_loader.py",
-                                           "subagent_records.py", "guard_index.py")),
-               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py"))]
-"""The files the command guards load by path, before any version of Python is checked."""
+HELPER = {"agent_id": "a39", "session_id": "sess39"}
+"""A subagent's call in a session whose shells hold no line that names helpers yet, so the guard reads its command for a review verdict."""
+
+READ_FOR_A_VERDICT = ["find . -name '*.py' -exec grep -l x {} +", "bash -c 'ls docs'", "sh <<<'ls docs'"]
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+@pytest.mark.parametrize("command", READ_FOR_A_VERDICT, ids=range(len(READ_FOR_A_VERDICT)))
+def test_a_helpers_command_is_read_for_a_review_verdict_and_runs(command, python, tree) -> None:
+    done = ask(command, tree, python, **HELPER)
+    assert done.returncode == 0, (python, command, done.stderr[-600:])
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("python", PYTHONS)
+def test_a_helpers_review_verdict_is_refused_as_one(python, tree) -> None:
+    done = ask("bash -c 'scripts/lead-review 12 abc --verdict accept --note ok'", tree, python, **HELPER)
+    assert done.returncode == 2 and "records a review verdict" in done.stderr, (python, done.returncode, done.stderr[-600:])
+
+
+def shell(command: str, tree: Path, python: str) -> subprocess.CompletedProcess:
+    """What the line of the session's shell environment runs before ``command``: the program that names the shell's caller."""
+    text = f"true && eval {shlex.quote(command)} < /dev/null && pwd -P >| {tree.parent / 'claude-0a1b-cwd'}"
+    env = {**os.environ, "HOME": str(tree.parent / "home"), "CLAUDE_CODE_SESSION_ID": HELPER["session_id"]}
+    return subprocess.run([python, "-I", "-B", str(HOOKS / "shell_identity.py"), os.environ["POOLHOUSE_HOOK_STATE"]], input=text,
+                          text=True, capture_output=True, env=env, cwd=tree, timeout=90)
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("python", PYTHONS)
+def test_each_shell_is_given_its_own_caller(python, tree) -> None:
+    assert ask("git log -1", tree, python, **HELPER).returncode == 0
+    other = shell("git status", tree, python)
+    assert other.returncode == 0 and "POOLHOUSE_SUBAGENT=unidentified" in other.stdout, (python, other.stdout, other.stderr[-600:])
+    own = shell("git log -1", tree, python)
+    assert own.returncode == 0 and "export POOLHOUSE_SUBAGENT=a39;" in own.stdout, (python, own.stdout, own.stderr[-600:])
+    alone = shell("git status", tree, python)
+    assert alone.returncode == 0 and not alone.stdout.strip(), (python, alone.stdout, alone.stderr[-600:])
+
+
+GUARD_FILES = [*sorted(HOOKS.glob("claude-*")),
+               *(HOOKS / name for name in ("rules_loader.py", "subagent_records.py", "guard_index.py", "hook_state.py",
+                                           "shell_identity.py", "review_verdicts.py", "workspace_hook.py", "tree_watch.py",
+                                           "child_watch.py", "stuck_verdict.py", "milestones.py", "tool_count.py", "merge_history.py")),
+               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py",
+                                                               "shellcalls.py")),
+               *(ROOT / "scripts" / "gates" / name for name in ("__init__.py", "_util.py", "_perfile.py", "duplicates.py",
+                                                                "deep_files.py", "deep_components.py"))]
+"""The files a hook loads by path, before any version of Python is checked."""
+
+LOAD = """
+import importlib, importlib.machinery, importlib.util, sys
+from pathlib import Path
+hooks, scripts = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path[:0] = [str(hooks), str(scripts)]
+for number, path in enumerate(map(Path, sys.argv[3:])):
+    if path.parent == scripts / "gates" and path.name != "duplicates.py":
+        importlib.import_module("gates" if path.stem == "__init__" else "gates." + path.stem)
+        continue
+    loader = importlib.machinery.SourceFileLoader("_hook_file_%d" % number, str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+"""
+"""Loads each file named as the hooks do, a gate through its package; no `main` runs."""
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_every_hook_file_loads(python, tree) -> None:
+    env = {**os.environ, "HOME": str(tree.parent / "home")}
+    done = subprocess.run([python, "-I", "-B", "-c", LOAD, str(HOOKS), str(ROOT / "scripts"), *map(str, GUARD_FILES)], env=env, cwd=tree,
+                          text=True, capture_output=True, timeout=90)
+    assert done.returncode == 0, (python, done.stderr[-1200:])
+
+
+def _newer_calls(source: str) -> list[str]:
+    """The calls in ``source`` that Python 3.9 reads and then fails on."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr == "pairwise":
+            found.append(f"pairwise, line {node.lineno}")
+        elif isinstance(node, ast.Call):
+            called = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            newer = {"zip": {"strict"}, "dataclass": {"slots", "kw_only"}}.get(called, set())
+            found += [f"{called}({word.arg}=), line {node.lineno}" for word in node.keywords if word.arg in newer]
+    return found
+
+
+def test_no_hook_file_calls_what_python_3_9_lacks() -> None:
+    found = {path.name: calls for path in GUARD_FILES if (calls := _newer_calls(path.read_text(encoding="utf-8")))}
+    assert not found
 
 
 def _joins_types(source: str) -> bool:

@@ -40,6 +40,22 @@ def shell_guard():
     return module
 
 
+def own_route(event: dict) -> str:
+    """Where a subagent takes its verdict instead: its own shell where that shell runs as it, else the session that started it."""
+    try:
+        import hook_state
+        import shell_identity
+        import subagent_records
+
+        name = str(subagent_records.load(str(event["agent_id"])).get("name") or "")
+        if name and shell_identity.installed(hook_state.state_dir(), str(event.get("session_id") or "")):
+            return (f"Record it yourself, as {name}, with a Bash call, whose shell runs as you: "
+                    "`poolhouse-workspace task-review ID -` with the decision as JSON on standard input.")
+    except Exception as why:   # a guard that stops here would let the tool run
+        print(f"note: this subagent's own route to a verdict could not be looked up ({type(why).__name__})", file=sys.stderr)
+    return "Hand the review to the session that started you."
+
+
 def verdict_refusal(event: dict, name: str) -> str:
     """Why a subagent may not call a tool that records a review verdict; an empty string for every other call."""
     import review_verdicts
@@ -47,7 +63,7 @@ def verdict_refusal(event: dict, name: str) -> str:
     if not event.get("agent_id") or not review_verdicts.VERDICT_TOOL.fullmatch(name):
         return ""
     return ("blocked: this tool records a review verdict and runs as the session that started you, so the check that nobody reviews "
-            "their own work could not tell you apart. Hand the review to the session that started you.\n\n"
+            f"their own work could not tell you apart. {own_route(event)}\n\n"
             "(poolhouse scripts/hooks/claude-tool-guard. No switch opens this rule.)")
 
 

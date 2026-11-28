@@ -72,9 +72,14 @@ def split_strings(args: list[str]) -> list[str]:
     return []
 
 
+def pairs(words: list[str]) -> list[tuple[str, str]]:
+    """Each word with the one after it. The standard library's way to say this is newer than the Python macOS ships."""
+    return [(words[i], words[i + 1]) for i in range(len(words) - 1)]
+
+
 def found_commands(args: list[str], reader) -> list[str]:
     """The commands a `find` runs with its `-exec` flags; where it runs what it finds (`{}`), the names it looks for."""
-    named = [b for a, b in itertools.pairwise(args) if a in ("-name", "-iname", "-path", "-wholename")]
+    named = [b for a, b in pairs(args) if a in ("-name", "-iname", "-path", "-wholename")]
     out = []
     for i, a in enumerate(args):
         if a in reader.FIND_EXEC:
@@ -139,7 +144,7 @@ def commands_run(command: str, reader, depth: int = 0) -> list[list[str]]:
     for words in found:
         inner += handed(words, reader)
         if any(name(word) in reader.SHELLS for word in words):
-            inner += [*bodies, *(b for a, b in itertools.pairwise(words) if a == "<<<")]
+            inner += [*bodies, *(b for a, b in pairs(words) if a == "<<<")]
     if any(reads_its_input(words, reader) for words in found):
         inner += [word for words in found for word in words if " " in word]
     if depth < reader.DEPTH:

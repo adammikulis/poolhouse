@@ -4,7 +4,8 @@ The Bash hook (`scripts/hooks/claude-bash-guard`) keeps one record per call: who
 session start appends to the shell environment file runs `scripts/hooks/shell_identity.py` in each shell, which takes the record of its
 command and names the caller there. Where a session's shells hold no such line, a subagent's shell carries the identity of the session
 that started it and its record stays: `helper_above` then tells a program that a shell above it runs a subagent's command, whatever
-form the command takes. The hook scripts load this file by path, so it imports the standard library, and `psutil` only where asked.
+form the command takes. The hook scripts load this file by path, so it imports the standard library, and `psutil` only where asked,
+and it runs under the Python macOS ships.
 """
 
 from __future__ import annotations
@@ -149,8 +150,9 @@ def over(result: tuple[bool, float | None] | None) -> bool:
 def still_to_run(records: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
     """``records`` without those whose call is over, which are dropped."""
     left = []
-    for (path, held), result in zip(records, results_of(held for _, held in records), strict=True):
-        if over(result):
+    ended = results_of(held for _, held in records)
+    for number, (path, held) in enumerate(records):
+        if over(ended[number]):
             drop(path)
         else:
             left.append((path, held))
@@ -189,7 +191,9 @@ def helper_above(root: Path | None = None) -> str:
     kept = [held for where in ((root or state_dir()) / "shell").glob("*") for _, held in untaken(where) if held.get("agent")]
     for started, wanted in shells:
         matching = [held for held in kept if held.get("command") in wanted and held["at"] <= started + STARTS_AFTER_S]
-        for held, result in zip(matching, results_of(matching), strict=True):
+        ended = results_of(matching)
+        for number, held in enumerate(matching):
+            result = ended[number]
             if not held.get("call"):
                 if started - held["at"] <= KEPT_S:
                     return str(held["agent"])
