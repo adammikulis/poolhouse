@@ -303,10 +303,13 @@ def running_within(path: Path) -> list[int]:
 readable = procscan.readable
 
 
-def working_directories() -> list[str | None]:
-    """The working directory of every live process of this user; ``None`` for one whose directory could not be read."""
+def working_directories(skip: frozenset[int] = frozenset()) -> list[str | None]:
+    """The working directory of every live process of this user but those of ``skip``; ``None`` for one whose directory
+    could not be read."""
     found: list[str | None] = []
-    for _proc, info in readable(["cwd", "uids", "status"]):
+    for proc, info in readable(["cwd", "uids", "status"]):
+        if proc.pid in skip:
+            continue
         uids = info.get("uids")
         if info.get("status") == psutil.STATUS_ZOMBIE or (uids is not None and uids.real != os.getuid()):
             continue

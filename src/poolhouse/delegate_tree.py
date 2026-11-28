@@ -14,7 +14,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
-from poolhouse import delegate_candidate, delegate_store as store, secretpaths
+from poolhouse import delegate_candidate, delegate_store as store, secretpaths, tidy
 
 __all__ = ["BRANCHES", "changed", "committed", "made", "possible", "removed", "settled", "uncommitted"]
 
@@ -96,7 +96,14 @@ def _patched(rec: store.Delegate) -> str:
 
 def settled(rec: store.Delegate, state: str, applied: Sequence[str]) -> tuple[str, str, dict[str, str]]:
     """What becomes of the worktree of a run that ended in ``state`` having published ``applied``: ``(state, what the lead is told, the branch,
-    commit and patch kept)``. A run `done` or `partial` is committed; one that cannot be ends `unapplied` with a patch."""
+    commit and patch kept)``. A run `done` or `partial` is committed; one that cannot be ends `unapplied` with a patch. The end of
+    a run starts the project's worktree tidy (`poolhouse.tidy`)."""
+    found = _settled(rec, state, applied)
+    tidy.start(rec.source)
+    return found
+
+
+def _settled(rec: store.Delegate, state: str, applied: Sequence[str]) -> tuple[str, str, dict[str, str]]:
     kept, why = {"branch": "", "commit": "", "patch": ""}, ""
     if not Path(rec.workdir).is_dir():
         return state, "", kept

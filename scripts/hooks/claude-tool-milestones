@@ -3,7 +3,7 @@
 
 The event's `agent_id` names the subagent (the main session has none and is not counted); a repeated `tool_use_id` counts once.
 The notice informs and never limits or stops the subagent (`milestones`; the interval is POOLHOUSE_TOOL_MILESTONE_EVERY). The
-count is cleared by the SubagentStop hook.
+count is cleared by the SubagentStop hook. A command that merges a pull request also starts the worktree tidy (`tree_events`).
 
 Wire it in as a PostToolUse hook in `.claude/settings.json`:
 
@@ -17,11 +17,14 @@ import sys
 
 import milestones
 import tool_count
+import tree_events
 
 
 def main() -> int:
     try:
         event = json.load(sys.stdin)
+        if isinstance(event, dict):
+            tree_events.merged(event)
         agent = str(event.get("agent_id") or "") if isinstance(event, dict) else ""
         count = tool_count.record(agent, str(event.get("tool_use_id") or "")) if agent else 0
     except (OSError, ValueError) as error:

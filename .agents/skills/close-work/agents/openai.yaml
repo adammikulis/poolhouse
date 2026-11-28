@@ -1,0 +1,4 @@
+interface:
+  display_name: "Close work"
+  short_description: "Test, report and clean up a finished worktree"
+  default_prompt: "Use $close-work to close this work and report what is still open."

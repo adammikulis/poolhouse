@@ -2,19 +2,21 @@
 
 Nothing is recorded about a worktree. Git is asked each time, and a tree is one of three things.
 The development branch is the branch the primary checkout is on, and the primary checkout is never a row.
-Code: `src/poolhouse/trees.py`, `src/poolhouse/gitstate.py` and `scripts/worktrees`.
+Code: `src/poolhouse/trees.py`, `gitstate.py`, `branches.py`, `leftovers.py`, `tidy.py`, `scripts/close-work` and
+`scripts/worktrees`.
 
 | state | meaning |
 | --- | --- |
-| landed | clean, and every commit is in the development branch: `git cherry` shows no patch the branch lacks and no merge commit is outside it |
+| landed | clean, and every commit is in the development branch (origin's, else the local one): `git cherry` shows no patch the branch lacks and no merge commit is outside it |
 | new | clean, and its branch (HEAD when detached) has no history beyond its creation: a tree nobody has committed in yet |
 | work | anything else: a commit development lacks, a changed or untracked file, an ignored file that is not rebuildable, an edit the index hides, a merge or rebase in progress, a tree git cannot read |
 
 Clean means `git status --porcelain --ignored` (submodule edits included, whatever `submodule.*.ignore` says) shows
 nothing except the ignored files a build or a test run recreates: `dist/`, `build/`, `packaging/build/`,
 `.build-venv/`, `.build-work/`, `node_modules/`, `__pycache__/*.pyc`, `.pytest_cache/`, `.mypy_cache/`,
-`.ruff_cache/`, `.testmondata*` and `.coverage*` (`REBUILDABLE` in `gitstate.py`). **Those ignored files are
-deleted with the tree by `close` and `sweep`**; nothing keeps them. Any other ignored file, such as a key or a
+`.ruff_cache/`, `.testmondata*`, `.coverage*`, `app/target/`, the Android `build/` and `.gradle/` folders, the generated
+folders of `app/src-tauri/` and `tests/_generated_*/` (`REBUILDABLE` in `gitstate.py`). **Those ignored files are
+deleted by `close-work`, and with the tree by `close` and `sweep`**; nothing keeps them. Any other ignored file, such as a key or a
 private note, and any nested repository make the tree work.
 
 Clean also means no index entry hides an edit: a file marked `--assume-unchanged`, `--skip-worktree` or
@@ -23,27 +25,64 @@ does not show the file. `gitstate.hidden` is the one place that decides this; th
 (`poolhouse.activity.gate.tree_hash`) asks it too. In a sparse checkout, a skip-worktree entry whose file is absent is
 the commit's own content and does not count.
 
-A work tree is never removed automatically. A landed tree is removed by `sweep` once nothing in it has changed for
-ten minutes (its directory, HEAD, index or HEAD log) and no process has its working directory inside it. A new tree,
-and a tree a live agent holds (a live worktree or branch claim on the board, or the `agent-ID` tree of a registered subagent
-that has not retired), is removed only after a day untouched, whatever `--min-age` says. `sweep`
-deletes the branch too, unless the branch was created less than a day ago, when the tree goes and the branch stays.
+A work tree is never removed automatically.
+
+## Closing work
+
+```
+scripts/close-work [PATH]     # the one command an agent runs last (the close-work skill)
+```
+
+For a tree with commits development lacks it runs the affected tests and the gate and states what is open: commits not
+pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's test jobs and stops the processes
+the tests left in the tree, deletes its build output, releases its claims and marks a tree with no uncommitted path
+*finished*. A finished tree that development holds is removed at once with its branch; a tree the harness locks for the
+agent asking is removed when that agent stops; unlanded work stays with its branch and goes by itself after its merge. It
+ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is open.
+
+## The tidy
+
+Nobody tidies by hand. `poolhouse.tidy` fetches origin, removes the trees that are due and deletes the branches
+development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local delegate,
+a `gh pr merge` command of a Claude session and a `git merge` or `git pull` (the `post-merge` hook): only on the person's
+machine and in a repository whose hooks are installed (log: `<git-common-dir>/poolhouse-tidy.log`).
+`scripts/worktrees sweep` runs the same tidy in the foreground.
+
+| tree | removed |
+| --- | --- |
+| finished and landed | at once |
+| finished and new | ten minutes after it was finished |
+| landed, not finished | after ten minutes with no change to its directory, HEAD, index or HEAD log |
+| new, or held by a live agent or claim | after a day untouched, whatever `--min-age` says |
+
+No tree is removed while a process works in it. A tree is finished by `close-work` or its subagent's stop, until it gets
+another commit or the subagent starts again. The harness's lock (`claude agent agent-ID (pid N ...)`) is lifted only from
+the finished tree it names; any other lock of a live process keeps its tree. A process a test left in a tree (pytest's
+variables or folders, and no test run owning it) is stopped first; no other process is.
+
+A branch is deleted when development holds all of it: it has every commit (as itself or as the same patch) and merging
+the branch would change nothing. That covers local branches and branches of `origin`. These stay: `main`, `master`, the
+development branch, `backup/`, `promote/`, `release/` and version branches, a branch checked out in a tree or claimed, a
+local branch made less than a day ago with no history, a remote branch with an open pull request (and every remote
+branch when `gh` cannot list them), and anything with work development lacks. A remote branch is deleted only by that
+code: its push carries `POOLHOUSE_DELETE_BRANCH`, and `scripts/hooks/pre-push` proves the same again before it lets an
+agent's deletion through. A deletion typed by hand is refused to an agent.
+
 `sweep` ends with `scripts/primary_sync.py`, which fast-forwards the primary checkout to `origin/<dev>` (docs/landing.md,
-"The primary checkout follows origin").
-A tree git cannot read (a corrupt `.git` file, a git command that stalls) is listed as unreadable work, flagged by the
-report, and never breaks the listing.
+"The primary checkout follows origin"). A tree git cannot read (a corrupt `.git` file, a git command that stalls) is
+listed as unreadable work, flagged by the report, and never breaks the listing.
 
 ```
 scripts/worktrees                                   # one line per tree: branch, ahead and behind, age, landed or work
-scripts/worktrees sweep [--min-age SECONDS]         # remove landed trees untouched for 600 seconds, then primary_sync
+scripts/worktrees sweep [--min-age SECONDS]         # the tidy, then primary_sync
 scripts/worktrees close TREE --landed               # a landed tree, now
 scripts/worktrees close TREE --bundle               # unlanded commits go to a verified git bundle first
 scripts/worktrees close TREE --abandon "reason"     # saves the uncommitted changes, removes the tree, keeps the branch
 ```
 
 The report prints, for every tree, the branch, commits ahead of and behind development, the age of its newest
-commit, the path, and `[landed|work unlanded=N dirty=N]`. It exits 1 when a tree is over a hygiene limit
-(10 commits, 30 ahead, 20 behind, or behind and not merged within a day).
+commit, the path, and `[landed|work unlanded=N dirty=N]`, with a note under a long or stale branch. It exits 1 for a tree
+it cannot read.
 
 `close` runs from outside the tree and never on the primary checkout. `--landed` refuses a tree that is work.
 `--bundle` refuses dirty files and a tree with nothing to bundle, writes the commits to
@@ -51,8 +90,7 @@ commit, the path, and `[landed|work unlanded=N dirty=N]`. It exits 1 when a tree
 the branch description to `bundled: PATH`. `--abandon` needs a reason and is the explicit discard: a dirty tree is accepted, after
 `git diff HEAD` (`NAME-HEAD.dirty.diff`) and a tar of every changed, untracked, hidden and non-rebuildable ignored file
 (`NAME-HEAD.dirty.tar`) are written next to the bundles and the removal refuses if they cannot be written; it then sets the
-description to `abandoned: REASON`. Removal forces only `--abandon` of a dirty tree, after the files are saved: a locked tree stays, and `landed` deletes the branch with
-`git branch -d`, keeping it (and saying so in the result) when git calls it unmerged. `sweep` leaves locked trees.
+description to `abandoned: REASON`. Removal forces only `--abandon` of a dirty tree, after the files are saved.
 
 A tree removed some other way (`git worktree remove`, `rm -rf` then `git worktree prune`) leaves nothing to
 reconcile.
@@ -86,16 +124,6 @@ report exact commands, commits, results and platform gaps.
 
 ## A subagent's stop
 
-The Claude `SubagentStop` hook (`scripts/hooks/claude-subagent-stop`, `scripts/hooks/stop_landed.py`) refuses to let a
-subagent stop while a tree of its own is work: the worktree the harness made for it (`agent-ID`, ID being the agent id)
-and the trees named by the worktree and branch claims it holds. A tree it only stopped in, and the primary checkout, are
-not its own. The test is the one in the table above, against `origin/<development>` (the local development branch when
-origin has none): a commit that branch lacks, a changed or untracked file, an unfinished merge or rebase, or a tree git
-cannot read. A subagent whose directory is already gone, or that stopped outside any checkout, is let through.
-
-The refusal is one sentence that names the tree and says to merge origin's development branch into it, push its own branch and open a pull request, or, when the work is
-superseded, to run `scripts/worktrees close TREE --bundle` (`--abandon 'reason'` for uncommitted files).
-The second refusal of the same subagent also posts `announce blocked`; the third stop goes through, posts a milestone
-naming the branch and tree, and the tree stays as work for `scripts/worktrees` and its cleanup. That stop announces no
-`done` and does not retire the subagent: its identity and token stay, so the lead can resume it to claim, push and open its pull request. A stop that finds everything landed (or the tree closed or gone) forgets the count, posts its `done` for its subscribers
-and retires the subagent. The count lives in the hooks' state directory (`POOLHOUSE_HOOK_STATE`).
+The Claude `SubagentStop` hook (`scripts/hooks/claude-subagent-stop`, `tree_events.py`) never blocks a stop and cancels
+no job. It marks the subagent's own worktree (`agent-ID`) finished and starts the tidy; `SubagentStart` takes the mark
+away again.

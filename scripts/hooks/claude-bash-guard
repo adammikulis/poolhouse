@@ -39,7 +39,9 @@ MOVE_REMOTE_REFS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(update-ref|symbo
                     r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(fetch|pull|push)\b[^;&|\n]*:\+?(refs/)?remotes/")
 PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*\bmain\b"
 PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--delete\b"
-              r"|--force|\s-f\b|\s-d\b)")
+              r"|--force|\s-f\b|\s-d\b|\s['\"]?\+?:[^\s;&|])"
+              r"|\bPOOLHOUSE_DELETE_BRANCH=")
+"""A deletion however it is spelled, and the variable `scripts/close-work` marks its own proven deletion with."""
 MINT = RUN + r"(\S*/)?poolhouse-workspace\s+(-\S+\s+)*(mint|delegate)\b"
 PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|\bCLAUDE_CONFIG_DIR=|"
                 r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)harness_ancestry|"
@@ -90,7 +92,7 @@ REFUSE = [
     (PUSH_FLAGS,
      "An agent pushes one branch by name: `git push origin <branch>`. Every branch at "
      "once, a tag, a deletion and a forced push are refused to an agent, and no switch opens "
-     "them."),
+     "them. A branch development holds is deleted by `scripts/close-work`, which proves it first."),
     (MOVE_REMOTE_REFS,
      "The remote-tracking refs (refs/remotes) record what the remote holds and the push checks compare the code with "
      "them, so only `git fetch` and `git push` move them: `git update-ref`, `git symbolic-ref` and a fetch or push whose "
@@ -226,9 +228,10 @@ def unidentified(why: Exception) -> int:
 
 ACTS_AS_A_SESSION = re.compile(
     r"(?:^|[\s;&|(`'\"=]|bin/)poolhouse(?:-[a-z]+)*(?=$|[\s;&|)`'\"<>])|-m\s*poolhouse\b|POOLHOUSE_|\bgit\b[^;&|\n]*\b(?:commit|push)\b"
-    r"|\blead-review\b", re.M)
+    r"|\blead-review\b|\bclose-work\b", re.M)
 """A command that acts as a session: it runs a poolhouse program or module, reads a Poolhouse variable, commits or pushes (whose hooks do),
-or reviews a pull request (`scripts/lead-review` refuses the author, so it must know who runs it)."""
+reviews a pull request (`scripts/lead-review` refuses the author, so it must know who runs it) or closes work (`scripts/close-work`
+releases the caller's claims)."""
 
 
 def subagent_stamped(event: dict, given: dict) -> dict | None:

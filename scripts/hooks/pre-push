@@ -1,9 +1,11 @@
 #!/bin/sh
-# Publication guards refs only: an agent pushes branches forward, never a tag, a deletion or a rewrite. Validation and CI run separately,
+# Publication guards refs only: an agent pushes branches forward, never a tag or a rewrite, and deletes a branch only through
+# scripts/close-work, for a branch development fully holds (poolhouse.branches.push_refusal). Validation and CI run separately,
 # and the development branch takes work by pull request (docs/landing.md), which GitHub's own rule enforces. A push to main by an agent is
 # the one merge: it is allowed exactly when the rule the guards apply (poolhouse.workspace.release_check) allows it for the commit
 # pushed, and refused at once with its reason otherwise; nothing waits for anyone.
 set -eu
+remote_name=${1-}
 
 # This source-repository policy is opt-in local scope, never library-consumer policy.
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
@@ -44,12 +46,29 @@ sys.stdout.write(release_check.refusal(".", {"CLAUDECODE": "1"}, sys.argv[1]))' 
         echo "the release check could not run"
 }
 
+# Why the branch $2 of remote $1, at commit $3, may not be deleted, empty when it may: development holds all of it, its name is
+# not protected and no pull request is open from it.
+deletion_refusal() {
+    src="$here/../../src"
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" "${PYTHON:-python3}" -c '
+import sys
+from poolhouse import branches
+sys.stdout.write(branches.push_refusal(".", *sys.argv[1:4]))' "$1" "$2" "$3" </dev/null 2>/dev/null ||
+        echo "the deletion check could not run"
+}
+
 while read -r local_ref local_sha remote_ref remote_sha extra ||
       [ -n "$local_ref$local_sha$remote_ref$remote_sha$extra" ]; do
     [ -n "$local_ref$local_sha$remote_ref$remote_sha$extra" ] || continue
     [ -n "$local_ref" ] && [ -n "$local_sha" ] && [ -n "$remote_ref" ] &&
         [ -n "$remote_sha" ] && [ -z "$extra" ] || refuse "malformed record"
-    [ "$local_sha" != "$zero" ] || refuse "deletions are not development pushes"
+    if [ "$local_sha" = "$zero" ]; then
+        [ "${POOLHOUSE_DELETE_BRANCH-}" = "$remote_ref" ] ||
+            refuse "deletions are not development pushes: scripts/close-work deletes a branch development holds"
+        why=$(deletion_refusal "$remote_name" "$remote_ref" "$remote_sha")
+        [ -z "$why" ] || refuse "$why"
+        continue
+    fi
     merging=0
     case "$remote_ref" in
         refs/heads/main) merging=1 ;;
