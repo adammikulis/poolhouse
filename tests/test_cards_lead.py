@@ -18,6 +18,7 @@ from test_cards_run import Computer, ended, release
 
 from poolhouse import (
     cards,
+    cards_cli,
     cards_keep,
     cards_ledger,
     cards_run,
@@ -217,6 +218,61 @@ def test_a_leads_grade_comes_from_its_own_session_and_from_no_other_that_names_i
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", lead.session)
     assert delegate.main(ACCEPTING) == 0, said(capsys)
     assert state(root) == "accepted"
+
+
+def as_runner(node, monkeypatch, *, running: bool = True):
+    """The runner's own session on the node, made the delegate's lead as the runner is, and with ``running`` the one the commands run in."""
+    runner = node.member("the-runners-session", harness=cards_keep.HARNESS)
+    store.save(dataclasses.replace(store.load("run-1"), lead=runner.name))
+    if running:
+        monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", cards_keep.HARNESS)
+        monkeypatch.setenv("POOLHOUSE_SESSION_ID", runner.session)
+    return runner
+
+
+@pytest.mark.parametrize("named", [False, True], ids=["run in it", "named by another"])
+def test_the_runners_own_session_grades_no_work(ran, monkeypatch, capsys, named):
+    node, _lead, root, _computer = ran
+    runner = as_runner(node, monkeypatch, running=not named)
+    assert delegate.main([*ACCEPTING, *(["--as", runner.name] if named else [])]) == 2
+    assert "grades nothing" in said(capsys) and store.graded("run-1")["grades"] == [] and state(root) == "running"
+
+
+def test_the_runners_own_session_lands_nothing(ran, monkeypatch, capsys):
+    node, _lead, root, _computer = ran
+    assert delegate.main(ACCEPTING) == 0, said(capsys)
+    as_runner(node, monkeypatch)
+    said(capsys)
+    assert delegate.main(["cards", "land", "junk-card", "--project", str(root)]) == 2
+    assert "lands nothing" in said(capsys) and not cards_ledger.read(root)["cards"]["junk-card"].get("landing")
+
+
+@pytest.mark.parametrize("lower", [["correct", "--critique", "the file is gone"], ["wrong", "--critique", "it broke", "--check", "x => y"],
+                                   ["partly", "--critique", "half of it"]], ids=["correct with no check", "wrong", "partly"])
+def test_only_a_checked_correct_lands_with_its_grade(ran, monkeypatch, capsys, lower):
+    landed: list[str] = []
+    monkeypatch.setattr(cards_cli, "land", lambda _root, ident, **_more: landed.append(ident) or 0)
+    assert delegate.main([*ACCEPTING, "--land"]) == 0 and landed == ["junk-card"], said(capsys)
+    said(capsys)
+    status = delegate.main(["grade", "run-1", *lower, "--land"])
+    heard = said(capsys)
+    assert status == 1 and landed == ["junk-card"] and "nothing to land" in heard, heard
+
+
+def test_the_accept_stays_with_the_lead_that_gave_it_until_that_lead_ends(ran, monkeypatch, capsys):
+    node, lead, root, _computer = ran
+    assert delegate.main(ACCEPTING) == 0, said(capsys)
+    later = node.member("a-later-lead")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", later.session)
+    said(capsys)
+    assert delegate.main(ACCEPTING) == 0
+    heard = said(capsys)
+    assert f"accepted by {lead.name}" in heard, heard
+    assert delegate.main(["cards", "land", "junk-card", "--project", str(root)]) == 2
+    assert "the lead that accepted the work lands it" in said(capsys)
+    node.session(lead).retire()
+    assert delegate.main(ACCEPTING) == 0, said(capsys)
+    assert cards_ledger.read(root)["cards"]["junk-card"]["accepted_by"] == later.name
 
 
 def test_work_that_was_sent_back_saves_no_fact_whatever_its_grade(ran, capsys):

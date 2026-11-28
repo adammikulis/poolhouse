@@ -164,7 +164,7 @@ def test_nothing_starts_until_a_lead_releases_the_runner_and_a_new_stated_reason
     release(root, stated="No work until the speed changes land.")
     assert cards_run.step(root, computer.host())[0] == "launched"
     (root / "docs" / "cards" / "hold.txt").write_text("A new reason.\n", encoding="utf-8")
-    assert cards_run.held(root, cards_ledger.read(root)) == "A new reason."
+    assert cards.held(root, cards_ledger.read(root)) == "A new reason."
 
 
 def test_a_paused_tier_is_worked_only_when_the_release_names_it(root):

@@ -83,23 +83,28 @@ release, the sandbox and a registered project.
 When a run ends, whoever looks first (the runner, `cards wait` or the grade) settles it: the commit has to change only the files the card writes or
 creates and the edits that land it, and the runner runs the card's check again, itself, on that commit in a sandbox of its own. Nothing the
 delegate's record says of a check counts. Anything else is sent back, and no grade accepts it. Finished work waits on the delegate's own branch for a
-lead: the releasing one or any live main session, grading from its own session. A grade below `correct` rejects it, and the next run is given the
-reasons.
+lead: the releasing one or any live main session, grading from its own session. The runner's own session grades, reviews and lands nothing. A lead's
+grade below `correct` rejects the work, accepted work too, and the next run is given the reasons. An accept stays the lead's that gave it, which is the
+one that lands it; once that session has ended, another lead's checked `correct` takes it over.
 
-`cards land ID`, or `--land` on the accepting grade, does everything after the judgement (`poolhouse.cards_land`): it checks that the delegate's branch
-is still at the commit graded, pushes it, opens its pull request into the development branch with `Author-agent: <delegate>`, and records the lead's
-accept of that exact commit with `scripts/lead-review`, whose note is the grade's critique and checks. It then waits up to 45 minutes; whenever it
-stops, the runner carries on: once every required check passes it runs `gh pr merge N --merge --delete-branch --match-head-commit SHA`, brings the
-primary checkout up to the merge with `scripts/primary_sync.py`, and when the project is the one the runtime is built from, starts `poolhouse runtime
-ensure --background`; the runner then runs again on the new code. A failed check, a head that moved or a closed pull request lands nothing and waits
-on the card for a lead, who is told.
+`cards land ID`, or `--land` on the accepting lead's checked `correct` grade, does everything after the judgement (`poolhouse.cards_land`): it checks
+that the delegate's branch is still at the commit graded, pushes it, opens its pull request into the development branch with `Author-agent:
+<delegate>`, and records the lead's accept of that exact commit with `scripts/lead-review`, whose note is the grade's critique and checks. It then
+waits up to 45 minutes; whenever it stops, the runner carries on: once every required check passes it runs `gh pr merge N --merge --delete-branch
+--match-head-commit SHA`, brings the primary checkout up to the merge with `scripts/primary_sync.py`, and when the project is the one the runtime is
+built from, starts `poolhouse runtime ensure --background`; the runner then runs again on the new code. A failed check, a head that moved, a base
+that is no longer the development branch or a closed pull request lands nothing and waits on the card for a lead, who is told.
+
+A landing is withdrawn by a lead's lower grade or `cards retry`: nothing here merges that pull request then, and the command says to close it.
+`cards hold`, or a new reason in `docs/cards/hold.txt`, stops every landing until the next release. A grade given once the pull request has merged is
+recorded and withdraws nothing.
 
 ## What still needs a lead
 
 | Step | Why it is a lead's |
 |---|---|
 | Writing and splitting cards, `cards check` | Choosing the work and its bounds is judgement of the backlog; the runner only tells a lead the queue is low |
-| The first `cards release`, `--tier`, `hold` | Authority over what may run: a release records the cards; later ones run when they land by a reviewed pull request |
+| The first `cards release`, `--tier`, `hold` | Authority over what may run and land: a release records the cards; later ones run when they land by a reviewed pull request |
 | Reading the branch and grading it (`grade`) | The judgement of the work; a model never grades its own, and no unattended process grades |
 | The review of the exact commit (`cards land` runs `scripts/lead-review` as the lead) | An accept must come from an agent independent of the author |
 | Answering a delegate's question (`cards answer`) | Only a lead knows; unanswered, the delegate goes on or reports when its wait is over |

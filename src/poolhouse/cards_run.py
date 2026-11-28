@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import hashlib
 import subprocess
 import time
 from collections.abc import Callable
@@ -50,8 +49,8 @@ from poolhouse.serve.matching import model_matches
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["IDLE_S", "Host", "Standing", "broker_status", "card_digest", "digest", "family", "held", "landed_as", "listing", "needs", "outcome",
-           "pause", "queued", "rest", "run", "standing", "stated", "step", "tier_number", "watch"]
+__all__ = ["IDLE_S", "Host", "Standing", "broker_status", "card_digest", "family", "landed_as", "listing", "needs", "outcome", "pause", "queued",
+           "rest", "run", "standing", "step", "tier_number", "watch"]
 
 IDLE_S = 60.0
 """The seconds a model someone else was seen using is left to them before a card starts: a minute covers the gap between one client's calls, so a
@@ -175,27 +174,6 @@ class Standing:
     row: cards.Row | None
 
 
-def digest(text: str) -> str:
-    """The short digest by which a card's file and a stated reason to hold are told apart."""
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
-def stated(root: Path) -> str:
-    """The reason the project itself states for holding the runner; empty for none."""
-    path = root / cards.HOLD
-    return " ".join(path.read_text(encoding="utf-8").split()) if path.is_file() else ""
-
-
-def held(root: Path, ledger: dict[str, Any]) -> str:
-    """Why no card is started in the project at ``root``; empty once a lead has released it. A new reason stated by the project holds it again."""
-    if ledger["hold"]:
-        return ledger["hold"]
-    release = ledger["release"]
-    if release and release.get("hold") == digest(stated(root)):
-        return ""
-    return stated(root) or "no lead has released the runner: `poolhouse-delegate cards release --why TEXT`"
-
-
 def tier_number(row: cards.Row) -> str:
     """The number a tier's heading starts with, which a release names it by; empty for a heading with none."""
     head = row.tier.split(".", 1)[0]
@@ -203,7 +181,7 @@ def tier_number(row: cards.Row) -> str:
 
 
 def card_digest(root: Path, card: cards.Card) -> str:
-    return digest((root / cards.FOLDER / f"{card.id}.toml").read_text(encoding="utf-8"))
+    return cards.digest((root / cards.FOLDER / f"{card.id}.toml").read_text(encoding="utf-8"))
 
 
 def landed_as(root: Path, card: cards.Card) -> str:
@@ -215,7 +193,7 @@ def landed_as(root: Path, card: cards.Card) -> str:
                               capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return digest(done.stdout) if done.returncode == 0 else ""
+    return cards.digest(done.stdout) if done.returncode == 0 else ""
 
 
 def _state(root: Path, card: cards.Card, entry: dict[str, Any], found: tuple[cards.Row | None, list[str], set[str], dict[str, Any]],
@@ -268,7 +246,7 @@ def listing(root: Path) -> dict[str, Any]:
                      **{key: each.entry.get(key) for key in ("delegate", "branch", "commit", "peak", "tokens", "memory", "attempts")}})
     broken = [{"id": ident, "title": "", "state": "invalid", "why": "; ".join(why)} for ident, why in cards.problems(root).items()
               if ident not in {row["id"] for row in rows}]
-    shown = {"project": str(root), "at": time.time(), "held": held(root, ledger), "release": ledger["release"], "cards": [*rows, *broken]}
+    shown = {"project": str(root), "at": time.time(), "held": cards.held(root, ledger), "release": ledger["release"], "cards": [*rows, *broken]}
     cards_ledger.publish(shown)
     return shown
 
@@ -284,7 +262,7 @@ def needs(root: Path) -> list[str]:
     found = []
     for each in standing(root):
         name = str(each.entry.get("delegate") or "")
-        landing = each.entry.get("landing") or {}
+        landing = cards_ledger.landing(each.entry)
         if each.state == "running" and name and delegate_record.state_of(name)[0] == "asking":
             found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse-delegate follow {name}`); unanswered, it goes on or "
                          "reports when its wait is over")
@@ -541,14 +519,14 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.card == card.id]
     if status or not new:
         return _held_for(root, f"{card.id}: no delegate started under {lead}; a lead releases the runner again once what it said is settled")
-    _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory,
+    _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
             attempts=int(each.entry.get("attempts") or 0) + 1)
     return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}"
 
 
 def _nothing_to_run(root: Path, host: Host) -> str:
     """Why the runner has no use for a server of its own now, empty while it has: it is held, or no card is ready to start."""
-    if why := held(root, cards_ledger.read(root)) or host.sandbox():
+    if why := cards.held(root, cards_ledger.read(root)) or host.sandbox():
         return f"the runner is held: {why}"
     return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
 
@@ -566,7 +544,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     with contextlib.suppress(*UNAVAILABLE):
         if (hold := host.hold()) and (why := _wanted_elsewhere(host, hold) or _nothing_to_run(root, host)):
             return "serving", f"{host.unserve()}, since {why}"
-    if why := held(root, cards_ledger.read(root)):
+    if why := cards.held(root, cards_ledger.read(root)):
         return "held", f"held: {why}"
     if why := host.sandbox():
         return "held", f"held: a card runs only in a sandbox: {why}"

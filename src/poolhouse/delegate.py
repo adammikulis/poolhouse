@@ -463,7 +463,7 @@ def grade(args: argparse.Namespace) -> int:
         with contextlib.suppress(Denied, NodeError, ValueError, OSError):
             graders.append(sessions.connect(board=board, client=client).name)
     agents = grader.agents(True)
-    if why := delegate_grade.self_grade(held["run"], graders, agents):
+    if why := delegate_grade.self_grade(held["run"], graders, agents) or _runners(graders, agents):
         raise Denied(why)
     model = next((each.model for each in agents if each.name == grader.name), "")
     made = delegate_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
@@ -480,22 +480,31 @@ def grade(args: argparse.Namespace) -> int:
     unverified = "" if made["verified"] else "; unverified, since no check was given (--check)"
     say(f"graded {args.name} {args.verdict} as {grader.name}{unverified}")
     if rec:
-        _followed(rec, lead, made, args.facts)
-    if args.land:
-        accepted = rec is not None and rec.card and (cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}).get("state") == "accepted"
-        if not accepted:
-            say("--land: nothing to land, since this grade accepted no card's work")
-            return 1
-        return cards_cli.land(Path(rec.source), rec.card)
-    return 0
+        _followed(rec, lead, made, args.facts, {each.name for each in agents if each.retired})
+    return _land_graded(rec, lead, made) if args.land else 0
+
+
+def _land_graded(rec: store.Delegate | None, lead: bool, made: dict) -> int:
+    """`grade --land`: land the card of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the card holds accepted."""
+    entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {} if rec and rec.card else {}
+    checked = lead and made["verified"] and made["verdict"] == "correct"
+    if not (rec and checked and (entry.get("state"), entry.get("delegate")) == ("accepted", rec.name)):
+        say("--land: nothing to land, since this is no lead's checked `correct` grade of a card's accepted work")
+        return 1
+    return cards_cli.land(Path(rec.source), rec.card)
+
+
+def _runners(graders: list[str], agents: list) -> str:
+    """Why none of ``graders`` may grade when one is a card runner's own session, which starts delegates and judges nothing; empty when none is."""
+    return next((f"{each.name} is a card runner's session, which grades nothing: a lead's own session judges the work" for each in agents
+                 if each.name in graders and each.harness == cards_keep.HARNESS), "")
 
 
 def _main(name: str, agents: list) -> bool:
-    """Whether ``name`` is a live main session of the board that is no card runner and runs on a known model outside the card model's family:
-    any such lead may judge a card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session
-    never judges a card."""
-    return any(each.name == name and not each.parent and not each.retired and each.harness != cards_keep.HARNESS and each.model
-               and not model_matches(each.model, cards_run.CARD_MODEL) for each in agents)
+    """Whether ``name`` is a live main session of the board that runs on a known model outside the card model's family: any such lead may judge a
+    card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session never judges a card."""
+    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, cards_run.CARD_MODEL)
+               for each in agents)
 
 
 def _own(client: Client, board: str) -> str:
@@ -511,11 +520,11 @@ def _leads(rec: store.Delegate) -> set[str]:
     return {rec.lead, str(cards_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.card else {rec.lead}
 
 
-def _followed(rec: store.Delegate, lead: bool, made: dict, seen: str) -> None:
+def _followed(rec: store.Delegate, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
     """What a grade decides beyond the record, when it is the lead's: the run's card is accepted or rejected, and the facts it proposed for the
-    project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted."""
+    project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted. ``gone`` are the ended sessions."""
     if rec.card and lead:
-        if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made):
+        if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made, gone):
             say(told)
         entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}
         accepted = entry.get("delegate") == rec.name and entry.get("state") == "accepted"

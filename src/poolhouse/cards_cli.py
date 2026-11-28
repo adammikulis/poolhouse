@@ -6,7 +6,7 @@
 
 `release`, `hold`, `retry`, `run`, `wait`, `land` and `answer` are a lead's: a delegate, and whatever it starts, is refused. A release records each card as it
 stands; one added or changed since runs once it lands on the development branch by a reviewed pull request, or at the next release. `land` does
-everything after a lead's accepting grade (`poolhouse.cards_land`).
+everything after a lead's accepting grade (`poolhouse.cards_land`), for that lead; `hold` stops a landing too.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from poolhouse import (
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client
 from poolhouse.command import flag, option
+from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import nudge_fence
 
@@ -126,7 +127,7 @@ def _show(root: Path, args: argparse.Namespace) -> int:
 
 def _next(root: Path, _args: argparse.Namespace) -> int:
     ready = next((each for each in cards_run.standing(root) if each.state == "ready"), None)
-    why = cards_run.held(root, cards_ledger.read(root))
+    why = cards.held(root, cards_ledger.read(root))
     say(f"{ready.card.id}: {ready.card.title}" if ready else "no card is ready")
     if why:
         say(f"held: {why}")
@@ -157,7 +158,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
     if store.load(lead) is not None:
         raise ValueError(f"{lead} is a delegate, which leads no card")
     release = {"lead": lead, "board": board, "why": why, "tiers": sorted(set(args.tier)), "at": time.time(),
-               "hold": cards_run.digest(cards_run.stated(root)),
+               "hold": cards.digest(cards.stated(root)),
                "cards": {card.id: cards_run.card_digest(root, card) for card in cards.load(root)[0]}}
     cards_ledger.edit(root, lambda ledger: ledger.update(release=release, hold=""))
     caller.record("cards.release", lead=lead, project=str(root), why=why, tiers=release["tiers"])
@@ -175,7 +176,7 @@ def _hold(root: Path, args: argparse.Namespace) -> int:
     why = _reason(args)
     cards_ledger.edit(root, lambda ledger: ledger.update(hold=why))
     caller.record("cards.hold", project=str(root), why=why)
-    say("held: no further card starts; a delegate that is running goes on (`poolhouse-delegate stop NAME` ends it)")
+    say("held: no further card starts and nothing lands; a delegate that is running goes on (`poolhouse-delegate stop NAME` ends it)")
     cards_run.listing(root)
     return 0
 
@@ -185,39 +186,77 @@ def _retry(root: Path, args: argparse.Namespace) -> int:
     each = _known(root, args.card)
     if each.state == "running":
         raise ValueError(f"{args.card} is running; `poolhouse-delegate stop {each.entry.get('delegate')}` ends it")
-    cards_ledger.edit(root, lambda ledger: ledger["cards"].setdefault(args.card, {}).update(state="", why=""))
+
+    def requeue(ledger: dict) -> dict:
+        entry = ledger["cards"].setdefault(args.card, {})
+        proposed = cards_ledger.landing(entry)
+        entry.update(state="", why="", landing={}, accepted_by="")
+        return proposed
+
+    proposed = cards_ledger.edit(root, requeue)
     cards_run.listing(root)
     say(f"{args.card} is in the queue again")
+    if proposed.get("state") in ("checks", "failed"):
+        say(f"nothing here merges pull request {proposed['pr']} now: close it")
     return 0
 
 
 def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float], None] = time.sleep, shell: cards_land.Run = cards_land.run) -> int:
     """Land card ``ident``'s accepted work (`cards_land.propose`), then wait up to `LAND_WAIT_S` for it to merge, saying each move; 1 when it did
-    not land, with why."""
+    not land, with why. The wait ends too when the cards are held or the landing is no longer the card's."""
     _leads("landing a card")
     _known(root, ident)
-    landing = (cards_ledger.read(root)["cards"].get(ident) or {}).get("landing") or {}
+    lead = _me(root)
+    ledger = cards_ledger.read(root)
+    if why := cards.held(root, ledger):
+        raise ValueError(f"the cards are held, so nothing lands: {why}")
+    landing = cards_ledger.landing(ledger["cards"].get(ident) or {})
     if landing.get("state") not in ("checks", "merged"):
-        say(cards_land.propose(root, ident, _me(root), shell=shell))
+        say(cards_land.propose(root, ident, lead, shell=shell))
+        landing = cards_ledger.landing(cards_ledger.read(root)["cards"].get(ident) or {})
+    number = str(landing.get("pr") or "")
     end = time.monotonic() + (0 if once else LAND_WAIT_S)
     while True:
         for line in cards_land.advance(root, shell=shell):
             say(line)
-        landing = (cards_ledger.read(root)["cards"].get(ident) or {}).get("landing") or {}
-        if landing.get("state") in ("merged", "failed") or time.monotonic() >= end:
+        ledger = cards_ledger.read(root)
+        landing = cards_ledger.landing(ledger["cards"].get(ident) or {})
+        if str(landing.get("pr") or "") != number or not landing:
+            return _gone(root, ident, number, shell)
+        if landing.get("state") in ("merged", "failed"):
+            break
+        if why := cards.held(root, ledger):
+            say(f"card {ident}: the cards were held ({why}); nothing merges pull request {number} until the next release")
+            cards_run.listing(root)
+            return 1
+        if time.monotonic() >= end:
+            say(f"card {ident}: still waiting ({landing.get('why') or 'checks'}); the runner merges it when they pass")
             break
         sleep(cards_run.POLL_S * 3)
-    if landing.get("state") == "checks":
-        say(f"card {ident}: still waiting ({landing.get('why') or 'checks'}); the runner merges it when they pass")
     cards_run.listing(root)
     return 1 if landing.get("state") == "failed" else 0
 
 
+def _gone(root: Path, ident: str, number: str, shell: cards_land.Run) -> int:
+    """What `land` says of pull request ``number`` that card ``ident`` no longer waits with: it merged and the runner settled the card, or it was
+    withdrawn."""
+    done = bool(number) and cards_land.merged(root, number, shell)
+    cards_run.listing(root)
+    if done:
+        say(f"card {ident}: pull request {number} merged, and the card is settled")
+        return 0
+    say(f"card {ident} no longer lands pull request {number}: it was graded lower, retried or dropped, and nothing here merges it")
+    return 1
+
+
 def _me(root: Path) -> str:
-    """The name of the live session this command runs in, never registered again."""
+    """The name of the live session this command runs in, never registered again; Denied for a card runner's own session, which lands nothing."""
     client = Client(node_launch.default_state())
     with sessions.only_existing():
-        return sessions.connect(board=place.at_path(client, root), client=client).whoami().name
+        found = sessions.connect(board=place.at_path(client, root), client=client).whoami()
+    if found.harness == cards_keep.HARNESS:
+        raise Denied(f"{found.name} is a card runner's session, which lands nothing: the lead that accepted the work lands it")
+    return found.name
 
 
 def _land(root: Path, args: argparse.Namespace) -> int:
