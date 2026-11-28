@@ -204,6 +204,7 @@ def switch(chosen: runtime.Runtime, plan: Plan) -> None:
                 if plan.launchers == runtime_launchers.directory():
                     runtime.plain(plan.launchers)
                     plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
                     runtime._owned(plan.launchers)
                 runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
             runtime_bridges.install(expected, bridges)
