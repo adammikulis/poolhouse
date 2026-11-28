@@ -11,10 +11,12 @@ from poolhouse import (
     node_launch,
     runtime_board,
     runtime_cli,
+    runtime_deploy,
     runtime_source,
     runtime_unmerged,
 )
 from poolhouse.activity import writer
+from poolhouse.board import credentials
 
 pytest_plugins = ["node_kit"]
 reviewed = _reviewed
@@ -43,6 +45,19 @@ def test_native_reviewed_plan_and_board_actor_need_no_exports(native):
     assert held.name == actor.name and held.client.autostart is False
     assert held.board == plan.allow_unmerged.board
     runtime_source.admit(project.root, plan.commit, allow_unmerged=plan.allow_unmerged)
+
+
+def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_before_a_reviewed_deploy_is_planned(native, monkeypatch):
+    project, node, actor, original = native
+    credentials.forget(node.state, node.board, actor.name)
+    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    args = cli_args(original, "--ref", original[4][:12], "--no-update")
+    args.review_branch = ""
+    planned = []
+    monkeypatch.setattr(runtime_cli, "_run", lambda _args, plan: planned.append(plan) or runtime_deploy.Outcome("switched", plan.commit))
+    assert runtime_cli._ensure(args) == 0
+    [plan] = planned
+    assert plan.agent == plan.allow_unmerged.actor == actor.name and plan.allow_unmerged.commit == original[4]
 
 
 def test_reviewed_native_operation_is_bound_to_primary_even_outside_it(native, monkeypatch, tmp_path):

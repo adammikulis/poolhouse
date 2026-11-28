@@ -1,7 +1,8 @@
 """Which repository a runtime deploy may build from, who the caller is, and the audit record every deploy command leaves.
 
 Nothing here refuses a command for lack of a person, a lead agent or a session: the commit and repository admission in
-`runtime_source` and `primary_for` decide what is built, and the audit record says who asked.
+`runtime_source` and `primary_for` decide what is built, and the audit record says who asked. What the boundary asks of an
+agent's session for a rollback or a reviewed deploy is `runtime_cli`'s, and this module imports none of it.
 """
 
 from __future__ import annotations

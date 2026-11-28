@@ -2,8 +2,10 @@
 
 This module is the boundary of the deploy. It attributes each command to its caller and writes the activity record, tells
 the board on a best-effort basis, moves the node onto a new runtime and builds the review an unmerged deploy needs. The
-deploy itself (`runtime_deploy`) is local and takes no part in any of it: no command here is refused for lack of a person,
-a lead agent or a session.
+deploy itself (`runtime_deploy`) is local and takes no part in any of it. A published `ensure` and a `restart-host` are refused
+for no lack of a person, a lead agent or a session. A process an agent started needs the node to authenticate its session (revived
+from its native session id first) for a `rollback` and for `ensure --allow-unmerged`, and `pin` and `unpin` keep the
+`runtime.deploy` gate; a process no agent started needs none of them.
 """
 
 from __future__ import annotations
@@ -171,6 +173,8 @@ def _ensure(args: argparse.Namespace) -> int:
         raise runtime_deploy.DeployError("a subagent starts no runtime build")
     if args.allow_unmerged and args.background:
         raise runtime_deploy.DeployError("--allow-unmerged builds in the foreground")
+    if args.allow_unmerged:
+        _revived(args)
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
         _caught_up(args)
     plan = _planned(args)
@@ -269,6 +273,13 @@ def _own_session(cwd: Path | None) -> None:
         return
 
 
+def _revived(args: argparse.Namespace) -> None:
+    """Register again, from its native session id, the lead agent of this process whose token is gone or unknown to the node, before a
+    command that asks the node who it is (a rollback, a reviewed deploy); a published `ensure` asks nobody and never reaches the board."""
+    if _agent_context(args.agent):
+        _own_session(runtime_trust.recorded_primary() or _checkout(args.checkout))
+
+
 def _gated(command: str) -> str:
     """The `runtime.deploy` gate of a pin: "person" for a process no agent started, else what `authority.require` answers for the agent."""
     if not (caller.marked() or os.environ.get(authority.SUBAGENT_ENV)):
@@ -324,9 +335,10 @@ def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
 
 def _rollback(args: argparse.Namespace) -> int:
     previous = str(runtime_store.selection().get("commit", ""))
+    _revived(args)
     plan = plan_from(args)
     # A rollback selects an older build, so a process an agent started proves who it is first; a first install never needs one.
-    if caller.marked() and runtime_board.acting(plan.checkout, plan.agent) is None:
+    if _agent_context(plan.agent) and runtime_board.acting(plan.checkout, plan.agent) is None:
         raise runtime_deploy.DeployError("rollback requires an authenticated agent")
     outcome = runtime_deploy.rollback(plan, args.to)
     _audited(args, "rollback", plan.commit, outcome.action, outcome.detail)

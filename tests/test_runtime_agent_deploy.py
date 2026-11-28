@@ -1,8 +1,10 @@
-"""`ensure`, `rollback` and `restart-host` are attributed and audited, never refused for lack of a person, a lead agent or a session.
+"""`ensure` of a published tip and `restart-host` are attributed and audited, never refused for lack of a person, a lead agent or a session.
+A `rollback` by a process an agent started needs the node to authenticate that agent (revived from its native session id first); a
+person's, or any process no agent started, needs none.
 
 Each test runs the real `poolhouse runtime` command in-process against a temporary git checkout and a temporary runtimes root, with
-no board and no node; only the wheel build is replaced by the deploy tests' fake builder, and the activity log (silent under test)
-by a list that keeps what the command asked it to record. `pin` and `unpin` keep the `runtime.deploy` gate.
+no board and no node unless it names one; only the wheel build is replaced by the deploy tests' fake builder, and the activity log
+(silent under test) by a list that keeps what the command asked it to record. `pin` and `unpin` keep the `runtime.deploy` gate.
 """
 
 from __future__ import annotations
@@ -11,13 +13,15 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from test_runtime_deploy import builder, commit, world  # noqa: F401
+from test_runtime_deploy import agent, board_world, builder, commit, world  # noqa: F401
 
-from poolhouse import authority, jobs, runtime_cli, runtime_deploy, runtime_store, runtime_trust
+from poolhouse import authority, jobs, node_launch, runtime_cli, runtime_deploy, runtime_store, runtime_trust
 from poolhouse.activity import writer
+from poolhouse.board import credentials
 from poolhouse.board.session import AGENT_ENV
 
 pytestmark = pytest.mark.slow
+pytest_plugins = ["node_kit"]
 RECORDS: list[SimpleNamespace] = []
 
 
@@ -38,6 +42,13 @@ def lead(world, monkeypatch):  # noqa: F811
     real = runtime_deploy.ensure
     monkeypatch.setattr(runtime_deploy, "ensure", lambda plan, **kw: real(plan, builder=fake["build"], **kw))
     return repo, launchers, fake
+
+
+@pytest.fixture
+def board_lead(lead, board_world, agent, workspace_node, monkeypatch):  # noqa: F811
+    """`lead` on a board whose agent the node knows: a marked process that names its session in the environment alone."""
+    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    return lead
 
 
 def deploys():
@@ -101,6 +112,53 @@ def test_an_agent_started_process_that_cannot_be_authenticated_cannot_roll_back(
     commit(repo, "b")
     runtime_cli.main(["ensure"])
     now = selected()
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
+
+
+def two_builds(repo):
+    """Deploy two commits, one after the other; the first one's commit."""
+    first = commit(repo, "a")
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    commit(repo, "b")
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    return first
+
+
+def test_an_authenticated_lead_rolls_back_and_is_audited_by_name(board_lead, agent):  # noqa: F811
+    repo, _, _ = board_lead
+    first = two_builds(repo)
+    assert runtime_cli.main(["rollback"]) == 0 and selected() == first
+    last = deploys()[-1]
+    assert (last.meta["command"], last.outcome, last.actor, last.meta["agent"]) == ("rollback", "switched", f"agent:{agent.name}", agent.name)
+
+
+def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_and_rolls_back(board_lead, agent, workspace_node, monkeypatch):  # noqa: F811
+    repo, _, _ = board_lead
+    first = two_builds(repo)
+    credentials.forget(workspace_node.state, workspace_node.board, agent.name)
+    monkeypatch.setenv("POOLHOUSE_SESSION_ID", agent.session)
+    monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
+    assert runtime_cli.main(["rollback"]) == 0 and selected() == first
+    assert deploys()[-1].actor == f"agent:{agent.name}"
+
+
+def test_a_lead_the_node_does_not_know_and_names_no_native_session_cannot_roll_back(board_lead, agent, workspace_node):  # noqa: F811
+    repo, _, _ = board_lead
+    two_builds(repo)
+    now = selected()
+    credentials.forget(workspace_node.state, workspace_node.board, agent.name)
+    assert runtime_cli.main(["rollback"]) == 1
+    assert selected() == now and deploys()[-1].outcome == "refused"
+
+
+def test_a_process_that_only_names_a_subagent_cannot_roll_back(lead, monkeypatch):
+    repo, _, _ = lead
+    monkeypatch.delenv(AGENT_ENV, raising=False)
+    two_builds(repo)
+    now = selected()
+    monkeypatch.delenv("CLAUDECODE")
+    monkeypatch.setenv(authority.SUBAGENT_ENV, "helper")
     assert runtime_cli.main(["rollback"]) == 1
     assert selected() == now and deploys()[-1].outcome == "refused"
 
