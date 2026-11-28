@@ -119,6 +119,18 @@ fn unknown() -> Error {
     Error::Invalid("no such shard".into())
 }
 
+/// Why this device does not take the tests of ``fp``, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`).
+fn not_taken(consent: &Consent, fp: &str) -> String {
+    if consent.denied.iter().any(|d| d == fp) {
+        return "this device's person refused tests from you (`python -m poolhouse.testfarm.consent allow DEVICE` undoes it)".into();
+    }
+    match consent.mode {
+        consent::Mode::Off => "test shards are off on this device; its person turns them on with `python -m poolhouse.testfarm.consent on`".into(),
+        consent::Mode::Gated => "this device asks its person before taking tests from a device; its person allows you with `python -m poolhouse.testfarm.consent allow DEVICE`".into(),
+        consent::Mode::On => "this device takes tests only from members a person vouched for in a secure pool (not a device that joined under policy open), and you are not one here".into(),
+    }
+}
+
 impl Shards {
     /// The host for ``node``; shards a node left behind when it stopped are removed.
     pub fn new(node: Arc<Mutex<Node>>, dir: &Path, stop: Arc<AtomicBool>) -> Result<Arc<Shards>> {
@@ -136,7 +148,7 @@ impl Shards {
         }
         match op {
             "shard_caps" => only(req, &[]).and_then(|()| self.caps(node, fp)),
-            "shard_put" => only(req, &["id", "offset", "data"]).and_then(|()| self.put(node, fp, req)),
+            "shard_put" => only(req, &["id", "offset", "data"]).and_then(|()| self.put(fp, req)),
             "shard_start" => self.start(node, fp, req),
             "shard_status" => only(req, &["id"]).and_then(|()| self.status(fp, req)),
             "shard_cancel" => only(req, &["id"]).and_then(|()| self.cancel(fp, req)),
@@ -144,36 +156,31 @@ impl Shards {
         }
     }
 
-    /// A member that is not on the allowed list asks nothing but `shard_caps`; the refusal is on the pool board,
+    /// A member this device does not take tests from asks nothing but `shard_caps` (`Consent::takes_from`); the refusal is on the pool board,
     /// at most once a minute for each device.
     fn allowed(&self, node: &mut Node, fp: &str, op: &str) -> Result<()> {
-        let consent = consent::load(&node.dir).unwrap_or_default();
-        if consent.allowed.iter().any(|a| a == fp) {
+        let consent = consent::load_or_off(&node.dir);
+        if consent.takes_from(node, fp) {
             return Ok(());
         }
         let due = lock(&self.refused)?.get(fp).is_none_or(|at| at.elapsed() > Duration::from_secs(60));
         if due {
             lock(&self.refused)?.insert(fp.into(), Instant::now());
             let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
-            node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not on the allowed list", &fp[..8]))?;
+            node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not taken here ({})", &fp[..8], consent.mode.word()))?;
         }
-        if !consent.enabled {
-            return Err(Error::Denied("test shards are off on this device; its person turns them on".into()));
-        }
-        Err(Error::Denied("this device does not take tests from you; its person allows a device with `python -m poolhouse.testfarm.consent allow DEVICE`".into()))
+        Err(Error::Denied(not_taken(&consent, fp)))
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
-        let consent = consent::load(&node.dir).unwrap_or_default();
+        let consent = consent::load_or_off(&node.dir).placed(&node.shard_places);
         let mut reason = String::new();
         let mut python = Value::Null;
-        let allowed = consent.allowed.iter().any(|a| a == fp);
-        if !consent.enabled {
-            reason = "test shards are off on this device; its person turns them on (python -m poolhouse.testfarm.consent on)".into();
-        } else if !allowed {
-            reason = "this device does not take tests from you; its person allows you with `python -m poolhouse.testfarm.consent allow DEVICE`".into();
+        let allowed = consent.takes_from(node, fp);
+        if !allowed {
+            reason = not_taken(&consent, fp);
         } else {
-            match runtime::python_version(&consent.python) {
+            match consent.usable().and_then(|()| runtime::python_version(&consent.python)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
@@ -184,16 +191,7 @@ impl Shards {
                   "fingerprint": node.cert.fingerprint(), "active": running, "most_active": MOST_RUNNING, "free": MOST_RUNNING.saturating_sub(running)}))
     }
 
-    fn enabled(&self, node: &Node) -> Result<Consent> {
-        let consent = consent::load(&node.dir)?;
-        if !consent.enabled {
-            return Err(Error::Denied("test shards are off on this device; its person turns them on".into()));
-        }
-        Ok(consent)
-    }
-
-    fn put(&self, node: &Node, fp: &str, req: &Value) -> Result<Value> {
-        self.enabled(node)?;
+    fn put(&self, fp: &str, req: &Value) -> Result<Value> {
         let id = field(req, "id")?;
         let offset = req.get("offset").and_then(Value::as_u64).ok_or_else(|| Error::Invalid("offset is a whole number".into()))?;
         let data = unhex(field(req, "data")?).filter(|d| !d.is_empty() && d.len() <= CHUNK).ok_or_else(|| Error::Invalid(format!("data is 1 to {CHUNK} bytes of hex")))?;
@@ -242,7 +240,8 @@ impl Shards {
     }
 
     fn start(self: &Arc<Shards>, node: &mut Node, fp: &str, req: &Value) -> Result<Value> {
-        let consent = self.enabled(node)?;
+        let consent = consent::load(&node.dir)?.placed(&node.shard_places);
+        consent.usable()?;
         let spec = spec::parse(req)?;
         let version = runtime::python_version(&consent.python)?;
         let by = label(req);
@@ -363,10 +362,11 @@ impl Shards {
         }
     }
 
-    /// Whether the sender of a running shard is still on the allowed list (taking it off ends its runs).
+    /// Whether this device still takes the tests of the sender of a running shard: turning shards off, refusing it, or putting it out of the
+    /// pool ends its runs.
     fn still_allowed(&self, owner: &str) -> bool {
-        let dir = self.root.parent().map(Path::to_path_buf).unwrap_or_default();
-        consent::load(&dir).is_ok_and(|c| c.allowed.iter().any(|a| a == owner))
+        let Ok(node) = self.node.lock() else { return false };
+        consent::load_or_off(&node.dir).takes_from(&node, owner)
     }
 
     fn status(&self, fp: &str, req: &Value) -> Result<Value> {

@@ -169,13 +169,13 @@ scripts/test all tests/test_x.py tests/test_y.py --on NAME --split     divide th
 
 A member takes tests from the pool's other members once the node authorizes the compute service for it (docs/test-farm.md). It runs them on
 its own Python 3.13 that imports pytest: the one `scripts/setup-wsl-dev` makes (`~/.poolhouse/wsl-dev-venv`), else
-the Python the node recorded when shards were turned on (docs/test-farm.md); with none it says so and what to run. A job on a member records the
+the Python that started the node, or the one a person named (docs/test-farm.md); with none it says so and what to run. A job on a member records the
 device that asked and the agent behind the request (`GET /jobs`, the `by` field), and the reuse record, the exit status and the printed
 report are those of a run on the node's pool. A member that stops answering while its tests run ends the run with a message that says its
 tests did not finish and were not run anywhere else; the other parts of a split run go on and the exit status is 70.
 
-A member can run tests, which is code, on every other member as that member's user. `poolhouse features
-disable remote-tests` on a device stops it taking tests and sending them.
+A member a person vouched for can run tests, which is code, on every other such member as that member's user, with nothing turned on
+(docs/test-farm.md); `python -m poolhouse.testfarm.consent gated` or `off` on a device stops it taking them without being asked.
 
 A machine with **nothing installed** cannot be pushed to; `poolhouse pool bootstrap --share DIR` offers the
 wheel on the LAN for ten minutes to somebody who opens the address on it, and `bootstrap --ssh

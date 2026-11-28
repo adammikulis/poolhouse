@@ -27,7 +27,6 @@ from testfarm_tree import make_tree
 from testkit import on_device
 
 from poolhouse import (
-    features,
     node_binary as node_binary_module,
     node_health,
     node_launch,
@@ -38,7 +37,6 @@ from poolhouse.board.client import Client
 from poolhouse.testfarm.client import Shards, pool_devices
 
 BOARD = "demo"
-ROOT = Path(__file__).resolve().parents[1]
 POOL_ACTIONS = ("add_device", "join_pool", "member_remove", "sync_now", "shard_call", "shard_consent")
 """What a test device's session does in a pool: the pool calls and the shard calls. In a governed pool each is a standing grant that an approval of the pool's admin key wrote."""
 LASTS_MS = 6 * 3_600_000
@@ -156,7 +154,6 @@ def pool(node_binary, monkeypatch, tmp_path):  # noqa: F811
         monkeypatch.setenv("POOLHOUSE_BOARD", BOARD)
         monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
         monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(tmp_path / "reuse"))
-        features.switch("remote-tests", True)  # this machine (device A's root) has the experimental feature on
         tree = make_tree(tmp_path / "tree", tmp_path / "pids")
         yield a, b, Shards(board_session.Session(a.client, BOARD, a.token)), tree
 
@@ -176,12 +173,6 @@ def joiner(node_binary, pool):  # noqa: F811
     skip_unless_possible()
     with devices(node_binary, "d", person=pool[0].person) as (d,):
         yield d
-
-
-def enable(b: Device) -> None:
-    """Turn shards on at ``b`` the way its person would: this interpreter, this checkout, taking tests from its one pool member."""
-    (asker,) = pool_devices(b.state)
-    b.call("shard_consent", token=b.token, enabled=True, python=sys.executable, repo=str(ROOT), allow=[asker["fingerprint"]])
 
 
 def member(a: Device) -> dict:

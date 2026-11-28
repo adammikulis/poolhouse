@@ -24,8 +24,9 @@ else on the LAN.
 sends (`PUT /files/*`). A request from another machine
 is answered only over mutual TLS 1.3 by a device whose own certificate the node lists as a member
 (`docs/node.md, "Pool compute service bindings"`), so a device is put out alone (`poolhouse pool remove`) and is refused
-from its next handshake and next request. A member runs the test shards (a tree of code and test files) that any
-member sends it, as its user, until a person runs `poolhouse features disable remote-tests` there (docs/test-farm.md).
+from its next handshake and next request. A member a person vouched for in a secure pool runs the test shards (a tree of code and test files) that any
+other such member sends it, as its user, until a person runs `python -m poolhouse.testfarm.consent gated` or `off` there; a device that
+joined under policy `open` and a removed member get none (docs/test-farm.md).
 A job a device submits is limited to an allowlist of Poolhouse commands
 (`docs/fleet.md`).
 ## What listens

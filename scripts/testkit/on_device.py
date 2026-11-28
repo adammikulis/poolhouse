@@ -27,14 +27,12 @@ from pathlib import Path
 import affected
 import testreuse_key as keys
 
-from poolhouse import features
 from poolhouse.activity import reuse
 from poolhouse.activity.gate import tree_hash
 from poolhouse.fleet import shard_split
 from poolhouse.fleet.shard_spec import TEST_FILE
 from poolhouse.testfarm import report
 from poolhouse.testfarm.client import ShardError, Shards, choose, pool_devices
-from poolhouse.testfarm.consent import FEATURE
 from poolhouse.testfarm.ledger import Ledger, key as ledger_key
 from poolhouse.workspace import testruns
 
@@ -198,10 +196,6 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
         return refuse("a run on another device takes test files tests/NAME.py only: no options, node ids or paths")
     if tier == "gate" and files:
         return refuse("the gate takes no files")
-    if features.turned_off(FEATURE):
-        return refuse(f"running tests on another device was turned off here (`poolhouse features disable {FEATURE}`); `poolhouse features enable {FEATURE}` turns it on")
-    if not features.enabled(FEATURE):
-        return refuse(f"running tests on another device through the node is an experimental feature and off here; a person turns it on with `poolhouse features enable {FEATURE}`")
     try:
         chosen = choose(args.on, pool_devices())
         shards = Shards()

@@ -50,7 +50,7 @@ fn nothing_is_allowed_until_a_grant_names_it() {
         assert!(!holds(&mut n, &me, action, &Scope::any()).unwrap());
     }
     for (method, params) in [("pool_leave", json!({})), ("member_remove", json!({"fingerprint": "ab".repeat(32)})),
-                             ("shard_consent", json!({"enabled": false}))] {
+                             ("shard_consent", json!({"mode": "off"}))] {
         assert_eq!(code(&req(&mut n, method, "", &token, params)), "denied", "{method}");
     }
     enrolled(&n.dir.clone(), &mut caller(&mut n), &token);

@@ -1,11 +1,14 @@
-"""Turn test shards on or off for this device's node, and say whose tests it takes:
+"""Change how this device's node treats test shards, and see whose tests it takes:
 
-    python -m poolhouse.testfarm.consent on --from DEVICE [--from DEVICE ...] [--python PATH] [--repo PATH]
+    python -m poolhouse.testfarm.consent on [--from DEVICE]... [--python PATH] [--repo PATH]     the default
+    python -m poolhouse.testfarm.consent gated [--from DEVICE]...     ask first: only the devices named, one by one
     python -m poolhouse.testfarm.consent allow DEVICE... | deny DEVICE... | off | status [--json]
 
-Run at the device that would run the tests, by its person or by its agent on the person's order. A DEVICE
-is a name from `poolhouse test-devices` or a fingerprint. Nobody is allowed until named, however the pool
-was joined. Turning on and allowing are audited on the pool board; `deny` and `off` stop the next upload.
+Nothing here is needed for the default: a device takes tests from, and sends them to, the members a person vouched for in a secure pool
+(joined with a code or a tap, or founded it; never one that joined under policy `open`). Run at the device by its person, or by its agent on
+the person's order, to change that. A DEVICE is a name from `poolhouse test-devices` or a fingerprint. `gated` takes tests only from the
+devices `allow` or `--from` name (each a typed yes), `off` takes none, `deny` refuses one device in any mode, and `on` returns to the default.
+Every change is audited on the pool board and the next upload obeys it at once.
 """
 
 from __future__ import annotations
@@ -13,23 +16,18 @@ from __future__ import annotations
 import json
 import re
 import sys
-from pathlib import Path
 
-from poolhouse import features, node_launch
+from poolhouse import node_launch
 from poolhouse.board import person, person_key, session as board_session
 from poolhouse.board.client import Client, NodeError
 from poolhouse.log import say
 from poolhouse.testfarm.client import ShardError, choose, pool_devices
 
-ACTIONS = ("on", "off", "status", "allow", "deny")
-FEATURE = "remote-tests"
-"""The experimental feature (`poolhouse.features`) that has to be on before a device takes tests or sends them."""
+ACTIONS = ("on", "gated", "off", "status", "allow", "deny")
+MODES = ("on", "gated", "off")
 FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
-
-
-def own_checkout() -> str:
-    """The checkout this module was imported from (``src/poolhouse/fleet/`` is three levels below it)."""
-    return str(Path(__file__).resolve().parents[3])
+USAGE = ("usage: python -m poolhouse.testfarm.consent on [--from DEVICE]... | gated [--from DEVICE]... | allow DEVICE... | deny DEVICE... | off | status "
+         "[--python PATH] [--repo PATH] [--json]")
 
 
 def fingerprints(named: list[str]) -> list[str]:
@@ -44,11 +42,13 @@ def switch(action: str, python: str = "", repo: str = "", devices: list[str] | N
     """Apply ``action`` through this device's node; what the node now holds."""
     state = node_launch.default_state()
     session = board_session.connect(client=Client(state, person=person_key.provider(state, acting=person.acting(state))))
-    params: dict = {"enabled": action == "on"} if action in ("on", "off") else {}
-    if action == "on":
-        params.update(python=python or sys.executable, repo=repo or own_checkout())
+    params: dict = {"mode": action} if action in MODES else {}
+    if python:
+        params["python"] = python
+    if repo:
+        params["repo"] = repo
     named = fingerprints(devices or [])
-    if action in ("on", "allow") and named:
+    if action in ("on", "gated", "allow") and named:
         params["allow"] = named
     if action == "deny":
         params["deny"] = named
@@ -76,37 +76,41 @@ def options(argv: list[str]) -> dict | None:
             found["devices"].append(word)
         else:
             return None
-    if found["devices"] and found["action"] not in ("on", "allow", "deny"):
+    if found["devices"] and found["action"] not in ("on", "gated", "allow", "deny"):
         return None
     if found["action"] in ("allow", "deny") and not found["devices"]:
         return None
     return found if found["action"] else None
 
 
-def describe(held: dict) -> str:
-    """The line a person reads: whether it is on, with what, and whose tests it takes."""
-    if not held["enabled"]:
-        return "test shards: off"
-    taken = f"takes tests from {len(held['allowed'])} device(s)" if held["allowed"] else "takes tests from nobody yet: `allow DEVICE` names one"
-    return f"test shards: on (python {held['python']}, checkout {held['repo']}), {taken}"
+def describe(held: dict, names: dict[str, str] | None = None) -> str:
+    """The line a person reads: the mode, and the devices whose tests this one takes now (``names`` maps a fingerprint to its pool name)."""
+    names = names or {}
+    taken = [names.get(fp) or fp[:12] for fp in held.get("accepts", [])]
+    who = f"takes tests from {len(taken)} device(s): {', '.join(taken)}" if taken else "takes tests from no device"
+    refused = f"; refused: {', '.join(names.get(fp) or fp[:12] for fp in held['denied'])}" if held.get("denied") else ""
+    mode = held["mode"]
+    if mode == "off":
+        return f"test shards: off here, {who}{refused}"
+    where = f"(python {held['python']}, checkout {held['repo']})"
+    if mode == "gated":
+        return f"test shards: gated, takes tests only from the devices a person allowed: {who}{refused} {where}"
+    return f"test shards: on, takes tests from the members a person vouched for in a secure pool: {who}{refused} {where}"
 
 
 def run(argv: list[str]) -> int:
-    """Set or show the switch; 1 when the node refuses, 2 for a usage error."""
+    """Set or show the mode; 1 when the node refuses, 2 for a usage error."""
     given = options(argv)
     if given is None:
-        say("usage: python -m poolhouse.testfarm.consent on [--from DEVICE]... | allow DEVICE... | deny DEVICE... | off | status "
-            "[--python PATH] [--repo PATH] [--json]")
+        say(USAGE)
         return 2
-    if given["action"] == "on" and not features.enabled(FEATURE):
-        say(f"test shards: remote tests are an experimental feature and off here; a person turns them on with `poolhouse features enable {FEATURE}`")
-        return 1
     try:
         held = switch(given["action"], given["python"], given["repo"], given["devices"])
+        names = {} if given["json"] else {d["fingerprint"]: d["name"] for d in pool_devices()}
     except (NodeError, ShardError) as exc:
         say(f"test shards: {exc}")
         return 1
-    say(json.dumps(held) if given["json"] else describe(held))
+    say(json.dumps(held) if given["json"] else describe(held, names))
     return 0
 
 

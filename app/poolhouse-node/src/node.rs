@@ -132,6 +132,8 @@ pub struct Node {
     pub folds: u64,
     /// The build this device runs and advertises (`build`).
     pub build: crate::build::Build,
+    /// The Python and checkout the process that started this node named for test shards (`shard::consent`).
+    pub shard_places: crate::shard::consent::Places,
     /// How this machine is attached to the network (`netif::network`), told to every peer in the hello so it can say how to reach this device.
     pub network: String,
     /// Who signs for a person when an act of the pool needs it (`gov::signer`); None until one is connected.
@@ -254,7 +256,7 @@ impl Node {
             tokens: Tokens::open(&dir.join("tokens.json"))?, links: Links::open(&dir.join("links.json"))?,
             projects: Projects::open(&dir.join("projects.json"))?, leases: Leases::open(dir, activity.clone())?, rates: Rates::default(), board_grace_ms: writes.board_grace_s * 1000, writes, log_bounds: crate::logbounds::Bounds::default(), log_rotate_percent: crate::logbounds::ROTATE_PERCENT, asking: Asking::default(),
             stop: Arc::new(AtomicBool::new(false)), started: Instant::now(), folds: 0,
-            build: crate::build::Build::from_env(), network: crate::netif::network().into(), signer: None, activity, pending_jobs:None, _instance: instance,
+            build: crate::build::Build::from_env(), shard_places: crate::shard::consent::Places::default(), network: crate::netif::network().into(), signer: None, activity, pending_jobs:None, _instance: instance,
         };
         if node.recover_local_allocations().is_err() {
             // Keep other node services available, but never reset or grant compute

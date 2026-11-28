@@ -112,7 +112,7 @@ fn an_enrolled_non_admin_cannot_persist_a_consent_change() {
     let path = rig.node.dir.join("shards.json");
     assert!(!path.exists());
     let issued = rig.issue("g-00000000000000a3", "shard_consent", "*", false);
-    // Turning an already-off consent off still writes a durable actor/time record; no interpreter or compute is started.
-    let changed = req(&mut rig.node, "shard_consent", "", &rig.token, json!({"enabled":false}));
+    // Setting the mode writes a durable actor/time record; no interpreter or compute is started.
+    let changed = req(&mut rig.node, "shard_consent", "", &rig.token, json!({"mode":"off"}));
     assert!(code(&changed) == "denied" && !path.exists(), "issue={issued}; consent={changed}; file_written={}", path.exists());
 }

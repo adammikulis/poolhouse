@@ -174,7 +174,7 @@ def test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherit
     assert code == 0, (out, err)
     lead_session, liar_session = team.session(lead), team.session(liar)
     assert lead_session.call("task_mode", mode="strict")["mode"] == "strict"
-    for method, params in (("task_mode", {"mode": "open"}), ("shard_consent", {"enabled": False})):
+    for method, params in (("task_mode", {"mode": "open"}), ("shard_consent", {"mode": "off"})):
         with pytest.raises(Denied):
             liar_session.call(method, **params)
     with pytest.raises(Denied):

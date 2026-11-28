@@ -47,7 +47,7 @@ def test_a_settings_file_naming_other_things_turns_nothing_on(machine, held):
 def test_enabling_one_feature_leaves_every_other_off(machine):
     features.switch("test-runner-extras", True)
     assert json.loads(machine.read_text())["features"] == {"test-runner-extras": True}
-    assert features.enabled("guard-change") is False and features.enabled("remote-tests") is False
+    assert features.enabled("guard-change") is False
 
 
 @pytest.mark.parametrize("path", ["/ui/features/../settings", "/ui/features/x", "/ui/features?name=test-runner-extras&enabled=1",

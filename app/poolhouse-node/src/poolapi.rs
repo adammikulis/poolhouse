@@ -39,7 +39,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
         "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],
         "shard_call" => &["device", "op", "args"],
-        "shard_consent" => &["enabled", "python", "repo", "allow", "deny"],
+        "shard_consent" => &["mode", "python", "repo", "allow", "deny"],
         _ => return None,
     })
 }

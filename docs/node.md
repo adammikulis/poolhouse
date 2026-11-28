@@ -253,8 +253,8 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `add_device` | token with the grant `add_device`, or the person's own session with the `ticket` of its yes (and `window`, the act this computer's key signed under it) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
 | `join_pool` | token with the grant `join_pool`, or the person's own session with the `ticket` of its yes | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
 | `sync_now` | token with the grant `sync_now` | | `{reached}` |
-| `shard_call` | token with the grant `shard_call` | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, and refuses `op`/`by` in `args` |
-| `shard_consent` | (token with the grant `shard_consent` to change) | `enabled`, `python`, `repo` | `{enabled, python, repo, by, at_ms}`; turning it on or off writes an audit entry to the pool board; shards are off until a person turns them on at that device |
+| `shard_call` | a registered token; the grant `shard_call` unless this device's mode is `on` and both devices are members a person vouched for | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, and refuses `op`/`by` in `args` |
+| `shard_consent` | (token with the grant `shard_consent` to change) | `mode` (`on`, `gated`, `off`), `python`, `repo`, `allow`, `deny` | `{mode, python, repo, allowed, denied, accepts, by, at_ms}`; a change writes an audit entry to the pool board; the default is `on`: a device takes tests from the members a person vouched for in a secure pool |
 
 | `lease_acquire`, `lease_renew`, `lease_release`, `lease_list`, `lease_wait` | board, token | see "Leases" | a lease |
 | `grant_issue`, `grant_revoke` | board, any session (it only carries the request) | the signed grant or revocation, see "Standing grants" | `{gid, action, until_ms, entry}` / `{gid, revoked, entry}` |
@@ -641,10 +641,12 @@ by its id. A class grant stays in the registry but is refused by `grants-setup -
 and process tree (its subagents, its tools, any process the harness starts, and any process in them that reads the token file) can:
 `task_authority` (act for the person on tasks: assign,
 review in strict mode, set the enforcement mode, record a landing), `shard_call` (send a test run, its files and its start to another device of
-the pool that allowed this one, and read and cancel it: `shard_put`, `shard_start`, `shard_status`, `shard_cancel`, `shard_caps`) and
+the pool that takes tests from this one, and read and cancel it: `shard_put`, `shard_start`, `shard_status`, `shard_cancel`, `shard_caps`; between
+members a person vouched for in a secure pool every registered session may do this with no grant while this device's mode is `on`, the grant
+matters in `gated` and `off`) and
 `note_verify` (record that a note's command was run, which sets the note's trust). The subagents of the lead hold `note_verify` only.
-The lead's lineage cannot do what the bundle leaves out: it cannot turn test shards on, or name which devices may run its tests
-here (`shard_consent`, the most sensitive grant, since it lets code from another device run here), cannot ask for a sync (`sync_now`),
+The lead's lineage cannot do what the bundle leaves out: it cannot change the mode of test shards, or name which devices may run its tests
+here (`shard_consent`, the most sensitive grant, since it changes whose code runs here), cannot ask for a sync (`sync_now`),
 and cannot touch the pool, device trust, quarantine, files, links or places without a grant of a person's own.
 
 **What the grants protect against, and what they do not.** A grant names one session. A token is a bearer secret, kept in a file

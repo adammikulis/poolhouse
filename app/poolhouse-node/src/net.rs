@@ -917,8 +917,19 @@ impl Net {
         let name=c.params.get("device").and_then(Value::as_str).unwrap_or("");
         let (fp,addr,by)={
             let mut node=tracked_node(&self.node,Source::Network)?;
-            let who=authorize_from(&mut node,&c.token,peer,"shard_call",name)?;
-            let (fp,addr)=self.device_named(&node,name)?;
+            let named=self.device_named(&node,name);
+            // Between devices a person vouched for, any registered session sends tests (`Consent::sends_to`); in `gated` or `off`, or to any other
+            // member, it needs the standing `shard_call` grant.
+            let by_default=named.as_ref().is_ok_and(|(fp,_)| shard::consent::load_or_off(&node.dir).sends_to(&node,fp));
+            let who=if by_default {
+                node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?
+            } else {
+                authorize_from(&mut node,&c.token,peer,"shard_call",name)?
+            };
+            let (fp,addr)=named?;
+            if by_default && request["op"]=="shard_start" {
+                node.record_event("shard_send",&fp,&format!("{}/{} asked {} to run tests",who.board,who.name,name.chars().take(60).collect::<String>()))?;
+            }
             (fp,addr,format!("{}/{}",who.board,who.name))
         };
         request["by"]=json!(by);

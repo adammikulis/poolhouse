@@ -15,37 +15,54 @@ poolhouse test-devices                                  the devices: platform, f
 The exit status is the worst of the runs; 70 means a device never ran its part (not in the pool, shards off,
 unreachable, refused, Python 3.13 missing). A refused or unreachable device is named on stderr with its reason.
 
-## How the owner turns it on (devices reached through the node)
+## Who takes tests and who sends them
 
-Nothing runs on a device until its person says so, per device, and the default is off. There are two switches,
-both off, and both audited:
+Being in a secure pool is what turns it on. There is nothing to enable on either end: a device takes tests from, and its
+sessions send tests to, **the members a person vouched for** in a pool whose joins need a person. A member is vouched for
+when it is an active member of a governed pool whose policy is `secure` and it founded the pool or came in through a join
+code, a tap, a delegate's window or a handoff (`Pool::vouched`, from the pool's own roster, `by` of each device). A device
+that joined under policy `open` (nobody signed for it), a member the pool removed or that left, and every device of a pool
+that is not governed are not vouched for. The rule needs both ends: this device must itself be vouched for, so a device
+that joined a pool under `open` takes nobody's tests by default, whoever founded that pool.
 
-1. The experimental feature `remote-tests` (`poolhouse.features`), on each machine that sends or takes tests:
-   `poolhouse features enable remote-tests`. `scripts/test --on` refuses to start while it is off on the asking
-   machine, and `consent on` refuses while it is off on the device. It is recorded in the authority audit log
-   with who did it.
-2. The device's own switch, at the device (its agent does it on the person's order; see `docs/windows-wsl.md`),
-   from this repository's checkout, with the Python 3.13 the tests should use:
+This replaces the experimental feature `remote-tests` and the typed yes at each device. Each device has one mode, kept in
+`<state>/shards.json` (absent means the default) and changed at the device by its person, or by its agent on the person's
+order, with `python -m poolhouse.testfarm.consent` (audited on the pool board, and the next upload obeys it):
+
+| mode | takes tests from | a session sends tests |
+| --- | --- | --- |
+| `on` (the default) | every vouched member, and any device a person allowed | to a vouched member with no grant |
+| `gated` | only the devices a person allowed, one by one: `allow DEVICE`, or `gated --from DEVICE` | with the standing `shard_call` grant (docs/node.md, "Standing grants") |
+| `off` | nobody | with the standing `shard_call` grant |
 
 ```
-python -m poolhouse.testfarm.consent on --from "MAC NAME"     # allow DEVICE... | deny DEVICE... | off | status
+python -m poolhouse.testfarm.consent status [--json]          the mode, and the members whose tests this device takes now
+python -m poolhouse.testfarm.consent gated --from "MAC NAME"  ask first: only the devices named (a typed yes for each)
+python -m poolhouse.testfarm.consent allow DEVICE... | deny DEVICE... | off | on [--python PATH] [--repo PATH]
 ```
 
-A DEVICE is a name from `poolhouse test-devices` or a fingerprint. **Being in the pool is not being allowed.**
-The device takes tests only from the devices in its `allowed` list, which is empty until a person names some
-(`--from`, `allow`), so a device that joined the pool by itself (for instance under policy `open` on the same
-network) can ask whether tests are taken (`shard_caps`) and nothing else: `shard_put`, `shard_start`,
-`shard_status` and `shard_cancel` are refused with `denied`, and the refusal is an audit entry on the pool board
-(at most one a minute for each device). Allowing and denying are audit entries naming the session that did it and
-the device. `deny`, and putting a member out of the pool (`member_remove`), take it off the list, cancel its runs
-that are going, and a removed member is also refused at the connection.
+A DEVICE is a name from `poolhouse test-devices` or a fingerprint. `allow` is the typed approval `gated` uses (it is the
+`shard_consent` grant, a person's own command); `deny` refuses a device in every mode, and `allow` takes it back. `off`
+and `deny` stop the next upload at once and end that device's runs that are going; putting a member out of the pool
+(`member_remove`) takes it off both lists, ends its runs and refuses it at the connection. A device that is not taken
+can ask whether tests are taken (`shard_caps`) and nothing else: `shard_put`, `shard_start`, `shard_status` and
+`shard_cancel` are refused with `denied`, and the refusal is an audit entry on the pool board (at most one a minute for
+each device). A change is an audit entry naming the session and the device. A `shards.json` the node cannot read counts as
+`off`, never as the default.
 
-`on` is `shard_consent` on the device's own node: it saves `<state>/shards.json` (on, the interpreter, the
-checkout), refuses a Python that is not 3.13 and writes an `audit` entry to the pool board naming the session
-that did it. `off` stops the next upload at once (the file is read at every request). Turning it on lets any
-other device of the pool run a tree's tests here as this user, so do it only on a device whose pool you trust;
-removing a pool member (`member_remove`) refuses it at its next request. `poolhouse features disable remote-tests` also switches this device's node off.
-`shard_consent` and `shard_call` are grants (docs/node.md, "Standing grants"): the consent command, run by a person at a terminal, signs the one it needs (a typed yes), and the lead's first-run bundle carries `shard_call` and not `shard_consent`, which a person grants on its own.
+The Python and checkout that run a shard are the interpreter and checkout of the process that started the node
+(`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13). A person who wants others passes
+`--python` and `--repo` to `consent on`. The node tells the sender when either cannot be used.
+
+What a vouched member can do under the default, so it can be judged: any member of the pool who is not the owner, but was
+let in by a person with a join code or a tap, can ask every other vouched member to run a tree's tests there as that
+device's user (`shard_start`: a tier, up to 200 files named `tests/NAME.py`, a tree it uploads; the argument list is built on
+the device, never taken from the sender) and a session of that member's device needs no grant to do it. Any process that
+runs as that user on a vouched device and registers a session with its node can do the same, so a device's trust in the pool
+is the trust in each person it let in and each account on those devices. The limits are the ones below (two runs at a time,
+24 MiB, 256 MiB unpacked, the lease, the time limit); an `open` joiner, a removed member and a stranger get none of this.
+A session that sends with no grant leaves a `shard_send` audit entry at each `shard_start`, beside the receiving device's own
+`shard_start` and `shard_done`. A person who does not want it sets `gated` or `off` on that device.
 
 ## What runs where
 
@@ -65,9 +82,9 @@ The node (`app/poolhouse-node/src/shard/`) is the transport, so a shard rides th
 request is a device op on a TLS 1.3 connection pinned to the certificate the pool record holds for the device, and
 the sender is that certificate, never a field of the request. Removed or unknown devices are refused at every
 op. The local API has two methods: `shard_call` (a registered session asks one op of a pool device; the node adds
-`op` and `by`, the session behind the token, as a label for the audit trail) and `shard_consent`.
+`op` and `by`, the session behind the token, as a label for the audit trail; it needs the standing `shard_call` grant only in `gated` or `off`, or to a member that is not vouched for) and `shard_consent` (the mode, a grant, a person's own command).
 
-- Device ops, members only (`shard_caps` for any member; the rest only for a member on the allowed list): `shard_caps`, `shard_put` (one chunk, in order, from offset 0, 256 KiB at most, hex),
+- Device ops, members only (`shard_caps` for any member; the rest only for a member this device takes tests from, above): `shard_caps`, `shard_put` (one chunk, in order, from offset 0, 256 KiB at most, hex),
   `shard_start`, `shard_status`, `shard_cancel`. A shard belongs to the certificate that created it: another
   member gets "no such shard" for its status and its cancel.
 - The job: `id` (32 hex), `tree_sha256`, `size`, `tier` (`all fast full gate slow`), `files` (0 to 200 names, each
@@ -102,17 +119,18 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
 
 ## Windows, WSL, Linux
 
-Each of those is its own pool device with its own node, certificate and consent; WSL is not the Windows around
-it. The Python used is the one recorded when the person turned shards on (`--python`, default the interpreter
-running the command) and it must be 3.13: otherwise the node says "Python 3.13 is needed and PATH is X" and the
+Each of those is its own pool device with its own node, certificate and mode; WSL is not the Windows around
+it. The Python used is the one that started the node, or the one the person named with `consent on --python`, and it must be 3.13: otherwise the node says "Python 3.13 is needed and PATH is X" and the
 sender sees it as a refusal. Files are written byte for byte and the scratch checkout is made with
 `core.autocrlf=false`, so line endings are the sender's. Paths in the tree are POSIX relative names; the device
 joins them with its own separators, and a name with a backslash or a drive is refused.
 
 ## Tests
 
-`app/poolhouse-node/tests/shard.rs` (two real devices, TLS on loopback, a shell stub for the interpreter): consent
-off by default, membership and revocation, a forged requester, every malformed request, ordering and size of an
+`app/poolhouse-node/tests/shard_default.rs` (two real devices of a secure pool, then of an open one: the default takes and
+sends with no grant and no consent step, an open joiner and a removed member are refused, `off`, `gated` and `deny` stop the
+next upload) and `app/poolhouse-node/tests/shard.rs` (two real devices, TLS on loopback, a shell stub for the interpreter): the
+modes, membership and revocation, a forged requester, every malformed request, ordering and size of an
 upload, the lease, two at once, cancel killing a grandchild. `tests/test_testfarm.py` (the executor as the node
 starts it, over a real git tree whose `scripts/test` is a stub: hostile trees and jobs, the environment, the
 ledger keys, the report, the command line) and `tests/test_testfarm_nodes.py` (two node processes on loopback

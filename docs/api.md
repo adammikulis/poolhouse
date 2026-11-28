@@ -205,7 +205,7 @@ finally:
 ## ph.test: run tests on other devices
 
 The pool's devices run a project's tests, so a change is checked on every platform at once. A device takes tests
-only after a person turned remote tests on there and named the devices it takes them from (`docs/test-farm.md`);
+from the members a person vouched for in a secure pool with nothing turned on, unless a person at that device asked it to ask first or turned it off (`docs/test-farm.md`);
 `ph.test.devices()` says which do.
 
 | Name | Contract |

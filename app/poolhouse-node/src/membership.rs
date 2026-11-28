@@ -250,6 +250,17 @@ impl Pool {
         self.devices().into_iter().filter(|d| d.status == Status::Active).collect()
     }
 
+    /// Whether a person vouched for ``fingerprint``: it is an active member of a governed pool whose joins need a person (policy secure), and it
+    /// was not let in as `open` (a device nobody signed for): it founded the pool, or came in with a join code, a tap, a delegate's window or
+    /// a handoff. A device that joined under policy `open`, a device that left or was removed, and any device of an unfounded pool is not vouched.
+    pub fn vouched(&self, fingerprint: &str) -> bool {
+        self.gov.is_some()
+            && self.policy == Policy::Secure
+            && self.devices.get(fingerprint).is_some_and(|d| {
+                d.status == Status::Active && matches!(d.by.as_str(), "found" | "join-code" | "tap" | "delegate" | "handoff")
+            })
+    }
+
     /// Whether no device but one is active: the pool is one device (or none yet).
     pub fn alone(&self) -> bool {
         self.devices.values().filter(|d| d.status == Status::Active).count() <= 1

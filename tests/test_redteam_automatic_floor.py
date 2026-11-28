@@ -390,7 +390,7 @@ def test_a_hostile_message_makes_no_session_and_widens_nothing_for_a_subagent(wo
     assert shown["authority"] == "none" and shown["state"] == "quarantined" and hostile not in shown["text"]
     assert str(node.state / "client") not in json.dumps(held)
     for denied, asked in (("pool_leave", {}), ("member_remove", {"fingerprint": "a" * 64}),
-                          ("shard_consent", {"enabled": True, "python": "", "repo": ""})):
+                          ("shard_consent", {"mode": "on", "python": "", "repo": ""})):
         with pytest.raises(Denied):
             node.client.call(denied, node.board, kid.token, **asked)
     assert board_grants.listing(node.session(kid)).grants == []

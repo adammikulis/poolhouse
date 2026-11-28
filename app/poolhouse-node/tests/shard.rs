@@ -47,9 +47,9 @@ impl Rig {
         self.tools.path().join("repo").to_string_lossy().into_owned()
     }
 
-    /// `b` with shards switched on, the way its person would.
+    /// `b` told which Python and checkout run its shards, the way its person would; `a` is a member a person vouched for, so `b` takes its tests already.
     fn enable(&self) -> Value {
-        self.b.ok("shard_consent", "", &self.b.token, json!({"enabled": true, "python": self.python(), "repo": self.repo(), "allow": [self.a.fp()]}))
+        self.b.ok("shard_consent", "", &self.b.token, json!({"mode": "on", "python": self.python(), "repo": self.repo()}))
     }
 
     /// Ask `b` something as `a`'s session.
@@ -136,33 +136,36 @@ fn stranger_client(rig: &Rig, who: &Identity) -> PeerClient {
 // -- consent ------------------------------------------------------------------
 
 #[test]
-fn a_device_nobody_enabled_takes_nothing_and_says_how_to_turn_it_on() {
+fn a_vouched_member_is_taken_with_nothing_turned_on_and_only_a_python_is_still_to_be_named() {
     let rig = rig();
     let caps = rig.ok("shard_caps", json!({}));
-    assert_eq!(caps["accepts"], false);
-    assert!(caps["reason"].as_str().unwrap().contains("testfarm.consent"), "{caps}");
-    assert_eq!(rig.code("shard_put", json!({"id": id(1), "offset": 0, "data": "00"})), "denied");
-    assert!(!job_dir(&rig, &id(1)).exists(), "a refused upload leaves nothing on the disk");
-    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["enabled"], false);
+    assert_eq!(caps["allowed"], true, "a member a person vouched for is taken by default: {caps}");
+    assert_eq!(caps["accepts"], false, "this node was started with no Python 3.13 and checkout for shards");
+    assert!(caps["reason"].as_str().unwrap().contains("testfarm.consent on"), "{caps}");
+    rig.ok("shard_put", json!({"id": id(1), "offset": 0, "data": "00"}));
+    assert!(job_dir(&rig, &id(1)).exists(), "the upload of a taken member is kept");
+    let held = rig.b.ok("shard_consent", "", "", json!({}));
+    assert_eq!((held["mode"].clone(), held["python"].clone(), held["accepts"].clone()), (json!("on"), json!(""), json!([rig.a.fp()])));
 }
 
 #[test]
-fn enabling_is_an_audited_action_by_a_registered_session_and_checks_the_python() {
+fn naming_the_python_is_an_audited_action_by_a_registered_session_and_checks_the_python() {
     let rig = rig();
-    let no_token = rig.b.call("shard_consent", "", "", json!({"enabled": true, "python": rig.python(), "repo": rig.repo()}));
+    let no_token = rig.b.call("shard_consent", "", "", json!({"mode": "on", "python": rig.python(), "repo": rig.repo()}));
     assert_eq!(no_token["error"]["code"], "denied", "{no_token}");
-    let wrong = rig.b.call("shard_consent", "", &rig.b.token, json!({"enabled": true, "python": "relative/python", "repo": rig.repo()}));
+    let wrong = rig.b.call("shard_consent", "", &rig.b.token, json!({"mode": "on", "python": "relative/python", "repo": rig.repo()}));
     assert_eq!(wrong["error"]["code"], "invalid", "{wrong}");
-    let not_a_checkout = rig.b.call("shard_consent", "", &rig.b.token, json!({"enabled": true, "python": rig.python(), "repo": rig.tools.path().to_string_lossy()}));
+    let not_a_checkout = rig.b.call("shard_consent", "", &rig.b.token, json!({"mode": "on", "python": rig.python(), "repo": rig.tools.path().to_string_lossy()}));
     assert!(not_a_checkout["error"]["message"].as_str().unwrap().contains("shard_exec.py"), "{not_a_checkout}");
     let saved = rig.enable();
-    assert_eq!((saved["enabled"].clone(), saved["python"].clone()), (json!(true), json!(rig.python())));
+    assert_eq!((saved["mode"].clone(), saved["python"].clone()), (json!("on"), json!(rig.python())));
     assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], true);
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
     let said = trail.iter().find(|e| e.fields.get("event").and_then(Value::as_str) == Some("shard_consent")).expect("the pool board records it");
     assert!(said.fields["detail"].as_str().unwrap().contains("demo/"), "{:?}", said.fields);
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"enabled": false}));
+    rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "off"}));
     assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], false, "off stops the next request at once");
+    assert_eq!(rig.code("shard_put", json!({"id": id(1), "offset": 0, "data": "00"})), "denied");
 }
 
 #[test]
@@ -171,10 +174,10 @@ fn a_python_that_is_not_3_13_is_refused_with_what_to_do() {
     let old = rig.tools.path().join("python312");
     std::fs::write(&old, "#!/bin/sh\necho 3.12\n").unwrap();
     std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let r = rig.b.call("shard_consent", "", &rig.b.token, json!({"enabled": true, "python": old.to_string_lossy(), "repo": rig.repo()}));
+    let r = rig.b.call("shard_consent", "", &rig.b.token, json!({"mode": "on", "python": old.to_string_lossy(), "repo": rig.repo()}));
     let message = r["error"]["message"].as_str().unwrap();
     assert!(message.contains("Python 3.13 is needed") && message.contains("is 3.12") && message.contains("testfarm.consent on"), "{r}");
-    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["enabled"], false, "nothing was saved");
+    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["python"], "", "nothing was saved");
     let gone = poolhouse_node::shard::runtime::python_version("/definitely/not/a/python").unwrap_err().to_string();
     assert!(gone.contains("Python 3.13 is missing") && gone.contains("testfarm.consent on"), "{gone}");
     let none = poolhouse_node::shard::runtime::python_version("").unwrap_err().to_string();
@@ -399,9 +402,10 @@ fn member_of_b(rig: &Rig) -> (Dev, PeerClient) {
 }
 
 #[test]
-fn a_member_that_is_not_allowed_is_refused_every_op_but_the_question_and_the_refusal_is_on_the_board() {
+fn a_member_that_is_not_allowed_by_a_gated_device_is_refused_every_op_but_the_question_and_the_refusal_is_on_the_board() {
     let rig = rig();
     rig.enable();
+    rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "gated", "allow": [rig.a.fp()]}));
     let (_c, mut client) = member_of_b(&rig);
     let caps = client.call(&json!({"op": "shard_caps"})).unwrap();
     assert_eq!((caps["accepts"].clone(), caps["allowed"].clone()), (json!(false), json!(false)));
@@ -443,15 +447,16 @@ fn allowing_names_active_members_only_is_audited_and_denying_ends_the_runs() {
 }
 
 #[test]
-fn putting_a_member_out_of_the_pool_takes_it_off_the_allowed_list() {
+fn putting_a_member_out_of_the_pool_takes_it_off_the_accept_list() {
     let rig = rig();
     rig.enable();
     let (c, mut client) = member_of_b(&rig);
     rig.b.ok("shard_consent", "", &rig.b.token, json!({"allow": [c.fp()]}));
-    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["allowed"].as_array().unwrap().len(), 2);
+    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["allowed"], json!([c.fp()]));
     rig.b.ok("member_remove", "", &rig.b.token, json!({"fingerprint": c.fp()}));
     let left = rig.b.ok("shard_consent", "", "", json!({}));
-    assert_eq!(left["allowed"], json!([rig.a.fp()]), "only the device still in the pool is left");
+    assert_eq!(left["allowed"], json!([]), "the device put out of the pool is off the list");
+    assert_eq!(left["accepts"], json!([rig.a.fp()]), "and only the device still in the pool is taken");
     assert!(client.call(&json!({"op": "shard_caps"})).is_err(), "and it is refused at its next request");
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
     assert!(trail.iter().any(|e| e.fields.get("event").and_then(Value::as_str) == Some("shard_allow") && e.fields["detail"].as_str().unwrap().contains("put out of the pool")));

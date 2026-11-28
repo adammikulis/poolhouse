@@ -19,7 +19,6 @@ import pytest
 from testfarm_kit import (
     BOARD,
     devices as started,
-    enable,
     go,
     gone,
     jobs_on,
@@ -29,7 +28,8 @@ from testfarm_kit import (
 )
 from testkit import on_device
 
-from poolhouse import features, features_cli, node_launch
+from poolhouse import node_launch
+from poolhouse.board import session as board_session
 from poolhouse.fleet import shard_split, shard_tree
 from poolhouse.testfarm import consent, devices
 from poolhouse.testfarm.client import ShardError, Shards, choose
@@ -63,21 +63,23 @@ def test_a_setup_that_fails_stops_the_nodes_it_started(node_binary):
     until("the nodes of the failed setup to be gone", 15, lambda: all(gone(pid) for pid in pids))
 
 
-def test_a_device_nobody_enabled_takes_nothing_and_is_listed_with_why(pool, capsys):
-    a, _b, shards, tree = pool
+def test_a_device_of_the_pool_takes_tests_with_nothing_turned_on_and_is_listed_so(pool, capsys):
+    a, b, shards, tree = pool
     fp = member(a)["fingerprint"]
     caps = shards.capability(fp)
-    assert caps["accepts"] is False and "testfarm.consent" in caps["reason"]
-    with pytest.raises(ShardError, match="off on this device"):
-        shards.call(fp, "shard_put", id="ab" * 16, offset=0, data="00")
-    assert go(fp, tree, ["tests/test_a.py"]) == on_device.NOT_RUN
-    assert "does not take tests" in capsys.readouterr().err
+    assert caps["accepts"] is True and caps["allowed"] is True, "the node was started with this interpreter and checkout, and A is a member a person vouched for"
+    assert not (b.state / "shards.json").exists(), "nobody turned anything on"
+    assert go(fp, tree, ["tests/test_a.py"]) == 0
     assert devices.command(["--json"]) == 0
     (row,) = json.loads(capsys.readouterr().out)
-    assert row["caps"]["accepts"] is False and row["fingerprint"] == fp
-    assert devices.command([]) == 0
-    listed = capsys.readouterr().out
-    assert "test shards are off on this device" in listed and "testfarm.consent on" in listed
+    assert row["caps"]["accepts"] is True and row["fingerprint"] == fp
+
+
+def test_a_session_with_no_grant_asks_a_vouched_member_with_nothing_signed(pool):
+    a, _b, _shards, _tree = pool
+    plain = a.call("register", BOARD, "", model="claude-sonnet-5-5", harness="claude-code", session="plain")["token"]
+    asked = Shards(board_session.Session(a.client, BOARD, plain)).capability(member(a)["fingerprint"])
+    assert asked["accepts"] is True
 
 
 def test_the_device_list_says_how_each_member_is_reached_by_real_nodes(pool, capsys):
@@ -89,55 +91,45 @@ def test_the_device_list_says_how_each_member_is_reached_by_real_nodes(pool, cap
     assert (row["reach"], row["reach_hint"]) == ("direct", "")
 
 
-def test_the_person_turns_a_device_on_names_whose_tests_it_takes_and_off_stops_the_next_upload(pool, monkeypatch, capsys):
+def test_the_person_asks_first_names_whose_tests_it_takes_and_off_stops_the_next_upload(pool, monkeypatch, capsys):
     a, b, shards, _tree = pool
     fp = member(a)["fingerprint"]
-    monkeypatch.setenv("POOLHOUSE_HOME", str(b.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", b.token)
-    assert consent.run(["on"]) == 1 and "experimental feature" in capsys.readouterr().out
-    assert shards.capability(fp)["accepts"] is False, "the feature is off on B, so the switch stays off"
-    features.switch("remote-tests", True)
-    assert consent.run(["on"]) == 0 and "takes tests from nobody yet" in capsys.readouterr().out
-    assert consent.run(["status", "--json"]) == 0 and json.loads(capsys.readouterr().out)["python"] == sys.executable
-    monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
+
+    def at(device):
+        monkeypatch.setenv("POOLHOUSE_HOME", str(device.root))
+        monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", device.token)
+
+    at(b)
+    assert consent.run(["status", "--json"]) == 0
+    held = json.loads(capsys.readouterr().out)
+    assert held["mode"] == "on" and held["python"] == sys.executable and held["accepts"] == [member(b)["fingerprint"]]
+    assert consent.run(["gated"]) == 0 and "gated" in capsys.readouterr().out
+    at(a)
     asked = shards.capability(fp)
     assert asked["accepts"] is False and asked["allowed"] is False and "consent allow" in asked["reason"]
-    monkeypatch.setenv("POOLHOUSE_HOME", str(b.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", b.token)
+    at(b)
     named = member(b)["name"]
     assert consent.run(["allow", named]) == 0 and "takes tests from 1 device" in capsys.readouterr().out
-    monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
+    at(a)
     assert shards.capability(fp)["accepts"] is True
-    monkeypatch.setenv("POOLHOUSE_HOME", str(b.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", b.token)
-    assert consent.run(["deny", named]) == 0 and "takes tests from nobody yet" in capsys.readouterr().out
-    assert consent.run(["on", "--from", named]) == 0 and "takes tests from 1 device" in capsys.readouterr().out
+    at(b)
+    assert consent.run(["deny", named]) == 0 and "takes tests from no device" in capsys.readouterr().out
+    assert consent.run(["on"]) == 0
+    at(a)
+    assert shards.capability(fp)["accepts"] is False, "a refusal holds in every mode"
+    at(b)
+    assert consent.run(["allow", named]) == 0
     assert consent.run(["off"]) == 0
-    monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
+    at(a)
     assert shards.capability(fp)["accepts"] is False
-
-
-def test_disabling_the_feature_switches_the_node_off_too(pool, monkeypatch, capsys):
-    a, b, shards, _tree = pool
-    enable(b)
-    fp = member(a)["fingerprint"]
+    at(b)
+    assert consent.run(["on"]) == 0
+    at(a)
     assert shards.capability(fp)["accepts"] is True
-    monkeypatch.setenv("POOLHOUSE_HOME", str(b.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", b.token)
-    features.switch("remote-tests", True)
-    assert features_cli.main(["disable", "remote-tests"]) == 0
-    assert features.enabled("remote-tests") is False and "test shards: off" in capsys.readouterr().out
-    monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
-    assert shards.capability(fp)["accepts"] is False
 
 
 def test_files_run_on_the_device_in_the_shape_of_a_local_run_and_the_pass_is_reused_once_per_content(pool, capsys):
     a, b, _shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     assert go(fp, tree, ["tests/test_a.py", "tests/test_b.py"]) == 0
     out = capsys.readouterr().out
@@ -158,7 +150,6 @@ def test_files_run_on_the_device_in_the_shape_of_a_local_run_and_the_pass_is_reu
 
 def test_a_failing_file_is_reported_with_its_message_and_is_not_kept_as_a_pass(pool, capsys):
     a, b, _shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     assert go(fp, tree, ["tests/test_a.py", "tests/test_fail.py"]) == 1
     assert "FAILED tests/test_fail.py::test_fail::test_one - boom: expected 1" in capsys.readouterr().out
@@ -169,7 +160,6 @@ def test_a_failing_file_is_reported_with_its_message_and_is_not_kept_as_a_pass(p
 
 def test_the_gate_and_a_whole_tier_run_there_with_no_file_list(pool, capsys):
     a, b, _shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     assert go(fp, tree, [], tier="gate") == 0 and go(fp, tree, [], tier="full") == 0
     assert "2 passed" in capsys.readouterr().out
@@ -177,7 +167,6 @@ def test_the_gate_and_a_whole_tier_run_there_with_no_file_list(pool, capsys):
 
 def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device(pool, tmp_path):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     evil = tmp_path / "evil.tgz"
     with tarfile.open(evil, "w:gz") as tar:
@@ -196,7 +185,6 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
 
 def test_cancel_ends_the_runner_and_the_child_it_started(pool):
     a, b, shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     shard = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
     pids = tree.parent / "pids"
@@ -213,7 +201,6 @@ def test_cancel_ends_the_runner_and_the_child_it_started(pool):
 
 def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
     a, b, shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     held = [shards.send(fp, tree, "all", ["tests/test_hang.py"], 600) for _ in range(2)]
     until("both to run", 30, lambda: shards.capability(fp)["free"] == 0)
@@ -226,7 +213,6 @@ def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
 
 def test_a_requester_cannot_name_who_asks_and_only_the_node_ops_exist(pool):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     with pytest.raises(ShardError, match="not an argument"):
         shards.call(fp, "shard_caps", by="claude-lead")
@@ -250,7 +236,6 @@ def test_devices_are_chosen_by_name_or_fingerprint_and_a_shared_name_must_be_tol
 
 def test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent(pool, tmp_path, monkeypatch):
     a, b, shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     monkeypatch.setattr(shard_tree, "MOST_PACKED", 100)
     with pytest.raises(ShardError, match="at most"):
@@ -260,7 +245,6 @@ def test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_se
 
 def test_a_device_that_cannot_be_reached_is_an_error_not_a_hang(pool, capsys):
     a, b, shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     node_launch.stop_node(b.state)
     began = time.monotonic()
@@ -273,7 +257,6 @@ def test_a_device_that_cannot_be_reached_is_an_error_not_a_hang(pool, capsys):
 
 def test_split_gives_this_machine_and_the_device_a_share_each_and_learns_durations(pool, monkeypatch, capsys):
     a, b, _shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     (tree / "tests" / "test_mac.py").write_text("import sys\nONLY = sys.platform == 'darwin'\n", encoding="utf-8")
     kept = []
