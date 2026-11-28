@@ -39,6 +39,10 @@ MOST_SECONDS = 4 * 3600.0
 """The longest a run goes on, past which it is ended with everything it started: longer than a whole tier set takes on this computer."""
 NOT_PASSED = (ENV, "POOLHOUSE_AGENT", "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_TESTRUNUID")
 """What the launcher's own environment holds that would change a run: a box's marks and the variables of a pytest the launcher itself runs in."""
+JOB_QUERIES = ("wait", "result", "status", "cancel", "subscribe")
+"""The `scripts/test` commands that ask about a job by its id."""
+JOB = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{4})$", re.MULTILINE)
+"""The id `scripts/test submit` prints on a line of its own."""
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
 
 
@@ -96,6 +100,8 @@ class Runs:
         self._lock = threading.Lock()
         self._count = 0
         self._started: list[subprocess.Popen[bytes]] = []
+        self._jobs: dict[str, Path] = {}
+        """The copy each submitted test job runs in, by its id."""
         self.origin = f"poolhouse-test-runs:{secrets.token_hex(8)}"
         """The origin every copy of this session names, so that its copies are one project to `scripts/test`: a job one run submitted is
         found by the next run's `wait`, and a pass one run stored is reused by the next."""
@@ -113,10 +119,20 @@ class Runs:
             raise OSError(f"the stage could not be copied for a test run: {why}") from why
         return copy
 
+    def _where(self, words: list[str]) -> Path:
+        """The copy ``words`` run in: for a question about a job a run submitted (``scripts/test wait JOB``, ``result JOB``), the copy that
+        submitted it, so that its files are judged as they were at the submit and not as the stage has them since; else a fresh copy."""
+        if Path(words[0]).name == "test" and len(words) > 2 and words[1] in JOB_QUERIES:
+            with self._lock:
+                held = self._jobs.get(words[2])
+            if held is not None:
+                return held
+        return self._copy()
+
     def __call__(self, argv: Sequence[str]) -> Mapping[str, Any]:
-        """Run ``argv`` in a fresh copy of the stage: its exit status, the end of what it printed, and whether that end is all of it."""
+        """Run ``argv`` in its copy of the stage (`_where`): its exit status, the end of what it printed, and whether that end is all of it."""
         words = command_of(list(argv))
-        copy = self._copy()
+        copy = self._where(words)
         log = self.logs / f"{os.getpid()}-{copy.name}-{secrets.token_hex(4)}.log"
         with log.open("w+b") as out:
             log.chmod(0o600)
@@ -136,6 +152,9 @@ class Runs:
             size = out.seek(0, os.SEEK_END)
             out.seek(max(size - OUTPUT * 4, 0))
             text = out.read().decode("utf-8", errors="replace")
+        if Path(words[0]).name == "test" and words[1:2] == ["submit"] and status == 0 and (job := JOB.findall(text)):
+            with self._lock:
+                self._jobs[job[-1]] = copy
         return {"exit": 124 if status is None else status, "output": text[-OUTPUT:], "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": str(log)}
 
     def stop(self) -> None:

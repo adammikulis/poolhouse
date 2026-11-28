@@ -245,6 +245,28 @@ def test_a_test_frame_runs_its_command_outside_on_a_copy_of_the_stage_and_hands_
     assert not runs.root.exists(), "the copies go when the launch ends"
 
 
+def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitted_from(tmp_path):
+    """`scripts/test wait JOB` and `result JOB` judge the job's files as they were at the submit, not as the stage has them by then."""
+    stage = tmp_path / "stage"
+    (stage / "scripts").mkdir(parents=True)
+    (stage / "a.py").write_text("before\n")
+    runner = stage / "scripts" / "test"
+    runner.write_text("#!/bin/sh\n# PLUMBING: a test runner that names a job and shows the tree it is in\n"
+                      '[ "$1" = submit ] && echo 20261128-141024-d92b && exit 0\necho "$PWD $(cat a.py)"\n')
+    runner.chmod(0o755)
+    runs = test_run.Runs(str(stage))
+    try:
+        assert runs(["scripts/test", "submit", "all", "tests/test_x.py"])["output"].strip() == "20261128-141024-d92b"
+        (stage / "a.py").write_text("after\n")
+        asked = runs(["scripts/test", "result", "20261128-141024-d92b"])["output"].split()
+        fresh = runs(["scripts/test", "all", "tests/test_x.py"])["output"].split()
+        other = runs(["scripts/test", "result", "20261128-999999-0000"])["output"].split()
+    finally:
+        runs.stop()
+    assert asked[1] == "before" and Path(asked[0]).name == "1", "the copy of the submit"
+    assert fresh[1] == other[1] == "after" and len({asked[0], fresh[0], other[0]}) == 3, "anything else has a fresh copy"
+
+
 def test_what_a_test_run_leaves_running_outlives_its_command_until_the_launch_ends_and_its_copies_are_one_project(tmp_path):
     """`scripts/test submit` starts a job that outlives the command and is found by the next command's `wait`: so the runs of one session are
     one project (the same origin in every copy), and what a run left running is ended when the launch ends, not before."""
