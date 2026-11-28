@@ -8,6 +8,7 @@ Standard library only: the hook scripts load it by file through `worktreerules`.
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import itertools
 import os
 import re
@@ -32,10 +33,9 @@ HELD = tuple(tuple(path.split("/")) for path in (
     "src/poolhouse/workspace/harness_ancestry.py", "scripts/hooks/harness-ancestry",
     "scripts/hooks/claude-harness-bind", "scripts/release-key", "src/poolhouse/credentials/__init__.py",
     ".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
-KEPT = re.compile(r"\.poolhouse/(person|node/client|node/person|authority)", re.I)
-MENTION = re.compile(r"\.git/hooks|" + KEPT.pattern, re.I)
-"""What code run from a shell may not name: git's hooks, the owner's keys, the session tokens and the authority registry. Code that only names
-git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy, edit in place or `git config` is refused."""
+_spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
+mentions = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mentions)
 
 NATIVE_SESSION = frozenset({"POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"})
 """The variables by which a harness names the main session a shell belongs to. The stamp takes them out of a subagent's shell, so
@@ -95,7 +95,6 @@ CHECK_WORKFLOWS = frozenset({"ci.yml", "redteam.yml", "audit.yml", "pool-check.y
 """The workflows an agent may start by name: they only check. Any other can publish."""
 READERS = re.compile(r"read|get|list|search|view|find|stat|head|tail|cat|show|describe|query|fetch")
 DEPTH = 3
-SCRIPT_BYTES = 65536
 MOST_PATH = 4096
 MOST_COMMAND = 200_000
 MOST_EXPANSIONS = 256
@@ -154,18 +153,8 @@ def guarded(path: str, environ: Mapping[str, str] | None = None, owns: Callable[
 
 
 def _flatten(command: str) -> str:
-    """The command with each newline outside quotes turned into a `;`."""
-    out: list[str] = []
-    quote = ""
-    for char in command:
-        if char == "\n" and not quote:
-            char = ";"
-        elif quote and char == quote:
-            quote = ""
-        elif not quote and char in "'\"":
-            quote = char
-        out.append(char)
-    return "".join(out)
+    """The command without its comments and with each newline outside quotes turned into a `;`."""
+    return mentions.flatten(command)
 
 
 def _subshell(text: str, start: int) -> int:
@@ -199,7 +188,7 @@ def _heredocs(command: str) -> tuple[str, list[str]]:
     i = 0
     while i < len(lines):
         kept.append(lines[i])
-        opened = re.search(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", lines[i])
+        opened = re.search(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", mentions.flatten(lines[i]))
         if opened:
             body: list[str] = []
             i += 1
@@ -214,6 +203,7 @@ def _heredocs(command: str) -> tuple[str, list[str]]:
 def _words(text: str) -> list[str]:
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # `_flatten` took the comments out; a `#` left here is part of a word
     try:
         return list(lexer)
     except ValueError:
@@ -272,13 +262,6 @@ def _braces(word: str) -> list[str]:
         names[i:i + 1] = [names[i][:group.start()] + part + names[i][group.end():] for part in group.group(1).split(",")]
         if len(names) > MOST_EXPANSIONS:
             raise TooComplex(f"a word with more than {MOST_EXPANSIONS} brace expansions")
-
-
-def _script_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")[:SCRIPT_BYTES] if path.is_file() else ""
-    except OSError:
-        return ""
 
 
 class Shell:
@@ -485,20 +468,6 @@ def _shell_code(args: list[str]) -> str:
     return ""
 
 
-def _code(verb: str, args: list[str], bodies: list[str], shell: Shell) -> str:
-    """Why interpreted code (inline, a heredoc or a script file) is refused: it names what `MENTION` lists."""
-    if verb not in INLINE and verb not in SHELLS and verb not in ("source", "."):
-        return ""
-    flag = INLINE.get(verb, "")
-    given = args[args.index(flag) + 1:][:1] if flag in args else []
-    texts = [*given, *bodies]
-    scripts = [a for a in args if not a.startswith("-")]
-    if scripts and not shell.guarded(scripts[:1]):
-        texts.append(_script_text(shell.here / scripts[0]))
-    found = next((m.group(0) for t in texts for m in [(MENTION if shell.repository() else KEPT).search(t)] if m), "")
-    return f"code run from a shell names {found}: {REFUSED}; use the file tools for anything else." if found else ""
-
-
 def _first_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
     """``words`` without leading wrappers, their flags and assignments, and those assignments."""
     assigned: dict[str, str] = {}
@@ -632,27 +601,31 @@ class Reader:
 
     def __init__(self, shell: Shell) -> None:
         self.shell = shell
-        self.fed = False
+        self.fed = self.sent = self.clear = False
 
     def command(self, text: str, depth: int = 0, fed: bool = False) -> str:
         """Why ``text``, a command line, may not run; an empty string when it may. ``fed``: the names it prints go to another
-        command (it is the body of a substitution)."""
+        command (it is the body of a substitution). Where a line sends on what it prints, so does the code it runs (`sent`)."""
         text, bodies = _heredocs(text)
         if len(text) > MOST_COMMAND:
             raise TooComplex(f"a command of {len(text)} characters")
-        flat, subs = _substitutions(_flatten(text))
+        line = _flatten(text)
+        flat, subs = _substitutions(line)
         for inner in subs:
             if depth < DEPTH and (why := self.command(inner, depth + 1, fed=True)):
                 return why
-        commands = _commands(_words(flat))
-        before = self.fed
+        words = _words(flat)
+        commands = _commands(words)
+        before = self.fed, self.sent, self.clear
         self.fed = fed or any(word.rsplit("/", 1)[-1] == "xargs" for one in commands for word in one)
+        self.sent = self.sent or fed or mentions.diverts(line, words)
+        self.clear = mentions.clear(flat)
         try:
-            for words in commands:
-                if why := self.simple(words, bodies, depth):
+            for one in commands:
+                if why := self.simple(one, bodies, depth):
                     return why
         finally:
-            self.fed = before
+            self.fed, self.sent, self.clear = before
         return ""
 
     def simple(self, words: list[str], bodies: list[str], depth: int) -> str:
@@ -669,8 +642,9 @@ class Reader:
             return ""
         if shell.repository() and any(GIT_ENV.match(name) for name in assigned):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
-        mentioned = shell.hits([a for a in rest if "=" not in a or "/" in a], lambda p: secret(p, shell.environ))
-        if mentioned and not self._message(rest, mentioned):
+        shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
+        opened = mentions.operands(rest, not self.sent, shells)
+        if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:]):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
@@ -692,9 +666,15 @@ class Reader:
         finally:
             shell.here = here
 
-    @staticmethod
-    def _message(rest: list[str], word: str) -> bool:
-        return any(a in ("-m", "--message") and rest[i + 1:i + 2] == [word] for i, a in enumerate(rest))
+    def inside(self, text: str, depth: int) -> str:
+        """Why shell code that a command hands a shell may not run; the folder it moves to and the variables it sets are its own."""
+        if depth >= DEPTH:
+            return f"shell code nested this deep names a protected path: {REFUSED}."
+        here, variables = self.shell.here, dict(self.shell.variables)
+        try:
+            return self.command(text, depth + 1)
+        finally:
+            self.shell.here, self.shell.variables = here, variables
 
     def verb(self, verb: str, rest: list[str], bodies: list[str], depth: int) -> str:
         """Why the command ``rest`` (its first word is ``verb``'s path) may not run."""
@@ -704,8 +684,8 @@ class Reader:
             if folder:
                 shell.move(folder, physical)
             return ""
-        if verb in SHELLS and (inner := _shell_code(args)) and depth < DEPTH:
-            return self.command(inner, depth + 1) or _code(verb, args, bodies, shell)
+        if verb in SHELLS and (inner := _shell_code(args)) and depth < DEPTH and (why := self.command(inner, depth + 1)):
+            return why
         if verb == "eval" and depth < DEPTH:
             return self.command(" ".join(args), depth + 1)
         if verb == "gh":
@@ -714,9 +694,11 @@ class Reader:
             return (_git_config(args) if shell.repository(_git_sub(args)[2]) else "") or _git_paths(args, shell)
         if verb in FETCHERS or verb in ("http", "https", "xh"):
             return _fetch(rest, shell)
-        script = _script_text(shell.here / rest[0]) if "/" in rest[0] and not shell.guarded(rest[:1]) else ""
-        return _writes(verb, args, shell) or _code(verb, args, bodies, shell) or (
-            f"the script {rest[0]} names {m.group(0)}: {REFUSED}." if (m := (MENTION if shell.repository() else KEPT).search(script)) else "")
+        if why := _writes(verb, args, shell):
+            return why
+        interpreters = {**INLINE, **dict.fromkeys((*SHELLS, "source", "."), "-c")}
+        why, named = mentions.reached(self, rest, bodies, interpreters, depth)
+        return why or (f"code run from a shell reaches {named}: {REFUSED}; use the file tools for anything else." if named else "")
 
 
 def refusal(command: str, cwd: str, released: Callable[[str], str], environ: Mapping[str, str] | None = None,
@@ -866,9 +848,9 @@ def _reaches_secrets(text: str, here: Path, environ: Mapping[str, str]) -> bool:
 def tool_refusal(name: str, given: Mapping[str, object], *, cwd: str = "", environ: Mapping[str, str] | None = None,
                  subagent: bool = False) -> str:
     """Why the tool call ``name`` with input ``given`` is refused: it drives the owner's browser, runs code outside the shell
-    rules, stops a task from a subagent, or reaches the person folder or a guard; an empty string when it may run. A tool
-    nobody has listed is read by the shape of its input: a string under a key that names a path is a path it reaches. An
-    input nested past `MOST_DEPTH` is refused, not read in part."""
+    rules, or reaches the person folder or a guard; an empty string when it may run. A tool nobody has listed is read by the
+    shape of its input: a string under a key that names a path is a path it reaches. An input nested past `MOST_DEPTH` is
+    refused, not read in part."""
     try:
         return _tool_refusal(name, given, Path(cwd or Path.cwd()), environ or os.environ, subagent)
     except (TooComplex, RecursionError) as error:
