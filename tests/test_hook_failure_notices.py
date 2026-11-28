@@ -351,6 +351,15 @@ def test_the_reader_tells_a_long_line_and_what_follows_under_every_python(sessio
     assert "claude-after" in told(session, script=reader, limit=LIMIT_S)
 
 
+@pytest.mark.parametrize("python", PYTHONS)
+def test_a_quote_that_matches_less_than_the_line_is_given_up_at_once(python):
+    """A repetition inside a repetition that takes the same characters gives a line back in every way it can be cut."""
+    code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport hook_failures as h\n"
+            "for inside in ('a' * 60, \"a'\" * 60):\n    assert h.QUOTED.fullmatch(\"'\" + inside + \"' b\") is None\n")
+    done = subprocess.run([python, "-c", code, str(HOOKS)], capture_output=True, text=True, timeout=30, check=False)
+    assert done.returncode == 0, done.stderr
+
+
 SAME_EVERYWHERE = ("authorization: Bearer [env] refused", "token=basic [env]", "api_key = apikey 'two words' end",
                    "ran --password --x and --token [env]", "TOKEN=[env] OTHER=abc ://user@host/x eyJa.b c",
                    "bad b'private words' and \x1b[31mcolour\x1b[0m poolhouse-ws1.abc.def12345", "workspace a: b")

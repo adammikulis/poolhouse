@@ -72,10 +72,10 @@ ASSIGNED = re.compile(r"\b([A-Z][A-Z0-9_]{2,})=(?!\[)\S+")
 IN_URL = re.compile(r"://[^/\s@]+@")
 DOTTED = re.compile(r"(?<![\w.+-])[\w.+-]+")
 LONG = re.compile(r"(?<![\w+-])(?=[\w+-]*?\d)(?=[\w+-]*?[A-Za-z])[\w+-]{24,}")
-QUOTED = re.compile(r"""(?:(?<!\w)|(?<=\b[bBrRfFuU])|(?<=\b[rR][bBfF])|(?<=\b[bBfF][rR]))'((?:[^']+|'(?=\w))*)(?:'|\Z)"""
+QUOTED = re.compile(r"""(?:(?<!\w)|(?<=\b[bBrRfFuU])|(?<=\b[rR][bBfF])|(?<=\b[bBfF][rR]))'([^']*(?:'(?=\w)[^']*)*)(?:'|\Z)"""
                     r"""|"([^"]*)(?:"|\Z)""")
-"""What a quote opens, to its end or to the end of the line: an apostrophe inside a word opens nothing. It matches wherever it opens, so
-nothing is given back."""
+"""What a quote opens, to its end or to the end of the line: an apostrophe inside a word opens nothing. Each turn of the inner
+repetition begins with a quote, which the run before it cannot take, so a line is cut up in one way only."""
 NAMEABLE = re.compile(r"[\w.~/\[\]-]{0,120}")
 PLAIN = str.maketrans({"<": "(", ">": ")", '"': "'"})
 """A told line stands in double quotes and can neither end them nor open or close a tag."""
