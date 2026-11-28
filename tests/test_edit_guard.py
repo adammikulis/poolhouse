@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -168,8 +171,11 @@ def test_a_corrupt_index_is_rebuilt_rather_than_believed(tree, tmp_path):
     for stale in ("index.json",):
         (cache / stale).write_text("{not json", encoding="utf-8")
     assert "has the same body" in run(write(tree, "three.py", RENAMED), cache=cache)[1]
-    for held in cache.glob("*.json"):
-        held.write_text("{not json", encoding="utf-8")
+    kept = list(cache.glob("*.jsonl"))
+    assert kept
+    for held in kept:
+        held.write_text("{not json\n[1]\n{}\n{\"cut", encoding="utf-8")
+    assert "has the same body" in run(write(tree, "three.py", RENAMED), cache=cache)[1]
     assert "has the same body" in run(write(tree, "three.py", RENAMED), cache=cache)[1]
 
 
@@ -306,3 +312,82 @@ def test_an_edit_that_grows_an_over_limit_file_is_reported(tree, tmp_path):
                      cache=tmp_path / "cache")
     assert code == ALLOWED
     assert f"the limit is {FILE_LIMIT}" in said
+
+
+def counted(tree: Path, given: dict, cache: Path, monkeypatch) -> tuple[list[str], str]:
+    """The tree's modules one run of the guard parsed, once per parse, and what it found."""
+    loader = importlib.machinery.SourceFileLoader("_poolhouse_counted_edit_guard", str(GUARD))
+    guard = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(guard)
+    held = {path.read_text(encoding="utf-8"): path.name for path in (tree / "src").rglob("*.py")}
+    parsed: list[str] = []
+    real = ast.parse
+
+    def parse(source, *args, **kwargs):
+        text = source.decode() if isinstance(source, bytes) else source
+        if text in held:
+            parsed.append(held[text])
+        return real(source, *args, **kwargs)
+
+    findings: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(ast, "parse", parse)
+        patch.setenv("POOLHOUSE_GUARD_CACHE", str(cache))
+        guard.check("Write", given, findings)
+    return parsed, "\n".join(findings)
+
+
+def many(tree: Path, count: int = 12) -> set[str]:
+    """Adds modules to the tree and returns every module name in it."""
+    for i in range(count):
+        (tree / "src" / "poolhouse" / f"m{i}.py").write_text(
+            f"def f{i}(a):\n    b = a + {i}\n    return b\n", encoding="utf-8")
+    return {path.name for path in (tree / "src").rglob("*.py")}
+
+
+def test_only_a_file_whose_content_changed_is_parsed_again(tree, tmp_path, monkeypatch):
+    names, cache, src = many(tree), tmp_path / "cache", tree / "src" / "poolhouse"
+    given = write(tree, "three.py", RENAMED)
+    parsed, said = counted(tree, given, cache, monkeypatch)
+    assert set(parsed) == names and "src/poolhouse/one.py:4" in said
+    (index,) = cache.glob("*.jsonl")
+    before = index.read_bytes()
+    (src / "m3.py").write_text("def other(a):\n    return a\n", encoding="utf-8")
+    parsed, said = counted(tree, given, cache, monkeypatch)
+    assert set(parsed) == {"m3.py"} and len(parsed) <= 2
+    assert "src/poolhouse/one.py:4" in said
+    after = index.read_bytes()
+    assert after.startswith(before) and after[len(before):].count(b"\n") == 1, "one file's rows are written"
+    os.utime(src / "m4.py", ns=(1, 1))
+    assert counted(tree, given, cache, monkeypatch)[0] == []
+    (src / "one.py").rename(src / "moved.py")
+    assert "src/poolhouse/moved.py:4" in counted(tree, given, cache, monkeypatch)[1]
+    (src / "moved.py").unlink()
+    assert "same body" not in counted(tree, given, cache, monkeypatch)[1]
+
+
+def test_another_checkout_does_not_parse_what_one_already_has(tree, tmp_path, monkeypatch):
+    many(tree)
+    cache, second = tmp_path / "cache", tmp_path / "second"
+    counted(tree, write(tree, "three.py", RENAMED), cache, monkeypatch)
+    shutil.copytree(tree / "src", second / "src")
+    (second / "src" / "poolhouse" / "m5.py").write_text("def new(a):\n    return a\n", encoding="utf-8")
+    parsed, said = counted(second, write(second, "three.py", RENAMED), cache, monkeypatch)
+    assert set(parsed) == {"m5.py"} and "src/poolhouse/one.py:4" in said
+
+
+def test_an_edit_that_touches_no_routine_indexes_nothing(tree, tmp_path, monkeypatch):
+    many(tree)
+    parsed, said = counted(tree, write(tree, "three.py", "ADDED = 1\n"), tmp_path / "cache", monkeypatch)
+    assert (parsed, said) == ([], "") and not (tmp_path / "cache").exists()
+
+
+def test_the_index_of_a_checkout_nobody_edits_is_deleted(tree, tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    old, recent = cache / "0123.json", cache / "4567.jsonl"
+    for held in (old, recent):
+        held.write_text("{}\n", encoding="utf-8")
+    os.utime(old, ns=(1, 1))
+    run(write(tree, "three.py", RENAMED), cache=cache)
+    assert not old.exists() and recent.exists()
