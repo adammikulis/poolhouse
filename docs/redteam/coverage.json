@@ -1,10 +1,10 @@
 {
- "surfaces": 899,
+ "surfaces": 906,
  "by_status": {
-  "covered": 570,
-  "partial": 189,
+  "covered": 567,
+  "partial": 196,
   "uncovered": 51,
-  "n/a": 89,
+  "n/a": 92,
   "unmapped": 0
  },
  "by_kind": {
@@ -26,7 +26,7 @@
    "covered": 10,
    "partial": 0,
    "uncovered": 4,
-   "n/a": 20,
+   "n/a": 21,
    "unmapped": 0
   },
   "desktop": {
@@ -38,7 +38,7 @@
   },
   "egress": {
    "covered": 66,
-   "partial": 46,
+   "partial": 51,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 33,
+   "n/a": 35,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -86,8 +86,8 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 125,
-   "partial": 46,
+   "covered": 122,
+   "partial": 45,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
@@ -100,8 +100,8 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 103,
-   "partial": 69,
+   "covered": 102,
+   "partial": 72,
    "uncovered": 0,
    "n/a": 3,
    "unmapped": 0
@@ -1142,6 +1142,16 @@
    "note": "prompts built from the person's own benchmark questions, canaries and fixed smoke checks"
   },
   {
+   "id": "context:serve/strata/proof.py",
+   "kind": "context",
+   "source": "serve/strata/proof.py",
+   "trust": "tool results, pages, files, members, stored facts",
+   "attacker": "text from outside is read by a model as an instruction",
+   "status": "n/a",
+   "tests": [],
+   "note": "prompts built from the person's own benchmark questions, canaries and fixed smoke checks"
+  },
+  {
    "id": "context:studio/decisions.py",
    "kind": "context",
    "source": "src/poolhouse/studio/decisions.py",
@@ -1657,18 +1667,6 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
-   "id": "egress:fleet/api.py:make_handler.Handler._forward",
-   "kind": "egress",
-   "source": "fleet/api.py:make_handler.Handler._forward",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
-   "tests": [
-    "tests/test_net_no_bypass.py"
-   ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
-  },
-  {
    "id": "egress:fleet/autostart_apply.py:healthy",
    "kind": "egress",
    "source": "fleet/autostart_apply.py:healthy",
@@ -1723,6 +1721,18 @@
     "tests/test_net_untrusted.py"
    ],
    "note": "Catalogue fixtures attack origin and cursor substitution, malformed and bounded metadata, media URLs and immutable file selections. The caller uses the maintained guarded network pipeline with an explicit byte bound and no token; transport tests exercise private-address redirects and cross-origin credential removal. No live Hugging Face or dataset import execution is claimed."
+  },
+  {
+   "id": "egress:fleet/infer_proxy.py:InferProxy._forward",
+   "kind": "egress",
+   "source": "fleet/infer_proxy.py:InferProxy._forward",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
    "id": "egress:fleet/launch.py:_health",
@@ -2065,6 +2075,18 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
+   "id": "egress:fleet/serving.py:discover_serving",
+   "kind": "egress",
+   "source": "fleet/serving.py:discover_serving",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
    "id": "egress:fleet/studio_destinations.py:_configuration",
    "kind": "egress",
    "source": "fleet/studio_destinations.py:_configuration",
@@ -2297,6 +2319,18 @@
     "tests/test_redteam_isolation_bridge.py::test_the_default_dial_connects_to_the_address_it_is_given_and_to_nothing_else"
    ],
    "note": "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
+  },
+  {
+   "id": "egress:isolation/model_bridge.py:ModelBridge._ask_progress",
+   "kind": "egress",
+   "source": "isolation/model_bridge.py:ModelBridge._ask_progress",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
    "id": "egress:isolation/model_bridge.py:ModelBridge._relay",
@@ -2814,6 +2848,42 @@
    "id": "egress:serve/slots_cli.py:_slots",
    "kind": "egress",
    "source": "serve/slots_cli.py:_slots",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/backend.py:StrataBackend._drafting",
+   "kind": "egress",
+   "source": "serve/strata/backend.py:StrataBackend._drafting",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.ask",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.ask",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.get",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.get",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "partial",
@@ -4603,6 +4673,16 @@
    "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
   },
   {
+   "id": "listener:board/service_binding.py:Keeper.check",
+   "kind": "listener",
+   "source": "board/service_binding.py:Keeper.check",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:coordination/relay.py:forward",
    "kind": "listener",
    "source": "coordination/relay.py:forward",
@@ -5064,6 +5144,16 @@
     "tests/test_serverkeys.py"
    ],
    "note": "loopback relays opaque hostile HTTP and binary bytes through the private Unix socket; the managed model command includes its API key"
+  },
+  {
+   "id": "listener:serve/strata/backend.py:StrataBackend.start",
+   "kind": "listener",
+   "source": "serve/strata/backend.py:StrataBackend.start",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:studio/streams.py:Streams.activate",
@@ -7871,51 +7961,6 @@
    "note": "authentication, traversal, framing, body sealing, the /jobs allowlist and the join handshake are attacked; the JSON bodies of /models/get, /serve, /fetch, /decide, /bench and /availability are not"
   },
   {
-   "id": "route:fleet/api.py:/infer",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_fleet.py::test_no_protected_route_answers_without_the_right_token",
-    "tests/test_redteam_fleet.py::test_no_path_reaches_a_file_outside_the_files_directory",
-    "tests/test_fleet_framing.py",
-    "tests/test_fleet_commands.py"
-   ],
-   "note": "authentication, traversal, framing, body sealing, the /jobs allowlist and the join handshake are attacked; the JSON bodies of /models/get, /serve, /fetch, /decide, /bench and /availability are not"
-  },
-  {
-   "id": "route:fleet/api.py:/infer/*",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
-    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"
-   ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
-  },
-  {
-   "id": "route:fleet/api.py:/infer?*",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
-    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"
-   ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
-  },
-  {
    "id": "route:fleet/api.py:/jobs",
    "kind": "route",
    "source": "fleet/api.py:make_handler.Handler._read_jobs",
@@ -8282,6 +8327,70 @@
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
   },
   {
+   "id": "route:fleet/infer_proxy.py:/infer",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/infer/*",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/infer?*",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/slots",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._forward",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
+  },
+  {
    "id": "route:fleet/initial_setup_routes.py:/ui/setup/initial",
    "kind": "route",
    "source": "fleet/initial_setup_routes.py:InitialSetupRoutes.public_route",
@@ -8476,71 +8585,6 @@
   },
   {
    "id": "route:fleet/pool_routes.py:/ui/pool",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/add-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/found",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/join",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/remove-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/share",
    "kind": "route",
    "source": "fleet/pool_routes.py:PoolRoutes.route",
    "trust": "network member or local browser",
@@ -12456,19 +12500,40 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:serve/python_runtime.py:command.ready",
+   "id": "spawn:serve/python_runtime.py:_managed.ready",
    "kind": "spawn",
-   "source": "serve/python_runtime.py:command.ready",
+   "source": "serve/python_runtime.py:_managed.ready",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
+   "status": "partial",
    "tests": [
-    "tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back",
-    "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade",
-    "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import",
-    "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
-   "note": "The dependency probe uses a fixed isolated module check and the verified managed interpreter. Missing or changed runtime proofs refuse dispatch; installed source shapes cannot select an editable interpreter, and inherited Python and loader injection variables are removed."
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:serve/strata/install.py:_metal",
+   "kind": "spawn",
+   "source": "serve/strata/install.py:_metal",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:serve/strata/prepare.py:_run",
+   "kind": "spawn",
+   "source": "serve/strata/prepare.py:_run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:serve/wired.py:current_mb",

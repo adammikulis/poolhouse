@@ -306,11 +306,11 @@ tests = ["tests/test_studio_device_http.py", "tests/test_studio_execution.py", "
 note = "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
 
 [[group]]
-match = ["route:fleet/api.py:/infer/*", "route:fleet/api.py:/infer[?]*"]
+match = ["route:fleet/infer_proxy.py:/infer", "route:fleet/infer_proxy.py:/infer/*", "route:fleet/infer_proxy.py:/infer[?]*", "route:fleet/infer_proxy.py:/slots"]
 status = "covered"
-count = 2
-tests = ["tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token", "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused", "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host", "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"]
-note = "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
+count = 4
+tests = ["tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token", "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused", "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host", "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised", "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text"]
+note = "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, and answer a /slots read with capacity numbers and none of a slot's text."
 
 [[group]]
 match = ["route:fleet/studio_routes.py:/ui/studio/destinations*", "route:fleet/studio_routes.py:/ui/studio/deliveries*"]
