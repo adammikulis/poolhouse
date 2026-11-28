@@ -59,16 +59,12 @@ ORG_KINDS = ("org", "organisation", "organization", "customer", "company", "spon
              "funder", "partner")
 TOPIC_KINDS = ("topic", "skill", "subject", "interest")
 
-# Relations that mean "these two do things together", "one answers to the other", and "this
-# person is in that group". A community has none of the second; the sampler only ever uses
-# what it finds.
+# Relations that mean "these two do things together" and "one answers to the other". A
+# community has none of the second; the sampler only ever uses what it finds.
 MEMBER = frozenset({"works_with", "now_works_with", "collaborates_with", "pairs_with",
                   "co_authors", "reviews_for", "co_maintains"})
 UPWARD = frozenset({"reports_to", "advised_by", "supervised_by", "mentored_by", "managed_by"})
 DOWNWARD = frozenset({"manages", "advises", "supervises", "mentors", "leads"})
-MEMBERSHIP = frozenset({"member_of", "part_of", "in", "belongs_to", "works_in", "moderates",
-                        "leads", "maintains", "studies_in", "volunteers_with", "sits_on",
-                        "chairs", "runs", "joined", "moved_to", "works_on", "contributes_to"})
 
 
 @dataclass(frozen=True)
