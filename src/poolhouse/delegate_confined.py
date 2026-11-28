@@ -2,8 +2,9 @@
 
 A platform with a sandbox runs every delegate here, in the confined stage of its folder behind a proved profile (`poolhouse.isolation`). One that
 edits has a shell; the launcher publishes its change but what it refuses at once (`.git`, tools' settings, credentials, links that lead out). Each
-reaches its lead by two tools over the session bridge (`ask`, `note`). A run that ends in an error, reaches its limit of turns, runs without
-poolhouse's plugin (`poolhouse.opencode`) or shows no progress for `NO_PROGRESS_S` publishes nothing more: its changes are kept as a patch.
+reaches its lead by two tools over the session bridge (`ask`, `note`). A run that ends in an error, reaches a limit of turns the lead named or
+runs without poolhouse's plugin (`poolhouse.opencode`) publishes nothing more: its changes are kept as a patch. One that shows no progress for
+`NO_PROGRESS_S`, or goes in circles, is ended and asked where it is (`poolhouse.delegate_resume`); with no self-check to judge that, it has failed.
 
 A self-checked delegate (`poolhouse.delegate_review`) holds that confinement and publishes nothing from it, not at a turn the box says has ended,
 until a reviewer accepts. Each review, fix and continuation (`poolhouse.delegate_resume`) is a confinement of its own over the same project, given
@@ -17,7 +18,6 @@ import contextlib
 import json
 import os
 import queue
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -251,6 +251,7 @@ class Stream:
         self.tokens = dict.fromkeys(("input", "output", "reasoning", "read", "write"), 0)
         self.turns, self.finished, self.model_s = 0, 0, 0.0
         self.tool, self.reason, self.error, self.session = "", "", "", ""
+        self.circles = delegate_resume.Circles()
 
     def looked(self, with_model: bool, seconds: float, look: prompt_watch.Look | None = None) -> None:
         """Take in one look at the model server: whether a request is with it, the seconds since the last look and what the bridge knows of the
@@ -280,6 +281,7 @@ class Stream:
         elif kind == "tool_use":
             self.tool = str(part.get("tool") or "")
             self.ran(part)
+            self.circles.take(part)
         elif kind == "step_finish":
             self._spent(part)
         elif kind == "error":
@@ -591,7 +593,7 @@ class _Boxed:
                 return opencode.UNGUARDED
             if ask.max_turns is not None and stream.reason == "tool-calls" and stream.finished >= ask.max_turns:
                 return f"the run reached its limit of {ask.max_turns} turn(s) with more to do, so it was ended"
-            return ""
+            return stream.circles.why
 
         hooks.moved = progress
         reach = _reach(rec, bridge)
@@ -636,7 +638,7 @@ class _Boxed:
             yield _Opened(box, go, hooks)
 
     def _ran(self, ask: delegate_review.Pass, opened: _Opened, before: Callable[[], None] = lambda: None) -> delegate_review.Ran:
-        """Run the pass in its open confinement and keep it in the record, however it ended; the conversation of one broken off is held."""
+        """Run the pass in its open confinement and keep it in the record, however it ended; the conversation a later session takes up is held."""
         began = time.time()
         try:
             ran = opened.go(before)
@@ -647,13 +649,9 @@ class _Boxed:
         self.used.append(ran.answer.spent)
         if ask.phase != "review":
             self.last = ran.answer
-        if ran.broke:
-            shutil.rmtree(self.talk / "data", ignore_errors=True)
-            try:
-                delegate_resume.carry_conversation(opened.box.home / "data", self.talk / "data")
-            except OSError as why:
-                self.say(f"the conversation could not be held: {why}")
-                ran = delegate_review.Ran(replace(ran.answer, spent=replace(ran.answer.spent, session_id="")), ran.calls, ran.broke)
+        if delegate_resume.keeps(ask, ran):
+            opened.box.end_processes()   # nothing of a run that was ended still writes what is held, or asks the model
+            ran = delegate_resume.hold(delegate_resume.held_at(self.talk, ask), opened.box.home / "data", ran, self.say)
         delegate_review.noted(self.rec.name, ask, ran, began)
         return ran
 
@@ -699,8 +697,8 @@ class _Boxed:
     def _beside(self, ask: delegate_review.Pass) -> delegate_review.Ran:
         """One run of a pass in a confinement of its own that publishes nothing, on the project with the held change and, for a continuation, the
         conversation it takes up. A review is given no change of an instruction or settings file, so none of the work's own words instruct it. The
-        changes of any other pass are carried into the held stage when it ends without an error or is broken off from outside. A pass whose
-        confinement cannot be made failed."""
+        changes of any other pass are carried into the held stage when it ends without an error, is broken off from outside or is ended for going
+        nowhere. A pass whose confinement cannot be made failed."""
         reviewing = ask.phase == "review"
         helper = SimpleNamespace(name=f"{self.rec.name}.{ask.phase}{ask.round}.{ask.attempt}", parent=getattr(self.mine, "parent", None))
         try:
@@ -716,13 +714,13 @@ class _Boxed:
                     if left := delegate_candidate.carry(changes, captured.directory, Path(box.profile.stage)):
                         raise RuntimeError(f"{len(left)} changed file(s) could not be carried into this pass's copy of the project")
                     if ask.session:
-                        delegate_resume.carry_conversation(self.talk / "data", box.home / "data")
+                        delegate_resume.carry_conversation(delegate_resume.held_at(self.talk, ask), box.home / "data")
                     start.append(delegate_candidate.staged(box)[0])
 
                 ran = self._ran(ask, opened, before)
                 if not reviewing:
                     self.tried = self.tried or ran.answer.tried
-                if not reviewing and start and (ran.broke or not ran.answer.is_error):
+                if not reviewing and start and (ran.broke or delegate_resume.stuck(ran) or not ran.answer.is_error):
                     after, _made = delegate_candidate.staged(box)
                     delta = delegate_candidate.changed(start[0], after)
                     if left := delegate_candidate.carry(delta, after.directory, Path(self.box.profile.stage)):
