@@ -52,6 +52,8 @@ pub mod notes;
 pub mod owned_process;
 #[cfg(unix)]
 pub mod review_helper;
+#[cfg(windows)]
+pub mod windows_supervisor;
 pub mod notice;
 pub mod join_code;
 pub mod peer;
