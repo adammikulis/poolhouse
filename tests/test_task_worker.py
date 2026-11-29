@@ -115,14 +115,12 @@ def test_pi_worker_is_accepted_and_waits_for_a_allocation(board, monkeypatch, tm
 
 
 def test_worker_replays_pending_events_before_looking_for_new_tasks(board, monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
     agent = la.load(board.base, 'native-worker')
     la.save(board.base, replace(agent, harness='pi'))
     stop = tmp_path / 'stop'
     calls = []
     monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
-    monkeypatch.setattr(task_worker.task_runtime, 'delivery', lambda *_: SimpleNamespace(flush=lambda: calls.append('flush')))
+    monkeypatch.setattr(task_worker.task_runtime, 'recover', lambda *_: calls.append('flush'))
     monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
     monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
     monkeypatch.setattr(task_worker, 'assigned', lambda *_: calls.append('assigned'))
@@ -176,3 +174,14 @@ def test_a_drain_request_is_recorded_without_stopping_the_process(board):
     assert result['state'] == 'draining'
     assert la.drain_file(board.base, 'native-worker').exists()
     assert not la.stop_file(board.base, 'native-worker').exists()
+
+
+def test_another_live_worker_cannot_recover_the_same_agents_work(board, monkeypatch, tmp_path):
+    from poolhouse.lock import Busy, only_one
+
+    path = la.folder(board.base) / 'native-worker.worker.lock'
+    stop = tmp_path / 'stop'
+    stop.touch()
+    monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
+    with only_one(path), pytest.raises(Busy):
+        task_worker.run(board.base, 'native-worker')

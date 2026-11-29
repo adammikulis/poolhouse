@@ -55,3 +55,38 @@ def test_a_failure_during_an_outage_is_queued_for_reconnection(board, monkeypatc
     assert result['state'] == 'pending_sync'
     events = task_runtime.delivery(board.child, board.base).outbox.pending()
     assert events[-1]['operation'] == 'block' and events[-1]['payload']['reason'] == 'Tool failed'
+
+
+def test_unverified_submission_is_retained_for_reconciliation(board, monkeypatch):  # noqa: F811
+    def send(_self, event):
+        return {'event_id': event['event_id'], 'status': 'unverified', 'receipt_id': 'stored'}
+    monkeypatch.setattr(Tasks, 'event', send)
+    def run(_task, _context):
+        return {'summary': 'Completed', 'artifacts': {'report.md': 'a' * 64},
+                'checks': [{'name': 'Done', 'passed': True}]}
+    result = task_runtime.execute(board.child, board.base, board.task['id'], board.allocation['allocation_id'], run)
+    assert result['state'] == 'unverified'
+    assert not task_runtime.delivery(board.child, board.base).outbox.pending()
+
+
+def test_worker_recovers_a_completed_turn_without_running_the_harness(board):  # noqa: F811
+    from pathlib import Path
+
+    from poolhouse.workspace import task_worktrees
+
+    tasks = Tasks(board.child)
+    run_id = tasks.claim(board.task['id'], board.allocation['allocation_id'])['id']
+    scope = task_worktrees.activate(board.child, tasks.get(board.task['id']))
+    state = {'phase': 'turn_finished', 'project': str(Path(scope['project']).resolve())}
+    queue = task_runtime.delivery(board.child, board.base)
+    queue.record(board.task['id'], run_id, {'operation': 'checkpoint', 'payload': {'summary': 'Done'}, 'evidence': []},
+                 boundary=state)
+    calls = []
+    def prepare(task, project, snapshot):
+        calls.append((task['id'], str(project), snapshot['phase']))
+        return {'summary': 'Recovered', 'artifacts': {'report.md': 'a' * 64}, 'checks': [{'name': 'Done', 'passed': True}]}
+    task_runtime.recover(board.child, board.base, prepare)
+    assert calls == [(board.task['id'], state['project'], 'turn_finished')]
+    assert board.board.get(board.task['id'])['proposal']['summary'] == 'Recovered'
+    task_runtime.recover(board.child, board.base, prepare)
+    assert len(calls) == 1

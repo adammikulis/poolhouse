@@ -99,3 +99,11 @@ def test_receipt_requires_durable_node_entry_id(tmp_path):
     with pytest.raises(ValueError, match='receipt'):
         box.replay(lambda item: {'event_id': item['event_id'], 'status': 'applied'})
     assert box.pending() == [event('one')]
+
+
+def test_recovery_lists_only_latest_boundary_per_run_and_agent(tmp_path):
+    box = Outbox(tmp_path / 'outbox')
+    box.checkpoint(event('one'), {'phase': 'running'})
+    box.checkpoint(event('two'), {'phase': 'turn_finished'})
+    box.checkpoint(event('other', agent='other'), {'phase': 'running'})
+    assert box.boundaries('board', 'agent') == [{'task': 'task', 'run': 'run', 'state': {'phase': 'turn_finished'}}]
