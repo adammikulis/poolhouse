@@ -126,22 +126,21 @@ and sends them to, the members a person vouched for, with nothing to turn on.
 
 ## Letting the Mac run tests on this device
 
-Nothing to do when this device is a member of the Mac's secure pool (it founded it or joined with a code or a tap): the Mac's session
-can run a checkout's tests here as this user. The Windows and WSL sides are separate pool devices: each is its own member, with its own
-node, mode and checkout, and a WSL device that is not in the pool takes nothing.
+Nothing to do when this device is a member of the Mac's pool (it founded it or joined with a code or a tap), with one exception: **native
+Windows takes no received test run yet**, because it has no sandbox that keeps a run from reading this device's keys and credentials
+(docs/test-farm.md, "A received run is boxed, or not taken"). A Windows device still sends its own runs to the Mac (`scripts/test TIER --on MAC`);
+a WSL or Linux device takes none until it has a fence. The Windows and WSL sides are separate pool devices, each with its own node and checkout.
 
 1. Have Python 3.13 on this device (`python --version`; Windows: `py -3.13 --version`; WSL and Linux: `python3.13
    --version`). If it is missing, install it (Windows: `winget install Python.Python.3.13`; WSL: the distribution's
    package or pyenv) and give it the test dependencies the way this device already installs Poolhouse (`AGENTS.md`). The node runs shards
    on the interpreter that started it, and on this checkout.
-2. Ask the Mac's agent to run `poolhouse test-devices` and then `scripts/test all tests/test_x.py --on THIS_DEVICE`;
-   the result comes back to the Mac's session, and a `test-result` message is on the board.
-3. To ask first, or stop, at this device, with that Python and `PYTHONPATH=src` (Windows: `py -3.13 -m ...` with `$env:PYTHONPATH="src"`):
-   `python -m poolhouse.testfarm.consent gated --from MAC_NAME` takes tests only from the devices named (`MAC_NAME` is the Mac's name in
-   `poolhouse test-devices`, or its fingerprint; to add or remove one later `allow NAME` or `deny NAME`); `off` takes none; `on` is the default
-   again, with `--python PATH` for a Python 3.13 that is not the one that started the node. It takes effect on the next upload; a run
-   already going is ended when the sender is no longer taken, or cancelled from the Mac. Everything is in the pool board's audit entries.
+2. Send from here: `poolhouse test-devices`, then `scripts/test all tests/test_x.py --on MAC`; the result comes back to this session, and a
+   `test-result` message is on the board. No grant is needed.
+3. To opt this device out of sending and taking: `python -m poolhouse.testfarm.consent off`; `on` takes it back; `--python PATH` names a
+   Python 3.13 other than the one that started the node. It takes effect on the next upload; a run going is ended when the sender is no
+   longer taken. Everything is in the pool board's audit entries.
 
 Failures say what to do: `Python 3.13 is missing` (install it; `consent on --python PATH`), `test shards are off on this
-device` (`consent on`), `this device asks its person before taking tests` (`consent allow NAME`), `this device's CPU slots are in use`
+device` (`consent on`), `this device cannot yet box a received test run` (that device takes none; send from it instead), `this device's CPU slots are in use`
 (wait), `no other active device ... is called` (the name in `poolhouse test-devices`).

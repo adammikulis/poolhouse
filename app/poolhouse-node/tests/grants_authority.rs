@@ -106,13 +106,3 @@ fn a_non_admin_approval_cannot_write_a_grant_that_deletes_a_file() {
     assert!(code(&deleted) == "denied" && intact, "decision={decided}; delete={deleted}; bytes_intact={intact}");
 }
 
-#[test]
-fn an_enrolled_non_admin_cannot_persist_a_consent_change() {
-    let mut rig = Governed::new();
-    let path = rig.node.dir.join("shards.json");
-    assert!(!path.exists());
-    let issued = rig.issue("g-00000000000000a3", "shard_consent", "*", false);
-    // Setting the mode writes a durable actor/time record; no interpreter or compute is started.
-    let changed = req(&mut rig.node, "shard_consent", "", &rig.token, json!({"mode":"off"}));
-    assert!(code(&changed) == "denied" && !path.exists(), "issue={issued}; consent={changed}; file_written={}", path.exists());
-}

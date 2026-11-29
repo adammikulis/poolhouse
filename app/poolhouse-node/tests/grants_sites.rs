@@ -14,8 +14,6 @@ fn sites() -> Vec<(&'static str, &'static str, Value, &'static str)> {
         ("add_device", "", json!({}), "add_device"),
         ("join_pool", "", json!({"host": "127.0.0.1", "port": 9, "passphrase": "x"}), "join_pool"),
         ("sync_now", "", json!({}), "sync_now"),
-        ("shard_call", "", json!({"device": "nobody", "op": "shard_caps"}), "shard_call"),
-        ("shard_consent", "", json!({"mode": "off"}), "shard_consent"),
         ("device_trust", "demo", json!({"device": "ab".repeat(32), "trusted": false}), "device_trust"),
         ("task_mode", "demo", json!({"mode": "strict"}), "task_authority"),
     ]

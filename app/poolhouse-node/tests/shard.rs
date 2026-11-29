@@ -111,6 +111,9 @@ fn rig() -> Rig {
     std::fs::write(executor.join("shard_exec.py"), "# the stub never reads this\n").unwrap();
     let (a, b) = (device(), device());
     a.join_with_code(&b);
+    for dev in [&a, &b] {
+        dev.node.lock().unwrap().shard_places.boxed = true; // the stub stands for the fenced run a device that can box would start
+    }
     Rig { a, b, tools }
 }
 
@@ -215,7 +218,6 @@ fn the_requester_is_the_certificate_never_a_field_of_the_request() {
     let c = device();
     rig.a.join_with_code(&c);
     rig.b.know(&c);
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"allow": [c.fp()]}));
     let mut other = PeerClient::connect(&c.net.me, rig.b.addr(), Some(&rig.b.fp())).unwrap();
     {
         assert!(other.call(&json!({"op": "shard_caps"})).is_ok(), "c is a member of b's record by now");
@@ -404,7 +406,7 @@ fn kit_identity(seed: u8) -> Identity {
     poolhouse_node::cert::load_or_create(dir.path(), &kit::key(seed)).unwrap()
 }
 
-// -- the allowed list ---------------------------------------------------------
+// -- who is taken -------------------------------------------------------------
 
 /// A third device joined into b's pool, and a client of b as it.
 fn member_of_b(rig: &Rig) -> (Dev, PeerClient) {
@@ -415,14 +417,14 @@ fn member_of_b(rig: &Rig) -> (Dev, PeerClient) {
 }
 
 #[test]
-fn a_member_that_is_not_allowed_by_a_gated_device_is_refused_every_op_but_the_question_and_the_refusal_is_on_the_board() {
+fn a_device_that_is_turned_off_refuses_every_op_but_the_question_and_the_refusal_is_on_the_board_once_for_a_burst() {
     let rig = rig();
     rig.enable();
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "gated", "allow": [rig.a.fp()]}));
     let (_c, mut client) = member_of_b(&rig);
+    rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "off"}));
     let caps = client.call(&json!({"op": "shard_caps"})).unwrap();
     assert_eq!((caps["accepts"].clone(), caps["allowed"].clone()), (json!(false), json!(false)));
-    assert!(caps["reason"].as_str().unwrap().contains("consent allow"), "{caps}");
+    assert!(caps["reason"].as_str().unwrap().contains("consent on"), "{caps}");
     for req in [json!({"op": "shard_put", "id": id(60), "offset": 0, "data": "00"}), json!({"op": "shard_status", "id": id(60)}),
                 json!({"op": "shard_cancel", "id": id(60)}), json!({"op": "shard_start", "id": id(60)}), json!({"op": "shard_put"})] {
         assert!(matches!(client.call(&req), Err(Error::Denied(_))), "{req}");
@@ -431,46 +433,29 @@ fn a_member_that_is_not_allowed_by_a_gated_device_is_refused_every_op_but_the_qu
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
     let refused = trail.iter().filter(|e| e.fields.get("event").and_then(Value::as_str) == Some("shard_refused")).count();
     assert_eq!(refused, 1, "one entry for a burst");
-    assert_eq!(rig.ok("shard_caps", json!({}))["allowed"], true, "the allowed device is answered");
 }
 
 #[test]
-fn allowing_names_active_members_only_is_audited_and_denying_ends_the_runs() {
+fn turning_a_device_off_ends_the_runs_that_are_going() {
     let rig = rig();
     rig.enable();
-    let stranger = device();
-    let r = rig.b.call("shard_consent", "", &rig.b.token, json!({"allow": [stranger.fp()]}));
-    assert_eq!(r["error"]["code"], "invalid", "a device outside the pool cannot be allowed: {r}");
-    for bad in [json!(["xyz"]), json!("a"), json!([rig.b.fp()])] {
-        assert_eq!(rig.b.call("shard_consent", "", &rig.b.token, json!({"allow": bad}))["ok"], false);
-    }
-    assert_eq!(rig.b.call("shard_consent", "", "", json!({"deny": [rig.a.fp()]}))["error"]["code"], "denied", "a token is needed");
-    let (c, mut client) = member_of_b(&rig);
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"allow": [c.fp()]}));
-    assert_eq!(client.call(&json!({"op": "shard_status", "id": id(61)})).map_err(|e| e.code()), Err("invalid"), "allowed now");
-    let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
-    assert!(trail.iter().any(|e| e.fields.get("event").and_then(Value::as_str) == Some("shard_allow") && e.fields["detail"].as_str().unwrap().contains("demo/")), "who allowed whom is recorded");
     let tree = b"w".repeat(64);
     assert_eq!(rig.run(&id(62), &tree, "slow", &[], 600)["ok"], true);
     let dir = job_dir(&rig, &id(62));
     let (executor, child) = (pid_in(&dir, "executor.pid"), pid_in(&dir, "grandchild.pid"));
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"deny": [rig.a.fp()]}));
-    eventually("the denied device's run is ended", 30, || dead(executor) && dead(child));
+    rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "off"}));
+    eventually("the run of the device that is no longer taken is ended", 30, || dead(executor) && dead(child));
     assert_eq!(rig.code("shard_status", json!({"id": id(62)})), "denied");
 }
 
 #[test]
-fn putting_a_member_out_of_the_pool_takes_it_off_the_accept_list() {
+fn putting_a_member_out_of_the_pool_ends_its_tests_at_once() {
     let rig = rig();
     rig.enable();
     let (c, mut client) = member_of_b(&rig);
-    rig.b.ok("shard_consent", "", &rig.b.token, json!({"allow": [c.fp()]}));
-    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["allowed"], json!([c.fp()]));
+    assert_eq!(client.call(&json!({"op": "shard_status", "id": id(61)})).map_err(|e| e.code()), Err("invalid"), "a member is taken: it only lacks that shard");
+    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["accepts"].as_array().unwrap().len(), 2);
     rig.b.ok("member_remove", "", &rig.b.token, json!({"fingerprint": c.fp()}));
-    let left = rig.b.ok("shard_consent", "", "", json!({}));
-    assert_eq!(left["allowed"], json!([]), "the device put out of the pool is off the list");
-    assert_eq!(left["accepts"], json!([rig.a.fp()]), "and only the device still in the pool is taken");
-    assert!(client.call(&json!({"op": "shard_caps"})).is_err(), "and it is refused at its next request");
-    let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
-    assert!(trail.iter().any(|e| e.fields.get("event").and_then(Value::as_str) == Some("shard_allow") && e.fields["detail"].as_str().unwrap().contains("put out of the pool")));
+    assert_eq!(rig.b.ok("shard_consent", "", "", json!({}))["accepts"], json!([rig.a.fp()]), "only the device still in the pool is taken");
+    assert!(client.call(&json!({"op": "shard_caps"})).is_err(), "and the removed one is refused at its next request");
 }

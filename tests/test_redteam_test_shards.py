@@ -254,29 +254,11 @@ def session(device):
     return board_session.Session(device.client, "demo", device.token)
 
 
-def test_a_member_that_is_not_on_the_accept_list_of_a_gated_device_is_refused_every_op_but_the_question(pool, joiner):
-    """A device that asks first takes nobody's tests until a person names the device, however it joined."""
-    a, b, _shards, _tree = pool
-    enter(b, joiner)
-    b.call("shard_consent", token=b.token, mode="gated")
-    ours, fp_b = Shards(session(joiner)), member(a)["fingerprint"]
-    asked = ours.capability(fp_b)
-    assert asked["accepts"] is False and asked["allowed"] is False
-    for op, args in [("shard_put", {"id": GOOD_ID, "offset": 0, "data": "00"}), ("shard_start", start_request(b"x")),
-                     ("shard_status", {"id": GOOD_ID}), ("shard_cancel", {"id": GOOD_ID})]:
-        refused(ours, fp_b, op, "asks its person before taking tests", **args)
-    assert jobs_on(b) == 0
-
-
-def test_allowing_a_device_names_a_pool_member_and_never_everyone(pool, third):
+def test_the_one_switch_a_person_has_names_no_device_and_no_other_mode(pool):
+    """Being a member is the rule: there is no list to name a device in and no mode but on and off."""
     _a, b, _shards, _tree = pool
-    stranger = node_health.call(third.state, "pool_status")["fingerprint"]
-    with pytest.raises(NodeError, match="another active member"):
-        b.call("shard_consent", token=b.token, allow=[stranger])
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow=["*"])
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow="all")
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow=[node_health.call(b.state, "pool_status")["fingerprint"]])
-    assert b.call("shard_consent")["allowed"] == [], "no device is on the accept list until a person names one"
+    for params in ({"allow": ["f" * 64]}, {"deny": ["f" * 64]}, {"mode": "gated"}, {"mode": "all"}):
+        with pytest.raises(NodeError):
+            b.call("shard_consent", token=b.token, **params)
+    held = b.call("shard_consent")
+    assert held["mode"] == "on" and "allowed" not in held and "denied" not in held

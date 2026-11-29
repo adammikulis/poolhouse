@@ -137,8 +137,8 @@ def test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_
     for action in board_grants.DEFAULT_ACTIONS:
         assert action in out + err, "the exact list is printed"
     assert json.loads(out.strip().splitlines()[-1])["key_enrolled"] is True, "the device's key was made and enrolled on the way"
-    assert set(board_grants.DEFAULT_ACTIONS) == {"task_authority", "note_verify", "shard_call"}
-    assert "shard_consent" not in out and "sync_now" not in out, "what turns test shards on, and a sync, are granted by a person's own command"
+    assert set(board_grants.DEFAULT_ACTIONS) == {"task_authority", "note_verify"}
+    assert "sync_now" not in out, "a sync is granted by a person's own command"
     held = board_grants.listing(team.session(lead))
     assert sorted(g.action for g in held.grants) == sorted(board_grants.DEFAULT_ACTIONS)
     assert all(g.status == "live" and g.to["kind"] == "session" and g.to["name"] == lead.name for g in held.grants)
@@ -174,7 +174,7 @@ def test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherit
     assert code == 0, (out, err)
     lead_session, liar_session = team.session(lead), team.session(liar)
     assert lead_session.call("task_mode", mode="strict")["mode"] == "strict"
-    for method, params in (("task_mode", {"mode": "open"}), ("shard_consent", {"mode": "off"})):
+    for method, params in (("task_mode", {"mode": "open"}),):
         with pytest.raises(Denied):
             liar_session.call(method, **params)
     with pytest.raises(Denied):
@@ -188,7 +188,7 @@ def test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_doe
     code, out, err = setup(team, lead, "--days", "1")
     assert code == 0, (out, err)
     held = len(board_grants.listing(team.session(lead)).grants)
-    for argv in (["grants-setup", "--family", "claude"], ["grant", "shard_call", "--class", "claude", "--until", "1h"]):
+    for argv in (["grants-setup", "--family", "claude"], ["grant", "task_authority", "--class", "claude", "--until", "1h"]):
         code, out, err = run(team, *argv, who=lead)
         assert code == 2 and "registration is open" in out + err and "--i-understand-registration-is-open" in out + err, (argv, out, err)
     assert len(board_grants.listing(team.session(lead)).grants) == held

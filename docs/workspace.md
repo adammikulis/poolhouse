@@ -131,7 +131,7 @@ places of a project ([docs/node.md](node.md), "Standing grants", has the registr
 | `grants [--status S] [--mine]`, `grant-log [--limit N]` | any session: who holds which grant, its state, what it covers, when it ends and how often it was used; every issue, revocation and use |
 | `grant ACTION --to NAME [--with-subagents] --scope RESOURCE --until 30d [--uses N]` | a person at a terminal: allows an action to one session (`--class FAMILY` and `--account MODEL` need the options their refusal names) |
 | `revoke-grant ID` | a person at a terminal: ends a grant at once |
-| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`task_authority`, `shard_call`, and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
+| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`task_authority` and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
 | `person-proof`, `person-enroll --proof TEXT`, `person-unenroll --key FINGERPRINT` | a person at a terminal: carry a key to another device, put it on a node, take one off |
 | `rebind HARNESS SESSION` | optional, any terminal: takes a main session over now, to the terminal the command runs in (nothing is signed or tapped) |
 

@@ -25,7 +25,7 @@ from testfarm_tree import MARKERS, make_tree
 from testkit import on_device
 
 from poolhouse import features, node_supervise
-from poolhouse.fleet import shard_exec, shard_spec, shard_split, shard_tree
+from poolhouse.fleet import shard_box, shard_exec, shard_spec, shard_split, shard_tree
 from poolhouse.testfarm import consent, devices, ledger, report
 from poolhouse.testfarm.client import ShardError
 
@@ -299,20 +299,18 @@ def test_the_remote_tests_feature_is_gone_because_a_secure_pool_is_the_switch():
         features.enabled("remote-tests")
 
 
-@pytest.mark.parametrize("words", [[], ["allow"], ["deny"], ["on", "--from"], ["on", "--from", "--python"], ["off", "--from", "mac"], ["status", "mac"],
-                                   ["allow", "--json"], ["allow", "mac", "--bogus"], ["on", "extra"], ["--from", "mac"], ["on", "off"],
-                                   ["gated", "extra"], ["gated", "off"], ["off", "--python", "--repo"], ["status", "--from", "mac"]])
+@pytest.mark.parametrize("words", [[], ["allow"], ["deny"], ["gated"], ["allow", "mac"], ["on", "--from", "mac"], ["off", "--python", "/p"], ["status", "--repo", "/r"],
+                                   ["on", "--python"], ["on", "--python", "--repo"], ["on", "extra"], ["on", "off"], ["--python", "/p"], ["status", "mac"]])
 def test_the_consent_command_line_refuses_what_it_cannot_read(words, capsys):
     assert consent.options(words) is None and consent.run(words) == 2
     assert "usage:" in capsys.readouterr().out
 
 
-def test_the_consent_command_line_reads_devices_and_options():
-    got = consent.options(["on", "--from", "mac", "--from", "win", "--python", "/p", "--repo", "/r", "--json"])
-    assert got == {"action": "on", "python": "/p", "repo": "/r", "json": "1", "devices": ["mac", "win"]}
-    assert consent.options(["allow", "mac", "win"])["devices"] == ["mac", "win"] and consent.options(["deny", "mac"])["action"] == "deny"
-    assert consent.options(["gated", "--from", "mac"]) == {"action": "gated", "python": "", "repo": "", "json": "", "devices": ["mac"]}
-    assert consent.options(["off"])["action"] == "off" and consent.options(["status", "--json"])["json"] == "1"
+def test_the_consent_command_line_has_only_on_off_and_status():
+    assert consent.options(["on", "--python", "/p", "--repo", "/r", "--json"]) == {"action": "on", "python": "/p", "repo": "/r", "json": "1"}
+    assert consent.options(["off"]) == {"action": "off", "python": "", "repo": "", "json": ""}
+    assert consent.options(["status", "--json"])["json"] == "1"
+    assert not hasattr(consent, "fingerprints"), "no device is named: being a member of the pool is the rule"
 
 
 class RecordingNode:
@@ -326,8 +324,7 @@ class RecordingNode:
 
     def call(self, method, board, token, **params):
         self.asked.append({"method": method, **params})
-        return {"mode": params.get("mode", "on"), "python": "/py", "repo": "/repo", "allowed": params.get("allow", []), "denied": params.get("deny", []),
-                "accepts": [], "by": "", "at_ms": 0}
+        return {"mode": params.get("mode", "on"), "python": "/py", "repo": "/repo", "accepts": [], "by": "", "at_ms": 0}
 
 
 @pytest.fixture
@@ -342,28 +339,24 @@ def asked(monkeypatch):
     return node.asked
 
 
-def test_each_mode_is_one_call_to_the_node_and_a_person_names_an_interpreter_only_when_they_mean_to(asked, capsys):
-    for words in (["on"], ["gated", "--from", "mac"], ["off"], ["on", "--python", "/p", "--repo", "/r"], ["deny", "mac"], ["status"]):
+def test_each_word_is_one_call_to_the_node_and_a_person_names_an_interpreter_only_when_they_mean_to(asked, capsys):
+    for words in (["on"], ["off"], ["on", "--python", "/p", "--repo", "/r"], ["status"]):
         assert consent.run(words) == 0
     assert asked == [
         {"method": "shard_consent", "mode": "on"},
-        {"method": "shard_consent", "mode": "gated", "allow": ["a" * 64]},
         {"method": "shard_consent", "mode": "off"},
         {"method": "shard_consent", "mode": "on", "python": "/p", "repo": "/r"},
-        {"method": "shard_consent", "deny": ["a" * 64]},
         {"method": "shard_consent"},
     ], "`on` carries no interpreter of its own: the node takes the one that started it"
     assert "test shards: on" in capsys.readouterr().out
 
 
-def test_what_a_person_reads_names_the_mode_and_whose_tests_are_taken():
+def test_what_a_person_reads_names_whether_it_is_on_and_whose_tests_are_taken():
     names = {"a" * 64: "Mac", "b" * 64: "Windows PC"}
-    held = {"mode": "on", "python": "/py", "repo": "/repo", "allowed": [], "denied": [], "accepts": ["a" * 64, "b" * 64]}
-    assert consent.describe(held, names) == ("test shards: on, takes tests from the members a person vouched for in a secure pool: "
-                                             "takes tests from 2 device(s): Mac, Windows PC (python /py, checkout /repo)")
-    assert "takes tests only from the devices a person allowed: takes tests from no device" in consent.describe({**held, "mode": "gated", "accepts": []}, names)
+    held = {"mode": "on", "python": "/py", "repo": "/repo", "accepts": ["a" * 64, "b" * 64]}
+    assert consent.describe(held, names) == "test shards: on, takes tests from 2 device(s): Mac, Windows PC (python /py, checkout /repo)"
+    assert consent.describe({**held, "accepts": []}, names) == "test shards: on, takes tests from no device (python /py, checkout /repo)"
     assert consent.describe({**held, "mode": "off", "accepts": []}, names) == "test shards: off here, takes tests from no device"
-    assert consent.describe({**held, "denied": ["b" * 64]}, names).count("refused: Windows PC") == 1
 
 
 def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on():
@@ -372,9 +365,13 @@ def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on
     assert words[2] == "--shard-repo" and Path(words[3]) == ROOT and (Path(words[3]) / "src/poolhouse/fleet/shard_exec.py").is_file()
 
 
-def test_everyone_is_not_a_device_to_allow():
-    with pytest.raises(ShardError, match="one by one"):
-        consent.fingerprints(["all"])
+def test_a_device_says_it_boxes_a_received_run_only_where_it_has_a_fence(monkeypatch):
+    """The node takes no test run from anybody unless it was started with `--shard-boxed`; only macOS has the fence (`isolation.test_fence`)."""
+    if sys.platform != "darwin":
+        assert shard_box.boxes() is False and shard_box.open_box(Path(".")) is None
+        assert "--shard-boxed" not in node_supervise.shard_places()
+    monkeypatch.setattr(shard_box, "_fence", lambda: object())
+    assert shard_box.boxes() is True and "--shard-boxed" in node_supervise.shard_places()
 
 
 def test_test_devices_help_names_its_arguments(capsys):

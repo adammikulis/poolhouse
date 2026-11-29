@@ -827,7 +827,7 @@ impl Net {
             let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
             return self.join_request_admitted(c,peer,&effect);
         }
-        if c.method=="shard_call" { return self.shard_call(c,peer); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
+        if c.method=="shard_call" { return self.shard_call(c); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
         Err(Error::Invalid("unknown network method".into()))
     }
 
@@ -886,7 +886,7 @@ impl Net {
     /// Pass one shard op to the pool member named by ``device`` (a name or a fingerprint). The
     /// node adds `op` and `by` (the session behind the token); the peer decides from the
     /// certificate this device shows, so neither the session nor an argument can claim another.
-    fn shard_call(&self, c: &Call, peer: &Peer) -> Result<Value> {
+    fn shard_call(&self, c: &Call) -> Result<Value> {
         let op = c.params.get("op").and_then(Value::as_str).unwrap_or("");
         let mut request = match c.params.get("args") {
             None => serde_json::Map::new(),
@@ -903,31 +903,33 @@ impl Net {
             PeerOperation::Work(flow) => {
                 // Acquire before consumptive authorization; descendants borrow the same operation.
                 let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
-                let (fp,addr,request)=self.authorized_shard_request(c,peer,request)?;
+                let (fp,addr,request)=self.authorized_shard_request(c,request)?;
                 self.call_member_admitted(&fp,addr,&request,&effect)
             }
             PeerOperation::Maintenance => {
                 let _activity=self.activity.maintenance(Source::Network).map_err(activity_error)?;
-                let (fp,addr,request)=self.authorized_shard_request(c,peer,request)?;
+                let (fp,addr,request)=self.authorized_shard_request(c,request)?;
                 self.call_member_maintenance(&fp,addr,&request)
             }
         }
     }
-    fn authorized_shard_request(&self, c: &Call, peer: &Peer, mut request: Value) -> Result<(String,Option<SocketAddr>,Value)> {
+    fn authorized_shard_request(&self, c: &Call, mut request: Value) -> Result<(String,Option<SocketAddr>,Value)> {
         let name=c.params.get("device").and_then(Value::as_str).unwrap_or("");
         let (fp,addr,by)={
             let mut node=tracked_node(&self.node,Source::Network)?;
-            let named=self.device_named(&node,name);
-            // Between devices a person vouched for, any registered session sends tests (`Consent::sends_to`); in `gated` or `off`, or to any other
-            // member, it needs the standing `shard_call` grant.
-            let by_default=named.as_ref().is_ok_and(|(fp,_)| shard::consent::load_or_off(&node.dir).sends_to(&node,fp));
-            let who=if by_default {
-                node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?
-            } else {
-                authorize_from(&mut node,&c.token,peer,"shard_call",name)?
-            };
-            let (fp,addr)=named?;
-            if by_default && request["op"]=="shard_start" {
+            let who=node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let (fp,addr)=self.device_named(&node,name)?;
+            // Between members a person vouched for, any registered session sends tests: no grant (`Consent::reaches`); a device a person turned off,
+            // and any device that is not such a member, is refused here.
+            let consent=shard::consent::load_or_off(&node.dir);
+            if !consent.reaches(&node,&fp) {
+                return Err(Error::Denied(if consent.mode==shard::consent::Mode::Off {
+                    "test shards are off on this device; its person turns them back on with `python -m poolhouse.testfarm.consent on`".into()
+                } else {
+                    "tests go only to members of this device's pool that a person let in; that device is not one (a device that joined under policy open is not)".into()
+                }));
+            }
+            if request["op"]=="shard_start" {
                 node.record_event("shard_send",&fp,&format!("{}/{} asked {} to run tests",who.board,who.name,name.chars().take(60).collect::<String>()))?;
             }
             (fp,addr,format!("{}/{}",who.board,who.name))

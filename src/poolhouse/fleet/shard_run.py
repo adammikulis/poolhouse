@@ -21,7 +21,7 @@ import psutil
 from poolhouse.credentials import child_environment
 from poolhouse.platform import start_grouped, terminate_process_group
 
-from . import shard_result, shard_tree
+from . import shard_box, shard_result, shard_tree
 
 GRACE_S = 30.0
 CUT_S = 2.0
@@ -156,10 +156,16 @@ def run_shard(shard: dict, data: bytes, folder: Path,
     """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there."""
     scratch = Path(tempfile.mkdtemp(prefix="shard-", dir=folder))
     began, cpu = time.monotonic(), cpu_seconds()
-    tree, junit, log = scratch / "tree", scratch / "junit.xml", scratch / "output.log"
+    box, junit = None, scratch / "junit.xml"
     try:
+        # The fence of this run, where the device has one. The node takes no run from a device that has none (`consent::UNBOXED`), so a run
+        # with no box is the executor's own tests.
+        box = shard_box.open_box(scratch)
+        root = box.root if box else scratch
+        tree, junit, log = root / "tree", root / "junit.xml", root / "output.log"
         checkout(data, shard["tree_sha256"], tree)
-        code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
+        argv = command(tree, shard["tier"], shard["files"], junit)
+        code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
                        Limit(shard["timeout_s"], cancel or threading.Event()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
@@ -167,6 +173,8 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
                   "state": "failed"}
     finally:
+        if box:
+            box.close()
         shutil.rmtree(scratch, ignore_errors=True)
     (folder / RESULT).write_text(json.dumps(result))
     return result

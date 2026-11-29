@@ -1,10 +1,9 @@
 //! Whether this device takes test shards and sends them, and which interpreter and checkout run them.
 //!
-//! Being in a pool a person made secure is what turns it on: a device takes tests from, and sends tests to, the members a person
-//! vouched for (`Pool::vouched`), with no step in between. `<state>/shards.json` holds what a person changed on this device, and is read at
-//! every request, so switching a device off stops the next upload at once. The file is absent on a device nobody changed: that is the
-//! default, `on`. A file that cannot be read counts as `off`, never as the default. Changing it is `shard_consent` on the local API, which
-//! needs the person's grant and writes an audit entry to the pool board.
+//! Being a member of the pool is the whole rule: a device takes tests from, and sends tests to, every other member that came in through a
+//! person (`Pool::vouched`), with no grant, no approval and no list. `<state>/shards.json` holds the one thing a person may change on a
+//! device: `off`, which stops the next upload and the next send at once. The file is absent on a device nobody changed: that is `on`. A file
+//! that cannot be read counts as `off`, never as `on`. Changing it is `shard_consent` on the local API, for any registered session.
 
 use std::path::Path;
 
@@ -19,16 +18,14 @@ pub const FILE: &str = "shards.json";
 /// The file inside a checkout the executor is started from; a `repo` that lacks it is refused.
 pub const EXECUTOR: &str = "src/poolhouse/fleet/shard_exec.py";
 
-/// How this device treats the tests other devices send, and whether its own sessions need a grant to send tests.
+/// Whether this device takes test shards and sends them.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Takes tests from every member a person vouched for, and sends them to those members with no grant: the default.
+    /// Takes tests from every vouched member and sends them to every vouched member: the default.
     #[default]
     On,
-    /// Asks first: takes tests only from the devices a person allowed one by one (a typed yes each), and a session sends only with a `shard_call` grant.
-    Gated,
-    /// Takes none and, as in `gated`, sends only with a grant.
+    /// Takes none and sends none: a person opted this device out.
     Off,
 }
 
@@ -36,16 +33,14 @@ impl Mode {
     pub fn parse(text: &str) -> Result<Mode> {
         match text {
             "on" => Ok(Mode::On),
-            "gated" => Ok(Mode::Gated),
             "off" => Ok(Mode::Off),
-            _ => Err(Error::Invalid("mode is on, gated or off".into())),
+            _ => Err(Error::Invalid("mode is on or off".into())),
         }
     }
 
     pub fn word(self) -> &'static str {
         match self {
             Mode::On => "on",
-            Mode::Gated => "gated",
             Mode::Off => "off",
         }
     }
@@ -59,22 +54,24 @@ pub struct Consent {
     pub python: String,
     /// A person's own checkout, where the executor code comes from (never from a sender). Empty: the one the node was started with.
     pub repo: String,
-    /// The accept list: fingerprints of the members a person named, whose tests this device takes in `on` and in `gated`.
-    pub allowed: Vec<String>,
-    /// Fingerprints of the members a person refused: their tests are not taken in any mode.
-    pub denied: Vec<String>,
     /// Who last changed it (`board/name`) and when.
     pub by: String,
     pub at_ms: u64,
 }
 
 /// The interpreter and checkout the process that started this node named (`--shard-python`, `--shard-repo`): what runs a shard here
-/// unless a person named others. Nothing a peer sends and nothing the local API holds changes them.
+/// unless a person named others. Nothing a peer sends changes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     pub python: String,
     pub repo: String,
+    /// Whether the process that started this node can box a received test run (`--shard-boxed`) so that it cannot read this device's keys and
+    /// credentials. A device that cannot takes no test run, and still sends its own.
+    pub boxed: bool,
 }
+
+/// What a device that cannot box a received run says to the one that asks.
+pub const UNBOXED: &str = "this device cannot yet box a received test run, so it takes none (a run could read its keys and credentials); it still sends its own";
 
 /// The saved consent; the default (on) when there is none.
 pub fn load(dir: &Path) -> Result<Consent> {
@@ -110,19 +107,11 @@ impl Consent {
         check_places(&self.python, &self.repo)
     }
 
-    /// Whether this device takes the tests of ``fp`` now. Never a device that is not an active member, and never one a person refused; then
-    /// `off` takes none, `gated` takes the devices on the accept list, and `on` takes those and every member a person vouched for, provided this
-    /// device is itself one (a device that joined under policy `open` takes nobody's tests by default, whoever founded the pool it joined).
-    pub fn takes_from(&self, node: &Node, fp: &str) -> bool {
-        if self.mode == Mode::Off || !node.members.is_active(fp) || self.denied.iter().any(|d| d == fp) {
-            return false;
-        }
-        self.allowed.iter().any(|a| a == fp) || (self.mode == Mode::On && node.members.vouched(fp) && node.members.vouched(&node.cert.fingerprint()))
-    }
-
-    /// Whether a session of this device may send tests to ``fp`` with no `shard_call` grant: the mode is `on` and both devices are vouched members.
-    pub fn sends_to(&self, node: &Node, fp: &str) -> bool {
-        self.mode == Mode::On && node.members.vouched(&node.cert.fingerprint()) && node.members.vouched(fp)
+    /// Whether this device takes the tests of ``fp`` now, and sends tests to it: this device is not opted out, and both it and ``fp`` are members a
+    /// person vouched for. A device that joined under policy `open` is not, so it takes nobody's tests and sends none, whoever founded the pool it
+    /// joined; and a member that was put out or left is not an active member at all.
+    pub fn reaches(&self, node: &Node, fp: &str) -> bool {
+        self.mode == Mode::On && node.members.vouched(fp) && node.members.vouched(&node.cert.fingerprint())
     }
 }
 
@@ -145,19 +134,6 @@ pub fn check_places(python: &str, repo: &str) -> Result<()> {
         return Err(Error::Invalid(format!("repo {repo} has no {EXECUTOR}: name this device's own checkout")));
     }
     Ok(())
-}
-
-/// Take ``fp`` off both lists (a member put out of the pool); whether it was on one.
-pub fn forget(dir: &Path, fp: &str) -> Result<bool> {
-    let mut saved = load(dir)?;
-    let before = (saved.allowed.len(), saved.denied.len());
-    saved.allowed.retain(|a| a != fp);
-    saved.denied.retain(|d| d != fp);
-    let changed = (saved.allowed.len(), saved.denied.len()) != before;
-    if changed {
-        save(dir, &saved)?;
-    }
-    Ok(changed)
 }
 
 pub fn save(dir: &Path, consent: &Consent) -> Result<()> {

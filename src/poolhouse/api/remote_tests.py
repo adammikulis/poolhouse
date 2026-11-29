@@ -2,7 +2,7 @@
 
 The tree of the checkout is sent to the device through this device's node, over TLS pinned to the device's
 certificate; the device runs the tier with its own interpreter and answers with the result. A device takes
-tests from the members a person vouched for in a secure pool with nothing turned on, until a person there asks it to ask first or turns it off
+tests from every member of the pool a person let in, with nothing turned on and nobody asked, until a person there turns it off
 (docs/test-farm.md). `scripts/test` adds content-keyed reuse, `quick` selection and splitting a run between
 devices on top of this.
 """

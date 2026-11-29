@@ -37,8 +37,8 @@ from poolhouse.board.client import Client
 from poolhouse.testfarm.client import Shards, pool_devices
 
 BOARD = "demo"
-POOL_ACTIONS = ("add_device", "join_pool", "member_remove", "sync_now", "shard_call", "shard_consent")
-"""What a test device's session does in a pool: the pool calls and the shard calls. In a governed pool each is a standing grant that an approval of the pool's admin key wrote."""
+POOL_ACTIONS = ("add_device", "join_pool", "member_remove", "sync_now")
+"""What a test device's session does in a pool: the pool calls. In a governed pool each is a standing grant that an approval of the pool's admin key wrote; test shards need none."""
 LASTS_MS = 6 * 3_600_000
 CARRIERS = itertools.count(1)
 """Names the sessions that carry an approval; one answers one request."""
@@ -72,7 +72,8 @@ def start(binary: Path, name: str, person: RigPerson) -> Device:
     state.mkdir(mode=0o700)
     wire.plant_key(state, person.key.public.hex(), "phone")
     node_supervise.point(state, binary, node_binary_module.sha256(binary))
-    node_launch.ensure_node(state, extra=["--listen", "127.0.0.1:0", *wire.PRESENCE])
+    # `--shard-boxed`: the node takes tests whatever this machine can fence; where it has no fence the executor's tests run their stub runner unfenced
+    node_launch.ensure_node(state, extra=["--listen", "127.0.0.1:0", *wire.PRESENCE, "--shard-boxed"])
     client = Client(state)
     got = client.call("register", BOARD, "", model="claude-sonnet-5-5", harness="claude-code", session=name)
     return Device(root, state, client, got["token"], got["name"], person)

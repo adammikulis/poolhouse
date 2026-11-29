@@ -174,8 +174,8 @@ device that asked and the agent behind the request (`GET /jobs`, the `by` field)
 report are those of a run on the node's pool. A member that stops answering while its tests run ends the run with a message that says its
 tests did not finish and were not run anywhere else; the other parts of a split run go on and the exit status is 70.
 
-A member a person vouched for can run tests, which is code, on every other such member as that member's user, with nothing turned on
-(docs/test-farm.md); `python -m poolhouse.testfarm.consent gated` or `off` on a device stops it taking them without being asked.
+A member a person let in can run tests, which is code, on every other such member, with nothing turned on and in a fence on macOS
+(docs/test-farm.md); `python -m poolhouse.testfarm.consent off` on a device stops it taking them.
 
 A machine with **nothing installed** cannot be pushed to; `poolhouse pool bootstrap --share DIR` offers the
 wheel on the LAN for ten minutes to somebody who opens the address on it, and `bootstrap --ssh

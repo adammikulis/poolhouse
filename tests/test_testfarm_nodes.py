@@ -91,7 +91,7 @@ def test_the_device_list_says_how_each_member_is_reached_by_real_nodes(pool, cap
     assert (row["reach"], row["reach_hint"]) == ("direct", "")
 
 
-def test_the_person_asks_first_names_whose_tests_it_takes_and_off_stops_the_next_upload(pool, monkeypatch, capsys):
+def test_the_person_turns_a_device_off_and_on_and_off_stops_the_next_upload(pool, monkeypatch, capsys):
     a, b, shards, _tree = pool
     fp = member(a)["fingerprint"]
 
@@ -103,27 +103,12 @@ def test_the_person_asks_first_names_whose_tests_it_takes_and_off_stops_the_next
     assert consent.run(["status", "--json"]) == 0
     held = json.loads(capsys.readouterr().out)
     assert held["mode"] == "on" and held["python"] == sys.executable and held["accepts"] == [member(b)["fingerprint"]]
-    assert consent.run(["gated"]) == 0 and "gated" in capsys.readouterr().out
+    assert consent.run(["off"]) == 0 and "test shards: off" in capsys.readouterr().out
     at(a)
     asked = shards.capability(fp)
-    assert asked["accepts"] is False and asked["allowed"] is False and "consent allow" in asked["reason"]
+    assert asked["accepts"] is False and asked["allowed"] is False and "consent on" in asked["reason"]
     at(b)
-    named = member(b)["name"]
-    assert consent.run(["allow", named]) == 0 and "takes tests from 1 device" in capsys.readouterr().out
-    at(a)
-    assert shards.capability(fp)["accepts"] is True
-    at(b)
-    assert consent.run(["deny", named]) == 0 and "takes tests from no device" in capsys.readouterr().out
-    assert consent.run(["on"]) == 0
-    at(a)
-    assert shards.capability(fp)["accepts"] is False, "a refusal holds in every mode"
-    at(b)
-    assert consent.run(["allow", named]) == 0
-    assert consent.run(["off"]) == 0
-    at(a)
-    assert shards.capability(fp)["accepts"] is False
-    at(b)
-    assert consent.run(["on"]) == 0
+    assert consent.run(["on"]) == 0 and "takes tests from 1 device" in capsys.readouterr().out
     at(a)
     assert shards.capability(fp)["accepts"] is True
 

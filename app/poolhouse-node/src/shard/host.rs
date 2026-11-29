@@ -127,15 +127,11 @@ fn unknown() -> Error {
     Error::Invalid("no such shard".into())
 }
 
-/// Why this device does not take the tests of ``fp``, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`).
-fn not_taken(consent: &Consent, fp: &str) -> String {
-    if consent.denied.iter().any(|d| d == fp) {
-        return "this device's person refused tests from you (`python -m poolhouse.testfarm.consent allow DEVICE` undoes it)".into();
-    }
+/// Why this device does not take the tests of a device, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`).
+fn not_taken(consent: &Consent) -> String {
     match consent.mode {
-        consent::Mode::Off => "test shards are off on this device; its person turns them on with `python -m poolhouse.testfarm.consent on`".into(),
-        consent::Mode::Gated => "this device asks its person before taking tests from a device; its person allows you with `python -m poolhouse.testfarm.consent allow DEVICE`".into(),
-        consent::Mode::On => "this device takes tests only from members a person vouched for in a secure pool (not a device that joined under policy open), and you are not one here".into(),
+        consent::Mode::Off => "test shards are off on this device; its person turns them back on with `python -m poolhouse.testfarm.consent on`".into(),
+        consent::Mode::On => "this device takes tests only from members of its pool that a person let in (a device that joined under policy open is not one), and you are not one here".into(),
     }
 }
 
@@ -164,11 +160,12 @@ impl Shards {
         }
     }
 
-    /// A member this device does not take tests from asks nothing but `shard_caps` (`Consent::takes_from`); the refusal is on the pool board,
+    /// A device this one does not take tests from asks nothing but `shard_caps` (`Consent::reaches`); the refusal is on the pool board,
     /// at most once a minute for each device.
     fn allowed(&self, node: &mut Node, fp: &str, op: &str) -> Result<()> {
         let consent = consent::load_or_off(&node.dir);
-        if consent.takes_from(node, fp) {
+        let member = consent.reaches(node, fp);
+        if member && node.shard_places.boxed {
             return Ok(());
         }
         let due = lock(&self.refused)?.get(fp).is_none_or(|at| at.elapsed() > Duration::from_secs(60));
@@ -177,16 +174,18 @@ impl Shards {
             let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
             node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not taken here ({})", &fp[..8], consent.mode.word()))?;
         }
-        Err(Error::Denied(not_taken(&consent, fp)))
+        Err(Error::Denied(if member { consent::UNBOXED.into() } else { not_taken(&consent) }))
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
         let consent = consent::load_or_off(&node.dir).placed(&node.shard_places);
         let mut reason = String::new();
         let mut python = Value::Null;
-        let allowed = consent.takes_from(node, fp);
+        let allowed = consent.reaches(node, fp);
         if !allowed {
-            reason = not_taken(&consent, fp);
+            reason = not_taken(&consent);
+        } else if !node.shard_places.boxed {
+            reason = consent::UNBOXED.into();
         } else {
             match consent.usable().and_then(|()| runtime::python_version(&consent.python)) {
                 Ok(v) => python = json!(v),
@@ -370,11 +369,11 @@ impl Shards {
         }
     }
 
-    /// Whether this device still takes the tests of the sender of a running shard: turning shards off, refusing it, or putting it out of the
-    /// pool ends its runs.
+    /// Whether this device still takes the tests of the sender of a running shard: turning shards off, or the sender leaving or being put out of the
+    /// pool, ends its runs.
     fn still_allowed(&self, owner: &str) -> bool {
         let Ok(node) = self.node.lock() else { return false };
-        consent::load_or_off(&node.dir).takes_from(&node, owner)
+        consent::load_or_off(&node.dir).reaches(&node, owner)
     }
 
     fn status(&self, fp: &str, req: &Value) -> Result<Value> {
