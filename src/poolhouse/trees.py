@@ -88,7 +88,14 @@ def removal_content(path: Path) -> str:
 def unlanded(path: Path, tip: str, ref: str) -> int:
     """Commits of ``ref`` that development lacks: patches it does not hold, and merges it does not contain."""
     plus = sum(1 for line in git(path, "cherry", tip, ref).splitlines() if line.startswith("+"))
-    return plus + int(git(path, "rev-list", "--merges", "--count", f"{tip}..{ref}"))
+    count = plus + int(git(path, "rev-list", "--merges", "--count", f"{tip}..{ref}"))
+    if count or not int(git(path, "rev-list", "--count", f"{tip}..{ref}")):
+        return count
+    try:
+        merged = git(path, "merge-tree", "--write-tree", "--no-messages", tip, ref).split()[0]
+        return int(merged != git(path, "rev-parse", f"{tip}^{{tree}}"))
+    except (RuntimeError, IndexError):
+        return 1  # A conflict or an unreadable merge cannot prove the work is present.
 
 
 def fresh(path: Path, branch: str) -> bool:

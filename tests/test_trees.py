@@ -143,6 +143,18 @@ def test_a_commit_development_holds_as_a_patch_is_landed_and_close_says_the_bran
     assert git(main, "branch", "--list", "picked")
 
 
+def test_a_reverted_patch_does_not_make_the_original_tree_landed(main):
+    path = tree(main, "reverted")
+    commit(path, "f1")
+    commit(main, "advance")
+    git(main, "cherry-pick", "reverted")
+    git(main, "revert", "--no-edit", "HEAD")
+    assert git(main, "cherry", "dev", "reverted").startswith("-")
+    row = standing(main)["reverted"]
+    assert row["unlanded"] == 1 and not row["landed"]
+    assert sweep(main) == [] and path.exists()
+
+
 def test_a_merge_development_lacks_is_unlanded_even_when_every_patch_is_in(main):
     other, merged = tree(main, "other"), tree(main, "merged")
     commit(other, "f1")
