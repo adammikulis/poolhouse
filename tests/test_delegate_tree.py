@@ -8,6 +8,7 @@ files a run would have written and says in every word it returns that it is `[CA
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -185,6 +186,26 @@ def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):
     assert delegate.main(["stop", name]) == 0
     assert kept(project, base, rec.branch) == WRITTEN, "no credential name goes into git"
     assert Path(rec.workdir, ".env").exists() and rec.workdir in said(capsys)
+
+
+def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys):
+    node, lead, project = leading
+    nested = project / "nested"
+    nested.mkdir()
+    git(nested, "init", "-q", "-b", "main")
+    (nested / "held.txt").write_text("committed\n")
+    git(nested, "add", "held.txt")
+    git(nested, "commit", "-q", "-m", "nested start")
+    git(project, "add", "nested")
+    git(project, "commit", "--no-verify", "-q", "-m", "record nested")
+    name, rec = run_one(node, lead, project)
+    tree = Path(rec.workdir)
+    shutil.copytree(nested, tree / "nested", dirs_exist_ok=True)
+    (tree / "nested" / "held.txt").write_text("uncommitted work\n")
+    capsys.readouterr()
+    assert delegate.main(["stop", name]) == 0
+    assert (tree / "nested" / "held.txt").read_text() == "uncommitted work\n"
+    assert rec.workdir in said(capsys)
 
 
 def test_a_worktree_git_cannot_commit_is_left_as_it_is(leading, monkeypatch, capsys):

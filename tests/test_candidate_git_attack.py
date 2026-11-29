@@ -184,3 +184,15 @@ def test_snapshot_stages_new_nested_repository_without_running_its_config(tmp_pa
     row = delegate_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
     assert row.split()[1] == expected
     assert not ran(traps)
+
+
+@untried_on_windows
+def test_populated_nested_checkout_is_retained_without_running_its_config(tmp_path):
+    from poolhouse import delegate_tree
+
+    root = repository(tmp_path / "project")
+    inner = linked(root)
+    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "filter.x.process")
+    (inner / "a.txt").write_text("uncommitted\n")
+    assert delegate_tree._nested_worktrees(str(root)) == ["nested"]
+    assert not ran(traps)

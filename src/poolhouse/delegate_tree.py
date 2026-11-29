@@ -114,6 +114,25 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
     return commit.decode().strip(), left
 
 
+def _nested_worktrees(folder: str) -> list[str]:
+    """Keep populated nested checkouts: their uncommitted and ignored files are not held by a Git link."""
+    found = []
+    for row in delegate_candidate.git(folder, "ls-files", "-s", "-z").split(b"\0"):
+        fields, _, name = row.partition(b"\t")
+        if not fields.startswith(b"160000 "):
+            continue
+        path = Path(folder) / os.fsdecode(name)
+        if not os.path.lexists(path):
+            continue
+        try:
+            if path.is_dir() and not any(path.iterdir()):
+                continue
+        except OSError:
+            pass  # The checkout could hold work we cannot inspect.
+        found.append(os.fsdecode(name))
+    return found
+
+
 def _kept(rec: store.Delegate) -> tuple[str, str, list[str]]:
     """Put what the worktree of ``rec`` holds on its branch: ``(branch, commit, paths left in the worktree)``, the branch and commit empty when
     nothing was changed. Where the delegate's own commits leave its branch and its checkout apart, the checkout's go to a second branch, so neither
@@ -125,6 +144,7 @@ def _kept(rec: store.Delegate) -> tuple[str, str, list[str]]:
     paths = [each for each in rows if not secretpaths.name_hit(each) and not each.endswith("/")]
     commit, left = _snapshot(rec, head, paths)
     left += [each for each in rows if each not in paths]
+    left = sorted(set(left) | set(_nested_worktrees(rec.workdir)))
     branch, tip = rec.branch, _head(rec.workdir, f"refs/heads/{rec.branch}")
     if tip and _holds(rec.workdir, tip, commit):
         commit = tip
