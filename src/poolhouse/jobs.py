@@ -83,7 +83,12 @@ def _read(path: Path) -> dict[str, Any]:
 
 def ended(pid: int) -> bool:
     """Whether ``pid`` is gone. A process this one started is reaped on the way: a child
-    that has exited answers ``kill(pid, 0)`` until somebody collects it."""
+    that has exited answers ``kill(pid, 0)`` until somebody collects it. Windows uses a
+    process handle: signal zero there sends a console interrupt instead of probing."""
+    if os.name == "nt":
+        from poolhouse.win32 import process_alive
+
+        return not process_alive(pid)
     try:
         collected, _ = os.waitpid(pid, os.WNOHANG)
     except (OSError, AttributeError, ValueError):
