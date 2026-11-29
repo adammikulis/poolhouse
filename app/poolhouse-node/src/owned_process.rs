@@ -96,8 +96,10 @@ impl TransferCustody {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         match state.cleanup { TransferCleanup::Idle | TransferCleanup::Failed(_) => { state.cleanup = TransferCleanup::Running; true }, _ => false }
     }
-    fn finish_cleanup(&self, result: &io::Result<()>) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).cleanup = match result { Ok(()) => TransferCleanup::Complete, Err(error) => TransferCleanup::Failed(error.to_string()) };
+    fn abandon(&self) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.outstanding -= 1;
+        match state.cleanup { TransferCleanup::Idle | TransferCleanup::Failed(_) => { state.cleanup = TransferCleanup::Running; true }, _ => false }
     }
 }
 /// Prototype transfer: acknowledgement is not authority without an authenticated channel.
@@ -109,9 +111,16 @@ fn unresolved_transfers() -> &'static Mutex<Vec<(std::sync::Arc<Mutex<OwnedProce
     UNRESOLVED.get_or_init(|| Mutex::new(Vec::new()))
 }
 #[cfg(windows)]
-fn retain_transfer(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
+fn settle_transfer(owner: &std::sync::Arc<Mutex<OwnedProcess>>, custody: &TransferCustody, result: &io::Result<()>) {
+    let mut state = custody.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut pending = unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner());
-    if !pending.iter().any(|(existing, _)| std::sync::Arc::ptr_eq(existing, &owner)) { pending.push((owner, custody)); }
+    state.cleanup = match result {
+        Ok(()) => { pending.retain(|(existing, _)| !std::sync::Arc::ptr_eq(existing, owner)); TransferCleanup::Complete },
+        Err(error) => {
+            if !pending.iter().any(|(existing, _)| std::sync::Arc::ptr_eq(existing, owner)) { pending.push((owner.clone(), custody.clone())); }
+            TransferCleanup::Failed(error.to_string())
+        }
+    };
 }
 /// Retry failed cleanup; in-flight and completed state remains visible per job.
 #[cfg(windows)]
@@ -122,17 +131,19 @@ pub fn retry_unresolved_file_transfers() {
 #[cfg(windows)]
 fn schedule_transfer_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
     if !custody.claim_cleanup() { return; }
+    schedule_claimed_cleanup(owner, custody);
+}
+#[cfg(windows)]
+fn schedule_claimed_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
     let worker = owner.clone();
     let worker_custody = custody.clone();
     if std::thread::Builder::new().name("file-transfer-cleanup".into()).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             worker.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?.cancel().map(|_| ())
         })).unwrap_or_else(|_| Err(io::Error::other("file-transfer cleanup panicked")));
-        worker_custody.finish_cleanup(&result);
-        if result.is_err() { retain_transfer(worker, worker_custody); }
+        settle_transfer(&worker, &worker_custody, &result);
     }).is_err() {
-        custody.finish_cleanup(&Err(io::Error::other("could not start file-transfer cleanup")));
-        retain_transfer(owner, custody);
+        settle_transfer(&owner, &custody, &Err(io::Error::other("could not start file-transfer cleanup")));
     }
 }
 #[cfg(windows)]
@@ -167,10 +178,10 @@ impl PendingFileTransfer {
             let mut owner = self.owner.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?;
             stop(&mut owner)
         })).unwrap_or_else(|_| Err(io::Error::other("file-transfer cleanup panicked")));
-        self.custody.finish_cleanup(&result);
+        settle_transfer(&self.owner, &self.custody, &result);
         if result.is_ok() {
             self.custody.0.lock().unwrap_or_else(|e| e.into_inner()).outstanding -= 1; self.resolved = true;
-        } else { retain_transfer(self.owner.clone(), self.custody.clone()); }
+        }
         result
     }
     pub fn abort(&mut self) -> io::Result<()> { self.abort_with(|owner| owner.cancel().map(|_| ())) }
@@ -179,8 +190,7 @@ impl PendingFileTransfer {
 impl Drop for PendingFileTransfer {
     fn drop(&mut self) {
         if self.resolved { return; }
-        { let mut state = self.custody.0.lock().unwrap_or_else(|e| e.into_inner()); state.outstanding -= 1; }
-        schedule_transfer_cleanup(self.owner.clone(), self.custody.clone());
+        if self.custody.abandon() { schedule_claimed_cleanup(self.owner.clone(), self.custody.clone()); }
     }
 }
 
@@ -480,6 +490,13 @@ mod capability_tests {
         std::io::stdout().write_all(&bytes).unwrap();
     }
     #[test]
+    fn abandoning_the_last_transfer_marks_cleanup_running_atomically() {
+        let custody = TransferCustody::default();
+        custody.0.lock().unwrap().outstanding = 1;
+        assert!(custody.abandon());
+        assert_eq!(custody.status(), TransferStatus { outstanding: 0, cleanup: TransferCleanup::Running });
+    }
+    #[test]
     fn failed_capability_delivery_stops_only_the_owned_helper() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("input");
@@ -500,6 +517,7 @@ mod capability_tests {
         assert!(!transfer.resolved);
         transfer.abort().unwrap();
         assert_eq!(custody.status(), TransferStatus { outstanding: 0, cleanup: TransferCleanup::Complete });
+        assert!(!unresolved_transfers().lock().unwrap().iter().any(|(_, saved)| std::sync::Arc::ptr_eq(&saved.0, &custody.0)));
         assert!(bystander.try_wait().unwrap().is_none());
         bystander.cancel().unwrap();
     }
