@@ -25,7 +25,7 @@ on an API 36 emulator only.
 |---|---|---|
 | the node, the interface, keys, the network, the model server | the app's user id | everything secret; it never runs pool-supplied code |
 | one machine per job (`bindIsolatedService`, one instance each) | its own isolated user id | the job's tree, the read-only system image, a work disk wiped afterwards |
-| the channel (a virtio serial port over a socket pair the app made) | between the two | the job in (`spec.json`, `tree.tgz`), `result.json` out, size capped; model requests relayed with a quota |
+| the channel (a virtio serial port over connected sockets the app made) | between the two | the job in (`spec.json`, `tree.tgz`), `result.json` out, size capped; model requests relayed with a quota |
 
 The guest never gets a credential, a network device or a path of the app. The app never mounts or reads a guest disk,
 parses only the channel, and ends a job by letting go of the service. Only the boundary above is proven here; the
