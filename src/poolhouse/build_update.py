@@ -95,10 +95,10 @@ def advertises_other(said: dict) -> bool:
     """Whether the node that answered ``said`` advertises another build than the selected runtime's. A node keeps the build it was
     started with, so such a node has to be started again, also when its binary is the selected one. An order that cannot be told
     (0) is not compared."""
-    commit, seq = selected_build()
-    if not commit or "build" not in said:
+    if "build" not in said:  # nothing answered, so nothing is looked up
         return False
-    return said["build"] != commit or (seq > 0 and said.get("build_seq") != seq)
+    commit, seq = selected_build()
+    return bool(commit) and (said["build"] != commit or (seq > 0 and said.get("build_seq") != seq))
 
 
 def newest(pool: dict) -> dict | None:
