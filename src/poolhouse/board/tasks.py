@@ -110,6 +110,10 @@ class Tasks:
         """Put a task whose lease expired back in the queue, spending one retry."""
         return dict(self._call("task_ready", task=ident, reason=taskspec.text(reason, "resume reason", 2000), expired=True))
 
+    def recover_run(self, ident: str, run: str, reason: str) -> dict[str, Any]:
+        """Queue a fresh attempt after this worker's run lease expires."""
+        return dict(self._call("task_recover_run", task=ident, run=run, reason=taskspec.text(reason, "resume reason", 2000)))
+
     def resume(self, ident: str, reason: str) -> dict[str, Any]:
         """Put a blocked task back in the queue once what blocked it is dealt with."""
         return dict(self._call("task_ready", task=ident, reason=taskspec.text(reason, "resume reason", 2000), expired=False))
