@@ -16,11 +16,13 @@ import json
 import sys
 
 import hook_input
+import hook_python
 import milestones
 import tool_count
 
 
 def main() -> int:
+    hook_python.ensure("PostToolUse")
     try:
         event = hook_input.read(sys.stdin.buffer)
         agent = str(event.get("agent_id") or "")
