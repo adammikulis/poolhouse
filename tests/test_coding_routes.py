@@ -212,7 +212,7 @@ def test_cancel_and_status_stay_responsive_while_conversation_graph_is_locked(co
     assert finished(server, conversation.id)["state"] == "completed"
 
 
-@pytest.mark.parametrize("settings", [{"harness": ""}, {"harness": "missing-runtime"}, {"project": "/missing-project"}])
+@pytest.mark.parametrize("settings", [{"harness": ""}, {"harness": "missing-runtime"}, {"project_id": ""}])
 def test_incomplete_tool_capability_never_appends_or_launches(coding_api, settings):
     server, conversation, _node = coding_api
     server.ui.conversations.update(conversation.id, settings=settings, expected_revision=conversation.policy_revision)
