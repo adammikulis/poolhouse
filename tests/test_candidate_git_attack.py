@@ -265,3 +265,18 @@ def test_add_with_explicit_git_dir_and_worktree_uses_that_index(tmp_path):
     assert result.stdout == "a.txt\n"
 
 
+
+
+@untried_on_windows
+def test_diff_options_cannot_enable_external_programs(tmp_path):
+    root = repository(tmp_path / "project")
+    (root / ".gitattributes").write_text("* diff=x\n")
+    git(root, "add", ".gitattributes")
+    git(root, "commit", "-q", "-m", "configure attributes")
+    trap = Trap(tmp_path / "trap")
+    git(root, "config", "diff.external", str(trap.program))
+    git(root, "config", "diff.x.textconv", str(trap.program))
+    (root / "a.txt").write_text("changed\n")
+    result = delegate_candidate.git(root, "diff", "--ext-diff", "--textconv", "HEAD", "--", "a.txt")
+    assert b"+changed" in result
+    assert not trap.ran.exists()

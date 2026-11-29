@@ -220,8 +220,11 @@ def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -
     verb = words[at] if at < len(words) else ""
     options = {"status": ("--ignore-submodules=dirty",),
                "diff": ("--ignore-submodules=dirty", "--submodule=short", "--no-ext-diff", "--no-textconv")}
+    args = list(words[at + 1:])
+    boundary = args.index("--") if "--" in args else len(args)
+    args[boundary:boundary] = options.get(verb, ())
     argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "--no-optional-locks", "-C", str(folder),
-            *words[:at + 1], *options.get(verb, ()), *words[at + 1:]]
+            *words[:at + 1], *args]
     given = {**source_snapshot.git_environment(), **(env or {})}
     try:
         with _nested_unread(folder, words[:at], env) if verb == "add" else contextlib.nullcontext(env or {}) as selected:
