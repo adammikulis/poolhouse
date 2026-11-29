@@ -299,6 +299,14 @@ impl Board {
             "review" => self.review(e),
             "block" => self.block(e),
             "ready" => self.ready(e),
+            "interrupt" => {
+                let Some(t) = self.get(e) else { return };
+                if t.state == WORKING && t.worker == e.sender && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) {
+                    t.failures += 1;
+                    if let Some(lease) = t.lease.as_mut() { lease.active = false; }
+                    (t.state, t.resumed_by, t.resume_reason, t.changed_at) = (QUEUED.into(), e.sender.clone(), field(e, "reason").into(), at(e));
+                }
+            },
             "receipt" => {
                 let Some(t) = self.get(e) else { return };
                 t.records.push(json!({"kind":"stale_run", "rid":e.id, "record":{

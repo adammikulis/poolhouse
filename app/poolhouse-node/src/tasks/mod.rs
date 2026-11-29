@@ -17,16 +17,16 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::row::{is_line, valid_actor, valid_name};
 
-pub const METHODS: [&str; 18] = [
+pub const METHODS: [&str; 19] = [
     "task_create", "task_list", "task_get", "task_watch", "task_assign", "task_claim", "task_beat",
-    "task_review", "task_ready", "task_mode", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit", "task_event", "task_capability", "task_recover_run",
+    "task_review", "task_ready", "task_mode", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit", "task_event", "task_capability", "task_recover_run", "task_interrupt_run",
 ];
 /// How long one heartbeat extends a task's lease.
 pub const HEARTBEAT_S: u64 = 120;
 pub const MAX_TASKS: usize = 5000;
 /// The grant that lets a session with no parent act as the person for task authority.
 pub const AUTHORITY: &str = "task_authority";
-const OPS: [&str; 15] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "enforce", "scope", "record", "complete", "receipt", "run_service"];
+const OPS: [&str; 16] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "enforce", "scope", "record", "complete", "receipt", "run_service", "interrupt"];
 pub const KEYS: [&str; 51] = [
     "op", "task", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
     "worker", "lease", "assign", "model", "at", "summary", "progress", "commit", "environment", "artifacts", "checks", "usage", "provenance",
@@ -46,6 +46,7 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "task_event" => &["task", "run", "event_id", "operation", "payload", "evidence"],
         "task_capability" => &["task", "run", "requester", "serving", "model", "context", "agent_public"],
         "task_recover_run" => &["task", "run", "reason"],
+        "task_interrupt_run" => &["task", "run", "reason"],
         "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
         "task_ready" => &["task", "reason", "expired"],
         "task_mode" => &["mode"],
@@ -265,6 +266,7 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
             small(map, "event_payload", 32)?;
         }
         "run_service" if line(map, "lease", 64)?.is_empty() || line(map, "serving", 64)?.is_empty() || line(map, "serving_generation", 32)?.is_empty() => return bad("a run service names its lease and serving generation"),
+        "interrupt" if line(map, "lease", 64)?.is_empty() || line(map, "reason", 2000)?.trim().is_empty() => return bad("an interrupted run names its lease and reason"),
         _ => {}
     }
     Ok(())

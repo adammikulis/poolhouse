@@ -632,6 +632,23 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             recovery.insert("expired".into(), json!(true));
             ready(node, board, token, &recovery)
         },
+        "task_interrupt_run" => {
+            let actor = member(node, token, board)?;
+            let b = fold(node, board)?;
+            let task = find(&b, text(p, "task"))?.clone();
+            let lease = task.lease.as_ref().ok_or_else(|| Error::Denied("the run is not active".into()))?;
+            if task.state != WORKING || task.worker != actor || !lease.active || lease.id != text(p, "run") || lease.execution_device != node.fingerprint() {
+                return denied("the run does not belong to this agent and device");
+            }
+            if task.failures + 1 > task.retries() { return denied("task retry budget exhausted"); }
+            let mut body = step("interrupt", &task);
+            body.insert("lease".into(), json!(lease.id));
+            body.insert("reason".into(), json!(text(p, "reason")));
+            write(node, board, &actor, body)?;
+            drop_lease(node, board, &lease.id)?;
+            announce(node, board, &actor, &task.id, &task.state)?;
+            shown(node, board, &task.id)
+        },
         "task_review" => review(node, board, token, p),
         "task_ready" => ready(node, board, token, p),
         "task_mode" => mode(node, board, token, p),

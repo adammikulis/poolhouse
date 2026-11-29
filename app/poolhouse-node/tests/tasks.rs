@@ -888,3 +888,18 @@ fn legacy_unfenced_task_mutations_are_not_available() {
         assert!(result["error"]["message"].as_str().unwrap().contains("unknown method"));
     }
 }
+
+#[test]
+fn worker_interrupts_only_its_own_current_run() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let args = json!({"task":task,"run":run,"reason":"Harness stopped"});
+    assert_eq!(code(&req(&mut n, "task_interrupt_run", "demo", &t.other.1, args.clone())), "denied");
+    let mut wrong = args.clone(); wrong["run"] = json!("older");
+    assert_eq!(code(&req(&mut n, "task_interrupt_run", "demo", &t.kid.1, wrong)), "denied");
+    assert_eq!(ok(req(&mut n, "task_interrupt_run", "demo", &t.kid.1, args))["state"], "queued");
+}
