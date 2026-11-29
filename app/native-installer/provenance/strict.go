@@ -7,6 +7,15 @@ import (
 	"unicode/utf8"
 )
 
+func nonzero(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Reject duplicate decoded keys before handing security metadata to libraries
 // that might otherwise interpret the same bytes differently.
 func uniqueJSON(data []byte) bool {

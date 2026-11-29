@@ -137,6 +137,8 @@ class Native:
     model: str
     harness: str
     id: str
+    inherit_model: bool = True
+    """False keeps a missing model unknown instead of borrowing the parent's model."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,12 +452,17 @@ def register(client: Client, board: str, native: Native, parent_token: str = "",
     ended moves to this one, a live sibling gets a token of its own, and a session it retired comes back under its name. ``person``
     registers the person's own session, which the node marks."""
     method, params = ("register_person", {"session": native.id, "proof": credentials.person_secret(client.state)}) if person else ("register", {"model": native.model, "harness": native.harness, "session": native.id})
+    if not person and not native.inherit_model:
+        params['inherit_model'] = False
     return _registered(client, board, method, params, parent_token)
 
 
 def register_native(client: Client, board: str, native: Native) -> Registration:
     """Register this actual native context; the node derives parentage and no parent token is read."""
-    return _registered(client, board, 'register_native', {'model': native.model, 'harness': native.harness, 'session': native.id})
+    params = {'model': native.model, 'harness': native.harness, 'session': native.id}
+    if not native.inherit_model or not native.model:
+        params['inherit_model'] = False
+    return _registered(client, board, 'register_native', params)
 
 
 def _registered(client: Client, board: str, method: str, params: dict, parent_token: str = '') -> Registration:

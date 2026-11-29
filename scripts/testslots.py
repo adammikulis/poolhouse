@@ -60,6 +60,7 @@ class WaitExpired(TimeoutError):
 
 EXPORT_LEASE = contextvars.ContextVar("export_test_lease", default=True)
 CHECK_CANCELLED = contextvars.ContextVar("check_test_cancelled", default=lambda: None)
+NOT_STARTED_STATUS = 75
 RUN_AGE = contextvars.ContextVar("test_run_age", default=None)
 """The `RunAge` of the run the caller's leases belong to, or None for a lease on its own; set by `aging`."""
 

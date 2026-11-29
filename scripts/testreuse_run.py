@@ -6,7 +6,6 @@ import json
 import os
 import random
 import shutil
-import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -15,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import testprocess
 import testreuse_key as keys
 import testreuse_store as storage
 import testselectors
@@ -188,14 +188,13 @@ def canary_rate() -> float:
 
 def is_clean(root: Path) -> bool:
     """Whether the checkout has no uncommitted or untracked changes; false when git cannot say."""
-    done = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
-                          capture_output=True, text=True, check=False)
+    done = testprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"])
     return done.returncode == 0 and not done.stdout.strip()
 
 
 def head(root: Path) -> str:
     """The commit the checkout is on, or empty."""
-    done = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    done = testprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"])
     return done.stdout.strip() if done.returncode == 0 else ""
 
 

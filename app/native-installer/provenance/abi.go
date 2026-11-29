@@ -49,14 +49,6 @@ func copyInput(value C.ph_bytes, limit uint64) ([]byte, bool) {
 	}
 	return C.GoBytes(unsafe.Pointer(value.data), C.int(value.size)), true
 }
-func nonzero(b []byte) bool {
-	for _, x := range b {
-		if x != 0 {
-			return true
-		}
-	}
-	return false
-}
 func copy32(b *C.uint8_t) (out [32]byte) { copy(out[:], C.GoBytes(unsafe.Pointer(b), 32)); return }
 func copy20(b *C.uint8_t) (out [20]byte) { copy(out[:], C.GoBytes(unsafe.Pointer(b), 20)); return }
 func version(v C.ph_version) trustVersion {
