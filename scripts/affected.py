@@ -341,7 +341,7 @@ def package_dir_modules(rel: str, known: dict[str, str]) -> set[str]:
     return {name for name, path in known.items() if path.startswith(folder)}
 
 
-def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],
+def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],  # noqa: PLR0913
                      tests: list[str], depth: int | None = DEPTH) -> None:
     """Select the tests that import, run or name the script ``rel``, through helpers too."""
     why, modules, shared = scripts.script_tests(rel)
@@ -362,8 +362,8 @@ def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, re
         out.unmap(rel, "no test imports, runs or names it, so nothing says which tests it affects")
 
 
-def users_of_deleted(root: Path, rel: str, raws: dict[str, Raw], reverse: dict[str, set[str]],
-                     tests: list[str], depth: int | None = DEPTH) -> set[str]:  # noqa: PLR0913
+def users_of_deleted(root: Path, rel: str, raws: dict[str, Raw], reverse: dict[str, set[str]],  # noqa: PLR0913
+                     tests: list[str], depth: int | None = DEPTH) -> set[str]:
     """The test files that import a deleted module (or something below it), directly or through one module, or name its path."""
     module = module_of(rel)
     users = {m for m, raw in raws.items() if module and any(w == module or w.startswith(f"{module}.") for w in raw[0])}
@@ -433,8 +433,8 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
         out.add(test, because)
 
 
-def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
-           depth: int | None = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:  # noqa: PLR0913
+def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),  # noqa: PLR0913
+           depth: int | None = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:
     """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
