@@ -78,15 +78,37 @@ impl ReviewManager {
     pub(crate) fn cancel(&self, id: &str) -> Result<bool> {
         let control = self.active.lock().map_err(|_| Error::Damaged("review manager was poisoned".into()))?.get(id).cloned();
         let Some(control) = control else { return Ok(false) };
-        let guard = control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))?;
-        if control.terminal.load(Ordering::SeqCst) { return Ok(false); }
-        control.stopped.store(true, Ordering::SeqCst);
-        let cancel = guard.clone();
-        drop(guard);
-        if let Some(cancel) = cancel {
-            std::thread::Builder::new().name("review-cancel".into()).spawn(move || { let _ = cancel.cancel(); })?;
-        }
-        Ok(true)
+        mark_stopped_and_dispatch(&control, |cancel| {
+            if let Some(cancel) = cancel {
+                std::thread::Builder::new().name("review-cancel".into()).spawn(move || { let _ = cancel.cancel(); })?;
+            }
+            Ok(())
+        })
+
+    }
+}
+
+fn mark_stopped_and_dispatch(control: &Control, dispatch: impl FnOnce(Option<ReviewCancel>) -> std::io::Result<()>) -> Result<bool> {
+    let guard = control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))?;
+    if control.terminal.load(Ordering::SeqCst) { return Ok(false); }
+    control.stopped.store(true, Ordering::SeqCst);
+    if let Err(error) = dispatch(guard.clone()) {
+        control.stopped.store(false, Ordering::SeqCst);
+        return Err(error.into());
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    #[test]
+    fn failed_dispatch_remains_retryable() {
+        let control = Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None) };
+        assert!(mark_stopped_and_dispatch(&control, |_| Err(std::io::Error::other("injected spawn failure"))).is_err());
+        assert!(!control.stopped.load(Ordering::SeqCst));
+        assert!(mark_stopped_and_dispatch(&control, |_| Ok(())).unwrap());
+        assert!(control.stopped.load(Ordering::SeqCst));
     }
 }
 
@@ -102,9 +124,16 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
     let (proceed, decision) = std::sync::mpsc::sync_channel(1);
     events.send(ReviewEvent::Preparing { id: spec.id.clone(), base: base.clone(), incarnation: incarnation.clone(), proceed })
         .map_err(|_| Error::Denied("the review record receiver stopped".into()))?;
-    if !matches!(decision.recv_timeout(std::time::Duration::from_secs(30)), Ok(true))
-        || control.stopped.load(Ordering::SeqCst) {
-        return Err(Error::Denied("review preparation was not authorized".into()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() { return Err(Error::Denied("review preparation was not authorized".into())); }
+        match decision.recv_timeout(remaining.min(std::time::Duration::from_millis(100))) {
+            Ok(true) => break,
+            Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Denied("review preparation was not authorized".into())),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+        }
     }
     let mut launch = Launch::new(python.as_os_str()).args(["-I", "-m", "poolhouse", "review-worker"]).cwd(snapshot.path());
     for key in ["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL"] {
