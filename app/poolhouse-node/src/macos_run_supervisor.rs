@@ -567,12 +567,24 @@ impl Controller {
         }
         (&self.control).write_all(b"S")
     }
-    /// Wait for the launch receipt; the returned PID is diagnostic, not authority.
+    /// Wait at most ten seconds for the launch receipt; the PID is diagnostic, not authority.
     pub fn wait_started(&mut self) -> io::Result<u32> {
+        self.wait_started_timeout(std::time::Duration::from_secs(10))
+    }
+    /// A timeout retains the helper and receipt receiver so callers can cancel or retry.
+    pub fn wait_started_timeout(&mut self, timeout: std::time::Duration) -> io::Result<u32> {
         if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
         if let Some(pid) = self.child_pid { return Ok(pid); }
         let receiver = self.started.take().ok_or_else(|| io::Error::other("startup already failed"))?;
-        let pid = receiver.recv().map_err(|_| io::Error::other("startup worker failed"))??;
+        let result = match receiver.recv_timeout(timeout) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                self.started = Some(receiver);
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "run startup is unconfirmed"));
+            },
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(io::Error::other("startup worker failed")),
+        };
+        let pid = result?;
         if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
         self.child_pid = Some(pid); Ok(pid)
     }
