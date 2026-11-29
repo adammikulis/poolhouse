@@ -177,9 +177,10 @@ def _joins_types(source: str) -> bool:
 
 
 READER_FILES = [*(HOOKS / name for name in ("claude-hook-failures", "claude-session-end", "hook_failures.py", "hook_state.py",
-                                            "workspace_hook.py")),
+                                            "workspace_hook.py", "hook_input.py")),
                 *(ROOT / "src" / "poolhouse" / name for name in ("__init__.py", "api/__init__.py", "errors.py", "macauth.py",
-                                                                 "redact/__init__.py", "redact/secrets.py"))]
+                                                                 "redact/__init__.py", "redact/secrets.py",
+                                                                 "workspace/hook_event.py"))]
 """What the hooks that tell and record hook failures load, with the credential patterns they take from the package."""
 GUARD_FILES += READER_FILES
 
