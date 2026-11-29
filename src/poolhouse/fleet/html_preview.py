@@ -157,6 +157,7 @@ def _root_handle(root: Path):
             os.close(fd)
         return
     import ctypes
+    import msvcrt
     from ctypes import wintypes
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     create = kernel.CreateFileW
@@ -168,14 +169,21 @@ def _root_handle(root: Path):
     handle = create(str(root), 0x80000000, 3, None, 3, 0x02000000 | 0x00200000, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
+    fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
     try:
-        yield None
+        yield fd
     finally:
-        close(handle)
+        os.close(fd)
 
 
-def snapshot(root: Path) -> dict:
+def snapshot(root: Path, expected=None) -> dict:
     """Return referenced web files while holding the workspace identity."""
     root = root.resolve(strict=True)
+    if expected is None:
+        info = root.stat()
+        expected = (info.st_dev, info.st_ino)
     with _root_handle(root) as handle:
-        return _snapshot(root, handle)
+        held = os.fstat(handle)
+        if (held.st_dev, held.st_ino) != expected:
+            raise ValueError('workspace changed while opening preview')
+        return _snapshot(root, None if os.name == 'nt' else handle)
