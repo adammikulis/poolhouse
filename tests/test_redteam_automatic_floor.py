@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import pty
 import subprocess
 import sys
 import time
@@ -103,6 +102,7 @@ def run_command(tmp_path: Path, target: tuple[str, str, list[str]], *, agent: bo
         done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT_S)
         done.elapsed = time.monotonic() - began  # type: ignore[attr-defined]
         return done
+    pty = pytest.importorskip("pty", reason="this platform has no pseudo-terminal", exc_type=ImportError)
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-c", code], env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
@@ -355,7 +355,7 @@ def test_no_tool_an_agent_is_offered_sets_up_joins_delegates_grants_or_names_the
     from poolhouse.workspace import tools
     for word in ("setup", "connect", "join", "delegate", "rotate", "invite", "token", "init", "grant", "enroll", "rebind"):
         assert not [n for n in tools.NAMES if word in n], word
-    folder = credentials.store(tmp_path, "demo", "lead", "a-token").parent
+    folder = credentials.store(tmp_path / "node", "demo", "lead", "a-token").parent
     for tool in tools.NAMES:
         assert agent_may(tool, {"text": f"cat {folder}/lead.token", "path": str(folder)}), tool
 

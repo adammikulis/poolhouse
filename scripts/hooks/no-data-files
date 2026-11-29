@@ -33,10 +33,26 @@ SHIPPED = frozenset({"src/poolhouse/spec/data/draft_vocab.npy"})
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    done = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=False)
     if done.returncode != 0:
         raise SystemExit(f"no-data-files: git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
+
+
+def sizes(objects: list[str]) -> dict[str, int]:
+    """The size of each object, asked of one git process: one process for each takes minutes on Windows."""
+    found = {name: int(_git("cat-file", "-s", name).strip()) for name in objects if "\n" in name}
+    lines = [name for name in dict.fromkeys(objects) if "\n" not in name]
+    done = subprocess.run(["git", "cat-file", "--batch-check=%(objectsize)"], input="".join(f"{name}\n" for name in lines),
+                          capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=False)
+    answers = done.stdout.splitlines()
+    if done.returncode != 0 or len(answers) != len(lines):
+        raise SystemExit(f"no-data-files: git cat-file failed: {done.stderr.strip()}")
+    for name, answer in zip(lines, answers, strict=True):
+        if not answer.isdigit():
+            raise SystemExit(f"no-data-files: git has no size for {name}: {answer}")
+        found[name] = int(answer)
+    return found
 
 
 def _objects(*args: str, stdin: str | None = None) -> str:
@@ -141,9 +157,11 @@ def candidates(argv: list[str]) -> list[tuple[str, str, tuple[str, str] | None]]
 def main(argv: list[str]) -> int:
     """Print every refused path and return 1 when there is one."""
     refused = []
-    for path, obj, origin in candidates(argv):
-        old = None if origin is None else (origin[0], int(_git("cat-file", "-s", origin[1]).strip()))
-        reason = why_refused(path, int(_git("cat-file", "-s", obj).strip()), old)
+    found = candidates(argv)
+    size = sizes([obj for _, obj, _ in found] + [origin[1] for _, _, origin in found if origin is not None])
+    for path, obj, origin in found:
+        old = None if origin is None else (origin[0], size[origin[1]])
+        reason = why_refused(path, size[obj], old)
         if reason:
             refused.append(f"  {path}: {reason}")
     if not refused:
