@@ -20,7 +20,8 @@ def execute(kit, run, **options):
 def test_the_run_gets_the_allocated_checkout_and_its_checkpoints_and_proposal_are_the_workers(board):  # noqa: F811
     seen = {}
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        project, _stopped, checkpoint, _boundary = context
         seen['project'], seen['marker'] = project, worktree_lifecycle.assigned(board.base, board.worker_id)
         checkpoint({'summary': 'Native tool completed', 'commit': 'a' * 40})
         return PROPOSAL
@@ -39,7 +40,8 @@ def test_a_failed_heartbeat_cancels_and_blocks_without_resubmission(board, monke
         raise RuntimeError('Broker holder expired')
     monkeypatch.setattr(Tasks, 'heartbeat', heartbeat)
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        _project, stopped, _checkpoint, _boundary = context
         for _ in range(100):
             if stopped():
                 return PROPOSAL
@@ -71,7 +73,8 @@ def test_native_cancellation_preserves_the_supervisor_cause(board, monkeypatch, 
     else:
         options['wall_s'] = 0.2
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        _project, stopped, _checkpoint, _boundary = context
         while not stopped():
             threading.Event().wait(0.01)
         raise RuntimeError('Native coding turn cancelled or ended without an answer')
@@ -80,7 +83,8 @@ def test_native_cancellation_preserves_the_supervisor_cause(board, monkeypatch, 
 
 
 def test_runtime_has_no_implicit_wall_cap(board):  # noqa: F811
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        _project, stopped, _checkpoint, _boundary = context
         threading.Event().wait(0.1)
         assert not stopped()
         return PROPOSAL
@@ -92,7 +96,8 @@ def test_runtime_has_no_implicit_wall_cap(board):  # noqa: F811
 def test_a_stopped_worker_blocks_its_task_with_that_cause(board):  # noqa: F811
     la.stop_file(board.base, 'native-worker').write_text('stop')
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        _project, stopped, _checkpoint, _boundary = context
         while not stopped():
             threading.Event().wait(0.01)
         raise RuntimeError('ended')

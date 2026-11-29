@@ -26,7 +26,8 @@ def test_actual_board_assignment_proposal_and_no_repeat(board):
     allocation = task_worker.assigned(board.child, board.runner, slot_of(board))
     assert allocation['allocation_id'] == board.allocation['allocation_id'] and allocation['task'] == board.task['id']
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        project, _stopped, checkpoint, _boundary = context
         assert str(project) == str(Path(board.allocation['project']).resolve())
         checkpoint({'summary': 'Native tool completed', 'commit': 'a' * 40})
         return {'artifacts': {'result.md': 'a' * 64},

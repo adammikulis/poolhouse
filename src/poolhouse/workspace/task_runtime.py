@@ -16,6 +16,7 @@ from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Error
 from poolhouse.workspace import task_worktrees, testruns, worktree_lifecycle
 from poolhouse.workspace.task_delivery import Delivery
+from poolhouse.workspace.task_run import Run
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,14 @@ def _blocked(outgoing: Delivery, task_id: str, run_id: str, reason: str) -> dict
     return _result(outgoing, task_id, run_id, event_id, proposal=False)
 
 
+def _boundary_writer(outgoing: Delivery, task_id: str, run_id: str, cancel: threading.Event, failure: list[str]) -> Callable:
+    def save(value: dict[str, Any], state: dict[str, Any]) -> None:
+        if cancel.is_set():
+            raise RuntimeError(failure[0])
+        outgoing.record(task_id, run_id, {'operation': 'checkpoint', 'payload': value, 'evidence': []}, boundary=state)
+    return save
+
+
 def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Callable, **options: Any) -> dict[str, Any]:
     """Claim one queued task, check out its worktree and persist its proposal or actionable blockage."""
     settings, tasks = Settings(**options), Tasks(s)
@@ -118,6 +127,8 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
             raise RuntimeError(failure[0])
         return _checkpoint(outgoing, task, run_id, value)
 
+    boundary = _boundary_writer(outgoing, task_id, run_id, cancel, failure)
+
     watcher = threading.Thread(target=supervise, daemon=True)
     watcher.start()
     marker = worktree_lifecycle.assigned_file(base, s.name)
@@ -125,7 +136,7 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
         scope = task_worktrees.activate(s, tasks.get(task_id))
         project = Path(scope['project']).resolve(strict=True)
         marker.write_text(str(project), encoding='utf-8')
-        proposal = run(tasks.get(task_id), project, cancel.is_set, checkpoint)
+        proposal = run(tasks.get(task_id), Run(project, cancel.is_set, checkpoint, boundary))
         if failure:
             raise RuntimeError(failure[0])
         event_id = _submission(outgoing, task, run_id, proposal)

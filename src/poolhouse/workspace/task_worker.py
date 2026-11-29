@@ -88,9 +88,9 @@ def run(base: Path, name: str) -> None:
             status.update(state='working', detail='Executing project task', task=allocation['task'])
             _verified(agent, allocation)
 
-            def native(task, project, stopped, checkpoint, bound=(agent, s)):
+            def native(task, run, bound=(agent, s)):
                 runner, board = bound
-                return task_coding.perform(board, base, runner, task, task_coding.Run(project, stopped, checkpoint))
+                return task_coding.perform(board, base, runner, task, run)
 
             outcome = task_runtime.execute(s, base, allocation['task'], allocation['allocation_id'], native,
                                            stopped=lambda: la.stop_file(base, name).exists(),

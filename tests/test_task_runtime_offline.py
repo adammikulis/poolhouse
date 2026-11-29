@@ -11,7 +11,8 @@ def test_a_task_finishes_and_keeps_events_when_node_delivery_is_offline(board, m
     def unavailable(*_args):
         raise OSError('connection unavailable')
     monkeypatch.setattr(Tasks, 'event', unavailable, raising=False)
-    def run(_task, _project, stopped, checkpoint):
+    def run(_task, context):
+        _project, stopped, checkpoint, _boundary = context
         checkpoint({'summary': 'Tool completed'})
         assert not stopped()
         return {'summary': 'Completed', 'artifacts': {'report.md': 'a' * 64},
@@ -30,7 +31,8 @@ def test_reconnection_replays_checkpoints_and_submission_to_the_node(board, monk
             raise OSError('connection unavailable')
         return original(self, event)
     monkeypatch.setattr(Tasks, 'event', send)
-    def run(_task, _project, stopped, checkpoint):
+    def run(_task, context):
+        _project, stopped, checkpoint, _boundary = context
         checkpoint({'summary': 'Tool completed'})
         assert not stopped()
         return {'summary': 'Completed', 'artifacts': {'report.md': 'a' * 64},
