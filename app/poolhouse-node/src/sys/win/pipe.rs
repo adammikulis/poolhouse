@@ -88,63 +88,135 @@ fn terminal_io_error(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(code) if [ERROR_OPERATION_ABORTED, ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED].contains(&(code as u32)))
 }
 type RetainedIo = Arc<Mutex<Option<Box<OwnedIo>>>>;
-fn unconfirmed_io() -> &'static Mutex<Vec<RetainedIo>> {
-    static IO: OnceLock<Mutex<Vec<RetainedIo>>> = OnceLock::new();
-    IO.get_or_init(|| Mutex::new(Vec::new()))
+#[derive(Default)]
+struct IoRegistry { pending: std::collections::VecDeque<RetainedIo>, active: bool, watchdog: bool, last_error: Option<String> }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PipeIoSchedulerStatus { pub worker_active: bool, pub watchdog_active: bool, pub retained: usize, pub last_error: Option<String> }
+fn unconfirmed_io() -> &'static Mutex<IoRegistry> {
+    static IO: OnceLock<Mutex<IoRegistry>> = OnceLock::new();
+    IO.get_or_init(|| Mutex::new(IoRegistry::default()))
 }
-fn retain_io(operation: RetainedIo) {
-    let state = operation.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| v.state.clone());
-    if let Some(state) = state {
-        state.retained.fetch_add(1, Ordering::AcqRel);
-        unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).push(operation);
-    }
+/// A snapshot of automatic watcher availability and retained operations.
+pub fn pipe_io_scheduler_status() -> PipeIoSchedulerStatus {
+    let state = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+    PipeIoSchedulerStatus { worker_active: state.active, watchdog_active: state.watchdog, retained: state.pending.len(), last_error: state.last_error.clone() }
 }
-fn watch_io(operation: RetainedIo) {
-    watch_io_with(operation, |job| std::thread::Builder::new().name("windows-pipe-io".into()).spawn(job).map(|_| ()));
-}
-fn watch_io_with(operation: RetainedIo, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) {
-    let worker = operation.clone();
-    if spawn(Box::new(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let event = worker.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| (v.event.0).0);
-            match event {
-                Some(event) if (unsafe { WaitForSingleObject(event, u32::MAX) }) == WAIT_OBJECT_0 => {
-                    let held = worker.lock().unwrap_or_else(|e| e.into_inner());
-                    match held.as_ref().map(|operation| operation.poll()) {
-                        Some(Ok(Some(_))) | None => true,
-                        Some(Err(error)) => terminal_io_error(&error),
-                        Some(Ok(None)) => false,
-                    }
-                },
-                None => true,
-                _ => false,
+// Batch size follows Windows MAXIMUM_WAIT_OBJECTS; operations are rotated,
+// never discarded, so a large backlog cannot permanently starve later ones.
+const RETRY_BATCH: usize = 64;
+// A short backoff avoids repeatedly spawning threads during resource exhaustion.
+const RETRY_BACKOFF: Duration = Duration::from_millis(100);
+fn process_io_batch() {
+    let batch = {
+        let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+        let count = registry.pending.len().min(RETRY_BATCH);
+        (0..count).filter_map(|_| {
+            let operation = registry.pending.pop_front()?;
+            registry.pending.push_back(operation.clone());
+            Some(operation)
+        }).collect::<Vec<_>>()
+    };
+    for operation in batch {
+        let (complete, failure) = {
+            let held = operation.lock().unwrap_or_else(|e| e.into_inner());
+            match held.as_ref() {
+                None => (true, None),
+                Some(owned) => {
+                    let waited = unsafe { WaitForSingleObject((owned.event.0).0, 0) };
+                    if waited == WAIT_OBJECT_0 {
+                        match owned.poll() {
+                            Ok(Some(_)) => (true, None),
+                            Err(error) if terminal_io_error(&error) => (true, None),
+                            Err(error) => (false, Some(error.to_string())),
+                            Ok(None) => (false, None),
+                        }
+                    } else if waited == WAIT_TIMEOUT { (false, None) }
+                    else { (false, Some(std::io::Error::last_os_error().to_string())) }
+                }
             }
-        })).unwrap_or(false);
-        if result {
-            let owned = worker.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(owned) = owned { let state = owned.state.clone(); drop(owned); state.pending.fetch_sub(1, Ordering::AcqRel); }
-        } else { retain_io(worker); }
-    })).is_err() { retain_io(operation); }
-}
-/// Retry watcher creation or failed waits without dropping any kernel-owned memory.
-pub fn retry_unconfirmed_pipe_io() {
-    let pending = std::mem::take(&mut *unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()));
-    for operation in pending {
-        if let Some(owned) = operation.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { owned.state.retained.fetch_sub(1, Ordering::AcqRel); }
-        watch_io(operation);
+        };
+        if let Some(error) = failure { unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).last_error = Some(error); }
+        if !complete { continue; }
+        let removed = {
+            let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+            registry.pending.iter().position(|item| Arc::ptr_eq(item, &operation)).and_then(|index| registry.pending.remove(index)).is_some()
+        };
+        if removed {
+            let owned = operation.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(owned) = owned {
+                let state = owned.state.clone();
+                drop(owned);
+                state.retained.fetch_sub(1, Ordering::AcqRel);
+                state.pending.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
     }
 }
-fn quarantine(operation: Box<OwnedIo>) { quarantine_with(operation, |job| std::thread::Builder::new().name("windows-pipe-io".into()).spawn(job).map(|_| ())); }
-fn quarantine_with(operation: Box<OwnedIo>, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) {
+fn retry_loop() {
+    loop {
+        {
+            let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+            if registry.pending.is_empty() { registry.active = false; return; }
+        }
+        process_io_batch();
+        std::thread::sleep(RETRY_BACKOFF);
+    }
+}
+fn install_retry_worker(registry: &mut IoRegistry, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) -> std::io::Result<()> {
+    if registry.active || registry.pending.is_empty() { return Ok(()); }
+    match spawn(Box::new(|| {
+        if std::panic::catch_unwind(retry_loop).is_err() {
+            { let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()); registry.active = false; registry.last_error = Some("pipe retry worker panicked".into()); }
+            ensure_watchdog();
+        }
+    })) {
+        Ok(()) => { registry.active = true; registry.last_error = None; Ok(()) },
+        Err(error) => { registry.active = false; registry.last_error = Some(error.to_string()); Err(error) }
+    }
+}
+fn start_retry_worker_with(spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+    install_retry_worker(&mut registry, spawn)
+}
+fn start_retry_worker() -> std::io::Result<()> {
+    start_retry_worker_with(|job| std::thread::Builder::new().name("windows-pipe-retry".into()).spawn(job).map(|_| ()))
+}
+fn ensure_watchdog() {
+    let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+    if registry.active || registry.watchdog || registry.pending.is_empty() { return; }
+    match std::thread::Builder::new().name("windows-pipe-watchdog".into()).spawn(|| {
+        loop {
+            std::thread::sleep(RETRY_BACKOFF);
+            if start_retry_worker().is_ok() {
+                let restart = { let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()); registry.watchdog = false; !registry.active && !registry.pending.is_empty() };
+                if restart { ensure_watchdog(); }
+                return;
+            }
+        }
+    }) {
+        Ok(_) => registry.watchdog = true,
+        Err(error) => { registry.watchdog = false; registry.last_error = Some(format!("pipe retry and watchdog unavailable: {error}")); }
+    }
+}
+/// Retry worker startup after resource exhaustion; memory stays retained on failure.
+pub fn retry_unconfirmed_pipe_io() { if start_retry_worker().is_err() { ensure_watchdog(); } }
+fn enqueue_io(operation: Box<OwnedIo>) {
     {
         // This gate is the timeout/poison linearization point: another already
         // started operation may finish before it, but cannot start or publish
         // successful bytes after poisoning has acquired it.
         let _gate = operation.state.gate.lock().unwrap_or_else(|e| e.into_inner());
         operation.state.pending.fetch_add(1, Ordering::AcqRel);
+        operation.state.retained.fetch_add(1, Ordering::AcqRel);
         operation.state.poisoned.store(true, Ordering::Release);
     }
-    watch_io_with(Arc::new(Mutex::new(Some(operation))), spawn);
+    unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).pending.push_back(Arc::new(Mutex::new(Some(operation))));
+}
+fn quarantine(operation: Box<OwnedIo>) { enqueue_io(operation); retry_unconfirmed_pipe_io(); }
+#[cfg(test)]
+fn quarantine_with(operation: Box<OwnedIo>, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) {
+    enqueue_io(operation);
+    let _ = start_retry_worker_with(spawn);
 }
 
 /// One end of a connected pipe.
@@ -437,6 +509,16 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
 mod clone_tests {
     use super::*;
     #[test]
+    fn retry_worker_creation_failure_is_visible_and_keeps_the_operation() {
+        let mut registry = IoRegistry::default();
+        registry.pending.push_back(Arc::new(Mutex::new(None)));
+        let error = install_retry_worker(&mut registry, |_| Err(std::io::Error::other("injected worker failure"))).unwrap_err();
+        assert_eq!(error.to_string(), "injected worker failure");
+        assert!(!registry.active);
+        assert_eq!(registry.pending.len(), 1);
+        assert_eq!(registry.last_error.as_deref(), Some("injected worker failure"));
+    }
+    #[test]
     fn late_completion_memory_survives_watcher_spawn_failure() {
         let temp = tempfile::tempdir().unwrap();
         let listener = Listener::bind(temp.path()).unwrap();
@@ -475,7 +557,8 @@ mod clone_tests {
         let error = last(); assert_eq!(started, 0); assert_eq!(error, ERROR_IO_PENDING);
         // A signalled event alone is insufficient: the operation is still pending.
         assert_ne!(unsafe { SetEvent((operation.event.0).0) }, 0);
-        quarantine_with(operation, |job| { job(); Ok(()) });
+        enqueue_io(operation);
+        process_io_batch();
         assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 1, retained: 1 });
         client.write_all(b"x").unwrap();
         let until = Instant::now() + Duration::from_secs(2);
