@@ -18,6 +18,46 @@ use windows_sys::Win32::{
     System::Threading::{GetCurrentProcess, GetProcessTimes},
 };
 
+/// Orders channel acceptance against cancellation for one run.
+#[derive(Default)]
+pub struct ChannelGate {
+    state: Mutex<GateState>,
+    cancelled: AtomicBool,
+}
+#[derive(Default)]
+struct GateState {
+    accepted: bool,
+}
+impl ChannelGate {
+    /// Cancel the run. The return value says whether a channel had already
+    /// been accepted, in which case its owner must close or fence it.
+    pub fn cancel(&self) -> io::Result<bool> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("run channel state poisoned"))?;
+        self.cancelled.store(true, Ordering::Release);
+        Ok(state.accepted)
+    }
+    fn claim(&self) -> io::Result<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("run channel state poisoned"))?;
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled"));
+        }
+        if state.accepted {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "run channel already accepted",
+            ));
+        }
+        state.accepted = true;
+        Ok(())
+    }
+}
+
 pub struct ChildEndpoint {
     listener: Listener,
     state: PathBuf,
@@ -75,11 +115,11 @@ impl ChildEndpoint {
     pub fn accept(
         &self,
         process: &Mutex<OwnedProcess>,
-        cancelled: &AtomicBool,
+        gate: &ChannelGate,
         deadline: Instant,
     ) -> io::Result<Stream> {
         loop {
-            if cancelled.load(Ordering::Acquire) {
+            if gate.cancelled.load(Ordering::Acquire) {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled"));
             }
             if Instant::now() >= deadline {
@@ -95,7 +135,7 @@ impl ChildEndpoint {
             };
             let peer = sys::peer_pid(&stream);
             loop {
-                if cancelled.load(Ordering::Acquire) {
+                if gate.cancelled.load(Ordering::Acquire) {
                     return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled"));
                 }
                 if Instant::now() >= deadline {
@@ -113,6 +153,7 @@ impl ChildEndpoint {
                             ));
                         }
                         if peer == Some(child.id()) && child.try_wait()?.is_none() {
+                            gate.claim()?;
                             return Ok(stream);
                         }
                         break;
@@ -132,6 +173,27 @@ mod tests {
     use super::*;
     use crate::owned_process::Launch;
     use std::io::{Read, Write};
+    #[test]
+    fn acceptance_and_cancellation_are_ordered() {
+        let gate = ChannelGate::default();
+        assert!(!gate.cancel().unwrap());
+        assert_eq!(gate.claim().unwrap_err().kind(), io::ErrorKind::Interrupted);
+        let gate = ChannelGate::default();
+        gate.claim().unwrap();
+        assert!(gate.cancel().unwrap());
+    }
+    #[test]
+    fn missing_client_obeys_deadline_without_spinning() {
+        let temp = tempfile::tempdir().unwrap();
+        sys::private_dir(temp.path()).unwrap();
+        let endpoint = ChildEndpoint::create(temp.path()).unwrap();
+        // The listener itself performs the bounded overlapped wait.
+        let started = Instant::now();
+        assert!(
+            matches!(endpoint.listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
+        );
+        assert!(started.elapsed() >= Duration::from_millis(1));
+    }
     #[test]
     fn helper() {
         let Some(state) = std::env::var_os("POOLHOUSE_TEST_RUN_CHANNEL") else {
@@ -164,7 +226,7 @@ mod tests {
         let mut channel = endpoint
             .accept(
                 &child,
-                &AtomicBool::new(false),
+                &ChannelGate::default(),
                 Instant::now() + Duration::from_secs(10),
             )
             .unwrap();
