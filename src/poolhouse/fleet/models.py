@@ -26,10 +26,9 @@ from poolhouse.log import say
 from poolhouse.net import sniff
 from poolhouse.safenames import Unsafe, safe_filename
 
-from . import model_components
+from . import model_components, model_sharing
 from .download_progress import Transfer
 from .model_library import library
-from . import model_sharing
 from .weights import ModelError, is_beside, reference
 
 if TYPE_CHECKING:

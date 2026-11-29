@@ -650,7 +650,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                         minutes = req.get("minutes")
                         schedule.pause(minutes=float(minutes) if minutes else None,
                                        reason=str(req.get("reason") or ""))
-                        if on_paused == "stop":
+                        if on_paused == "stop" and not self._requester():   # another device's pause ends nobody's running work
                             runner.stop_running()
                     elif action == "resume":
                         schedule.resume()

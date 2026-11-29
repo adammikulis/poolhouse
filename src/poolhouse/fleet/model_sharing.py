@@ -64,11 +64,11 @@ def _under(path: Path, folder: Path) -> bool:
 
 def sendable(path: Path, roots: Sequence[Path], files_root: Path) -> bool:
     """Whether another device may be listed and sent the model file ``path`` found under ``roots``."""
-    named = Path(os.path.abspath(path))
+    named = path.absolute()
     real = Path(os.path.realpath(path))
     if _under(real, Path(files_root)) or _under(named.parent, Path(files_root)):
         return False
-    homes = [Path(place.path) for place in standard(roots) if named.is_relative_to(os.path.abspath(place.path))]
+    homes = [Path(place.path) for place in standard(roots) if named.is_relative_to(Path(place.path).absolute())]
     if not any(real.is_relative_to(os.path.realpath(each)) for each in homes):
         return False
     try:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -38,6 +39,21 @@ def test_a_changed_lock_file_gets_its_own_target(site, tmp_path):  # noqa: F811
     lock = site.root / "app" / "Cargo.lock"
     lock.write_text(lock.read_text() + "\n# another resolution\n")
     assert testnode.shared_build(site.root / "app", root=root).target != before.target
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a copy-on-write clone of a folder is APFS's")
+def test_a_shared_build_in_a_folder_of_ones_own_starts_from_the_seeds_target(site, tmp_path, monkeypatch):  # noqa: F811
+    seed, mine = tmp_path / "seed", tmp_path / "mine"
+    monkeypatch.delenv(testnode.SEED_ENV, raising=False)
+    monkeypatch.setenv(testnode.CARGO_ENV, str(seed))
+    first = testnode.shared_build(site.root / "app")
+    (first.target / "made").write_text("by an earlier build")
+    monkeypatch.setenv(testnode.CARGO_ENV, str(mine))
+    monkeypatch.setenv(testnode.SEED_ENV, str(seed))
+    second = testnode.shared_build(site.root / "app")
+    assert second.target.is_relative_to(mine) and (second.target / "made").read_text() == "by an earlier build"
+    (second.target / "made").write_text("by this run")
+    assert (first.target / "made").read_text() == "by an earlier build"
 
 
 def test_the_folder_is_outside_the_checkout_and_the_poolhouse_roots_and_the_reuse_plugin_allows_it(monkeypatch, tmp_path):

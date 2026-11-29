@@ -67,7 +67,7 @@ def _box(name: str, *, read: Sequence[str], write: str, programs: Sequence[str],
 
 def _environment(out: Path, home_folder: Path, job_id: str, files_root: Path) -> dict[str, str]:
     return {"PATH": SEARCH_PATH, "HOME": str(home_folder), "TMPDIR": str(out / ".tmp"), "PYTHONUNBUFFERED": "1", "PYTHONSAFEPATH": "1",
-            "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_HOME": str(out / ".poolhouse"), "POOLHOUSE_JOB_ID": job_id,
+            "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_HOME": str(out / "state"), "POOLHOUSE_JOB_ID": job_id,
             "POOLHOUSE_JOB_DIR": str(out), "POOLHOUSE_FILES_ROOT": str(files_root), "POOLHOUSE_OUT": str(out)}
 
 

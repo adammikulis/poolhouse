@@ -12,7 +12,6 @@ import pytest
 from service_kit import node_binary, three_nodes  # noqa: F401  (fixtures)
 
 from poolhouse import http, macauth
-from poolhouse.isolation import member_jobs
 from poolhouse.fleet import studio_device_routes, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.framing import LimitedServer
@@ -20,6 +19,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.studio_transport import MemberExecution
+from poolhouse.isolation import member_jobs
 from poolhouse.studio.catalog import node_spec
 from poolhouse.studio.store import digest
 

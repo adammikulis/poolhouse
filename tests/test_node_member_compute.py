@@ -28,8 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from remote_client_support import RemoteClientServer
 from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
-from poolhouse import home as state_home
-from poolhouse import http, node_health, sealing
+from poolhouse import home as state_home, http, node_health, sealing
 from poolhouse.board.service_binding import Keeper
 from poolhouse.fleet import (
     api,
@@ -374,9 +373,12 @@ def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
     assert [job for job in used.runner.jobs.values() if job.name == "unboxed"] == []
 
 
-def test_a_member_pauses_and_resumes_the_device(used):
+def test_a_member_pauses_and_resumes_the_device(used, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(used.runner, "stop_running", lambda: stopped.append(True))
     assert used.member._json("POST", "/availability", {"action": "pause"})["available"] is False
     assert used.member._json("POST", "/availability", {"action": "resume"})["available"] is True
+    assert stopped == []   # a member's pause holds new work and ends none that runs
 
 
 def test_a_members_download_carries_none_of_the_owners_hub_token(used, monkeypatch):
@@ -526,7 +528,7 @@ def test_no_member_work_reads_a_key_by_any_name(used, tmp_path):
             planted.write_text(OWNERS)
     asked = _aliases([str(canary.resolve()), str(state), "/Library/Keychains/System.keychain",
                       *(str(person / place) for place in KEPT if (person / place).exists())])
-    asked = [path for path in asked if os.path.exists(path)]
+    asked = [path for path in asked if pathlib.Path(path).exists()]
     assert asked
     done, log = finished(used.member, used.member.submit([sys.executable, "-c", _probe(asked)], name="keys"), tmp_path)
     assert done["state"] == "done", log

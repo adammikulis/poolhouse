@@ -7,9 +7,11 @@ test here (docs/agent-policy.md, "Never a fake model").
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -68,6 +70,13 @@ class World:
     profile: Profile
     port: int
     socket_path: str
+
+
+def short_root() -> str:
+    """A short folder of this run's own in the shared temporary folder, where the socket of a bridge fits; removed as the process ends."""
+    made = tempfile.mkdtemp(prefix="pp-br-", dir="/tmp")
+    atexit.register(shutil.rmtree, made, True)
+    return made
 
 
 def _serve_unix(path: str, stop: threading.Event) -> None:
