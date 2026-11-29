@@ -89,6 +89,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     if log.is_file() and log.read_text().strip():
         print(f"\nDESKTOP NOTIFIER CALLED BY THE TESTS:\n{log.read_text()}")
         session.exitstatus = 1
+    session.config._poolhouse_temp_session = session
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
@@ -747,6 +748,7 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
+    _isolate_direct_pytest_temp(config)
     testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
     testsecrets.withhold_credentials()
     testsecrets.hide_environment(config.option)
@@ -761,6 +763,30 @@ def pytest_configure(config):
     workers = pytest_workers(config)
     if workers is not None:
         print(f"conftest: {workers} test worker(s) of {os.cpu_count()} cores")
+
+
+def _isolate_direct_pytest_temp(config):
+    """Give direct pytest a private retention tree; supervised runs already have one."""
+    if hasattr(config, "workerinput") or config.option.basetemp or os.environ.get("DEV_TEST_PYTEST_TOKEN"):
+        return
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="poolhouse-pytest-"))
+    previous = os.environ.get("PYTEST_DEBUG_TEMPROOT")
+    os.environ["PYTEST_DEBUG_TEMPROOT"] = str(root)
+
+    def finish():
+        if previous is None:
+            os.environ.pop("PYTEST_DEBUG_TEMPROOT", None)
+        else:
+            os.environ["PYTEST_DEBUG_TEMPROOT"] = previous
+        session = getattr(config, "_poolhouse_temp_session", None)
+        if session is not None and session.exitstatus == 0:
+            shutil.rmtree(root)
+        else:
+            print(f"pytest temporary files retained at {root}", file=sys.stderr)
+
+    config.add_cleanup(finish)
 
 
 def _call_site() -> str:

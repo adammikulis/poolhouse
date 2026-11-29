@@ -47,3 +47,28 @@ def test_real_pytest_run_does_not_visit_shared_retention_and_keeps_failure_data(
         assert next(Path(location).rglob("evidence")).read_text() == "failure"
     finally:
         shutil.rmtree(location)
+
+
+def test_direct_pytest_isolates_retention_and_keeps_failure_data(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    sentinel = shared / "pytest-of-user" / "garbage-old" / "data"
+    sentinel.parent.mkdir(parents=True)
+    sentinel.write_text("another run")
+    plugin = tmp_path / "direct_probe.py"
+    plugin.write_text("import os\nfrom pathlib import Path\n"
+                      "def pytest_runtest_call(item):\n"
+                      "    Path(os.environ['RUN_ROOT_LOG']).write_text(os.environ['PYTEST_DEBUG_TEMPROOT'])\n"
+                      "    raise AssertionError('deliberate failure')\n")
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("DEV_TEST_")}
+    environment.update(PYTEST_DEBUG_TEMPROOT=str(shared), RUN_ROOT_LOG=str(tmp_path / "run-root"),
+                       PYTHONPATH=os.pathsep.join((str(tmp_path), str(ROOT / "src"), str(ROOT / "scripts"))))
+    result = subprocess.run([sys.executable, "-m", "pytest", "-n", "0", "-p", "direct_probe", "-p", "no:cacheprovider",
+                             "tests/test_test_fixed_overhead.py::test_a_run_with_much_work_starts_the_whole_pool"],
+                            cwd=ROOT, env=environment, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 1, result.stdout + result.stderr
+    root = Path((tmp_path / "run-root").read_text())
+    assert sentinel.read_text() == "another run"
+    assert root != shared
+    assert f"pytest temporary files retained at {root}" in result.stderr
+    shutil.rmtree(root)
