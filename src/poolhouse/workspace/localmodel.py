@@ -10,8 +10,8 @@ from pathlib import Path
 from poolhouse import hub
 from poolhouse.board.names import valid_name
 from poolhouse.hub import remote
-from poolhouse.serve import suggest
 from poolhouse.modelid import clean_model
+from poolhouse.serve import suggest
 
 __all__ = ["AUTO", "FETCH_QUERY", "Pick", "Selection", "agent_name", "choose", "fetch_hint",
            "model_identity", "short_name"]

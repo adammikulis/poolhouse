@@ -18,6 +18,7 @@ from poolhouse.command import flag
 from poolhouse.errors import Denied
 from poolhouse.isolation.refusals import IsolationRefused
 from poolhouse.log import say, warn
+from poolhouse.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace import (
     agent_display,
     agent_filter,
@@ -32,7 +33,6 @@ from poolhouse.workspace import (
     worktree_lifecycle,
 )
 from poolhouse.workspace.cli_options import FOR_AGENT, READ
-from poolhouse.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import Refused, fence, refusals
 

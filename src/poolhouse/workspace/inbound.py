@@ -11,9 +11,9 @@ from collections.abc import Callable
 from typing import Any
 
 from poolhouse.board.session import Agent, Entry, Session
+from poolhouse.modelid import describe, safe
 from poolhouse.workspace import limits
 from poolhouse.workspace.files import NOT_AVAILABLE, REF, human_size
-from poolhouse.modelid import describe, safe
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import fence, marker_tiers
 from poolhouse.workspace.standing import record_injection, sender_standing
