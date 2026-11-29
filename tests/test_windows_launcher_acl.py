@@ -261,16 +261,16 @@ def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypa
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
 def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
+    import subprocess
     from poolhouse.activity import source_snapshot
 
     temp = tmp_path / "Temp"
     temp.mkdir()
     target = tmp_path / "elsewhere"
     target.mkdir()
-    try:
-        (tmp_path / "PoolhouseWorkspaces").symlink_to(target, target_is_directory=True)
-    except OSError:
-        pytest.skip("Windows account cannot create symlinks")
+    link = tmp_path / "PoolhouseWorkspaces"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False)
+    assert made.returncode == 0, made.stderr
     monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
     with pytest.raises(ValueError, match="reparse"):
