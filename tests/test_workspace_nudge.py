@@ -109,6 +109,13 @@ def test_stop_hook_allows_when_continuing_or_when_only_routine_kinds_wait(kit):
     assert set(json.loads(hook(kit, "stop", "{}"))) == {"systemMessage"}
 
 
+def test_a_long_stop_event_is_read(kit):
+    say(kit, kit.alice, kit.bob, "question", "x")
+    long = {"last_assistant_message": "m" * 200_000}
+    assert hook(kit, "stop", json.dumps({**long, "stop_hook_active": True})) == ""
+    assert set(json.loads(hook(kit, "stop", json.dumps({**long, "stop_hook_active": False})))) == {"systemMessage"}
+
+
 def test_stop_hook_allows_a_question_younger_than_two_minutes(kit):
     say(kit, kit.alice, kit.bob, "question", "x")
     assert nudge.output("stop", waiting(kit, aged=False), "{}", {}) == ""
