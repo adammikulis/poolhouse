@@ -26,7 +26,7 @@ def choice(root: Path, base: str):
     names, gone, start = changes(root, base)
     if not names:
         return [], {}
-    picked = affected.select(root, names, gone, base=start, use_memo=False)
+    picked = affected.select(root, names, gone, base=start, depth=None, use_memo=False)
     if picked.unmapped:
         raise ValueError('No complete test selection for: ' + ', '.join(sorted(picked.unmapped)))
     files = set(picked.files)

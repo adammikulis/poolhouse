@@ -295,10 +295,12 @@ def helper_dependants(step: set[str], reverse: dict[str, set[str]], seen: set[st
                     queue.append(y)
 
 
-def reach(start: set[str], reverse: dict[str, set[str]], depth: int) -> set[str]:
+def reach(start: set[str], reverse: dict[str, set[str]], depth: int | None) -> set[str]:
     """``start`` and what depends on it within ``depth`` steps; a test file ends a path and a test helper module is no step."""
     seen, frontier = set(start), set(start)
-    for _ in range(depth):
+    steps = 0
+    while frontier and (depth is None or steps < depth):
+        steps += 1
         step = {y for x in frontier for y in reverse.get(x, ()) if y not in seen}
         helper_dependants(step, reverse, seen)
         seen |= step
@@ -431,7 +433,7 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
 
 
 def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
-           depth: int = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:  # noqa: PLR0913
+           depth: int | None = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:  # noqa: PLR0913
     """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the

@@ -80,3 +80,22 @@ def test_staged_change_is_selected_even_when_worktree_matches_base(repo):
     names, gone, _ = testchanged.changes(repo, 'development')
     assert names == ['old/source.py']
     assert not gone
+
+
+def test_transitive_importers_are_selected(repo):
+    files = {
+        'src/poolhouse/__init__.py': '',
+        'src/poolhouse/c.py': 'VALUE = 1\n',
+        'src/poolhouse/b.py': 'from poolhouse.c import VALUE\n',
+        'tests/test_example.py': 'from poolhouse.b import VALUE\n',
+    }
+    for name, text in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(repo, 'add', 'src', 'tests')
+    git(repo, 'commit', '-qm', 'add modules')
+    git(repo, 'branch', '-f', 'development')
+    (repo / 'src/poolhouse/c.py').write_text('VALUE = 2\n')
+    selected, _ = testchanged.choice(repo, 'development')
+    assert 'tests/test_example.py' in selected
