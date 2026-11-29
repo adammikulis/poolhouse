@@ -76,4 +76,5 @@ test_workspace_local_agent.py
 test_net_browser.py
 test_isolation_test_run.py
 test_isolation_test_nest.py
+test_isolation_test_reads.py
 test_delegate_suite.py

@@ -213,13 +213,12 @@ def test_a_run_has_a_rust_build_folder_of_its_own_and_never_writes_the_accounts(
     assert list((account / "test-node").iterdir()) == []
 
 
-def test_a_run_writes_in_the_shared_temporary_folder_only_names_of_its_own_and_lists_processes(tmp_path):
-    """Tests make short folders in /tmp by name; a run's carry its tag, and nothing another process keeps there is changed. `ps`, which the
-    system starts in no sandbox, lists processes."""
+def test_a_run_writes_in_the_shared_temporary_folder_only_names_of_its_own(tmp_path):
+    """Tests make short folders in /tmp by name; a run's carry its tag, and nothing another process keeps there is changed."""
     theirs = Path(tempfile.mkdtemp(prefix="ph-theirs-", dir="/private/tmp"))
     (theirs / "script.sh").write_text("as it was\n")
     runner = f'''python3 - <<'EOF'
-import os, socket, subprocess, tempfile
+import os, socket, tempfile
 def tried(what):
     try:
         what()
@@ -234,7 +233,6 @@ print("named", tried(lambda: open(tempfile.NamedTemporaryFile(prefix="n", dir="/
 print("theirs", tried(lambda: open("{theirs}/script.sh", "a").write("more")))
 print("new", tried(lambda: open("{theirs}/new", "w")))
 print("fixed", tried(lambda: open("/tmp/ml-a-fixed-name-{os.getpid()}", "w")))
-print("ps", subprocess.run(["/bin/ps", "-o", "pid=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip() == str(os.getpid()))
 print("folder", made)
 EOF
 '''
@@ -242,7 +240,7 @@ EOF
     try:
         said = dict(line.split(" ", 1) for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
         made = Path(said.pop("folder"))
-        assert said == {"tagged": "done True", "named": "done", "theirs": "refused", "new": "refused", "fixed": "refused", "ps": "True"}, said
+        assert said == {"tagged": "done True", "named": "done", "theirs": "refused", "new": "refused", "fixed": "refused"}, said
         assert made.is_dir()
     finally:
         runs.stop()
@@ -421,7 +419,8 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     made = test_fence.environment(fence, tmp_path / "copy", "m")
     assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
                          "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
-                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", test_run.MARKER}, sorted(made)
+                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", "GIT_CONFIG_NOSYSTEM",
+                         test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made
 
 

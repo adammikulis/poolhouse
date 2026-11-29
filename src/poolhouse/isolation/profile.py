@@ -32,7 +32,7 @@ from poolhouse.sandbox import Limits, Net, Policy
 from poolhouse.sandbox.policies import SYSTEM_EXEC
 from poolhouse.sandbox.run import fair_share
 
-__all__ = ["Profile", "build", "interpreter_programs", "interpreter_reads", "search_path"]
+__all__ = ["Profile", "build", "granted_reads", "interpreter_programs", "interpreter_reads", "search_path"]
 
 GIT_DIRECTORY = ".git"
 """The stage's git directory, which the launcher reads again after the run (its index names what is captured): a session reads it, so `git diff` and
@@ -111,12 +111,18 @@ def _digest(policy: Policy, grants: Sequence[Grant], spec: Spec) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def granted_reads(grants: Sequence[Grant]) -> list[str]:
+    """The trees ``grants`` let a session read: each folder granted for reading and what of each granted toolchain folder it reaches."""
+    return [each for grant in grants if grant.kind in ("read", "toolchain")
+            for each in (toolchain.reach(grant.subject) if grant.kind == "toolchain" else (grant.subject,))]
+
+
 def build(spec: Spec, grants: Sequence[Grant] = (), env: Mapping[str, str] | None = None, limits: Limits | None = None) -> Profile:
     """The profile of ``spec`` with ``grants`` in force and ``env`` the whole environment the harness gets (`isolation.environment`). On macOS it
     is an open box (`Policy.open`): what a shell there could do is allowed, and the private trees, other processes, the network beyond loopback
     and the ways out are refused. Elsewhere it refuses what it does not grant."""
     opened = sys.platform == "darwin"
-    reads = [each for grant in grants if grant.kind in ("read", "toolchain") for each in (toolchain.reach(grant.subject) if grant.kind == "toolchain" else (grant.subject,))]
+    reads = granted_reads(grants)
     runs = [each for grant in grants if grant.kind == "toolchain" for each in toolchain.reach(grant.subject)]
     settings, linked = toolchain.system_settings()
     temporary = [spec.temp] if spec.temp else []
