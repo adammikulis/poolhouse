@@ -519,12 +519,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: install process dependency
+        run: |
+          python -c 'import pathlib,re,sys; names={"psutil","cryptography","cffi","pycparser"}; lines=pathlib.Path("src/poolhouse/requirements.lock").read_text().splitlines(); keep=False; out=[]; [(out.append(line) if keep and line.startswith("    --hash=") else None) if line.startswith(" ") else (out.append(line) if (keep := line.split("==",1)[0] in names) else None) for line in lines]; pathlib.Path(sys.argv[1]).write_text("\n".join(out)+"\n")' "$RUNNER_TEMP/probe-requirements.txt"
+          python -m pip install --require-hashes -r "$RUNNER_TEMP/probe-requirements.txt"
       - name: inspect the app test artifact
         run: |
           export CARGO_TARGET_DIR="$HOME/.cache/test-cargo/targets/diagnostic"
           cargo fetch --locked --manifest-path app/Cargo.toml
           cargo test --manifest-path app/Cargo.toml --no-run --locked --offline -p poolhouse-app --bin poolhouse-app --message-format=json > "$RUNNER_TEMP/cargo-messages.jsonl"
           /usr/bin/python3 -c 'import json,pathlib,stat,sys; rows=(json.loads(s) for s in open(sys.argv[1])); found=[r for r in rows if r.get("reason")=="compiler-artifact" and r.get("target",{}).get("name")=="poolhouse-app"]; [(print("artifact:",{k:r.get(k) for k in ("package_id","target","profile","executable")}),print("file:",pathlib.Path(r["executable"]).stat() if r.get("executable") else None),print("symlinks:",[str(p) for p in (pathlib.Path(r["executable"]),*pathlib.Path(r["executable"]).parents) if p.is_symlink()] if r.get("executable") else [])) for r in found]' "$RUNNER_TEMP/cargo-messages.jsonl"
+          python -c 'import os,pathlib,sys;sys.path[:0]=["scripts","src"];import testapp; path=testapp.executable(pathlib.Path(sys.argv[1]).read_text(),pathlib.Path(os.environ["CARGO_TARGET_DIR"]),pathlib.Path.cwd()/"app");print("validated:",path)' "$RUNNER_TEMP/cargo-messages.jsonl"
 
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
