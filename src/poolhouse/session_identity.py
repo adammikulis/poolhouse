@@ -196,8 +196,7 @@ def _not_main(identity: Identity) -> str:
         return (f"the session `{identity.name}` is retired and cannot be revived; start a new session, "
                 f"or {_DOCTOR}")
     if identity.parent:
-        return (f"`{identity.name}` is a helper of `{identity.parent}`; ask `{identity.parent}` to run it, "
-                "or ask for a grant with `poolhouse-workspace approval request`")
+        return f"`{identity.name}` is a helper of `{identity.parent}`; ask `{identity.parent}` to run it"
     return (f"`{identity.name}` is a person's session; a person runs this from a terminal that no agent "
             "started")
 

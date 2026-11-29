@@ -272,9 +272,9 @@ impl Node {
         let binding = Binding::signed(body, &self.key)?;
         let resource = binding.resource()?;
         if self.current_service_capability().as_deref() != Some(resource.as_str()) {
-            let who = crate::poolapi::authorize(self, token, "service_bind", &resource)?;
+            let who = crate::poolapi::session(self, token)?;
             self.host(crate::poolops::POOL_BOARD)?.board.append_node(crate::row::Kind::Audit, "node",
-                json!({"event":"service_capability","subject":resource,"detail":format!("approved by {}/{}",who.board,who.name)}), "")?;
+                json!({"event":"service_capability","subject":resource,"detail":format!("bound by {}/{}",who.board,who.name)}), "")?;
         }
         self.record_event("service_bind", &binding.body.fingerprint, &binding.body.endpoint)?;
         self.services.take(binding.clone(), &self.members.id, &self.cert.fingerprint(), &self.cert.der, self.now_ms())?;

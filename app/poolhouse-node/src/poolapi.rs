@@ -2,7 +2,7 @@
 //! network ones (`add_device`, `join_pool`, `sync_now`) which `net::Net` answers.
 //!
 //! Reading the pool needs no token (the socket is the owner's); changing it needs a registered
-//! session that holds the grant (`grants::check`), which writes the use to the board.
+//! session of this device, and no more. Only the test-shard calls also ask for a grant.
 
 use serde_json::{json, Map, Value};
 
@@ -48,36 +48,23 @@ pub fn handles(method: &str) -> bool {
     params(method).is_some()
 }
 
-/// `board/name` of the session behind ``token`` when the node turns its changes into cards for the computer's prompt: the person's own
-/// session, which was registered with the secret the node keeps for the person, and a live main session where the prompt is the system's own
-/// dialog (`presence::may_ask`).
-pub fn asker_by(node: &mut Node, token: &str) -> Option<String> {
-    let holder = node.tokens.resolve(token).cloned()?;
-    crate::presence::may_ask(node, &holder).then(|| format!("{}/{}", holder.board, holder.name))
+/// The session behind ``token``: what a change to the pool or to what it holds is made by.
+pub fn session(node: &Node, token: &str) -> Result<Holder> {
+    node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))
 }
 
-/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; nothing is spent. For what can still fail
-/// once it is allowed: `spend` the use after it was done.
-pub fn require(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
-    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-    if !crate::grants::holds(node, &holder, action, &Scope::on(resource))? {
-        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
-    }
-    Ok(holder)
+/// `board/name` of the session behind ``token``, if it is one of this device's.
+pub fn label(node: &Node, token: &str) -> Option<String> {
+    node.tokens.resolve(token).map(|h| format!("{}/{}", h.board, h.name))
 }
 
-/// Write the use of the grant ``holder`` holds for ``action`` on ``resource`` to its board.
-pub fn spend(node: &mut Node, token: &str, holder: &Holder, action: &str, resource: &str) -> Result<()> {
-    if !crate::grants::check(node, holder, action, &Scope::on(resource))? {
-        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
-    }
-    Ok(())
-}
-
-/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board.
+/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board. The test-shard
+/// calls alone ask this.
 pub fn authorize(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
-    let holder = require(node, token, action, resource)?;
-    spend(node, token, &holder, action, resource)?;
+    let holder = session(node, token)?;
+    if !crate::grants::check(node, &holder, action, &Scope::on(resource))? {
+        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
+    }
     Ok(holder)
 }
 
@@ -110,7 +97,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "member_remove" => {
             let fingerprint = text(p, "fingerprint")?;
-            let who = authorize(node, token, method, fingerprint)?;
+            let who = session(node, token)?;
             if !valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("a device is named by its fingerprint, 64 hex digits".into()));
             }
@@ -126,48 +113,43 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
-            authorize(node, token, method, name)?;
+            session(node, token)?;
             node.pool_create(name, if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? }, text(p, "project")?)
         }
         "pool_leave" => {
-            authorize(node, token, method, "*")?;
+            session(node, token)?;
             node.pool_leave()
         }
         "pool_found" => {
             let act = crate::gov::ops::founding_act(p.get("act"), p.get("charter"))?;
-            let (name, anchor) = crate::gov::ops::founding_name(&act)?;
-            let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let (_, anchor) = crate::gov::ops::founding_name(&act)?;
+            let by = label(node, token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
             let now = node.now_ms();
-            // The person's yes at the computer's prompt for this very charter is the grant to found it, and the key the node made for it is enrolled when the pool
-            // is founded and not before; otherwise the session needs the grant.
-            let by = format!("{}/{}", holder.board, holder.name);
+            // A key the node made for this very charter is enrolled when the pool is founded and not before.
             let yes = node.firsts.founding_yes(&by, &anchor, now);
-            if yes.is_none() {
-                authorize(node, token, "pool_create", &name)?;
-            }
             let made = node.pool_found_with(&act, yes.flatten().as_ref())?;
             node.firsts.founded(&by);
             Ok(made)
         }
         "pool_draft_found" => {
-            let by = asker_by(node, token);
+            let by = label(node, token);
             node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null))
         }
         "pool_draft" => {
-            let by = asker_by(node, token);
+            let by = label(node, token);
             node.pool_draft(by.as_deref(), text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "op_draft" => {
-            let by = asker_by(node, token).ok_or_else(|| Error::Denied("Only the person's own session asks for a change to be answered at this computer's prompt, unless the computer shows the system's own dialog for the person's password or fingerprint; here the person runs the command in a terminal of their own.".into()))?;
+            let by = label(node, token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
             node.op_draft(&by, text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
         }
         "pool_propose" => {
             let kind = text(p, "kind")?;
-            authorize(node, token, "admin_manage", kind)?;
+            session(node, token)?;
             node.pool_propose(kind, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "pool_cosign" => {
-            authorize(node, token, "admin_manage", "cosign")?;
+            session(node, token)?;
             node.pool_cosign(text(p, "act")?)
         }
         "pool_submit" => {

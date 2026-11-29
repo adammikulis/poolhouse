@@ -127,11 +127,10 @@ pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) 
     }
     if method == "presence_ask" {
         let purpose = Purpose::named(text(p, "purpose")?)?;
-        // The first key and the first phone are the person's own session's to ask. A change (a pool's card, a window, a join) is asked by the
-        // person's own session too, and also by a live main session while nobody is asked (`may_ask`).
-        let person = person_session(node, &holder);
-        if !person && !(matches!(purpose, Purpose::PoolKey | Purpose::Card) && may_ask(node, &holder)) {
-            return Err(Error::Denied("Only the person's own session asks the person at this computer's prompt for that. A live main session also asks for a pool's change while the node asks nobody; a subagent never does.".into()));
+        // The first key and the first phone are what the app's opt-in approvals are answered with: the person's own session asks for
+        // them. A change to a pool (its card, a window, a join) is asked by any registered session.
+        if !matches!(purpose, Purpose::PoolKey | Purpose::Card) && !person_session(node, &holder) {
+            return Err(Error::Denied("Only the person's own session asks for the first key or phone that answers approvals.".into()));
         }
         let terminal = text(p, "terminal")?.to_string();
         if matches!(purpose, Purpose::PoolKey | Purpose::Card) {

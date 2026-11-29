@@ -6,8 +6,6 @@ use super::fold::{fold, Assign, Board, Task, ACCEPTED, BLOCKED, QUEUED, REVIEW, 
 use super::show;
 use super::{HEARTBEAT_S, MAX_TASKS};
 use crate::error::{Error, Result};
-use crate::grants::Scope;
-use crate::identity::Holder;
 use crate::lease::rpc;
 use crate::lease::table::{Event, Why};
 use crate::lease::types::{Resource, State};
@@ -38,18 +36,6 @@ fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
 
 fn parent_of(node: &mut Node, board: &str, name: &str) -> Result<String> {
     Ok(node.host(board)?.names.get(name).map(|i| i.parent.clone()).unwrap_or_default())
-}
-
-/// Whether ``name`` stands in for the person: a session with no parent that holds the task authority grant. Nothing is spent.
-fn person(node: &mut Node, board: &str, name: &str) -> Result<bool> {
-    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired);
-    Ok(top && crate::grants::holds(node, &Holder { board: board.into(), name: name.into() }, super::AUTHORITY, &Scope::on(board))?)
-}
-
-/// Like `person`, for where the person's authority is what lets ``name`` through: the use of the grant on ``what`` is written to the board.
-fn exercised(node: &mut Node, board: &str, name: &str, what: &str) -> Result<bool> {
-    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired);
-    Ok(top && crate::grants::check(node, &Holder { board: board.into(), name: name.into() }, super::AUTHORITY, &Scope::on(what))?)
 }
 
 fn write(node: &mut Node, board: &str, actor: &str, mut body: Map<String, Value>) -> Result<Value> {
@@ -100,32 +86,10 @@ fn find<'b>(b: &'b Board, asked: &str) -> Result<&'b Task> {
     b.find(asked).ok_or_else(|| Error::Invalid(format!("{asked} is not a task of this board")))
 }
 
-fn mode_of(b: &Board, t: &Task) -> String {
-    if t.state == REVIEW { b.mode.clone() } else { "open".into() }
-}
-
 /// Whether ``who`` may do the work of ``t`` now: assigned to it, or the child of its maker, or nobody is assigned.
-fn eligible(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Result<bool> {
+fn eligible(node: &mut Node, board: &str, who: &str, t: &Task) -> Result<bool> {
     let delegated = t.list("assignees").iter().any(|a| a == who);
-    if delegated || parent_of(node, board, who)? == t.by {
-        return Ok(true);
-    }
-    if t.list("assignees").is_empty() {
-        return Ok(mode != "strict" || person(node, board, &t.by)?);
-    }
-    Ok(false)
-}
-
-/// Whether ``who`` may judge the work of ``t`` under ``mode``: never its worker; the person, or any member in open
-/// mode, or a designated reviewer or the maker who is the worker's parent in strict mode.
-fn qualifies(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Result<bool> {
-    if who == t.worker {
-        return Ok(false);
-    }
-    if mode == "open" || t.list("reviewers").iter().any(|r| r == who) || who == t.by && parent_of(node, board, &t.worker)? == who {
-        return Ok(true);
-    }
-    exercised(node, board, who, &t.id)
+    Ok(delegated || t.list("assignees").is_empty() || parent_of(node, board, who)? == t.by)
 }
 
 /// The assignment ``asked`` of ``t``, a number of this device or an entry id.
@@ -247,18 +211,11 @@ fn assign(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     let worker = text(p, "worker").to_string();
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
-    let parent = parent_of(node, board, &worker)?;
     let live = node.host(board)?.names.get(&worker).is_some_and(|i| !i.retired);
     if !live {
         return invalid("the worker is not a live session of this board");
     }
-    let by_parent = parent == actor;
-    let by_maker = actor == t.by && t.list("assignees").contains(&worker) && actor != worker;
-    let by_self = !by_parent && !by_maker && actor == worker && exercised(node, board, &actor, &t.id)?;
-    if !(by_parent || by_maker || by_self) {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "only the registered worker parent, the task creator of an explicitly assigned worker or a person assigns a task"));
-    }
-    if t.state != QUEUED || !eligible(node, board, &worker, &t, &b.mode)? {
+    if t.state != QUEUED || !eligible(node, board, &worker, &t)? {
         return denied("the worker must be eligible for the queued task");
     }
     rpc::tick(node, &[board])?;
@@ -277,7 +234,7 @@ fn assign(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     body.insert("capabilities".into(), p.get("capabilities").cloned().unwrap_or(json!([])));
     let made = write(node, board, &actor, body)?;
     Ok(json!({"allocation_id": made["id"], "task": t.shown, "worker": worker, "owner": actor, "lease_id": text(p, "lease"), "model": model,
-              "capabilities": p.get("capabilities").cloned().unwrap_or(json!([])), "person_assigned": by_self}))
+              "capabilities": p.get("capabilities").cloned().unwrap_or(json!([]))}))
 }
 
 fn claim(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
@@ -294,7 +251,7 @@ fn claim(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     if t.list("deps").iter().any(|d| b.find(d).is_none_or(|d| d.state != super::fold::COMPLETED)) {
         return denied("task dependencies have not been independently accepted");
     }
-    if !eligible(node, board, &actor, &t, &b.mode)? {
+    if !eligible(node, board, &actor, &t)? {
         return denied("the task requires an authorized registered worker");
     }
     if !t.list("capabilities").iter().all(|c| a.capabilities.contains(c)) {
@@ -380,9 +337,8 @@ fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     if t.state != REVIEW {
         return invalid("the task has no proposal awaiting independent review");
     }
-    if !qualifies(node, board, &actor, &t, &mode_of(&b, &t))? {
-        let why = if b.mode == "strict" { "independent review requires person or existing delegated project authority" } else { "independent review requires a person or a registered member other than the worker" };
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, why));
+    if actor == t.worker {
+        return denied("independent review requires a registered member other than the worker");
     }
     let accepted = p.get("accepted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("review requires a boolean accepted decision".into()))?;
     let outcome = if text(p, "outcome").is_empty() { if accepted { "accepted" } else { "rejected" } } else { text(p, "outcome") };
@@ -415,10 +371,6 @@ fn block(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
     let kind = if text(p, "kind").is_empty() { "infrastructure" } else { text(p, "kind") };
-    let parent = parent_of(node, board, &t.worker)?;
-    if actor != t.worker && !(actor == t.by && t.by == parent) && !exercised(node, board, &actor, &t.id)? {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "only the worker, person or actual task parent may record blockage"));
-    }
     if !matches!(t.state.as_str(), WORKING | REVIEW) {
         return invalid("only an active task may be blocked");
     }
@@ -438,9 +390,6 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
     let expired = p.get("expired").and_then(Value::as_bool).unwrap_or(false);
-    if !qualifies(node, board, &actor, &t, &mode_of(&b, &t))? {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "independent review requires a person or a registered member other than the worker"));
-    }
     let live = t.lease.as_ref().is_some_and(|l| l.active && b.held.contains(&l.id));
     if expired && t.state != WORKING {
         return invalid("only a working task can recover an expired lease");
@@ -465,74 +414,10 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     shown(node, board, &t.id)
 }
 
-fn mode(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let actor = member(node, token, board)?;
-    let b = fold(node, board)?;
-    let asked = text(p, "mode");
-    if asked.is_empty() {
-        return Ok(json!({"mode": b.mode, "set_by": b.mode_by}));
-    }
-    if !exercised(node, board, &actor, "mode")? {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, "mode", "only a lead or a person sets the task enforcement mode, not a helper"));
-    }
-    let mut body = Map::new();
-    body.insert("op".into(), json!("enforce"));
-    body.insert("mode".into(), json!(asked));
-    write(node, board, &actor, body)?;
-    let detail = format!("{} {}>{asked}", board, b.mode);
-    node.host(board)?.board.append(Kind::Audit, &actor, json!({"event": "enforcement.set", "subject": board, "detail": detail}), "")?;
-    Ok(json!({"mode": asked, "from": b.mode, "set_by": actor}))
-}
-
-/// Whether ``actor`` has a hand in landing ``t``: its worker or the worker's parent, its maker, its reviewer or the person.
-fn landing_hand(node: &mut Node, board: &str, actor: &str, t: &Task) -> Result<bool> {
-    let verifier = t.review().and_then(|r| r["verifier"].as_str()).unwrap_or("").to_string();
-    let parent = parent_of(node, board, &t.worker)?;
-    if [&t.worker, &t.by, &verifier, &parent].iter().any(|n| !n.is_empty() && n.as_str() == actor) {
-        return Ok(true);
-    }
-    exercised(node, board, actor, &t.id)
-}
-
-/// The assignments of ``t`` that stand now: while it is queued, those whose lease is still a live grant of the worker's model; once a
-/// worker holds it, the one that worker claimed it with; none after it ended or while no worker holds it for another reason.
-fn standing(node: &mut Node, board: &str, t: &Task) -> Result<Vec<Assign>> {
-    let mut out = Vec::new();
-    for a in &t.assigns {
-        let stands = match t.state.as_str() {
-            QUEUED => grant_live(node, board, &a.worker, a).is_ok(),
-            WORKING | BLOCKED | REVIEW => a.worker == t.worker && t.lease.as_ref().is_none_or(|l| l.assign == a.id),
-            _ => false,
-        };
-        if stands {
-            out.push(a.clone());
-        }
-    }
-    Ok(out)
-}
-
-/// Whether ``actor`` is a worker this task stands assigned to or its parent: before the worker claims, the parent reserves the
-/// checkout (the scope) and records the allocation it made, and the worker records its checkout.
-fn sponsors(node: &mut Node, board: &str, actor: &str, t: &Task, method: &str, p: &Map<String, Value>) -> Result<bool> {
-    let scope = method == "task_scope";
-    if !scope && !(method == "task_record" && text(p, "kind") == "allocation") {
-        return Ok(false);
-    }
-    for a in standing(node, board, t)? {
-        if scope && a.worker == actor || parent_of(node, board, &a.worker)? == actor {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
-    if !(landing_hand(node, board, &actor, &t)? || method == "task_scope" && t.list("assignees").contains(&actor) || sponsors(node, board, &actor, &t, method, p)?) {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "only the task worker, registered parent, creator or independent reviewer may record its execution scope or integration"));
-    }
     let mut body = step(&method["task_".len()..], &t);
     match method {
         "task_scope" => {
@@ -563,7 +448,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             let b = fold(node, board)?;
             let mut tasks: Vec<Value> = b.tasks.iter().map(|t| show::task(&b, t)).collect();
             tasks.sort_by_key(|t| std::cmp::Reverse(t["created_at"].as_u64().unwrap_or(0)));
-            Ok(json!({"tasks": tasks, "overview": show::overview(&b), "metrics": show::metrics(&b), "mode": b.mode, "foreign_ignored": b.ignored}))
+            Ok(json!({"tasks": tasks, "overview": show::overview(&b), "metrics": show::metrics(&b), "foreign_ignored": b.ignored}))
         }
         "task_get" => {
             member(node, token, board)?;
@@ -594,7 +479,6 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_review" => review(node, board, token, p),
         "task_block" => block(node, board, token, p),
         "task_ready" => ready(node, board, token, p),
-        "task_mode" => mode(node, board, token, p),
         _ => host_step(node, board, token, method, p),
     }
 }

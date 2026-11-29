@@ -10,7 +10,6 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{Error, Result};
 use crate::fold::Entry;
-use crate::grants::Scope;
 use crate::node::Node;
 use crate::row::{is_line, Kind};
 
@@ -177,17 +176,10 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
     Ok(json!({"sha": sha, "branch": branch, "reviews": reviews, "creators": creators}))
 }
 
-/// Name a device whose entries this device counts, or stop counting them: a session with no parent
-/// that holds the grant ``device_trust``, recorded on the board.
+/// Name a device whose entries this device counts, or stop counting them, recorded on the board.
 fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
-    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("the token is not known".into()))?;
-    let top = node.host(board)?.names.get(&actor).is_some_and(|i| i.parent.is_empty());
-    let message = "only a session with no parent that holds the grant device_trust names the devices whose entries count";
     let fingerprint = text(p, "device");
-    if !top || !crate::grants::holds(node, &holder, TRUST, &Scope::on(fingerprint))? {
-        return Err(crate::grants::refused_for(node, token, TRUST, fingerprint, message));
-    }
     let on = p.get("trusted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("trusted is true or false".into()))?;
     let device = node.members.get(fingerprint).cloned();
     if on && !device.as_ref().is_some_and(|d| d.status == crate::membership::Status::Active) {
@@ -195,9 +187,6 @@ fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     }
     if fingerprint == node.cert.fingerprint() {
         return Err(Error::Invalid("this device's own entries always count".into()));
-    }
-    if !crate::grants::check(node, &holder, TRUST, &Scope::on(fingerprint))? {
-        return Err(crate::grants::refused_for(node, token, TRUST, fingerprint, message));
     }
     let pool = node.members.id.clone();
     let changed = node.device_trust.set(&pool, fingerprint, on)?;

@@ -8,14 +8,11 @@ the pool (docs/design-phone-free-pools.md). How a key counts, the node says: the
 from __future__ import annotations
 
 import socket
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from poolhouse import errors, keystore
 from poolhouse.board import (
-    approval,
-    autoapprove,
     computer_key,
     credentials,
     grants,
@@ -27,9 +24,8 @@ from poolhouse.board.session import Session
 from poolhouse.board.terminal import terminal_id
 from poolhouse.fleet.onboard.signing import KeyStoreError
 
-__all__ = ["Admin", "Founded", "NoComputerKey", "Refusal", "asking_session", "found", "found_here", "found_on_computer", "govern", "pool_session", "ticket_for", "with_card"]
+__all__ = ["Admin", "Founded", "NoComputerKey", "Refusal", "asking_session", "found", "found_here", "found_on_computer", "govern", "pool_session", "ticket_for"]
 
-POOL_GRANT_LASTS = "10m"
 POLICIES = ("open", "secure")
 NOT_COUNTED = ("That key counts for nothing in this pool: found the pool without naming a key, and this computer makes its own.")
 NOT_THE_DEVICE = "The node did not accept this process as this device's own session: the node must run as the same operating-system user."
@@ -101,44 +97,6 @@ def _enrolled(session: Session, admin: Admin) -> None:
         raise _refused(err) from None
 
 
-def _live(session: Session, name: str) -> bool:
-    return any(g.action == "pool_create" and g.status == "live" and g.mine and g.scope["resource"] in ("*", name) for g in grants.listing(session).grants)
-
-
-def _card(session: Session, ask: approval.Ask, note: str) -> None:
-    """Get the grant ``ask`` at once: this device's key signs it when policy allows, and a refusal says why. Nobody is waited for."""
-    try:
-        made = autoapprove.request(session, [ask], note=note)
-    except Denied as err:
-        raise Refusal(str(err).removeprefix("denied: "), needs="none", then="stop") from None
-    if made.state != "approved":
-        raise Refusal(made.message(), needs="none", then="stop")
-
-
-def with_card[T](session: Session, send: Callable[[], T]) -> T:
-    """``send()``; when the node says a grant is missing, get exactly that grant at once by policy and send again."""
-    try:
-        return send()
-    except NodeError as err:
-        if not err.grant:
-            raise
-        ask = approval.Ask(str(err.grant["action"]), str(err.grant["resource"]), lasts=POOL_GRANT_LASTS, uses=1)
-        _card(session, ask, f"the node asked for {ask.action}")
-        return send()
-
-
-def _allowed(session: Session, admin: Admin, name: str) -> None:
-    """The session holds the grant to make this pool, signed by the admin key."""
-    if _live(session, name):
-        return
-    _enrolled(session, admin)
-    want = grants.Want("pool_create", {"kind": "session", "name": session.name}, name, grants.listing(session).device, 600_000, 1)
-    try:
-        grants.issue(session, admin.key, want)
-    except (NodeError, RuntimeError) as err:
-        raise _refused(err) from None
-
-
 def _draft(session: Session, key: dict[str, Any], name: str, policy: str) -> dict[str, Any]:
     """The node's draft of the charter of the key ``key`` names (a key someone holds, or ``computer`` for the key the node makes)."""
     try:
@@ -197,7 +155,7 @@ def found(session: Session, admin: Admin, name: str, policy: str = "secure") -> 
     """
     if (done := _checked(session, policy)) is not None:
         return done
-    _allowed(session, admin, name)  # first: the node drafts the charter with the claim it recorded for the key, so a key it holds as a typed yes says so
+    _enrolled(session, admin)  # first: the node drafts the charter with the claim it recorded for the key, so a key it holds as a typed yes says so
     draft = _draft(session, {"key": admin.key.public.hex(), "person": admin.person, "label": admin.label}, name, policy)
     if not draft["counting"]:
         raise Refusal(NOT_COUNTED, needs="none")
@@ -235,7 +193,7 @@ def found_on_computer(session: Session, name: str, policy: str = "secure", *, ks
 def ticket_for(session: Session, op: str, args: dict[str, Any], *, ks: keystore.Keystore | None = None) -> dict[str, Any]:
     """The ticket for the operation ``op`` (`add_device`, `join_pool` or `board_share`) with ``args``, made at once, as the params the call then carries: the
     ticket, and for a window the act this computer's key signs under that same ticket, which lets this device admit what proves the window's
-    code. The device's own session holds no grant; it opens a window, joins a pool or shares boards with this ticket for exactly that."""
+    code."""
     try:
         drawn = session.client.call("op_draft", "", session.token, op=op, args=args)
     except NodeError as err:

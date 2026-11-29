@@ -820,18 +820,18 @@ impl Net {
         if c.method=="sync_now" {
             // Admission precedes any consumptive domain authorization. Descendants borrow this exact operation.
             let effect=self.activity.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-            return self.sync_request_admitted(c,peer,&effect);
+            return self.sync_request_admitted(c,&effect);
         }
         if matches!(c.method.as_str(),"add_device" | "join_pool") {
             let flow=if c.method=="add_device" { EffectFlow::AddDevice } else { EffectFlow::Join };
             let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
-            return self.join_request_admitted(c,peer,&effect);
+            return self.join_request_admitted(c,&effect);
         }
         if c.method=="shard_call" { return self.shard_call(c,peer); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
         Err(Error::Invalid("unknown network method".into()))
     }
 
-    fn join_request_admitted(&self, c: &Call, peer: &Peer, effect: &AdmittedEffect) -> Result<Value> {
+    fn join_request_admitted(&self, c: &Call, effect: &AdmittedEffect) -> Result<Value> {
         let flow=match c.method.as_str() {
             "add_device" => EffectFlow::AddDevice, "join_pool" => EffectFlow::Join,
             _ => return Err(Error::Invalid("not a join or add operation".into())),
@@ -840,19 +840,12 @@ impl Net {
         let text=|k: &str| c.params.get(k).and_then(Value::as_str).unwrap_or("");
         let mut by_yes=false;
         {
-            let resource=if c.method=="join_pool" { text("host") } else { "*" };
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            let ticket=text("ticket");
-            if ticket.is_empty() {
-                if c.method=="add_device" && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
-                    return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
-                }
-                authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
-            } else {
-                // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
-                // very operation, which the node checks against the call it received.
-                let by=crate::poolapi::asker_by(&mut node,&c.token).ok_or_else(|| Error::Denied("A yes at the computer's prompt is for a session the node asks it of.".into()))?;
+            let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
+            if !ticket.is_empty() {
+                // A window this computer's key signed: the ticket the node made binds it to the call it received.
                 let mut args=c.params.clone();
                 args.remove("ticket");
                 let window=args.remove("window");
@@ -872,12 +865,12 @@ impl Net {
         }
     }
 
-    fn sync_request_admitted(&self, c: &Call, peer: &Peer, effect: &AdmittedEffect) -> Result<Value> {
+    fn sync_request_admitted(&self, c: &Call, effect: &AdmittedEffect) -> Result<Value> {
         let _child=self.activity.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
         {
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            authorize_from(&mut node,&c.token,peer,&c.method,"*")?;
+            crate::poolapi::session(&node,&c.token)?;
         }
         Ok(json!({"reached":self.sync_once_admitted(true,effect)?}))
     }
