@@ -16,6 +16,7 @@ def changes(root: Path, base: str):
     """Diff the merge base, including the index, working tree and untracked paths."""
     start = affected.lines(root, 'merge-base', base, 'HEAD')[0]
     names = _paths(root, 'diff', '--name-only', '--no-renames', start)
+    names.update(_paths(root, 'diff', '--cached', '--name-only', '--no-renames', start))
     names.update(_paths(root, 'diff', '--name-only', '--no-renames', start, 'HEAD'))
     names.update(_paths(root, 'ls-files', '--others', '--exclude-standard'))
     return sorted(names), frozenset(name for name in names if not (root / name).exists()), start

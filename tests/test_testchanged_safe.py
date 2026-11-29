@@ -70,3 +70,13 @@ def test_filenames_with_newlines_are_not_split(repo):
     (repo / name).write_text("new")
     names, _, _ = testchanged.changes(repo, 'development')
     assert names == [name]
+
+
+def test_staged_change_is_selected_even_when_worktree_matches_base(repo):
+    path = repo / 'old' / 'source.py'
+    path.write_text('staged')
+    git(repo, 'add', 'old/source.py')
+    path.write_text('old')
+    names, gone, _ = testchanged.changes(repo, 'development')
+    assert names == ['old/source.py']
+    assert not gone
