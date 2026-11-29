@@ -251,15 +251,26 @@ pub fn retry_unreaped_helpers() -> usize {
 /// its descendants exited or mark its run complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetrySchedulerHealth { pub active: bool, pub watchdog_active: bool, pub last_error: Option<String> }
-struct RetryScheduler { wake: Option<mpsc::SyncSender<()>>, last_error: Option<String>, generation: u64, next_start: Option<std::time::Instant>, watchdog_active: bool }
+struct RetryScheduler { wake: Option<mpsc::SyncSender<()>>, last_error: Option<String>, generation: u64, next_start: Option<std::time::Instant>, watchdog_active: bool, watchdog_next_start: Option<std::time::Instant> }
 fn retry_scheduler() -> &'static std::sync::Mutex<RetryScheduler> {
     static SCHEDULER: std::sync::OnceLock<std::sync::Mutex<RetryScheduler>> = std::sync::OnceLock::new();
-    SCHEDULER.get_or_init(|| std::sync::Mutex::new(RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false }))
+    SCHEDULER.get_or_init(|| std::sync::Mutex::new(RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false, watchdog_next_start: None }))
 }
 pub fn retry_scheduler_health() -> RetrySchedulerHealth {
     let state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
     RetrySchedulerHealth { active: state.wake.is_some(), watchdog_active: state.watchdog_active, last_error: state.last_error.clone() }
 }
+#[cfg(test)]
+static WATCHDOG_START_FAILURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static WATCHDOG_EXIT_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(test)]
+fn inject_watchdog_exit_and_start_failures(n: usize) {
+    WATCHDOG_START_FAILURES.store(n, std::sync::atomic::Ordering::Release);
+    WATCHDOG_EXIT_ONCE.store(true, std::sync::atomic::Ordering::Release);
+}
+#[cfg(test)]
+fn watchdog_start_failures_remaining() -> usize { WATCHDOG_START_FAILURES.load(std::sync::atomic::Ordering::Acquire) }
 #[cfg(test)]
 static RESTART_FAILURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[cfg(test)]
@@ -295,7 +306,15 @@ fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dy
     let (tx, rx) = mpsc::sync_channel::<()>(1);
     let job = Box::new(move || {
         let _guard = WorkerExit(Some(Box::new(move || on_exit(generation))));
-        while rx.recv().is_ok() {
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_secs(1)) {
+                Ok(()) => (),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if unreaped_helpers() != 0 { let _ = ensure_retry_watchdog(); }
+                    continue;
+                },
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
             loop {
                 #[cfg(test)]
                 if EXIT_RETRY_ONCE.swap(false, std::sync::atomic::Ordering::AcqRel)
@@ -303,6 +322,7 @@ fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dy
                     EXIT_RETRY_COUNT.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                     return;
                 }
+                if unreaped_helpers() != 0 { let _ = ensure_retry_watchdog(); }
                 let result = std::panic::catch_unwind(|| {
                     #[cfg(test)]
                     if PANIC_RETRY_ONCE.swap(false, std::sync::atomic::Ordering::AcqRel) {
@@ -338,7 +358,12 @@ fn scheduler_worker_exit(generation: u64) {
         state.wake = None;
         state.last_error = Some("reaper retry worker exited".into());
     }
-    // Independent watchdog observes pending custody and restarts with backoff.
+    // This exiting worker remains an independent retry anchor until a
+    // watchdog exists; no retained Child handle is reopened or signalled.
+    while unreaped_helpers() != 0 {
+        if ensure_retry_watchdog().is_ok() { break; }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }
 /// Start or restart the scheduler; later calls can recover after thread failure.
 fn ensure_retry_scheduler() -> io::Result<()> {
@@ -362,9 +387,12 @@ impl Drop for WatchdogExit {
         state.watchdog_active = false;
         state.last_error = Some("reaper watchdog exited".into());
         drop(state);
-        if unreaped_helpers() != 0 {
+        while unreaped_helpers() != 0 {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            let _ = ensure_retry_watchdog();
+            if ensure_retry_watchdog().is_ok() { break; }
+            // An active worker periodically retries watchdog creation. If it
+            // exits, its own exit guard takes over that responsibility.
+            if retry_scheduler_health().active { break; }
         }
     }
 }
@@ -374,6 +402,8 @@ fn install_retry_watchdog(state: &mut RetryScheduler, start: impl FnOnce(Box<dyn
         let _guard = WatchdogExit;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            #[cfg(test)]
+            if WATCHDOG_EXIT_ONCE.swap(false, std::sync::atomic::Ordering::AcqRel) { return; }
             if std::panic::catch_unwind(|| {
                 if unreaped_helpers() != 0 { schedule_reap_retry(); }
             }).is_err() {
@@ -388,7 +418,17 @@ fn install_retry_watchdog(state: &mut RetryScheduler, start: impl FnOnce(Box<dyn
 }
 fn ensure_retry_watchdog() -> io::Result<()> {
     let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
-    install_retry_watchdog(&mut state, |job| std::thread::Builder::new().name("run-reap-watchdog".into()).spawn(job).map(|_| ()))
+    if state.watchdog_active { return Ok(()); }
+    let now = std::time::Instant::now();
+    if state.watchdog_next_start.is_some_and(|next| now < next) { return Err(io::Error::new(io::ErrorKind::WouldBlock, "reaper watchdog backoff")); }
+    state.watchdog_next_start = Some(now + std::time::Duration::from_secs(1));
+    install_retry_watchdog(&mut state, |job| {
+        #[cfg(test)]
+        if WATCHDOG_START_FAILURES.fetch_update(std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire, |n| n.checked_sub(1)).is_ok() {
+            return Err(io::Error::other("injected watchdog start failure"));
+        }
+        std::thread::Builder::new().name("run-reap-watchdog".into()).spawn(job).map(|_| ())
+    })
 }
 
 fn schedule_reap_retry() {
@@ -772,7 +812,7 @@ mod tests {
 
     #[test]
     fn scheduler_start_failure_is_visible_and_retryable() {
-        let mut state = RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false };
+        let mut state = RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false, watchdog_next_start: None };
         assert!(install_retry_scheduler(&mut state, |_| Err(io::Error::other("injected scheduler failure")), |_| {}).is_err());
         assert!(state.wake.is_none()); assert!(state.last_error.as_deref().unwrap().contains("injected scheduler failure"));
         install_retry_scheduler(&mut state, |job| std::thread::Builder::new().spawn(job).map(|_| ()), |_| {}).unwrap();
@@ -828,7 +868,7 @@ mod tests {
 
     #[test]
     fn scheduler_generation_does_not_wrap() {
-        let mut state = RetryScheduler { wake: None, last_error: None, generation: u64::MAX, next_start: None, watchdog_active: false };
+        let mut state = RetryScheduler { wake: None, last_error: None, generation: u64::MAX, next_start: None, watchdog_active: false, watchdog_next_start: None };
         assert!(install_retry_scheduler(&mut state, |_| panic!("must not spawn"), |_| {}).is_err());
         assert!(state.last_error.as_deref().unwrap().contains("generation exhausted"));
     }
@@ -877,10 +917,57 @@ mod tests {
 
     #[test]
     fn watchdog_creation_failure_is_visible_and_does_not_claim_active() {
-        let mut state = RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false };
+        let mut state = RetryScheduler { wake: None, last_error: None, generation: 0, next_start: None, watchdog_active: false, watchdog_next_start: None };
         assert!(install_retry_watchdog(&mut state, |_| Err(io::Error::other("injected thread failure"))).is_err());
         assert!(!state.watchdog_active);
         assert!(state.last_error.as_deref().unwrap().contains("watchdog unavailable"));
+    }
+
+    #[test]
+    fn worker_and_watchdog_partial_failure_recovers_without_new_submission() {
+        let _guard = reaper_test_lock(); recover_retry_scheduler().unwrap(); let baseline = unreaped_helpers();
+        let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
+        std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 4\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        inject_watchdog_exit_and_start_failures(3);
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+        while retry_scheduler_health().watchdog_active { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(20)); }
+        EXIT_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
+        EXIT_RETRY_ONCE.store(true, std::sync::atomic::Ordering::Release);
+        let retry_start = std::time::Instant::now();
+        while watchdog_start_failures_remaining() != 0 || EXIT_RETRY_COUNT.load(std::sync::atomic::Ordering::Acquire) == 0 || unreaped_helpers() > baseline {
+            assert!(std::time::Instant::now() < deadline, "partial failure remained stuck");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(retry_start.elapsed() >= std::time::Duration::from_secs(2));
+        assert!(retry_scheduler_health().active); assert!(retry_scheduler_health().watchdog_active);
+    }
+
+    #[test]
+    fn live_worker_rearms_failed_watchdog_without_new_submission() {
+        let _guard = reaper_test_lock(); recover_retry_scheduler().unwrap(); let baseline = unreaped_helpers();
+        let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
+        std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 4\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        inject_watchdog_exit_and_start_failures(3);
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err()); let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+        while retry_scheduler_health().watchdog_active { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(20)); }
+        let retry_start = std::time::Instant::now();
+        while watchdog_start_failures_remaining() != 0 || unreaped_helpers() > baseline || !retry_scheduler_health().watchdog_active {
+            assert!(std::time::Instant::now() < deadline, "live worker failed to rearm watchdog");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(retry_start.elapsed() >= std::time::Duration::from_secs(2));
+        assert!(retry_scheduler_health().active);
     }
 
 }
