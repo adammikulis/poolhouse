@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 from poolhouse.log import say, warn
-from poolhouse.workspace.modelid import describe
+from poolhouse.modelid import describe
 from poolhouse.workspace.screen import fence
 
 __all__ = ["block", "body", "held_note", "show", "text"]

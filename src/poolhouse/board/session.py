@@ -619,6 +619,8 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         supplied = Session(node, where, token).whoami()
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
+    from poolhouse.board import codex_model
+    codex_model.record(actor, native)
     return actor
 
 

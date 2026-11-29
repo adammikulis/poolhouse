@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import agent_hooks
-from poolhouse.board import client, credentials, session
+from poolhouse.board import client, codex_model, credentials, session
 from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import (
@@ -88,6 +88,7 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
         actor = own(node, board, identifier)
     else:
         actor = own(node, board, identifier)
+    codex_model.record(actor, child or identifier)
     return actor
 
 
