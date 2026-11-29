@@ -17,7 +17,7 @@
     <div id="conversation-team" hidden></div>
     <div class="talk" id="conversation-model">
       <header class="chat-toolbar"><div class="conversation-title"><span class="conversation-avatar" aria-hidden="true">✦</span><div><h1 id="chat-title">New conversation</h1><span class="chat-status" id="chat-status">Model chat</span></div></div>
-        <div class="conversation-actions"><label for="chat-tools"><input type="checkbox" id="chat-tools"> Tools</label><button class="ghost" id="conversation-details" aria-expanded="false" aria-controls="chat-options">Options</button></div></header>
+        <div class="conversation-actions"><button class="ghost" id="preview-toggle" type="button" aria-expanded="false" aria-controls="html-preview">Preview</button><label for="chat-tools"><input type="checkbox" id="chat-tools"> Tools</label><button class="ghost" id="conversation-details" aria-expanded="false" aria-controls="chat-options">Options</button></div></header>
       <div class="pickrow" id="chat-pickrow" hidden>
         <span>Model</span><button class="ghost chat-model-current" id="chat-model-button" aria-haspopup="dialog">Choose a model</button>
         <select id="model" aria-label="Selected model" hidden></select>
@@ -42,6 +42,7 @@
           <label for="chat-draft">Draft model / MTP head</label><input id="chat-draft" value="auto" placeholder="auto, none, or /path/to/head.gguf">
           <p class="hint">Auto uses a matching head when available. Use none to disable, or an explicit installed head path.</p></div>
       </details>
+      <section class="html-preview" id="html-preview" hidden aria-label="Live HTML preview"><header><strong>Public site preview</strong><label for="preview-output">Site folder</label><select id="preview-output"><option value="public">public/</option><option value="dist">dist/</option><option value="build">build/</option><option value="root">Project root</option></select><span id="preview-status" role="status">Choose a folder containing public site files.</span><button class="ghost" id="preview-refresh" type="button">Refresh</button></header><iframe id="preview-frame" title="Live HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></section>
       <div class="messages" id="chat-messages" aria-label="Chat messages" role="log"></div>
       <div id="chat-note" role="status"></div>
       <details id="chat-activity" class="aside" hidden><summary>Tool activity and session details</summary><pre id="chat-activity-output"></pre></details>
@@ -116,6 +117,7 @@
       this.outputTokens.onchange = () => this.saveSettings();
       this.creation = new M.ChatCreation(this);
       this.coding = new window.ChatCoding(this);
+      this.preview = new window.ChatPreview(this);
       this.modelPicker = new window.ChatModelPicker(this);
       this.newChat.onclick = () => {
         M.go("chat");
