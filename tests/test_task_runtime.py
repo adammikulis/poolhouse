@@ -35,7 +35,7 @@ def test_the_run_gets_the_allocated_checkout_and_its_checkpoints_and_proposal_ar
 
 
 def test_a_failed_heartbeat_cancels_and_blocks_without_resubmission(board, monkeypatch):  # noqa: F811
-    def heartbeat(self, ident):
+    def heartbeat(self, ident, run):
         raise RuntimeError('Broker holder expired')
     monkeypatch.setattr(Tasks, 'heartbeat', heartbeat)
 
@@ -65,7 +65,7 @@ def test_an_unusable_checkout_blocks_the_task_after_its_claim(board):  # noqa: F
 def test_native_cancellation_preserves_the_supervisor_cause(board, monkeypatch, cause):  # noqa: F811
     options = {}
     if 'heartbeat' in cause:
-        def heartbeat(self, ident):
+        def heartbeat(self, ident, run):
             raise RuntimeError('socket denied')
         monkeypatch.setattr(Tasks, 'heartbeat', heartbeat)
     else:

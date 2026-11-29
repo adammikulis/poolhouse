@@ -103,7 +103,7 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
                 return
             if time.monotonic() >= next_heartbeat:
                 try:
-                    tasks.heartbeat(task_id)
+                    tasks.heartbeat(task_id, run_id)
                 except OSError:
                     next_heartbeat = time.monotonic() + settings.heartbeat_s
                     continue

@@ -38,6 +38,23 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
         raise Denied('the worker execution configuration changed after allocation')
 
 
+def _synchronize(s: Session, base: Path, status: la.Status) -> bool:
+    try:
+        task_runtime.delivery(s, base).flush()
+        return True
+    except OSError:
+        status.update(state='offline', detail='Waiting to synchronize task results')
+        time.sleep(1)
+        return False
+
+
+def _next(s: Session, runner: la.Agent, slot: str) -> dict[str, Any] | None:
+    try:
+        return assigned(s, runner, slot)
+    except OSError:
+        return None
+
+
 def run(base: Path, name: str) -> None:
     """Execute assigned tasks until the worker's maintained stop flag is set."""
     status = la.Status(base, name)
@@ -54,12 +71,14 @@ def run(base: Path, name: str) -> None:
             if agent.harness not in ('pi', 'claude'):
                 raise ValueError('project task work needs a supported coding harness')
             s = la.session_of(agent)
+            if not _synchronize(s, base, status):
+                continue
             if held is None:
                 held = localloop.lease_model(agent)
                 slot = localslot.acquire(s, agent)
                 keeper.enter_context(localslot.kept(s, slot))
                 status.update(lease=held.lease, slot=slot)
-            allocation = assigned(s, agent, slot)
+            allocation = _next(s, agent, slot)
             if not allocation:
                 status.update(state='idle', detail='Waiting for a task assignment')
                 time.sleep(1)

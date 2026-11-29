@@ -111,3 +111,20 @@ def test_pi_worker_is_accepted_and_waits_for_a_allocation(board, monkeypatch, tm
     monkeypatch.setattr(task_worker.time, 'sleep', lambda _: stop.touch())
     task_worker.run(board.base, agent.name)
     assert la.status_of(board.base, agent.name)['state'] == 'stopped'
+
+
+def test_worker_replays_pending_events_before_looking_for_new_tasks(board, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    agent = la.load(board.base, 'native-worker')
+    la.save(board.base, replace(agent, harness='pi'))
+    stop = tmp_path / 'stop'
+    calls = []
+    monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
+    monkeypatch.setattr(task_worker.task_runtime, 'delivery', lambda *_: SimpleNamespace(flush=lambda: calls.append('flush')))
+    monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
+    monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
+    monkeypatch.setattr(task_worker, 'assigned', lambda *_: calls.append('assigned'))
+    monkeypatch.setattr(task_worker.time, 'sleep', lambda _: stop.touch())
+    task_worker.run(board.base, agent.name)
+    assert calls == ['flush', 'assigned']
