@@ -13,11 +13,11 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import affected_rules as rules
+import testprocess
 
 PACKAGE_ROOTS = (("src", "poolhouse"), ("scripts", "gates"))
 SCRIPT_TABLE = re.compile(r'''\[["']project["']\]\[["']scripts["']\]''')
@@ -215,8 +215,7 @@ MEMO_SLACK = 3
 def memo_path(root: Path) -> Path | None:
     """Where the parsed references of ``root``'s sources are kept: beside the objects every worktree of it shares; None outside one."""
     try:
-        done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
-                              capture_output=True, text=True, check=False)
+        done = testprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root)
     except OSError:
         return None
     return Path(done.stdout.strip()) / MEMO_NAME if done.returncode == 0 and done.stdout.strip() else None
@@ -501,7 +500,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
 
 def lines(root: Path, *args: str) -> list[str]:
     """Output lines of a git command run in ``root``."""
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    done = testprocess.run(["git", *args], cwd=root)
     if done.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {done.stderr.strip()}")
     return [x for x in done.stdout.splitlines() if x]

@@ -5,9 +5,12 @@ import subprocess
 import sys
 import time
 
+import affected
+import gatescope
 import psutil
 import pytest
 import testapp
+import testhistory
 import testnode
 import testreuse_key
 import testreuse_run
@@ -80,5 +83,23 @@ def test_reuse_probes_observe_cancellation(tmp_path, operation):
             else:
                 testreuse_key._executed.clear()
                 testreuse_key.executed_identity([sys.executable])
+    finally:
+        testslots.CHECK_CANCELLED.reset(token)
+
+
+@pytest.mark.parametrize('operation', ['affected', 'gate-scope', 'history'])
+def test_preflight_git_probes_observe_cancellation(tmp_path, operation):
+    def cancel():
+        raise KeyboardInterrupt
+
+    token = testslots.CHECK_CANCELLED.set(cancel)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            if operation == 'affected':
+                affected.memo_path(tmp_path)
+            elif operation == 'gate-scope':
+                gatescope.base_ref(tmp_path, '0.3dev')
+            else:
+                testhistory.history_path(tmp_path)
     finally:
         testslots.CHECK_CANCELLED.reset(token)
