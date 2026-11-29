@@ -198,6 +198,8 @@ fn remote_run_capability_is_bound_to_the_agent_and_live_run() {
     let assigned = execution.ok("task_assign", "demo", &lead, json!({"task":task["id"], "worker":worker, "lease":model["id"], "capabilities":[]}));
     let run = execution.ok("task_claim", "demo", token, json!({"task":task["id"], "assign":assigned["allocation_id"]}));
     let public = poolhouse_node::fsutil::hex(&ed25519_dalek::SigningKey::from_bytes(&[42;32]).verifying_key().to_bytes());
+    let weak = execution.call("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":target["fingerprint"], "model":"model", "context":4096, "agent_public":"00".repeat(32)}));
+    assert_eq!(weak["ok"], false);
     let cap = execution.ok("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":target["fingerprint"], "model":"model", "context":4096, "agent_public":public}));
     let args = json!({"capability":cap, "requester":source["fingerprint"]});
     let claims = serving.ok("run_authorize", "", "", args.clone());
