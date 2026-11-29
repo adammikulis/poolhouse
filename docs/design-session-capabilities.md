@@ -47,7 +47,7 @@ join `docs/glossary.md` in slice S2.
 
 `Tokens::issue` (`identity.rs`) makes 32 random bytes as hex, returns them once and keeps the SHA-256 in `tokens.json`
 (0600) as `Held {holder: (board, name), seq, lineage}`. A name holds at most 8 tokens (the first it was given is kept), a node
-2048. The name is the model family and six hex characters of SHA-256(harness, NUL, native session id), so the same native
+2048. The name is `agent-` and six hex characters of SHA-256(harness, NUL, native session id), so the same native
 session always gets the same name. A `register` that presents a token of the same board makes the new session a subagent of the
 token's owner (`Node::parent_of`); the parent is never a request field. `Registry::root` follows `parent` up to 16 hops.
 

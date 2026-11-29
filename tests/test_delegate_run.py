@@ -447,4 +447,4 @@ def test_a_delegate_is_named_by_the_model_it_runs(delegating):
     node, lead = delegating[0], delegating[1]
     assert started("--task", "PLUMBING name it", "--model", "/models/Qwen3.8-Flash-Next-Q4.gguf") == 0
     [name] = [a.name for a in node.session(lead).agents(retired=True) if a.parent == lead.name]
-    assert name.startswith("qwen-"), name
+    assert name.startswith("agent-"), name

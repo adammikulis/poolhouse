@@ -86,7 +86,7 @@ def test_a_session_outside_every_project_gets_its_own_session_on_the_device_boar
     node = ScriptedNode(harness)
     monkeypatch.chdir(harness)
     held = board_session.device(node)
-    assert held.board == place.DEVICE and held.name.startswith("claude-")
+    assert held.board == place.DEVICE and held.name.startswith("agent-")
     assert node.boards_of("register") == [place.DEVICE], "the session registered on the device's own board"
     assert "project_add" not in node.methods(), "a device-level session adds no project"
     again = board_session.device(node)
@@ -128,7 +128,7 @@ def test_the_first_command_in_a_repository_the_node_does_not_hold_registers_it_a
     monkeypatch.setattr(board_cli, "Client", lambda *a, **k: node)
     monkeypatch.setattr(board_cli.node_launch, "default_state", lambda: harness)
     held = board_cli.connect(command())
-    assert node.methods().count("project_add") == 1 and held.board == node.project and held.name.startswith("claude-")
+    assert node.methods().count("project_add") == 1 and held.board == node.project and held.name.startswith("agent-")
     assert board_cli.connect(command()).name == held.name and node.methods().count("project_add") == 1, "the second command registers nothing more"
 
 

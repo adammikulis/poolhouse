@@ -97,7 +97,7 @@ def review(args: argparse.Namespace) -> str:
     landing.review(session, str(found.get("headRefName")), head, args.verdict)
     state, word = WORDS[args.verdict]
     gh("pr", "comment", args.number, "--body-file", "-",
-       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} ({me.model}).\n\n{note}")
+       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} (model {me.model or 'unknown'}; harness {me.harness or 'unknown'}).\n\n{note}")
     status = {"state": state, "context": release_check.REVIEW_STATUS, "description": f"{word} by {me.name}"[:140]}
     gh("api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + head, "--input", "-", given=json.dumps(status))
     # "recorded" first: a bare "failed" reads as the command failing, when it is the review that was recorded
