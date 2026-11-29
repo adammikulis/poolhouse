@@ -9,7 +9,7 @@ def event(ident, **changes):
 
 
 def receipt(item, status='applied'):
-    return {'event_id': item['event_id'], 'status': status}
+    return {'event_id': item['event_id'], 'status': status, 'receipt_id': 'receipt'}
 
 
 def test_pending_events_and_evidence_survive_reopening_in_order(tmp_path):
@@ -91,3 +91,11 @@ def test_completed_turn_checkpoint_and_event_commit_together(tmp_path):
     box.checkpoint(event('one'), boundary)
     with pytest.raises(ValueError, match='event id'):
         box.checkpoint(event('one'), {**boundary, 'commit': 'changed'})
+
+
+def test_receipt_requires_durable_node_entry_id(tmp_path):
+    box = Outbox(tmp_path / 'outbox')
+    box.put(event('one'))
+    with pytest.raises(ValueError, match='receipt'):
+        box.replay(lambda item: {'event_id': item['event_id'], 'status': 'applied'})
+    assert box.pending() == [event('one')]

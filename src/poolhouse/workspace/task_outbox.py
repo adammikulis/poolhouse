@@ -100,7 +100,8 @@ class Outbox:
                 event = json.loads(row[1])
                 receipt = send(event)
                 if (type(receipt) is not dict or receipt.get('event_id') != event['event_id']
-                        or receipt.get('status') not in ('applied', 'duplicate', 'stale')):
+                        or receipt.get('status') not in ('applied', 'duplicate', 'stale')
+                        or not isinstance(receipt.get('receipt_id'), str) or not receipt['receipt_id']):
                     raise ValueError('node returned an invalid task event receipt')
                 with closing(self._connect()) as db:
                     db.execute('BEGIN IMMEDIATE')
