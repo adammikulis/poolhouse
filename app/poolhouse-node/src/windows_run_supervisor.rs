@@ -645,6 +645,8 @@ pub fn helper_main(args: &[std::ffi::OsString]) -> io::Result<()> {
     let bootstrap: Bootstrap = serde_json::from_slice(&frame_read(&mut control)?)?;
     // Do not take ownership of a numeric handle supplied by a peer: duplicate
     // it first so malformed input cannot close another handle in this helper.
+    // The original transferred handle remains open until this helper exits;
+    // closing its numeric value here could target a reused unrelated handle.
     use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
     use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
