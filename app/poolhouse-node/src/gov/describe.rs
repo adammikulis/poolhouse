@@ -115,6 +115,7 @@ fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
         }
         Body::Remove(r) => format!("Remove {} from the pool; it stops working with every device at once.", device(g, &r.fingerprint)),
         Body::Leave(d) => format!("Let {} leave the pool.", device(g, &d.fingerprint)),
+        Body::OwnerEnroll(a) => format!("Establish the founding owner key {} for the pool.", key_line(&a.entry)),
         Body::AdminAdd(a) => format!("Add the key {} of the pool.", key_line(&a.entry)),
         Body::AdminRemove(d) => {
             let signed = g.acts().values().filter(|a| a.admin_keys().contains(&d.key.as_str())).count();

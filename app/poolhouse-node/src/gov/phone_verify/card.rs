@@ -75,6 +75,7 @@ fn change(act: &Act, pool: &GovPool, depth: usize) -> Result<String> {
             }
             lines.join("\n")
         }
+        Body::OwnerEnroll(add) => format!("Establish the founding owner key:\n{}", key(&add.entry)),
         Body::AdminAdd(add) => format!("Add an admin key. Requested role, level and identity:\n{}", key(&add.entry)),
         Body::AdminRemove(remove) => {
             let mut lines = vec![format!("Remove admin key {}", fingerprint_of(&remove.key))];

@@ -150,6 +150,7 @@ pub enum Body {
     Admit(Admit),
     Remove(Removal),
     Leave(Device),
+    OwnerEnroll(Add),
     AdminAdd(Add),
     AdminRemove(Dismiss),
     Veto(Target),
@@ -240,10 +241,10 @@ pub fn parse(act: &Act) -> Result<Body> {
             }
             Body::Window(w)
         }
-        "admin_add" => {
+        "owner_enroll" | "admin_add" => {
             let a: Add = read(act)?;
             a.entry.check()?;
-            Body::AdminAdd(a)
+            if act.kind == "owner_enroll" { Body::OwnerEnroll(a) } else { Body::AdminAdd(a) }
         }
         "admin_remove" => {
             let d: Dismiss = read(act)?;

@@ -218,8 +218,7 @@ impl GovPool {
     /// so a directory under `pools/` always holds all of it.
     pub fn create(root: &Path, found: Act) -> Result<GovPool> {
         let id = founding(&found)?.pool_id();
-        let (scratch, dir) = (root.join(SCRATCH).join(&id), root.join("pools").join(&id));
-        let _ = std::fs::remove_dir_all(&scratch);
+        let (scratch, dir) = (root.join(SCRATCH).join(format!("{}-{}", id, crate::fsutil::random_hex(16)?)), root.join("pools").join(&id));
         private_dir(&root.join(SCRATCH))?;
         private_dir(&scratch)?;
         let mut pool = GovPool::assemble(scratch.clone(), found, Arc::new(Awake::new(0)))?;
@@ -393,6 +392,12 @@ impl GovPool {
     fn signers_fit(&self, act: &Act) -> std::result::Result<(), String> {
         let (admin, device) = (act.admin_keys(), act.device_keys());
         let named = self.state.chain.state_for(act).map(|e| &e.charter);
+        if act.kind == "owner_enroll" {
+            return match named.and_then(|c| c.device_founder.as_ref().filter(|_| c.epoch == 1 && c.admins.is_empty())) {
+                Some(founder) if admin.len() == 1 && admin[0] == founder.owner_public && device.is_empty() => Ok(()),
+                _ => Err("owner enrollment requires the committed owner key alone".into()),
+            };
+        }
         if named.is_some_and(|c| !admin.is_empty() && admin.iter().all(|k| c.admin(k).is_none())) {
             return Err("none of the keys that signed is an admin of this pool at the epoch the act names".into());
         }
@@ -458,7 +463,7 @@ impl GovPool {
     fn verify_signatures(&self, act: &Act) -> std::result::Result<(), Ingest> {
         for sig in &act.signatures {
             let der = match sig.kind {
-                SigKind::Admin if !self.listed(&sig.key) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
+                SigKind::Admin if !self.listed(&sig.key) && !(act.kind == "owner_enroll" && self.state.chain.state_for(act).is_some_and(|e| e.n == 1 && e.charter.admins.is_empty() && e.charter.device_founder.as_ref().is_some_and(|f| f.owner_public == sig.key))) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
                 SigKind::Admin => None,
                 SigKind::Device => match self.cert_of(&sig.key) {
                     Some(d) => Some(d),

@@ -339,6 +339,25 @@ impl Node {
         }
     }
 
+    /// Found a pool with this device as admission signer. The committed owner key is
+    /// selected from previously enrolled local keys; its holder must separately
+    /// accept and sign any future owner-enrollment act.
+    pub fn pool_create_device(&mut self, name: &str, policy: Policy, project: &str) -> Result<Value> {
+        if !self.members.is_unfounded() {
+            return Err(declined("This device already runs a pool; leave it before making another."));
+        }
+        let device_public = hex(self.key.verifying_key().as_bytes());
+        let owner_public = self.persons.all().values().find(|key| key.claim.counted() > Level::Weak && key.public != device_public)
+            .map(|key| key.public.clone()).ok_or_else(|| declined("An enrolled owner key is needed to recover governance of a device-founded pool."))?;
+        let mut charter = Charter::new(name, policy, project, Vec::new(), self.first_device().delegating(), wall_ms());
+        charter.device_founder = Some(super::charter::DeviceFounder { owner_public, nonce: crate::fsutil::random_hex(16)?, signature: String::new() });
+        let signature = hex(&self.key.sign(&charter.device_founder_message()).to_bytes());
+        charter.device_founder.as_mut().expect("device founder was set").signature = signature;
+        let id = self.start_pool(charter.found_act())?;
+        self.record_event("pool_created", &id, &format!("{} ({})", name.chars().take(40).collect::<String>(), policy.name()))?;
+        Ok(json!({"pool": id, "name": name, "policy": policy.name(), "epoch": 1}))
+    }
+
     /// Found a pool of this device: the charter names the keys the signer holds, each accepting it, and this device as the pool's
     /// first member, so the one acceptance is the whole of founding. A device in no pool yet may.
     pub fn pool_create(&mut self, name: &str, policy: Policy, project: &str) -> Result<Value> {
