@@ -38,7 +38,8 @@ def take_over(session: Session) -> list[str]:
             rec = store.load(each.name)
             if rec is None or rec.lead not in gone:
                 continue
-            made = session.register(Native("local model", "poolhouse-agent", f"{rec.name}/led-by/{session.name}"))
+            identity = agent_task_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
+            made = session.register(Native(identity["model"], identity["harness"] or "unknown", f"{rec.name}/led-by/{session.name}"))
             files.write_json(agent_task_record.folder(rec.name) / agent_task_record.LED, {"lead": session.name, "session": made.name})
             store.save(replace(rec, lead=session.name))
         asked = [str(e.get("text", "")) for e in agent_task_record.every(rec.name) if e.get("kind") == "unanswered"]

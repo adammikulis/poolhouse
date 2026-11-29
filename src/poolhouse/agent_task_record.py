@@ -23,8 +23,30 @@ from poolhouse import home, jobs, lock, safetext
 from poolhouse.files import read_json
 from poolhouse.redact.secrets import MARK, env_secrets, redact
 
-__all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts", "doing", "every", "folder", "held", "hidden", "hide",
-           "names", "read", "runs", "span", "state_of", "tested", "view"]
+__all__ = [
+    "ENDED",
+    "FILE",
+    "JOB",
+    "LIVE",
+    "NAME",
+    "append",
+    "cleaned",
+    "counts",
+    "doing",
+    "every",
+    "execution_identity",
+    "folder",
+    "held",
+    "hidden",
+    "hide",
+    "names",
+    "read",
+    "runs",
+    "span",
+    "state_of",
+    "tested",
+    "view",
+]
 
 FILE = "events.jsonl"
 JOB = "job"
@@ -293,6 +315,21 @@ def tested(row: Mapping[str, Any] | None, now: float) -> str:
     return f"last test run {span(now - _number(row.get('at')))} ago: {counts(row)}{setup}"
 
 
+def execution_identity(name: str, record: Mapping[str, Any]) -> dict[str, str]:
+    """The requested model separately from the model actually leased and the executor recorded for this run."""
+    native = record.get("native")
+    execution = held(name, "grading.json").get("run", {})
+    served = execution.get("served", {}) if isinstance(execution, dict) else {}
+    served = served if isinstance(served, dict) else {}
+    actual_model = served.get("alias") or Path(str(served.get("file") or "")).name
+    harness = (execution.get("harness") if isinstance(execution, dict) else "") or (
+        native[1] if isinstance(native, list) and len(native) == 3 else "")
+    # The historic command label does not identify which harness executed the task.
+    harness = "" if harness == "poolhouse-agent" else harness
+    return {"model": cleaned(actual_model, 120), "requested_model": cleaned(Path(str(record.get("model") or "")).name, 120),
+            "harness": cleaned(harness, 80)}
+
+
 def view(name: str, now: float | None = None, *, whole: bool = True) -> dict[str, Any]:
     """What a page shows of run ``name`` now: what was asked, its state, what it is doing, its last test run, what it spent and, with ``whole``
     (one run, not a row of a list), the final answer; ``{}`` for a name with no record."""
@@ -306,17 +343,8 @@ def view(name: str, now: float | None = None, *, whole: bool = True) -> dict[str
     ended = 0.0 if state in LIVE else _number(status.get("beat"))
     test = status.get("tests") if isinstance(status.get("tests"), dict) else None
     spent = status.get("spent") if isinstance(status.get("spent"), dict) else {}
-    native = record.get("native")
-    execution = held(name, "grading.json").get("run", {})
-    served = execution.get("served", {}) if isinstance(execution, dict) else {}
-    served = served if isinstance(served, dict) else {}
-    actual_model = served.get("alias") or Path(str(served.get("file") or record.get("model") or "")).name
-    harness = (execution.get("harness") if isinstance(execution, dict) else "") or (
-        native[1] if isinstance(native, list) and len(native) == 3 else "")
-    # Old records used the command's name as the harness; it does not identify what executed the task.
-    harness = "" if harness == "poolhouse-agent" else harness
     return {"name": name, "state": state, "detail": cleaned(detail, 1000), "lead": cleaned(record.get("lead", ""), 80),
-            "model": cleaned(actual_model, 120), "harness": cleaned(harness, 80), "task": cleaned(record.get("task", ""), 2000),
+            **execution_identity(name, record), "task": cleaned(record.get("task", ""), 2000),
             "edit": bool(record.get("edit")), "tier": cleaned(record.get("permissions", ""), 40), "branch": cleaned(record.get("branch", ""), 120),
             "started": started, "ended": ended or None, "seconds": round((ended or now) - started, 1),
             "live": state in LIVE, "doing": doing(state, status, now), "phase": cleaned(status.get("phase", ""), 20),

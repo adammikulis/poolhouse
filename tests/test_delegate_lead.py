@@ -11,6 +11,7 @@ import threading
 import time
 
 from poolhouse import (
+    agent_task_lead,
     agent_task_passes,
     agent_task_record,
     agent_task_steer,
@@ -88,3 +89,15 @@ def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(le
     node.session(successor).post(asked[0].sender, "answer", "PLUMBING go on")
     asking.join(20)
     assert got and got[0].startswith(f"{successor.name} answered:\nPLUMBING go on"), got
+
+
+def test_handover_preserves_the_recorded_model_and_executor(lead_node):
+    node, lead, _project = lead_node
+    child, _bridge = orphaned(node, lead)
+    store.keep(child.name, run={"harness": "opencode", "served": {"alias": "Qwen3.8-Flash-Next", "file": "Qwen3.8.gguf"}})
+    successor = node.member("successor", model="gpt-5.6", harness="codex")
+    session = node.session(successor)
+    assert agent_task_lead.take_over(session) == [child.name]
+    continued = agent_task_record.held(child.name, agent_task_record.LED)["session"]
+    identity = next(agent for agent in session.agents() if agent.name == continued)
+    assert (identity.model, identity.harness) == ("Qwen3.8-Flash-Next", "opencode")
