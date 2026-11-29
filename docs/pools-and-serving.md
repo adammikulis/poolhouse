@@ -1247,6 +1247,13 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   interpreter and the `shared` folder, writes only its `out` folder, reaches no network and nothing of the owner's home, Poolhouse's
   state or the daemon's own root, wherever `--root` puts it (its token, the other members' folders, the measuring home beside it).
   Where no box can be made (Windows today) no member's job runs. A queued member job is not started again after a restart.
+  It reads neither `/opt` (Homebrew's installed programs excepted) nor `/private/etc`, gets no input of the daemon's, and every process
+  it started ends with it, one that left its process group included.
+* A request names a model by a name the device holds, never by a path. A member's model call through `/infer` carries its media inside
+  itself, with no link or path. A member chooses neither the speech provider nor the decision backend, and is given no proof that a
+  process is this device's own daemon.
+* Studio work from another device runs unboxed, as this user, so it runs only for a device on this one's code allow list
+  (`python -m poolhouse.testfarm.consent allow DEVICE`, empty until the owner names one).
 * The daemon, which is not boxed, opens a member's files without following a link and writes nothing into `out` but a new job's own
   folders. An upload or a fetch into `out` is refused however the folder is spelled (`./out`, `Out`).
 * A member may not run a bench job (the bench starts a model server and writes the measuring store, neither boxed yet), change when
@@ -1254,7 +1261,9 @@ screen has the stop button without a grant. Removing a member ends its calls at 
 * The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no
   other program here acts through it. First-run setup from another machine still needs the setup token (`--setup-from-lan`).
 * Not closed: a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
-  per-member erase is not built); a member can fill the disk with files or the processor with its jobs.
+  per-member erase is not built); a member can fill the disk with files or the processor with its jobs; the box still reads `/Library`
+  and other system folders; a process forked twice faster than the kernel reports it, or one of a job that runs across a daemon restart,
+  can outlive its job, still boxed.
 
 ### 7.7 Routing goes only to devices that were really admitted
 
