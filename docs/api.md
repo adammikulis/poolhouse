@@ -248,7 +248,7 @@ finally:
     ph.serve.down(server.lease)
 ```
 
-Two `up`s of one shape share one server; the server stops when its last lease goes.
+Two `up`s of one shape share one server; the server stops when its last lease goes. `down` on a lease still queued withdraws its ask.
 
 ## ph.client and ph.hub: talk to a model, find a model
 

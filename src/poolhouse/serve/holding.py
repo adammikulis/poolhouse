@@ -22,6 +22,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, wait
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,8 @@ STARTING_S = 300.0
 """A hold whose holder has not started is given up on after this long."""
 _STOPS: dict[str, threading.Event] = {}
 """Holders running as threads of this process (when the broker does too), by hold id."""
+_FAILURES = (BrokerError, ServerFailed, OSError, ValueError, TypeError, KeyError, RuntimeError)
+"""How a holder's work fails for a reason of its own."""
 
 
 class Refusal(errors.Error):
@@ -84,6 +87,8 @@ class Hold:
     adopted: bool = False
     #: why this was taken and by whom (`provenance.observe`)
     why: dict = dataclasses.field(default_factory=dict)
+    #: only its own asker's: no later `up` adopts it (`Terms.sole`)
+    sole: bool = False
 
     @classmethod
     def read(cls, path: Path) -> Hold | None:
@@ -155,9 +160,9 @@ def holds() -> list[Hold]:
 
 
 def find(shape: str) -> Hold | None:
-    """The live hold with this shape that is usable (queued or ready)."""
+    """The live hold with this shape that is usable (queued or ready) and may be adopted."""
     return next((h for h in holds()
-                 if h.shape == shape and h.status in ("starting", "queued", "ready")), None)
+                 if h.shape == shape and not h.sole and h.status in ("starting", "queued", "ready")), None)
 
 
 def target(which: str) -> list[Hold]:
@@ -216,6 +221,9 @@ class Terms:
     """How long the holder may stay silent before `up` gives up on it."""
     reason: str = ""
     """Why the lease is taken, one line."""
+    sole: bool = False
+    """The hold is its asker's alone, for one that gives it back by itself: this `up` adopts no other hold and no later one adopts this one, so
+    its `down` ends nobody else's. The broker still puts both leases on one server."""
 
 
 def up(spec: ServerSpec, *, manager: Any, terms: Terms = Terms(),  # noqa: B008 - frozen
@@ -235,14 +243,14 @@ def up(spec: ServerSpec, *, manager: Any, terms: Terms = Terms(),  # noqa: B008 
     # Finding a hold for this shape and making one are one step: two `up`s at once must not
     # start two holders, so the second finds the first's record and adopts it.
     with only_one(hold_dir() / "up.lock", wait=True, timeout=30.0, announce=lambda _l: None):
-        hold = find(shape)
+        hold = None if terms.sole else find(shape)
         adopted = hold is not None
         if hold is not None:
             write_json(_joined_path(hold.id), [*joined(hold.id), mine])
         if hold is None:
             hold = Hold(id=os.urandom(4).hex(), shape=shape, model=str(spec.model),
                         context=int(spec.context), parallel=int(spec.parallel or 1),
-                        idle_s=idle_s, memory=weight, since=time.time(), why=mine)
+                        idle_s=idle_s, memory=weight, since=time.time(), why=mine, sole=terms.sole)
             _write(hold)
             write_json(_request_path(hold.id), {
                 "spec": spec_to_json(spec), "wait_s": wait_s, "idle_s": idle_s,
@@ -318,8 +326,7 @@ def run_holder(hold_id: str, *, manager: Any, **kept: Any) -> int:
     """`_hold`, and when it fails for a reason of its own, the record says so for `up`."""
     try:
         return _hold(hold_id, manager=manager, **kept)
-    except (BrokerError, ServerFailed, OSError, ValueError, TypeError, KeyError,
-            RuntimeError) as why:
+    except _FAILURES as why:
         logger.exception("the holder of %s failed", hold_id)
         hold = Hold.read(_path(hold_id))
         if hold is not None:
@@ -333,7 +340,8 @@ def _hold(hold_id: str, *, manager: Any,
                stop: threading.Event | None = None,
                tick_s: float = 1.0) -> int:
     """Be the holder of ``hold_id``: ask the broker, say what it answered, keep the lease
-    until stopped or idle, release it and stop the server if nobody else uses it."""
+    until stopped or idle, release it and stop the server if nobody else uses it. Stopped
+    while it still waits, it ends at once and its ask with it."""
     hold = Hold.read(_path(hold_id))
     request = read_json(_request_path(hold_id), {})
     if hold is None or not request:
@@ -352,13 +360,15 @@ def _hold(hold_id: str, *, manager: Any,
               spec={k: v for k, v in spec.items() if k != "port"},
               port=int(request.get("port") or 0), options=request.get("options") or {},
               claim=request.get("claim") or {}, behalf=int(request.get("behalf") or 0))
-    granted = None
     try:
-        granted = manager.broker.lease(ask, timeout=float(request.get("wait_s") or DEFAULT_WAIT_S))
+        granted = _await_grant(manager, ask, float(request.get("wait_s") or DEFAULT_WAIT_S), stop, tick_s)
     except (BrokerError, OSError, ValueError) as why:
         hold.status, hold.error = "refused", _refused(str(why))
         _write(hold)
         return 1
+    if granted is None:
+        _drop_records(hold_id)
+        return 0
     hold.status, hold.port, hold.base_url = "ready", granted.port, granted.base_url
     hold.lease, hold.since, hold.adopted = granted.lease, time.time(), bool(granted.shared)
     _write(hold)
@@ -375,11 +385,39 @@ def _hold(hold_id: str, *, manager: Any,
         _release(manager, granted)
         hold.status = "released"
         _write(hold)
-        _path(hold_id).unlink(missing_ok=True)
-        _request_path(hold_id).unlink(missing_ok=True)
-        _joined_path(hold_id).unlink(missing_ok=True)
-        _STOPS.pop(hold_id, None)
+        _drop_records(hold_id)
     return 0
+
+
+def _drop_records(hold_id: str) -> None:
+    """Remove the records of a hold this holder is done with."""
+    _path(hold_id).unlink(missing_ok=True)
+    _request_path(hold_id).unlink(missing_ok=True)
+    _joined_path(hold_id).unlink(missing_ok=True)
+    _STOPS.pop(hold_id, None)
+
+
+def _await_grant(manager: Any, ask: Ask, wait_s: float, stop: threading.Event, tick_s: float) -> Any:
+    """The broker's grant for ``ask``, or None once ``stop`` is set while it still waits. It waits beside the holder, since a call to the broker
+    is not interrupted by a signal: the holder then ends, and the broker drops the ask of a process that has ended. A grant that still comes (a
+    broker in this process) is let go."""
+    answer: Future = Future()
+
+    def waiting() -> None:
+        try:
+            answer.set_result(manager.broker.lease(ask, timeout=wait_s))
+        except _FAILURES as why:
+            answer.set_exception(why)
+
+    asking = threading.Thread(target=waiting, daemon=True)
+    asking.start()
+    while not wait([answer], timeout=tick_s).done:
+        if stop.is_set():
+            answer.add_done_callback(lambda late: late.exception() is None and _release(manager, late.result()))
+            return None
+        if not asking.is_alive() and not answer.done():
+            raise RuntimeError("the wait for the broker ended with no answer; the holder's log says why")
+    return answer.result()
 
 
 def _server_gone(manager: Any, port: int) -> bool:

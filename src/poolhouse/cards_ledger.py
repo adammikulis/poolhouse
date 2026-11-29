@@ -15,7 +15,7 @@ from typing import Any
 
 from poolhouse import files, home, lock
 
-__all__ = ["VERSION", "edit", "folder", "graded", "landed", "last_seen", "publish", "published", "read", "saw_others", "watching"]
+__all__ = ["VERSION", "edit", "folder", "graded", "landed", "landing", "last_seen", "publish", "published", "read", "saw_others", "watching"]
 
 VERSION = 1
 
@@ -62,23 +62,45 @@ def edit(project: Path, change: Callable[[dict[str, Any]], Any]) -> Any:
         return result
 
 
-def graded(project: Path, card: str, name: str, grade: dict[str, Any]) -> str:
-    """What a lead's ``grade`` of delegate ``name`` does to ``card``, as a sentence; empty when the grade is of no run that waits for it. A checked
-    `correct` accepts work that waits for review, which the lead then publishes; work that was sent back is accepted by no grade. A lower verdict
-    rejects either, and the next run is given the reasons."""
+def landing(entry: dict[str, Any]) -> dict[str, Any]:
+    """The landing of the work ``entry`` holds now: the one recorded for the delegate and commit it has accepted. Empty for none, and for one of
+    work the card no longer holds, which nothing merges."""
+    found = entry.get("landing")
+    if entry.get("state") != "accepted" or not isinstance(found, dict):
+        return {}
+    return found if (found.get("delegate"), found.get("commit")) == (entry.get("delegate"), entry.get("commit")) else {}
+
+
+def _rejected(card: str, entry: dict[str, Any], grade: dict[str, Any]) -> str:
+    """Reject the work of ``entry`` by ``grade``: ready again, its proposed landing withdrawn. Work that has merged stays accepted."""
+    proposed = landing(entry)
+    if proposed.get("state") == "merged":
+        return f"card {card} has merged as pull request {proposed.get('pr')}: this grade is recorded and withdraws nothing"
+    entry.update(state="", why="", landing={}, accepted_by="", reasons=[*entry.get("reasons", []), f"{grade['verdict']}: {grade['critique']}"[:2000]])
+    left = f"; nothing here merges pull request {proposed['pr']} now: close it" if proposed else ""
+    return f"card {card} rejected: it is ready again, and its next run is told why{left}"
+
+
+def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Collection[str] = ()) -> str:
+    """What a lead's ``grade`` of delegate ``name`` does to ``card``, as a sentence; empty when it changes nothing. A checked `correct` accepts work
+    that waits for review, and the accept stays that lead's, which lands it, until it is one of ``gone`` (the sessions that have ended). Work that
+    was sent back is accepted by no grade. A lower verdict rejects the work, accepted work and its proposed landing too, and the next run is given
+    the reasons."""
     def change(ledger: dict[str, Any]) -> str:
         entry = ledger["cards"].get(card)
-        if not entry or entry.get("delegate") != name or entry.get("state") not in ("review", "returned"):
+        if not entry or entry.get("delegate") != name or entry.get("state") not in ("review", "returned", "accepted"):
             return ""
-        if grade["verdict"] == "correct":
-            if entry["state"] != "review":
-                return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse-delegate cards retry {card}`"
-            if not grade.get("verified"):
-                return f"card {card} is accepted by a grade with a check (--check)"
-            entry.update(state="accepted", why="")
-            return f"card {card} accepted: open or update the pull request of {entry.get('branch')} and merge it; landing deletes the card"
-        entry.update(state="", why="", reasons=[*entry.get("reasons", []), f"{grade['verdict']}: {grade['critique']}"[:2000]])
-        return f"card {card} rejected: it is ready again, and its next run is told why"
+        if grade["verdict"] != "correct":
+            return _rejected(card, entry, grade)
+        if entry["state"] == "returned":
+            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse-delegate cards retry {card}`"
+        grader, first = str(grade.get("grader") or ""), str(entry.get("accepted_by") or "")
+        if entry["state"] == "accepted" and first and first not in gone:
+            return "" if first == grader else f"card {card} is accepted by {first}, which lands it"
+        if not grade.get("verified"):
+            return f"card {card} is accepted by a grade with a check (--check)"
+        entry.update(state="accepted", why="", accepted_by=grader)
+        return f"card {card} accepted: open or update the pull request of {entry.get('branch')} and merge it; landing deletes the card"
 
     return edit(project, change)
 
