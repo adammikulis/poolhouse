@@ -751,12 +751,13 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
                       "stop it.", "  stop it the way it was started.")
     owner = _int_or_none(entry.get("owner_pid"))
     pid = _int_or_none(entry.get("pid"))
-    # a person's `down` stops the server; an agent's never takes one from under whoever holds it
-    if caller.marked() and (used := inuse.held_by(port, entry, lease_file())):
+    brokers = owner is not None and owner == broker_wire.running()
+    # a person's `down` stops the server; an agent's never takes one from under whoever holds it. The broker that owns the record is
+    # not a user of the server it manages: only a lease somebody else holds is.
+    if caller.marked() and (used := inuse.held_by(port, entry, lease_file(), inuse.Asking(asker=owner if brokers else 0))):
         raise Refused(f"{url} is left running: {used}.", "  it stops once they let go.")
     if pid is None and admission.live(entry):
         raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
-    brokers = owner is not None and owner == broker_wire.running()
     if not brokers and owner is not None and owner != pid and pid_exists(owner):
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
