@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from poolhouse import delegate_confined, delegate_memory, delegate_store as store, lead_bridge
-from poolhouse.isolation import session_verbs
+from poolhouse import delegate_memory, delegate_passes, delegate_store as store
 from poolhouse.memory import Memory
 from tests import memory_keys
 
@@ -46,28 +45,22 @@ def test_the_facts_of_the_project_alone_are_told_at_the_start_in_the_first_messa
     told = delegate_memory.opened("run-1", str(source), "card tests")
     assert "the card tests need the toy backlog" in told and "short answers" not in told
     rec = delegate(source, recalled=told)
-    assert rec.message().endswith(told) and told not in delegate_confined.brief_of(rec), "the system prompt stays the same for every delegate"
+    assert rec.message().endswith(told) and told not in delegate_passes.brief_of(rec), "the system prompt stays the same for every delegate"
     assert len(delegate_memory.held("run-1")["recalled"]) == 1
     assert delegate_memory.opened("run-2", str(source), "zzz qqq") == ""
     assert delegate_memory.opened("run-3", "", "card tests") == ""
 
 
-def test_only_a_sandboxed_delegate_with_memory_has_its_two_tools_and_the_bridge_answers_them_without_the_label(source, memory):
-    plain = delegate(source, "run-2", sandboxed=False)
-    assert "lead_recall" not in delegate_confined.work_pass(plain).tools
+def test_a_delegate_with_memory_and_a_project_has_its_two_tools_and_a_proposal_saves_nothing(source, memory):
+    plain = store.Delegate("run-2", "lead-main", "board", "task", str(source), "canned.gguf", source=str(source), edit=True)
+    assert "lead_recall" not in delegate_passes.work_pass(plain).tools
     rec = delegate(source)
-    assert delegate_confined.work_pass(rec).tools[-2:] == ("lead_recall", "lead_remember")
-    assert "lead_remember(fact)" in delegate_confined.brief_of(rec)
-    base = lead_bridge.Reach(lead_bridge.lead_only(lambda text: f"asked {text}", lambda _text: "noted"), lambda: "")
-    reach = delegate_memory.reach(base, "run-1", str(source))
-    assert set(reach.verbs) == {"ask", "note", "recall", "remember"} and set(base.verbs) == {"ask", "note"}
-    arguments = session_verbs.check("remember", {"fact": FACT}, reach.verbs)
-    assert reach.run("remember", arguments) == delegate_memory.PROPOSED
-    assert delegate_memory.held("run-1")["proposed"] == [FACT]
-    assert reach.run("note", {"text": "x"}) == "noted" and facts(memory) == []
-    assert reach.run("recall", {"query": "nothing here"}) == delegate_memory.NOTHING and delegate_memory.held("run-1")["recalls"] == 1
-    with pytest.raises(ValueError, match="no such verb"):
-        session_verbs.check("remember", {"fact": FACT})
+    assert delegate_passes.work_pass(rec).tools[-2:] == ("lead_recall", "lead_remember")
+    assert "lead_remember(fact)" in delegate_passes.brief_of(rec)
+    assert delegate_memory.propose("run-1", FACT) == delegate_memory.PROPOSED
+    assert delegate_memory.held("run-1")["proposed"] == [FACT] and facts(memory) == []
+    assert delegate_memory.recall("run-1", str(source), "nothing here") == delegate_memory.NOTHING
+    assert delegate_memory.held("run-1")["recalls"] == 1
 
 
 @pytest.mark.parametrize(("fact", "said"), [

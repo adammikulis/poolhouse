@@ -1,8 +1,8 @@
-"""The deterministic blocks of a delegate that runs without a sandbox, asked before every tool call and judged from the call alone.
+"""The deterministic blocks of a delegate, which runs with no sandbox: asked before every tool call and judged from the call alone.
 
 Refused: the person folder, the session tokens, the authority registry and the guards (`poolhouse.protectedwrites`); a force push and a remote
 deletion; a read of a credential store; a write outside the project, any write to the user's global configuration and a recursive deletion outside
-the project. These are not a boundary: a program the model writes, or one it runs, reaches whatever the account reaches, and only a sandbox stops that.
+the project. These are not a boundary: a program the model writes, or one it runs, reaches whatever the account reaches.
 
 One reading of a call gives both what refuses it (`refusal`) and what it writes or removes (`written`), blocked or not.
 """
@@ -56,7 +56,7 @@ GIT_VALUED = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-e
 """The options before git's subcommand that take the next word."""
 LOOKS = ("-get", "-list", "-show", "-print", "-version", "-help")
 """How the options of `networksetup` and `systemsetup` that only read begin."""
-LEAD = ("mcp__lead__ask", "mcp__lead__note")
+LEAD = ("mcp__lead__ask", "mcp__lead__note", "mcp__lead__recall", "mcp__lead__remember")
 NOWHERE = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "nul"})
 OUTSIDE = "writes outside the project folder"
 GLOBAL = "changes the user's global configuration, or installs for the whole computer"

@@ -3,7 +3,7 @@
 The board is a real node on a temporary root. The model side is never faked as a model: `converse` is the one function that
 talks to a served model, and the tests that run a delegate to its end replace it with a function that exercises the bridge
 and says in every word it returns that it is `[CANNED RESPONSE, NOT A MODEL]` (the run with a real model is in the report).
-The run in the confinement is tested in tests/test_delegate_confined.py.
+The run itself is tested in tests/test_delegate_run.py.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from poolhouse import (
     codex,
     coding_policy,
     delegate,
-    delegate_confined,
+    delegate_passes,
     delegate_run,
     delegate_store as store,
     harness,
@@ -371,9 +371,9 @@ def classified(tmp_path, tool, **arguments):
 
 
 def test_a_read_only_delegate_is_permitted_no_shell_and_no_edit_tool_and_the_classifier_lets_it_read_and_reach_its_lead_but_not_edit_or_message(tmp_path):
-    offered = delegate_confined.tools_of(False)
+    offered = delegate_passes.tools_of(False)
     assert offered == ("read", "glob", "grep", "lead_ask", "lead_note")
-    rules = delegate_confined.permissions(offered)
+    rules = delegate_passes.permissions(offered)
     assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
     assert rules[1:] == [{"action": each, "resource": "*", "effect": "allow"} for each in offered]
     assert classified(tmp_path, "Read", file_path=str(tmp_path / "a.py")) == "allow"

@@ -1,5 +1,5 @@
-"""What a shell command of a delegate says of a test run: whether it was one, its counts, and whether a failure looks like the box's setup rather
-than the work. Read from the command's text, its output and its exit status; nothing is run."""
+"""What a shell command of a delegate says of a test run: whether it was one, its counts, and whether a failure looks like the setup rather than
+the work. Read from the command's text, its output and its exit status; nothing is run."""
 
 from __future__ import annotations
 
@@ -28,10 +28,11 @@ BROKEN = re.compile(r"INTERNALERROR|errors? during collection|ImportError while 
 SETUP = re.compile(r"Operation not permitted|Permission denied|Read-only file system|ModuleNotFoundError|No module named|command not found|"
                    r"fixture '[^']+' not found|Connection refused|Could not resolve host|Network is unreachable|[Aa]ddress already in use|"
                    r"not a git repository|dubious ownership|index\.lock|\bsandbox|\b(?:EPERM|EACCES|EROFS|ECONNREFUSED)\b")
-"""What a line says when the box, not the work, is what failed."""
+"""What a line says when the setup, not the work, is what failed."""
 JOB_ID = r"\d{8}-\d{6}-[0-9a-f]{4}"
-JOB_COMMAND = re.compile(rf"(?:\A|[;&|(\n])[ \t]*(?:\S*/)?scripts/test[ \t]+(submit|wait|result|status)\b(?:[ \t]+[\"']?({JOB_ID}))?")
-"""A `scripts/test` line about a background job: its verb, and the job it names (a submit names none: it prints one)."""
+JOB_COMMAND = re.compile(rf"(?:^|[;&|(\n])[ \t]*(?:\S*/)?scripts/test[ \t]+(submit|wait|result|status)\b(?:[ \t]+[\"']?({JOB_ID}))?")
+"""A `scripts/test` line about a background job: its verb, and the job it names (a submit names none: it prints one). Its text and `RUNNING`'s are
+read by OpenCode's plugin too (`opencode.plugin`), so both stay in what JavaScript reads the same."""
 RUNNING = re.compile(rf"^{JOB_ID}[ \t]+(?:queued|running)\b", re.MULTILINE)
 """How `scripts/test wait` and `status` say that a job has not ended."""
 WORDS = {"passed": "passed", "failed": "failed", "error": "errors", "errors": "errors", "skipped": "skipped"}

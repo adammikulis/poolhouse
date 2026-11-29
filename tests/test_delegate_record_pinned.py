@@ -1,4 +1,4 @@
-"""The record of a run, read from the events the real pinned OpenCode prints, in the real confinement and on a computer with none.
+"""The record of a run, read from the events the real pinned OpenCode prints on the folder itself.
 
 It runs where the release is kept under the account's state root and skips elsewhere (the fixtures of tests/test_opencode_pinned.py, which read and
 copy it). NOT A MODEL: the model side is the suite's canned server, which asks for the tool calls the test names; no model behaviour is under test.
@@ -6,19 +6,15 @@ copy it). NOT A MODEL: the model side is the suite's canned server, which asks f
 
 from __future__ import annotations
 
-import pytest
 import test_opencode_pinned as pinned
 
-from poolhouse import delegate_confined, delegate_record
+from poolhouse import delegate_record
 
 pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
 release, served, delegated = pinned.release, pinned.served, pinned.delegated
 
 
-@pytest.mark.parametrize("sandboxed", [True, False], ids=["boxed", "no-sandbox"])
-def test_the_record_of_a_run_on_the_pinned_release_holds_each_command_its_exit_status_output_and_test_counts(delegated, monkeypatch, sandboxed):
-    if not sandboxed:
-        monkeypatch.setattr(delegate_confined, "unsandboxable", lambda: "PLUMBING: this platform has no sandbox")
+def test_the_record_of_a_run_on_the_pinned_release_holds_each_command_its_exit_status_output_and_test_counts(delegated):
     body = ("import unittest\n\nclass Plumbing(unittest.TestCase):\n    def test_one(self):\n        pass\n\n"
             "    def test_two(self):\n        self.fail('PLUMBING')\n")
     ran = delegated.run([("write", {"path": "test_plumbing.py", "content": body}),
@@ -35,9 +31,10 @@ def test_the_record_of_a_run_on_the_pinned_release_holds_each_command_its_exit_s
     assert results[1]["seconds"] >= 0 and results[4]["file"] == "test_plumbing.py"
     worked, unstarted = [each for each in events if each["kind"] == "test"]
     assert (worked["passed"], worked["failed"], worked["ok"], worked["setup"]) == (1, 1, False, ""), (worked, results[2]["output"])
+    assert worked["files"], "what names the files the test found"
     assert unstarted["errors"] == 1 and "No module named" in unstarted["setup"], (unstarted, results[3]["output"])
     kinds = [each["kind"] for each in events]
-    for kind in ("run", "model", "attempt", "step", "call", "text", "usage", "attempt_end", "notice", "end", *(["preflight"] if sandboxed else [])):
+    for kind in ("run", "model", "attempt", "step", "call", "text", "usage", "attempt_end", "notice", "end"):
         assert kind in kinds, (kind, kinds)
     assert any(pinned.SAID in each.get("text", "") for each in events if each["kind"] == "text")
     seen = delegate_record.view(name)

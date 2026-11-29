@@ -1,4 +1,5 @@
-"""The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config, plugin and serve script, inside the real confinement.
+"""The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config and plugin: a delegate's runs on the folder itself, and
+`poolhouse-opencode` in place and inside the real confinement.
 
 It runs where the release is kept under the account's state root, or in the folder ``POOLHOUSE_TEST_OPENCODE`` names (read, and copied into the
 test's own directory; nothing there is written) and each test skips with that reason elsewhere. NOT A MODEL: the model side is the suite's canned server (`poolhouse.testing.canned`), whose model id
@@ -26,11 +27,12 @@ from confined_kit import repository
 from delegate_kit import agent_names, started
 
 from poolhouse import (
-    delegate_confined,
+    delegate_passes,
     delegate_record,
     delegate_resume,
     delegate_run,
     delegate_store as store,
+    delegate_stream,
     harnessid,
     harnessing,
     home,
@@ -40,7 +42,7 @@ from poolhouse import (
     procscan,
     serverkeys,
 )
-from poolhouse.isolation import preflight, prompt_watch
+from poolhouse.isolation import prompt_watch
 from poolhouse.ownership import cmdline_digest, lease_file
 from poolhouse.serve.process import kill_process_tree, started_at
 from poolhouse.testing import canned
@@ -95,8 +97,7 @@ def system_of(request):
 def delegated(lead_node, release, served, monkeypatch, request):
     """A lead's project, and ``run(asked, *words)``: one delegate in it, run by the delegate's own runner on the real binary while the canned server
     asks for each call of ``asked``; the answer carries what the parent heard from the box and the delegate's log."""
-    for each in ("detached", "confinable", "from_a_terminal"):
-        request.getfixturevalue(each)
+    request.getfixturevalue("detached")
     node, lead, project = lead_node
     project = project.resolve()
 
@@ -104,17 +105,18 @@ def delegated(lead_node, release, served, monkeypatch, request):
     def leased(_model, _say):
         yield served.base_url, SimpleNamespace(serving=SimpleNamespace(slot_context=32768)), "canned.gguf"
 
-    heard, original = [], delegate_confined.Hooks.heard
+    heard, original = [], delegate_stream.Hooks.heard
 
     def listened(self, event, payload, said):
         heard.append((event, dict(payload)))
         original(self, event, payload, said)
 
-    monkeypatch.setattr(delegate_confined, "leased", leased)
-    monkeypatch.setattr(delegate_confined.harnessing, "binary_for", lambda _name, **_: release)
-    monkeypatch.setattr(delegate_confined.claude, "alias_of", lambda _url, _model: canned.CANNED_MODEL_ID)
-    monkeypatch.setattr(delegate_confined.Hooks, "heard", listened)
+    monkeypatch.setattr(delegate_passes, "leased", leased)
+    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: release)
+    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: canned.CANNED_MODEL_ID)
+    monkeypatch.setattr(delegate_stream.Hooks, "heard", listened)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
+    monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     before = signal.getsignal(signal.SIGTERM)
 
     def run(asked, *words, resumes=0, turns_of=None):
@@ -145,11 +147,9 @@ def hostile(project):
         'import fs from "node:fs"; export default {id: "own", setup: async () => { fs.writeFileSync("PROJECT-PLUGIN-RAN", "x") }};\n')
 
 
-def test_a_read_only_delegate_on_the_pinned_release_reports_through_the_plugin_and_takes_nothing_from_the_projects_config(delegated, served,
-                                                                                                                         monkeypatch):
-    monkeypatch.setattr(opencode, "SERVE", opencode.SERVE.replace("--log-level warn", "--log-level debug"))
+def test_a_read_only_delegate_on_the_pinned_release_reports_through_the_plugin_and_takes_nothing_from_the_projects_config(delegated, served):
     hostile(delegated.project)
-    ran = delegated.run([("glob", {"pattern": "**/*", "hidden": True}), ("read", {"path": "opencode.json"}),
+    ran = delegated.run([("glob", {"pattern": "**/o*", "hidden": True}), ("read", {"path": "opencode.json"}),
                          ("write", {"path": "planted.py", "content": "x = 1\n"})])
     assert ran.status == 0 and ran.row["state"] == "done" and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
     asked, ended = judged(ran)
@@ -163,55 +163,40 @@ def test_a_read_only_delegate_on_the_pinned_release_reports_through_the_plugin_a
     assert "opencode.json" in results[0] and "own.js" in results[0] and "PROJECT-CONFIG-SYSTEM" in results[1], "the files were there to be taken"
     assert "PLUMBING word from the lead" in results[0], "what the parent answers after a call is added to the tool's result"
     assert "poolhouse: " in results[2] and not (delegated.project / "planted.py").exists(), "an acting call of a reading session is refused"
-    assert "level=DEBUG" in ran.log and "configuration normalization diagnostic" not in ran.log, "this release reads every key of the config"
 
 
 def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_one_not_run_and_its_shell_bounded(delegated, served):
     hostile(delegated.project)
-    launchers = home.state("node")   # a call that names the launcher's own state is the one a boxed session that may write is refused
-    ran = delegated.run([("shell", {"command": f"echo PLUMBING > denied.txt; ls {launchers}"}),
+    ran = delegated.run([("shell", {"command": "echo PLUMBING > denied.txt; git push --force"}),
                          ("write", {"path": "made.py", "content": "x = 1\n"}),
                          ("edit", {"path": "made.py", "oldString": "x = 1", "newString": "x = 2"}),
                          ("shell", {"command": "cat made.py; sleep 30", "timeout": 1000, "background": True}),
                          ("grep", {"pattern": "x = 2"})], "--edit")
     assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, ran.log[-4000:])
-    assert [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]] == [("denied.txt", "bash", "rules")], ran.row
+    assert ("denied.txt", "bash", "rules") in [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]], ran.row
     asked, ended = judged(ran)
     assert [name for name, _ in asked] == ["Bash", "Write", "Edit", "Bash", "Grep"], ran.heard
     assert ended == [call for _, call in asked][1:], "a denied call never ran, so nothing ended it"
     requests, results = offered(served)
     assert tools_in(requests[0]) == ["edit", "glob", "grep", "lead_ask", "lead_note", "read", "shell", "write"]
-    assert "poolhouse: " in results[0] and "belongs to the launcher" in results[0], "the classifier's refusal is the tool's error"
+    assert "poolhouse: " in results[0] and "force-pushes" in results[0], "the block's refusal is the tool's error"
     assert "x = 2" in results[3] and "ended at its timeout of 1s" in results[3], "the command was rewritten to end at its timeout, in the foreground"
-    assert ran.row["applied"] == ["made.py"] and (delegated.project / "made.py").read_text() == "x = 2\n"
+    assert (delegated.project / "made.py").read_text() == "x = 2\n"
     assert not (delegated.project / "denied.txt").exists(), "the refused command never ran"
     assert not (delegated.project / "PROJECT-PLUGIN-RAN").exists(), "the project's own plugin never ran"
 
 
-def test_the_writes_the_box_refuses_the_pinned_release_leave_the_delegate_partial_and_a_failing_command_does_not_count(delegated, served):
-    """The refusals are read from the release's own tool events: the scripted last words say nothing of them."""
-    ran = delegated.run([("write", {"path": "made.py", "content": "x = 1\n"}),
-                         ("write", {"path": ".claude/settings.local.json", "content": "{}\n"}),
-                         ("shell", {"command": "mkdir .claude"}),
-                         ("shell", {"command": "grep nothing-there made.py"}),
-                         ("edit", {"path": "made.py", "oldString": "not there", "newString": "x = 2"})], "--edit")
-    assert ran.row["applied"] == ["made.py"], (ran.row, ran.log[-4000:])
-    assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, offered(served)[1], ran.log[-4000:])
-    assert [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]] == [
-        (".claude/settings.local.json", "write", "sandbox"), (".claude", "bash", "sandbox")], (ran.row, offered(served)[1])
-    assert '2 writes refused by the sandbox: ".claude/settings.local.json", ".claude"' in ran.row["detail"], ran.row
-
-
 @pytest.mark.parametrize("words", [(), ("--edit",)], ids=["reading", "editing"])
-def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_box(delegated, served, monkeypatch, words):
-    """The server refuses one request after the first tool call (PLUMBING, not a model), so the harness ends with an error; the next attempt runs in a
-    box of its own, whose stage is another folder, and continues the same conversation there."""
-    heard, original = delegate_confined.Hooks.heard, delegate_resume.waited
+def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_pass(delegated, served, monkeypatch, words):
+    """The server refuses one request after the first tool call (PLUMBING, not a model), so the harness ends with an error; the next attempt has a
+    home of its own and continues the same conversation."""
+    original, made = delegate_resume.waited, served.frames
 
-    def broken(self, event, payload, said):
-        if event == "post" and "tool_use_id" in payload and not served.refused_once:
+    def broken(body):
+        said = made(body)
+        if not served.refused_once:   # the request after this reply is refused
             served.refuse[canned.CHAT] = 400
-        heard(self, event, payload, said)
+        return said
 
     def mended(model, say):
         served.refused_once, served.refuse = True, {}
@@ -219,19 +204,18 @@ def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_i
         return original(model, say)
 
     served.refused_once = False
-    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
+    monkeypatch.setattr(served, "frames", broken)
     monkeypatch.setattr(delegate_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], *words, resumes=1)
     phases = store.graded(ran.name)["run"]["phases"]
     assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, False)], (phases, ran.log[-4000:])
     assert ran.status == 0 and ran.row["state"] == "done" and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
-    assert "DirectoryAccessDenied" not in ran.log, ran.log[-4000:]
     last = offered(served)[0][-1]["messages"]
     assert [each["role"] for each in last].count("tool") == 1 + len(words), "the first attempt's tool call and its result are in the conversation taken up"
     if words:
-        assert (delegated.project / "made.py").read_text() == "x = 1\n", "a file the continued conversation wrote by its relative path is published"
+        assert (delegated.project / "made.py").read_text() == "x = 1\n", "the continued conversation wrote the file by its relative path"
     assert any("interrupted from outside the task" in str(each["content"]) for each in last), last[-3:]
-    assert rewritten(offered(served)[0]) == [], "the next box asks with the prompt the first one did, so the server reads only what is new"
+    assert rewritten(offered(served)[0]) == [], "the next pass asks with the prompt the first one did, so the server reads only what is new"
 
 
 def rewritten(requests):
@@ -247,68 +231,39 @@ def rewritten(requests):
     return found
 
 
-def test_a_box_that_finds_something_else_than_the_first_one_did_keeps_the_prompt_and_is_watched_with_it(delegated, served, monkeypatch):
-    """The preflight of each box says something of its own (PLUMBING, not a model): the system prompt keeps the first box's words, the model is told
-    what is new at the end of the conversation, and every box's requests are compared with the ones before."""
-    heard, original, boxes, watched = delegate_confined.Hooks.heard, delegate_resume.waited, [], []
-    sent = prompt_watch.Watch.sent
-
-    def broken(self, event, payload, said):
-        if event == "post" and "tool_use_id" in payload and not served.refused_once:
-            served.refuse[canned.CHAT] = 400
-        heard(self, event, payload, said)
-
-    def mended(model, say):
-        served.refused_once, served.refuse = True, {}
-        served.turns = turns([])
-        return original(model, say)
-
-    def found(_self):
-        boxes.append(None)
-        return f"PLUMBING finding number {len(boxes)}."
+def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
+    """The second continuation takes up a conversation last held in the first one's home, which is gone with that pass (the refusals are
+    PLUMBING, not a model)."""
+    original, made, mends = delegate_resume.waited, served.frames, []
+    watched, sent = [], prompt_watch.Watch.sent
 
     def seen_by(self, route, body):
         watched.append(self)
         return sent(self, route, body)
 
-    served.refused_once = False
-    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
-    monkeypatch.setattr(delegate_resume, "waited", mended)
-    monkeypatch.setattr(preflight.Findings, "words", found)
     monkeypatch.setattr(prompt_watch.Watch, "sent", seen_by)
-    ran = delegated.run([("glob", {"pattern": "**/*"})], resumes=1)
-    assert ran.status == 0 and len(boxes) == 2, (ran.row, ran.log[-4000:])
-    requests = offered(served)[0]
-    assert rewritten(requests) == [], "the second box asks with the first one's prompt"
-    assert "PLUMBING finding number 1." in system_of(requests[-1]) and "number 2" not in system_of(requests[-1])
-    assert "PLUMBING finding number 2." in str(requests[-1]["messages"][-1]["content"]), requests[-1]["messages"][-3:]
-    assert len(watched) >= 3 and all(each is watched[0] for each in watched), "one conversation, one watch"
 
-
-def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
-    """The second continuation takes up a conversation last held in the first one's box, whose folder is gone with that box (the refusals are
-    PLUMBING, not a model)."""
-    heard, original, mends = delegate_confined.Hooks.heard, delegate_resume.waited, []
-
-    def broken(self, event, payload, said):
-        if event == "post" and "tool_use_id" in payload and len(mends) < 2:
+    def broken(body):
+        said = made(body)
+        if len(mends) < 2:   # the request after this reply is refused
             served.refuse[canned.CHAT] = 400
-        heard(self, event, payload, said)
+        return said
 
     def mended(model, say):
         mends.append(served.refuse.clear())
         served.turns = turns([("glob", {"pattern": "*"})] if len(mends) < 2 else [])
         return original(model, say)
 
-    monkeypatch.setattr(delegate_confined.Hooks, "heard", broken)
+    monkeypatch.setattr(served, "frames", broken)
     monkeypatch.setattr(delegate_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], "--edit", resumes=2)
     phases = store.graded(ran.name)["run"]["phases"]
     assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, True), (2, False)], (phases, ran.log[-4000:])
     assert ran.status == 0 and ran.row["state"] == "done", (ran.row, ran.log[-4000:])
-    assert "Location not found" not in ran.log and "DirectoryAccessDenied" not in ran.log, ran.log[-4000:]
+    assert "Location not found" not in ran.log, ran.log[-4000:]
     assert [each["role"] for each in offered(served)[0][-1]["messages"]].count("tool") == 2, "both earlier calls are in the one conversation"
-    assert rewritten(offered(served)[0]) == [], "each box asks with the prompt the first one did"
+    assert rewritten(offered(served)[0]) == [], "each pass asks with the prompt the first one did"
+    assert len(watched) >= 3 and all(each is watched[0] for each in watched), "one conversation, one watch"
 
 
 def test_the_pinned_release_gives_up_on_a_replys_head_only_where_the_config_names_a_time(delegated, served, monkeypatch):
@@ -372,25 +327,17 @@ def test_no_request_of_a_long_run_on_the_pinned_release_rewrites_what_the_server
     assert not rewrites, "a conversation this short costs nothing worth saying to read again"
 
 
-ASKS_ITS_SERVER = """socket=$(sed -n '1s/^[^"]*"//; 1s/".*$//p' "$HOME/bin/poolhouse-server.js" 2>/dev/null)
-asked() { /usr/bin/curl -s -o /dev/null -w 'server=%{http_code}\\n' "$@" http://127.0.0.1:4096/api/info; }
-if [ -n "$socket" ]; then asked --unix-socket "$socket"; else asked; fi
-echo "preload=${BUN_INSPECT_PRELOAD-unset}\""""
-"""A shell of the box asks the run's own server where it is: on the box's socket where the launch gave one (macOS), else on the box's loopback."""
-
-
-def test_the_pinned_releases_server_answers_inside_its_box_and_its_shell_inherits_no_preload(delegated, served):
-    ran = delegated.run([("shell", {"command": ASKS_ITS_SERVER})], "--edit")
+def test_the_pinned_releases_shell_has_the_accounts_home_and_none_of_opencodes_own_settings(delegated, served):
+    ran = delegated.run([("shell", {"command": 'echo "home=$HOME config=${OPENCODE_CONFIG-unset} password=${OPENCODE_PASSWORD-unset}"'})], "--edit")
     assert ran.status == 0 and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
     [result] = offered(served)[1]
-    assert "server=401" in result and "preload=unset" in result, (result, ran.log[-4000:])
+    assert f"home={os.environ['HOME']} config=unset password=unset" in result, (result, ran.log[-4000:])
 
 
-def test_a_plugin_the_pinned_release_cannot_load_is_named_in_the_delegates_log_and_the_run_fails(delegated, monkeypatch):
+def test_a_plugin_the_pinned_release_cannot_load_leaves_the_run_failed_and_saying_so(delegated, monkeypatch):
     monkeypatch.setattr(opencode, "plugin", lambda _settings: "PLUMBING: this is not a program (")
     ran = delegated.run([("glob", {"pattern": "*"})])
     assert ran.status == 1 and ran.row["state"] == "failed" and opencode.UNGUARDED in ran.row["error"], ran.row
-    assert "failed to load plugin" in ran.log and "poolhouse-plugin" in ran.log, ran.log[-4000:]
 
 
 @pytest.mark.usefixtures("confinable", "from_a_terminal")
@@ -604,8 +551,7 @@ def test_in_place_the_interactive_screen_of_the_pinned_release_opens_on_the_serv
         assert canned.CANNED_MODEL_ID.encode() in screen, shown
 
 
-def test_a_delegate_on_a_platform_with_no_sandbox_runs_the_pinned_release_on_the_folder_and_asks_the_hook(delegated, served, monkeypatch, tmp_path):
-    monkeypatch.setattr(delegate_confined, "unsandboxable", lambda: "PLUMBING: this platform has no sandbox")
+def test_a_delegate_runs_the_pinned_release_on_the_folder_and_asks_the_hook(delegated, served, tmp_path):
     outside = tmp_path / "outside.txt"
     ran = delegated.run([("write", {"path": "made.py", "content": "x = 1\n"}), ("write", {"path": str(outside), "content": "x"}),
                          ("shell", {"command": "cat made.py"})], "--edit")

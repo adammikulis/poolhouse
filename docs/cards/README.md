@@ -13,7 +13,7 @@ of the pool, with one claim for each card: [design-pool-cards.md](../design-pool
 | `row` | The first words of its HANDOFF.md row |
 | `read` | Files to read, or `path:first-last` lines of one |
 | `write` | Files it may change. Work that changes anything else, beside the edits that land the card, is sent back |
-| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. Its `scripts/test` is run outside the delegate's sandbox, fenced, on a copy of its work |
+| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. The delegate runs it in its worktree and the runner again on the commit, with no sandbox |
 | `creates` | Files and test selectors the work itself makes |
 | `step`, `after` | Order within the row, and cards that must land first |
 | `closes` | Landing it finishes the row |
@@ -32,7 +32,7 @@ Security work (attack passes, access and trust rules, keys, guard code, confinem
 its configuration, the code that judges a card, pull request work (review, accept, merge, branches other than the delegate's own), anything that needs
 a phone or a Windows computer, work that lives on an unmerged branch, and rows that still need a decision. Those are the lead's. `cards check`
 refuses a card that changes one of those files (`poolhouse.cards.GUARD_CODE`, any `conftest.py`); the rest is the lead's judgement. A check may
-name any test: the delegate's `scripts/test` is run by its launcher outside the sandbox, fenced, on a copy of its working copy (`poolhouse.isolation.test_run`).
+name any test: a card's runs are under no sandbox (the owner: "ugh omg get rid of the effing sandbox").
 
 ## Working them
 
@@ -52,7 +52,7 @@ poolhouse-delegate cards split ID | retry ID | hold --why TEXT
 
 The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each card as it stands. A
 card added or changed since runs once its file, as it stands, is on the development branch on origin: it got there by a pull request a lead reviewed.
-Any other change is `unreleased` and waits for the next release. The runner works only on a computer that can sandbox its delegate.
+Any other change is `unreleased` and waits for the next release. The runner works on any computer, and nothing of a card's run or its check is sandboxed or fenced.
 
 Nothing in it waits for a session to stay open. The runner registers a main session of its own on the board (harness `cards-runner`) and starts each
 delegate as that session's subagent, so a run goes on after the lead that released it has ended. A delegate's question waits in that session's inbox;
@@ -79,12 +79,14 @@ id; a running card is never broken off for that.
 
 The runner starts each delegate from the project's own folder and names none, which is the default reach: it asks for no widening, so `--detach`
 works from an agent's session, although the node places the detached process in no session. What admits the start is what admits an attached one: the
-release, the sandbox and a registered project.
+release.
 
 When a run ends, whoever looks first (the runner, `cards wait` or the grade) settles it: the commit has to change only the files the card writes or
-creates and the edits that land it, and the runner runs the card's check again, itself, on that commit in a sandbox of its own. Nothing the
+creates and the edits that land it, and the runner runs the card's check again, itself, on a checkout of that commit, as the delegate's shell
+runs a command, ending what the check left running and no other process. Nothing the
 delegate's record says of a check counts. Anything else is sent back, and no grade accepts it. Finished work waits on the delegate's own branch for a
-lead: the releasing one or any live main session, grading from its own session. The runner's own session grades, reviews and lands nothing. A lead's
+lead: the releasing one or any live main session, grading from its own session. A run that was stopped, failed or killed keeps what it changed
+on its branch too. The runner's own session grades, reviews and lands nothing. A lead's
 grade below `correct` rejects the work, accepted work too, and the next run is given the reasons. An accept stays the lead's that gave it, which is the
 one that lands it; once that session has ended, another lead's checked `correct` takes it over.
 
