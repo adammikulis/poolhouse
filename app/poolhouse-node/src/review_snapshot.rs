@@ -1,0 +1,72 @@
+//! Node-owned, separate Git checkouts for review runs.
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::error::{Error, Result};
+use crate::review_supervisor::full_sha;
+
+pub(crate) struct ReviewSnapshot {
+    root: PathBuf,
+    tree: PathBuf,
+    base: String,
+    head: String,
+}
+
+impl ReviewSnapshot {
+    pub(crate) fn create(state: &Path, source: &Path, base: &str, head: &str) -> Result<Self> {
+        if !full_sha(base) || !full_sha(head) {
+            return Err(Error::Invalid("review snapshot needs full base and head commits".into()));
+        }
+        let source = source.canonicalize()?;
+        let parent = state.join("review-snapshots");
+        crate::sys::private_dir(&parent)?;
+        let root = parent.join(crate::fsutil::random_hex(16)?);
+        std::fs::create_dir(&root)?;
+        let snapshot = Self { tree: root.join("tree"), root, base: base.into(), head: head.into() };
+        crate::sys::private_dir(&snapshot.root)?;
+        git(&snapshot.root, &snapshot.root, &["clone".as_ref(), "--local".as_ref(), "--no-hardlinks".as_ref(),
+            "--no-checkout".as_ref(), "--".as_ref(), source.as_os_str(), snapshot.tree.as_os_str()])?;
+        let alternates = snapshot.tree.join(".git").join("objects").join("info").join("alternates");
+        if alternates.exists() {
+            git(&snapshot.root, &snapshot.tree, &["repack".as_ref(), "-a".as_ref(), "-d".as_ref()])?;
+            std::fs::remove_file(alternates)?;
+        }
+        git(&snapshot.root, &snapshot.tree, &["-c".as_ref(), "core.hooksPath=".as_ref(), "checkout".as_ref(),
+            "--detach".as_ref(), head.as_ref(), "--".as_ref()])?;
+        snapshot.verify()?;
+        Ok(snapshot)
+    }
+
+    pub(crate) fn path(&self) -> &Path { &self.tree }
+
+    pub(crate) fn verify(&self) -> Result<()> {
+        let head = git(&self.root, &self.tree, &["rev-parse".as_ref(), "HEAD".as_ref()])?;
+        if head.trim() != self.head {
+            return Err(Error::Denied("the review checkout changed its head".into()));
+        }
+        git(&self.root, &self.tree, &["merge-base".as_ref(), "--is-ancestor".as_ref(), self.base.as_ref(), self.head.as_ref()])?;
+        let status = git(&self.root, &self.tree, &["status".as_ref(), "--porcelain".as_ref(), "--untracked-files=all".as_ref()])?;
+        if !status.is_empty() { return Err(Error::Denied("the review checkout changed".into())); }
+        Ok(())
+    }
+}
+
+impl Drop for ReviewSnapshot {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.root); }
+}
+
+fn git(home: &Path, at: &Path, args: &[&OsStr]) -> Result<String> {
+    let mut command = Command::new("git");
+    command.args(args).current_dir(at).stdin(Stdio::null());
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") { command.env_remove(key); }
+    }
+    command.env("HOME", home).env("USERPROFILE", home).env("XDG_CONFIG_HOME", home)
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "file");
+    let output = command.output()?;
+    if !output.status.success() {
+        return Err(Error::Invalid(format!("review snapshot git failed: {}", String::from_utf8_lossy(&output.stderr).trim())));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
