@@ -55,6 +55,10 @@ pub struct Ident {
     pub digest: String,
     pub family: String,
     pub parent: String,
+    #[serde(default = "unknown_relationship")]
+    pub relationship_unknown: bool,
+    #[serde(default)]
+    pub relationship_epoch: String,
     pub model: String,
     pub model_state: ModelState,
     pub harness: String,
@@ -78,6 +82,8 @@ pub struct Ident {
     #[serde(default)]
     pub inbox_read: BTreeMap<String, u64>,
 }
+
+fn unknown_relationship() -> bool { true }
 
 /// The harness and model of the person's own session, set by `register_person` and by no other call.
 pub const PERSON_HARNESS: &str = "poolhouse-ui";
@@ -321,11 +327,33 @@ impl Registry {
         self.names.is_empty()
     }
 
+    pub fn relate(&mut self, name: &str, parent: &str, relationship_unknown: bool) -> Result<bool> {
+        let current = self.names.get(name).ok_or_else(|| Error::Denied("no such session".into()))?;
+        if !current.relationship_unknown || current.retired || (!current.parent.is_empty() && current.parent != parent) {
+            return Ok(false);
+        }
+        if !parent.is_empty() && (self.names.get(parent).is_none_or(|i| i.retired || i.relationship_unknown) || self.line_of(parent).iter().any(|n| n == name)) {
+            return Err(Error::Denied("the session relationship is invalid".into()));
+        }
+        if current.parent == parent && current.relationship_unknown == relationship_unknown {
+            return Ok(false);
+        }
+        let incarnation = random_hex(16)?;
+        let relationship_epoch = random_hex(16)?;
+        let current = self.names.get_mut(name).expect("checked above");
+        current.parent = parent.into();
+        current.relationship_unknown = relationship_unknown;
+        current.relationship_epoch = relationship_epoch;
+        current.incarnation = incarnation;
+        self.save()?;
+        Ok(true)
+    }
+
     /// The unique name of this session, recorded so no later session takes the same one. The same session always gets the same name back
     /// (`Assigned::created` is true when it is new), from whichever process registers it (`admit`); a session whose short suffix collides
     /// with another's gets a longer one.
     pub fn assign(&mut self, who: Who, model: &str, state: ModelState, now_ms: u64, lineage: &[Anchor]) -> Result<Assigned> {
-        let Who { harness, session, parent } = who;
+        let Who { harness, session, parent, relationship_unknown } = who;
         if session.is_empty() || harness.is_empty() {
             return Err(Error::Denied("a session name needs the native harness and session id".into()));
         }
@@ -343,7 +371,7 @@ impl Registry {
             .ok_or_else(|| crate::limits::refuse("no free name is left for this session", format!("names of {SHORT} to {} characters", full.len()), "SHORT", "identity.rs"))?;
         let state = if model.is_empty() { ModelState::Unknown } else { state };
         self.names.insert(name.clone(), Ident {
-            digest: full, family: word.into(), parent: parent.into(), model, model_state: state, harness: clean(harness)?,
+            digest: full, family: word.into(), parent: parent.into(), relationship_unknown, relationship_epoch: random_hex(16)?, model, model_state: state, harness: clean(harness)?,
             retired: false, retired_reason: String::new(), person: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
         });
         self.save()?;
@@ -418,6 +446,7 @@ pub struct Who<'a> {
     pub harness: &'a str,
     pub session: &'a str,
     pub parent: &'a str,
+    pub relationship_unknown: bool,
 }
 
 /// Where a token leads: a board and a name on it.

@@ -31,6 +31,7 @@ pub mod gate;
 pub mod gov;
 pub mod grants;
 pub mod identity;
+pub mod codex_provenance;
 pub mod idle;
 pub mod landing;
 pub mod lease;

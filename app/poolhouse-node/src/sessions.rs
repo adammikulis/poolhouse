@@ -106,7 +106,7 @@ fn rebind(node: &mut Node, board: &str, p: &Map<String, Value>, peer: &Peer) -> 
 
 /// Register the main session ``name`` from ``lineage`` from now on, end the tokens it held and say so on the board; ``by`` is who moved it.
 pub fn carry_out(node: &mut Node, board: &str, name: &str, lineage: &[Anchor], by: &str) -> Result<Value> {
-    let eligible = node.host(board)?.names.get(name).is_some_and(|i| !i.retired && i.parent.is_empty());
+    let eligible = node.host(board)?.names.get(name).is_some_and(|i| !i.retired && i.parent.is_empty() && !i.relationship_unknown);
     if !eligible {
         return Err(Error::Denied("only a main session that has not retired is moved; a retired one comes back when its harness registers it".into()));
     }

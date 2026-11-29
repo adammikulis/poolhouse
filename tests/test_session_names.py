@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import datetime
 import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -119,6 +121,60 @@ def codex_context(monkeypatch, native):
     monkeypatch.setenv('CODEX_THREAD_ID', native)
 
 
+def test_fresh_codex_session_joins_without_independent_review(workspace_node, monkeypatch):
+    node = workspace_node
+    node.member('observer')
+    codex_context(monkeypatch, 'new-codex-thread')
+    actor = board_session.connect(client=node.client, board=node.board)
+    assert actor.whoami().harness == 'codex'
+    assert board_session.connect(client=node.client, board=node.board).name == actor.name
+    actor.post('#general', 'note', 'ordinary work')
+    with pytest.raises(Denied, match='relationship'):
+        actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')
+
+
+@pytest.mark.parametrize('harness', ['codex', 'claude-code', 'other'])
+def test_claiming_a_harness_does_not_establish_independent_review(workspace_node, harness):
+    node = workspace_node
+    actor = node.session(node.member('unverified-thread', harness=harness))
+    with pytest.raises(Denied, match='relationship'):
+        actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')
+
+
+def test_parent_can_attach_a_provisional_child_without_changing_its_identity(workspace_node):
+    node = workspace_node
+    parent_id, child_id = str(uuid.uuid4()), str(uuid.uuid4())
+    today = datetime.datetime.now(datetime.UTC).date()
+    folder = Path(os.environ['HOME']) / '.codex' / 'sessions' / f'{today.year:04d}' / f'{today.month:02d}' / f'{today.day:02d}'
+    folder.mkdir(parents=True, exist_ok=True)
+    for ident, source in [(parent_id, 'cli'), (child_id, {'subagent': {'thread_spawn': {'parent_thread_id': parent_id}}})]:
+        (folder / f'rollout-test-{ident}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {'id': ident, 'source': source}}) + '\n')
+    parent = node.member(parent_id, harness='codex')
+    child = node.member(child_id, harness='codex')
+    made = node.session(parent).register(board_session.Native('', 'codex', child.session))
+    assert made.name == child.name and made.parent == parent.name
+    actor = node.session(node.adopt(child.name))
+    assert actor.whoami().parent == parent.name
+    actor.post('#general', 'note', 'ordinary child work')
+    assert actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')['verdict'] == 'accept'
+
+
+def test_native_parent_evidence_refuses_a_different_parent(workspace_node):
+    node = workspace_node
+    parent_id, wrong_id, child_id = (str(uuid.uuid4()) for _ in range(3))
+    today = datetime.datetime.now(datetime.UTC).date()
+    folder = Path(os.environ['HOME']) / '.codex' / 'sessions' / f'{today.year:04d}' / f'{today.month:02d}' / f'{today.day:02d}'
+    folder.mkdir(parents=True, exist_ok=True)
+    for ident in (parent_id, wrong_id):
+        (folder / f'rollout-test-{ident}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {'id': ident, 'source': 'cli'}}) + '\n')
+    source = {'subagent': {'thread_spawn': {'parent_thread_id': parent_id}}}
+    (folder / f'rollout-test-{child_id}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {'id': child_id, 'source': source}}) + '\n')
+    node.member(parent_id, harness='codex')
+    wrong = node.member(wrong_id, harness='codex')
+    with pytest.raises(Denied, match='conflicts'):
+        node.session(wrong).register(board_session.Native('', 'codex', child_id))
+
+
 @pytest.mark.parametrize('child', [False, True])
 def test_registered_codex_session_needs_no_manually_exported_workspace_name(workspace_node, child):
     node = workspace_node
@@ -186,6 +242,18 @@ def test_codex_native_context_accepts_its_own_matching_selectors(workspace_node,
     assert actor.whoami().name == own.name
 
 
+def test_conflicting_codex_selector_does_not_renew_retired_session(workspace_node, monkeypatch):
+    node = workspace_node
+    own = node.member('codex-retired', harness='codex')
+    other = node.member('codex-other', harness='codex')
+    node.session(own).retire()
+    codex_context(monkeypatch, own.session)
+    with pytest.raises(Denied, match='conflict'):
+        board_session.connect(client=node.client, board=node.board, agent=other.name)
+    rows = node.session(other).agents(retired=True)
+    assert next(row for row in rows if row.name == own.name).retired
+
+
 def test_codex_native_id_never_selects_a_different_harness(workspace_node, monkeypatch):
     node = workspace_node
     other = node.member('shared-native-id', harness='claude-code')
@@ -195,7 +263,7 @@ def test_codex_native_id_never_selects_a_different_harness(workspace_node, monke
         board_session.connect(client=node.client, board=node.board)
 
 
-def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_registered_one_does_not(workspace_node, monkeypatch):
+def test_a_retired_codex_context_registers_again_under_its_name_and_a_new_one_joins(workspace_node, monkeypatch):
     node = workspace_node
     own = node.member('codex-current', harness='codex', model='gpt-6')
     node.session(own).retire()
@@ -204,5 +272,4 @@ def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_regi
     identity = actor.whoami()
     assert identity.name == own.name and not identity.retired, "the session the node retired for idleness comes back with its next command"
     codex_context(monkeypatch, 'never-registered-native-thread')
-    with pytest.raises(Denied):
-        board_session.connect(client=node.client, board=node.board)
+    assert board_session.connect(client=node.client, board=node.board).name != own.name
