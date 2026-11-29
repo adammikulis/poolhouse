@@ -208,19 +208,15 @@ def shells_above() -> list[tuple[float, str]]:
 
 
 def helper_above(node: Path | None = None) -> str:
-    """The harness id of the subagent whose command a shell above this process runs, as the hooks' records show it; an empty
-    string when none shows one.
+    """The harness id of the subagent whose command a shell above this process runs, as the hooks' records show it, or an empty
+    string. The account's folder (`default_state_dir`) is read whatever the command's environment says, and the folder that
+    environment names (`state_dir`) too. Given ``node``, the state folder of the client about to write, a record counts only
+    if that client has held a token on the record's board, or the record names none.
 
-    The command being judged chooses this process's environment, so the folder that names (`state_dir`) only adds to what is
-    read: the account's own (`default_state_dir`) is always read, whatever `TMPDIR` or `POOLHOUSE_HOOK_STATE` say here. Where
-    ``node``, the state folder of the client that is about to write, is given, a record counts only if that client has held a
-    token on the record's board, or the record names none: a subagent of another node's board is none of this one's.
-
-    A shell that ran the line which names callers took its record, so a record that stays was kept for a shell that ran none. A
-    subagent's record counts for a shell above when it matches the shell's command and was kept before that shell started, unless
-    its call has failed or was answered before then, either of which shows that shell is another call's. So a call still without a
-    result counts, and so does one answered after the shell started, as a background call is at once. A record that names no call
-    counts for `KEPT_S`."""
+    A shell that ran the line which names callers took its record, so one that stays was kept for a shell that ran none. It counts
+    for a shell above that it matches and that started after it was kept, unless its call has failed or was answered before then:
+    a call without a result counts, and one answered later, as a background call is at once. A record that names no call counts
+    for `KEPT_S`."""
     shells = [(started, wanted) for started, text in shells_above() if (wanted := asked_for(text))]
     if not shells:
         return ""
