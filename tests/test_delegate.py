@@ -462,3 +462,10 @@ def test_a_run_the_sdk_ends_with_a_result_error_keeps_the_text_and_the_usage_tha
     answer = harness.Harness("http://127.0.0.1:1", "m", options={"cli_path": str(script), "cwd": str(tmp_path)}).ask("read")
     assert answer.is_error and "error_max_turns" in answer.why and "[CANNED RESPONSE, NOT A MODEL] half" in answer.text
     assert (answer.spent.turns, answer.spent.input_tokens, answer.spent.output_tokens, answer.spent.subtype) == (4, 40, 9, "error_max_turns")
+
+
+def test_a_local_agents_session_is_named_and_labelled_by_its_own_model_not_its_leads(lead_node):
+    node, lead, project = lead_node
+    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("Qwen3.8-Flash-Next-Q4", "poolhouse-agent"))
+    [child] = [a for a in node.session(lead).agents() if a.name == made.name]
+    assert (made.name.split("-")[0], child.model, child.harness) == ("qwen", "Qwen3.8-Flash-Next-Q4", "poolhouse-agent")
