@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +72,7 @@ class ContainerRun:
         self.owner = secrets.token_hex(24)
         self.setup = self.runtime = self.runtime_image = None
         self.bridge = self.bridge_process = None
+        self.preserve_runtime = False
 
     def argv(self, *arguments):
         return [self.binary, "--host", self.daemon, "--config", str(self.config), *arguments]
@@ -170,11 +172,29 @@ class ContainerRun:
                                               "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS") if key in environment}
         values.update(DEV_TEST_PYTEST_ENDPOINT="unix:" + endpoint, DEV_TEST_PYTEST_IDENTITY=json.dumps(identity),
                       DEV_TEST_SLOTS_DIR=str(GUEST_TMP / "slots"), DEV_TEST_REMOTE_BROKER=str(GUEST_TMP / "slots"),
+                      PYTEST_DEBUG_TEMPROOT=str(GUEST_TMP / "pytest-retained"),
                       PYTHONPATH="/work/src:/work/scripts", PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1")
         options = [part for key, value in values.items() for part in ("-e", key + "=" + value)]
         return self.argv("exec", "--user", "1000:1000", *options, self.runtime, "bash", "-c",
-                         'source /test-env; exec /priv-venv/bin/python -m pytest -p testslots_pytest "$@"',
+                         'mkdir -p /tmp/pytest-retained; source /test-env; exec /priv-venv/bin/python -m pytest -p testslots_pytest "$@"',
                          "bash", *arguments), self.environment
+
+    def retain_failure(self):
+        if self.runtime is None:
+            return
+        self.preserve_runtime = True
+        self.validate(self.runtime, runtime=True, running=False)
+        if any(arg == "--basetemp" or arg.startswith("--basetemp=") for arg in self.arguments):
+            print(f"test: container retained for explicit pytest temporary directory: {self.runtime}", file=sys.stderr)
+            return
+        destination = Path(tempfile.mkdtemp(prefix="poolhouse-container-pytest-"))
+        try:
+            self.call("cp", f"{self.runtime}:/tmp/pytest-retained/.", str(destination))
+        except Exception:
+            print(f"test: container retained for failure diagnostics: {self.runtime}", file=sys.stderr)
+            raise
+        self.preserve_runtime = False
+        print(f"pytest temporary files retained at {destination}", file=sys.stderr)
 
     def close(self):
         errors = []
@@ -194,20 +214,23 @@ class ContainerRun:
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                 errors.append(exc)
         for identifier, runtime in ((self.runtime, True), (self.setup, False)):
+            if runtime and getattr(self, "preserve_runtime", False):
+                continue
             if identifier is not None:
                 try:
                     self.validate(identifier, runtime=runtime, running=False)
                     self.call("rm", "-f", identifier)
                 except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                     errors.append(exc)
-        if self.runtime_image is not None:
+        if self.runtime_image is not None and not getattr(self, "preserve_runtime", False):
             try:
                 self.call("image", "rm", self.runtime_image)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                 errors.append(exc)
         if errors:
             raise ExceptionGroup("container admission: cleanup failed; ownership proof retained at " + str(self.control), errors)
-        shutil.rmtree(self.control)
+        if not getattr(self, "preserve_runtime", False):
+            shutil.rmtree(self.control)
 
 
 def source_digest(root, manifest):

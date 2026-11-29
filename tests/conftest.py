@@ -767,24 +767,16 @@ def pytest_configure(config):
 
 def _isolate_direct_pytest_temp(config):
     """Give direct pytest a private retention tree; supervised runs already have one."""
-    if hasattr(config, "workerinput") or config.option.basetemp or os.environ.get("DEV_TEST_PYTEST_TOKEN"):
+    supervised = os.environ.get("DEV_TEST_PYTEST_TOKEN") and config.pluginmanager.hasplugin("testslots_pytest")
+    if hasattr(config, "workerinput") or config.option.basetemp or supervised:
         return
-    import tempfile
+    import test_temp
 
-    root = Path(tempfile.mkdtemp(prefix="poolhouse-pytest-"))
-    previous = os.environ.get("PYTEST_DEBUG_TEMPROOT")
-    os.environ["PYTEST_DEBUG_TEMPROOT"] = str(root)
+    temporary = test_temp.TestTemp(os.environ)
 
     def finish():
-        if previous is None:
-            os.environ.pop("PYTEST_DEBUG_TEMPROOT", None)
-        else:
-            os.environ["PYTEST_DEBUG_TEMPROOT"] = previous
         session = getattr(config, "_poolhouse_temp_session", None)
-        if session is not None and session.exitstatus == 0:
-            shutil.rmtree(root)
-        else:
-            print(f"pytest temporary files retained at {root}", file=sys.stderr)
+        temporary.finish(session.exitstatus if session is not None else None)
 
     config.add_cleanup(finish)
 

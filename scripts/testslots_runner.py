@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextvars
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +18,7 @@ import testscope
 import testslots
 import testslots_policy as policy
 import testslots_rpc
+import test_temp
 import testwritedeny
 
 from poolhouse import owned_process
@@ -135,8 +135,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             if launch is not None:
                 launch.prepare()
             elif not confining(environment):
-                temporary = Path(tempfile.mkdtemp(prefix="poolhouse-pytest-"))
-                environment["PYTEST_DEBUG_TEMPROOT"] = str(temporary)
+                temporary = test_temp.TestTemp(environment)
             command, environment = prepare_pytest(command, environment, admission, launch, prepared)
             confined = prepared.confined
             record.update(state=testqueue.RUNNING, granted=int(environment["DEV_TEST_WORKERS"]), started=time.time(),
@@ -165,7 +164,11 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
         record.close()
         try:
             if launch is not None:
-                launch.close()
+                try:
+                    if process is not None and status != 0:
+                        launch.retain_failure()
+                finally:
+                    launch.close()
         finally:
             try:
                 finish(output, admission, prepared.terminals, prepared.confined)
@@ -173,10 +176,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 if prepared.browser is not None:
                     prepared.browser.close()
                 if temporary is not None:
-                    if status == 0:
-                        shutil.rmtree(temporary)
-                    else:
-                        print(f"pytest temporary files retained at {temporary}", file=sys.stderr)
+                    temporary.finish(status)
 
 
 def wait_for_collection(process, admission, environment):
