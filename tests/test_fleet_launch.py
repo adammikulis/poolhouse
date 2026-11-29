@@ -77,7 +77,9 @@ def test_the_version_is_not_said_twice():
     assert len(words) == len(set(words)), running
 
 
-def test_the_installer_prints_it(capsys):
+def test_the_installer_prints_it(capsys, monkeypatch):
+    # the command takes the default port, the installed daemon's, which no test asks: nothing answers on this one
+    monkeypatch.setattr(launch.last_screen, "__kwdefaults__", {**launch.last_screen.__kwdefaults__, "port": _free_port()})
     assert autostart.main(["done", "--name", "box"]) == 0
     assert "  machine     box" in capsys.readouterr().out
 
