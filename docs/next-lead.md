@@ -6,7 +6,7 @@ State on 2026-11-29, written by the previous lead for whoever takes over, of any
 
 - A protection never blocks a core feature; the owner's own agents run unsandboxed.
 - Reports are short. Local model tasks run one at a time.
-- Delivery ends installed: `git pull --ff-only` in the primary checkout, `poolhouse runtime ensure`, restart the app's service (`launchctl kickstart -k gui/501/com.poolhouse.traind`), check the change live.
+- Delivery ends installed: `git pull --ff-only` in the primary checkout, `poolhouse runtime ensure`, restart the app's service (`launchctl kickstart -k gui/$(id -u)/com.poolhouse.traind`), check the change live.
 - No fixed step, time or retry cutoffs. No approval prompts. The owner types no commands.
 
 ## Merged and installed
