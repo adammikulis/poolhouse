@@ -234,8 +234,9 @@ fn standing<'a>(cands: &'a [Candidate], cx: &Facts, gone: &BTreeSet<String>, lim
     let mut active: BTreeSet<String> = BTreeSet::new();
     let mut waiting: Vec<&Candidate> = Vec::new();
     for c in cands.iter().filter(|c| !gone.contains(&c.fingerprint) && !limited.contains(&c.id)) {
-        if cx.admin_ok.contains(&c.id) {
-            by.insert(c.id.clone(), format!("admin {}", cx.admin_of.get(&c.id).cloned().unwrap_or_default()));
+        if c.id == cx.device_found || cx.admin_ok.contains(&c.id) {
+            let signer = if c.id == cx.device_found { "found".into() } else { format!("admin {}", cx.admin_of.get(&c.id).cloned().unwrap_or_default()) };
+            by.insert(c.id.clone(), signer);
             active.insert(c.fingerprint.clone());
             ok.push(c);
         } else {
@@ -269,6 +270,7 @@ struct Facts {
     /// next device and not the one the first already admitted.
     window_of: BTreeMap<String, (String, String)>,
     seen: BTreeMap<String, i64>,
+    device_found: String,
     admin_ok: BTreeSet<String>,
     admin_of: BTreeMap<String, String>,
 }
@@ -311,7 +313,7 @@ impl Facts {
     /// held that moment and no admit has spent yet. An admit the device's delegate time covers, or an admin signed, spends none.
     fn window_acts(&mut self, cands: &[Candidate]) {
         let mut spent: BTreeSet<String> = BTreeSet::new();
-        let mut order: Vec<(i64, &Candidate)> = cands.iter().filter(|c| c.admit.via.is_empty() && !self.admin_ok.contains(&c.id)).map(|c| (self.seen.get(&c.id).copied().unwrap_or(0), c)).collect();
+        let mut order: Vec<(i64, &Candidate)> = cands.iter().filter(|c| c.admit.via.is_empty() && !self.admin_ok.contains(&c.id) && c.id != self.device_found).map(|c| (self.seen.get(&c.id).copied().unwrap_or(0), c)).collect();
         order.sort_by(|a, b| (a.0, &a.1.id).cmp(&(b.0, &b.1.id)));
         for (at, c) in order {
             for signer in &c.signers {
@@ -388,10 +390,13 @@ pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen,
         life.entry(fp).or_default().push((first(&id), at, true));
     }
     life.values_mut().for_each(|events| events.sort_unstable());
-    let mut facts = Facts { open: chain.latest().charter.policy == Policy::Open, life, windows: out.windows.clone(), opened: out.opened.clone(), window_of: BTreeMap::new(), seen: seen_of, admin_ok: BTreeSet::new(), admin_of: BTreeMap::new() };
+    let mut facts = Facts { open: chain.latest().charter.policy == Policy::Open, life, windows: out.windows.clone(), opened: out.opened.clone(), window_of: BTreeMap::new(), seen: seen_of, device_found: String::new(), admin_ok: BTreeSet::new(), admin_of: BTreeMap::new() };
     if let Some(admin) = chain.epochs.first().and_then(|e| e.charter.admins.first()).filter(|_| !found_id.is_empty()) {
         facts.admin_ok.insert(found_id.clone());
         facts.admin_of.insert(found_id.clone(), admin.fingerprint());
+    }
+    if !found_id.is_empty() && chain.epochs.first().is_some_and(|e| e.charter.device_founder.is_some()) {
+        facts.device_found = found_id.clone();
     }
     for c in &cands {
         if let Some(a) = acts.get(&c.id).filter(|a| !chain.signers(&c.id, a).is_empty()) {
