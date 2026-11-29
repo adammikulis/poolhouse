@@ -1,7 +1,7 @@
 {
- "surfaces": 930,
+ "surfaces": 929,
  "by_status": {
-  "covered": 608,
+  "covered": 607,
   "partial": 177,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 114,
+   "covered": 113,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -10997,18 +10997,6 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate.py:_folder",
-   "kind": "spawn",
-   "source": "delegate.py:_folder",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_delegate_folder.py::test_a_hostile_folder_and_temporary_folder_reach_git_as_one_argument_and_a_link_is_not_followed"
-   ],
-   "note": "git init gets the scratch folder as one argument with no shell; the source folder is copied with its links as links, so nothing outside it is read into the copy"
   },
   {
    "id": "spawn:delegate_candidate.py:git",

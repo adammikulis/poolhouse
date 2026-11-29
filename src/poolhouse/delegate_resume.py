@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -32,16 +33,11 @@ from poolhouse.errors import Denied
 from poolhouse.log import say as log
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["ANSWER_WAIT_S", "REPEATS", "RESUMES", "Circles", "Model", "answers", "broke", "carried_on", "carry_conversation", "held_at", "hold",
+__all__ = ["REPEATS", "Circles", "Model", "answers", "broke", "carried_on", "carry_conversation", "held_at", "hold",
            "keeps", "stuck", "waited"]
 
-RESUMES = 3
-"""The attempts to continue a pass that was broken off from outside, unless the lead names another number."""
-MOST_RESUMES = 20
-ANSWER_WAIT_S = 900.0
-"""Seconds an attempt waits for the model to answer again before the pass is given up: as long as a launch waits for a server to start."""
 STALLED = "showed no progress"
-"""The words of the launcher's own end of a run that went silent (`delegate_confined.follow`)."""
+"""The words of the launcher's own end of a run that went silent (`delegate_stream.follow`)."""
 CIRCLING = "went in circles"
 """The words of its end of a run whose tool calls go round (`Circles`)."""
 REPEATS = 8
@@ -156,8 +152,8 @@ def hold(held: Path, data: Path, ran: delegate_review.Ran, say: Callable[[str], 
 
 
 _HELD: dict[str, str] = {}
-"""The digest of each conversation `hold` kept, by its folder: a test the work runs outside its box can write that folder, so a conversation is
-taken up only as it was held (`intact`)."""
+"""The digest of each conversation `hold` kept, by its folder: a program the work runs can write that folder, so a conversation is taken up only
+as it was held (`intact`)."""
 
 
 def _digest(folder: Path) -> str:
@@ -210,29 +206,28 @@ class Model:
 
     def again(self) -> None:
         """Give the lease up and take the model again: a server that is up is taken as it stands, else one is started, which a session card's
-        delegate never does (`delegate_confined.leased`)."""
+        delegate never does (`delegate_passes.leased`)."""
         self.__exit__(None, None, None)
         self.__enter__()
 
 
 def waited(model: Model, say: Callable[[str], None]) -> str:
-    """Wait until the model answers, leasing it again while it does not; empty once it does, else why it was given up."""
-    deadline, pause, last = time.monotonic() + ANSWER_WAIT_S, 1.0, "its server does not answer"
-    while True:
-        if answers(model.url):
-            return ""
+    """Wait until the model answers, leasing it again while it does not, however long that takes: each new reason it cannot be taken is said once,
+    the run's status says it is waiting and a stop ends it. Empty once it answers."""
+    pause, last = 1.0, ""
+    while not answers(model.url):
         try:
             model.again()
         except (Denied, OSError, RuntimeError, ValueError) as why:
-            last = str(why)
-            say(f"the model cannot be taken yet: {why}")
+            if str(why) != last:
+                last = str(why)
+                say(f"the model cannot be taken yet: {why}")
         else:
             if answers(model.url):
-                return ""
-        if time.monotonic() >= deadline:
-            return f"the model did not answer within {ANSWER_WAIT_S:.0f}s ({last})"
-        time.sleep(min(pause, max(0.0, deadline - time.monotonic())))
+                break
+        time.sleep(pause)
         pause = min(pause * 2, 15.0)
+    return ""
 
 
 def carry_conversation(source: Path, into: Path) -> bool:
@@ -255,7 +250,7 @@ def carry_conversation(source: Path, into: Path) -> bool:
 
 def _not_taken_up(ran: delegate_review.Ran) -> bool:
     """Whether a continuation that ran no step shows that the harness cannot take the conversation up, so the next starts a new one: the harness
-    itself failed (`broke`). An error of the model's (the harness's `provider.` errors: busy, gone) and a box that could not be made say nothing
+    itself failed (`broke`). An error of the model's (the harness's `provider.` errors: busy, gone) and a pass that could not be started say nothing
     of the conversation, which the next attempt takes up again."""
     return ran.broke.startswith(HARNESS_FAILED) and not ran.answer.spent.subtype.startswith("provider.")
 
@@ -285,7 +280,7 @@ def carried_on(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
     if last.answer.is_error:   # asking came to nothing: what the pass came to, its words and why it ended, stands
         return dataclasses.replace(ran, calls=calls)
     answer = dataclasses.replace(last.answer, ended=why) if why and ask.phase != "review" else last.answer
-    if why and ask.phase == "work" and not rec.review_rounds:   # nothing would judge it: where it is, is said, and the run has still failed
+    if why and ask.phase == "work" and rec.review_rounds == 0:   # nothing would judge it: where it is, is said, and the run has still failed
         answer = dataclasses.replace(answer, is_error=True, why=why)
     return delegate_review.Ran(answer, calls, last.broke)
 
@@ -294,15 +289,19 @@ def _continued(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
                attempt: Callable[[delegate_review.Pass], delegate_review.Ran],
                wait: Callable[[], str]) -> tuple[delegate_review.Ran, int, int]:
     """While the pass ``ask``, whose run came to ``ran``, is broken off from outside, ``wait`` for the model and run ``attempt`` on its
-    continuation, up to the run's `resumes`; what it comes to, the number of the last attempt and the turns they took."""
+    continuation, until two attempts in a row come to the same break with the same tool calls and words (no progress), or the run's `resumes` are
+    used where the lead named a number; what it comes to, the number of the last attempt and the turns they took."""
     session, said, turns, calls = ran.answer.spent.session_id, ran.answer.text, ran.answer.spent.turns, ran.calls
     last = ask.attempt
-    if not ran.broke or not rec.resumes:
+    if not ran.broke or rec.resumes == 0:
         return ran, last, turns
-    for number in range(1, min(rec.resumes, MOST_RESUMES) + 1):
+    previous: tuple[object, ...] | None = None
+    for number in itertools.count(1):
+        if rec.resumes is not None and number > rec.resumes:
+            return _given_up(delegate_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last, turns
         if ask.max_turns is not None and turns >= ask.max_turns:
             return _given_up(ran, f"its limit of {ask.max_turns} turn(s) is used up"), last, turns
-        store.set_status(rec.name, "loading", f"interrupted: {ran.broke}; attempt {number} of {rec.resumes} to continue")
+        store.set_status(rec.name, "loading", f"interrupted: {ran.broke}; attempt {number} to continue")
         if why := wait():
             return _given_up(ran, why), last, turns
         message = (CONTINUE.format(why=ran.broke) if session else
@@ -323,4 +322,9 @@ def _continued(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
             session = ran.answer.spent.session_id or session
         if not ran.broke:
             return delegate_review.Ran(ran.answer, calls), last, turns
-    return _given_up(delegate_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last, turns
+        came = (ran.broke, ran.calls, ran.answer.text)
+        if came == previous:
+            why = "no progress: two attempts in a row broke off the same way, with the same tool calls and words"
+            return _given_up(delegate_review.Ran(ran.answer, calls, ran.broke), why), last, turns
+        previous = came
+    raise AssertionError("unreachable: the attempts are counted without end")

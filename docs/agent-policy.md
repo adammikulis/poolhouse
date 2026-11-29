@@ -535,6 +535,12 @@ the suite result on that branch.
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
+- **No sandbox around a local-model delegate or card.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse-delegate` run and a card run, on every
+  platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
+  and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
+  hook refuses what docs/harnesses.md ("A delegate") lists, code that ends processes ends only what the run started, and
+  a stopped, failed or killed run keeps its changes. Work another device sends stays boxed.
 - Managed workers perform only their assigned task and report through their parent; they gain no workspace permissions
   and do not take over publication or the update.
 

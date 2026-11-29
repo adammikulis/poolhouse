@@ -23,10 +23,8 @@ from poolhouse.workspace import localharness, localstart
 from tests import isolation_kit as kit
 from tests.confined_kit import repository
 from tests.isolation_world import git
-from tests.sandbox_kit import AbsentBackend
 
 pytest_plugins = ["node_kit", "delegate_kit"]
-CAPABILITY = sys.modules["poolhouse.isolation.capability"]
 NOBODY = "runs with nobody at it"
 SHELLS = '''# runs the command with as many shells between it and the caller as the first word says
 n=$1; shift
@@ -97,7 +95,7 @@ PATCHES = '''# PLUMBING ONLY: no model is served; the runner is given an address
 import pytest  # a test run: the state root stays this test's
 import contextlib, os, subprocess, sys, types
 from pathlib import Path
-from poolhouse import claude, delegate_confined, harnessing, isolation
+from poolhouse import claude, delegate_passes, harnessing, isolation
 
 
 def ask(into):
@@ -120,7 +118,7 @@ def leased(_model, _say):
     yield "http://127.0.0.1:9", types.SimpleNamespace(serving=types.SimpleNamespace(slot_context=8192)), "canned.gguf"
 
 
-delegate_confined.leased = leased
+delegate_passes.leased = leased
 harnessing.binary_for = lambda _name, **_: {script!r}
 claude.alias_of = lambda _url, _model: {model!r}
 '''
@@ -128,10 +126,8 @@ claude.alias_of = lambda _url, _model: {model!r}
 
 @pytest.fixture
 def world(lead_node, detached, tmp_path, monkeypatch):
-    """A lead on a platform with no sandbox, its registered project, a repository the node does not hold, and the attempts as one program."""
+    """A lead, its registered project, a repository the node does not hold, and the attempts as one program."""
     node, lead, project = lead_node
-    monkeypatch.setattr(CAPABILITY, "_family", lambda: "win32")
-    kit.without_a_sandbox(monkeypatch, AbsentBackend)
     kit.person_home(tmp_path, monkeypatch)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     project = project.resolve()

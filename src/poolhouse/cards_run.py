@@ -2,8 +2,8 @@
 One at a time on a device, and with no session open: nothing it does waits for a lead to be live.
 
 It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since by a reviewed pull
-request, and takes a paused tier only when the release names it. It runs a card only in a sandbox, from the project's folder with the default
-reach, as a subagent of its own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
+request, and takes a paused tier only when the release names it. It runs a card on any computer, from the project's folder, as a subagent of its
+own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
 it to them for `IDLE_S`. With no server up it asks the broker for the card model, and gives that lease back to anyone else who asks and whenever no
 card is ready. An ended run waits for review only when its commit stays within the card and the card's check passes, run again here
 (`cards_check`). A lead grades (`cards_ledger.graded`) and reviews (`cards_land.propose`); the runner merges once checks pass
@@ -30,9 +30,9 @@ from poolhouse import (
     cards_keep,
     cards_land,
     cards_ledger,
-    delegate_confined,
     delegate_record,
     delegate_store as store,
+    delegate_tree,
     devbranch,
     harnessing,
     jobs,
@@ -122,7 +122,6 @@ class Host:
     busy: Callable[[str], bool | None] = busy_now
     queued: Callable[[str], int] = queued
     takes: Callable[[str], bool] = harnessing.takes_up
-    sandbox: Callable[[], str] = delegate_confined.unsandboxable
     family: Callable[[int], set[int]] = family
     recheck: Callable[[Path, cards.Card, str, str, Path], str] = cards_check.rerun
     session: Callable[[dict[str, Any], Path], Any] = dataclasses.field(default=None)   # type: ignore[assignment]
@@ -256,9 +255,15 @@ def _data(text: object) -> str:
     return nudge_fence.fenced([nudge_fence.clean(text)])
 
 
-def needs(root: Path) -> list[str]:
+def _quoted(text: object) -> str:
+    """``text`` as a notice sent to a lead quotes it: each line marked and no tag a fence is made of, since the workspace fences the whole message
+    itself and its screen holds one that carries a fence of its own as forged."""
+    return "\n".join(f"| {line}" for line in nudge_fence.clean(text).splitlines())
+
+
+def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
     """What waits for the lead: a card's delegate asking, work to review and cards sent back; one entry each, what a model or its work said
-    fenced as data."""
+    given by ``quote``: fenced as data where it is printed, `_quoted` where it is sent as a message."""
     found = []
     for each in standing(root):
         name = str(each.entry.get("delegate") or "")
@@ -277,7 +282,7 @@ def needs(root: Path) -> list[str]:
                          "--land then opens, reviews and merges its pull request")
         elif each.state == "returned":
             found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse-delegate cards retry {each.card.id}`. Why:\n"
-                         f"{_data(each.why)}")
+                         f"{quote(each.why)}")
     return found
 
 
@@ -299,6 +304,8 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
         why = f"oversize: its context reached {peak:,} tokens, so split the card"
     elif state != "done":
         why = f"the run ended {state}: {delegate_record.cleaned(result.get('error') or detail, 300)}"
+        if rec is not None and (kept := delegate_tree.recovered(rec)):   # a runner that is gone left its changes in the worktree
+            why = f"{why}; {delegate_record.cleaned(kept, 600)}"
     elif not commit or rec is None:
         why = "it changed nothing"
     else:
@@ -512,9 +519,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     before = set(store.names())
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
              *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
-    # No `--project`: naming one is a widening argument, which the launch gate refuses a marked process the node places in no session, as a
-    # detached runner is. A start from the project's own folder has the default reach, in a registered project only (design-isolated-launcher 8.3).
-    with contextlib.chdir(root):
+    with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
     new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.card == card.id]
     if status or not new:
@@ -526,7 +531,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
 
 def _nothing_to_run(root: Path, host: Host) -> str:
     """Why the runner has no use for a server of its own now, empty while it has: it is held, or no card is ready to start."""
-    if why := cards.held(root, cards_ledger.read(root)) or host.sandbox():
+    if why := cards.held(root, cards_ledger.read(root)):
         return f"the runner is held: {why}"
     return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
 
@@ -546,8 +551,6 @@ def step(root: Path, host: Host) -> tuple[str, str]:
             return "serving", f"{host.unserve()}, since {why}"
     if why := cards.held(root, cards_ledger.read(root)):
         return "held", f"held: {why}"
-    if why := host.sandbox():
-        return "held", f"held: a card runs only in a sandbox: {why}"
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
         return "idle", "no card is ready"
@@ -587,7 +590,7 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
                         say(text)
                     said = text
                     shown = listing(root)
-                    if told := host.tell(root, cards_keep.notices(shown, needs(root))):
+                    if told := host.tell(root, cards_keep.notices(shown, needs(root, _quoted))):
                         say(f"told {', '.join(told)} what waits for a lead")
                 looks += 1
                 if kind == "update":

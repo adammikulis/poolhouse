@@ -1,8 +1,8 @@
-"""A delegate's project memory, all of it on the launcher's side: what it is told once at the start, what its `recall` tool answers while it runs, and
-the facts its `remember` tool proposes, which are saved only when its lead's checked grade accepts the work.
+"""A delegate's project memory: what it is told once at the start, what its `recall` tool answers while it runs, and the facts its `remember` tool
+proposes, which are saved only when its lead's checked grade accepts the work.
 
-The store is the project's own (`poolhouse.memory`, project scope only, never the person's); its key and file are opened by the runner and the
-grading command, never inside the sandbox. A proposal waits in the delegate's folder, passes the checks every fact passes, and is saved marked
+The store is the project's own (`poolhouse.memory`, project scope only, never the person's), opened by the start, the delegate's lead server
+(`poolhouse.lead_mcp`) and the grading command. A proposal waits in the delegate's folder, passes the checks every fact passes, and is saved marked
 agent-observed, naming the card and the commit. A grade saves exactly the proposals its lead was shown, named by their digest (`proposals`).
 Nobody is asked.
 """
@@ -10,7 +10,6 @@ Nobody is asked.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import hashlib
 import json
 import re
@@ -18,8 +17,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_store as store, files, lead_bridge, lock
-from poolhouse.isolation import session_verbs
+from poolhouse import delegate_store as store, files, lock
 from poolhouse.memory import project as projects
 from poolhouse.memory.facts import Refused
 from poolhouse.memory.store import Setup, Store, Tampered
@@ -27,7 +25,7 @@ from poolhouse.memory.tools import lookup, propose as checked
 from poolhouse.memory.vault import KeyUnavailable
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["DROP", "LIMIT", "NOTHING", "held", "opened", "proposals", "propose", "reach", "recall", "settle", "unseen"]
+__all__ = ["DROP", "LIMIT", "NOTHING", "held", "opened", "proposals", "propose", "recall", "settle", "unseen"]
 
 FILE = "memory.json"
 LIMIT = 5
@@ -112,23 +110,6 @@ def propose(name: str, fact: str) -> str:
             return f"Not kept: a task proposes at most {LIMIT} facts."
         found["proposed"].append(offer["text"])
     return PROPOSED
-
-
-def _said(arguments: Mapping[str, Any], key: str) -> str:
-    """The model's own words of a call, without the label the session bridge puts above them."""
-    return str(arguments[key]).removeprefix(f"{session_verbs.LABEL}\n\n")
-
-
-def reach(base: lead_bridge.Reach, name: str, source: str) -> lead_bridge.Reach:
-    """``base``, the lead's two tools, with `recall` and `remember` of delegate ``name`` over the project at ``source``."""
-    def run(tool: str, arguments: Mapping[str, Any]) -> Any:
-        if tool == "recall":
-            return recall(name, source, _said(arguments, "query"))
-        if tool == "remember":
-            return propose(name, _said(arguments, "fact"))
-        return base.run(tool, arguments)
-
-    return dataclasses.replace(base, run=run, verbs={**base.verbs, **session_verbs.MEMORY})
 
 
 def _saved(source: str, facts: list[str], about: list[str]) -> tuple[list[str], list[str]]:
