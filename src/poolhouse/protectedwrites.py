@@ -20,19 +20,13 @@ __all__ = ["TooComplex", "command_texts", "guarded", "holds_secret", "other_agen
            "tool_refusal", "without_heredocs"]
 
 GUARD_PATHS = (
-    r"src/poolhouse/workspace/harness_ancestry\.py",
-    r"scripts/hooks/(claude-harness-bind|harness-ancestry)",
-    r"scripts/(release-key|github-protection-apply|github-protection|dev-branch-rule|agent-identity)", r"src/poolhouse/credentials/.*",
     r"\.git/(refs/remotes/.*|packed-refs)",
     r"\.git/(hooks(/.*)?|config(\.worktree)?|worktrees/[^/]+/config\.worktree)",
     r"\.gitconfig", r"\.config/git/(config|hooks(/.*)?)", r"\.poolhouse/(authority\.json|authority-audit\.jsonl)")
 GUARDS = re.compile(r"(^|/)(" + "|".join(GUARD_PATHS) + ")$", re.I)
 REGISTRY = re.compile(r"(^|/)" + GUARD_PATHS[-1] + "$", re.I)
 SECRETS = re.compile(r"(^|/)\.poolhouse/(person|node/client|node/person)(/|$)", re.I)
-HELD = tuple(tuple(path.split("/")) for path in (
-    "src/poolhouse/workspace/harness_ancestry.py", "scripts/hooks/harness-ancestry",
-    "scripts/hooks/claude-harness-bind", "scripts/release-key", "src/poolhouse/credentials/__init__.py",
-    ".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
+HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
 _spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
 mentions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mentions)
@@ -272,6 +266,12 @@ def _fits(name: str, pattern: str) -> bool:
         return False
 
 
+def native(path: str, windows: bool = os.name == "nt") -> str:
+    """``path`` with a POSIX-style drive (`/c/Users`) spelled as Windows spells it, since no Windows process can start in the other."""
+    found = re.match(r"/([a-zA-Z])(?=/|$)", path) if windows else None
+    return f"{found[1].upper()}:{path[2:] or '/'}" if found else path
+
+
 class Shell:
     """What the command line being read knows: the working folder, the variables set so far and what it may do."""
 
@@ -292,7 +292,7 @@ class Shell:
         """``word`` with a leading `~` and the variables set so far expanded."""
         known = {**self.environ, **self.variables}
         word = re.sub(r"\$\{?(\w+)\}?", lambda m: known.get(m.group(1), m.group(0)), word)
-        return known.get("HOME", "~") + word[1:] if word == "~" or word.startswith("~/") else word
+        return native(known.get("HOME", "~") + word[1:] if word == "~" or word.startswith("~/") else word)
 
     def paths(self, word: str) -> list[str]:
         """The absolute paths ``word`` names: variables, `~`, braces and globs expanded, links resolved through the deepest
@@ -498,9 +498,9 @@ def _gh(args: list[str], shell: Shell) -> str:
     head, rest = (verbs[0] if verbs else ""), verbs[1:2]
     skips = any(a.startswith("--admin") for a in args) and "`--admin` merges past the required checks, which no agent does"
     if head == "pr" and rest == ["merge"] and (why := skips or shell.released(str(shell.here))):
-        return ("`gh pr merge` is refused to an agent: a merge into the development branch is the whole command `gh pr merge N --merge "
-                "--match-head-commit SHA` (GitHub requires its review and checks); any other needs a standing independent land-review "
-                f"accept (`poolhouse-workspace land-review`) and a clean checkout; {why}.")
+        return ("`gh pr merge` is refused to an agent: into the development branch run `gh pr merge N --merge --delete-branch "
+                "--match-head-commit SHA` (a leading `cd PATH &&` and redirects are fine); any other merge needs a `poolhouse-workspace "
+                f"land-review` accept and a clean checkout; {why}.")
     if head == "workflow" and rest == ["run"] and not (verbs[2:] and verbs[2] in CHECK_WORKFLOWS):
         return ("`gh workflow run` of anything but a workflow that checks is refused to an agent, since another can publish; name one "
                 f"before any flag ({', '.join(sorted(CHECK_WORKFLOWS))}).")

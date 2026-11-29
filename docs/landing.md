@@ -34,8 +34,8 @@ request (the repository is public) and sets the `lead-review` commit status on t
 gh pr merge <PR> --merge --delete-branch --match-head-commit <SHA>
 ```
 
-The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that exact command, alone on its line, when the
-pull request targets the development branch. It asks `gh` for that branch and nothing else, with the standard library, so
+The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that command, alone on its line but for a leading
+`cd PATH &&` and output redirects, when the pull request targets the development branch. It asks `gh` for that branch and nothing else, with the standard library, so
 it works under whatever Python runs the hook. The review and the checks are GitHub's to require: the development branch's
 rule asks for a pull request and the `gates`, `privacy`, `licenses` and `lead-review` checks (`scripts/dev-branch-rule`
 applies it, to the branch it names), and `--match-head-commit` makes GitHub refuse a head that moved. No agent skips a

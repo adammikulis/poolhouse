@@ -38,14 +38,22 @@ PUSHER = (r"(^|[;&|(]\s*|\bthen\s+|\bdo\s+|\bexec\s+|[\"'`]\s*|\bsudo\s+|\bcomma
           r"|\benv\s+(-\S+\s+(\w+\s+)?|\w+=\S*\s+)*)(\w+=\S*\s+)*")
 GIT_PUSH = r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*push\b"
 
-# The remote-tracking refs record what the remote holds and the push checks compare the code with them: only fetch and push move them.
+# The remote-tracking refs record what the remote holds and the push checks compare the code with them. A fetch may write any ref but
+# main, a release and a tag.
 MOVE_REMOTE_REFS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(update-ref|symbolic-ref)\b[^;&|\n]*((refs/)?remotes/|--stdin)"
-                    r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(fetch|pull|push)\b[^;&|\n]*:\+?(refs/)?remotes/")
-PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*\bmain\b"
+                    r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*push\b[^;&|\n]*:\+?(refs/)?remotes/"
+                    r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(fetch|pull)\b[^;&|\n]*:\+?(refs/)?"
+                    r"(tags/|(heads/|remotes/[^/\s]+/)?((main|master)(?=$|[\s;&|)\"'])|release|promote/))")
+# A push whose destination is main: the word itself, or after a colon, as `main` or `refs/heads/main`; `fix/main-menu` is not it.
+PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*(?<=[\s:+\"'])(refs/heads/|heads/)?main(?=$|[\s;&|<>()\"'`])"
 PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--delete\b"
               r"|--force|\s-f\b|\s-d\b)")
 MINT = RUN + r"(\S*/)?poolhouse-workspace\s+(-\S+\s+)*(mint|delegate)\b"
-PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|\bCLAUDE_CONFIG_DIR=|"
+HOME_ITSELF = (r"(~|\$\{?(HOME|USERPROFILE)\}?|" + re.escape(Path.home().as_posix())
+               + r"|(/[a-zA-Z]|[a-zA-Z]:)?[\\/](Users|home)[\\/][^\\/\s\"';&|]+)")
+# A harness settings folder that is the home folder or the account's own `.claude`; a folder of a task's own is free to name.
+REAL_CONFIG = r"\bCLAUDE_CONFIG_DIR=[\"']?" + HOME_ITSELF + r"([\\/]+\.claude([\\/][^\s\"';&|]*)?)?[\\/]*(?=$|[\s\"';&|)])"
+PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|" + REAL_CONFIG + "|"
                 r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)harness_ancestry|"
                 r"-m\s+poolhouse\.workspace\.harness_ancestry|"
                 + RUN + r"(\S*python\S*\s+|(ba)?sh\s+)?(\S*/)?claude-harness-bind")
@@ -56,71 +64,42 @@ SKIP_HOOKS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(commit|push|merge|am|c
 # Every `git stash` subcommand but the read-only `list` and `show`: the stash stack is one for all worktrees.
 STASH = RUN + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*stash\b(?!\s+(list|show)\b)"
 STASH_MESSAGE = (
-    "Do not use `git stash` (push, save, pop, apply, drop, clear, branch, create, store): the stash is shared by "
-    "every worktree, so one agent's pop or drop takes another agent's work. Commit work in progress to your own "
-    "branch instead (a `wip:` commit you can amend or undo with `git reset --soft HEAD~1`), or use `git worktree` "
-    "for a second copy. Read-only `git stash list` and `git stash show` are allowed.\n"
-    "Fail-first without a stash, after committing: `git restore --source=<parent-sha> -- <changed source files>`, "
-    "run the test, then `git restore --source=HEAD -- <those files>`; or a throwaway "
-    "`git worktree add <scratchpad>/parent <parent-sha>` (remove it with `git worktree remove --force` after).\n"
-    "Merging with local changes: make a WIP commit first, then `git merge origin/<dev>`.")
+    "The stash is shared by every worktree: commit work in progress instead (a `wip:` commit; to merge with changes, make that "
+    "WIP commit first); to fail-first run `git restore --source=<parent-sha> -- <files>`, test, then "
+    "`git restore --source=HEAD -- <files>`, or use `git worktree add`.")
 
 # (what it matches, what to do instead). Ordered: the first match wins.
 REFUSE = [
     (RUN + r"git\s+add\s+(-A\b|--all\b|\.(\s|$)|-u\b|--update\b)|"
      + RUN + r"git\s+commit\s+(-a\b|-am\b|--all\b)",
-     "Do not stage everything. `git add -A` (and `add .`, `add -u`, `commit -a`) sweeps in "
-     "whatever another agent is halfway through writing -- it committed a failing test once, "
-     "under somebody else's commit message. Name the files you mean: `git add path/one.py "
-     "path/two.py`."),
+     "Do not stage everything: name the files, `git add path/one.py path/two.py`."),
     (STASH, STASH_MESSAGE),
     (RUN + r"(sudo\s+|env\s+|time\s+|nice\s+|nohup\s+)*(\S*/)?llama-server(\s|$)",
-     "Do not start llama-server by hand. `poolhouse-serve up MODEL --context 256k` asks the "
-     "broker for a lease: it checks the memory, queues behind other leases, picks the port "
-     "(a port another process holds is never fought over), applies the measured profile and "
-     "keeps the server up until `poolhouse-serve down MODEL`. A server started by hand "
-     "skips all of that and the next lease refuses."),
+     "Do not start llama-server by hand: run `poolhouse-serve up MODEL --context 256k`, which leases it, and "
+     "`poolhouse-serve down MODEL` to end it."),
     (r"\bPOOLHOUSE_BROKER_LOCAL=",
-     "POOLHOUSE_BROKER_LOCAL runs a private broker inside the process, with no queue and no "
-     "view of the machine's other servers; it is for the tests. Ask the machine's broker: "
-     "`poolhouse-serve up MODEL`."),
+     "POOLHOUSE_BROKER_LOCAL is for the tests: ask the machine's broker with `poolhouse-serve up MODEL`."),
     (RUN + r"poolhouse-serve\s+up\b[^;&|\n]*\s(--direct|--no-broker|--no-lease|--anyway|"
      r"--unmanaged|--no-queue)\b",
-     "`poolhouse-serve up` is a lease and no flag skips the broker. Drop the flag: "
-     "`poolhouse-serve up MODEL --context N` (add --no-wait to return while it is queued)."),
+     "No flag skips the broker: drop it and run `poolhouse-serve up MODEL --context N` (--no-wait returns while queued)."),
     (r"\bpkill\b[^|;]*llama|\bkillall\b[^|;]*llama",
-     "Do not pkill llama-server. `poolhouse-serve down --port N` releases the lease too; "
-     "killing the process leaves the lease behind and the next `up` refuses."),
+     "Do not pkill llama-server: run `poolhouse-serve down --port N`, which releases the lease too."),
     (PUSH_FLAGS,
-     "An agent pushes one branch by name: `git push origin <branch>`. Every branch at "
-     "once, a tag, a deletion and a forced push are refused to an agent, and no switch opens "
-     "them."),
+     "Push one branch by name, `git push origin <branch>`: force, tags, deletion and every-branch pushes are refused to an agent."),
     (MOVE_REMOTE_REFS,
-     "The remote-tracking refs (refs/remotes) record what the remote holds and the push checks compare the code with "
-     "them, so only `git fetch` and `git push` move them: `git update-ref`, `git symbolic-ref` and a fetch or push whose "
-     "refspec ends in refs/remotes are refused to an agent."),
+     "Run `git fetch origin` instead: writing main, a release, a tag or a remote-tracking ref by hand is refused to an agent."),
     (PUSH_MAIN,
-     "Work lands by pull request into the development branch: push your own branch (`git push origin HEAD`) and "
-     "open one (docs/landing.md). A push to `main` publishes: release-please reads the subjects "
-     "there, so it moves the release pull request and releases every commit on the branch at "
-     "once. It is refused to an agent until the commit has a standing independent land-review accept "
-     "(`poolhouse-workspace land-review`) and the checkout is clean; this guard decides at once and says which is missing. "
-     "Release goes through a `promote/<date>` snapshot and its pull request."),
+     "Push your own branch (`git push origin HEAD`) and open a pull request into the development branch; a push to `main` is "
+     "refused to an agent without a `poolhouse-workspace land-review` accept and a clean checkout."),
     (MINT,
-     "An agent does not create identities: `poolhouse-workspace mint` and `delegate` are refused to an agent. "
-     "A joined agent starts a new agent with `poolhouse-workspace invite`."),
+     "Start a new agent with `poolhouse-workspace invite`: `mint` and `delegate` are refused to an agent."),
     (PERSON_STORE,
-     "The person folder (`~/.poolhouse/person`) holds the owner's keys and the harness record. An agent "
-     "does not read, list or write it, import the code that records the harness process or run its hook "
-     "script (`claude-harness-bind`): refused to an agent, with no switch."),
+     "Use a file or folder of the project or the task: the person folder and the account's own harness settings are refused to "
+     "an agent."),
     (SKIP_HOOKS,
-     "The commit and push hooks are the last checks between this tree and the owner's repository, and an "
-     "agent never skips them (--no-verify, commit -n, SKIP_BUDGETS=1): fix what the hook reported, take the "
-     "sites out of the tree, or say in the report that a budget is over. Skipping a hook is refused to an agent."),
+     "Run it without --no-verify, -n or SKIP_BUDGETS and fix what the hooks report: skipping them is refused to an agent."),
     (r"(^|[;&|]\s*|\benv\s+)SKIP_NAME_CHECK=1",
-     "SKIP_NAME_CHECK is refused to an agent. The hook is the last thing "
-     "between a real community and a public repository. If it flagged an invented name, add "
-     "it to known-fixtures.txt; if it flagged a real one, the fix is to invent one."),
+     "Invent a name, or add an invented one to known-fixtures.txt: SKIP_NAME_CHECK is refused to an agent."),
 ]
 
 
@@ -179,6 +158,19 @@ SHELL_TOOLS = ("Bash", "Monitor")
 """The tools that run a shell command in the environment of the session: both meet these rules and both are recorded."""
 
 
+def own_prefix(event: dict) -> str:
+    """The text a subagent puts before a command so that its shell names it where the session's shells do not yet; empty for the
+    session itself."""
+    agent = str(event.get("agent_id") or "")
+    if not agent:
+        return ""
+    import shell_identity
+    import subagent_records
+
+    held = subagent_records.load(agent)
+    return shell_identity.exports(subagent_records.native_key(agent), held.get("name") or "", held.get("board") or "") + "; "
+
+
 def subagent_naming_another(event: dict, command: str, rules) -> str:
     """Why a subagent's command acts as another session (`--agent`, a token file, a token, the agent variable), else an empty string.
 
@@ -191,10 +183,10 @@ def subagent_naming_another(event: dict, command: str, rules) -> str:
 
 
 def unidentified(why: Exception) -> int:
-    """Refuse a subagent's command that could not be judged or given its identity: a hook that crashes lets the command run, as the
-    session that started the subagent."""
-    print(f"blocked: this subagent's command could not be judged as its own ({type(why).__name__}: {why}), so it does not run.\n\n"
-          "(poolhouse scripts/hooks/claude-bash-guard. No switch opens this rule.)", file=sys.stderr)
+    """Refuse a subagent's command that acts as a session and could not be judged or given its identity: a hook that crashes lets
+    the command run, as the session that started the subagent."""
+    print(f"blocked: fix {type(why).__name__}: {why}, then run this again; it acts as a session and could not be judged as your own "
+          "(claude-bash-guard)", file=sys.stderr)
     return 2
 
 
@@ -213,11 +205,8 @@ UNNAMED = ("note: no shell of this session has yet said which helper it runs for
 UNNAMED_AS = " To act as yourself, add `--agent {name}` to a poolhouse-workspace command."
 UNNAMED_END = "\n(poolhouse scripts/hooks/claude-bash-guard. Only a command that records a review verdict is refused for this.)"
 
-UNNAMED_VERDICT = ("blocked: this command records a review verdict, and this session's shells cannot yet say which helper they run for, so "
-                   "the verdict would be recorded as the session that started you and the check that nobody reviews their own work could "
-                   f"not tell you apart. {REREAD}: ask it to run that, then run this again. Restarting, resuming or clearing the session "
-                   "does the same.\n\n"
-                   "(poolhouse scripts/hooks/claude-bash-guard. No switch opens this rule.)")
+UNNAMED_VERDICT = ("blocked: this records a review verdict, so run it again with this in front to record it as you and not as the "
+                   "session that started you: {prefix}<your command>  (claude-bash-guard)")
 
 LINE_ADDED = ("note: this session's shell environment was just given the line that names which helper a shell runs for, and Claude Code "
               "reads it again only after one of your commands ends in another directory. Run `cd docs` (any other folder of the "
@@ -237,7 +226,10 @@ def unnamed_verdict(event: dict, rules) -> str:
         return ""
     if shell_identity.installed(hook_state.state_dir(), str(event.get("session_id") or "")):
         return ""
-    return UNNAMED_VERDICT if review_verdicts.records_a_verdict(command, rules) else ""
+    prefix = own_prefix(event)
+    if command.startswith(prefix) or not review_verdicts.records_a_verdict(command, rules):
+        return ""
+    return UNNAMED_VERDICT.format(prefix=prefix)
 
 
 def name_caller(event: dict) -> str:
@@ -289,10 +281,10 @@ def judge(event: dict, switched: bool, rules) -> str:
     if rules:
         check = rules.hard_bash_refusal if switched else rules.bash_refusal
         why = check(raw, event.get("cwd") or "")
-        why = why or ("" if merges_reviewed(event, rules) else subagent_naming_another(event, raw, rules))
+        why = why or ("" if merges_reviewed(event, rules) else
+                      subagent_naming_another(event, raw.removeprefix(own_prefix(event)), rules))
     if why:
-        return (f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-bash-guard. Set "
-                f"POOLHOUSE_GUARD=off switches off the soft rules only.)")
+        return f"blocked: {why} (claude-bash-guard; POOLHOUSE_GUARD=off switches off the soft rules only)"
     command = MESSAGE.sub(r"\1 ''", without_search_patterns(without_heredocs(raw)))
     for pattern, instead in REFUSE:
         if switched and pattern not in HARD:
@@ -304,10 +296,8 @@ def judge(event: dict, switched: bool, rules) -> str:
                 if not missing:
                     continue
                 instead = f"{instead} Right now: {missing}."
-            tail = ("No switch opens this rule." if pattern in HARD else
-                    "If this is genuinely the right command, say so in the report, "
-                    "or set POOLHOUSE_GUARD=off.")
-            return f"blocked: {instead}\n\n(poolhouse scripts/hooks/claude-bash-guard. {tail})"
+            tail = "No switch opens this rule" if pattern in HARD else "POOLHOUSE_GUARD=off switches it off"
+            return f"blocked: {instead} (claude-bash-guard. {tail}.)"
     return ""
 
 
@@ -335,10 +325,13 @@ def main() -> int:
     except Exception as why:
         if not event.get("agent_id"):
             raise
-        if not (judged and merges_reviewed(event, rules)):
+        given = event.get("tool_input")
+        command = given.get("command") if isinstance(given, dict) else None
+        if (not isinstance(command, str) or ACTS_AS_A_SESSION.search(command)
+                or (not judged and re.search(r"\bgh\b[^;&|\n]*\bmerge\b", command))):
             return unidentified(why)
         refused = ""
-        print(f"note: who issued this merge could not be recorded ({type(why).__name__}: {why})", file=sys.stderr)
+        print(f"note: who issued this command could not be judged or recorded ({type(why).__name__}: {why}); it runs", file=sys.stderr)
     if refused:
         print(refused, file=sys.stderr)
         return 2

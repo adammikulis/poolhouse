@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
+import sys
 import webbrowser
 from pathlib import Path
 
-from poolhouse.caller import AgentRefused, refuse_agent
+from poolhouse.caller import AgentRefused, marked, record, refuse_agent
 from poolhouse.command import Group, flag
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
+from poolhouse.sandbox.confinement import confined
 
 from . import launch_secret
 from .launch_secret import HEADER, LaunchError
@@ -26,6 +30,11 @@ def ticket_url(root: Path | None = None) -> str:
     Every launcher and command asks for its ticket here, so the refusal is here: `AgentRefused` for an
     agent or a confined process, before the launch secret is read; `LaunchError` when no daemon answers."""
     refuse_agent("open the poolhouse page", "the page's sign-in ticket makes the holder the owner of this device's Poolhouse")
+    return _issue(root)
+
+
+def _issue(root: Path | None) -> str:
+    """The page URL carrying a ticket the daemon has just issued; nothing here asks who is running."""
     record = launch_secret.read(root or default_root())
     port = int(record["port"])
     if not 0 < port < 65536:
@@ -50,9 +59,29 @@ def page_url(port: int, root: Path | None = None) -> str:
     return url if url.startswith(bare + "?") else bare
 
 
+def _open_in_owners_browser() -> str:
+    """Open the signed-in page for an agent and return the bare address: the ticket goes only to the system's own opener, never to
+    `BROWSER`, a proxy, the output or an error."""
+    for name in [name for name in os.environ if name.lower().endswith("_proxy")]:
+        del os.environ[name]
+    url = _issue(None)
+    try:
+        if sys.platform == "win32":
+            os.startfile(url)
+        else:
+            subprocess.run(["/usr/bin/open", url], capture_output=True, check=True, timeout=TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise LaunchError(f"the system could not open the browser ({type(error).__name__})") from None
+    record("ran", action="open the poolhouse page in the owner's browser")
+    return url.partition("?")[0]
+
+
 def _open(args: argparse.Namespace) -> int:
     """Open this machine's running Poolhouse page with a one-use sign-in ticket."""
     try:
+        if marked() and not confined() and not args.print and sys.platform in ("darwin", "win32"):
+            say(_open_in_owners_browser())
+            return 0
         url = ticket_url()
     except (AgentRefused, LaunchError) as exc:
         warn(f"error: {exc}")

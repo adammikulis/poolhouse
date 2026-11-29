@@ -23,10 +23,8 @@ CHANGES_THE_TREE = frozenset({"add", "commit", "checkout", "switch", "reset", "r
 RUN = r"^[\s({!]*((\w+=\S*|exec|then|do|time|sudo)\s+)*"
 GIT = RUN + r"git\s+((-C\s+\S+|-c\s+\S+|--no-pager)\s+)*(?P<verb>[a-z-]+)"
 
-USE_A_WORKTREE = (
-    "Resolve destructive changes and conflicts in your own "
-    "worktree: git worktree add -b <branch> ../poolhouse-<branch> "
-    '"$(git -C {primary} branch --show-current)" -- then edit and commit there.')
+USE_A_WORKTREE = ('Work in your own worktree: git worktree add -b <branch> ../poolhouse-<branch> '
+                  '"$(git -C {primary} branch --show-current)", then edit and commit there.')
 
 
 def switched_off() -> bool:
@@ -133,7 +131,7 @@ def project_rules(cwd: str) -> Callable[[str], bool] | None:
 
 
 def _unquote(word: str) -> str:
-    return re.sub(r"^~(?=/|$)", lambda _: os.environ.get("HOME", "~"), word.strip("'\""))
+    return protected().native(re.sub(r"^~(?=/|$)", lambda _: os.environ.get("HOME", "~"), word.strip("'\"")))
 
 
 def _branch(directory: Path) -> str:
@@ -162,14 +160,19 @@ RELEASE_CHECK = (
     "why = release_check.refusal('.', {'CLAUDECODE': '1'}, sys.argv[1]); sys.stdout.write(why); sys.exit(1 if why else 0)")
 """What a child Python runs to ask `poolhouse.workspace.release_check` about a commit of the checkout it starts in, as an agent."""
 GH_TIMEOUT_S = 30
-REVIEWED_MERGE = re.compile(r"[ \t]*gh pr merge ([0-9]{1,9})((?: (?:--merge|--delete-branch|--match-head-commit [0-9a-f]{40}))+)[ \t]*\n?")
+_WORD = r"""(?:'[^'\n]*'|"[^"\n$`]*"|[^\s;&|<>()$`'"]+)"""
+REVIEWED_MERGE = re.compile(
+    rf"[ \t]*(?:cd[ \t]+{_WORD}[ \t]*&&[ \t]*)?gh pr merge ([0-9]{{1,9}})"
+    r"((?: (?:--merge|--delete-branch|--match-head-commit [0-9a-f]{40}))+)"
+    rf"(?:[ \t]+(?:[0-9]?>&[0-9]|(?:&|[0-9])?>>?[ \t]*{_WORD}))*[ \t]*\n?")
 """A whole command line that merges one pull request by number at one named head commit, the only form that can be a merge into
-the development branch: with nothing before or after it, no other repository, variable or folder can change what the check reads."""
+the development branch. A leading `cd PATH &&` (the check reads from there) and output redirects may stand around it; nothing else
+can, so no other repository or variable changes what the check reads."""
 
 
 def reviewed_merge(command: str) -> tuple[str, ...]:
-    """The pull request number and head commit of a command line that is exactly one `gh pr merge N --merge --match-head-commit SHA`
-    (`--delete-branch` may stand beside them), else nothing."""
+    """The pull request number and head commit of a command line that is one `gh pr merge N --merge --match-head-commit SHA`
+    (`--delete-branch`, a leading `cd PATH &&` and output redirects may stand beside them), else nothing."""
     found = REVIEWED_MERGE.fullmatch(command)
     flags = found.group(2).split() if found else []
     shas = [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == "--match-head-commit"]
