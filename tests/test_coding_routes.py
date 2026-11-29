@@ -77,8 +77,8 @@ def test_native_turns_resume_and_revoke_only_their_agent(coding_api):
     assert final["state"] == "completed"
     assert final["session"] == SESSION
     saved = server.ui.conversations.get(conversation.id)
-    assert [message.content for message in saved.messages] == ["inspect the brakes", "Inspected: inspect the brakes",
-                                                              "inspect the sensors", "Inspected: inspect the sensors"]
+    assert [message.content for message in saved.messages] == ["inspect the brakes", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the brakes",
+                                                              "inspect the sensors", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the sensors"]
     persons = person.on(node.client, node.board)
     live = {a.name: a for a in sessions(node)}
     assert [a.harness for a in live.values()] == ["poolhouse-ui"] and persons.name in live
