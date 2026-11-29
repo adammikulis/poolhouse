@@ -213,6 +213,19 @@ fn main() -> ExitCode {
         eprintln!("poolhouse-node: cannot protect process memory: {error}");
         return ExitCode::FAILURE;
     }
+    #[cfg(windows)]
+    {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if args.first().is_some_and(|arg| arg == "__owned_review_helper") {
+            let result = (|| -> std::io::Result<()> {
+                if args.len() != 4 { return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid helper arguments")); }
+                let pid = args[2].to_string_lossy().parse().map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid helper pid"))?;
+                let created = args[3].to_string_lossy().parse().map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid helper creation time"))?;
+                poolhouse_node::review_helper::helper_main(std::path::Path::new(&args[1]), pid, created)
+            })();
+            return if result.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let state = state_dir(&args);
     let result = match args.first().map(String::as_str) {
