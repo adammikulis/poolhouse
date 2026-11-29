@@ -7,13 +7,15 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{Mutex, OnceLock};
 
 /// Complete inputs for one run; its three standard streams are private pipes.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Launch {
     pub program: OsString,
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
     pub env: Vec<(OsString, Option<OsString>)>,
     pub windows_flags: u32,
+    /// Start without inherited standard handles (for a private IPC helper).
+    pub no_stdio: bool,
 }
 
 impl Launch {
@@ -272,33 +274,40 @@ mod platform {
         if unsafe { SetInformationJobObject(raw_job, JobObjectExtendedLimitInformation, (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), std::mem::size_of_val(&limits) as u32) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        let (stdin, child_stdin) = make_pipe(false)?;
-        let (stdout, child_stdout) = make_pipe(true)?;
-        let (stderr, child_stderr) = make_pipe(true)?;
-        let handles = [child_stdin.as_raw_handle(), child_stdout.as_raw_handle(), child_stderr.as_raw_handle()];
+        let pipes = if spec.no_stdio { None } else {
+            Some((make_pipe(false)?, make_pipe(true)?, make_pipe(true)?))
+        };
+        let handles = pipes.as_ref().map(|(stdin, stdout, stderr)|
+            [stdin.1.as_raw_handle(), stdout.1.as_raw_handle(), stderr.1.as_raw_handle()]);
         let jobs = [job.as_raw_handle()];
         let mut size = 0usize;
         // SAFETY: the first call obtains required storage size.
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut size); }
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), if handles.is_some() { 2 } else { 1 }, 0, &mut size); }
         if size == 0 { return Err(io::Error::last_os_error()); }
         let mut buffer = vec![0usize; (size + std::mem::size_of::<usize>() - 1) / std::mem::size_of::<usize>()];
         let raw = buffer.as_mut_ptr().cast();
         // SAFETY: the buffer is pointer-aligned and has at least size bytes.
-        if unsafe { InitializeProcThreadAttributeList(raw, 2, 0, &mut size) } == 0 { return Err(io::Error::last_os_error()); }
+        if unsafe { InitializeProcThreadAttributeList(raw, if handles.is_some() { 2 } else { 1 }, 0, &mut size) } == 0 { return Err(io::Error::last_os_error()); }
         let attributes = Attributes(raw);
         // SAFETY: arrays and list remain alive through CreateProcessW.
-        if unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST as usize, jobs.as_ptr().cast(), std::mem::size_of_val(&jobs), ptr::null_mut(), ptr::null()) } == 0
-            || unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, handles.as_ptr().cast(), std::mem::size_of_val(&handles), ptr::null_mut(), ptr::null()) } == 0 {
+        if unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST as usize, jobs.as_ptr().cast(), std::mem::size_of_val(&jobs), ptr::null_mut(), ptr::null()) } == 0 {
             return Err(io::Error::last_os_error());
+        }
+        if let Some(ref handles) = handles {
+            if unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, handles.as_ptr().cast(), std::mem::size_of_val(handles), ptr::null_mut(), ptr::null()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = handles[0]; startup.StartupInfo.hStdOutput = handles[1]; startup.StartupInfo.hStdError = handles[2];
+        if let Some(handles) = handles {
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = handles[0]; startup.StartupInfo.hStdOutput = handles[1]; startup.StartupInfo.hStdError = handles[2];
+        }
         startup.lpAttributeList = raw;
         let mut info = PROCESS_INFORMATION::default();
         // SAFETY: buffers and initialized attribute list remain valid for the call.
-        let ok = unsafe { CreateProcessW(program.as_ptr(), command.as_mut_ptr(), ptr::null(), ptr::null(), 1,
+        let ok = unsafe { CreateProcessW(program.as_ptr(), command.as_mut_ptr(), ptr::null(), ptr::null(), if pipes.is_some() { 1 } else { 0 },
             spec.windows_flags | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.as_ptr().cast(),
             cwd.as_ref().map_or(ptr::null(), |s| s.as_ptr()), &startup.StartupInfo, &mut info) };
         let failure = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
@@ -308,7 +317,11 @@ mod platform {
         let process = unsafe { OwnedHandle::from_raw_handle(info.hProcess) };
         let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread) };
         drop(thread);
-        Ok(Platform { process, job, pid: info.dwProcessId, stdin: Some(File::from(stdin)), stdout: Some(File::from(stdout)), stderr: Some(File::from(stderr)) })
+        let (stdin, stdout, stderr) = match pipes {
+            Some((stdin, stdout, stderr)) => (Some(File::from(stdin.0)), Some(File::from(stdout.0)), Some(File::from(stderr.0))),
+            None => (None, None, None),
+        };
+        Ok(Platform { process, job, pid: info.dwProcessId, stdin, stdout, stderr })
     }
 
     pub(super) fn id(p: &Platform) -> u32 { p.pid }

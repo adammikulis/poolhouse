@@ -216,6 +216,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let state = state_dir(&args);
     let result = match args.first().map(String::as_str) {
+        #[cfg(unix)]
+        Some("__owned_review_helper") => poolhouse_node::review_helper::helper_main().map(|_| String::new()).map_err(|e| e.to_string()),
         Some("run") => run(&state, &args).map(|_| String::new()),
         Some("status") => Client::connect(&state).and_then(|mut c| c.call("status", "", "", json!({}))).map(|v| v.to_string()).map_err(|e| e.to_string()),
         Some("probe") => probe(&args),
