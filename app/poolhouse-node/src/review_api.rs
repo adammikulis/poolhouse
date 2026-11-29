@@ -56,7 +56,7 @@ pub(crate) fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &
                         }
                     }
                 }
-                ReviewEvent::Stopped { id } => {
+                ReviewEvent::Stopped { id, .. } => {
                     if let Ok(old) = review_runs::get(&mut node, &event_board, &id) {
                         if matches!(old.state, State::Running | State::Queued) {
                             let _ = review_runs::update(&mut node, &event_board, &id, State::Cancelled, old.process_incarnation, None);

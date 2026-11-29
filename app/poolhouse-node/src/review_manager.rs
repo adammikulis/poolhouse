@@ -26,15 +26,16 @@ pub(crate) struct ReviewSpec {
 pub(crate) enum ReviewEvent {
     Preparing { id: String, base: String, incarnation: String, proceed: std::sync::mpsc::SyncSender<bool> },
     Running { id: String, base: String, incarnation: String },
-    Proposed { id: String, base: String, head: String, result: Value },
-    Failed { id: String, reason: String },
-    Stopped { id: String },
+    Proposed { id: String, base: String, head: String, incarnation: String, result: Value },
+    Failed { id: String, base: Option<String>, head: String, incarnation: Option<String>, reason: String },
+    Stopped { id: String, base: Option<String>, head: String, incarnation: Option<String> },
 }
 
 struct Control {
     stopped: AtomicBool,
     terminal: AtomicBool,
     cancel: Mutex<Option<ReviewCancel>>,
+    identity: Mutex<Option<(String, String)>>,
 }
 
 pub(crate) struct ReviewManager {
@@ -48,7 +49,7 @@ impl ReviewManager {
         if !crate::row::valid_name(&spec.id) || !crate::row::valid_name(&spec.board) || !full_sha(&spec.head) {
             return Err(Error::Invalid("review run needs valid identifiers and a full head commit".into()));
         }
-        let control = Arc::new(Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None) });
+        let control = Arc::new(Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None), identity: Mutex::new(None) });
         let mut active = self.active.lock().map_err(|_| Error::Damaged("review manager was poisoned".into()))?;
         if active.contains_key(&spec.id) { return Err(Error::Denied("review run is already active".into())); }
         active.insert(spec.id.clone(), control.clone());
@@ -56,12 +57,16 @@ impl ReviewManager {
         if let Err(error) = std::thread::Builder::new().name("review-run".into()).spawn(move || {
             let outcome = execute(&spec, &control, &events);
             if let Ok(_guard) = control.cancel.lock() {
+                let identity = control.identity.lock().ok().and_then(|value| value.clone());
+                let (base, incarnation) = identity.map_or((None, None), |(base, incarnation)| (Some(base), Some(incarnation)));
                 let event = if control.stopped.load(Ordering::SeqCst) {
-                    ReviewEvent::Stopped { id: spec.id.clone() }
+                    ReviewEvent::Stopped { id: spec.id.clone(), base, head: spec.head.clone(), incarnation }
                 } else {
-                    match outcome {
-                        Ok((base, result)) => ReviewEvent::Proposed { id: spec.id.clone(), base, head: spec.head.clone(), result },
-                        Err(error) => ReviewEvent::Failed { id: spec.id.clone(), reason: error.to_string() },
+                    match (outcome, base, incarnation) {
+                        (Ok((base, result)), Some(recorded_base), Some(incarnation)) if base == recorded_base =>
+                            ReviewEvent::Proposed { id: spec.id.clone(), base, head: spec.head.clone(), incarnation, result },
+                        (Ok(_), base, incarnation) => ReviewEvent::Failed { id: spec.id.clone(), base, head: spec.head.clone(), incarnation, reason: "review identity was not recorded".into() },
+                        (Err(error), base, incarnation) => ReviewEvent::Failed { id: spec.id.clone(), base, head: spec.head.clone(), incarnation, reason: error.to_string() },
                     }
                 };
                 control.terminal.store(true, Ordering::SeqCst);
@@ -104,7 +109,7 @@ mod cancellation_tests {
     use super::*;
     #[test]
     fn failed_dispatch_remains_retryable() {
-        let control = Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None) };
+        let control = Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None), identity: Mutex::new(None) };
         assert!(mark_stopped_and_dispatch(&control, |_| Err(std::io::Error::other("injected spawn failure"))).is_err());
         assert!(!control.stopped.load(Ordering::SeqCst));
         assert!(mark_stopped_and_dispatch(&control, |_| Ok(())).unwrap());
@@ -122,6 +127,7 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
     let base = snapshot.base().to_string();
     let incarnation = crate::fsutil::random_hex(16)?;
     let (proceed, decision) = std::sync::mpsc::sync_channel(1);
+    *control.identity.lock().map_err(|_| Error::Damaged("review identity was poisoned".into()))? = Some((base.clone(), incarnation.clone()));
     events.send(ReviewEvent::Preparing { id: spec.id.clone(), base: base.clone(), incarnation: incarnation.clone(), proceed })
         .map_err(|_| Error::Denied("the review record receiver stopped".into()))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
