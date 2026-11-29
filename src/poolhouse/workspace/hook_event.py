@@ -74,11 +74,11 @@ class _Object:
                 self.quoted, at = False, end + 1
                 continue
             found = MARK.search(masked, at)
-            if self.depth == 0:
-                if masked[at:found.start() if found else len(masked)].strip() or (found and (self.ended or found[0] != b"{")):
-                    if not self.ended:
-                        json.loads(chunk)  # what is no JSON at all says so as the parser does
-                    raise NotAnObject(NOT_AN_OBJECT)
+            if self.depth == 0 and (masked[at:found.start() if found else len(masked)].strip()
+                                    or (found and (self.ended or found[0] != b"{"))):
+                if not self.ended:
+                    json.loads(chunk)  # what is no JSON at all says so as the parser does
+                raise NotAnObject(NOT_AN_OBJECT)
             if not found:
                 break
             at = found.end()
