@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
@@ -25,6 +26,22 @@ from poolhouse import provision
 __all__ = ["CypherStore", "GraphStoreUnavailable", "census", "literal", "store_memory"]
 
 DISAGREEING = " disagreeing"
+
+# Ladybug lazily initializes its native backend on the first Database call.
+# Its import state is visible before initialization finishes, so concurrent
+# first opens must wait until that call has completed successfully.
+_engine_lock = threading.Lock()
+_ready_engine: Any = None
+
+
+def _open_database(engine: Any, path: str, options: dict[str, Any]) -> Any:
+    global _ready_engine
+    if _ready_engine is engine:
+        return engine.Database(path, **options)
+    with _engine_lock:
+        database = engine.Database(path, **options)
+        _ready_engine = engine
+        return database
 
 
 class GraphStoreUnavailable(RuntimeError):
@@ -90,7 +107,7 @@ class CypherStore:
             else max(0, int(buffer_pool_size))}
         if max_db_size:
             options["max_db_size"] = int(max_db_size)
-        self._db = lb.Database(str(self.path), **options)
+        self._db = _open_database(lb, str(self.path), options)
         self._conn = lb.Connection(self._db)
         self.read_only = read_only
         self._in_tx = False
