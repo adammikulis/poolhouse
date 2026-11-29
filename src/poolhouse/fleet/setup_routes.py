@@ -9,10 +9,6 @@ from .settings import apply_preferences
 class SetupRoutes:
     """First run: what this machine looks like, what to set it to, and who may say so."""
 
-    def _may_setup(self) -> str:
-        return self.ui.may_setup(self.client_ip, self.host_header,
-                                 self.header("X-Poolhouse-Setup", ""))
-
     def public_route(self) -> bool:
         if setup_project_routes.public(self):
             return True
@@ -51,15 +47,10 @@ class SetupRoutes:
 
     def _prefs(self) -> bool:
         ui = self.ui
-        if ui.founded():
-            if not ui.authed(self.cookie):
-                self.send(401, {"error": "sign in first"})
-                return True
-        else:
-            why = self._may_setup()
-            if why:
-                self.send(403, {"error": why})
-                return True
+        refused = ui.unsigned(self.cookie, self.client_ip, self.host_header, self.header("X-Poolhouse-Setup", ""))
+        if refused is not None:
+            self.send(refused[0], {"error": refused[1]})
+            return True
         if self.path == "/ui/setup/done":
             try:
                 request = object_body(self)

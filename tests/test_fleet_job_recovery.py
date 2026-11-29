@@ -352,3 +352,24 @@ def test_record_write_finishes_before_generation_lock_release(tmp_path, monkeypa
         assert restored.jobs[job.id].state == 'done'
     finally:
         restored.shutdown()
+
+
+def test_another_devices_queued_job_is_not_started_again_without_its_box(tmp_path):
+    marker = tmp_path / 'executions'
+    argv, env = command(marker)
+    runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
+    boxes = []
+    job = runner.submit('theirs', argv, str(tmp_path), env, by='member-fingerprint', confine=boxes.append)
+    assert boxes == [job.id] and job.confined
+    runner.shutdown()
+    restored = JobRunner(tmp_path / 'runner')
+    try:
+        again = restored.jobs[job.id]
+        assert again.state == 'interrupted' and again.by == 'member-fingerprint' and again.confined
+        assert 'not started again' in again.recovery_note
+        assert restored.status()['queued'] == 0
+        restored._wake.set()
+        time.sleep(0.3)
+        assert not marker.exists()
+    finally:
+        restored.shutdown()

@@ -19,6 +19,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.studio_transport import MemberExecution
+from poolhouse.isolation import member_jobs
 from poolhouse.studio.catalog import node_spec
 from poolhouse.studio.store import digest
 
@@ -129,10 +130,10 @@ def devices(three_nodes, tmp_path, monkeypatch, request):  # noqa: F811
             pool = Pool(node.state)
             runner = JobRunner(root, slots=2)
             ui = SimpleNamespace(root=root, runner=runner, pool=pool)
-            service = studio_device_routes.service(ui)
+            service = studio_device_routes.service(ui, member_jobs)
             service.adapters = NativeWork()
             daemon = Daemon(runner, runner.files_root, macauth.derive(name.encode()), name=name, members=pool, ui=ui,
-                            service_identity=lambda identity=identity: identity)
+                            service_identity=lambda identity=identity: identity, member_jobs=member_jobs)
             server = LimitedServer(('127.0.0.1', 0), make_handler(daemon), tls=tls.member_context(identity, pool))
             threading.Thread(target=server.serve_forever, daemon=True).start()
             opened.append(Opened(None, service, runner, server, node, identity))
@@ -176,6 +177,8 @@ def test_two_actual_authenticated_daemons_execute_independent_jobs_concurrently(
         assert row.transport.request('submit', request)['dispatch_id'] == request['dispatch_id']
     results = [settle(row.transport, request)['outputs']['report'] for row, request in zip(opened, requests, strict=True)]
     assert max(result['start'] for result in results) < min(result['end'] for result in results)
+    # Another device's node starts only in its box, with no allow list naming that device.
+    assert [job.confined for row in opened for job in row.runner.jobs.values()] == [True, True]
 
 
 def test_sealed_duplicate_submission_does_not_replay_and_removed_member_is_denied(devices, three_nodes):  # noqa: F811
