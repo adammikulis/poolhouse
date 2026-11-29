@@ -155,8 +155,36 @@ def _command(words: Sequence[str]) -> int:
     return at
 
 
+def _publish_index(index: Path, private: Path, original: bytes | None, mode: int) -> None:
+    lock = Path(str(index) + ".lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
+    except FileExistsError as error:
+        raise ValueError("git index is locked") from error
+    owned = os.fstat(fd)
+    published = False
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            current = index.read_bytes() if index.exists() else None
+            if current != original:
+                raise ValueError("git index changed while adding files")
+            stream.write(private.read_bytes())
+            stream.flush()
+            os.fsync(stream.fileno())
+        files.promote(lock, index)
+        published = True
+    finally:
+        if not published:
+            try:
+                found = lock.stat()
+                if (found.st_dev, found.st_ino) == (owned.st_dev, owned.st_ino):
+                    lock.unlink()
+            except FileNotFoundError:
+                pass
+
+
 @contextlib.contextmanager
-def _nested_unread(folder: str | Path, prefix: Sequence[str], env: Mapping[str, str] | None):
+def _nested_unread(folder: str | Path, prefix: Sequence[str], env: Mapping[str, str] | None, *, dry_run: bool):
     """Protect an add using a private index, and publish it only if the original is unchanged."""
     options = tuple(prefix)
     top = Path(os.fsdecode(git(folder, *options, "rev-parse", "--show-toplevel", env=env).removesuffix(b"\n")))
@@ -173,39 +201,21 @@ def _nested_unread(folder: str | Path, prefix: Sequence[str], env: Mapping[str, 
         for row in git(top, "ls-files", "-s", "-v", "-z", env=given).split(b"\0"):
             fields, _, path = row.partition(b"\t")
             nested = top / os.fsdecode(path)
-            if (fields.startswith(b"H 160000 ") and os.path.lexists(nested / ".git")
-                    and git(nested, "--git-dir", ".git", "rev-parse", "--verify", "HEAD").strip() == fields.split()[2]):
-                marked.append(os.fsdecode(path))
+            if fields.startswith(b"H 160000 ") and os.path.lexists(nested / ".git"):
+                try:
+                    head = git(nested, "--git-dir", ".git", "rev-parse", "--verify", "HEAD").strip()
+                except ValueError:
+                    continue
+                if head == fields.split()[2]:
+                    marked.append(os.fsdecode(path))
         if marked:
             git(top, "update-index", "--assume-unchanged", "--", *marked, env=given)
         yield given
+        if dry_run:
+            return
         if marked:
             git(top, "update-index", "--no-assume-unchanged", "--", *marked, env=given)
-        lock = Path(str(index) + ".lock")
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
-        except FileExistsError as error:
-            raise ValueError("git index is locked") from error
-        owned = os.fstat(fd)
-        published = False
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                current = index.read_bytes() if index.exists() else None
-                if current != original:
-                    raise ValueError("git index changed while adding files")
-                stream.write(private.read_bytes())
-                stream.flush()
-                os.fsync(stream.fileno())
-            files.promote(lock, index)
-            published = True
-        finally:
-            if not published:
-                try:
-                    found = lock.stat()
-                    if (found.st_dev, found.st_ino) == (owned.st_dev, owned.st_ino):
-                        lock.unlink()
-                except FileNotFoundError:
-                    pass
+        _publish_index(index, private, original, mode)
 
 
 def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -> bytes:
@@ -222,12 +232,14 @@ def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -
                "diff": ("--ignore-submodules=dirty", "--submodule=short", "--no-ext-diff", "--no-textconv")}
     args = list(words[at + 1:])
     boundary = args.index("--") if "--" in args else len(args)
+    dry_run = any(arg == "--dry-run" or (arg.startswith("-") and not arg.startswith("--") and "n" in arg[1:])
+                  for arg in args[:boundary])
     args[boundary:boundary] = options.get(verb, ())
     argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "--no-optional-locks", "-C", str(folder),
             *words[:at + 1], *args]
     given = {**source_snapshot.git_environment(), **(env or {})}
     try:
-        with _nested_unread(folder, words[:at], env) if verb == "add" else contextlib.nullcontext(env or {}) as selected:
+        with _nested_unread(folder, words[:at], env, dry_run=dry_run) if verb == "add" else contextlib.nullcontext(env or {}) as selected:
             done = subprocess.run(argv, env={**given, **selected}, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
             if done.returncode:
                 said = done.stderr.decode("utf-8", "replace").strip().splitlines()

@@ -280,3 +280,29 @@ def test_diff_options_cannot_enable_external_programs(tmp_path):
     result = delegate_candidate.git(root, "diff", "--ext-diff", "--textconv", "HEAD", "--", "a.txt")
     assert b"+changed" in result
     assert not trap.ran.exists()
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["new-repository", "existing-index"])
+@pytest.mark.parametrize("option", ["--dry-run", "-n"])
+def test_add_dry_run_leaves_the_index_as_it_was(tmp_path, existing, option):
+    if existing:
+        root = repository(tmp_path / "project")
+    else:
+        root = tmp_path / "project"
+        root.mkdir()
+        git(root, "init", "-q", "-b", "main")
+    (root / "new.txt").write_text("new\n")
+    index = root / ".git" / "index"
+    before = index.read_bytes() if index.exists() else None
+    assert b"new.txt" in delegate_candidate.git(root, "add", option, "--", "new.txt")
+    assert (index.read_bytes() if index.exists() else None) == before
+    assert not (root / ".git" / "index.lock").exists()
+
+
+def test_add_unrelated_file_with_an_unborn_nested_checkout(tmp_path):
+    root = repository(tmp_path / "project")
+    inner = linked(root)
+    (inner / ".git" / "HEAD").write_text("ref: refs/heads/unborn\n")
+    (root / "a.txt").write_text("changed\n")
+    delegate_candidate.git(root, "add", "--", "a.txt")
+    assert git(root, "diff", "--cached", "--name-only") == "a.txt"
