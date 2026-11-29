@@ -739,9 +739,12 @@ fn run_event_replay_is_idempotent_and_conflicting_payload_is_refused() {
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
-    let mut p = json!({"task": task, "run": run, "event_id": "event-1", "operation": "checkpoint", "payload": {"summary": "Saved"}, "evidence": {}});
+    let mut p = json!({"task": task, "run": run, "event_id": "event-1", "operation": "checkpoint", "payload": {"summary": "Saved"}, "evidence": {"entries":[{"id":"test-entry"}]}});
     let first = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
     assert_eq!(first["status"], "applied");
+    let recorded = get(&mut n, &t.kid.1, &task);
+    assert_eq!(recorded["test_evidence"][0]["receipt_id"], first["receipt_id"]);
+    assert_eq!(recorded["test_evidence"][0]["entries"][0]["id"], "test-entry");
     let second = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
     assert_eq!(second["status"], "duplicate");
     assert_eq!(first["receipt_id"], second["receipt_id"]);
