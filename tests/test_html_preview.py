@@ -93,3 +93,13 @@ def test_a_replaced_workspace_is_refused_before_reading(tmp_path):
     (root / 'index.html').write_text('replacement', encoding='utf-8')
     with pytest.raises(ValueError, match='workspace changed'):
         snapshot(root, (stamp.st_dev, stamp.st_ino))
+
+
+def test_hardlinked_external_asset_is_not_returned(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('<script src="asset.js"></script>', encoding='utf-8')
+    outside = tmp_path / 'other.js'
+    outside.write_text('not public', encoding='utf-8')
+    os.link(outside, root / 'asset.js')
+    assert snapshot(root)['assets'] == []

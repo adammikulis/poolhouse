@@ -1,4 +1,4 @@
-"""Build a bounded snapshot of web assets for an isolated HTML preview."""
+﻿"""Build a bounded snapshot of web assets for an isolated HTML preview."""
 from __future__ import annotations
 
 import base64
@@ -46,8 +46,9 @@ def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
             if not actual.is_relative_to(root):
                 raise ValueError('preview file leaves the workspace')
             allowed(actual.relative_to(root).as_posix())
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                raise ValueError('not a regular file')
+            details = os.fstat(f.fileno())
+            if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
+                raise ValueError('preview file must be a regular file with one link')
             raw = f.read(MAX_FILE + 1)
     else:
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
@@ -59,8 +60,9 @@ def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
                 directory = child
             fd = os.open(parts[-1], flags, dir_fd=directory)
             with os.fdopen(fd, 'rb') as f:
-                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                    raise ValueError('not a regular file')
+                details = os.fstat(f.fileno())
+                if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
+                    raise ValueError('preview file must be a regular file with one link')
                 raw = f.read(MAX_FILE + 1)
         finally:
             os.close(directory)
@@ -187,3 +189,4 @@ def snapshot(root: Path, expected=None) -> dict:
         if (held.st_dev, held.st_ino) != expected:
             raise ValueError('workspace changed while opening preview')
         return _snapshot(root, None if os.name == 'nt' else handle)
+
