@@ -109,7 +109,7 @@ def end(pid: int, started: float, sleep: Callable[[float], None] = time.sleep) -
         if not storage.alive(pid, started):
             break
         try:
-            testjobs.end_group(pid, force=force)
+            testjobs.end_group(pid, force=force, started=started)
         except ProcessLookupError:
             break
         sleep(GRACE_S)

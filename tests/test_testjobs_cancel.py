@@ -201,7 +201,7 @@ def test_the_runner_of_a_job_stops_when_its_last_follower_has_gone(table, monkey
     one, = sleepers(1)
     sent = []
     monkeypatch.setattr(testjobs, "WATCH_S", 0.05)
-    monkeypatch.setattr(testjobs, "stop", sent.append)   # the runner stops itself with `stop`: SIGTERM on POSIX, an end of its tree on Windows
+    monkeypatch.setattr(testjobs, "stop", lambda pid, started=None: sent.append(pid))   # the runner stops itself with `stop`: SIGTERM on POSIX, an end of its tree on Windows
     try:
         job, _ = start_following(table, ARGV, "tree-a", one.pid)
         jobs.watch_follower(job)

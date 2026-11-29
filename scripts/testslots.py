@@ -492,7 +492,9 @@ def _write_allocation(d: Path, plan: Plan) -> None:
     """Record the pass: its cap, the workers in use and the first requests in grant order."""
     document = {"cap": plan.cap, "used": plan.used, "queued": len(plan.waiting),
                 "order": [[slot.path.name, slot.data.get("label")] for slot in plan.waiting[:40]]}
-    files.write_text(d / ALLOCATION, json.dumps(document))
+    temporary = d / f".{ALLOCATION}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(document))   # not `files.write_text`: its mkstemp may be handed a lock descriptor's number just closed
+    files.promote(temporary, d / ALLOCATION)
 
 
 def _pass(d: Path, cap: int) -> Plan:

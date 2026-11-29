@@ -114,11 +114,80 @@ def test_a_runner_that_is_gone_is_a_lookup_error_and_not_a_crash():
 def test_a_runner_is_stopped_the_way_the_platform_stops_one(monkeypatch):
     seen = []
     if os.name == "nt":
-        monkeypatch.setattr(testjobs, "end_tree", seen.append)
+        monkeypatch.setattr(testjobs, "end_tree", lambda pid, started=None: seen.append((pid, started)))
     else:
         monkeypatch.setattr(os, "kill", lambda pid, number: seen.append((pid, number)))
-    testjobs.stop(4242)
-    assert seen == ([4242] if os.name == "nt" else [(4242, signal.SIGTERM)])
+    testjobs.stop(4242, 1234.5)
+    assert seen == ([(4242, 1234.5)] if os.name == "nt" else [(4242, signal.SIGTERM)])
+
+
+class Table:
+    """A faked process table with psutil's own `children` over a faked ppid map: Windows keeps a dead parent's pid as the ppid of its
+    children, so after a pid is reused the old process's orphans are listed under the new one."""
+
+    def __init__(self, rows: dict[int, tuple[int, float]]):
+        self.rows, self.killed = rows, []
+
+    def process(self, pid: int):
+        if pid not in self.rows:
+            raise psutil.NoSuchProcess(pid)
+        return Fake(self, pid)
+
+
+class Fake:
+    def __init__(self, table: Table, pid: int):
+        self.table, self.pid = table, pid
+
+    def create_time(self) -> float:
+        return self.table.rows[self.pid][1]
+
+    def kill(self) -> None:
+        self.table.killed.append(self.pid)
+
+    def children(self, recursive: bool = False) -> list:
+        rows, found = self.table.rows, []
+        if not recursive:
+            return [Fake(self.table, pid) for pid, (ppid, began) in rows.items() if ppid == self.pid and began >= self.create_time()]
+        stack, seen = [self.pid], set()
+        while stack:
+            parent = stack.pop()
+            if parent in seen:
+                continue
+            seen.add(parent)
+            for pid, (ppid, began) in rows.items():
+                if ppid == parent and began >= self.create_time():     # psutil compares a descendant with the root only
+                    found.append(Fake(self.table, pid))
+                    stack.append(pid)
+        return found
+
+
+REUSED = {1: (0, 1000.0), 7: (1, 1100.0), 8: (7, 1200.0), 9: (8, 1300.0), 50: (7, 1050.0), 60: (50, 1060.0)}
+"""The runner 1 started 7, which started 8 and 9. Pid 7 was an unrelated process's before, and 50, which began at 1050 under that one, is
+its orphan: it began after the runner and before the 7 that is now the runner's child, so it is nobody's descendant here."""
+
+
+def test_a_process_that_began_before_its_parent_is_not_taken_for_its_child(monkeypatch):
+    table = Table(REUSED)
+    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
+    assert sorted(found.pid for found in testjobs.tree_below(table.process(1))) == [1, 7, 8, 9]
+    assert sorted(found.pid for found in table.process(1).children(recursive=True)) == [7, 8, 9, 50, 60]   # what the walk replaced
+
+
+def test_ending_a_tree_ends_only_what_was_started_below_it(monkeypatch):
+    table = Table(REUSED)
+    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
+    testjobs.end_tree(1, 1000.0)
+    assert table.killed == [9, 8, 7, 1]
+
+
+def test_a_pid_that_is_another_process_now_is_not_ended_nor_is_anything_below_it(monkeypatch):
+    table = Table(REUSED)
+    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
+    with pytest.raises(ProcessLookupError):
+        testjobs.end_tree(1, 1500.0)
+    with pytest.raises(ProcessLookupError):
+        testjobs.end_tree(99, 1000.0)
+    assert table.killed == []
 
 
 def test_the_signals_that_end_a_run_are_the_ones_this_platform_has():
@@ -178,3 +247,14 @@ def test_the_broker_replaces_its_pass_record_while_another_run_is_reading_it(tmp
         testslots._write_allocation(tmp_path, SimpleNamespace(cap=5, used=2, waiting=[]))
         assert json.load(reader)["cap"] == 4
     assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 5
+
+
+def test_writing_the_pass_record_closes_no_descriptor_a_lock_may_hold_the_number_of(tmp_path, monkeypatch):
+    """A temporary file made with `mkstemp` and closed with `os.close` can be handed the number of a lock descriptor closed just before,
+    and a test that counts the closes of each lock descriptor sees it twice (tests/test_testslots_holds.py)."""
+    closed = []
+    real = os.close
+    monkeypatch.setattr(os, "close", lambda descriptor: (closed.append(descriptor), real(descriptor))[1])
+    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[]))
+    assert closed == []
+    assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 4
