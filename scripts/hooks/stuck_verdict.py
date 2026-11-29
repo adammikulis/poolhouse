@@ -14,8 +14,6 @@ from pathlib import Path
 
 import workspace_hook  # puts this checkout's package on the path
 
-from poolhouse import lan
-
 ROOT =Path(__file__).resolve().parents[2]
 CACHE_S = 300.0
 TIMEOUT_S = 3.0
@@ -36,6 +34,8 @@ def configured() -> list[str]:
         except ValueError:
             return []
         return [str(w) for w in value] if isinstance(value, list) else []
+    from poolhouse import lan  # the package needs a newer Python than this file loads under
+
     return default_command() if lan.on_the_persons_machine() else []
 
 

@@ -353,8 +353,17 @@ jobs:
           $ErrorActionPreference = "Stop"
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32
           $env:PYTHONPATH = "src"
-          python -m pytest tests/test_node_windows.py -q -n 0 -p no:cacheprovider
+          python -m pytest tests/test_node_windows.py tests/test_confinement_windows.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows node tests failed" }
+      # What a launcher or a storage folder may grant on Windows is decided by file ACLs, so these tests run here and on no other system.
+      - name: the Windows permission rules hold
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
 
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}

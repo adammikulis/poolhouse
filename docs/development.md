@@ -156,9 +156,10 @@ early. The app builds its own environment on 3.13 (`fleet.environment.PYTHON`, t
 ## WSL development environment
 
 Run `scripts/setup-wsl-dev` from the primary checkout in WSL. It fills the persistent
-`~/.poolhouse/wsl-dev-venv` environment with the compatible `[wsl-dev]` dependency bundle using a
-regular wheel install, then writes `~/.poolhouse/wsl-dev.sh`, which points a shell at that environment
-and the checkout's live `src/` tree. No shell file is changed. It also adds existing Windows model stores and Hugging Face, Ollama, LM Studio, llama.cpp,
+`~/.poolhouse/wsl-dev-venv` environment with the compatible `[wsl-dev]` dependency bundle and an
+editable install of the checkout, so the environment holds no copy of it, then writes
+`~/.poolhouse/wsl-dev.sh`, which points a shell at that environment and the checkout's live `src/` tree.
+No shell file is changed. It also adds existing Windows model stores and Hugging Face, Ollama, LM Studio, llama.cpp,
 and Jan caches to `POOLHOUSE_MODEL_PATHS`, so WSL reuses downloaded weights.
 
 `[wsl-dev]` includes the Linux-compatible runtime and test extras plus the pinned Ruff and Pyright

@@ -124,6 +124,9 @@ class DaemonOptions:
     member_jobs: Any = None
     """`poolhouse.isolation.member_jobs`, handed in by the command: the box another device's job runs in here. None runs no other device's
     job."""
+    keepers: tuple[Callable[[], object], ...] = ()
+    """Work the device's long-lived host keeps going with no session open, each started once from a thread of its own
+    (`poolhouse.cards_keep.keep`: the card runner comes back after a restart); handed in by the command for the same reason."""
 
 
 class DaemonRuntime:
@@ -150,6 +153,7 @@ class DaemonRuntime:
         self.announcer = options.announcer
         self.compute_service = options.compute_service
         self.member_jobs = options.member_jobs
+        self.keepers = options.keepers
 
     def configure(self) -> None:
         self.root = home.expand(self.root) if self.root else default_root()
@@ -276,6 +280,8 @@ class DaemonRuntime:
         self.managed_alignment.start(self.runner, self.nothing_running, self.update_admission)
         updating.follow_runtime(idle=self.nothing_running, admission=self.code_update_admission)
         uploads.watch(self.announcer(lambda: self.projects.boards()) if self.announcer else None)
+        for keeper in self.keepers:
+            keeper()
         self.control = create_control(self)
         self.tracked = str(getattr(self.settings, "track_branch", "") or "").strip()
         self.tracked_from = str(getattr(self.settings, "track_repo", "") or "") or updating.GIT_URL
@@ -496,8 +502,8 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
     return 2
 
 
-def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: Any = None,
-        compute_service: Any = None, member_jobs: Any = None) -> int:
+def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: Any = None, compute_service: Any = None,
+        member_jobs: Any = None, keepers: tuple[Callable[[], object], ...] = ()) -> int:
     ap = argparse.ArgumentParser(prog="poolhouse-traind")
     ap.add_argument("--root", default=str(default_root()))
     ap.add_argument(
@@ -673,6 +679,7 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: A
             announcer=announcer,
             compute_service=compute_service,
             member_jobs=member_jobs,
+            keepers=keepers,
         )
     )
     return 0
