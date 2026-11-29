@@ -8,17 +8,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{GetLastError, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Security::{RevertToSelf, TOKEN_QUERY};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentThread, OpenThreadToken, ResetEvent, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, GetCurrentThread, OpenThreadToken, ResetEvent, SetEvent, WaitForSingleObject};
 
 use super::acl::{only_me, process_principal, token_sid, Descriptor};
 use super::{state_key, wide, Handle};
@@ -57,11 +57,47 @@ impl Event {
 pub struct Stream {
     handle: Handle,
     read_timeout: Cell<Option<Duration>>,
+    write_timeout: Cell<Option<Duration>>,
 }
 
 impl Stream {
     fn new(handle: Handle) -> Stream {
-        Stream { handle, read_timeout: Cell::new(None) }
+        Stream { handle, read_timeout: Cell::new(None), write_timeout: Cell::new(None) }
+    }
+
+    /// Duplicate this pipe handle without making it inheritable. Each stream
+    /// has its own timeout and can perform an overlapped read or write independently.
+    pub fn try_clone(&self) -> std::io::Result<Stream> {
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: current-process pseudo-handles and the source handle are valid;
+        // the system returns a separate, explicitly non-inheritable handle.
+        if unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                self.handle.0,
+                GetCurrentProcess(),
+                &mut handle,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let stream = Stream::new(Handle::checked(handle)?);
+        stream.read_timeout.set(self.read_timeout.get());
+        stream.write_timeout.set(self.write_timeout.get());
+        Ok(stream)
+    }
+
+    /// Disconnect a server-side pipe instance, waking pending I/O and fencing
+    /// every duplicate handle for this connection.
+    pub fn disconnect(&self) -> std::io::Result<()> {
+        // SAFETY: self owns a connected server pipe handle.
+        if unsafe { DisconnectNamedPipe(self.handle.0) } != 0 { return Ok(()); }
+        let error = std::io::Error::last_os_error();
+        if matches!(error.raw_os_error(), Some(109 | 233)) { Ok(()) } else { Err(error) }
     }
 
     /// The id of the process on the client end of this pipe, as the system says.
@@ -83,6 +119,12 @@ impl Stream {
     /// Reads wait at most ``timeout`` (None: for ever) and then fail with `TimedOut`.
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.read_timeout.set(timeout);
+        Ok(())
+    }
+
+    /// Writes wait at most `timeout` before their own operation is cancelled.
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        self.write_timeout.set(timeout);
         Ok(())
     }
 
@@ -133,7 +175,7 @@ impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
         // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the write.
-        self.transfer(None, |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
+        self.transfer(self.write_timeout.get(), |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -278,4 +320,50 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the pipe is served by another user"));
     }
     Ok(Stream::new(handle))
+}
+
+#[cfg(test)]
+mod clone_tests {
+    use super::*;
+    #[test]
+    fn stalled_pipe_write_has_a_deadline() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let _client = connect(temp.path()).unwrap();
+        let mut server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
+        server.set_write_timeout(Some(Duration::from_millis(100))).unwrap();
+        let error = server.write_all(&vec![0u8; 1024 * 1024]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    }
+    #[test]
+    fn duplicated_pipe_can_write_while_original_read_is_pending() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let mut client = connect(temp.path()).unwrap();
+        let mut server = loop {
+            match listener.accept() {
+                Ok(stream) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) => panic!("{e}"),
+            }
+        };
+        server
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut writer = server.try_clone().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut byte = [0];
+            server.read_exact(&mut byte).unwrap();
+            byte
+        });
+        writer.write_all(b"x").unwrap();
+        let mut byte = [0];
+        client.read_exact(&mut byte).unwrap();
+        assert_eq!(&byte, b"x");
+        client.write_all(b"y").unwrap();
+        assert_eq!(reader.join().unwrap(), *b"y");
+    }
 }

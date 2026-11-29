@@ -43,16 +43,20 @@ pub fn output_node(command: &mut Command) -> io::Result<Output> {
 }
 
 /// A child held until its owned process group or job has been stopped.
-pub struct OwnedProcess { inner: platform::Platform, finished: Option<ExitStatus> }
+pub struct OwnedProcess { inner: platform::Platform, finished: Option<ExitStatus>,
+    #[cfg(windows)] transfer_custody: TransferCustody }
 
 impl OwnedProcess {
     pub fn spawn(spec: Launch) -> io::Result<Self> {
         if !std::path::Path::new(&spec.program).is_absolute() || !spec.cwd.as_ref().is_some_and(|path| path.is_absolute()) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "an absolute executable and working directory are required"));
         }
-        Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None })
+        Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None,
+            #[cfg(windows)] transfer_custody: TransferCustody::default() })
     }
     pub fn id(&self) -> u32 { platform::id(&self.inner) }
+    #[cfg(windows)]
+    pub fn transfer_custody(&self) -> TransferCustody { self.transfer_custody.clone() }
     pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
     pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
     pub fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>> { platform::stderr(&mut self.inner) }
@@ -72,6 +76,128 @@ impl OwnedProcess {
     }
 }
 impl Drop for OwnedProcess { fn drop(&mut self) { let _ = self.cancel(); } }
+
+/// Run-level status includes active transfers and cleanup workers.
+#[cfg(windows)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TransferCleanup { Idle, Running, Failed(String), Complete }
+#[cfg(windows)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransferStatus { pub outstanding: usize, pub cleanup: TransferCleanup }
+#[cfg(windows)]
+#[derive(Clone)]
+pub struct TransferCustody(std::sync::Arc<Mutex<TransferStatus>>);
+#[cfg(windows)]
+impl Default for TransferCustody { fn default() -> Self { Self(std::sync::Arc::new(Mutex::new(TransferStatus { outstanding: 0, cleanup: TransferCleanup::Idle }))) } }
+#[cfg(windows)]
+impl TransferCustody {
+    pub fn status(&self) -> TransferStatus { self.0.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    fn claim_cleanup(&self) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match state.cleanup { TransferCleanup::Idle | TransferCleanup::Failed(_) => { state.cleanup = TransferCleanup::Running; true }, _ => false }
+    }
+    fn abandon(&self) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.outstanding -= 1;
+        match state.cleanup { TransferCleanup::Idle | TransferCleanup::Failed(_) => { state.cleanup = TransferCleanup::Running; true }, _ => false }
+    }
+}
+/// Prototype transfer: acknowledgement is not authority without an authenticated channel.
+#[cfg(windows)]
+pub struct PendingFileTransfer { owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody, remote: usize, resolved: bool }
+#[cfg(windows)]
+fn unresolved_transfers() -> &'static Mutex<Vec<(std::sync::Arc<Mutex<OwnedProcess>>, TransferCustody)>> {
+    static UNRESOLVED: OnceLock<Mutex<Vec<(std::sync::Arc<Mutex<OwnedProcess>>, TransferCustody)>>> = OnceLock::new();
+    UNRESOLVED.get_or_init(|| Mutex::new(Vec::new()))
+}
+#[cfg(windows)]
+fn settle_transfer(owner: &std::sync::Arc<Mutex<OwnedProcess>>, custody: &TransferCustody, result: &io::Result<()>) {
+    let mut state = custody.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner());
+    state.cleanup = match result {
+        Ok(()) => { pending.retain(|(existing, _)| !std::sync::Arc::ptr_eq(existing, owner)); TransferCleanup::Complete },
+        Err(error) => {
+            if !pending.iter().any(|(existing, _)| std::sync::Arc::ptr_eq(existing, owner)) { pending.push((owner.clone(), custody.clone())); }
+            TransferCleanup::Failed(error.to_string())
+        }
+    };
+}
+/// Retry failed cleanup; in-flight and completed state remains visible per job.
+#[cfg(windows)]
+pub fn retry_unresolved_file_transfers() {
+    let pending = std::mem::take(&mut *unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()));
+    for (owner, custody) in pending { schedule_transfer_cleanup(owner, custody); }
+}
+/// Schedule run-owned job cleanup and retain failures for later retry.
+#[cfg(windows)]
+pub(crate) fn schedule_owned_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
+    schedule_transfer_cleanup(owner, custody);
+}
+#[cfg(windows)]
+fn schedule_transfer_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
+    if !custody.claim_cleanup() { return; }
+    schedule_claimed_cleanup(owner, custody);
+}
+#[cfg(windows)]
+fn schedule_claimed_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
+    let worker = owner.clone();
+    let worker_custody = custody.clone();
+    if std::thread::Builder::new().name("file-transfer-cleanup".into()).spawn(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            worker.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?.cancel().map(|_| ())
+        })).unwrap_or_else(|_| Err(io::Error::other("file-transfer cleanup panicked")));
+        settle_transfer(&worker, &worker_custody, &result);
+    }).is_err() {
+        settle_transfer(&owner, &custody, &Err(io::Error::other("could not start file-transfer cleanup")));
+    }
+}
+#[cfg(windows)]
+impl PendingFileTransfer {
+    pub fn begin(owner: std::sync::Arc<Mutex<OwnedProcess>>, file: &std::fs::File, access: u32) -> io::Result<Self> {
+        let (remote, custody) = {
+            let mut process = owner.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?;
+            if process.try_wait()?.is_some() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "owned helper exited")); }
+            let custody = process.transfer_custody();
+            let mut state = custody.0.lock().unwrap_or_else(|e| e.into_inner());
+            if state.cleanup != TransferCleanup::Idle { return Err(io::Error::other("helper transfer cleanup has begun")); }
+            let remote = platform::duplicate_file_to_child(&process.inner, file, access)?;
+            state.outstanding += 1;
+            drop(state);
+            (remote, custody)
+        };
+        Ok(Self { owner, custody, remote, resolved: false })
+    }
+    pub fn remote_handle(&self) -> usize { self.remote }
+    pub fn custody(&self) -> TransferCustody { self.custody.clone() }
+    /// # Safety
+    /// Prototype only: the caller must establish an authenticated, transfer-
+    /// specific acknowledgement. No current call site can establish authority.
+    pub unsafe fn acknowledge_unverified(mut self) -> io::Result<()> {
+        let mut state = self.custody.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.cleanup != TransferCleanup::Idle { return Err(io::Error::other("helper transfer cleanup has begun")); }
+        state.outstanding -= 1; self.resolved = true; Ok(())
+    }
+    fn abort_with(&mut self, stop: impl FnOnce(&mut OwnedProcess) -> io::Result<()>) -> io::Result<()> {
+        if !self.custody.claim_cleanup() { return Err(io::Error::new(io::ErrorKind::WouldBlock, "helper cleanup already running or complete")); }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut owner = self.owner.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?;
+            stop(&mut owner)
+        })).unwrap_or_else(|_| Err(io::Error::other("file-transfer cleanup panicked")));
+        settle_transfer(&self.owner, &self.custody, &result);
+        if result.is_ok() {
+            self.custody.0.lock().unwrap_or_else(|e| e.into_inner()).outstanding -= 1; self.resolved = true;
+        }
+        result
+    }
+    pub fn abort(&mut self) -> io::Result<()> { self.abort_with(|owner| owner.cancel().map(|_| ())) }
+}
+#[cfg(windows)]
+impl Drop for PendingFileTransfer {
+    fn drop(&mut self) {
+        if self.resolved { return; }
+        if self.custody.abandon() { schedule_claimed_cleanup(self.owner.clone(), self.custody.clone()); }
+    }
+}
 
 #[cfg(unix)]
 mod platform {
@@ -179,13 +305,13 @@ mod platform {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::os::windows::process::ExitStatusExt;
     use std::ptr;
-    use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
     use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, SetInformationJobObject, TerminateJobObject,
         JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-        InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
+        GetCurrentProcess, InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
         EXTENDED_STARTUPINFO_PRESENT, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
         PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW};
 
@@ -324,6 +450,15 @@ mod platform {
         Ok(Platform { process, job, pid: info.dwProcessId, stdin, stdout, stderr })
     }
 
+    pub(super) fn duplicate_file_to_child(p: &Platform, file: &File, access: u32) -> io::Result<usize> {
+        let mut target = ptr::null_mut();
+        // SAFETY: both process handles and the input file are retained; output
+        // is installed in this exact child and explicitly made non-inheritable.
+        if unsafe { DuplicateHandle(GetCurrentProcess(), file.as_raw_handle(), p.process.as_raw_handle(), &mut target, access, 0, 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(target as usize)
+    }
     pub(super) fn id(p: &Platform) -> u32 { p.pid }
     pub(super) fn stdin(p: &mut Platform) -> Option<Box<dyn Write + Send>> { p.stdin.take().map(|v| Box::new(v) as _) }
     pub(super) fn stdout(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.stdout.take().map(|v| Box::new(v) as _) }
@@ -342,5 +477,71 @@ mod platform {
     pub(super) fn collect(p: &mut Platform) -> io::Result<ExitStatus> {
         if unsafe { WaitForSingleObject(p.process.as_raw_handle(), u32::MAX) } != WAIT_OBJECT_0 { return Err(io::Error::last_os_error()); }
         observe(p)?.ok_or_else(|| io::Error::other("owned process did not exit"))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod capability_tests {
+    use super::*;
+    use std::os::windows::io::FromRawHandle;
+    #[test]
+    fn receive_file_handle() {
+        if std::env::var_os("POOLHOUSE_TEST_FILE_HANDLE").is_none() { return; }
+        let mut input = String::new(); std::io::stdin().read_to_string(&mut input).unwrap();
+        let raw = input.parse::<usize>().unwrap();
+        // SAFETY: the parent duplicated this handle into this test child.
+        let mut file = unsafe { std::fs::File::from_raw_handle(raw as _) };
+        let mut bytes = Vec::new(); file.read_to_end(&mut bytes).unwrap();
+        std::io::stdout().write_all(&bytes).unwrap();
+    }
+    #[test]
+    fn abandoning_the_last_transfer_marks_cleanup_running_atomically() {
+        let custody = TransferCustody::default();
+        custody.0.lock().unwrap().outstanding = 1;
+        assert!(custody.abandon());
+        assert_eq!(custody.status(), TransferStatus { outstanding: 0, cleanup: TransferCleanup::Running });
+    }
+    #[test]
+    fn failed_capability_delivery_stops_only_the_owned_helper() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input");
+        std::fs::write(&path, b"capability").unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let make = || {
+            let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
+            launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
+            OwnedProcess::spawn(launch).unwrap()
+        };
+        let mut bystander = make();
+        let helper = std::sync::Arc::new(Mutex::new(make()));
+        let mut transfer = PendingFileTransfer::begin(helper, &file, 0x8000_0000 | 0x0010_0000).unwrap();
+        let custody = transfer.custody();
+        assert_eq!(custody.status().outstanding, 1);
+        assert!(transfer.abort_with(|_| Err(io::Error::other("injected"))).is_err());
+        assert_eq!(custody.status().cleanup, TransferCleanup::Failed("injected".into()));
+        assert!(!transfer.resolved);
+        transfer.abort().unwrap();
+        assert_eq!(custody.status(), TransferStatus { outstanding: 0, cleanup: TransferCleanup::Complete });
+        assert!(!unresolved_transfers().lock().unwrap().iter().any(|(_, saved)| std::sync::Arc::ptr_eq(&saved.0, &custody.0)));
+        assert!(bystander.try_wait().unwrap().is_none());
+        bystander.cancel().unwrap();
+    }
+    #[test]
+    fn transfers_only_the_open_file_into_the_owned_child() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input");
+        std::fs::write(&path, b"capability").unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
+        launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
+        let child = std::sync::Arc::new(Mutex::new(OwnedProcess::spawn(launch).unwrap()));
+        let mut stdin = child.lock().unwrap().take_stdin().unwrap();
+        let mut stdout = child.lock().unwrap().take_stdout().unwrap();
+        let pending = PendingFileTransfer::begin(child.clone(), &file, 0x8000_0000 | 0x0010_0000).unwrap();
+        stdin.write_all(pending.remote_handle().to_string().as_bytes()).unwrap(); drop(stdin);
+        let mut output = Vec::new(); stdout.read_to_end(&mut output).unwrap();
+        unsafe { pending.acknowledge_unverified().unwrap(); }
+        assert!(child.lock().unwrap().wait().unwrap().success());
+        assert!(output.windows(b"capability".len()).any(|part| part == b"capability"));
     }
 }

@@ -67,6 +67,10 @@ pub mod review_helper;
 pub mod review_helper;
 #[cfg(windows)]
 pub mod windows_supervisor;
+#[cfg(windows)]
+pub mod windows_run_channels;
+#[cfg(windows)]
+pub mod windows_run_supervisor;
 pub mod notice;
 pub mod join_code;
 pub mod peer;
