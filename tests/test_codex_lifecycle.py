@@ -13,8 +13,8 @@ import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
 
 from poolhouse import node_health
-from poolhouse.board import session
-from poolhouse.workspace import codex_hooks as lifecycle, codex_native
+from poolhouse.board import codex_native, session
+from poolhouse.workspace import codex_hooks as lifecycle
 
 IDS = {name: str(uuid.uuid4()) for name in ("native-root", "native-child", "native-nested", "child", "new-child", "unregistered-child")}
 
