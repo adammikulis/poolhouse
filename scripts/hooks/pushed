@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast  # noqa: F401  # Load the standard library before adding checkout scripts to the import path.
 import shlex
 import subprocess
 import sys
