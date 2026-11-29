@@ -41,3 +41,56 @@ fn owner_claim_is_available_only_to_the_person_session() {
     assert_eq!(device.call("owner_claim", "", &agent, json!({"act":doc}))["error"]["code"], "denied");
     assert_eq!(device.call("owner_claim", "", &person, json!({"act":doc}))["ok"], true);
 }
+
+#[test]
+fn pool_status_reports_owner_claim_availability() {
+    let device = kit::netkit::device();
+    let (_, agent) = device.session("demo", "founder");
+    assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
+    let status = device.ok("pool_status", "", "", json!({}));
+    assert_eq!(status["governance"]["owner_claim"], "unanchored");
+}
+
+#[test]
+fn anchored_owner_draft_requires_the_person_session() {
+    let device = kit::netkit::device();
+    kit::govnode::enrol_phone_key(&device, 7);
+    let (_, agent) = device.session("demo", "founder");
+    assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
+    assert_eq!(device.ok("pool_status", "", "", json!({}))["governance"]["owner_claim"], "anchored");
+    let request = json!({"person":"owner", "key_label":"key"});
+    assert_eq!(device.call("owner_enrollment_draft", "", &agent, request.clone())["error"]["code"], "denied");
+    let proof = kit::proof_in(device.dir.path());
+    let person = device.ok("register_person", "demo", "", json!({"session":"person", "proof":proof}))["token"].as_str().unwrap().to_owned();
+    assert!(device.ok("owner_enrollment_draft", "", &person, request)["acceptance_bytes"].is_string());
+}
+
+#[test]
+fn only_the_person_can_provision_an_owner_key_for_this_pool() {
+    let device = kit::netkit::device();
+    let (_, agent) = device.session("demo", "founder");
+    assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
+    { let mut node = device.node.lock().unwrap(); node.firsts = poolhouse_node::presence::Firsts::new(Box::new(kit::SaysYesAtAPrompt)); }
+    let status = device.ok("pool_status", "", "", json!({}));
+    let pool = status["pool"].as_str().unwrap();
+    let charter = status["governance"]["charter_hash"].as_str().unwrap();
+    let public = kit::gov::public(7);
+    let message = format!("poolhouse/owner-provision/v1:{pool}:{charter}:{public}");
+    let proof = poolhouse_node::gov::signer::RigSigner::sign_as(7, message.as_bytes());
+    let req = json!({"pool":pool, "charter":charter, "public":public, "proof":proof, "sealed":true});
+    assert_eq!(device.call("owner_provision", "", &agent, req.clone())["error"]["code"], "denied");
+    let proof = kit::proof_in(device.dir.path());
+    let person = device.ok("register_person", "demo", "", json!({"session":"person", "proof":proof}))["token"].as_str().unwrap().to_owned();
+    let mut wrong = req.clone();
+    wrong["charter"] = json!("00".repeat(32));
+    assert_eq!(device.call("owner_provision", "", &person, wrong)["error"]["code"], "denied");
+    let mut wrong_proof = req.clone();
+    wrong_proof["proof"] = json!("00".repeat(64));
+    assert_eq!(device.call("owner_provision", "", &person, wrong_proof)["error"]["code"], "denied");
+    let mut unsealed = req.clone();
+    unsealed["sealed"] = json!(false);
+    assert_eq!(device.call("owner_provision", "", &person, unsealed)["error"]["code"], "denied");
+    let made = device.ok("owner_provision", "", &person, req.clone());
+    assert_eq!(made["public"], public);
+    assert_eq!(device.ok("owner_provision", "", &person, req)["public"], public);
+}

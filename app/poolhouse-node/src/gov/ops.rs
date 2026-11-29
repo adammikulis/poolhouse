@@ -619,6 +619,26 @@ impl Node {
         Ok(Generated { public: hex(SigningKey::from_bytes(&seed).verifying_key().as_bytes()), seed, claim })
     }
 
+    /// Enroll the already sealed owner key for this exact device-founded charter.
+    pub fn owner_provision(&mut self, token: &str, pool: &str, charter: &str, public: &str, proof: &str, sealed: bool) -> Result<Value> {
+        self.claim_person(token)?;
+        let g = self.members.gov().ok_or_else(no_pool)?;
+        let current = g.state().chain.latest();
+        if !sealed || !self.firsts.can_hold_counting_key() || g.id != pool || current.hash != charter || current.n != 1 || !current.charter.admins.is_empty()
+            || !current.charter.device_founder.as_ref().is_some_and(|founder| founder.owner_public.is_empty())
+            || current.charter.first.cert != hex(&self.cert.der)
+            || g.acts().iter().any(|(id, act)| act.kind == "owner_enroll" && matches!(g.status(id), super::pool::ActStatus::Pending | super::pool::ActStatus::Effective)) {
+            return Err(declined("This device is not awaiting a keystore-backed owner key for that pool and charter."));
+        }
+        let message = format!("poolhouse/owner-provision/v1:{pool}:{charter}:{public}");
+        if !crate::grants::person::verifies(public, message.as_bytes(), proof) {
+            return Err(declined("The owner key must sign this exact pool and charter."));
+        }
+        self.persons.add_claimed_key(crate::grants::person::ED25519, public, "this device's owner key", wall_ms(), self.made_claim(true))?;
+        self.record_event("pool_owner_key", pool, "enrolled for the local person's keystore")?;
+        Ok(json!({"public": public}))
+    }
+
     /// Prepare the first owner's listing for independent signing. No private key is read.
     pub fn owner_enrollment_draft(&self, person: &str, label: &str) -> Result<Value> {
         let g = self.members.gov().ok_or_else(no_pool)?;
@@ -696,9 +716,12 @@ impl Node {
         let dispute = s.chain.dispute.as_ref().map(|d| json!({"contested": d.contested, "why": d.why, "ends_in_s": secs(d.ends_ms), "say": format!("Two admins disagree about {}. Changes to who runs this pool are paused.", quoted(&c.name))}));
         let waiting: Vec<Value> = s.chain.short.iter().chain(s.roster.short.iter()).take(MOST_REPLIES).map(|(id, (have, need, why))| json!({"act": id, "have": have, "need": need, "why": why})).collect();
         let admission_signers: Vec<&String> = s.roster.admission_signers.keys().collect();
+        let claim_pending = g.acts().iter().any(|(id, act)| act.kind == "owner_enroll" && matches!(g.status(id), super::pool::ActStatus::Pending | super::pool::ActStatus::Effective));
+        let owner_claim = c.device_founder.as_ref().filter(|_| !claim_pending && latest.n == 1 && c.admins.is_empty() && c.first.cert == hex(&self.cert.der))
+            .map(|founder| if founder.owner_public.is_empty() { "unanchored" } else { "anchored" }).unwrap_or("");
         json!({
             "mode": "governed", "name": c.name, "epoch": latest.n, "charter_hash": latest.hash, "admins": admins, "floors": c.floors, "approved_from": c.floors.sensitive.shown(), "approved": c.floors.sensitive.approval(),
-            "thresholds": c.thresholds, "holds": c.holds, "pending": pending, "dispute": dispute, "waiting_for_signers": waiting, "admission_signers": admission_signers,
+            "thresholds": c.thresholds, "holds": c.holds, "owner_claim": owner_claim, "pending": pending, "dispute": dispute, "waiting_for_signers": waiting, "admission_signers": admission_signers,
             "refused": g.refusals().iter().rev().take(MOST_REPLIES).collect::<Vec<_>>(),
         })
     }

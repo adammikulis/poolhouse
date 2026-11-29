@@ -10,7 +10,7 @@ use super::act::{Act, ActSig, SigKind};
 use super::keys::{AdminKey, Alg, Role};
 
 impl Node {
-    fn claim_person(&mut self, token: &str) -> Result<crate::identity::Holder> {
+    pub(crate) fn claim_person(&mut self, token: &str) -> Result<crate::identity::Holder> {
         let holder = self.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("A registered person session is needed.".into()))?;
         if self.asking.token != crate::identity::Tokens::key(token)
             || (crate::lineage::ENFORCED && !self.tokens.lineage_of(token).is_some_and(|bound| crate::lineage::shares(bound, &self.asking.peer.lineage()))) {
