@@ -33,10 +33,10 @@ def test_cli_lists_and_reads_task_with_fixed_actor(board):
 
 def test_mcp_claim_checkpoint_submit_and_pending_review_share_actual_board(board, monkeypatch):
     actor(monkeypatch, board.worker)
-    tools.workspace_task_claim(board.task['id'], board.allocation['allocation_id'])
-    tools.workspace_task_heartbeat(board.task['id'])
-    tools.workspace_task_checkpoint(board.task['id'], {'summary': 'Native replay collected'})
-    tools.workspace_task_submit(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
+    run = tools.workspace_task_claim(board.task['id'], board.allocation['allocation_id'])['id']
+    tools.workspace_task_heartbeat(board.task['id'], run)
+    tools.workspace_task_checkpoint(board.task['id'], run, 'checkpoint-1', {'summary': 'Native replay collected'})
+    tools.workspace_task_submit(board.task['id'], run, 'submit-1', {'artifacts': {'replay.json': 'a' * 64},
                                                    'checks': [{'name': 'Worker check', 'passed': True}]})
     assert tools.workspace_task(board.task['id'])['checkpoints'][0]['summary'] == 'Native replay collected'
     actor(monkeypatch, board.lead)
@@ -57,8 +57,8 @@ def test_mcp_cannot_self_review_or_claim_forged_resource(board, monkeypatch):
     with pytest.raises(Denied):
         tools.workspace_task_claim(board.task['id'], 'foreign-allocation')
     assert tools.workspace_task(board.task['id'])['state'] == 'queued'
-    tools.workspace_task_claim(board.task['id'], board.allocation['allocation_id'])
-    tools.workspace_task_submit(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
+    run = tools.workspace_task_claim(board.task['id'], board.allocation['allocation_id'])['id']
+    tools.workspace_task_submit(board.task['id'], run, 'submit-1', {'artifacts': {'replay.json': 'a' * 64},
                                                    'checks': [{'name': 'Worker check', 'passed': True}]})
     with pytest.raises(Denied):
         tools.workspace_task_review(board.task['id'], accepted())

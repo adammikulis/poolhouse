@@ -143,3 +143,45 @@ def test_task_parent_does_not_fall_back_after_authentication_refusal():
     agent = localagent.Agent('worker', 'qwen', identity='bound-worker')
     with pytest.raises(PermissionError, match='scratch session refused'):
         task_coding.TaskManager(None, session, None, agent)
+
+
+def test_native_task_saves_conversation_at_turn_boundaries(tmp_path, monkeypatch):
+    """Plumbing-only harness verifies persistence without invoking a model."""
+    project = tmp_path / 'project'
+    project.mkdir()
+    agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi')
+    monkeypatch.setattr(task_coding.work_reputation, 'brief_on', lambda _: '')
+    monkeypatch.setattr(task_coding.git, 'head', lambda _: 'a' * 40)
+    monkeypatch.setattr(task_coding, '_proposal', lambda *_: {'summary': 'plumbing only'})
+    class Manager:
+        def __init__(self, store, *_):
+            self.store = store
+        def _run(self, turn, conversation, _prompt):
+            turn.text = 'plumbing only response'
+            self.store.append(conversation.id, 'assistant', turn.text)
+    monkeypatch.setattr(task_coding, 'TaskManager', Manager)
+    boundaries = []
+    task = {'id': 'task', 'title': 'Queue', 'description': 'Implement', 'acceptance': []}
+    run = task_coding.Run(project, lambda: False, lambda _: None, lambda info, state: boundaries.append((info, state)))
+    result = task_coding.perform(owning_session(), tmp_path, agent, task, run)
+    assert result['summary'] == 'plumbing only'
+    assert [state['phase'] for _, state in boundaries] == ['running', 'turn_finished']
+    assert boundaries[0][1]['messages'][0]['role'] == 'user'
+    assert boundaries[1][1]['messages'][-1]['content'] == 'plumbing only response'
+    assert boundaries[1][1]['commit'] == 'a' * 40
+
+
+def test_completed_turn_recovers_its_proposal_without_rerunning_harness(tmp_path, monkeypatch):
+    """Plumbing-only recovery: the saved assistant text is used without a model."""
+    agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi')
+    monkeypatch.setattr(task_coding.git, 'head', lambda _: 'a' * 40)
+    monkeypatch.setattr(task_coding, '_proposal', lambda _agent, _task, _project, turn, _env: {'summary': turn.text})
+    state = {'phase': 'turn_finished', 'model': 'qwen', 'project': str(tmp_path), 'commit': 'a' * 40,
+             'messages': [{'role': 'user', 'content': 'work'}, {'role': 'assistant', 'content': 'finished'}],
+             'session': '', 'environment': 'test', 'settings': {'harness': 'pi'}}
+    result = task_coding.resume(agent, {'id': 'task'}, tmp_path, state)
+    assert result == {'summary': 'finished'}
+    with pytest.raises(ValueError, match='checkpoint'):
+        task_coding.resume(agent, {'id': 'task'}, tmp_path, {**state, 'phase': 'running'})
+    with pytest.raises(ValueError, match='checkpoint'):
+        task_coding.resume(agent, {'id': 'task'}, tmp_path, {**state, 'commit': 'different'})

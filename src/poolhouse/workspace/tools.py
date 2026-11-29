@@ -19,6 +19,7 @@ from poolhouse.workspace import (
     status_cli,
     task_integration,
     task_outcomes,
+    testruns,
     work_reputation,
 )
 from poolhouse.workspace.files import read_source
@@ -253,14 +254,14 @@ def workspace_task_heartbeat(id: str, run: str) -> dict[str, Any]:
     return Tasks(_session()).heartbeat(id, run)
 
 
-def workspace_task_checkpoint(id: str, value: dict[str, Any]) -> dict[str, Any]:
+def workspace_task_checkpoint(id: str, run: str, event_id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Save a bounded checkpoint for your active task."""
-    return Tasks(_session()).checkpoint(id, value)
+    return testruns.checkpoint(Tasks(_session()), id, run, event_id, value)
 
 
-def workspace_task_submit(id: str, value: dict[str, Any]) -> dict[str, Any]:
+def workspace_task_submit(id: str, run: str, event_id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Submit immutable artifact hashes and claimed checks for independent review."""
-    return Tasks(_session()).submit(id, value)
+    return testruns.submit(Tasks(_session()), id, run, event_id, value)
 
 
 def workspace_task_review(id: str, decision: dict[str, Any]) -> dict[str, Any]:

@@ -11,6 +11,7 @@ import harness_claims_kit as harness_claims
 import pytest
 from github_support import REPO, serve
 from node_kit import node_binary, workspace_node  # noqa: F401
+from task_events import submit
 from taskboard_kit import accepted, board as _board_fixture
 
 from poolhouse.board.tasks import Tasks
@@ -82,7 +83,7 @@ def project(board, tmp_path, monkeypatch, request):
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
     worktree = board.board.get(board.task['id'])['scope']
     source = Path(worktree['project'])
-    board.work.claim(board.task['id'], allocation['allocation_id'])
+    run = board.work.claim(board.task['id'], allocation['allocation_id'])['id']
     task_worktrees.activate(board.child, board.work.get(board.task['id']))
     if param == 'native_claims':
         harness_claims.reserve('Write', {'file_path': str(source / 'README.md')},
@@ -103,7 +104,7 @@ def project(board, tmp_path, monkeypatch, request):
                  for name in ('README.md', '.task.patch', '.task-report.md')}
     if param == 'wrong_artifact':
         artifacts['README.md'] = 'b' * 64
-    proposal = board.work.submit(board.task['id'],
+    proposal = submit(board.work, board.task['id'], run,
                                  {'summary': 'Native source is committed.', 'artifacts': artifacts,
                                   'checks': [{'name': 'Worker claim', 'passed': True}],
                                   'provenance': {'commit': repo.git(source, 'rev-parse', 'HEAD')}})

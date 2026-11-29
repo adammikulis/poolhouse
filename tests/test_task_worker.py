@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
+from task_events import block
 from taskboard_kit import board
 
 from poolhouse.workspace import (
@@ -26,7 +27,8 @@ def test_actual_board_assignment_proposal_and_no_repeat(board):
     allocation = task_worker.assigned(board.child, board.runner, slot_of(board))
     assert allocation['allocation_id'] == board.allocation['allocation_id'] and allocation['task'] == board.task['id']
 
-    def run(task, project, stopped, checkpoint):
+    def run(task, context):
+        project, _stopped, checkpoint, _boundary = context
         assert str(project) == str(Path(board.allocation['project']).resolve())
         checkpoint({'summary': 'Native tool completed', 'commit': 'a' * 40})
         return {'artifacts': {'result.md': 'a' * 64},
@@ -69,8 +71,8 @@ def test_scheduler_reallocates_queued_work_after_worker_restart(board):
 
 
 def test_scheduler_takes_the_next_task_and_an_older_blocked_one_is_not_retried(board):
-    board.work.claim(board.task['id'], board.allocation['allocation_id'])
-    board.work.block(board.task['id'], 'Prior task awaiting review')
+    run = board.work.claim(board.task['id'], board.allocation['allocation_id'])['id']
+    block(board.work, board.task['id'], run, 'Prior task awaiting review')
     later = board.board.create({**board.spec, 'source_key': 'current-project'})
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id)
     assert allocation['task'] == later['id']
@@ -111,3 +113,76 @@ def test_pi_worker_is_accepted_and_waits_for_a_allocation(board, monkeypatch, tm
     monkeypatch.setattr(task_worker.time, 'sleep', lambda _: stop.touch())
     task_worker.run(board.base, agent.name)
     assert la.status_of(board.base, agent.name)['state'] == 'stopped'
+
+
+def test_worker_replays_pending_events_before_looking_for_new_tasks(board, monkeypatch, tmp_path):
+    agent = la.load(board.base, 'native-worker')
+    la.save(board.base, replace(agent, harness='pi'))
+    stop = tmp_path / 'stop'
+    calls = []
+    monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
+    monkeypatch.setattr(task_worker.task_runtime, 'recover', lambda *_: calls.append('flush') or [])
+    monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
+    monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
+    monkeypatch.setattr(task_worker, 'assigned', lambda *_: calls.append('assigned'))
+    monkeypatch.setattr(task_worker.time, 'sleep', lambda _: stop.touch())
+    task_worker.run(board.base, agent.name)
+    assert calls == ['flush', 'assigned']
+
+
+def test_worker_exits_at_drain_boundary_before_taking_another_task(board, monkeypatch, tmp_path):
+    agent = la.load(board.base, 'native-worker')
+    la.save(board.base, replace(agent, harness='pi'))
+    stop = tmp_path / 'stop'
+    drain = tmp_path / 'drain'
+    drain.touch()
+    calls = []
+    monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
+    monkeypatch.setattr(task_worker.la, 'drain_file', lambda *_: drain, raising=False)
+    monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
+    monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
+    def assigned(*_):
+        calls.append('assigned')
+        stop.touch()
+        return None
+    monkeypatch.setattr(task_worker, 'assigned', assigned)
+    monkeypatch.setattr(task_worker.time, 'sleep', lambda _: None)
+    task_worker.run(board.base, agent.name)
+    assert not calls
+    assert la.status_of(board.base, agent.name)['state'] == 'stopped'
+
+
+def test_drain_arriving_during_selection_prevents_starting_that_task(board, monkeypatch, tmp_path):
+    agent = la.load(board.base, 'native-worker')
+    la.save(board.base, replace(agent, harness='pi'))
+    drain = tmp_path / 'drain'
+    monkeypatch.setattr(task_worker.la, 'drain_file', lambda *_: drain)
+    monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
+    monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
+    def assigned(*_):
+        drain.touch()
+        return {'task': board.task['id'], 'allocation_id': board.allocation['allocation_id'], 'allocations': []}
+    monkeypatch.setattr(task_worker, 'assigned', assigned)
+    monkeypatch.setattr(task_worker, '_verified', lambda *_: pytest.fail('started after drain'))
+    task_worker.run(board.base, agent.name)
+    assert board.board.get(board.task['id'])['state'] == 'queued'
+
+
+def test_a_drain_request_is_recorded_without_stopping_the_process(board):
+    from poolhouse.workspace import localstart
+
+    result = localstart.drain(board.base, 'native-worker')
+    assert result['state'] == 'draining'
+    assert la.drain_file(board.base, 'native-worker').exists()
+    assert not la.stop_file(board.base, 'native-worker').exists()
+
+
+def test_another_live_worker_cannot_recover_the_same_agents_work(board, monkeypatch, tmp_path):
+    from poolhouse.lock import Busy, only_one
+
+    path = la.folder(board.base) / 'native-worker.worker.lock'
+    stop = tmp_path / 'stop'
+    stop.touch()
+    monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
+    with only_one(path), pytest.raises(Busy):
+        task_worker.run(board.base, 'native-worker')

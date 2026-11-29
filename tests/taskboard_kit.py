@@ -9,7 +9,7 @@ from local_kit import build
 
 from poolhouse.board.tasks import Tasks
 from poolhouse.net import git
-from poolhouse.workspace import localagent as la, task_scheduler
+from poolhouse.workspace import localagent as la, task_scheduler, testruns
 
 MODEL = "qwen"
 
@@ -63,12 +63,13 @@ def board(workspace_node, monkeypatch, tmp_path):
 def proposed(kit, allocation=None, ident=None):
     """The worker claims the task and submits a proposal; the proposal."""
     ident = ident or kit.task['id']
-    kit.work.claim(ident, (allocation or kit.allocation)['allocation_id'])
-    return kit.work.submit(ident, {'artifacts': {'replay.json': 'a' * 64},
+    run = kit.work.claim(ident, (allocation or kit.allocation)['allocation_id'])['id']
+    testruns.submit(kit.work, ident, run, 'proposal-' + run, {'artifacts': {'replay.json': 'a' * 64},
                                    'checks': [{'name': 'Worker claims tests', 'passed': True}],
                                    'summary': 'Native replay proposed',
                                    'provenance': {'commit': 'abc123', 'environment': 'native-python',
                                                   'model': 'qwen', 'runtime': 'Agents SDK'}})
+    return kit.work.get(ident)['proposal']
 
 
 def accepted():

@@ -5,6 +5,7 @@ holds who may claim and who may review in each mode.
 """
 
 import pytest
+from task_events import submit
 from task_kit import accepted, board as _board_fixture, proposed
 
 from poolhouse.board import session as sessions
@@ -39,7 +40,7 @@ def test_promotion_keeps_in_flight_work_running(granted):
     run = granted.tasks(granted.worker).claim(granted.task['id'], granted.allocation['allocation_id'])['id']
     assert mode(granted, 'strict')['mode'] == 'strict'
     granted.tasks(granted.worker).heartbeat(granted.task['id'], run)
-    granted.tasks(granted.worker).submit(granted.task['id'], PROPOSAL)
+    submit(granted.tasks(granted.worker), granted.task['id'], run, PROPOSAL)
     assert granted.tasks(granted.lead).get(granted.task['id'])['state'] == 'review'
 
 

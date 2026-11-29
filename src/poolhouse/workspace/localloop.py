@@ -304,7 +304,7 @@ class Loop:
 
     def serve(self, idle: list[bool]) -> None:
         """Wait for messages and handle each, until stopped."""
-        while not self.stopped():
+        while not self.stopped() and not la.drain_file(self.base, self.agent.name).exists():
             if la.pause_file(self.base, self.agent.name).exists():
                 self.status.update(state="paused", detail="Queued tasks wait until resumed")
                 time.sleep(0.2)
@@ -316,7 +316,7 @@ class Loop:
             finally:
                 idle[0] = False
             for entry, row in found:
-                if self.stopped():
+                if self.stopped() or la.drain_file(self.base, self.agent.name).exists():
                     return
                 if la.pause_file(self.base, self.agent.name).exists():
                     break
@@ -327,7 +327,7 @@ class Loop:
     def wait(self, seconds: float) -> list[tuple[Entry, dict[str, Any]]]:
         """The next unread message, waiting up to ``seconds`` for it."""
         end = time.monotonic() + seconds
-        while not self.stopped():
+        while not self.stopped() and not la.drain_file(self.base, self.agent.name).exists():
             if found := self.fresh(1):
                 return found
             if time.monotonic() >= end:

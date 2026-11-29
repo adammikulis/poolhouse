@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
+from task_events import block
 from taskboard_kit import board as _board_fixture
 
 from poolhouse import worktreerules
@@ -33,9 +34,9 @@ def log_of(kit):
 
 @pytest.fixture
 def stopped(board, monkeypatch):
-    board.work.claim(board.task['id'], board.allocation['allocation_id'])
+    run = board.work.claim(board.task['id'], board.allocation['allocation_id'])['id']
     task_worktrees.activate(board.child, board.work.get(board.task['id']))
-    board.work.block(board.task['id'], 'Pending native task')
+    block(board.work, board.task['id'], run, 'Pending native task')
     monkeypatch.setattr(task_worktree_recovery, 'pid_exists', lambda pid: False)
     task_worktree_recovery.dematerialize(board.parent, board.base, board.task['id'], 'Worker stopped')
     board.target = worktreerules.checkouts(board.source)[1]

@@ -11,6 +11,7 @@ from poolhouse.board.client import NodeError
 from poolhouse.board.session import Session
 from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
+from poolhouse.lock import only_one
 from poolhouse.workspace import localagent as la, localloop, localslot, task_coding, task_runtime
 from poolhouse.workspace.task_scheduler import execution_config
 
@@ -38,12 +39,37 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
         raise Denied('the worker execution configuration changed after allocation')
 
 
+def _synchronize(s: Session, base: Path, status: la.Status, agent: la.Agent) -> bool:
+    try:
+        outcomes = task_runtime.recover(s, base, lambda task, project, state: task_coding.resume(agent, task, project, state))
+        if blocked := [row for row in outcomes if row.get('state') == 'recovery_blocked']:
+            status.update(recovery=blocked)
+        return True
+    except OSError:
+        status.update(state='offline', detail='Waiting to synchronize task results')
+        time.sleep(1)
+        return False
+
+
+def _next(s: Session, runner: la.Agent, slot: str) -> dict[str, Any] | None:
+    try:
+        return assigned(s, runner, slot)
+    except OSError:
+        return None
+
+
 def run(base: Path, name: str) -> None:
+    """Execute assigned tasks while holding the agent's local worker lock."""
+    with only_one(la.folder(base) / f'{la.check_name(name)}.worker.lock', wait=False):
+        _run(base, name)
+
+
+def _run(base: Path, name: str) -> None:
     """Execute assigned tasks until the worker's maintained stop flag is set."""
     status = la.Status(base, name)
     held, slot, keeper = None, '', contextlib.ExitStack()
     try:
-        while not la.stop_file(base, name).exists():
+        while not la.stop_file(base, name).exists() and not la.drain_file(base, name).exists():
             if la.pause_file(base, name).exists():
                 status.update(state='paused', detail='Project tasks wait until resumed')
                 time.sleep(1)
@@ -54,12 +80,16 @@ def run(base: Path, name: str) -> None:
             if agent.harness not in ('pi', 'claude'):
                 raise ValueError('project task work needs a supported coding harness')
             s = la.session_of(agent)
+            if not _synchronize(s, base, status, agent):
+                continue
             if held is None:
                 held = localloop.lease_model(agent)
                 slot = localslot.acquire(s, agent)
                 keeper.enter_context(localslot.kept(s, slot))
                 status.update(lease=held.lease, slot=slot)
-            allocation = assigned(s, agent, slot)
+            allocation = _next(s, agent, slot)
+            if la.drain_file(base, name).exists():
+                break
             if not allocation:
                 status.update(state='idle', detail='Waiting for a task assignment')
                 time.sleep(1)
@@ -67,9 +97,9 @@ def run(base: Path, name: str) -> None:
             status.update(state='working', detail='Executing project task', task=allocation['task'])
             _verified(agent, allocation)
 
-            def native(task, project, stopped, checkpoint, bound=(agent, s)):
+            def native(task, run, bound=(agent, s)):
                 runner, board = bound
-                return task_coding.perform(board, base, runner, task, task_coding.Run(project, stopped, checkpoint))
+                return task_coding.perform(board, base, runner, task, run)
 
             outcome = task_runtime.execute(s, base, allocation['task'], allocation['allocation_id'], native,
                                            stopped=lambda: la.stop_file(base, name).exists(),

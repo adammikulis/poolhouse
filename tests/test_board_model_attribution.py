@@ -1,6 +1,7 @@
 """Actor and exact execution views share independently reviewed outcomes."""
 
 import pytest
+from task_events import submit
 from task_kit import accepted, board as board_fixture, model_lease
 from test_board_task_credit import ledger as ledger_fixture, reviewed, session, standing
 
@@ -22,8 +23,8 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
     task = board.tasks(board.lead).create({**board.spec, 'source_key': 'second-model'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
     work = board.tasks(board.worker)
-    work.claim(task['id'], allocation['allocation_id'])
-    proposed = work.submit(task['id'], {
+    run = work.claim(task['id'], allocation['allocation_id'])['id']
+    proposed = submit(work, task['id'], run, {
         'artifacts': {'second.json': 'c' * 64}, 'checks': [{'name': 'Worker claims tests', 'passed': True}],
         'provenance': {'model': 'forged-model', 'runtime': 'forged-runtime'}})
     board.tasks(board.lead).review(task['id'], accepted())
@@ -70,13 +71,15 @@ def test_a_local_filename_and_a_claimed_artifact_or_runtime_are_not_promoted_to_
     lease = model_lease(board.node, board.worker, '/device/models/same.gguf')
     task = board.tasks(board.lead).create({**board.spec, 'source_key': 'local-file'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
-    board.tasks(board.worker).claim(task['id'], allocation['allocation_id'])
+    run = board.tasks(board.worker).claim(task['id'], allocation['allocation_id'])['id']
     with pytest.raises(Invalid, match='provenance'):
-        board.node.client.call('task_submit', board.node.board, board.worker.token, task=task['id'],
-                               artifacts={'local.json': 'e' * 64}, checks=[{'name': 'Worker claims tests', 'passed': True}],
-                               provenance={**claim, **forged})
+        board.node.client.call('task_event', board.node.board, board.worker.token, task=task['id'], run=run,
+                               event_id='forged-provenance', operation='submit', evidence={}, payload={
+                                   'artifacts': {'local.json': 'e' * 64},
+                                   'checks': [{'name': 'Worker claims tests', 'passed': True}],
+                                   'provenance': {**claim, **forged}})
     assert board.tasks(board.lead).get(task['id'])['state'] == 'working'
-    proposal = board.tasks(board.worker).submit(task['id'], {'artifacts': {'local.json': 'e' * 64},
+    proposal = submit(board.tasks(board.worker), task['id'], run, {'artifacts': {'local.json': 'e' * 64},
         'checks': [{'name': 'Worker claims tests', 'passed': True}], 'provenance': claim})
     assert proposal['claimed_provenance'] == claim
     seen = proposal['provenance']

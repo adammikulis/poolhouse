@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
+from task_events import submit
 from taskboard_kit import accepted, board, proposed
 
 from poolhouse.errors import Denied
@@ -108,8 +109,8 @@ def test_chat_assignment_review_finishes_without_git_scope(board):
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id)
     assert allocation['task'] == task['id']
     assert allocation['worker'] == board.worker_id
-    board.work.claim(task['id'], allocation['allocation_id'])
-    board.work.submit(task['id'], {
+    run = board.work.claim(task['id'], allocation['allocation_id'])['id']
+    submit(board.work, task['id'], run, {
         'artifacts': {'answer.txt': 'a' * 64},
         'checks': [{'name': 'Answer reviewed', 'passed': True}],
         'summary': 'Question answered',

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
+from task_events import block
 from taskboard_kit import board as _board_fixture
 
 from poolhouse import worktreerules
@@ -24,14 +25,14 @@ def claims_of(kit):
 
 def worker_takes(kit, allocation=None):
     """The worker claims its task and takes its checkout."""
-    kit.work.claim(kit.task['id'], (allocation or kit.allocation)['allocation_id'])
+    kit.run = kit.work.claim(kit.task['id'], (allocation or kit.allocation)['allocation_id'])['id']
     task_worktrees.activate(kit.child, kit.work.get(kit.task['id']))
 
 
 @pytest.fixture
 def inactive(board, monkeypatch):
     worker_takes(board)
-    board.work.block(board.task['id'], 'Native turn cancelled')
+    block(board.work, board.task['id'], board.run, 'Native turn cancelled')
     monkeypatch.setattr(recovery, 'pid_exists', lambda pid: False)
     return board
 
