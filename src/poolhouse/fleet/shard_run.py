@@ -21,7 +21,7 @@ from . import shard_box, shard_result, shard_tree
 
 GRACE_S = 30.0
 CUT_S = 2.0
-"""How long a cancelled run's output is waited for: a child it left behind may hold the pipe open, and the node ends it."""
+""How long to wait for output after a cancelled run."""
 POLL_S = 1.0
 MOST_LOG = 64 << 20
 """The output a runner may write before it is cancelled: a runaway test must not fill the disk."""

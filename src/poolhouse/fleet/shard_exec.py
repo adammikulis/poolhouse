@@ -3,14 +3,14 @@
 The node passes one folder. In it: ``spec.json`` (the job: tier, test files, time limit) and
 ``tree.tgz`` (the sender's tree, whose digest the node already checked). This process checks both
 again, unpacks the tree into a scratch checkout, runs the test runner there and writes
-``result.json``. It leads the process group the node kills, so the runner stays in it; SIGTERM or
-SIGINT cancels the run the way a time limit does.
+``result.json``. A byte on its private stdin requests cancellation, as do SIGTERM or SIGINT.
 """
 
 from __future__ import annotations
 
 import json
 import signal
+import sys
 import threading
 from pathlib import Path
 
@@ -28,12 +28,22 @@ def refuse(folder: Path, job: object, why: str) -> int:
     return REFUSED
 
 
+def watch_control(stream, cancel: threading.Event) -> None:
+    """Set cancellation when the executor receives a control byte."""
+    try:
+        if stream.read(1):
+            cancel.set()
+    except (OSError, ValueError):
+        pass
+
+
 def run(folder: str) -> int:
     """Run the job in ``folder``; the exit status of the run, or 70 when it was refused."""
     job_dir = Path(folder)
     cancel = threading.Event()
     for name in ("SIGTERM", "SIGINT"):
         signal.signal(getattr(signal, name), lambda *_: cancel.set())
+    threading.Thread(target=watch_control, args=(sys.stdin.buffer, cancel), name="shard-control", daemon=True).start()
     try:
         job = json.loads((job_dir / "spec.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

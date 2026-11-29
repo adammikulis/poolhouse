@@ -88,14 +88,14 @@ class Shards:
             got = self.call(device, "shard_status", id=shard_id)
             if got["state"] == "done":
                 return got["result"]
-            if got["state"] in ("failed", "cancelled"):
+            if got["state"] in ("failed", "cancelled", "unresolved"):
                 raise ShardError(f"shard {shard_id} {got['state']}: {got.get('error', '')}")
             if time.monotonic() > deadline:
                 self.cancel(device, shard_id)
-                raise ShardError(f"shard {shard_id} still running after {timeout_s:.0f}s; cancelled")
+                raise ShardError(f"shard {shard_id} still running after {timeout_s:.0f}s; cancellation requested")
             tick()
             time.sleep(poll_s)
 
     def cancel(self, device: str, shard_id: str) -> dict:
-        """Stop a shard on ``device`` and everything it started."""
+        """Request cancellation of a shard on ``device``."""
         return self.call(device, "shard_cancel", id=shard_id)
