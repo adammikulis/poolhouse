@@ -6,6 +6,10 @@
 # [[allow]]    one family of word may stay in the files a pattern names: it means something else there
 # [[token]]    one exact word is another library's name and stays everywhere
 
+[[token]]
+token = "createSocketPair"
+reason = "Android ParcelFileDescriptor SDK method for connected sockets; the platform method cannot be renamed"
+
 [[exclude]]
 path = "CHANGELOG.md"
 reason = "release notes keep the names a release had"
