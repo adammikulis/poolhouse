@@ -102,7 +102,7 @@ def test_land_pushes_opens_records_the_review_of_the_graded_commit_and_merges_on
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    said = cards_land.propose(root, "junk-card", "a-lead", shell=github)
+    said = cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert "pull request 7 is open and reviewed" in said
     assert ["git", "push", "origin", "refs/heads/delegate/run-1:refs/heads/delegate/run-1"] in github.asked
     [create] = [words for words in github.asked if words[1:3] == ["pr", "create"]]
@@ -110,16 +110,16 @@ def test_land_pushes_opens_records_the_review_of_the_graded_commit_and_merges_on
     [review] = [words for words in github.asked if words[0] == sys.executable]
     assert review[2:6] == ["7", commit, "--verdict", "accept"] and "the file is gone" in review[-1] and "exit 0" in review[-1]
     assert landing(root)["state"] == "checks"
-    assert cards_land.advance(root, shell=github) == ["card junk-card: pull request 7 checks: waiting for gates"]
+    assert cards_land.advance(root, call=github) == ["card junk-card: pull request 7 checks: waiting for gates"]
     assert not [words for words in github.asked if words[1:3] == ["pr", "merge"]], "nothing merges before the checks pass"
     github.checks[0]["bucket"] = "pass"
-    [moved] = cards_land.advance(root, shell=github)
+    [moved] = cards_land.advance(root, call=github)
     assert moved.startswith("card junk-card: pull request 7 merged") and landing(root)["merged"] == "f" * 40
     [merge] = [words for words in github.asked if words[1:3] == ["pr", "merge"]]
     assert merge == ["gh", "pr", "merge", "7", "--merge", "--delete-branch", "--match-head-commit", commit], "the exact command, never --admin"
     sync = [words for words in github.asked if words[0] == sys.executable and words[1].endswith("primary_sync.py")]
     assert sync == [[sys.executable, str(root / "scripts" / "primary_sync.py"), "--dev", "dev", "--sha", "f" * 40]]
-    assert cards_land.advance(root, shell=github) == [], "a merged card is done"
+    assert cards_land.advance(root, call=github) == [], "a merged card is done"
 
 
 @pytest.mark.parametrize(("change", "why"), [({"checks": [{"name": "gates", "bucket": "fail"}]}, "required check(s) failed: gates"),
@@ -129,10 +129,10 @@ def test_a_failed_check_a_moved_head_or_a_closed_request_lands_nothing_and_waits
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    cards_land.propose(root, "junk-card", "a-lead", shell=github)
+    cards_land.propose(root, "junk-card", "a-lead", call=github)
     for name, value in change.items():
         setattr(github, name, value)
-    [moved] = cards_land.advance(root, shell=github)
+    [moved] = cards_land.advance(root, call=github)
     assert why in moved and landing(root)["state"] == "failed"
     assert not [words for words in github.asked if words[1:3] == ["pr", "merge"]]
     assert any("did not land" in line and why in line for line in cards_run.needs(root)), cards_run.needs(root)
@@ -143,10 +143,10 @@ def test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed(accepted)
     github = GitHub()
     git(root, "branch", "-f", "delegate/run-1", work(root, commit, {"more.txt": "more"}))
     with pytest.raises(ValueError, match="a new commit needs a new grade"):
-        cards_land.propose(root, "junk-card", "a-lead", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", call=github)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state="review"))
     with pytest.raises(ValueError, match="accepts it before it lands"):
-        cards_land.propose(root, "junk-card", "a-lead", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert [words[0] for words in github.asked] == ["git"], "nothing was pushed or opened"
 
 
@@ -155,7 +155,7 @@ def test_the_review_is_recorded_only_by_the_lead_whose_checked_grade_accepted_th
     github = GitHub()
     github.head = commit
     with pytest.raises(ValueError, match="the lead that accepted the work lands it"):
-        cards_land.propose(root, "junk-card", "another-lead", shell=github)
+        cards_land.propose(root, "junk-card", "another-lead", call=github)
     assert github.asked == [], "nothing was pushed, opened or reviewed"
 
 
@@ -164,7 +164,7 @@ def test_a_refused_review_leaves_the_card_unlanded(accepted):
     github = GitHub()
     github.head, github.review_refuses = commit, "lead-review: a-lead is an author of this pull request"
     with pytest.raises(ValueError, match="is an author"):
-        cards_land.propose(root, "junk-card", "a-lead", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert landing(root) == {}
 
 
@@ -175,7 +175,7 @@ def test_cards_land_is_one_command_that_returns_when_it_merged(accepted, monkeyp
     github.checks[0]["bucket"] = "pass"
     monkeypatch.setattr(cards_cli, "_leads", lambda _action: None)
     monkeypatch.setattr(cards_cli, "_me", lambda _root: "a-lead")
-    assert cards_cli.land(root, "junk-card", sleep=lambda _s: None, shell=github) == 0
+    assert cards_cli.land(root, "junk-card", sleep=lambda _s: None, call=github) == 0
     heard = capsys.readouterr().out
     assert "reviewed at" in heard and "merged" in heard and landing(root)["state"] == "merged"
 
@@ -195,7 +195,7 @@ def proposed(root: Path, commit: str, checks: str = "pass") -> GitHub:
     """The accepted work proposed by `a-lead`: its pull request is open and reviewed, and its other required check stands at ``checks``."""
     github = GitHub()
     github.head = commit
-    cards_land.propose(root, "junk-card", "a-lead", shell=github)
+    cards_land.propose(root, "junk-card", "a-lead", call=github)
     github.checks[0]["bucket"] = checks
     return github
 
@@ -254,7 +254,7 @@ def test_a_retried_card_lands_its_new_work_and_never_the_pull_request_it_discard
     cards_run.step(root, Computer().host())
     assert "accepted" in graded(root, "a-lead", "correct", name="run-2")
     github.checks[0]["bucket"] = "pass"
-    assert cards_cli.land(root, "junk-card", sleep=once(lambda: None), shell=github) == 0
+    assert cards_cli.land(root, "junk-card", sleep=once(lambda: None), call=github) == 0
     assert ["git", "push", "origin", "refs/heads/delegate/run-2:refs/heads/delegate/run-2"] in github.asked
     assert [(words[3], words[-1]) for words in merges(github)] == [("8", new)] and new != old
 
@@ -272,7 +272,7 @@ def test_only_the_landing_of_the_work_the_card_holds_now_is_merged(accepted, cha
     root, commit = accepted
     github = proposed(root, commit)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(change))
-    assert cards_land.advance(root, shell=github) == [] and merges(github) == []
+    assert cards_land.advance(root, call=github) == [] and merges(github) == []
     assert any("accepted; `poolhouse-delegate cards land junk-card`" in line for line in cards_run.needs(root)), cards_run.needs(root)
 
 
@@ -283,13 +283,13 @@ def test_a_leads_lower_grade_withdraws_a_proposed_landing(accepted, verdict, che
     told = graded(root, "another-lead", verdict, checked=checked)
     assert "rejected" in told and "pull request 7" in told
     assert entry(root)["state"] == "" and landing(root) == {} and entry(root)["reasons"] == [f"{verdict}: as it was read"]
-    assert cards_land.advance(root, shell=github) == [] and merges(github) == []
+    assert cards_land.advance(root, call=github) == [] and merges(github) == []
 
 
 def test_a_lower_grade_after_the_merge_withdraws_nothing_and_says_so(accepted):
     root, commit = accepted
     github = proposed(root, commit)
-    cards_land.advance(root, shell=github)
+    cards_land.advance(root, call=github)
     told = graded(root, "a-lead", "wrong")
     assert "has merged" in told and entry(root)["state"] == "accepted" and landing(root)["state"] == "merged"
 
@@ -303,12 +303,12 @@ def test_a_held_project_lands_nothing_until_it_is_released_again(accepted, lead,
     else:
         held(root)
     host = Computer().host()
-    host.land = lambda project: cards_land.advance(project, shell=github)
+    host.land = lambda project: cards_land.advance(project, call=github)
     assert cards_run.step(root, host)[0] == "held" and merges(github) == [], "the runner lands nothing either"
     with pytest.raises(ValueError, match="held"):
-        cards_cli.land(root, "junk-card", sleep=once(lambda: None), shell=github)
+        cards_cli.land(root, "junk-card", sleep=once(lambda: None), call=github)
     release(root, stated=stated)
-    [moved] = cards_land.advance(root, shell=github)
+    [moved] = cards_land.advance(root, call=github)
     assert "merged" in moved and len(merges(github)) == 1
 
 
@@ -317,7 +317,7 @@ def test_nothing_is_proposed_while_the_cards_are_held(accepted):
     held(root)
     github = GitHub()
     with pytest.raises(ValueError, match="held"):
-        cards_land.propose(root, "junk-card", "a-lead", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert github.asked == []
 
 
@@ -325,7 +325,7 @@ def test_cards_land_stops_waiting_when_the_cards_are_held(accepted, lead, capsys
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    assert cards_cli.land(root, "junk-card", sleep=once(lambda: held(root)), shell=github) == 1
+    assert cards_cli.land(root, "junk-card", sleep=once(lambda: held(root)), call=github) == 1
     assert "held" in capsys.readouterr().out and merges(github) == []
 
 
@@ -336,10 +336,10 @@ def test_cards_land_ends_when_the_runner_merged_and_dropped_the_card_it_waits_fo
 
     def runner() -> None:
         github.checks[0]["bucket"] = "pass"
-        cards_land.advance(root, shell=github)
+        cards_land.advance(root, call=github)
         dropped(root)   # its listing, after the merged change deleted the card's file
 
-    assert cards_cli.land(root, "junk-card", sleep=once(runner), shell=github) == 0
+    assert cards_cli.land(root, "junk-card", sleep=once(runner), call=github) == 0
     assert "pull request 7 merged" in capsys.readouterr().out and len(merges(github)) == 1
 
 
@@ -348,7 +348,7 @@ def test_cards_land_ends_when_the_landing_it_waits_for_is_withdrawn(accepted, le
     root, commit = accepted
     github = GitHub()
     github.head = commit
-    assert cards_cli.land(root, "junk-card", sleep=once(lambda: gone(root)), shell=github) == 1
+    assert cards_cli.land(root, "junk-card", sleep=once(lambda: gone(root)), call=github) == 1
     assert "no longer lands pull request 7" in capsys.readouterr().out and merges(github) == []
 
 
@@ -357,7 +357,7 @@ def test_a_card_dropped_while_it_is_advanced_ends_nothing(accepted, during):
     root, commit = accepted
     github = proposed(root, commit)
     github.meanwhile[during] = lambda: dropped(root)
-    moved = cards_land.advance(root, shell=github)
+    moved = cards_land.advance(root, call=github)
     assert entry(root) == {}, "what was dropped is not written back"
     assert len(merges(github)) == (during == "pr merge") and ["merged" in line for line in moved] == [True] * len(merges(github))
 
@@ -368,7 +368,7 @@ def test_a_landing_withdrawn_while_its_checks_are_read_is_not_merged(accepted, l
     root, commit = accepted
     github = proposed(root, commit)
     github.meanwhile["pr checks"] = lambda: withdrawn(root)
-    assert cards_land.advance(root, shell=github) == [] and merges(github) == []
+    assert cards_land.advance(root, call=github) == [] and merges(github) == []
     assert landing(root).get("state", "checks") == "checks", "nothing says it merged or failed"
 
 
@@ -382,7 +382,7 @@ def test_work_that_changes_while_it_is_proposed_gets_no_landing(accepted, during
     github.head = commit
     github.meanwhile[during] = lambda: changed(root)
     with pytest.raises(ValueError, match="changed while"):
-        cards_land.propose(root, "junk-card", "a-lead", shell=github)
+        cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert not entry(root).get("landing")
     assert len([words for words in github.asked if words[0] == sys.executable]) == (during == "lead-review"), "no review of withdrawn work"
 
@@ -392,7 +392,7 @@ def test_a_pull_request_retargeted_away_from_the_development_branch_is_not_merge
     root, commit = accepted
     github = proposed(root, commit)
     github.base, github.state, github.merged = "main", state, "f" * 40 if state == "MERGED" else ""
-    [moved] = cards_land.advance(root, shell=github)
+    [moved] = cards_land.advance(root, call=github)
     assert "targets main, not the development branch dev" in moved and landing(root)["state"] == "failed"
     assert merges(github) == [] and not [words for words in github.asked if words[0] == sys.executable and "primary_sync" in words[1]]
 
@@ -403,9 +403,9 @@ def test_a_second_leads_accept_neither_takes_the_work_over_nor_blocks_the_first(
     github.head = commit
     told = graded(root, "another-lead", "correct")
     with pytest.raises(ValueError, match="the lead that accepted the work lands it"):
-        cards_land.propose(root, "junk-card", "another-lead", shell=github)
+        cards_land.propose(root, "junk-card", "another-lead", call=github)
     assert github.asked == [] and "accepted by a-lead" in told
-    cards_land.propose(root, "junk-card", "a-lead", shell=github)
+    cards_land.propose(root, "junk-card", "a-lead", call=github)
     [review] = [words for words in github.asked if words[0] == sys.executable]
     assert "Graded correct by a-lead: the file is gone" in review[-1], "the first lead's own grade is its review"
 
@@ -415,4 +415,4 @@ def test_another_lead_takes_an_accept_over_once_the_lead_that_gave_it_has_ended(
     github = GitHub()
     github.head = commit
     assert "accepted" in graded(root, "another-lead", "correct", gone={"a-lead"})
-    assert "reviewed at" in cards_land.propose(root, "junk-card", "another-lead", shell=github)
+    assert "reviewed at" in cards_land.propose(root, "junk-card", "another-lead", call=github)

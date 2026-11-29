@@ -85,19 +85,19 @@ def _same(entry: dict[str, Any], ident: str, work: tuple[str, str, str], number:
                          "it, so close it")
 
 
-def _number(root: Path, branch: str, dev: str, text: tuple[str, str], shell: Run) -> str:
+def _number(root: Path, branch: str, dev: str, text: tuple[str, str], call: Run) -> str:
     """The open pull request of ``branch`` into ``dev``, opened with the title and description ``text`` when there is none."""
-    code, said = shell(["gh", "pr", "list", "--head", branch, "--base", dev, "--state", "open", "--json", "number"], root)
+    code, said = call(["gh", "pr", "list", "--head", branch, "--base", dev, "--state", "open", "--json", "number"], root)
     found = json.loads(said) if code == 0 and said.startswith("[") else []
     if found:
         return str(found[0]["number"])
-    code, said = shell(["gh", "pr", "create", "--base", dev, "--head", branch, "--title", text[0], "--body", text[1]], root)
+    code, said = call(["gh", "pr", "create", "--base", dev, "--head", branch, "--title", text[0], "--body", text[1]], root)
     if code:
         raise ValueError(f"the pull request of {branch} was not opened: {_first(said)}")
     return said.strip().rstrip("/").rsplit("/", 1)[-1]
 
 
-def propose(root: Path, ident: str, reviewer: str, *, shell: Run = run) -> str:
+def propose(root: Path, ident: str, reviewer: str, *, call: Run = run) -> str:
     """Push the accepted work of card ``ident``, open its pull request and record the review of its commit by ``reviewer``, the session this runs
     in, which must be the one whose checked grade accepted it; what was done, as a sentence. The card is then `landing` until `advance` merges
     it."""
@@ -107,21 +107,21 @@ def propose(root: Path, ident: str, reviewer: str, *, shell: Run = run) -> str:
     card = next((each for each in cards.load(root)[0] if each.id == ident), None)
     if card is None or not branch or not commit:
         raise ValueError(f"card {ident} has no branch and commit to land")
-    code, tip = shell(["git", "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"], root)
+    code, tip = call(["git", "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"], root)
     if code or tip.strip() != commit:
         raise ValueError(f"branch {branch} is at {tip.strip()[:12] or 'nothing'}, not the graded {commit[:12]}: a new commit needs a new grade")
     dev = devbranch.development_branch(root)
-    code, said = shell(["git", "push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"], root)
+    code, said = call(["git", "push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"], root)
     if code:
         raise ValueError(f"{branch} was not pushed: {_first(said)}")
     rec = store.load(name)
-    number = _number(root, branch, dev, (f"card {card.id}: {card.title}", body(card, name, rec.model if rec else "")), shell)
+    number = _number(root, branch, dev, (f"card {card.id}: {card.title}", body(card, name, rec.model if rec else "")), call)
     review = root / "scripts" / "lead-review"
     if not review.is_file():
         raise ValueError(f"pull request {number} is open; this project has no scripts/lead-review to record the review with")
     work = (name, commit, reviewer)
     _same(cards_ledger.read(root)["cards"].get(ident) or {}, ident, work, number)   # no review is recorded of work withdrawn since
-    code, said = shell([sys.executable, str(review), number, commit, "--verdict", "accept", "--note", reviewed], root)
+    code, said = call([sys.executable, str(review), number, commit, "--verdict", "accept", "--note", reviewed], root)
     if code:
         raise ValueError(f"the review of pull request {number} was not recorded: {_first(said)}")
 
@@ -134,9 +134,9 @@ def propose(root: Path, ident: str, reviewer: str, *, shell: Run = run) -> str:
     return f"card {ident}: pull request {number} is open and reviewed at {commit[:12]}; it merges when its required checks pass"
 
 
-def _checks(root: Path, number: str, shell: Run) -> tuple[str, str]:
+def _checks(root: Path, number: str, call: Run) -> tuple[str, str]:
     """``(pass | wait | fail, why)`` of the required checks of pull request ``number``."""
-    code, said = shell(["gh", "pr", "checks", number, "--required", "--json", "name,bucket"], root)
+    code, said = call(["gh", "pr", "checks", number, "--required", "--json", "name,bucket"], root)
     try:
         found = json.loads(said) if said.startswith("[") else []
     except ValueError:
@@ -150,35 +150,35 @@ def _checks(root: Path, number: str, shell: Run) -> tuple[str, str]:
     return "pass", ""
 
 
-def _after(root: Path, merged: str, shell: Run) -> str:
+def _after(root: Path, merged: str, call: Run) -> str:
     """Bring the primary checkout up to ``merged`` and, when this project is the one the runtime is built from, start that build: what came of
     each. The runner then runs the new code by itself (`poolhouse.cards_keep.code`)."""
     said = []
     sync = root / "scripts" / "primary_sync.py"
     if sync.is_file():
-        said.append(_first(shell([sys.executable, str(sync), "--dev", devbranch.development_branch(root), "--sha", merged], root)[1]))
+        said.append(_first(call([sys.executable, str(sync), "--dev", devbranch.development_branch(root), "--sha", merged], root)[1]))
     primary = runtime_trust.recorded_primary()
     if primary is not None and primary.resolve() == root.resolve():
-        code, out = shell([sys.executable, "-I", "-m", "poolhouse.runtime_cli", "ensure", "--background"], root)
+        code, out = call([sys.executable, "-I", "-m", "poolhouse.runtime_cli", "ensure", "--background"], root)
         said.append(_first(out) if code == 0 else f"the runtime build did not start: {_first(out)}")
     return "; ".join(said)
 
 
-def merged(root: Path, number: str, shell: Run) -> bool:
+def merged(root: Path, number: str, call: Run) -> bool:
     """Whether GitHub says pull request ``number`` has merged; False when it cannot be asked."""
-    code, said = shell(["gh", "pr", "view", number, "--json", "state"], root)
+    code, said = call(["gh", "pr", "view", number, "--json", "state"], root)
     try:
         return code == 0 and json.loads(said).get("state") == "MERGED"
     except ValueError:
         return False
 
 
-def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], shell: Run) -> dict[str, Any]:
+def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], call: Run) -> dict[str, Any]:
     """What becomes of ``landing``, which is merged only while ``stands`` says so at the moment the merge is asked."""
     number, commit = str(landing["pr"]), str(landing["commit"])
-    state, why = _checks(root, number, shell)
+    state, why = _checks(root, number, call)
     # read after the checks, so the base and the head are as they stand when the merge is asked
-    code, said = shell(["gh", "pr", "view", number, "--json", "state,headRefOid,baseRefName,mergeCommit"], root)
+    code, said = call(["gh", "pr", "view", number, "--json", "state,headRefOid,baseRefName,mergeCommit"], root)
     if code:
         return {**landing, "why": f"pull request {number} could not be read: {_first(said)}"}
     found, dev = json.loads(said), devbranch.development_branch(root)
@@ -186,7 +186,7 @@ def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], s
         return {**landing, "state": "failed", "why": f"pull request {number} targets {found.get('baseRefName')}, not the development branch {dev}"}
     if found.get("state") == "MERGED":
         done = str((found.get("mergeCommit") or {}).get("oid") or "")
-        return {**landing, "state": "merged", "merged": done, "why": _after(root, done, shell)}
+        return {**landing, "state": "merged", "merged": done, "why": _after(root, done, call)}
     if found.get("state") != "OPEN":
         return {**landing, "state": "failed", "why": f"pull request {number} is {str(found.get('state')).lower()}"}
     if found.get("headRefOid") != commit:
@@ -196,13 +196,13 @@ def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], s
         return {**landing, "state": "failed" if state == "fail" else "checks", "why": why}
     if not stands():
         return landing
-    code, said = shell(["gh", "pr", "merge", number, "--merge", "--delete-branch", "--match-head-commit", commit], root)
-    again, view = shell(["gh", "pr", "view", number, "--json", "state,mergeCommit"], root)
+    code, said = call(["gh", "pr", "merge", number, "--merge", "--delete-branch", "--match-head-commit", commit], root)
+    again, view = call(["gh", "pr", "view", number, "--json", "state,mergeCommit"], root)
     found = json.loads(view) if again == 0 else {}
     if found.get("state") != "MERGED":   # a branch a worktree still holds is not deleted locally, and the merge is still done
         return {**landing, "why": f"the merge of pull request {number} was refused: {_first(said)}" if code else "merged; GitHub has not said so yet"}
     done = str((found.get("mergeCommit") or {}).get("oid") or "")
-    return {**landing, "state": "merged", "merged": done, "why": _after(root, done, shell)}
+    return {**landing, "state": "merged", "merged": done, "why": _after(root, done, call)}
 
 
 def _stands(root: Path, ident: str, landing: dict[str, Any]) -> bool:
@@ -224,7 +224,7 @@ def _moved(root: Path, ident: str, was: dict[str, Any], came: dict[str, Any]) ->
     return bool(cards_ledger.edit(root, change))
 
 
-def advance(root: Path, *, shell: Run = run) -> list[str]:
+def advance(root: Path, *, call: Run = run) -> list[str]:
     """Carry on each card of ``root`` whose reviewed pull request waits: merge it once its required checks pass, then bring the checkout and the
     runtime up to it. Nothing moves while the cards are held. A sentence for each that moved; a failure stays on the card, where `needs` shows
     it to a lead."""
@@ -237,7 +237,7 @@ def advance(root: Path, *, shell: Run = run) -> list[str]:
         if landing.get("state") != "checks":
             continue
         try:
-            came = _advanced(root, landing, functools.partial(_stands, root, ident, landing), shell)
+            came = _advanced(root, landing, functools.partial(_stands, root, ident, landing), call)
         except (OSError, ValueError, KeyError) as why:
             came = {**landing, "why": str(why)}
         # a merge is said even when the card was dropped meanwhile: it happened

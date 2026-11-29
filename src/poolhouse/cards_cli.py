@@ -201,7 +201,7 @@ def _retry(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float], None] = time.sleep, shell: cards_land.Run = cards_land.run) -> int:
+def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float], None] = time.sleep, call: cards_land.Run = cards_land.run) -> int:
     """Land card ``ident``'s accepted work (`cards_land.propose`), then wait up to `LAND_WAIT_S` for it to merge, saying each move; 1 when it did
     not land, with why. The wait ends too when the cards are held or the landing is no longer the card's."""
     _leads("landing a card")
@@ -212,17 +212,17 @@ def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float],
         raise ValueError(f"the cards are held, so nothing lands: {why}")
     landing = cards_ledger.landing(ledger["cards"].get(ident) or {})
     if landing.get("state") not in ("checks", "merged"):
-        say(cards_land.propose(root, ident, lead, shell=shell))
+        say(cards_land.propose(root, ident, lead, call=call))
         landing = cards_ledger.landing(cards_ledger.read(root)["cards"].get(ident) or {})
     number = str(landing.get("pr") or "")
     end = time.monotonic() + (0 if once else LAND_WAIT_S)
     while True:
-        for line in cards_land.advance(root, shell=shell):
+        for line in cards_land.advance(root, call=call):
             say(line)
         ledger = cards_ledger.read(root)
         landing = cards_ledger.landing(ledger["cards"].get(ident) or {})
         if str(landing.get("pr") or "") != number or not landing:
-            return _gone(root, ident, number, shell)
+            return _gone(root, ident, number, call)
         if landing.get("state") in ("merged", "failed"):
             break
         if why := cards.held(root, ledger):
@@ -237,10 +237,10 @@ def land(root: Path, ident: str, *, once: bool = False, sleep: Callable[[float],
     return 1 if landing.get("state") == "failed" else 0
 
 
-def _gone(root: Path, ident: str, number: str, shell: cards_land.Run) -> int:
+def _gone(root: Path, ident: str, number: str, call: cards_land.Run) -> int:
     """What `land` says of pull request ``number`` that card ``ident`` no longer waits with: it merged and the runner settled the card, or it was
     withdrawn."""
-    done = bool(number) and cards_land.merged(root, number, shell)
+    done = bool(number) and cards_land.merged(root, number, call)
     cards_run.listing(root)
     if done:
         say(f"card {ident}: pull request {number} merged, and the card is settled")
