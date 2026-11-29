@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, WaitForSingleObject,
-    DETACHED_PROCESS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, WaitForSingleObject, DETACHED_PROCESS,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
 pub struct Supervisor {
@@ -15,11 +15,11 @@ pub struct Supervisor {
     pub helper: OwnedProcess,
     pub control: Stream,
     pub result: Stream,
-    _directory: PrivateDirectory,
+    _directory: Rendezvous,
 }
 
-struct PrivateDirectory(PathBuf);
-impl Drop for PrivateDirectory {
+pub struct Rendezvous(PathBuf);
+impl Drop for Rendezvous {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir(&self.0);
     }
@@ -37,6 +37,12 @@ fn creation_time(handle: HANDLE) -> io::Result<u64> {
         return Err(io::Error::last_os_error());
     }
     Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
+impl Supervisor {
+    pub fn into_parts(self) -> (OwnedProcess, Stream, Stream, Rendezvous) {
+        (self.helper, self.control, self.result, self._directory)
+    }
 }
 
 /// Start the current executable as a helper. Builder inputs are rendezvous
@@ -64,7 +70,7 @@ pub fn start(
     let endpoint: PathBuf = root.join(format!("supervisor-{name}"));
     // Exclusive creation under an owner-only parent preserves inherited privacy.
     std::fs::create_dir(&endpoint)?;
-    let directory = PrivateDirectory(endpoint.clone());
+    let directory = Rendezvous(endpoint.clone());
     let listener = Listener::bind(&endpoint).map_err(|e| io::Error::other(e.to_string()))?;
     // SAFETY: the pseudo-handle refers to this process.
     let node_created = creation_time(unsafe { GetCurrentProcess() })?;
@@ -200,11 +206,59 @@ mod tests {
             .unwrap();
         let (mut control, mut result) = connect(Path::new(&endpoint), pid, created).unwrap();
         result.write_all(b"ready").unwrap();
+        if std::env::var_os("POOLHOUSE_TEST_STALL").is_some() {
+            std::thread::sleep(Duration::from_secs(30));
+            return;
+        }
         let mut command = [0u8; 1];
         control.read_exact(&mut command).unwrap();
         assert_eq!(command, [b'x']);
         result.write_all(b"done").unwrap();
     }
+    #[test]
+    fn owned_job_cancellation_unblocks_a_stalled_request_writer() {
+        let temp = tempfile::tempdir().unwrap();
+        sys::private_dir(temp.path()).unwrap();
+        let supervisor = start(
+            temp.path(),
+            |endpoint, pid, created| {
+                let mut spec = Launch::new(OsString::new()).cwd(temp.path()).args([
+                    "--exact",
+                    "windows_supervisor::tests::helper",
+                    "--nocapture",
+                ]);
+                for (key, value) in [
+                    (
+                        "POOLHOUSE_TEST_SUPERVISOR_PIPE",
+                        endpoint.as_os_str().to_owned(),
+                    ),
+                    ("POOLHOUSE_TEST_SUPERVISOR_PID", pid.to_string().into()),
+                    (
+                        "POOLHOUSE_TEST_SUPERVISOR_CREATED",
+                        created.to_string().into(),
+                    ),
+                    ("POOLHOUSE_TEST_STALL", "1".into()),
+                ] {
+                    spec.env.push((key.into(), Some(value)));
+                }
+                spec
+            },
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let (mut process, mut control, mut result, _directory) = supervisor.into_parts();
+        let mut ready = [0; 5];
+        result.read_exact(&mut ready).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let _ = tx.send(control.write_all(&vec![0; 1024 * 1024]));
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        process.cancel().unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
+        writer.join().unwrap();
+    }
+
     #[test]
     fn rejects_reused_server_identity_before_connecting() {
         let time = creation_time(unsafe { GetCurrentProcess() }).unwrap();

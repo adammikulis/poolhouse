@@ -53,6 +53,9 @@ pub mod owned_process;
 #[cfg(unix)]
 pub mod review_helper;
 #[cfg(windows)]
+#[path = "review_helper_windows.rs"]
+pub mod review_helper;
+#[cfg(windows)]
 pub mod windows_supervisor;
 pub mod notice;
 pub mod join_code;
