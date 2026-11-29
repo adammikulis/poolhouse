@@ -49,8 +49,7 @@ impl ReviewCancel {
         let mut state = self.0.lock().map_err(|_| io::Error::other("review control lock poisoned"))?;
         if state.completed { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "review already completed")); }
         state.cancelled = true;
-        let _ = state.stream.shutdown(Shutdown::Write);
-        Ok(())
+        state.stream.shutdown(Shutdown::Write)
     }
 }
 
@@ -70,6 +69,7 @@ impl ReviewHelper {
         if size > 32_768 { return Err(io::Error::new(io::ErrorKind::InvalidInput, "review launch is too large")); }
         let request = serde_json::to_vec(&Request { launch, input: input.to_vec() })?;
         let (parent, child) = UnixStream::pair()?;
+        parent.set_write_timeout(Some(Duration::from_secs(10)))?;
         let reader = parent.try_clone()?;
         let child_fd: OwnedFd = child.into();
         let mut command = Command::new(node_binary.as_ref());
@@ -125,6 +125,7 @@ fn capture(mut reader: Box<dyn Read + Send>, cancelled: Arc<AtomicBool>) -> std:
 
 fn run(request: Request, cancelled: Arc<AtomicBool>) -> io::Result<ReviewResult> {
     if request.input.len() > MAX_CONTENT { return Err(io::Error::new(io::ErrorKind::InvalidInput, "review request is too large")); }
+    if cancelled.load(Ordering::Acquire) { return Err(io::Error::new(io::ErrorKind::Interrupted, "review cancelled before launch")); }
     let mut process = OwnedProcess::spawn(request.launch)?;
     let mut stdin = process.take_stdin().ok_or_else(|| io::Error::other("review stdin unavailable"))?;
     let stdout = process.take_stdout().ok_or_else(|| io::Error::other("review stdout unavailable"))?;
@@ -162,7 +163,9 @@ pub fn helper_main() -> io::Result<()> {
     // SAFETY: this dedicated helper owns stdin, which is the private connected socket.
     let mut control = unsafe { UnixStream::from_raw_fd(0) };
     let mut result = control.try_clone()?;
+    control.set_read_timeout(Some(Duration::from_secs(10)))?;
     let request: Request = serde_json::from_slice(&read_frame(&mut control)?)?;
+    control.set_read_timeout(None)?;
     let cancelled = Arc::new(AtomicBool::new(false));
     let signal = cancelled.clone();
     std::thread::spawn(move || {

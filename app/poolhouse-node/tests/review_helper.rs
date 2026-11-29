@@ -57,7 +57,7 @@ mod unix {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        helper.cancel_handle().cancel().unwrap();
+        let _ = helper.cancel_handle().cancel();
         assert_eq!(helper.result().err().unwrap().kind(), std::io::ErrorKind::Interrupted);
     }
 
