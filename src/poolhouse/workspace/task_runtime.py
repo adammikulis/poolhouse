@@ -103,18 +103,44 @@ def _fresh(tasks: Tasks, task: dict, run_id: str) -> dict[str, Any]:
     return result
 
 
+def _orphaned(outgoing: Delivery, view: dict, seen: set[tuple[str, str]]) -> list[dict[str, Any]]:
+    results = []
+    local = view.get('local_device')
+    if not isinstance(local, str) or not local:
+        return results
+    for task in view.get('tasks', []):
+        lease = task.get('lease') or {}
+        run_id = lease.get('id')
+        key = (task['id'], run_id)
+        if (task.get('state') != 'working' or task.get('worker') != outgoing.agent or not run_id
+                or lease.get('execution_device') != local or key in seen
+                or outgoing.outbox.outcome(outgoing.board, outgoing.agent, task['id'], run_id)):
+            continue
+        results.append(_fresh(outgoing.tasks, task, run_id))
+    return results
+
+
 def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
     """Replay saved events and prepare proposals from completed task turns."""
     outgoing = delivery(s, base)
     outgoing.flush()
     results = []
+    view = outgoing.tasks.list()
+    local = view.get('local_device')
+    seen: set[tuple[str, str]] = set()
     for saved in outgoing.outbox.boundaries(s.board, s.name):
         task_id, run_id, state = saved['task'], saved['run'], saved['state']
-        if outgoing.outbox.has_outcome(s.board, s.name, task_id, run_id):
+        seen.add((task_id, run_id))
+        disposition = outgoing.outbox.outcome(s.board, s.name, task_id, run_id)
+        if disposition in ('pending', 'applied', 'duplicate'):
             continue
         task = outgoing.tasks.get(task_id)
         lease = task.get('lease') or {}
-        if task['state'] != 'working' or task.get('worker') != s.name or lease.get('id') != run_id:
+        if (task['state'] != 'working' or task.get('worker') != s.name or lease.get('id') != run_id
+                or not local or lease.get('execution_device') != local):
+            continue
+        if disposition in ('stale', 'unverified'):
+            results.append(_fresh(outgoing.tasks, task, run_id))
             continue
         scope = task.get('scope') or {}
         path = scope.get('project')
@@ -129,6 +155,7 @@ def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
             continue
         event_id = _submission(outgoing, task, run_id, proposal)
         results.append(_result(outgoing, task_id, run_id, event_id, proposal=True))
+    results.extend(_orphaned(outgoing, view, seen))
     return results
 
 
