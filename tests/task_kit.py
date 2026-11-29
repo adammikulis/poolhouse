@@ -8,6 +8,7 @@ import pytest
 
 from poolhouse import node_launch
 from poolhouse.board.tasks import Tasks
+from poolhouse.workspace import testruns
 
 MODEL = "qwen"
 
@@ -38,12 +39,13 @@ def proposed(kit, ident=None, allocation=None):
     """The worker claims the task and submits a proposal; the proposal."""
     ident = ident or kit.task["id"]
     work = kit.tasks(kit.worker)
-    work.claim(ident, (allocation or kit.allocation)["allocation_id"])
-    return work.submit(ident, {"artifacts": {"replay.json": "a" * 64},
+    run = work.claim(ident, (allocation or kit.allocation)["allocation_id"])["id"]
+    testruns.submit(work, ident, run, "proposal-" + run, {"artifacts": {"replay.json": "a" * 64},
                                "checks": [{"name": "Worker claims tests", "passed": True}],
                                "summary": "Native replay proposed",
                                "provenance": {"commit": "abc123", "environment": "native-python",
                                               "model": "qwen", "runtime": "Agents SDK"}})
+    return work.get(ident)["proposal"]
 
 
 def accepted():

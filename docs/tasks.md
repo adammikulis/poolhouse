@@ -85,10 +85,12 @@ workspace person identity stays server-side. Browser requests cannot supply work
 claim resource allocations, or grant project permissions.
 
 Agents use the maintained workspace CLI (`task-create JSON`, `tasks`, `task ID`, `task-assign ID WORKER LEASE`,
-`task-claim ID ALLOCATION`, `task-heartbeat ID`, `task-checkpoint ID JSON`, `task-submit ID JSON`,
+`task-claim ID ALLOCATION`, `task-heartbeat ID RUN`, `task-checkpoint ID RUN EVENT JSON`, `task-submit ID RUN EVENT JSON`,
 `task-review ID JSON` and `task-credit ID`). JSON payloads can be read from stdin with `-`. The corresponding
 `workspace_task*` MCP tools run as the launcher's registered session; they cannot create tasks or grant
-permissions. Claims require an allocation the worker was assigned on a model lease it still holds. Review uses the
+permissions. A claim returns the run ID. Each checkpoint and submission carries that ID and a caller-chosen event ID;
+reuse the event ID for the same event when retrying. A stale run receives a stale receipt and cannot update a newer run.
+Claims require an allocation the worker was assigned on a model lease it still holds. Review uses the
 same independent-review and idempotent outcome adapter as the person UI; a locked credit store leaves the saved
 review intact and reports pending credit.
 

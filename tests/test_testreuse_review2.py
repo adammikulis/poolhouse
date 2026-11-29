@@ -113,7 +113,7 @@ def put(kit, base: Path, **over) -> str:
 def start(kit, monkeypatch, tmp_path):
     base = tmp_path / "reuse"
     monkeypatch.setattr(testruns, "STORE_BASE", base)
-    kit.work.claim(kit.task["id"], kit.allocation["allocation_id"])
+    kit.run = kit.work.claim(kit.task["id"], kit.allocation["allocation_id"])["id"]
     task_worktrees.activate(kit.child, kit.work.get(kit.task["id"]))
     return base
 
@@ -122,14 +122,14 @@ def test_a_clean_entry_for_the_named_commit_is_accepted_and_says_what_it_covers(
     base = start(board, monkeypatch, tmp_path)
     entry = put(board, base)
     head = git(checkout(board), "rev-parse", "HEAD")
-    saved = testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+    saved = testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
     assert saved["test_evidence"][0]["covers"] == "tests/test_a.py only"
 
 
 def test_evidence_without_a_commit_is_refused(board, tmp_path, monkeypatch):
     base = start(board, monkeypatch, tmp_path)
     with pytest.raises(ValueError, match="commit"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": put(board, base)})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": put(board, base)})
 
 
 def test_an_entry_from_a_dirty_checkout_is_never_evidence(board, tmp_path, monkeypatch):
@@ -137,7 +137,7 @@ def test_an_entry_from_a_dirty_checkout_is_never_evidence(board, tmp_path, monke
     entry = put(board, base, clean=False)
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match="uncommitted"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
 
 
 def test_an_entry_whose_tree_is_not_the_commits_tree_is_refused(board, tmp_path, monkeypatch):
@@ -145,7 +145,7 @@ def test_an_entry_whose_tree_is_not_the_commits_tree_is_refused(board, tmp_path,
     entry = put(board, base, tree="t" * 40)
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match="tree"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
 
 
 # -- N5: notices and the session never raise out of a run ---------------------------------------------------
@@ -223,15 +223,15 @@ def test_a_proposal_carries_the_verified_entries_it_cites(board, tmp_path, monke
     entry = put(board, base)
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match="at most 16"):
-        testruns.submit(board.work, board.task["id"], {**submission(head), "test_entries": "nope"})
-    proposal = testruns.submit(board.work, board.task["id"], {**submission(head), "test_entries": [entry]})
+        testruns.submit(board.work, board.task["id"], board.run, "submit-1", {**submission(head), "test_entries": "nope"})
+    proposal = testruns.submit(board.work, board.task["id"], board.run, "submit-1", {**submission(head), "test_entries": [entry]})
     assert [f["id"] for f in proposal["test_evidence"]] == [entry]
 
 
 def test_a_proposal_for_another_commit_cannot_cite_the_entry(board, tmp_path, monkeypatch):
     base = start(board, monkeypatch, tmp_path)
     with pytest.raises(ValueError, match="commit"):
-        testruns.submit(board.work, board.task["id"], {**submission("f" * 40), "test_entries": [put(board, base)]})
+        testruns.submit(board.work, board.task["id"], board.run, "submit-1", {**submission("f" * 40), "test_entries": [put(board, base)]})
 
 
 def test_the_project_is_the_tasks_checkout_not_the_working_directory(board, tmp_path, monkeypatch):
@@ -239,7 +239,7 @@ def test_the_project_is_the_tasks_checkout_not_the_working_directory(board, tmp_
     entry = put(board, base)
     head = git(checkout(board), "rev-parse", "HEAD")
     monkeypatch.chdir(tmp_path)
-    saved = testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+    saved = testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
     assert [f["id"] for f in saved["test_evidence"]] == [entry]
 
 
@@ -250,7 +250,7 @@ def test_an_entry_from_the_working_directorys_project_is_not_accepted(board, tmp
     monkeypatch.chdir(tmp_path)
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match="verifies"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
 
 
 def test_a_failing_entry_is_not_evidence_of_passing(board, tmp_path, monkeypatch):
@@ -258,7 +258,7 @@ def test_a_failing_entry_is_not_evidence_of_passing(board, tmp_path, monkeypatch
     entry = put(board, base, outcome="fail")
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match=r"verifies|pass"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
 
 
 def test_the_services_environment_does_not_choose_the_store(board, tmp_path, monkeypatch):
@@ -268,7 +268,7 @@ def test_the_services_environment_does_not_choose_the_store(board, tmp_path, mon
     monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(forged))
     head = git(checkout(board), "rev-parse", "HEAD")
     with pytest.raises(ValueError, match="verifies"):
-        testruns.checkpoint(board.work, board.task["id"], {"summary": "ok", "test_entry": entry, "commit": head})
+        testruns.checkpoint(board.work, board.task["id"], board.run, "checkpoint-1", {"summary": "ok", "test_entry": entry, "commit": head})
 
 
 def test_removing_a_temporary_directory_is_not_a_write_into_the_checkout(project, tmp_path):
