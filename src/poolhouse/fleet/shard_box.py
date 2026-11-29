@@ -77,8 +77,10 @@ class Box:
     def carries(self, process: psutil.Process) -> bool:
         """Whether ``process`` runs under the profile of this run, in whatever session or group it detached into (the kernel says: `test_fence.marked`)."""
         try:
+            if hasattr(os, "getuid") and process.uids().real != os.getuid():   # the run is this account's: another account's processes are not asked about
+                return False
             return bool(self.module.marked(process.pid, self.token))
-        except (OSError, ValueError, AttributeError):
+        except (psutil.Error, OSError, ValueError, AttributeError):
             return False
 
     def end(self) -> None:

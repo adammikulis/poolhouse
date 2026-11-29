@@ -217,7 +217,8 @@ fn only_pool_members_reach_the_shard_ops_and_a_revoked_one_is_put_out_at_its_nex
     let c = device();
     rig.a.join_with_code(&c);
     let mut member = PeerClient::connect(&c.net.me, rig.a.addr(), Some(&rig.a.fp())).unwrap();
-    assert_eq!(member.call(&json!({"op": "shard_caps"})).unwrap()["accepts"], false, "a member of the pool is answered");
+    let answered = member.call(&json!({"op": "shard_caps"})).unwrap();
+    assert_eq!((answered["allowed"].clone(), answered["accepts"].clone()), (json!(true), json!(true)), "a member of the pool is answered, and its tests are taken: {answered}");
     rig.a.ok("member_remove", "", &rig.a.token, json!({"fingerprint": c.fp()}));
     assert!(matches!(member.call(&json!({"op": "shard_caps"})), Err(Error::Denied(_))), "revoked on the connection it already held");
 }
