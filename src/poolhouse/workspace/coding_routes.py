@@ -8,6 +8,7 @@ from contextlib import suppress
 
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
+from poolhouse.fleet.html_preview import snapshot
 from poolhouse.workspace import localagent, localmodel, localroute
 from poolhouse.workspace.boardroute import Request
 from poolhouse.workspace.coding_turns import Manager
@@ -156,7 +157,6 @@ def _preview(request, manager, cid) -> None:
     root = turn.preview_root if turn and turn.preview_root else project.root
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
-    from poolhouse.fleet.html_preview import snapshot
     result = snapshot(Path(root))
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")

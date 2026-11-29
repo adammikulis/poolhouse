@@ -1,4 +1,4 @@
-"""Serve one local HTML workspace on an isolated, capability-protected loopback origin."""
+"""Build a bounded snapshot of web assets for an isolated HTML preview."""
 from __future__ import annotations
 
 import base64
@@ -44,8 +44,7 @@ def _read(root: Path, name: str) -> bytes:
             actual = Path(buf.value.removeprefix('\\\\?\\')).resolve()
             if not actual.is_relative_to(root):
                 raise ValueError('preview file leaves the workspace')
-            if any(part.startswith('.') for part in actual.relative_to(root).parts):
-                raise ValueError('hidden preview file')
+            allowed(actual.relative_to(root).as_posix())
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 raise ValueError('not a regular file')
             raw = f.read(MAX_FILE + 1)

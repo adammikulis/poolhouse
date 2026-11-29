@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 
 from .extension_routes import load
+from .html_preview import snapshot
+from . import setup_context
 from .project_source import ProjectError
 from .projects import AppFolder, own_worktree
 from .session import parse_cookie
@@ -46,8 +48,6 @@ class BoardRoutes:
                 if self.method != "GET":
                     self.send(405, {"error": "GET required"})
                     return True
-                from . import setup_context
-                from .html_preview import snapshot
                 context = setup_context.bind(self)
                 verified = projects.resolve_coding_project(match[1], current=context.current)
                 result = snapshot(Path(verified.root))
