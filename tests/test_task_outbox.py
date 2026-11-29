@@ -8,8 +8,8 @@ def event(ident, **changes):
             'operation': 'checkpoint', 'payload': {'summary': ident}, 'evidence': [{'entry': ident}], **changes}
 
 
-def receipt(item, disposition='accepted'):
-    return {'event_id': item['event_id'], 'disposition': disposition}
+def receipt(item, status='applied'):
+    return {'event_id': item['event_id'], 'status': status}
 
 
 def test_pending_events_and_evidence_survive_reopening_in_order(tmp_path):
@@ -49,7 +49,7 @@ def test_invalid_receipt_cannot_acknowledge_an_event(tmp_path):
     box = Outbox(tmp_path / 'outbox')
     box.put(event('one'))
     with pytest.raises(ValueError, match='receipt'):
-        box.replay(lambda _: {'event_id': 'other', 'disposition': 'accepted'})
+        box.replay(lambda _: {'event_id': 'other', 'status': 'applied'})
     assert box.pending() == [event('one')]
 
 
