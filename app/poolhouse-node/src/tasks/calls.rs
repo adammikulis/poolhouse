@@ -177,6 +177,46 @@ fn shown(node: &mut Node, board: &str, task: &str) -> Result<Value> {
     Ok(show::task(&b, find(&b, task)?))
 }
 
+fn scope_path(scope: &Map<String, Value>) -> Result<std::path::PathBuf> {
+    let path = std::path::Path::new(scope.get("project").and_then(Value::as_str).unwrap_or(""));
+    if !path.is_absolute() { return invalid("the run scope needs an absolute project path"); }
+    let name = path.file_name().ok_or_else(|| Error::Invalid("the run scope needs a checkout name".into()))?;
+    let parent = path.parent().ok_or_else(|| Error::Invalid("the run scope needs a parent folder".into()))?;
+    Ok(std::fs::canonicalize(parent)?.join(name))
+}
+
+fn run_scope(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
+    let actor = member(node, token, board)?;
+    let b = fold(node, board)?;
+    let task = find(&b, text(p, "task"))?.clone();
+    let lease = task.lease.as_ref().ok_or_else(|| Error::Denied("the run is not active".into()))?;
+    if task.state != WORKING || task.worker != actor || !lease.active || lease.id != text(p, "run") || !b.held.contains(&lease.id) {
+        return denied("only the current run may set its scope");
+    }
+    let scope = p.get("scope").and_then(Value::as_object).ok_or_else(|| Error::Invalid("scope is an object".into()))?;
+    if scope.len() > 16 { return invalid("scope has too many fields"); }
+    let path = scope_path(scope)?;
+    for previous in &task.scopes {
+        if previous["execution_device"] == lease.execution_device {
+            let old = previous["scope"].as_object().ok_or_else(|| Error::Denied("a preserved scope is invalid".into()))?;
+            if scope_path(old)? == path { return denied("a fresh run needs a different checkout"); }
+            if scope.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty()) == old.get("branch").and_then(Value::as_str).filter(|b| !b.is_empty())
+                && scope.get("branch").is_some() { return denied("a fresh run needs a different branch"); }
+        }
+    }
+    if let Some(current) = task.scope.as_object() {
+        if scope_path(current)? != path { return denied("a run cannot change its checkout"); }
+        for key in ["task", "worker", "owner", "source_project", "baseline_commit", "branch"] {
+            if current.get(key) != scope.get(key) { return denied("a run cannot change its scope identity"); }
+        }
+    }
+    let mut body = step("scope", &task);
+    body.insert("lease".into(), json!(lease.id));
+    body.insert("scope".into(), json!(scope));
+    write(node, board, &actor, body)?;
+    shown(node, board, &task.id)
+}
+
 fn spec_of(p: &Map<String, Value>, deps: Vec<String>) -> Map<String, Value> {
     let mut spec = Map::new();
     for key in ["title", "description", "acceptance", "capabilities", "limits", "source_key", "assignees", "reviewers"] {
@@ -541,15 +581,13 @@ fn standing(node: &mut Node, board: &str, t: &Task) -> Result<Vec<Assign>> {
     Ok(out)
 }
 
-/// Whether ``actor`` is a worker this task stands assigned to or its parent: before the worker claims, the parent reserves the
-/// checkout (the scope) and records the allocation it made, and the worker records its checkout.
+/// Whether ``actor`` is the parent of a worker assigned to this allocation.
 fn sponsors(node: &mut Node, board: &str, actor: &str, t: &Task, method: &str, p: &Map<String, Value>) -> Result<bool> {
-    let scope = method == "task_scope";
-    if !scope && !(method == "task_record" && text(p, "kind") == "allocation") {
+    if !(method == "task_record" && text(p, "kind") == "allocation") {
         return Ok(false);
     }
     for a in standing(node, board, t)? {
-        if scope && a.worker == actor || parent_of(node, board, &a.worker)? == actor {
+        if parent_of(node, board, &a.worker)? == actor {
             return Ok(true);
         }
     }
@@ -560,14 +598,11 @@ fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<St
     let actor = member(node, token, board)?;
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
-    if !(landing_hand(node, board, &actor, &t)? || method == "task_scope" && t.list("assignees").contains(&actor) || sponsors(node, board, &actor, &t, method, p)?) {
+    if !(landing_hand(node, board, &actor, &t)? || sponsors(node, board, &actor, &t, method, p)?) {
         return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "only the task worker, registered parent, creator or independent reviewer may record its execution scope or integration"));
     }
     let mut body = step(&method["task_".len()..], &t);
     match method {
-        "task_scope" => {
-            body.insert("scope".into(), p.get("scope").cloned().unwrap_or(Value::Null));
-        }
         "task_record" => {
             for key in ["kind", "rid", "record"] {
                 body.insert(key.into(), p.get(key).cloned().unwrap_or(Value::Null));
@@ -620,6 +655,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_claim" => claim(node, board, token, p),
         "task_beat" => beat(node, board, token, p),
         "task_event" => run_event(node, board, token, p),
+        "task_scope" => run_scope(node, board, token, p),
         "task_capability" => super::capability::issue(node, board, token, p),
         "task_recover_run" => {
             let actor = member(node, token, board)?;

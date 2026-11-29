@@ -50,7 +50,7 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
         "task_ready" => &["task", "reason", "expired"],
         "task_mode" => &["mode"],
-        "task_scope" => &["task", "scope"],
+        "task_scope" => &["task", "run", "scope"],
         "task_record" => &["task", "kind", "rid", "record"],
         "task_complete" => &["task", "landed"],
         _ => return None,

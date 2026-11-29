@@ -70,6 +70,7 @@ pub struct Task {
     pub checkpoints: Vec<Value>,
     pub watchers: BTreeMap<String, bool>,
     pub scope: Value,
+    pub scopes: Vec<Value>,
     pub records: Vec<Value>,
     pub landed: String,
     pub resumed_by: String,
@@ -178,7 +179,7 @@ impl Board {
         self.tasks.push(Task {
             id: e.id.clone(), shown, by: e.sender.clone(), origin: e.origin.clone(), at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
             blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), started_at: 0, lease: None, assigns: Vec::new(),
-            proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null,
+            proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null, scopes: Vec::new(),
             records: Vec::new(), landed: String::new(), resumed_by: String::new(), run_service: Value::Null, resume_reason: String::new(), changed_at: at(e),
         });
     }
@@ -190,6 +191,10 @@ impl Board {
         let Some(a) = t.assigns.iter().find(|a| a.id == field(e, "assign") && a.worker == e.actor).cloned() else { return };
         if t.state != QUEUED {
             return;
+        }
+        if !t.scope.is_null() {
+            t.scopes.push(json!({"run":t.lease.as_ref().map(|l| &l.id), "execution_device":t.lease.as_ref().map(|l| &l.execution_device), "scope":t.scope, "disposition":"preserved"}));
+            t.scope = Value::Null;
         }
         if let Some(b) = t.blocked_at.take() {
             t.blocked_ms += when.saturating_sub(b);
@@ -338,7 +343,9 @@ impl Board {
                         }
                         t.checkpoints.push(doc);
                     }
-                    "scope" => t.scope = e.fields.get("scope").cloned().unwrap_or(Value::Null),
+                    "scope" if t.state == WORKING && t.worker == e.sender && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) => {
+                        t.scope = e.fields.get("scope").cloned().unwrap_or(Value::Null);
+                    }
                     "record" => {
                         let (kind, rid) = (field(e, "kind"), field(e, "rid"));
                         let new = e.fields.get("record").cloned().unwrap_or(Value::Null);

@@ -63,7 +63,7 @@ pub fn task(board: &Board, t: &Task) -> Value {
     let more = json!({"id": t.shown, "entry": t.id, "created_by": t.by, "created_at": t.at, "state": t.state, "failures": t.failures, "deps": deps,
         "blocked_seconds": t.blocked_ms / 1000, "blocked_ms": t.blocked_ms, "blocked_at": t.blocked_at, "blocked_reason": t.blocked_reason,
         "blocked_kind": t.blocked_kind, "worker": t.worker, "started_at": t.started_at, "lease": l, "dependencies": dependencies, "proposal": t.proposal(),
-        "review": t.review(), "checkpoints": t.checkpoints, "artifacts": artifacts(t), "reviews": t.reviews, "scope": t.scope, "landed_commit": t.landed,
+        "review": t.review(), "checkpoints": t.checkpoints, "artifacts": artifacts(t), "reviews": t.reviews, "scope": t.scope, "scopes": t.scopes, "landed_commit": t.landed,
         "resumed_by": t.resumed_by, "resume_reason": t.resume_reason, "integrations": records(t, "integration"), "integration_attempts": records(t, "attempt"),
         "integration_events": records(t, "event"), "allocations": records(t, "allocation"), "test_evidence": records(t, "evidence"), "stale_results": records(t, "stale_run"), "assignments": t.assigns.iter().map(|a| json!({"id": a.id, "by": a.by, "at": a.at, "worker": a.worker,
         "lease": a.lease, "model": a.model, "capabilities": a.capabilities})).collect::<Vec<_>>(),

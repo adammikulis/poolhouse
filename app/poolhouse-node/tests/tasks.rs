@@ -914,3 +914,27 @@ fn a_workers_child_cannot_review_its_proposal() {
     assert_eq!(code(&judge(&mut n, child["token"].as_str().unwrap(), &task, accepted())), "denied");
     assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
 }
+
+#[test]
+fn task_scopes_are_fenced_by_run_and_preserve_earlier_checkouts() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let old = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let first = json!({"task":task,"run":old,"scope":{"project":"/old","state":"active"}});
+    ok(req(&mut n, "task_scope", "demo", &t.kid.1, first.clone()));
+    ok(req(&mut n, "task_interrupt_run", "demo", &t.kid.1, json!({"task":task,"run":old,"reason":"Stopped"})));
+    let fresh = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    assert_ne!(old, fresh);
+    assert_eq!(code(&req(&mut n, "task_scope", "demo", &t.kid.1, first)), "denied");
+    let reused = json!({"task":task,"run":fresh,"scope":{"project":"/old","state":"active"}});
+    assert_eq!(code(&req(&mut n, "task_scope", "demo", &t.kid.1, reused)), "denied");
+    let next = json!({"task":task,"run":fresh,"scope":{"project":"/new","state":"active"}});
+    let view = ok(req(&mut n, "task_scope", "demo", &t.kid.1, next));
+    assert_eq!(view["scope"]["project"], "/new");
+    assert_eq!(view["scopes"][0]["run"], old);
+    assert_eq!(view["scopes"][0]["scope"]["project"], "/old");
+    assert_eq!(view["scopes"][0]["disposition"], "preserved");
+}
