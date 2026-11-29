@@ -155,6 +155,22 @@ def _command(words: Sequence[str]) -> int:
     return at
 
 
+def _add_dry_run(args: Sequence[str]) -> bool:
+    """Recognize dry-run flags without mistaking option values for flags."""
+    at = 0
+    while at < len(args):
+        arg = args[at]
+        if arg == "--":
+            break
+        if arg in {"--pathspec-from-file", "--chmod"}:
+            at += 2
+            continue
+        if arg == "--dry-run" or (arg.startswith("-") and not arg.startswith("--") and "n" in arg[1:]):
+            return True
+        at += 1
+    return False
+
+
 def _publish_index(index: Path, private: Path, original: bytes | None, mode: int) -> None:
     lock = Path(str(index) + ".lock")
     try:
@@ -232,8 +248,7 @@ def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -
                "diff": ("--ignore-submodules=dirty", "--submodule=short", "--no-ext-diff", "--no-textconv")}
     args = list(words[at + 1:])
     boundary = args.index("--") if "--" in args else len(args)
-    dry_run = any(arg == "--dry-run" or (arg.startswith("-") and not arg.startswith("--") and "n" in arg[1:])
-                  for arg in args[:boundary])
+    dry_run = _add_dry_run(args) if verb == "add" else False
     args[boundary:boundary] = options.get(verb, ())
     argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "--no-optional-locks", "-C", str(folder),
             *words[:at + 1], *args]

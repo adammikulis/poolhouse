@@ -306,3 +306,11 @@ def test_add_unrelated_file_with_an_unborn_nested_checkout(tmp_path):
     (root / "a.txt").write_text("changed\n")
     delegate_candidate.git(root, "add", "--", "a.txt")
     assert git(root, "diff", "--cached", "--name-only") == "a.txt"
+
+
+def test_add_pathspec_file_named_like_dry_run_is_not_a_dry_run(tmp_path):
+    root = repository(tmp_path / "project")
+    (root / "new.txt").write_text("new\n")
+    (root / "-n").write_text("new.txt\n")
+    delegate_candidate.git(root, "add", "--pathspec-from-file", "-n")
+    assert git(root, "diff", "--cached", "--name-only") == "new.txt"
