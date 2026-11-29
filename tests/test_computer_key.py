@@ -116,7 +116,7 @@ def test_a_pool_is_founded_at_once_with_a_key_this_computer_makes_and_no_phone(w
     assert [a["claim"]["method"] for a in gov["admins"]] == ["keystore-prompt"], "a key kept under the computer's keystore counts as the computer's own"
     assert not any(k["claim"]["method"] == "phone-keystore" for k in gov["admins"]), "no phone is anywhere in this pool"
     assert [a["fingerprint"] for a in gov["admins"]] == [hashlib.sha256(key.public).hexdigest()], "the pool's one key is the one the node made, kept by this session"
-    assert gov["floors"]["sensitive"] != "weak" and [d["fingerprint"] if isinstance(d, dict) else d for d in gov["delegates"]], "a counted key is the pool's approval, and this computer may admit devices"
+    assert gov["floors"]["sensitive"] != "weak" and [d["fingerprint"] if isinstance(d, dict) else d for d in gov["admission_signers"]], "a counted key is the pool's approval, and this computer may admit devices"
     assert workspace_node.client.call("pool_status")["waiting"] == [], "nothing waits for anybody"
     assert session.name
 
@@ -126,7 +126,7 @@ def test_a_key_kept_in_a_file_under_a_passphrase_is_a_typed_yes_key_and_signs_af
     session, key = found_with(workspace_node, NoKeystore())
     gov = workspace_node.client.call("pool_status")["governance"]
     assert [a["claim"]["method"] for a in gov["admins"]] == ["file"], "a file under a passphrase counts for less than a key under the computer's keystore"
-    assert gov["floors"] == {"routine": "weak", "sensitive": "weak", "governance": "weak"} and gov["delegates"] == [], "and the pool says it is approved by a typed yes"
+    assert gov["floors"] == {"routine": "weak", "sensitive": "weak", "governance": "weak"} and gov["admission_signers"] == [], "and the pool says it is approved by a typed yes"
     assert "typed yes" in gov["approved"]
     draft = workspace_node.client.call("pool_draft", "", session.token, kind="set_holds", body={"admin_add_h": 48})
     key.approve(draft["card"])
