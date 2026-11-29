@@ -7,7 +7,7 @@
 //! side saw in the TLS handshake is the one the other presented, so a machine in the middle
 //! that terminates TLS cannot also complete the exchange.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 

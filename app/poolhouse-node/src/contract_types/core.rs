@@ -1074,5 +1074,5 @@ pub fn device_id_for_public_key(key: &Ed25519PublicKey) -> DeviceId {
     for index in (0..64).step_by(2) {
         hash.update([u8::from_str_radix(&key.as_str()[index..index + 2], 16).expect("validated public key")]);
     }
-    DeviceId(format!("{:x}", hash.finalize()))
+    DeviceId(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
