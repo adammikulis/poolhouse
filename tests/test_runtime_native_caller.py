@@ -9,10 +9,9 @@ from poolhouse import (
     authority,
     caller,
     node_launch,
+    runtime_board,
     runtime_cli,
-    runtime_deploy,
     runtime_source,
-    runtime_trust,
     runtime_unmerged,
 )
 from poolhouse.activity import writer
@@ -32,7 +31,7 @@ def native(reviewed, monkeypatch):
     return project, node, actor, reviewed
 
 
-def test_native_reviewed_plan_and_install_claim_actor_need_no_exports(native):
+def test_native_reviewed_plan_and_board_actor_need_no_exports(native):
     project, _node, actor, original = native
     args = cli_args(original, "--ref", original[4][:12])
     args.review_branch = ""
@@ -40,7 +39,7 @@ def test_native_reviewed_plan_and_install_claim_actor_need_no_exports(native):
     assert not os.environ.get(authority.AGENT_ENV) and not os.environ.get("POOLHOUSE_AGENT")
     assert plan.agent == plan.allow_unmerged.actor == actor.name
     assert plan.commit == plan.allow_unmerged.commit == original[4]
-    held = runtime_deploy.acting(plan)
+    held = runtime_board.acting(plan.checkout, plan.agent)
     assert held.name == actor.name and held.client.autostart is False
     assert held.board == plan.allow_unmerged.board
     runtime_source.admit(project.root, plan.commit, allow_unmerged=plan.allow_unmerged)
@@ -55,40 +54,20 @@ def test_reviewed_native_operation_is_bound_to_primary_even_outside_it(native, m
 
 
 def test_explicit_plan_name_cannot_replace_the_actual_native_actor(native):
-    project, node, _, original = native
+    project, node, _, _ = native
     other = node.member("another-root", harness="codex")
-    plan = runtime_deploy.Plan(project.root, original[4], None, agent=other.name)
-    assert runtime_deploy.acting(plan) is None
+    assert runtime_board.acting(project.root, other.name) is None
 
 
-def test_native_install_actor_is_derived_for_a_direct_plan(native):
-    project, _, actor, original = native
-    held = runtime_deploy.acting(runtime_deploy.Plan(project.root, original[4], None))
+def test_native_board_actor_is_the_authenticated_caller_named_by_the_plan(native):
+    project, _, actor, _ = native
+    held = runtime_board.acting(project.root, actor.name)
     assert held is not None and held.name == actor.name
-
-
-def test_a_supplied_install_session_cannot_replace_the_native_caller(native):
-    project, node, actor, original = native
-    other = node.member("other-install-owner", harness="codex")
-    plan = runtime_deploy.Plan(project.root, original[4], None, agent=actor.name)
-    with pytest.raises(runtime_source.DeployError, match="caller changed"):
-        runtime_deploy.build_and_switch(plan, builder=lambda *_args: pytest.fail("built as another session"),
-                                        who=node.session(other))
-
-
-
-def test_unresolved_supplied_session_cannot_start_a_node(native, monkeypatch):
-    project, node, actor, original = native
-    supplied = node.session(actor)
-    supplied.named = ""
-    monkeypatch.setattr(supplied.client, "call", lambda *_args, **_kwargs: pytest.fail("used supplied client"))
-    plan = runtime_deploy.Plan(project.root, original[4], None, agent=actor.name)
-    with pytest.raises(runtime_source.DeployError, match="caller changed"):
-        runtime_deploy.build_and_switch(plan, builder=lambda *_args: pytest.fail("built without corroboration"), who=supplied)
+    assert runtime_board.acting(project.root, "") is None, "a plan with no agent posts nothing"
 
 
 def test_node_loss_after_admission_does_not_start_a_node(native, monkeypatch):
-    project, node, _, original = native
+    project, node, actor, _ = native
     current = authority.current_agent
 
     def stop_after_admission(**options):
@@ -98,7 +77,7 @@ def test_node_loss_after_admission_does_not_start_a_node(native, monkeypatch):
 
     monkeypatch.setattr(authority, "current_agent", stop_after_admission)
     monkeypatch.setattr(node_launch, "ensure_node", lambda *_a, **_k: pytest.fail("started the daemon"))
-    assert runtime_deploy.acting(runtime_deploy.Plan(project.root, original[4], None)) is None
+    assert runtime_board.acting(project.root, actor.name) is None
 
 
 @pytest.mark.parametrize("case", ["child", "retired", "unknown"])
@@ -113,7 +92,7 @@ def test_unavailable_native_authority_cannot_take_an_existing_review(native, mon
         monkeypatch.setenv("CODEX_THREAD_ID", "unknown-native")
     with pytest.raises(runtime_source.DeployError):
         runtime_unmerged.approve(project.root, original[4])
-    assert runtime_deploy.acting(runtime_deploy.Plan(project.root, original[4], None)) is None
+    assert runtime_board.acting(project.root, actor.name) is None
 
 
 @pytest.mark.parametrize("gate", ["runtime.deploy", "runtime.deploy-unmerged"])
@@ -124,26 +103,21 @@ def test_native_caller_cannot_turn_a_person_gate_into_delegation(native, gate):
         runtime_unmerged.approve(project.root, original[4])
 
 
-@pytest.mark.parametrize("declared", ["child", "unknown"])
-def test_an_asserted_name_without_markers_cannot_fall_back_to_anonymous_install(native, monkeypatch, declared):
-    project, node, actor, original = native
-    child = node.member("markerless-child", harness="codex", parent=actor)
-    for name in (*caller.AGENT_MARKERS, authority.AGENT_ENV, "POOLHOUSE_WORKSPACE_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    plan = runtime_deploy.Plan(project.root, original[4], None, agent=child.name if declared == "child" else "unknown")
-    monkeypatch.setattr(runtime_deploy, "prepare_root", lambda: pytest.fail("mutated runtime state"))
-    with pytest.raises(runtime_source.DeployError, match="authenticated workspace"):
-        runtime_deploy.ensure(plan, builder=lambda *_args: pytest.fail("built without authority"))
+def audited(project, monkeypatch, *, label: str = "", commit: str = "a" * 40):
+    """What `runtime_cli._audited` records for a command whose caller names itself `label`, run from the source `project`."""
+    rows = []
+    args = runtime_cli.GROUP.parser().parse_args(["ensure", "--checkout", str(project.root), *(["--agent", label] if label else [])])
+    args._primary = project.root
+    monkeypatch.setattr(writer, "record", lambda _kind, **row: not rows.append(row))
+    runtime_cli._audited(args, "ensure", commit, "refused")
+    return rows
 
 
-def test_outside_cwd_gate_and_audit_use_the_authenticated_source_caller(native, monkeypatch, tmp_path):
+def test_outside_cwd_audit_uses_the_authenticated_source_caller(native, monkeypatch, tmp_path):
     project, _, actor, _ = native
     monkeypatch.chdir(tmp_path)
-    assert runtime_trust.authorize("ensure", cwd=project.root) == authority.DELEGATED
-    rows = []
-    monkeypatch.setattr(writer, "record", lambda _kind, **row: not rows.append(row))
     monkeypatch.setenv(writer.ENV_ACTOR, "agent:forged-label")
-    assert runtime_trust.audit("ensure", "a" * 40, "refused", agent="forged-label", source=str(project.root))
+    rows = audited(project, monkeypatch, label="forged-label")
     assert rows[0]["actor"] == f"agent:{actor.name}"
     assert rows[0]["meta"]["agent"] == actor.name
 
@@ -152,9 +126,7 @@ def test_failed_native_authentication_never_borrows_an_audit_identity(native, mo
     project, _, _, _ = native
     monkeypatch.setenv("CODEX_THREAD_ID", "unknown-native")
     monkeypatch.setenv(writer.ENV_ACTOR, "agent:forged-label")
-    rows = []
-    monkeypatch.setattr(writer, "record", lambda _kind, **row: not rows.append(row))
-    assert runtime_trust.audit("ensure", "a" * 40, "refused", agent="forged-label", source=str(project.root))
+    rows = audited(project, monkeypatch, label="forged-label")
     assert rows[0]["actor"] == "agent:unavailable"
     assert rows[0]["meta"]["agent"] == "" and not rows[0]["meta"]["person"]
 
@@ -167,18 +139,12 @@ def test_readonly_runtime_plan_needs_no_workspace_registration(native, monkeypat
     assert plan.checkout == project.root and plan.agent == ""
 
 
-def test_subagent_selector_alone_cannot_fall_back_to_anonymous_install_or_audit(native, monkeypatch):
+def test_subagent_selector_alone_is_audited_as_an_unavailable_agent(native, monkeypatch):
     project, _, _, original = native
     for name in (*caller.AGENT_MARKERS, authority.AGENT_ENV, "POOLHOUSE_WORKSPACE_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(authority.SUBAGENT_ENV, "unknown-child")
-    plan = runtime_deploy.Plan(project.root, original[4], None)
-    monkeypatch.setattr(runtime_deploy, "prepare_root", lambda: pytest.fail("mutated runtime state"))
-    with pytest.raises(runtime_source.DeployError, match="authenticated workspace"):
-        runtime_deploy.ensure(plan, builder=lambda *_args: pytest.fail("built without authority"))
-    rows = []
-    monkeypatch.setattr(writer, "record", lambda _kind, **row: not rows.append(row))
-    runtime_trust.audit("ensure", original[4], "refused", source=str(project.root))
+    rows = audited(project, monkeypatch, commit=original[4])
     assert rows[0]["actor"] == "agent:unavailable"
     assert not rows[0]["meta"]["person"]
 

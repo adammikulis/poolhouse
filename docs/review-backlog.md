@@ -62,11 +62,11 @@ A report is advice. A local model is not landing-level, so a report is never the
 gets one review pass and at most two fix-and-recheck rounds, and a finding that survives them goes to the owner as a
 decision.
 
-## Running it on a schedule
+## Running it
 
-No daemon. The lead's heartbeat (docs/heartbeat.md) or a cron entry runs
+No daemon. One pass is
 
     scripts/review-backlog --local --limit 3
 
 and reads the flagged reports from `scripts/review-backlog --list`. A run with nothing new prints nothing and exits 0. A
-run that finds the broker busy waits in the broker's queue; a heartbeat never starts a second run beside one still going.
+run that finds the broker busy waits in the broker's queue.

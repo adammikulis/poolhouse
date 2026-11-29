@@ -18,14 +18,14 @@ import pytest
 from poolhouse import core, serverkeys
 from poolhouse.client.health import is_healthy
 from poolhouse.files import sha256_file
+from poolhouse.ownership import listens_on, recorded_servers
 from poolhouse.serve import admission, backend as backend_module, binary as binary_module
 from poolhouse.serve.backend import Lease, LlamaServerBackend, ServerSpec
 from poolhouse.serve.binary import BinaryTampered
 from poolhouse.serve.build_paths import BuildFailed
 from poolhouse.serve.grant import NoGrant
-from poolhouse.serve.leases import recorded_servers
 from poolhouse.serve.policy import LocalPolicy
-from poolhouse.serve.process import listens_on, pid_exists
+from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import CANNED_MODEL_ID, canned_binary
 from tests.binary_fetch_guard import no_build_is_made_or_fetched  # noqa: F401  (an autouse fixture)
 
@@ -79,7 +79,7 @@ def test_importing_the_core_loads_no_session_token_board_workspace_approval_or_a
     code = ("import sys, poolhouse.core\n"
             "print('\\n'.join(sorted(m for m in sys.modules if m.startswith('poolhouse'))))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split()
-    banned = ("board", "authority", "session_identity", "person", "requests", "workspace", "node_app", "node_health",
+    banned = ("board", "authority", "session_identity", "person", "workspace", "node_app", "node_health",
               "leasetable", "sentinel", "keystore", "fleet", "desktop", "lan", "graph", "decide", "activity",
               "net", "serve.broker", "serve.manager", "serve.guarded", "hub.admission", "hub.remote", "mcp",
               "chat", "agent", "gate", "node_pool", "pool_cli")

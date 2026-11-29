@@ -73,11 +73,14 @@ remembered. The commands below are the surface of that.
 From a shell:
 
 ```
-poolhouse-serve up Qwen3.8-27B-UD-Q4_K_XL.gguf --context 256k --kv q8_0
+poolhouse-serve up Qwen3.8-27B-UD-Q3_K_XL.gguf --context 256k --kv q8_0
 poolhouse-serve up hf:unsloth/gemma-4-E4B-it-qat-GGUF/gemma-4-E4B-it-qat-Q4_K_M.gguf
 poolhouse-serve status
 poolhouse-serve down Qwen3.8-27B
 ```
+
+`down` says a server stopped only once its process has ended; one left running, by a request in progress or a refusal of the
+broker's, is said to be running, with why, and the command exits non-zero.
 
 **A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
 coding harnesses and `plan` ask one function, `serve.suggest.largest_fit(model, machine=None, *, slots=1, kv, draft)`, and it
@@ -134,7 +137,11 @@ servers, `--json` gives a script the same, and it exits non-zero when nothing is
 `down [LEASE|PORT|MODEL]` releases the lease; the server is stopped only when no other
 lease uses it, and says when one still does. `--idle 10m` (default: `poolhouse-serve limits
 --idle`, else held until `down`) releases the lease once the server has been unused that
-long. `poolhouse-claude`, `poolhouse-agent` and `agent start` take their servers through the
+long. A server is stopped or replaced only when nothing is shown to use it: no record names a
+live holder, no request is on it, and what cannot be read counts as use. `down PORT` run by a
+person stops it; run by an agent, a server others hold is left running. Every stop is written
+to the activity log with who asked and why: `poolhouse-log tail --kind model.stop`.
+`poolhouse-claude`, `poolhouse-agent` and `agent start` take their servers through the
 same broker. The low-level start (`ServerManager`, `LlamaServerBackend.start`) needs a
 `Lease`, and a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`):
 calling it by hand raises `NoGrant`. `tests/test_serve_no_bypass.py`, the hard
@@ -240,6 +247,12 @@ says:
 A holder that joins a server already up (a second `up` for the same shape, or another lease
 for the same model) is recorded with its own reason, so every holder of a server is listed.
 
+A server that refuses this build's key (its settings routes answer 401 or 403, as one an earlier
+build left up does) is never shared. When nothing but the server itself holds it and no request is
+on it, the next start or lease for its model, or for its port, stops it, starts a new one and says
+so in one line. While a lease holds it or a request is on it, a launch of its model fails at once
+and names the lease. A server the record does not prove Poolhouse started is left running.
+
 ```
 poolhouse-serve status            each lease with why, who, where, and the others using its server
 poolhouse-serve leases [--json]   every server the broker holds, each holder with the above
@@ -278,19 +291,11 @@ poolhouse-serve memory --for Qwen3.8-Flash-Next-UD-Q4_K_XL --ctx 262144 --kv q8_
   prompt cache (`--cache-ram`, default 8192 MiB, capped), context checkpoints (32 per slot) and
   the ngram-mod table (fixed, 16 MiB). The `ngram-cache` dynamic file has no size option in
   llama.cpp. `--cache-ram MB` sets the prompt-cache cap used in the estimate.
-* `--apply [MB]` sets the limit for this boot (`sudo sysctl` at a terminal; macOS's own
-  administrator dialog otherwise). `--persist [MB]` also installs the boot-time
-  `stack.ml.wired-limit` LaunchDaemon in one administrator prompt (`--print` prints the old
-  manual steps instead); it runs at device startup before anyone logs in, so it covers login
-  too. `--unpersist` removes it. `--reset` puts the limit back to what it was before the first
-  change (recorded in the state directory) and removes the daemon. No sudoers rule is used.
-
-Changing the limit is a system setting, so it is for a person only: an agent's process, a
-role, a tool call, an access token and another machine are all refused, the number is checked
-as an integer within range and is the only variable part of the privileged command. The same
-control is a slider in Settings (and in the first-run setup, skippable), and a "Device memory
-controls" panel on the Models screen: choose the model, context and cache type, and the
-slider marks where it fits.
+* Poolhouse reads the limit and sizes every fit and lease by it; it never changes it. Changing
+  `iogpu.wired_limit_mb` needs administrator rights, and nothing in Poolhouse asks for a password,
+  shows a system dialog or runs `sudo`, so there is no `--apply`, `--persist` or `--reset`. The
+  Models screen shows the same plan (a "Device memory controls" panel): choose the model, context
+  and cache type, and it says what the model needs and whether it fits under the limit now.
 
 ### IQ quantisations on Apple silicon
 
@@ -375,7 +380,7 @@ python -m poolhouse.bench report --profile
 ```
 Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
   for         ask -- tool-calling over a graph
-  serve with  --context 32768 --build unsloth --draft mtp-…-shared-Q8_0.gguf
+  serve with  --context 32768 --draft mtp-…-Q4_K_M.gguf
               --spec draft-mtp --spec-n-max 4 --kv q8_0 --mmproj auto --reasoning-budget 0
               and -ub 2048 --spec-draft-p-min 0.5 -- llama-server's own, passed by --profile
   measured at --parallel 2, 16384 per slot
@@ -404,8 +409,8 @@ line reads:
   ask with    tight + few + rounds 20 at temperature 1.0 / top-p 0.95 / top-k 20
 ```
 
-Because no two models want the same settings. Flash-Next answers well only on a fork build,
-with the shared MTP head at four, a q8_0 cache, its thinking off, `-ub 2048`,
+Because no two models want the same settings. Flash-Next answers well with its MTP head at four,
+a q8_0 cache, its thinking off, `-ub 2048`,
 `--spec-draft-p-min 0.5` and three ways of asking at once; gemma-4 wants its thinking left
 on, a different head at two, and none of those flags. Written as defaults each would be
 wrong for the other. Written per model they are what they are — and each record names the
@@ -724,21 +729,22 @@ offering it as one. `hub.draft_note(repo)` reads the head's own `MTP/README.md` 
 itself — `poolhouse-models files` prints it under the draft line it already reports, so a
 publisher's warning is read before a load, not guessed at after one fails.
 
-**Some heads need a fork, and one chooser — told which binary will serve — decides.**
-Measured for real on 2026-09-01 (mainline `3466812`; the managed `b11380` is covered under "What has been measured"): every `mtp-` head under `unsloth/Qwen3.8-Flash-Next-GGUF/MTP/` fails on
-mainline llama.cpp master with `check_tensor_dims: tensor 'output_hc_norm.weight' not
-found` — mainline loads a draft as a whole model, and those heads carry only the head,
-borrowing the trunk's embeddings from the target — and the repository's own `MTP/README.md`
-says so: "these do not work on mainline ggml-org/llama.cpp yet". There used to be three
-resolvers for `--draft auto`, and the one the bench used chose that head for mainline twice,
+**A head that borrows its target's embeddings needs a fork, and one chooser, told which binary will serve, decides.**
+A `shared` head carries only the draft block and borrows the trunk's embeddings from the target,
+which mainline llama.cpp cannot do (it loads a draft as a whole model). A head that carries its own
+loads on mainline. There used to be three
+resolvers for `--draft auto`, and the one the bench used chose a borrowing head for mainline twice,
 paying an 87G load each time to reach the error. Now there is one:
 `hub.choose_head(model, binary=...)` returns what to serve, the `--spec-type` it needs, and
-one sentence saying why — "shipped beside the weights", "withheld: the repository's README
-says it needs a fork and this build is mainline", "no head shipped beside the weights" —
+one sentence saying why ("shipped beside the weights", "withheld: this head borrows its
+target's embeddings, which only a fork build loads", "no head shipped beside the weights"),
 with the build read off the binary itself (`serve.binary.borrows`: a build under
 `named/` or whose `BUILD.json` names a fork can borrow; `current`, brew and anything on PATH
 cannot). A fork build is given unsloth's recommended `shared-Q8_0` head; mainline avoids a
-`shared` head altogether. The model may be an `hf:` reference, a path (the repository is
+`shared` head altogether. Which head a build is offered is read off the file's name, never off a
+README's prose, which can be older than the files beside it. A mainline server starting with a head
+from a Hub cache is handed the newest copy it loads (`serve.drafthead`, `docs/model-discovery.md`,
+"New uploads"). The model may be an `hf:` reference, a path (the repository is
 read off the Hub cache's directory name), or a bare filename; offline, the head already
 beside the weights on disk is the answer. `poolhouse-serve up --draft auto` prints the
 reason and the README's sentence under it, and `poolhouse-models files` prints the head,
@@ -896,6 +902,110 @@ buffer headroom, uniform expert use, every tokens/s and prompt figure above. Unm
 needing a GPU lease from the owner: a real `--n-cpu-moe` load on a CUDA card, decode and prompt
 speed on any machine class above, compute buffers at 128k, the router's expert skew.
 
+#### The n-gram table
+
+`poolhouse-serve status` measures, on a running server whose model's header names such a table, how much of it the server
+maps from the file (macOS) and how much of it is in memory now (macOS, and any system with `mincore`), beside the table's
+size. What cannot be measured, as on Windows, it says is unmeasured.
+
+A fresh token reads sixteen rows of Flash-Next's 320M-row table (2-gram and 3-gram, eight
+heads each), so 4,096 tokens read about 54,000 distinct pages.
+
+**llama.cpp.** The GGUF stores a row as 90 contiguous bytes (IQ4_NL), one read a lookup, and
+the operating system's page cache is the row cache: llama.cpp has no row cache of its own and
+no flag for either one. The `unsloth` build asks for a micro-batch's rows with
+`posix_madvise(WILLNEED)` before computing it. llama.cpp's own source gathers on one thread
+(`GGML_OP_GET_ROWS` takes `n_tasks = 1`) and asks through `llama_prefetch` in
+`src/llama-mmap.cpp`, which upstream compiles for macOS since `b9f3599fb` (2026-10-13); a Mac
+build of an older commit waits for each page in turn. The commit `poolhouse-serve build` is
+pinned to (`verified.json`) is past it, and so is the tracked build `b12825-6d8a8886f`, which
+imports `madvise`.
+
+What that line is worth, measured 2026-11-27 on a 128 GB Mac: `llama_prefetch` from
+`cbe28bb3c` compiled with and without macOS in its condition, each linked into a one-thread
+gather with no model and no GPU, on a clone of the table's shard evicted before every run (0%
+resident), 4,096 tokens, 7 runs each, alternating, load 39 to 49: 6.47 s median without (5.71
+to 12.86), 0.59 s with (0.50 to 1.96), 878 to 879 MB read either way. A served model's prefill
+has not been timed both ways.
+
+Measured 2026-11-27 on a 128 GB Mac, `Qwen3.8-Flash-Next-UD-IQ2_XS` served at 262,144 tokens
+by `unsloth-b10715-mix-86bd2d3`, 4,096-token prompts of repository text sent to `/completion`
+as token ids with `cache_prompt` false, each once and then again:
+
+| rows in the page cache before | pairs | first send | second send (all cached) |
+|---|---|---|---|
+| 21% to 38% | 6 | 7.85 to 8.36 s, 496 to 695 MB read | 7.48 to 7.68 s, 0 MB |
+| 90% | 2 | 7.55 and 7.66 s, 98 and 148 MB read | 7.50 and 7.59 s |
+
+A prefill there is compute-bound: the table adds 0.4 to 0.7 s in 4,096 tokens (5% to 9%) when
+most rows are on disk. A further pair, the first after other work had pushed the server's
+pages out, read 20 GB (13.2 s against 7.5 s); the table is at most 1.8 GB of that.
+
+The storage cost alone, on a clone of the table's shard (cold: `msync(MS_INVALIDATE)`, 0% of
+pages resident by `mincore`), rows of real text computed with the model's hash, gathered as
+`get_rows` does; median and range of 7 runs, 4,096 tokens, other work on the machine
+(load 10 to 31):
+
+| gather | seconds | MB read |
+|---|---|---|
+| 1 thread, no read-ahead (llama.cpp's source on macOS) | 7.6 (5.4 to 10.2) | 1,757 |
+| 1 thread, `MADV_RANDOM` | 6.6 (4.7 to 10.6) | 878 |
+| 1 thread after `madvise(WILLNEED)` of the micro-batch | 0.55 (0.43 to 1.16) | 878 |
+| 12 threads, no read-ahead | 0.75 (0.66 to 1.23) | 1,757 |
+| table resident | 0.04 (0.03 to 7.0) | 0 |
+
+Reading the whole 28.8 GB table ahead (`warm.prefault_ranges`) takes 9.6 s from cold and
+leaves it resident 70 s later. Resident pages are the page cache's to take back: straight
+after a sequential read on a busy machine, three of seven runs had lost 2% to 4% of them, and
+those gathers took 0.5 to 7 s on one thread. Poolhouse does not read the whole table ahead.
+
+**MLX.** `QuantizedMMapNGramEmbedding` reads a row from three tensors (weights, scales,
+biases) with numpy on one thread. Every MLX load gives the table `spec.ple.ReadAhead`, which
+faults the wanted rows in on 16 threads before the gather.
+
+A second layout is **opt-in and off by default**: `poolhouse-serve up mlx:MODEL
+--ngram-rows` also writes the table as one 100-byte record a row and reads that
+(`spec.ple.interleave`).
+
+- Disk: as many bytes again as the table, 32.0 GB for Flash-Next
+  (`<cache>/spec/weights/<model>/ple-q4.rows`). The load is refused when the disk lacks that
+  and 20 GB over.
+- Time: written once, during the first load that asks for it; 68 s from a cold source on the
+  128 GB Mac below.
+- Once written, every later load of that view reads it, with or without the flag. Deleting
+  the view's folder removes it; the next load links the view again from the checkpoint.
+- Gain: storage reads only (the table below). **No end-to-end MLX timing exists**, with the
+  store or without it.
+
+Measured 2026-11-27 on the same Mac with mlx-vlm's storage class and a table of the real
+shape filled with synthetic bytes (the checkpoint's table shards 2 to 6 are not on that
+machine, so this times reads and no model), cold, 4,096 tokens, median and range of 5 runs:
+
+| layout | one thread | `MADV_RANDOM` | 16 threads read ahead | resident |
+|---|---|---|---|---|
+| checkpoint (three reads a row) | 10.3 s (9.5 to 15.1), 4.8 GB | 12.8 s (9.9 to 17.2), 2.4 GB | 1.67 s (1.48 to 2.75) | 0.14 s |
+| one record a row | 6.4 s (5.4 to 9.4), 1.8 GB | 6.1 s (4.9 to 9.9), 0.9 GB | 0.61 s (0.51 to 1.03) | 0.12 s |
+
+`cache_rows` (mlx-vlm's in-process row cache) is left at 0. Six consecutive 4,096-token
+prompts of repository text on the one-record layout, one thread, medians over the five later
+prompts; `lru` is the share of a prompt's rows found in the cache.
+
+| table pages | `cache_rows` | runs | s (range) | MB read | lru | process memory | load |
+|---|---|---|---|---|---|---|---|
+| cold at the start, then kept | 0 | 3 | 4.4 (2.8 to 5.8) | 1,255 | 0% | 184 MB | 6 to 9 |
+| cold at the start, then kept | 65,536 | 2 | 5.2 (3.1 to 8.8) | 1,294 | 10% | 263 MB | 6 to 29 |
+| cold at the start, then kept | 1,048,576 | 1 | 8.3 (5.7 to 10.9) | 1,300 | 13% | 340 MB | 21 to 36 |
+| dropped before every prompt | 0 | 1 | 8.1 (6.2 to 10.9) | 1,673 | 0% | 169 MB | 30 to 40 |
+| dropped before every prompt | 1,048,576 | 1 | 7.7 (4.1 to 7.8) | 1,454 | 13% | 338 MB | 27 to 51 |
+| resident | 0 | 1 | 0.12 (0.08 to 0.78) | 4 | 0% | 175 MB | 39 to 41 |
+| resident | 65,536 | 1 | 0.10 (0.07 to 0.10) | 0 | 10% | 261 MB | 36 to 39 |
+| resident | 1,048,576 | 1 | 0.09 (0.07 to 0.10) | 0 | 13% | 337 MB | 34 |
+
+With the pages kept, the rows the cache holds are rows the page cache holds, and it saves no
+disk read. With the pages dropped between prompts it saves the reads of the rows it holds
+(13% of rows); the time difference is inside the spread of the runs. Resident, the difference
+is within noise. Times under different loads are not comparable; the MB columns are.
+
 #### Warm manifest
 
 The n-gram table and the cold experts are mmapped, so the first tokens after a load wait for
@@ -927,11 +1037,7 @@ a GPU the owner has leased), and the same run with `--n-cpu-moe` for the baselin
 that exists, the uniform-use assumption in the estimates is a floor on what a hot cache could
 gain, not a measurement.
 
-#### Candidate engine: Strata (unverified)
+#### A second engine: Strata
 
-A third-party engine named Strata is said to run this model from 8 GB of VRAM. Nothing about
-it has been fetched, read or run. Under the replace-wrap-or-keep rule it is a candidate to
-evaluate, and before any decision someone reads its repository (licence, supported
-architectures, how it places experts and the n-gram table, its prompt-processing path), the
-author's own benchmark command and hardware, and whether it exposes a server API poolhouse's
-broker could lease.
+[docs/strata.md](strata.md) covers serving this model with `--engine strata`: what is installed, what it does not do, and
+`poolhouse-serve strata-proof`. llama.cpp stays the default until both are measured on the same device.

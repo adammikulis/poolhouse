@@ -6,7 +6,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -14,7 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import srcpath  # noqa: F401
+import testprocess
 
+from poolhouse import sandbox
 from poolhouse.lock import release, take
 
 ALPHA = 0.3
@@ -32,7 +33,8 @@ MIN_RECORDED = 50
 
 def history_path(root: Path) -> Path:
     """<git-common-dir>/test-history/durations.json for the checkout at ``root``."""
-    out = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, capture_output=True, text=True, check=True)
+    out = testprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root)
+    out.check_returncode()
     common = Path(out.stdout.strip())
     return (common if common.is_absolute() else root / common).resolve() / "test-history" / "durations.json"
 
@@ -90,20 +92,25 @@ def _locked(path: Path):
 
 def merge(path: Path, root: Path, samples: dict[str, tuple[float, float]],
           collected: dict[str, set[str]] | None = None) -> None:
-    """Merge (cpu, wall) samples into the store atomically; drop tests whose file is gone or no longer defines them."""
-    with _locked(path):
-        tests = load(path)
-        for node, (cpu, wall) in samples.items():
-            tests[node] = update(tests.get(node), cpu, wall)
-        gone = {node for node in tests if not (root / node.split("::", 1)[0]).exists()}
-        for file, ids in (collected or {}).items():
-            gone |= {node for node in tests if node.split("::", 1)[0] == file and node not in ids}
-        for node in gone:
-            del tests[node]
-        descriptor, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-        with os.fdopen(descriptor, "w") as stream:
-            json.dump({"version": 1, "updated": time.time(), "tests": tests}, stream)
-        Path(name).replace(path)
+    """Merge (cpu, wall) samples into the store atomically; drop tests whose file is gone or no longer defines them. Nothing is recorded where
+    the store cannot be written (a coding box reads `.git`): durations only order and estimate runs, and a run is not failed for them."""
+    try:
+        with _locked(path):
+            tests = load(path)
+            for node, (cpu, wall) in samples.items():
+                tests[node] = update(tests.get(node), cpu, wall)
+            gone = {node for node in tests if not (root / node.split("::", 1)[0]).exists()}
+            for file, ids in (collected or {}).items():
+                gone |= {node for node in tests if node.split("::", 1)[0] == file and node not in ids}
+            for node in gone:
+                del tests[node]
+            descriptor, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+            with os.fdopen(descriptor, "w") as stream:
+                json.dump({"version": 1, "updated": time.time(), "tests": tests}, stream)
+            Path(name).replace(path)
+    except PermissionError:
+        if not sandbox.confined():
+            raise
 
 
 @dataclass

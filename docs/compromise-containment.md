@@ -26,7 +26,8 @@ defence below is invisible in the normal journey, and section 13 lists the one t
 1. Any push to the development branch, or to the GitHub account, runs code on every source-checkout device of every pool
    that follows it, with no signature check on the path that does it (`build_update.fast_forward` and `rebuild`); so does any
    commit in a primary checkout, built by the `post-merge` and session-start hooks.
-2. One member's self-reported `build_seq` makes every other device refuse all work (`build.rs`, `work_gate`).
+2. One member's self-reported `build_seq` makes every other device refuse the test shards other devices send it
+   (`build.rs`, `work_gate`; a device's own sessions are not gated).
 3. A compromised device whose fingerprint another device allows runs the sender's code there as that user, with no operating
    system sandbox, and the allow list is a plain file (`shards.json`).
 4. Every board is plaintext on disk and in replication, and being an active member is the whole right to read it.
@@ -87,10 +88,11 @@ defence below is invisible in the normal journey, and section 13 lists the one t
   build on every device that follows it, and a legitimate landing is the trigger: every build a member advertises makes every
   follower fetch whatever the tip is. Nothing prompts.
 * **F2, the work freeze.** A member's advertised `build_seq` is a plain number it reports (`Seen::read`); `newest_seq` takes the
-  highest of any active member, and `work_gate` refuses leases, shards and landing while that is above this device's. Another
-  member's claim about a third member is accepted until the third reports (`take_builds`, `relayed`). One lying member, or one
-  runtime built from a local unpushed commit (the count is `rev-list --count` of the built commit), freezes work pool-wide and
-  puts every follower's updater into its 5-minute-to-6-hour backoff.
+  highest of any active member, and `work_gate` refuses the shards another device sends while that is above this device's (a
+  device's own leases, claims and landing are no longer gated). Another member's claim about a third member is accepted until the third
+  reports (`take_builds`, `relayed`). One lying member, or one runtime built from a local unpushed commit (the count is
+  `rev-list --count` of the built commit), stops shard work pool-wide and puts every follower's updater into its
+  5-minute-to-6-hour backoff.
 * **F3, shard execution.** In section 11.
 * **F4, files as authority.** `shards.json`, `device_trust.json`, `persons.json` and `selected.json` decide who may run code,
   land work, sign grants and what runs, and the user writes them.

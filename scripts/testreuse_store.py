@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import time
@@ -14,6 +13,7 @@ from pathlib import Path
 import psutil
 import testreuse_key as keys
 
+from poolhouse import files, lock
 from poolhouse.activity import reuse
 from poolhouse.activity.reuse import SCHEMA, entry_hash, row_hash
 
@@ -44,10 +44,7 @@ def alive(pid: int, started: float) -> bool:
 
 def write_atomic(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` through a sibling file and a rename."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
+    files.write_text(path, text)
 
 
 class Store:
@@ -60,13 +57,8 @@ class Store:
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
         """Hold the store's exclusive lock."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with (self.folder / "lock").open("a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+        with lock.held(self.folder / "lock"):
+            yield
 
     def append(self, kind: str, entry: dict) -> dict:
         """Append a chain row for ``entry`` and write the entry; the caller holds the lock."""

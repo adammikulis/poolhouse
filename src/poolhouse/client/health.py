@@ -6,6 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from poolhouse.http import Options, ServerError, request_bytes, request_json
@@ -141,6 +142,18 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def refuses_key(base_url: str, *, timeout: float = 2.0) -> bool:
+    """Whether a server refuses what this build sends it: a settings route answers 401 or 403. Its health route answers anybody, so a server
+    that is healthy may still be one nothing can be asked of. False for a server that does not answer."""
+    for path in ("/props", "/v1/models"):
+        try:
+            request_bytes(f"{base_url.rstrip('/')}{path}", options=Options(timeout=timeout))
+        except ServerError as why:
+            if why.status in (401, 403):
+                return True
+    return False
+
+
 def reported_models(base_url: str, *, timeout: float = 5.0,
                     guard: Callable[[str], str] | None = None) -> list[str]:
     """Model ids the server admits to serving, via ``/v1/models``."""
@@ -158,6 +171,15 @@ def reported_models(base_url: str, *, timeout: float = 5.0,
         for entry in data
         if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip()
     ]
+
+
+def served_alias(names: list[str], model: str = "") -> str:
+    """The name a harness calls the model by, from the ids ``names`` a server reports (else the ``model`` it was started on): the first id that is
+    neither a path nor a file, else the file's name without ``.gguf``."""
+    for name in names:
+        if "/" not in name and not name.endswith(".gguf"):
+            return name
+    return Path(names[0] if names else model).name.removesuffix(".gguf")
 
 
 def quant_from_model_path(path: str) -> str | None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import subprocess
 import sys
 from argparse import Namespace
@@ -13,6 +14,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
 import gaterun  # noqa: E402
+import testslots  # noqa: E402
 
 SCAN = ("import sys, pathlib\n"
         "root, counter = sys.argv[1], sys.argv[2]\n"
@@ -111,6 +113,52 @@ def test_independent_lanes_run_at_the_same_time_and_report_in_lane_order(tree, t
     held = gaterun.Gate()
     outcomes = held.run([[meet(tmp_path, "a", "b")], [meet(tmp_path, "b", "a")]])
     assert [(o.name, o.status) for o in outcomes] == [("a", 0), ("b", 0)]
+
+
+def test_side_lanes_receive_the_run_context():
+    marker = contextvars.ContextVar('gate-test-marker', default='missing')
+    token = marker.set('owned-run')
+    found = []
+    try:
+        gaterun.Gate().run([[gaterun.Step('main', lambda: 0)],
+                            [gaterun.Step('side', lambda: found.append(marker.get()) or 0)]])
+    finally:
+        marker.reset(token)
+    assert found == ['owned-run']
+
+
+def test_runner_tree_hash_observes_cancellation(tmp_path):
+    from tests.test_activity_gate import script
+
+    def cancel():
+        raise KeyboardInterrupt
+
+    token = testslots.CHECK_CANCELLED.set(cancel)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            script().tree_hash(tmp_path)
+    finally:
+        testslots.CHECK_CANCELLED.reset(token)
+
+
+def test_gate_side_command_observes_cancellation_and_preserves_a_bystander(tmp_path):
+    from tests.test_activity_gate import script
+
+    marker = tmp_path / 'started'
+    command = [sys.executable, '-c', 'import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); time.sleep(1)', str(marker)]
+    bystander = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
+    token = testslots.CHECK_CANCELLED.set(lambda: (_ for _ in ()).throw(KeyboardInterrupt()) if marker.exists() else None)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            runner = script()
+            main = gaterun.Step('main', lambda: 0)
+            side = gaterun.Step('side', lambda: runner.script_status('side', command))
+            gaterun.Gate().run([[main], [side]])
+        assert bystander.poll() is None
+    finally:
+        testslots.CHECK_CANCELLED.reset(token)
+        bystander.terminate()
+        bystander.wait()
 
 
 def test_a_failing_side_lane_fails_the_gate_as_it_does_run_in_one_lane(tree, tmp_path):

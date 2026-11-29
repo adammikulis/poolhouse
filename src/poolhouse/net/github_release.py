@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import httpguard, platform
-from poolhouse.net.darwin_group import quiescent
+from poolhouse.darwin_group import quiescent
 
 API = "https://api.github.com"
 UPLOAD = "https://uploads.github.com"

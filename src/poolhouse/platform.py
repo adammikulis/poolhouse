@@ -38,7 +38,7 @@ __all__ = [
 
 # subprocess only defines these on Windows; the values are Win32's own and do not change.
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CTRL_BREAK_EVENT = getattr(signal, "CTRL_BREAK_EVENT", 1)
 PR_SET_NAME = 15
 
@@ -64,11 +64,6 @@ def name_process(name: str) -> bool:
         return ctypes.CDLL(None, use_errno=True).prctl(PR_SET_NAME, name.encode()[:15], 0, 0, 0) == 0
     except (OSError, AttributeError):
         return False
-
-
-def applescript_quote(text: str) -> str:
-    """``text`` safe inside an AppleScript string literal."""
-    return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
 # -- starting and stopping a child -----------------------------------------------------
@@ -113,13 +108,16 @@ def process_group_kwargs() -> dict[str, Any]:
 def detached_kwargs() -> dict[str, Any]:
     """The ``Popen`` keywords for a child that outlives the terminal that started it.
 
-    `process_group_kwargs` plus ``DETACHED_PROCESS`` on Windows, which takes the child off
-    the console altogether so closing the window does not end it. A child started this way
-    has no console to receive ``CTRL_BREAK_EVENT``, so `stop_gently` falls through to
+    `process_group_kwargs` plus ``CREATE_NO_WINDOW`` on Windows: the child gets a console of
+    its own that has no window, so closing the starter's window does not end it, and every
+    ``git``, ``python`` or ``cargo`` it runs inherits that hidden console. ``DETACHED_PROCESS``
+    gave it no console at all, so each of those children got a new one, which Windows Terminal
+    showed as a window that stole focus and stayed on screen. The child's console is not the
+    starter's, so it cannot receive ``CTRL_BREAK_EVENT`` and `stop_gently` falls through to
     ``TerminateProcess`` for it.
     """
     if is_windows():
-        return {"creationflags": CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS}
+        return {"creationflags": CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW}
     return {"start_new_session": True}
 
 
@@ -152,8 +150,8 @@ def stop_pid(pid: int) -> str:
 
     POSIX: ``SIGTERM`` by pid, which the bench turns into an exit that releases its model
     and its lock. Windows: ``os.kill`` with ``CTRL_BREAK_EVENT`` reaches the process group
-    ``pid`` heads, the way `stop_gently` does through a handle; a group with no console
-    -- a bench started ``DETACHED_PROCESS`` -- refuses it with ``OSError``, and then
+    ``pid`` heads, the way `stop_gently` does through a handle; a group whose console is not ours
+    -- a bench started ``CREATE_NO_WINDOW`` -- refuses it with ``OSError``, and then
     ``os.kill`` with any other signal is ``TerminateProcess``, which nothing can catch, so
     what was actually sent is said. A pid that is gone raises ``OSError`` either way.
     """

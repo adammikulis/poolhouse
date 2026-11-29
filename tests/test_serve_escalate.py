@@ -276,6 +276,22 @@ class TestLeaseEscalatesOnItsOwn:
         with pytest.raises(ServerFailed, match="slots: asked for 2, serving 1"):
             manager.lease(wanted, roam=False)
 
+    def test_a_server_of_another_engine_is_not_grown(self, serving, tmp_path):
+        """Growing relaunches with the engine asked for, so a server of another engine has nothing to escalate."""
+        instance = serving([_slot(0, 65536, tokens=100)])
+        state = tmp_path / "servers.json"
+        records = json.loads(state.read_text())
+        records[str(instance.port)]["engine"] = "strata"
+        state.write_text(json.dumps(records))
+        backend = FakeBackend()
+        manager = ServerManager(backend, state_file=state)
+
+        wanted = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=2, slot_save_path="slots")
+        with pytest.raises(ServerFailed, match=r"engine: llama\.cpp was asked for and the server runs strata"):
+            manager.lease(wanted, escalate=True, roam=False)
+
+        assert not backend.started and not instance.saved, "the other engine's server is left as it is"
+
     def test_escalate_true_fills_in_a_default_save_path(self, serving, tmp_path):
         write_fit(MODEL, per_token=10, per_seq=0, room=10**9)
         slots = [_slot(0, 32768, tokens=10)]

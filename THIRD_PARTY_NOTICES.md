@@ -4,11 +4,14 @@ Poolhouse is licensed under the Apache License 2.0 (`LICENSE`, `NOTICE`). `NOTIC
 
 ## Optional extras with copyleft licences
 
-These are never bundled and never installed by default. They are imported only when you install them yourself.
+These are never bundled and never installed with Poolhouse. Each is on a device only when you installed it, or when what
+you asked for needs it and it was installed at first use (`poolhouse.provision`), as the table says.
 
 | Extra | Package | Licence | Effect |
 |---|---|---|---|
 | `speech` | piper-tts | GPL-3.0-or-later | `poolhouse.speech.tts` imports `piper` at run time. Poolhouse does not distribute piper. Distributing a build of Poolhouse together with piper would have to satisfy the GPL for the combination. |
+| `ffmpeg` (also in `audio`) | imageio-ffmpeg (BSD-2-Clause), whose wheel carries an `ffmpeg` binary built with GPL parts | the binary's own, GPL | Installed at first use only when audio has to be converted and no `ffmpeg` is on PATH. It is run as a separate program; Poolhouse does not distribute it. |
+| `heif` | pillow-heif (BSD-3-Clause), whose wheels carry libheif and codec libraries | the libraries' own, LGPL and, for the HEVC encoder, GPL | Installed at first use only when a HEIC picture has to be converted. Poolhouse does not distribute it. |
 | `pdf-agpl` (in neither `all` nor `redteam`) | pymupdf (MuPDF) | AGPL-3.0 or commercial | Opt-in engine only: `POOLHOUSE_PDF_ENGINE=pymupdf` makes `poolhouse.sources.pdf` and `poolhouse.net.pdftext` import `pymupdf`, and the datasheet pin tables need it (page pictures and outline pages do not). The default `pdf` extra reads with pdfminer.six (MIT) and Pillow and renders pages with PDFium through pypdfium2 (BSD-3-Clause / Apache-2.0). Offering a service built on pymupdf over a network triggers the AGPL for that service. |
 
 Other optional extras (`torch`, `transformers`, `peft`, `mlx*`, `manim`, `spacy`, `presidio-analyzer`, `playwright`,
@@ -17,7 +20,7 @@ here; run `pip-licenses` in the environment you build from before redistributing
 
 ## Code ported into this repository
 
-See `NOTICE` (qwen-spec, DFlash, mlx-lm, SGLang).
+See `NOTICE` (qwen-spec, DFlash, mlx-lm, SGLang, Strata).
 
 ## Programs run as separate processes
 
@@ -25,6 +28,16 @@ llama.cpp (`llama-server`, MIT), ffmpeg, and the models you download are separat
 licences; none is bundled in the wheel or in the release bundles. The bundles are built with PyInstaller
 (GPL-2.0 with the bootloader exception, which permits distributing the frozen application under any licence)
 and Tauri (MIT or Apache-2.0).
+
+The Strata engine and its server (MIT, https://github.com/Niko1221/Strata) are fetched at first use at a pinned
+commit and run as separate programs; none of it is bundled. On a Mac the engine is built there with Apple's
+metal-cpp headers (Apache-2.0). On Windows the `serve-strata` extra installs NVIDIA's CUDA libraries
+(`nvidia-cublas`, `nvidia-cuda-runtime`: NVIDIA's own proprietary terms) beside the release's prebuilt engine,
+and the DFlash2 drafter, when used, is a separate download under Apache-2.0.
+
+The `claude` extra, which every installed runtime and installer asks for, installs `claude-agent-sdk` (MIT). Its
+platform wheels bundle the Claude Code binary, which is Anthropic's software under Anthropic's terms, not under this
+project's licence; it is fetched from PyPI at install time and is not bundled in the wheel or the release bundles.
 
 ## Python packages in a bundle
 
@@ -83,7 +96,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | File | Project | Version | Licence |
 |---|---|---|---|
 | `src/poolhouse/ui/assets/marked.umd.js` | marked | 18.0.14 | MIT |
-| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.16 | MPL-2.0 OR Apache-2.0 |
+| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.18 | MPL-2.0 OR Apache-2.0 |
 | `src/poolhouse/ui/assets/three.module.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/three.core.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/OrbitControls.js` | three | 0.186.1 | MIT |
@@ -142,7 +155,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `chrono` | 0.4.45 | MIT OR Apache-2.0 |
 | `combine` | 4.6.8 | MIT |
 | `const-oid` | 0.9.6 | Apache-2.0 OR MIT |
-| `cookie` | 0.18.2 | MIT OR Apache-2.0 |
+| `cookie` | 0.18.3 | MIT OR Apache-2.0 |
 | `core-foundation` | 0.10.1 | MIT OR Apache-2.0 |
 | `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `core-graphics` | 0.25.0 | MIT OR Apache-2.0 |
@@ -205,7 +218,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `foreign-types` | 0.5.0 | MIT/Apache-2.0 |
 | `foreign-types-macros` | 0.2.4 | MIT/Apache-2.0 |
 | `foreign-types-shared` | 0.3.1 | MIT/Apache-2.0 |
-| `form_urlencoded` | 1.2.2 | MIT OR Apache-2.0 |
+| `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 |
 | `futures-channel` | 0.3.34 | MIT OR Apache-2.0 |
 | `futures-core` | 0.3.34 | MIT OR Apache-2.0 |
 | `futures-executor` | 0.3.34 | MIT OR Apache-2.0 |
@@ -386,14 +399,15 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `regex-automata` | 0.4.18 | MIT OR Apache-2.0 |
 | `regex-syntax` | 0.8.11 | MIT OR Apache-2.0 |
 | `reqwest` | 0.13.4 | MIT OR Apache-2.0 |
+| `rfd` | 0.16.0 | MIT |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
 | `rusticata-macros` | 4.1.0 | MIT/Apache-2.0 |
 | `rustix` | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| `rustls` | 0.23.45 | Apache-2.0 OR ISC OR MIT |
+| `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 |
-| `rustls-webpki` | 0.103.15 | ISC |
+| `rustls-webpki` | 0.103.17 | ISC |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 |
 | `rusty-fork` | 0.3.1 | MIT/Apache-2.0 |
 | `same-file` | 1.0.6 | Unlicense/MIT |
@@ -455,6 +469,8 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `tauri-codegen` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-macros` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-plugin` | 2.6.3 | Apache-2.0 OR MIT |
+| `tauri-plugin-dialog` | 2.7.1 | Apache-2.0 OR MIT |
+| `tauri-plugin-fs` | 2.5.2 | Apache-2.0 OR MIT |
 | `tauri-plugin-shell` | 2.3.6 | Apache-2.0 OR MIT |
 | `tauri-plugin-window-state` | 2.4.1 | Apache-2.0 OR MIT |
 | `tauri-runtime` | 2.11.3 | Apache-2.0 OR MIT |
@@ -505,7 +521,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `unicode-ident` | 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `unicode-segmentation` | 1.13.3 | MIT OR Apache-2.0 |
 | `untrusted` | 0.9.0 | ISC |
-| `url` | 2.5.8 | MIT OR Apache-2.0 |
+| `url` | 2.5.9 | MIT OR Apache-2.0 |
 | `urlpattern` | 0.3.0 | MIT |
 | `utf8_iter` | 1.0.4 | Apache-2.0 OR MIT |
 | `uuid` | 1.26.0 | Apache-2.0 OR MIT |
@@ -528,7 +544,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `web_atoms` | 0.2.6 | MIT OR Apache-2.0 |
 | `webkit2gtk` | 2.0.2 | MIT |
 | `webkit2gtk-sys` | 2.0.2 | MIT |
-| `webpki-roots` | 1.0.9 | CDLA-Permissive-2.0 |
+| `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 |
 | `webview2-com` | 0.38.2 | MIT |
 | `webview2-com-macros` | 0.8.1 | MIT |
 | `webview2-com-sys` | 0.38.2 | MIT |
@@ -554,26 +570,36 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `windows-sys` | 0.45.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |
+| `windows-sys` | 0.60.2 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows-targets` | 0.53.5 | MIT OR Apache-2.0 |
 | `windows-threading` | 0.1.0 | MIT OR Apache-2.0 |
 | `windows-version` | 0.1.7 | MIT OR Apache-2.0 |
 | `windows_aarch64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_aarch64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_aarch64_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_aarch64_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_aarch64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_aarch64_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_gnu` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_i686_gnu` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_gnu` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_i686_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnu` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnu` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_gnu` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `winnow` | 0.5.40 | MIT |
 | `winnow` | 0.7.15 | MIT |
 | `winnow` | 1.0.4 | MIT |

@@ -1,0 +1,20 @@
+title = "Importing the node client does not load the whole board package"
+row = "A workspace command a hook runs"
+task = """
+Importing any module of `poolhouse.board` first runs src/poolhouse/board/__init__.py, which imports `poolhouse.board.public` and through it
+approval, grants, presence and automatic approval. So `import poolhouse.board.client` loads all of them. Make the package's names load on first use,
+as src/poolhouse/serve/__init__.py does: a `TYPE_CHECKING` block with the imports, a `_HOME` mapping and `poolhouse.lazy.exports`. `__all__` stays,
+`ph.board(...)` stays callable (`_CallableBoard.__call__` can no longer read `connect` as a module global: read it from the module), and no import
+statement moves inside a function (a check counts those). Then find code that reads a submodule as an attribute without importing it
+(`git grep -n -E 'board\\.(approval|autoapprove|client|credentials|grants|person|person_key|place|presence|public|session|tasks|taskspec|terminal)\\b'
+-- src tests`, and check that each file imports what it reads); if a file you may not change relies on it, say which in your report.
+
+Write tests/test_board_package.py first and watch it fail: each case runs `sys.executable -c` in a subprocess. After `import poolhouse.board.client`,
+`poolhouse.board.public` and `poolhouse.board.autoapprove` are not in `sys.modules`; every name of `poolhouse.board.__all__` resolves; `import
+poolhouse` still gives a callable `poolhouse.board`. Most board tests start the node and cannot run in your sandbox: say so, and your lead runs them.
+"""
+read = ["src/poolhouse/serve/__init__.py:70-150", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
+write = ["src/poolhouse/board/__init__.py", "tests/test_board_package.py"]
+creates = ["tests/test_board_package.py"]
+check = "scripts/test all tests/test_board_package.py tests/test_lazy_exports.py"
+memory = false

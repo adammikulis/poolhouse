@@ -1,4 +1,4 @@
-"""Cheaper runtime builds: one build per burst of merges, uv-cached installs, log rotation and launcher-safe collection."""
+"""Cheaper runtime builds: one build in flight and the newest tip after it, uv-cached installs, log rotation and launcher-safe collection."""
 
 from __future__ import annotations
 
@@ -13,86 +13,67 @@ from poolhouse.fleet import runtime_wheel
 from poolhouse.net import uvinstall
 
 
-class Tips:
-    """A branch tip that moves on a scripted clock; the fake sleep advances the clock and the tip."""
-
-    def __init__(self, moves):
-        self.now, self.moves, self.seen = 0.0, dict(moves), "0" * 40
-        self.asked = []
-
-    def clock(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
-        self.seen = next((c for t, c in sorted(self.moves.items(), reverse=True) if t <= self.now), self.seen)
-
-    def retarget(self):
-        self.asked.append(self.seen)
-        return runtime_deploy.Plan(Path(), self.seen, None)
-
-
 def commit(n):
     return f"{n:040x}"
 
 
-def test_a_burst_of_merges_settles_to_one_plan_for_the_newest_tip_only():
-    tips = Tips({0: commit(1), 20: commit(2), 50: commit(3)})
-    tips.seen = commit(1)
-    plan = runtime_coalesce.settle(tips.retarget, runtime_coalesce.Pace(100, 10, tips.clock, tips.sleep))
-    assert plan.commit == commit(3)
-    assert tips.now >= 150
-
-
-def test_an_unmoving_tip_waits_the_stability_delay_and_no_delay_returns_at_once():
-    tips = Tips({})
-    tips.seen = commit(1)
-    runtime_coalesce.settle(tips.retarget, runtime_coalesce.Pace(60, 15, tips.clock, tips.sleep))
-    assert tips.now == 60
-    tips.now = 0
-    assert runtime_coalesce.settle(tips.retarget, runtime_coalesce.Pace(0, 15, tips.clock, tips.sleep)).commit == commit(1)
-    assert tips.now == 0
+def plan_at(n):
+    return runtime_deploy.Plan(Path(), commit(n), None)
 
 
 def test_a_tip_that_moves_during_a_build_is_built_next_and_the_commits_between_are_skipped():
-    tips = Tips({0: commit(1), 500: commit(2), 510: commit(3)})
-    tips.seen = commit(1)
+    tip = [commit(1)]
     built = []
 
     def run(plan):
         built.append(plan.commit)
         if len(built) == 1:
-            tips.now = 600
-            tips.seen = commit(3)
+            tip[0] = commit(3)
         return runtime_deploy.Outcome("switched", plan.commit)
 
-    outcome = runtime_coalesce.coalesced(tips.retarget, run, runtime_coalesce.Pace(30, 10, tips.clock, tips.sleep))
+    outcome = runtime_coalesce.following(plan_at(1), lambda: runtime_deploy.Plan(Path(), tip[0], None), run)
     assert built == [commit(1), commit(3)] and outcome.commit == commit(3)
 
 
+def test_a_tip_that_stands_still_is_built_once_without_waiting():
+    built = []
+    outcome = runtime_coalesce.following(plan_at(1), lambda: plan_at(1),
+                                         lambda plan: built.append(plan.commit) or runtime_deploy.Outcome("switched", plan.commit))
+    assert built == [commit(1)] and outcome.action == "switched"
+
+
+def test_a_tip_origin_does_not_hold_yet_ends_the_rounds():
+    built = []
+    runtime_coalesce.following(plan_at(1), lambda: None,
+                               lambda plan: built.append(plan.commit) or runtime_deploy.Outcome("switched", plan.commit))
+    assert built == [commit(1)]
+
+
 def test_a_failed_build_ends_the_rounds_instead_of_looping():
-    tips = Tips({})
-    tips.seen = commit(1)
     built = []
 
     def run(plan):
         built.append(plan.commit)
-        tips.seen = commit(len(built) + 1)
         return runtime_deploy.Outcome("failed", plan.commit)
 
-    runtime_coalesce.coalesced(tips.retarget, run, runtime_coalesce.Pace(0, 15, tips.clock, tips.sleep))
+    runtime_coalesce.following(plan_at(1), lambda: plan_at(len(built) + 1), run)
     assert len(built) == 1
 
 
-def test_background_requests_settle_unless_now_is_given(monkeypatch):
+def test_a_tip_that_keeps_moving_is_followed_for_a_bounded_number_of_rounds():
+    built = []
+    runtime_coalesce.following(plan_at(1), lambda: plan_at(len(built) + 1),
+                               lambda plan: built.append(plan.commit) or runtime_deploy.Outcome("switched", plan.commit))
+    assert len(built) == runtime_coalesce.MAX_ROUNDS
+
+
+def test_a_background_request_follows_the_tip_from_the_selection_it_saw(monkeypatch):
     monkeypatch.setattr(runtime_deploy, "automatic_selection", lambda: ("prefix", commit(1), "version", "identity", "0"))
-    args = argparse.Namespace(ref="HEAD", timeout=1.0, wait=1.0, checkout="", launchers="", agent="", label="",
-                              force=False, force_build=False, now=False)
+    args = argparse.Namespace(ref="HEAD", timeout=1.0, checkout="", launchers="", agent="", label="", force=False)
     scheduled = runtime_cli._again(args)
-    assert "--settle" in scheduled and "--automatic-from" in scheduled
+    assert "--automatic-from" in scheduled and "--background" not in scheduled
     assert commit(1) in scheduled[scheduled.index("--automatic-from") + 1]
-    args.now = True
-    assert "--settle" not in runtime_cli._again(args)
+    assert {"--settle", "--now", "--wait"}.isdisjoint(scheduled)
 
 
 def test_the_ensure_log_is_emptied_in_place_past_its_cap(tmp_path):

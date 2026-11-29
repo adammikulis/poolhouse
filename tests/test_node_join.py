@@ -60,7 +60,7 @@ def test_the_check_stops_at_the_first_failing_step_and_says_what_to_change(home,
     assert node_join_check.walk(check, lines.append) is False
     joined = "\n".join(lines)
     assert lines[0].startswith("PASS  platform") and lines[1].startswith("FAIL  binary")
-    assert "fix: " in lines[1] and "cargo build --release -p poolhouse-node" in lines[1]
+    assert "fix: " in lines[1] and "is not a file" in lines[1] and "cargo" not in lines[1]
     assert [line.split()[0] for line in lines] == ["PASS", "FAIL", *["SKIP"] * (len(node_join_check.STEPS) - 2)], joined
     assert node_join_check.summary(check).startswith("NOT READY")
 
@@ -111,8 +111,9 @@ def test_only_the_opt_in_tests_here_turn_the_machines_network_on():
             assert not any(call in source for call in NETWORK_CALLS), f"{node.name} listens beyond loopback outside `if LAN:`"
 
 
-def test_turning_the_network_on_needs_the_yes_flag_and_asks_nobody_and_starts_nothing_without_it(home):
-    with pytest.raises(node_join.PoolError, match="stays off"):
-        node_join.consent(1, 2, yes=False)
-    node_join.consent(1, 2, yes=True)
-    assert pool_cli.main(["listen"]) == 1, "no --yes: refused before any node starts, and nothing was asked"
+def test_turning_the_network_on_needs_no_flag_and_asks_nobody(home, capsys, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("nothing is asked"))
+    node_join.consent(1, 2)
+    assert "1" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        pool_cli.main(["listen", "--yes"])

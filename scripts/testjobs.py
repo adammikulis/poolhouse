@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -21,16 +20,25 @@ from pathlib import Path
 import testreuse_store as storage
 import testscope
 
+from poolhouse import files, lock
+from poolhouse.platform import process_group_kwargs
+
 KEEP_S = 3 * 86400.0
 POLL_S = 0.4
 WATCH_S = 1.0
 ENDS_S = 60.0
-KILLED_S = 10.0
-STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name))
+"""The signals that end a run: SIGTERM and SIGHUP on POSIX; SIGTERM and SIGBREAK (Ctrl+Break, a closing console) on Windows."""
 RESEND_S = 10.0
 """How long a job recorded ``cancelling`` is left to its cancel before another cancel stops its runner again."""
+CANCEL_REQUESTED = threading.Event()
 LIVE = ("queued", "running", "cancelling")
 TERMINAL = ("done", "failed", "cancelled")
+
+
+def check_cancelled() -> None:
+    if CANCEL_REQUESTED.is_set():
+        raise KeyboardInterrupt
 
 
 def valid_owner(owner: object) -> bool:
@@ -90,6 +98,27 @@ def follower() -> dict:
     return {"pid": os.getpid(), "started": storage.process_start(os.getpid())}
 
 
+class JobControl:
+    """Watch the cancellation record for one running job."""
+
+    def __init__(self, jobs: Jobs, job: str) -> None:
+        self.done = threading.Event()
+
+        def watch() -> None:
+            while not self.done.wait(0.1):
+                if jobs.read(job).get("state") == "cancelling" and not self.done.is_set():
+                    CANCEL_REQUESTED.set()
+                    return
+
+        self.thread = threading.Thread(target=watch, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        """Stop the watcher and wait for its exit."""
+        self.done.set()
+        self.thread.join()
+
+
 class Jobs:
     """The jobs of one project, under ``folder``."""
 
@@ -99,13 +128,8 @@ class Jobs:
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
         """Hold the job table's lock."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with (self.folder / "lock").open("a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+        with lock.held(self.folder / "lock"):
+            yield
 
     def path(self, job: str) -> Path:
         """The directory of ``job``."""
@@ -116,7 +140,8 @@ class Jobs:
     def read(self, job: str, name: str = "status.json") -> dict:
         """A job's status or spec; ``{}`` when absent, and ``{}`` with a line on stderr when the file is there and unreadable."""
         try:
-            return json.loads((self.path(job) / name).read_text(encoding="utf-8"))
+            with files.reading(self.path(job) / name) as handle:
+                return json.load(handle)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
@@ -206,7 +231,7 @@ class Jobs:
         log = (self.path(job) / "log").open("ab")
         child = subprocess.Popen([sys.executable, str(script), "_job", job, *self.passthrough(extra)], cwd=root,
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                 start_new_session=True, env={**os.environ, "DEV_TEST_JOB": job})
+                                 **process_group_kwargs(), env={**os.environ, "DEV_TEST_JOB": job})
         with self.locked():
             current = self.read(job)
             if not current.get("pid"):
@@ -293,26 +318,35 @@ class Jobs:
             return 4
         return int(status.get("exit", 1))
 
+    def watch_control(self, job: str) -> JobControl:
+        """Watch this job's cancellation request."""
+        CANCEL_REQUESTED.clear()
+        return JobControl(self, job)
+
+    def finish(self, job: str, status: dict) -> None:
+        """Record the owner's terminal result under the cancellation lock."""
+        with self.locked():
+            self.write(job, "status.json", status)
+
     def watch_follower(self, job: str) -> None:
-        """Stop this process when every foreground run that follows ``job`` has gone; a job nobody follows is left alone."""
+        """Request cancellation when the last follower leaves."""
         if not self.followers(job):
             return
 
         def watch() -> None:
             while self.followers(job):
                 time.sleep(WATCH_S)
+            with self.locked():
+                status = self.read(job)
+                if status.get("state") in ("queued", "running"):
+                    self.write(job, "status.json", {**status, "state": "cancelling", "at": time.time()})
             with contextlib.suppress(OSError), (self.path(job) / "log").open("a", encoding="utf-8") as log:
                 log.write("test: cancelled because the run that was following it ended\n")
-            os.kill(os.getpid(), signal.SIGTERM)
 
         threading.Thread(target=watch, daemon=True).start()
 
     def cancel(self, job: str, who: str, leaving: int = 0) -> str:
-        """Stop a job whoever owns it, log who did and wait for its runner to end; returns what happened.
-
-        The process ``leaving`` stops following the job, which keeps running while other runs follow it. The job is recorded
-        ``cancelling`` while its runner ends, so no run joins it, and goes back to its earlier state when the runner does not end.
-        """
+        """Request cancellation from the owner of this job and wait for its result."""
         if not self.read(job, "spec.json"):
             raise Refused(f"no job {job}")
         with self.locked():
@@ -329,40 +363,19 @@ class Jobs:
                 if left:
                     return f"left job {job} running for {len(left)} other follower(s)"
             self.write(job, "status.json", {**before, "state": "cancelling", "at": time.time(), "was": before.get("state")})
-        status = {k: v for k, v in before.items() if k != "was"}
-        with_pid = int(status.get("pid", 0))
-        try:
-            if storage.alive(with_pid, float(status.get("started", 0))):
-                with (self.path(job) / "log").open("a", encoding="utf-8") as log:
-                    log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
-                os.kill(with_pid, signal.SIGTERM)
-                self.reap(job, with_pid, float(status.get("started", 0)))
-        except OSError:
-            self.undo(job, status)
-            raise
-        self.write(job, "status.json", {**status, "state": "cancelled", "exit": 130, "finished": time.time()})
-        return f"job {job} cancelled"
+        with (self.path(job) / "log").open("a", encoding="utf-8") as log:
+            log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
+        status = self.wait_cancelled(job)
+        if status.get("state") == "cancelled":
+            return f"job {job} cancelled"
+        return f"job {job} already {status.get('state', 'ended')}"
 
-    def undo(self, job: str, before: dict) -> None:
-        """Put the job's status back as it was when a cancel could not end its runner."""
-        with self.locked():
-            if self.read(job).get("state") == "cancelling":
-                self.write(job, "status.json", before)
-
-    def reap(self, job: str, pid: int, started: float) -> None:
-        """Wait for the runner ``pid`` to end, kill its process group after ``ENDS_S``, and raise OSError if it stays."""
-        for limit, kill in ((ENDS_S, False), (KILLED_S, True)):
-            if kill:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(pid, signal.SIGKILL)
-            deadline = time.monotonic() + limit
-            while storage.alive(pid, started):
-                if time.monotonic() >= deadline:
-                    break
-                time.sleep(0.05)
-            else:
-                return
-        raise OSError(f"job {job}: the runner (pid {pid}) is still running after it was cancelled")
+    def wait_cancelled(self, job: str) -> dict:
+        """Wait for the owner to confirm its cancellation."""
+        status = self.wait(job, ENDS_S)
+        if status.get("state") not in TERMINAL:
+            raise OSError(f"job {job}: the owner did not finish cancelling")
+        return status
 
     def result(self, job: str, root: Path) -> dict:
         """The job's status, summary, failing node ids and junit files."""

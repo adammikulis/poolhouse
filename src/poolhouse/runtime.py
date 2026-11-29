@@ -71,8 +71,8 @@ def plain(path: Path) -> None:
 
 def _owned(path: Path) -> None:
     plain(path)
-    if os.name == "nt" and windows_private.problem(path):
-        raise OSError("runtime selection must be private to its Windows account")
+    if os.name == "nt" and (why := windows_private.problem(path)):
+        raise OSError(f"runtime selection must be private to its Windows account: {path} {why}")
     info = path.stat()
     if os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077):
         raise OSError("runtime selection must be private to its owner")
@@ -192,7 +192,7 @@ def python() -> Path:
 
 
 ISOLATED_MODULES = frozenset({"poolhouse.harnesshook", "poolhouse.pi_tools", "poolhouse.workspace.notification_reader",
-                               "poolhouse.workspace.task_caps"})
+                               "poolhouse.workspace.task_caps", "poolhouse.delegate_guard", "poolhouse.delegate_shell", "poolhouse.lead_mcp"})
 
 
 def module_argv(module: str, selected_root: Path, *arguments: str) -> list[str]:
@@ -351,7 +351,7 @@ if not usable(python):
             try:
                 open(marker, 'w').close()
                 with os.fdopen(os.open(os.path.join(root, 'ensure.log'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), 'ab') as log:
-                    subprocess.Popen([sys.executable, '-P', '-m', 'poolhouse.runtime_cli', 'ensure', '--background', '--now'], cwd=source,
+                    subprocess.Popen([sys.executable, '-P', '-m', 'poolhouse.runtime_cli', 'ensure', '--background'], cwd=source,
                                      env={{**env, 'PYTHONPATH': os.path.join(source, 'src')}},
                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
             except OSError:

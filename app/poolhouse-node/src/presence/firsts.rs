@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Value};
 
 use super::card::{self, Generated};
-use super::os::ASK_FOR_MS;
+use super::mode::ASK_FOR_MS;
 use super::{same, Asking, Presence, Purpose};
 use crate::error::{Error, Result};
 use crate::fsutil::sha256_hex;
@@ -21,6 +21,9 @@ use crate::gov::keys::Claim;
 
 /// How long what a yes makes (the one-time secret, a founding yes) is good for.
 pub(crate) const SECRET_FOR_MS: u64 = 10 * 60_000;
+
+/// How many prompts one asker has open at once (`Asker::asking` holds no more).
+const OPEN_ASKS_PER_ASKER: usize = 1;
 
 /// What the asker is told when the person's yes found nothing to answer for, or the computer could not make the secret a yes makes: failures of the
 /// node, which are not the person's no.
@@ -100,7 +103,7 @@ impl Firsts {
         self.presence.kind()
     }
 
-    /// Whether a key made here can be above a typed yes: the person is asked at the operating system's own prompt. Where this is false the
+    /// Whether a key made here can be above a typed yes: nobody is asked. Where this is false the
     /// platform can make no such key, and a pool founded here is approved by a typed yes and says so.
     pub fn can_hold_counting_key(&self) -> bool {
         matches!(self.presence.kind(), "os" | "auto")
@@ -116,10 +119,13 @@ impl Firsts {
     /// tell the person; it is never told to wait for a time to pass, because nothing is waiting for a time to pass.
     fn admit(&self, by: &str, now: u64) -> Result<()> {
         match self.askers.get(by).and_then(|a| a.asking.as_ref()) {
-            Some(open) => Err(crate::limits::floor(&format!(
-                "The person is already being asked: {} Answer that one, or let it end ({} seconds left), before asking for another.",
-                open.sentence, ASK_FOR_MS.saturating_sub(now.saturating_sub(open.started_ms)) / 1000
-            ))),
+            Some(open) => Err(crate::limits::refuse(
+                &format!(
+                    "The person is already being asked: {} Answer that one, or let it end ({} seconds left), before asking for another.",
+                    open.sentence, ASK_FOR_MS.saturating_sub(now.saturating_sub(open.started_ms)) / 1000
+                ),
+                OPEN_ASKS_PER_ASKER, "OPEN_ASKS_PER_ASKER", "presence/firsts.rs",
+            )),
             None => Ok(()),
         }
     }
@@ -135,11 +141,6 @@ impl Firsts {
         self.askers.iter().filter_map(|(by, asker)| asker.asking.as_ref().map(|p| (by, p))).filter(|(_, p)| now.saturating_sub(p.started_ms) <= ASK_FOR_MS).map(|(by, p)| {
             json!({"by": by, "say": format!("waiting for you: {}", p.sentence), "sentence": p.sentence, "via": self.presence.kind(), "left_ms": ASK_FOR_MS.saturating_sub(now.saturating_sub(p.started_ms))})
         }).collect()
-    }
-
-    /// Whether the presence of this node asks only on the controlling terminal of the process that asks.
-    pub fn asks_on_own_terminal(&self) -> bool {
-        self.presence.own_terminal()
     }
 
     /// Open a prompt for ``by`` (`board/name`): nothing is made until the person says yes.

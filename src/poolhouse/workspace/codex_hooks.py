@@ -17,6 +17,7 @@ from poolhouse.workspace import (
     board_cli,
     codex_native,
     device_metadata,
+    hook_event,
     limits,
     notification_context,
     nudge,
@@ -26,7 +27,6 @@ from poolhouse.workspace.nudge import warning
 
 EVENTS = tuple(event for event, _, _ in agent_hooks.CODEX_EVENTS)
 WAIT = 3.0
-LIMIT = 65536
 
 
 def native_id(value: object) -> str:
@@ -157,12 +157,9 @@ def completion(event: dict, assigned: str = '', *, node: client.Client | None = 
 
 def run(args: argparse.Namespace) -> int:
     try:
-        payload = sys.stdin.read(LIMIT + 1)
-        if len(payload) > LIMIT:
-            raise ValueError('native hook event exceeds 64 KiB')
-        event = json.loads(payload)
-        if not isinstance(event, dict):
-            raise ValueError('native hook event must be an object')
+        event = hook_event.read(sys.stdin)
+        if event is None:
+            raise ValueError('native hook event is empty')
         if args.worker:
             output = completion(event, args.assigned) if args.completion else handle(event, args.assigned,
                                                                                  emit=lambda text: say(text, flush=True))
@@ -174,7 +171,7 @@ def run(args: argparse.Namespace) -> int:
             if args.assigned:
                 command += ['--assigned', args.assigned]
             deadline = 2.0 if event.get('hook_event_name') == 'SessionEnd' else WAIT
-            done = subprocess.run(command, input=payload, capture_output=True, text=True, timeout=deadline, check=False)
+            done = subprocess.run(command, input=json.dumps(event), capture_output=True, text=True, timeout=deadline, check=False)
             if done.stderr:
                 warning(done.stderr)
             if done.returncode:

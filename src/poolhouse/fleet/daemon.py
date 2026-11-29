@@ -12,7 +12,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,13 +20,14 @@ from typing import Any
 from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel
 from poolhouse.files import write_text
 from poolhouse.fleet.onboard.devices import Devices
-from poolhouse.hub import default_roots
+from poolhouse.fleet.onboard.lan import primary_ip
+from poolhouse.hub import default_roots, uploads
 from poolhouse.limits import read as limits_read
 from poolhouse.lock import only_one
 from poolhouse.log import say, warn
+from poolhouse.ownership import lease_file
 from poolhouse.platform import name_process, private_file, quitting
 from poolhouse.serve import canaries, guarded
-from poolhouse.serve.leases import lease_file
 from poolhouse.serve.reclaim import watching
 from poolhouse.speech import service as speech
 
@@ -114,6 +115,18 @@ class DaemonOptions:
     pool_actions: Any = None
     """The module of pool actions (`poolhouse.api.pool`) the page's pool routes call; the command that starts the daemon hands it in, since a
     machine-layer module may not import the tools layer. None answers every pool action with a refusal."""
+    announcer: Callable[[Callable[[], list[dict]]], Callable[[str], object]] | None = None
+    """`poolhouse.board.model_uploads.board_notice`, handed in by the command for the same reason: given the daemon's boards, it posts
+    the daily model upload check's lines. None checks and posts nothing."""
+    compute_service: Callable[..., Any] | None = None
+    """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
+    daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
+    member_jobs: Any = None
+    """`poolhouse.isolation.member_jobs`, handed in by the command: the box another device's job runs in here. None runs no other device's
+    job."""
+    keepers: tuple[Callable[[], object], ...] = ()
+    """Work the device's long-lived host keeps going with no session open, each started once from a thread of its own
+    (`poolhouse.cards_keep.keep`: the card runner comes back after a restart); handed in by the command for the same reason."""
 
 
 class DaemonRuntime:
@@ -137,6 +150,10 @@ class DaemonRuntime:
         self.bench_home = options.bench_home
         self.track = options.track
         self.pool_actions = options.pool_actions
+        self.announcer = options.announcer
+        self.compute_service = options.compute_service
+        self.member_jobs = options.member_jobs
+        self.keepers = options.keepers
 
     def configure(self) -> None:
         self.root = home.expand(self.root) if self.root else default_root()
@@ -247,6 +264,7 @@ class DaemonRuntime:
                 ui_from_lan=self.ui_from_lan or self.setup_from_lan,
                 launcher_control=lambda: self.control,
                 members=self.members,
+                member_jobs=self.member_jobs,
             )
         self.handler = make_handler(self.daemon)
         self.listening = bind_address(self.host, lan=self.lan or self.setup_from_lan)
@@ -261,6 +279,9 @@ class DaemonRuntime:
         )
         self.managed_alignment.start(self.runner, self.nothing_running, self.update_admission)
         updating.follow_runtime(idle=self.nothing_running, admission=self.code_update_admission)
+        uploads.watch(self.announcer(lambda: self.projects.boards()) if self.announcer else None)
+        for keeper in self.keepers:
+            keeper()
         self.control = create_control(self)
         self.tracked = str(getattr(self.settings, "track_branch", "") or "").strip()
         self.tracked_from = str(getattr(self.settings, "track_repo", "") or "") or updating.GIT_URL
@@ -349,12 +370,18 @@ class DaemonRuntime:
             say(f"  reclaiming a server unused for {self.idle_s:.0f}s")
             self.reclaiming.enter_context(watching(older_than=self.idle_s, say=print))
         runtime_repair.resume_stored(self.interface, self.root)
+        keeper = None
+        if self.compute_service is not None and self.listening != LOOPBACK:
+            keeper = self.compute_service(self.members.state, self.identity, self.service_endpoint)
+            keeper.start()
         try:
             self.httpd.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             try:
+                if keeper is not None:
+                    keeper.close()
                 self.reclaiming.close()
                 self.scanner.stop()
                 self._shutdown_jobs()
@@ -420,6 +447,11 @@ class DaemonRuntime:
         return LimitedServer((address, self.port), self.handler,
                              tls=tls.member_context(self.identity(), self.members))
 
+    def service_endpoint(self) -> str:
+        """Where other devices reach this listener now: the address it was bound to, or this machine's own on every interface."""
+        host = primary_ip() if self.listening in (ALL_INTERFACES, "", "::") else self.listening
+        return f"https://{f'[{host}]' if ':' in host else host}:{self.httpd.server_address[1]}"
+
     def rename(self, called: str) -> str:
         """Give this machine a new name now, on the page and on the network."""
         called = called.strip()
@@ -470,7 +502,9 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
     return 2
 
 
-def run(argv: list[str] | None = None, *, pool_actions: Any = None) -> int:
+def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -> int:
+    """Run the daemon the arguments describe. `handed` carries what the command composes from higher layers (the pool actions, the
+    announcer, the compute service, the member jobs and the keepers); every setting the arguments give replaces its own."""
     ap = argparse.ArgumentParser(prog="poolhouse-traind")
     ap.add_argument("--root", default=str(default_root()))
     ap.add_argument(
@@ -623,7 +657,8 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None) -> int:
         return out
 
     serve(
-        DaemonOptions(
+        replace(
+            handed or DaemonOptions(),
             root=a.root,
             host=a.host,
             port=a.port,
@@ -642,7 +677,6 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None) -> int:
             on_paused=a.on_paused,
             bench_home=a.bench_home,
             track=a.track,
-            pool_actions=pool_actions,
         )
     )
     return 0
