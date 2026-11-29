@@ -59,11 +59,13 @@ def _job(api):
     handle = _check(api.CreateJobObjectW(None, None))
     limits = _ExtendedLimit()
     limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    configured = False
     try:
         _check(api.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
-    except BaseException:
-        api.CloseHandle(handle)
-        raise
+        configured = True
+    finally:
+        if not configured:
+            api.CloseHandle(handle)
     return handle
 
 
@@ -130,11 +132,14 @@ def start(argv, **kwargs):
     """Start a command in a job, returning its process and owned job handle."""
     import msvcrt
 
+    from poolhouse import platform
+
     api = _kernel()
     job = _job(api)
     inherited_job = None
     read_fd = write_fd = None
     child = None
+    started = False
     try:
         inherited_job = _inheritable(api, job)
         read_fd, write_fd = os.pipe()
@@ -147,8 +152,8 @@ def start(argv, **kwargs):
         kwargs["close_fds"] = True
         kwargs["startupinfo"] = startup
         interpreter = getattr(sys, "_base_executable", None) or sys.executable
-        child = subprocess.Popen([interpreter, "-I", str(Path(__file__).resolve()), "--bootstrap",
-                                  str(inherited_job), str(pipe_handle), *argv], **kwargs)
+        child = platform.start_grouped([interpreter, "-I", str(Path(__file__).resolve()), "--bootstrap",
+                                        str(inherited_job), str(pipe_handle), *argv], **kwargs)
         api.CloseHandle(inherited_job)
         inherited_job = None
         os.close(write_fd)
@@ -156,15 +161,16 @@ def start(argv, **kwargs):
         if os.read(read_fd, 1) != b"1":
             child.wait()
             raise OSError("the child could not join its process job")
-        return OwnedProcess(child, job)
-    except BaseException:
-        if child is not None and child.poll() is None:
-            child.kill()
-        api.CloseHandle(job)
-        if child is not None:
-            child.wait()
-        raise
+        owner = OwnedProcess(child, job)
+        started = True
+        return owner
     finally:
+        if not started:
+            if child is not None and child.poll() is None:
+                child.kill()
+            api.CloseHandle(job)
+            if child is not None:
+                child.wait()
         if inherited_job is not None:
             api.CloseHandle(inherited_job)
         if read_fd is not None:
