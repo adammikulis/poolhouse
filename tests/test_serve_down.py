@@ -17,7 +17,18 @@ import pytest
 
 from poolhouse import caller, hub
 from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
-from poolhouse.serve import broker_wire, children, cli, grant, holding, manager as manager_module, ops, public, reclaim, stopping
+from poolhouse.serve import (
+    broker_wire,
+    children,
+    cli,
+    grant,
+    holding,
+    manager as manager_module,
+    ops,
+    public,
+    reclaim,
+    stopping,
+)
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.broker import Broker, Held
 from poolhouse.serve.events import Caller, Growth
@@ -186,9 +197,10 @@ def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of
     assert f"nothing is serving on port {port}" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("owner", ["broker", "gone"])
-@pytest.mark.parametrize("wrong", ["started", "cmdline"])
-def test_down_never_signals_a_process_the_record_was_not_written_for(of_the_broker, sleeper, another, capsys, owner, wrong):
+@pytest.mark.parametrize("case", [(owner, wrong) for owner in ("broker", "gone") for wrong in ("started", "cmdline")],
+                         ids="-".join)
+def test_down_never_signals_a_process_the_record_was_not_written_for(of_the_broker, sleeper, another, capsys, case):
+    owner, wrong = case
     port = free_port()
     record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid if owner == "broker" else GONE,
                   **of_another(sleeper, wrong))

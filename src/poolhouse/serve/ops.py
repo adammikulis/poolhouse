@@ -766,7 +766,7 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
     if answer.get("unknown"):   # no broker holds it: only a process the record proves to be that server is ended
         if ours:
             inuse.stopped(port, pid, "asked to stop it, and no broker holds it")
-            stopping.stop_server(Children(), port, pid, record=entry)
+            stopping.stop_server(Children(), port, pid)
         answer = {"stopped": True}
     refused = "" if answer["stopped"] else str(answer.get("why"))
     if ours and (pid_exists(pid) if refused else stopping.runs_on(entry)):
@@ -774,7 +774,7 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
                       "  its record is kept; run this again once it can be stopped.")
     if refused:
         raise Refused(f"{url} was not stopped: {refused}.",
-                      f"  the process on its record (pid {pid}) is not running; the record is kept.")
+                      f"  the server its record was written for (pid {pid}) is not running; the record is kept.")
     kept = _drop_record(port, pid, brokers)
     return Stopped(port, url, pid, ours, owner), "\n".join(filter(None, (kept, withdraw(root, port))))
 

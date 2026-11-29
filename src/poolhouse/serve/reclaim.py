@@ -44,6 +44,7 @@ from typing import Any
 
 from poolhouse import home
 from poolhouse.files import write_json
+from poolhouse.ownership import same_process
 from poolhouse.serve import inuse
 
 __all__ = [
@@ -175,7 +176,6 @@ def _recorded() -> dict[int, dict]:
 def _stop(port: int, entry: Mapping[str, Any]) -> bool:
     """Stop the server on ``port``. True when a process was ended. A record whose process is no longer the server it was
     written for is forgotten, and that process is left alone."""
-    from poolhouse.ownership import same_process
     from poolhouse.platform import stop_pid
     from poolhouse.serve.manager import default_manager
 
