@@ -34,6 +34,7 @@ def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch)
 
 def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch):
     import os
+
     import psutil
 
     class Supervisor:
