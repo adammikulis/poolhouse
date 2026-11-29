@@ -112,7 +112,7 @@ fn git(home: &Path, at: &Path, args: &[&OsStr]) -> Result<String> {
     command.env("HOME", home).env("USERPROFILE", home).env("XDG_CONFIG_HOME", home)
         .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "file");
-    let output = command.output()?;
+    let output = crate::owned_process::output_node(&mut command)?;
     if !output.status.success() {
         return Err(Error::Invalid(format!("review snapshot git failed: {}", String::from_utf8_lossy(&output.stderr).trim())));
     }
