@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import disclaim, runtime, sentinel
+from poolhouse import disclaim, runtime, sentinel, win32
 from poolhouse.command import Group, flag
 from poolhouse.home import expand, home, state
 from poolhouse.lock import Busy
@@ -86,9 +86,7 @@ def ended(pid: int) -> bool:
     that has exited answers ``kill(pid, 0)`` until somebody collects it. Windows uses a
     process handle: signal zero there sends a console interrupt instead of probing."""
     if os.name == "nt":
-        from poolhouse.win32 import process_alive
-
-        return not process_alive(pid)
+        return not win32.process_alive(pid)
     try:
         collected, _ = os.waitpid(pid, os.WNOHANG)
     except (OSError, AttributeError, ValueError):
