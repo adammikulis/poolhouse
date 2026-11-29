@@ -3,6 +3,7 @@ test daemon issues the ticket; the system's browser opener is the one thing repl
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -25,9 +26,14 @@ def opened(machine, monkeypatch):
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
     monkeypatch.setattr(launch_open, "default_root", lambda: machine.root)
     monkeypatch.setattr(launch_open.webbrowser, "open", lambda url: pytest.fail("BROWSER decides where this goes"))
-    monkeypatch.setitem(launch_open.OPENERS, sys.platform, ("the-system-opener",))
-    monkeypatch.setattr(launch_open.subprocess, "run", lambda argv, **how: seen.append(argv[-1]) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(launch_open, "OPENERS", {sys.platform: ("the-system-opener",)}, raising=False)
+    system_opener(monkeypatch, lambda argv, **how: seen.append(argv[-1]))
     return seen
+
+
+def system_opener(monkeypatch, run) -> None:
+    """``run`` in place of the one process `poolhouse open` starts for an agent."""
+    monkeypatch.setattr(launch_open, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError), raising=False)
 
 
 def test_an_agents_open_signs_the_owners_browser_in_and_tells_the_agent_only_the_bare_address(machine, opened, capsys):
@@ -48,7 +54,7 @@ def test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket(machine,
     def broken(*argv, **how):
         raise OSError(f"cannot open {argv}")
 
-    monkeypatch.setattr(launch_open.subprocess, "run", broken)
+    system_opener(monkeypatch, broken)
     assert launch_open.main([]) == 2
     said = capsys.readouterr()
     assert "could not open the browser" in said.out + said.err and "launch_ticket" not in said.out + said.err
