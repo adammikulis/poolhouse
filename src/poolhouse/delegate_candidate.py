@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import contextlib
 import hashlib
 import os
 import re
@@ -145,21 +146,91 @@ def size(text: str) -> str:
     return f"{len(rows)} file(s), +{added} -{removed} lines" if rows else ""
 
 
+def _command(words: Sequence[str]) -> int:
+    """Find the command after Git's global options, including options with values."""
+    at = 0
+    with_value = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in with_value else 1
+    return at
+
+
+@contextlib.contextmanager
+def _nested_unread(folder: str | Path, prefix: Sequence[str], env: Mapping[str, str] | None):
+    """Protect an add using a private index, and publish it only if the original is unchanged."""
+    options = tuple(prefix)
+    top = Path(os.fsdecode(git(folder, *options, "rev-parse", "--show-toplevel", env=env).removesuffix(b"\n")))
+    git_dir = os.fsdecode(git(folder, *options, "rev-parse", "--absolute-git-dir", env=env).removesuffix(b"\n"))
+    index = Path(os.fsdecode(git(folder, *options, "rev-parse", "--path-format=absolute", "--git-path", "index", env=env).removesuffix(b"\n")))
+    original = index.read_bytes() if index.exists() else None
+    mode = index.stat().st_mode & 0o777 if original is not None else 0o600
+    with tempfile.TemporaryDirectory(prefix="poolhouse-index-", dir=index.parent) as temp:
+        private = Path(temp) / "index"
+        if original is not None:
+            private.write_bytes(original)
+        given = {**(env or {}), "GIT_DIR": git_dir, "GIT_WORK_TREE": str(top), "GIT_INDEX_FILE": str(private)}
+        marked = []
+        for row in git(top, "ls-files", "-s", "-v", "-z", env=given).split(b"\0"):
+            fields, _, path = row.partition(b"\t")
+            nested = top / os.fsdecode(path)
+            if (fields.startswith(b"H 160000 ") and os.path.lexists(nested / ".git")
+                    and git(nested, "--git-dir", ".git", "rev-parse", "--verify", "HEAD").strip() == fields.split()[2]):
+                marked.append(os.fsdecode(path))
+        if marked:
+            git(top, "update-index", "--assume-unchanged", "--", *marked, env=given)
+        yield given
+        if marked:
+            git(top, "update-index", "--no-assume-unchanged", "--", *marked, env=given)
+        lock = Path(str(index) + ".lock")
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
+        except FileExistsError as error:
+            raise ValueError("git index is locked") from error
+        owned = os.fstat(fd)
+        published = False
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                current = index.read_bytes() if index.exists() else None
+                if current != original:
+                    raise ValueError("git index changed while adding files")
+                stream.write(private.read_bytes())
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(lock, index)
+            published = True
+        finally:
+            if not published:
+                try:
+                    found = lock.stat()
+                    if (found.st_dev, found.st_ino) == (owned.st_dev, owned.st_ino):
+                        lock.unlink()
+                except FileNotFoundError:
+                    pass
+
+
 def git(folder: str | Path, *words: str, env: Mapping[str, str] | None = None) -> bytes:
     """What git says of ``words`` in ``folder``, with ``env`` added to a closed environment: no hook, file monitor, global configuration or
-    optional lock. ValueError when there is no git or it fails."""
+    optional lock. Diff does not run external diff or text conversion, and status and diff do not inspect nested working trees. Add runs
+    against a private index and publishes only if its original is unchanged. Configured content filters still run for files being added.
+    ValueError when there is no git or it fails."""
     program = safelaunch.which("git")
     if not program:
         raise ValueError("git is not installed")
-    argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "--no-optional-locks", "-C", str(folder), *words]
+    at = _command(words)
+    verb = words[at] if at < len(words) else ""
+    options = {"status": ("--ignore-submodules=dirty",),
+               "diff": ("--ignore-submodules=dirty", "--submodule=short", "--no-ext-diff", "--no-textconv")}
+    argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "--no-optional-locks", "-C", str(folder),
+            *words[:at + 1], *options.get(verb, ()), *words[at + 1:]]
     given = {**source_snapshot.git_environment(), **(env or {})}
     try:
-        done = subprocess.run(argv, env=given, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
+        with _nested_unread(folder, words[:at], env) if verb == "add" else contextlib.nullcontext(env or {}) as selected:
+            done = subprocess.run(argv, env={**given, **selected}, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
+            if done.returncode:
+                said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+                raise ValueError(f"git failed with status {done.returncode}" + (f": {said[-1][:200]}" if said else ""))
     except subprocess.TimeoutExpired as why:
         raise ValueError(f"git did not end within {why.timeout:.0f}s") from why
-    if done.returncode:
-        said = done.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise ValueError(f"git failed with status {done.returncode}" + (f": {said[-1][:200]}" if said else ""))
     return done.stdout
 
 
