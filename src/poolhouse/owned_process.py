@@ -73,7 +73,7 @@ class Run:
         self._closed = True
 
 
-def start(argv, **kwargs) -> Run:
+def start(argv, **kwargs) -> Run | owned_windows.OwnedProcess:
     """Start a process in a group owned by this handle."""
     if platform.is_windows():
         return owned_windows.start(argv, **kwargs)
