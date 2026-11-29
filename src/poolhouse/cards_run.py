@@ -30,6 +30,7 @@ from poolhouse import (
     cards_keep,
     cards_land,
     cards_ledger,
+    delegate_queue,
     delegate_record,
     delegate_store as store,
     delegate_tree,
@@ -404,8 +405,8 @@ def _taken(host: Host, why: str) -> tuple[str, str]:
 def _not_free(host: Host) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty. The model is `SERVE` when no server is up at all and the
     runner holds no lease, so it may ask the broker for the card model."""
-    if live := [name for name in store.names() if delegate_record.state_of(name)[0] in delegate_record.LIVE]:
-        return _taken(host, f"{live[0]} is running; one delegate at a time")
+    if why := delegate_queue.taken(host.model):
+        return _taken(host, why)
     try:
         if host.measuring() is not None:
             return _taken(host, "a measurement holds the device")
@@ -448,6 +449,8 @@ def _intruder(host: Host, name: str) -> str:
     try:
         if host.measuring() is not None:
             return "a measurement holds the device"
+        if behind := [each.name for each in delegate_queue.line(host.model) if each.waiting and each.name != name]:
+            return f"{behind[0]} waits for the model's slot"
         return _others(host.status(), mine, urlsplit(_serving(host)[1]).port)
     except UNAVAILABLE:
         return ""

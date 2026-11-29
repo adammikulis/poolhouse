@@ -110,7 +110,7 @@ def names() -> list[str]:
 
 
 def status(name: str) -> dict[str, Any]:
-    """What the runner last wrote: ``state`` (starting, loading, working, asking, done, partial, unapplied, rejected, failed or stopped),
+    """What the runner last wrote: ``state`` (starting, queued, loading, working, asking, done, partial, unapplied, rejected, failed or stopped),
     ``detail``, ``beat``, ``since`` the state began, the ``phase`` (work, review or fix) and its ``round`` and, once a run has said something, its
     ``turns`` and last ``tool``, what it is doing ``now`` and what the ``model`` server is doing with its request, when it was last ``heard``, its last ``tests``, what it ``spent`` and how many
     ``notices`` its lead was given, the last one ``told``."""

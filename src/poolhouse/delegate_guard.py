@@ -18,6 +18,7 @@ from typing import IO, Any
 from poolhouse import (
     coding_policy,
     delegate_candidate,
+    delegate_record,
     delegate_testrun,
     harnesspolicy,
     home,
@@ -67,6 +68,11 @@ def _news(given: dict[str, str]) -> dict[str, Any]:
     except (Denied, NodeError, OSError, RuntimeError, ValueError, KeyError) as why:
         sys.stderr.write(f"poolhouse: the lead's messages could not be read now: {type(why).__name__}\n")
         return {}
+    for tag in delegate_record.SENT_TAG.findall(said):
+        try:
+            delegate_record.append(given["--name"], "steered", id=tag)
+        except OSError as why:
+            sys.stderr.write(f"poolhouse: the delivery was not recorded: {type(why).__name__}\n")
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": said}} if said else {}
 
 

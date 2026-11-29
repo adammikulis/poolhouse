@@ -393,6 +393,14 @@ poolhouse-delegate record NAME
 poolhouse-delegate summary [--model TEXT] [--kind WORD] [--json]
 ```
 
+### One delegate on each model slot
+
+One delegate works on each slot of a model, with its self-check and fix passes (`poolhouse.delegate_queue`): a server with one slot, or none up yet,
+runs them one after another, and one with N slots runs N. The others show `queued` and their position in `status`, first come first served, and
+start by themselves when the one ahead ends, fails, is stopped or its process dies (each holds a kernel lock on its place, so there is no time
+limit and nothing to clear). `stop` on a queued one leaves the rest. The card runner uses the same queue: it starts no card while the slots are
+taken, and a running card gives its slot up to a delegate that waits.
+
 ### The delegate's own worktree and branch
 
 `start --edit` on the root of a git project with a commit needs nothing else from the lead (`poolhouse.delegate_tree`): the launcher adds a worktree
@@ -434,7 +442,15 @@ server that does not say its slots' prompts (it does when started to save slots,
 never shown. "About how many" is the size of the conversation at the last step, and is left out after a compaction.
 **`follow NAME`** prints the whole record from the start, fenced as data, and goes on while the run does (`--once` prints what there is).
 **The page.** The web app's **Work > Delegates** view (`/ui/#delegates`) lists the runs and shows one run's timeline as it grows. Its routes
-(`/ui/delegates`, `/ui/delegates/NAME?after=N`) are read-only, behind the page's own sign-in, and answered to this computer alone.
+(`/ui/delegates`, `/ui/delegates/NAME?after=N`) are behind the page's own sign-in and answered to this computer alone. A POST of `{"text": ...}` to a running run is the owner's message to it:
+it is posted as the lead's session, reaches the delegate after its next tool call (or answers a question it is waiting on) headed
+`lead_bridge.FROM_OWNER` in place of the lead's line, and shows in the timeline as sent, then delivered. The label comes from the ids the app keeps
+in the run's `owner.json`; the same words inside any message are defused (`nudge_fence.clean`). A delegate process still running older code is given
+the message under its lead's line. An ended run cannot be steered.
+
+When the node retires a delegate's lead, the run goes on and leads itself (`lead_bridge.ON_YOUR_OWN`): its questions are recorded as open and not
+waited on, and the owner's message reaches it from its own folder. The next main session of the board to look at its inbox takes over every such
+run, and every ended run with committed work no one has graded, and is told in one line (`poolhouse.delegate_lead`).
 
 ### What the lead is told
 

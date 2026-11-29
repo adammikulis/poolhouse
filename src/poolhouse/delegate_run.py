@@ -7,6 +7,7 @@ board. While it runs it keeps the run's record (`delegate_recorder`) and tells t
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import shutil
 import signal
@@ -20,6 +21,7 @@ from poolhouse import (
     delegate_grade,
     delegate_notices,
     delegate_passes,
+    delegate_queue,
     delegate_recorder,
     delegate_refusals,
     delegate_store as store,
@@ -118,7 +120,9 @@ def run(name: str) -> int:
     teller.start()
     try:
         delegate_grade.started(rec)
-        answer = converse(rec, bridge, mine)
+        with delegate_queue.turn(rec.model, name, rec.started,   # held through the work, its self-check and its fixes
+                                 lambda at: store.set_status(name, "queued", f"position {at} in the queue for the model's slot")):
+            answer = converse(rec, bridge, mine)
         state, why = ended(answer), answer.why
     except (KeyboardInterrupt, SystemExit) as stop:
         state, why, answer = "stopped", store.stop_why(name), getattr(stop, "answer", None)
@@ -140,7 +144,8 @@ def run(name: str) -> int:
                detail="\n".join(each for each in (why, row["detail"]) if each))
     say(f"{state}: {row['turns']} turn(s), {row['seconds']}s")
     _tell(bridge, state, row, "handoff" if rec.card else "status")
-    mine.revoke()
+    with contextlib.suppress(Denied):   # a run whose lead has ended was retired with it
+        mine.revoke()
     if rec.workdir != rec.source and not rec.edit:   # the empty scratch folder of one that only read and had no project
         shutil.rmtree(rec.workdir, ignore_errors=True)
     return 0 if state == "done" else 1

@@ -20,7 +20,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import cards_ledger, files, harnessing, jobs, node_launch, paths, runtime
+from poolhouse import (
+    cards_ledger,
+    delegate_record,
+    files,
+    harnessing,
+    jobs,
+    node_launch,
+    paths,
+    runtime,
+)
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
@@ -31,7 +40,7 @@ from poolhouse.serve import holding, public
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
            "wanted"]
 
-HARNESS = "cards-runner"
+HARNESS = delegate_record.CARDS_HARNESS
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
 LOW = 2
 """Cards left to start at or below which a live lead is told to write more."""
