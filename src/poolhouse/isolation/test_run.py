@@ -15,16 +15,18 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -69,11 +71,7 @@ MARKER = "POOLHOUSE_TEST_RUN"
 LIVE = "live"
 """The suffix of the file, named for a session's runs' token, that says the session is live and holds when its runs began (`sweep`)."""
 UNNESTED = "\npoolhouse: a test that applies a sandbox of its own fails in this run: {why}\n"
-SHORT = re.compile(r"pt(\d+)-((?:r[0-9a-f]{6})+)-")
-"""The name of a run's temporary folder in the shared one: its launcher's process id and its tag (`test_fence.Fence.temp`)."""
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
-GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
-"""Git as the launcher runs it on a copy: none of the copy's own settings starts a program."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,33 +137,77 @@ def _inside(copy: Path, name: bytes) -> int | None:
     return folder
 
 
+def _real(path: Path, kind: int) -> bool:
+    """Whether ``path`` is, itself and not through a link, of ``kind`` (`stat.S_ISDIR`'s mode bits)."""
+    try:
+        return stat.S_IFMT(os.lstat(path).st_mode) == kind
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def _git_of(copy: Path) -> Iterator[dict[str, str] | None]:
+    """The environment launcher git reads ``copy``'s index and objects by and nothing else of it: a git folder of the launcher's own, outside
+    every run, with no setting but its own, so that no setting the stage holds (a program to start, a remote to fetch from, a link to follow)
+    is read. None where the copy's git folder is not one: a link, no objects folder of its own, objects borrowed from elsewhere."""
+    dot = copy / ".git"
+    if not (_real(dot, stat.S_IFDIR) and _real(dot / "objects", stat.S_IFDIR) and _real(dot / "index", stat.S_IFREG)) or os.path.lexists(
+            dot / "objects" / "info" / "alternates"):
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix=f"{PREFIX}git-") as made:
+        own = Path(made)
+        for each in ("objects", "refs"):
+            (own / each).mkdir()
+        (own / "HEAD").write_text("ref: refs/heads/none\n", encoding="ascii")
+        (own / "config").write_text("[core]\n\trepositoryformatversion = 0\n", encoding="ascii")
+        yield {"PATH": os.environ.get("PATH", os.defpath), "HOME": made, "GIT_DIR": made, "GIT_INDEX_FILE": str(dot / "index"),
+               "GIT_OBJECT_DIRECTORY": str(dot / "objects"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "none"}
+
+
 def _given_back(copy: Path) -> None:
     """Write into ``copy`` the committed files a stage is not given (`history.give` marks them skip-worktree: a credential's name, a control
     name), as its own index holds them, so a test that reads one (a contract schema named for credentials) finds it. They are in the stage's
     ``.git``, which the box reads, so nothing the session could not read is added; a file the session deleted is not marked and stays gone. No
-    part of a path is followed out of the copy."""
-    if not (copy / ".git").is_dir():
+    part of a path is followed out of the copy, and git reads no setting of the copy's (`_git_of`)."""
+    with _git_of(copy) as env:
+        if env is None:
+            return
+        listed = subprocess.run(["git", "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120, env=env,
+                                cwd=env["GIT_DIR"]).stdout
+        for row in listed.split(b"\0"):
+            tag, _, rest = row.partition(b" ")
+            meta, _, name = rest.partition(b"\t")
+            if tag != b"S" or not name or (mode := meta.split(b" ")[0]) not in (b"100644", b"100755"):
+                continue
+            folder = _inside(copy, name)
+            if folder is None:
+                continue
+            try:
+                data = subprocess.run(["git", "cat-file", "blob", meta.split(b" ")[1].decode()], check=True, capture_output=True, timeout=120,
+                                      env=env, cwd=env["GIT_DIR"]).stdout
+                made = os.open(Path(os.fsdecode(name)).name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                               0o755 if mode == b"100755" else 0o644, dir_fd=folder)
+                with os.fdopen(made, "wb") as out:
+                    out.write(data)
+            except (FileExistsError, subprocess.CalledProcessError):
+                pass
+            finally:
+                os.close(folder)
+
+
+def _named(copy: Path, origin: str) -> None:
+    """Name ``origin`` the copy's remote, writing its git settings file alone, never through a link, with launcher git that reads no other."""
+    config = copy / ".git" / "config"
+    if not _real(copy / ".git", stat.S_IFDIR):
         return
-    listed = subprocess.run([*GIT, "-C", str(copy), "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120).stdout
-    for row in listed.split(b"\0"):
-        tag, _, rest = row.partition(b" ")
-        meta, _, name = rest.partition(b"\t")
-        if tag != b"S" or not name or (mode := meta.split(b" ")[0]) not in (b"100644", b"100755"):
-            continue
-        folder = _inside(copy, name)
-        if folder is None:
-            continue
-        try:
-            data = subprocess.run([*GIT, "-C", str(copy), "cat-file", "blob", meta.split(b" ")[1].decode()], check=True, capture_output=True,
-                                  timeout=120).stdout
-            made = os.open(Path(os.fsdecode(name)).name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755 if mode == b"100755" else 0o644,
-                           dir_fd=folder)
-            with os.fdopen(made, "wb") as out:
-                out.write(data)
-        except FileExistsError:
-            pass
-        finally:
-            os.close(folder)
+    if os.path.lexists(config) and not _real(config, stat.S_IFREG):
+        os.unlink(config)
+    with _git_of(copy) as env:
+        clean = env or {"PATH": os.environ.get("PATH", os.defpath), "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        subprocess.run(["git", "config", "--file", str(config), "remote.origin.url", origin], check=True, capture_output=True, timeout=60,
+                       env=clean, cwd=copy)
 
 
 def _forwards(stage: Path) -> bool:
@@ -193,21 +235,33 @@ def _end(processes: Sequence[psutil.Process]) -> None:
     psutil.wait_procs(list(processes), timeout=STALLED)
 
 
+def _ours(root: object) -> Path | None:
+    """``root`` as a folder of a session's runs: a name the launcher gives one, directly in its temporary folder; None for anything else."""
+    folder = Path(root) if isinstance(root, str) else None
+    if folder is None or folder.parent != Path(os.path.realpath(tempfile.gettempdir())) or not folder.name.startswith(PREFIX):
+        return None
+    return folder
+
+
 def sweep() -> None:
-    """End what a launch that is gone left of its runs, and remove its folders: each run's folder names its launcher's process id."""
-    temporary = Path(tempfile.gettempdir())
-    for folder in temporary.glob(f"{PREFIX}*-*"):
-        owner = folder.name.removeprefix(PREFIX).split("-")[0]
-        if owner.isdigit() and not psutil.pid_exists(int(owner)):
-            shutil.rmtree(folder, ignore_errors=True)
-    for folder in Path(test_fence.SHARED_TMP).glob("pt[0-9]*-r*-*"):
-        if (named := SHORT.match(folder.name)) and not psutil.pid_exists(int(named[1])):
-            test_fence.remove_tagged(named[2])
+    """End what a launch that is gone left of its runs, and remove what it made: what is ended, removed and untagged is read from the
+    launcher's own record of the runs (`_tokens`), which no run writes, never from a name a run could have made."""
     for kept in _tokens().glob(f"*.{LIVE}"):
-        if kept.stem.split("-")[0].isdigit() and not psutil.pid_exists(int(kept.stem.split("-")[0])):
-            with contextlib.suppress(OSError, ValueError):   # no start time to be read: nothing is positively theirs
-                _end(_marked(kept.stem, float(kept.read_text(encoding="utf-8"))))
-            kept.unlink(missing_ok=True)
+        if not kept.stem.split("-")[0].isdigit() or psutil.pid_exists(int(kept.stem.split("-")[0])):
+            continue
+        try:
+            held = json.loads(kept.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            held = {}
+        held = held if isinstance(held, dict) else {}
+        with contextlib.suppress(OSError, TypeError, ValueError):   # no start time to be read: nothing is positively theirs
+            _end(_marked(kept.stem, float(held["began"])))
+        for tag in held.get("tags", []) if isinstance(held.get("tags"), list) else []:
+            with contextlib.suppress(OSError, TypeError, ValueError):
+                test_fence.remove_tagged(tag)
+        if (root := _ours(held.get("root"))) is not None:
+            shutil.rmtree(root, ignore_errors=True)
+        kept.unlink(missing_ok=True)
 
 
 def _tokens() -> Path:
@@ -216,8 +270,9 @@ def _tokens() -> Path:
 
 
 class Runs:
-    """The test runs of one session over ``stage``. Copies are kept until `stop`, so a job a run submitted still has its tree when the session
-    waits for it; ``ran`` is every run as the launcher made it, in order."""
+    """The test runs of one session over ``stage``. Each run has a folder of its own (`test_fence.Fence`) in one only the launcher writes,
+    made afresh and prepared before the run starts, so no run writes another's copy. They are kept until `stop`, so a job a run submitted still
+    has its tree when the session waits for it; ``ran`` is every run as the launcher made it, in order."""
 
     def __init__(self, stage: str) -> None:
         sweep()
@@ -225,50 +280,65 @@ class Runs:
         self.forwards = _forwards(self.stage)
         """Whether a box's ``scripts/test`` is run by this launcher, so that one it never ran did not happen as printed."""
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
-        self.fence = test_fence.Fence(self.root)
+        """The folder of every run's own, which no run writes."""
+        self.fences: list[test_fence.Fence] = []
+        """The fence of each run, in order."""
         self.marker = f"{os.getpid()}-{secrets.token_hex(8)}"
         self.began = time.time()
         self.logs = _tokens()
         """Where the whole output of every run is kept, named in the activity record (`isolation.test_run`), for the lead to read."""
         self.logs.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (self.logs / f"{self.marker}.{LIVE}").write_text(repr(self.began), encoding="utf-8")
         self._trees: list[process_tree.Tree] = []
         """The processes of each pass, followed from its start."""
         self.origin = f"poolhouse-test-runs:{secrets.token_hex(8)}"
-        """The origin every copy of this session names, so that its copies are one project to `scripts/test`: a job one run submitted is
-        found by the next run's `wait`, and a pass one run stored is reused by the next."""
+        """The origin every copy of this session names, so that its copies are one project to `scripts/test`."""
         self.ran: list[Ran] = []
         self._lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MOST_RUNS)
         self._count = 0
-        self._jobs: dict[str, Path] = {}
-        """The copy each submitted test job runs in, by its id."""
+        self._jobs: dict[str, tuple[Path, test_fence.Fence]] = {}
+        """The copy each submitted test job runs in, and its run's fence, by its id."""
         self._followed: dict[str, _Going] = {}
         """The runs that went past their call, by the id each was given."""
         self.went: list[str] = []
         """Those ids, in order: what a record notes the files of, for the answer that comes later."""
+        self._keep()
+
+    def _keep(self) -> None:
+        """Write what the sweep of this launch, should it die, ends and removes: when the runs began, their folder and every run's tag."""
+        held = {"began": self.began, "root": str(self.root), "tags": [each.tag for each in self.fences]}
+        kept = self.logs / f"{self.marker}.{LIVE}"
+        partial = kept.with_suffix(".partial")
+        partial.write_text(json.dumps(held), encoding="utf-8")
+        partial.replace(kept)
 
     def since(self, count: int) -> list[Ran]:
         """The runs made after the first ``count``."""
         with self._lock:
             return self.ran[count:]
 
-    def _copy(self) -> Path:
+    def _copy(self) -> tuple[Path, test_fence.Fence]:
+        """A fresh run's copy of the stage and its fence: its folder made by this call alone (it fails where the name is taken), the copy made
+        and prepared there before any run may write it."""
         with self._lock:
             self._count += 1
-            copy = self.root / "copies" / str(self._count)
-        copy.parent.mkdir(exist_ok=True, mode=0o700)
+            folder = self.root / str(self._count)
+        os.mkdir(folder, 0o700)
+        copy = folder / "copy"
         try:
             subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
             _given_back(copy)
-            if (copy / ".git").is_dir() and not (copy / ".git").is_symlink():   # the copy's own git directory, never the stage's
-                subprocess.run([*GIT, "-C", str(copy), "config", "remote.origin.url", self.origin], check=True, capture_output=True, timeout=60)
+            _named(copy, self.origin)
         except subprocess.SubprocessError as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
             raise OSError(f"the stage could not be copied for a test run: {why}") from why
-        return copy
+        fence = test_fence.Fence(folder, programs=self.root)
+        with self._lock:
+            self.fences.append(fence)
+            self._keep()
+        return copy, fence
 
-    def _where(self, words: list[str]) -> Path:
-        """The copy ``words`` run in: for a question about a job a run submitted, the copy that submitted it; else a fresh copy."""
+    def _where(self, words: list[str]) -> tuple[Path, test_fence.Fence]:
+        """The copy ``words`` run in and its fence: for a question about a job a run submitted, the run that submitted it; else a fresh one."""
         if len(words) > 2 and words[1] in JOB_QUERIES:
             with self._lock:
                 held = self._jobs.get(words[2])
@@ -336,26 +406,26 @@ class Runs:
         words = list(going.words)
         try:
             with contextlib.nullcontext() if words[1:2] and words[1] in JOB_QUERIES else self._slots:
-                copy = self._where(words)
+                copy, fence = self._where(words)
                 with going.log.open("r+b") as out:
-                    going.exit = self._once(going, copy, out)
-                    if self.fence.unnested:
+                    going.exit = self._once(going, copy, fence, out)
+                    if fence.unnested:
                         out.seek(0, os.SEEK_END)
-                        out.write(UNNESTED.format(why=self.fence.unnested).encode())
+                        out.write(UNNESTED.format(why=fence.unnested).encode())
             if words[1:2] == ["submit"] and going.exit == 0:
                 with self._lock:
-                    self._jobs.update(dict.fromkeys(JOB.findall(going.log.read_text(encoding="utf-8", errors="replace")), copy))
+                    self._jobs.update(dict.fromkeys(JOB.findall(going.log.read_text(encoding="utf-8", errors="replace")), (copy, fence)))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, psutil.Error) as why:
             going.failed = why if isinstance(why, OSError | ValueError | RuntimeError) else OSError(str(why))
         finally:
             going.ended = time.time()
             going.done.set()
 
-    def _once(self, going: _Going, copy: Path, out: Any) -> int:
-        """Run ``going``'s command in ``copy``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
-        env = test_fence.environment(self.fence, copy, self.marker)
+    def _once(self, going: _Going, copy: Path, fence: test_fence.Fence, out: Any) -> int:
+        """Run ``going``'s command in ``copy`` under ``fence``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
+        env = test_fence.environment(fence, copy, self.marker)
         words = list(going.words)
-        argv = test_fence.wrapped(words, self.fence, self.marker) if sys.platform == "darwin" else words
+        argv = test_fence.wrapped(words, fence, self.marker) if sys.platform == "darwin" else words
         env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
         process = platform.start_process(argv, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         going.tree = process_tree.follow(process.pid)
@@ -380,6 +450,9 @@ class Runs:
             process_tree.end(tree, stalled=STALLED)
             process_tree.release(tree)
         _end(_marked(self.marker, self.began))
-        self.fence.close()
+        with self._lock:
+            fences = list(self.fences)
+        for fence in fences:
+            fence.close()
         shutil.rmtree(self.root, ignore_errors=True)
         (self.logs / f"{self.marker}.{LIVE}").unlink(missing_ok=True)

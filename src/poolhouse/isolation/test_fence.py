@@ -1,15 +1,20 @@
 """The fence of a test run the launcher makes outside a confined session's box (`isolation.test_run`): its environment and Seatbelt profile.
 
-A box cannot nest a sandbox, bind a loopback port or reach a test node, so the session's tests run outside it, fenced: no credential file or
-keychain service is read, nothing is written outside the run's own folders (its Rust build folder among them), the test broker's, the shader
-cache, the two files of the machine-wide Seatbelt log lock and names carrying the run's tag in the shared temporary folder (`isolation.test_site`),
-no connection leaves this computer, the system is not asked to start a program outside the fence (`WAYS_OUT`) and the GPU is not refused. The
-environment is an allow-list (`PASSED`) with a home of the run's own. All else is allowed, signalling this account's processes and the other
-system services among it. ``ps``, which the system installs to run as root and so refuses to any sandbox, runs outside it (`LISTS`).
+A box cannot nest a sandbox, bind a loopback port or reach a test node, so the session's tests run outside it, fenced, each run in a folder of its
+own (`Fence`): no credential file or keychain service is read, nothing is written outside that folder (its copy, home, state and Rust build folder),
+the run's temporary folder, the test broker's, the shader caches, the two files of the machine-wide Seatbelt log lock and names carrying the run's
+tag in the shared temporary folder (`isolation.test_site`), no connection leaves this computer, a Unix socket is reached only in the run's own
+folders (`_sockets`), no preference or pasteboard is written, no process outside the run's sandbox but its own children is signalled, the system
+is not asked to start a program outside the fence (`WAYS_OUT`) and the GPU is not refused. The environment is an allow-list (`PASSED`) with a
+home of the run's own. All else is allowed. ``ps``, which the system installs to run as root and so refuses to any sandbox, runs outside it
+(`LISTS`).
 
 macOS cannot apply a sandbox inside one, so a run is given a ``sandbox-exec`` of its own (`isolation.test_nest`): the one program the profile
 lets start outside it, which applies what it is asked for with every refusal here written after it. Tests that apply sandboxes therefore run
 fenced like the rest.
+
+Seatbelt reads ``localhost`` of a local address as the wildcard one too (checked on 26.6: a rule allowing a bind to ``localhost:*`` allows one
+to ``0.0.0.0``), so a bind on every interface is not refused here; outbound connections to other computers are.
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from poolhouse.isolation import test_nest, test_site, toolchain
 from poolhouse.sandbox import denial_log, seatbelt
 from poolhouse.sandbox.confinement import NAME_FILTER
 
-__all__ = ["KEYCHAIN", "PASSED", "WAYS_OUT", "Fence", "environment", "marked", "profile", "refusals", "tag", "wrapped"]
+__all__ = ["KEYCHAIN", "PASSED", "SERVICES", "WAYS_OUT", "Fence", "environment", "marked", "profile", "refusals", "tag", "wrapped"]
 
 MODELS = ("HF_HOME", "HF_HUB_CACHE", "POOLHOUSE_TEST_GGUF", "POOLHOUSE_TEST_LLAMA_SERVER", "LLAMA_CPP_SERVER")
 """The variables that say where this computer keeps the models and the server real-model tests load: a run reads them and writes none."""
@@ -41,6 +46,8 @@ manager picks and the developer tools the machine selected. Every other variable
 KEYCHAIN = ("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.xpc", "com.apple.secd", "com.apple.security.agent",
             "com.apple.security.authhost", "com.apple.security.keychain-circle", "com.apple.security.octagon")
 """The services through which a program reads or unlocks the keychain."""
+SERVICES = ("com.apple.pasteboard.1",)
+"""The other services a run does not reach: the pasteboard, which holds what the person copied."""
 SHARED_TMP = "/private/tmp"
 LOG_LOCKS = ("/private/tmp/poolhouse-seatbelt-log.gate", "/private/tmp/poolhouse-seatbelt-log.lock")
 """The two files every test run of the computer locks around reading the Seatbelt log (`tests/sandbox_kit.py`): taken, never read."""
@@ -49,8 +56,8 @@ LISTS = "/bin/ps"
 prints what any program of this account may ask."""
 HF_TOKENS = ("token", "stored_tokens")
 """The files of a Hugging Face home that hold its token, wherever ``HF_HOME`` puts it."""
-AGENT_SOCKETS = ("/private/tmp/com.apple.launchd",)
-"""Where launchd keeps the sockets of the SSH and other agents."""
+SHADER_CACHES = ("com.apple.metal", "com.apple.metalfe")
+"""The folders, in the account's cache folder or in a program's folder of it, where Metal keeps the shaders it compiled."""
 WAYS_OUT = ("appleevent-send", "job-creation", "lsopen")
 """The operations that have another program started or driven outside the fence: an Apple event, a job given to launchd, an open by LaunchServices."""
 PORTS = ("(deny mach-task-exception-port-set)", "(deny mach-task-special-port-set)",
@@ -82,10 +89,13 @@ def remove_tagged(tag: str) -> None:
 
 
 class Fence:
-    """The folders of one run: ``root`` holds its copies, its home, its temporary folder and its Poolhouse state, and nothing else is written."""
+    """The folders of one run: ``root`` holds its copy, its home, its Poolhouse state and its results, and with its temporary folder is all it
+    writes of its own. Each run has one, made where no run writes (`isolation.test_run`), so no run writes another's."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, programs: Path | None = None) -> None:
         self.root = root
+        self.programs = programs
+        """The folder its ``sandbox-exec`` is built in (`program`), which no run writes; the launcher's temporary folder where None."""
         self.home, self.state, self.site = root / "home", root / "state", root / "site"
         self.tag = f"{os.environ.get(test_site.TAG_ENV, '') if test_nest.outer() else ''}r{secrets.token_hex(3)}"
         """What every name this run makes in the shared temporary folder carries, which no other process's does. A fenced run inside a fenced
@@ -134,7 +144,7 @@ class Fence:
         if found := test_nest.outer():
             return found
         if token not in self._programs and not self.unnested:
-            folder = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{self.root.name}-nest-")))
+            folder = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{self.root.name}-nest-", dir=self.programs)))
             try:
                 if any(folder.is_relative_to(each) for each in _written(self)):
                     raise OSError(f"{folder} is in a folder a run writes")
@@ -215,12 +225,22 @@ def marked(pid: int, token: str) -> bool:
 
 
 def _written(fence: Fence, writes: Iterable[str] = ()) -> list[str]:
-    """The folders and files a run writes: its own, the test broker's, the devices, ``writes`` and, on macOS, the one where Metal keeps
-    compiled shaders and the Seatbelt log's lock files."""
+    """The folders and files a run writes: its own, the test broker's, the devices, ``writes`` and, on macOS, its temporary folder and the
+    Seatbelt log's lock files."""
     written = [str(fence.root.resolve()), str(fence.slots), "/dev", *writes]
-    if sys.platform == "darwin" and (cache := os.confstr(65538)):   # _CS_DARWIN_USER_CACHE_DIR
-        written += [os.path.realpath(cache), str(fence.temp), *LOG_LOCKS]
+    if sys.platform == "darwin":
+        written += [str(fence.temp), *LOG_LOCKS]
     return list(dict.fromkeys(written))
+
+
+def _shader_caches() -> str:
+    """A regular expression of where Metal keeps compiled shaders in the account's cache folder, which is all of it a run writes; empty off
+    macOS."""
+    cache = os.confstr(65538) if sys.platform == "darwin" else ""   # _CS_DARWIN_USER_CACHE_DIR
+    if not cache:
+        return ""
+    names = "|".join(re.escape(each) for each in SHADER_CACHES)
+    return f"^{re.escape(os.path.realpath(cache))}/([^/]+/)?({names})(/|$)"
 
 
 def _unread() -> str:
@@ -232,7 +252,15 @@ def _unwritten(fence: Fence, writes: Iterable[str] = ()) -> str:
     """The filter of what a fenced run may not write."""
     allowed = " ".join(f"(require-not (subpath {json.dumps(each)}))" for each in _written(fence, writes))
     tagged = " ".join(f'(require-not (regex #"^{re.escape(each)}/[^/]*{fence.tag}"))' for each in _tagged_folders())
-    return f"(require-all {allowed} {tagged})"
+    shaders = f'(require-not (regex #"{caches}"))' if (caches := _shader_caches()) else ""
+    return f"(require-all {allowed} {tagged} {shaders})"
+
+
+def _sockets(fence: Fence, writes: Iterable[str] = ()) -> str:
+    """The rule that refuses a connection to a Unix socket anywhere but in the folders the run writes (`_written`): an SSH agent's, Docker's,
+    the name resolver's and every other service of the account or the system are not reached."""
+    own = " ".join(f'(require-not (remote unix-socket (path-regex #"^{re.escape(each)}(/|$)")))' for each in _written(fence, writes))
+    return f"(deny network-outbound (require-all (remote unix-socket) {own}))"
 
 
 def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
@@ -241,17 +269,20 @@ def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
     these. ``writes`` are folders a run writes besides its own."""
     if not TOKEN.fullmatch(token):
         raise ValueError("that is no token of a test run")
-    services = " ".join(f"(global-name {json.dumps(each)})" for each in (*KEYCHAIN, tag(token)))
+    services = " ".join(f"(global-name {json.dumps(each)})" for each in (*KEYCHAIN, *SERVICES, tag(token)))
     probes = tag(f"{token.partition('-')[0]}-").replace(".", "[.]")
     return [f"(deny file-write* {_unwritten(fence, writes)})",
             f"(deny file-read* {_unread()})",
             f'(allow mach-lookup (global-name-regex #"^{probes}[0-9a-f]+$"))',
             f"(deny mach-lookup {services})",
             f"(deny {' '.join(WAYS_OUT)})",
+            "(deny user-preference-write)",
+            # a process of the run's own sandbox, or one it started into a sandbox of a test's (`test_nest`): never another of the account
+            "(deny signal (require-all (require-not (target same-sandbox)) (require-not (target children))))",
             *PORTS,
             # one rule that only refuses: the filters in the other order refuse this computer too (checked on 26.6)
             '(deny network-outbound (require-all (require-not (remote ip "localhost:*")) (remote ip "*:*")))',
-            f"(deny network-outbound (remote unix-socket {_paths(AGENT_SOCKETS)}))"]
+            _sockets(fence, writes)]
 
 
 def profile(fence: Fence, token: str, writes: Iterable[str] = (), program: Path | None = None) -> str:

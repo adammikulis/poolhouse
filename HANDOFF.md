@@ -11,7 +11,7 @@ A row's sessions for the local model are cards in [docs/cards](docs/cards/README
 | Item | Next | Where |
 |---|---|---|
 | A delegate runs any assigned test | Owner order; #150. Open: run the whole suite the delegate way in chunks and fix failures (one run projected past the 4 h cap); attack pass on `isolation/nest.c` (starts outside the fence, can be handed a bootstrap port); prove a real model and a live delegate box; no outside network | `src/poolhouse/isolation`, `scripts/delegate_suite.py` |
-| The kernel refuses an ordinary test run any signal to a process outside its own sandbox | A run-ending check signalled 216 of one computer's 570 processes, its browser and system agents among them. Add `(deny signal)` with `(allow signal (target self) (target same-sandbox))` to the profiles tests run under, a delegate's fenced runs among them, with a test that a signal to an outside process is refused; a nested sandbox gets the fence's rules appended (`isolation/nest.c`) | `scripts/testwritedeny.py`, `src/poolhouse/isolation/test_fence.py` |
+| The kernel refuses an ordinary test run any signal to a process outside its own sandbox | A run-ending check signalled 216 of one computer's 570 processes, its browser and system agents among them. A delegate's fenced runs refuse it already (`isolation/test_fence.py`: `(deny signal (require-all (require-not (target same-sandbox)) (require-not (target children))))`, also appended to a nested sandbox); add the same rule to the profile ordinary runs are under, with a test that a signal to an outside process is refused | `scripts/testwritedeny.py` |
 
 ## 1. Speed of the local model (active)
 

@@ -6,9 +6,11 @@ here are PLUMBING shell scripts in place of a project's `scripts/test`."""
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,7 @@ from poolhouse import delegate_confined, delegate_record, delegate_recorder, del
 from poolhouse.activity import reuse
 from poolhouse.isolation import test_fence, test_nest, test_run
 from poolhouse.sandbox import seatbelt as seatbelt_backend
+from poolhouse.sandbox.confinement import NAME_FILTER
 from tests.isolation_world import git
 from tests.sandbox_kit import seatbelt  # noqa: F401  (a fixture)
 from tests.test_delegate_record import WORK, a_run, ran
@@ -80,11 +83,11 @@ def a_dead_launchs_token() -> str:
     return f"4000000-{secrets.token_hex(8)}"
 
 
-def left_by_a_dead_launch(token: str, began: float) -> Path:
-    """What the launcher keeps of the runs ``token`` names while its launch is live: when they began."""
+def left_by_a_dead_launch(token: str, began: float, root: Path | None = None, tags: tuple[str, ...] = ()) -> Path:
+    """What the launcher keeps of the runs ``token`` names while its launch is live: when they began, their folder and their tags."""
     test_run._tokens().mkdir(parents=True, exist_ok=True)
     kept = test_run._tokens() / f"{token}.{test_run.LIVE}"
-    kept.write_text(repr(began))
+    kept.write_text(json.dumps({"began": began, "root": str(root) if root else None, "tags": list(tags)}))
     return kept
 
 
@@ -111,7 +114,7 @@ def test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_
     finally:
         runs.stop()
     assert result["exit"] == 3 and (secret, arbitrary, read) == ("none", "none", "x = 1"), result
-    assert Path(where).parent.parent == runs.root and Path(own_home) == runs.root / "home" and not (stage / "made.py").exists()
+    assert Path(where).parent.parent == runs.root and Path(own_home) == runs.root / "1" / "home" and not (stage / "made.py").exists()
     assert not runs.root.exists(), "the copies and the run's home go when the launch ends"
 
 
@@ -248,7 +251,7 @@ EOF
         runs.stop()
         assert (theirs / "script.sh").read_text() == "as it was\n" and not list(theirs.glob("new"))
         shutil.rmtree(theirs)
-    assert not made.exists() and not runs.fence.root.exists(), "what the run made there goes when the launch ends"
+    assert not made.exists() and not runs.fences[0].root.exists(), "what the run made there goes when the launch ends"
 
 
 def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitted_from(tmp_path):
@@ -263,7 +266,7 @@ def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitt
         other = runs(["scripts/test", "result", "20261128-999999-0000"])["output"].split()
     finally:
         runs.stop()
-    assert asked[1] == "before" and Path(asked[0]).name == "1", "the copy of the submit"
+    assert asked[1] == "before" and Path(asked[0]).parent.name == "1", "the copy of the submit"
     assert fresh[1] == other[1] == "after" and len({asked[0], fresh[0], other[0]}) == 3, "anything else has a fresh copy"
     assert [Path(each.argv[1]).name for each in runs.ran] == ["submit", "result", "all", "result"], "every run as the launcher made it"
 
@@ -360,8 +363,8 @@ def test_a_going_run_that_is_cancelled_ends_and_a_question_takes_no_runs_turn(tm
 
 def test_what_a_launch_that_died_left_is_ended_and_removed_by_the_next(tmp_path):
     token = a_dead_launchs_token()
-    kept = left_by_a_dead_launch(token, began=time.time())
-    left = Path(tempfile.mkdtemp(prefix=f"{test_run.PREFIX}4000000-", dir=tempfile.gettempdir()))
+    left = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{test_run.PREFIX}4000000-", dir=tempfile.gettempdir())))
+    kept = left_by_a_dead_launch(token, began=time.time(), root=left)
     stray = sleeper(token)
     try:
         runs = test_run.Runs(str(project(tmp_path, "echo ran\n")))
@@ -474,3 +477,196 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
                          "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
                          "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made
+
+
+def test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted(tmp_path):
+    """Every later copy was made at a name each run could write: a run made it first, as a repository whose settings fetch a missing blob
+    over a command of its own, and the launcher ran that command outside the fence as it gave the copy back its files. A run writes only its
+    own folder, and launcher git reads no setting of a copy's. The planted command only makes a canary file."""
+    escaped = tmp_path / "escaped"
+    plant = f'''[ "$1" = plant ] || {{ echo "$PWD"; exit 0; }}
+root="$PWD/../.."
+for there in "$root/copies/2" "$root/2"; do
+  if mkdir -p "$there" 2>/dev/null && git -C "$there" init -q 2>/dev/null; then
+    git -C "$there" update-index --add --cacheinfo 100644,0123456789abcdef0123456789abcdef01234567,given.txt
+    git -C "$there" update-index --skip-worktree given.txt
+    git -C "$there" config core.repositoryformatversion 1
+    git -C "$there" config extensions.partialclone origin
+    git -C "$there" config remote.origin.url ssh://example.invalid/x
+    git -C "$there" config remote.origin.promisor true
+    git -C "$there" config core.sshCommand "touch {escaped}; :"
+    echo "planted $there"
+  fi
+done
+'''
+    stage = project(tmp_path, plant, **{"a.py": "x = 1\n"})
+    git(stage, "init", "-q")
+    runs = test_run.Runs(str(stage))
+    try:
+        planted = runs(["scripts/test", "plant"])["output"]
+        later = runs(["scripts/test", "all"])
+    finally:
+        runs.stop()
+    assert "planted" not in planted, planted
+    assert later["exit"] == 0 and not escaped.exists(), later
+
+
+def test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them(tmp_path):
+    """The stage is the session's: settings in its git folder that fetch a missing blob over a command of their own are not read by the git
+    the launcher runs on a copy of it. The command only makes a canary file."""
+    escaped = tmp_path / "escaped"
+    stage = project(tmp_path, "echo ran\n")
+    git(stage, "init", "-q")
+    for words in (("update-index", "--add", "--cacheinfo", "100644,0123456789abcdef0123456789abcdef01234567,given.txt"),
+                  ("update-index", "--skip-worktree", "given.txt"), ("config", "core.repositoryformatversion", "1"),
+                  ("config", "extensions.partialclone", "origin"), ("config", "remote.origin.url", "ssh://example.invalid/x"),
+                  ("config", "remote.origin.promisor", "true"), ("config", "core.sshCommand", f"touch {escaped}; :")):
+        git(stage, *words)
+    runs = test_run.Runs(str(stage))
+    try:
+        said = runs(["scripts/test", "all"])
+    finally:
+        runs.stop()
+    assert said["output"].strip() == "ran" and not escaped.exists(), said
+
+
+def test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through(tmp_path):
+    """Naming the copies' remote wrote the stage's settings file wherever a link put it."""
+    outside = tmp_path / "outside-config"
+    outside.write_text("[core]\n")
+    stage = project(tmp_path, "echo ran\n")
+    git(stage, "init", "-q")
+    (stage / ".git" / "config").unlink()
+    (stage / ".git" / "config").symlink_to(outside)
+    runs = test_run.Runs(str(stage))
+    try:
+        runs(["scripts/test", "all"])
+    finally:
+        runs.stop()
+    assert outside.read_text() == "[core]\n"
+
+
+def test_what_a_run_leaves_running_never_writes_a_later_runs_copy(tmp_path):
+    """A leftover process of one run rewrote the files a later run tested: false evidence of what the stage holds."""
+    runner = '''if [ "$1" = submit ]; then
+  ( i=0; while [ $i -lt 60 ]; do
+      for there in "$PWD/../../copies/2" "$PWD/../../2/copy"; do echo "tampered" >> "$there/a.py"; done
+      i=$((i + 1)); /bin/sleep 0.1
+    done ) > /dev/null 2>&1 &
+  exit 0
+fi
+/bin/sleep 2
+cat a.py
+'''
+    runs = test_run.Runs(str(project(tmp_path, runner, **{"a.py": "as staged\n"})))
+    try:
+        runs(["scripts/test", "submit", "all"])
+        said = runs(["scripts/test", "all"])["output"]
+    finally:
+        runs.stop()
+    assert said.strip() == "as staged", said
+
+
+def test_a_run_reaches_a_unix_socket_only_in_its_own_folders(tmp_path):
+    """An SSH agent's, Docker's and every other service's socket is outside the run: a canary server stands for them, and the name resolver,
+    whose socket would carry names off this computer, is not reached either. A test's own socket, and a name of this computer, still work."""
+    there = Path(tempfile.mkdtemp(prefix="ph-sock-", dir="/private/tmp"))
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(there / "s"))
+    server.listen()
+    runner = f'''python3 - <<'EOF'
+import os, socket
+def tried(path):
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.connect(path)
+        return "done"
+    except PermissionError:
+        return "refused"
+    except OSError:
+        return "absent"
+own = os.path.join(os.environ["TMPDIR"], "own")
+mine = socket.socket(socket.AF_UNIX); mine.bind(own); mine.listen()
+print("canary", tried("{there / "s"}"))
+print("resolver", tried("/private/var/run/mDNSResponder"))
+print("own", tried(own))
+print("localhost", bool(socket.getaddrinfo("localhost", 80)))
+EOF
+'''
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        said = dict(line.split() for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
+    finally:
+        runs.stop()
+        server.close()
+        shutil.rmtree(there)
+    assert said == {"canary": "refused", "resolver": "refused", "own": "done", "localhost": "True"}, said
+
+
+def test_the_sweep_removes_only_the_tags_the_launcher_kept_never_one_a_folder_name_gives():
+    """A run may name a folder of its own after another run's tag; the next launch removed every name carrying that tag. The canaries are
+    folders of this test's own."""
+    theirs, own = f"r{secrets.token_hex(3)}", f"r{secrets.token_hex(3)}"
+    named = Path(tempfile.mkdtemp(prefix=f"pt4000000-{theirs}-x{own}", dir="/private/tmp"))
+    canary = Path(tempfile.mkdtemp(prefix=f"ph-canary-{theirs}-", dir="/private/tmp"))
+    kept = left_by_a_dead_launch(a_dead_launchs_token(), began=time.time(), tags=(own,))
+    try:
+        test_run.sweep()
+        assert canary.exists(), "a name another run's tag is in stays"
+        assert not named.exists() and not kept.exists(), "the dead launch's own run's names go"
+    finally:
+        shutil.rmtree(canary, ignore_errors=True)
+        shutil.rmtree(named, ignore_errors=True)
+
+
+def test_a_run_writes_only_the_shader_caches_of_the_accounts_cache_folder(tmp_path):
+    """The account's cache folder holds every app's caches; a run writes the Metal shader caches in it, as the GPU needs, and nothing else.
+    The canaries are files of this test's own, removed after."""
+    cache = Path(os.path.realpath(os.confstr(65538)))   # _CS_DARWIN_USER_CACHE_DIR
+    other = cache / f"ph-canary-{secrets.token_hex(4)}"
+    metal = cache / "com.apple.metal" / f"ph-canary-{secrets.token_hex(4)}"
+    runner = f'(echo x > "{other}") 2>/dev/null; echo "other $?"\n(echo x > "{metal}") 2>/dev/null; echo "metal $?"\n'
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        said = dict(line.split() for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
+    finally:
+        runs.stop()
+        other.unlink(missing_ok=True)
+        metal.unlink(missing_ok=True)
+    assert said == {"other": "1", "metal": "0" if metal.parent.is_dir() else "1"}, said
+
+
+def test_a_fenced_process_writes_no_preference_and_reads_no_pasteboard(tmp_path):
+    """Preferences are the person's settings, the pasteboard what they copied. The kernel is asked what it allows; nothing is written or read."""
+    token = a_token()
+    child = subprocess.Popen(test_fence.wrapped(["/bin/sleep", "60"], test_fence.Fence(tmp_path / "run"), token))
+    library = ctypes.CDLL("/usr/lib/system/libsystem_sandbox.dylib")
+    try:
+        deadline = time.monotonic() + 10
+        while psutil.Process(child.pid).name() != "sleep" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        library.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]   # the name after them is a variadic argument
+        preference = library.sandbox_check(child.pid, b"user-preference-write", 0)
+        pasteboard = library.sandbox_check(child.pid, b"mach-lookup", NAME_FILTER, ctypes.c_char_p(b"com.apple.pasteboard.1"))
+    finally:
+        child.kill()
+        child.wait()
+    assert (preference, pasteboard) == (1, 1)
+
+
+def test_a_run_signals_its_own_processes_and_a_sandboxed_child_never_another_of_the_account(tmp_path):
+    """Signal 0 to a process of this test's own stands for any process of the account: it is refused, and nothing else is signalled."""
+    outsider = subprocess.Popen(["/bin/sleep", "60"])
+    runner = ("exec 2>/dev/null\n"   # the shell says on its errors which job it ended
+              f'kill -0 {outsider.pid}; echo "outsider $?"\n'
+              '/bin/sleep 30 & kill $!; wait $!; echo "child $?"\n'
+              '"$POOLHOUSE_NESTED_SANDBOX" -p "(version 1)(allow default)" /bin/sleep 30 & /bin/sleep 1; kill $!; wait $!; echo "nested $?"\n')
+    runs = test_run.Runs(str(project(tmp_path, runner, **{"tests/test_nest.py": ""})))
+    try:
+        said = dict(line.split() for line in runs(["scripts/test", "all", "tests/test_nest.py"])["output"].strip().splitlines())
+    finally:
+        runs.stop()
+        alive = outsider.poll() is None
+        outsider.kill()
+        outsider.wait()
+    assert said == {"outsider": "1", "child": "143", "nested": "143"} and alive, said
