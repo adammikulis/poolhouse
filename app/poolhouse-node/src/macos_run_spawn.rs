@@ -57,6 +57,7 @@ impl Run {
             Ok(Self { pid, collected: false, channel, stdin, stdout, stderr })
         }
     }
+    pub fn id(&self) -> u32 { self.pid as u32 }
     pub fn wait(&mut self) -> io::Result<i32> {
         if self.collected { return Err(io::Error::new(io::ErrorKind::InvalidInput, "already collected")); }
         let mut status = 0;
