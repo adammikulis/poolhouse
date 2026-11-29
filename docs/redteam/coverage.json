@@ -1,7 +1,7 @@
 {
- "surfaces": 923,
+ "surfaces": 924,
  "by_status": {
-  "covered": 601,
+  "covered": 602,
   "partial": 177,
   "uncovered": 51,
   "n/a": 94,
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 86,
+   "covered": 87,
    "partial": 34,
    "uncovered": 0,
    "n/a": 2,
@@ -2494,6 +2494,21 @@
    "id": "egress:net/github_release.py:_fetch",
    "kind": "egress",
    "source": "net/github_release.py:_fetch",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_net_no_bypass.py",
+    "tests/test_httpguard.py",
+    "tests/test_net_download.py",
+    "tests/test_net_untrusted.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "egress:net/inline_media.py:fetched",
+   "kind": "egress",
+   "source": "net/inline_media.py:fetched",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
@@ -9404,7 +9419,7 @@
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
     "tests/test_studio_transfer.py",
-    "tests/test_node_member_compute.py::test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it"
+    "tests/test_node_member_compute.py::test_any_pool_device_sends_a_workflow_with_no_allow_list"
    ],
    "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },
@@ -9419,7 +9434,7 @@
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
     "tests/test_studio_transfer.py",
-    "tests/test_node_member_compute.py::test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it"
+    "tests/test_node_member_compute.py::test_any_pool_device_sends_a_workflow_with_no_allow_list"
    ],
    "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },

@@ -29,6 +29,7 @@ from poolhouse.safenames import Unsafe, safe_filename
 from . import model_components
 from .download_progress import Transfer
 from .model_library import library
+from . import model_sharing
 from .weights import ModelError, is_beside, reference
 
 if TYPE_CHECKING:
@@ -185,7 +186,7 @@ class Models:
 
     def all(self) -> list[Model]:
         seen: dict[str, Model] = {}
-        for path in hub.weight_paths(self.roots):
+        for path in self._paths():
             if hub.DRAFT_MARK in path.suffixes or is_beside(path.name) or path.name in seen:
                 continue
             try:
@@ -231,7 +232,7 @@ class Models:
             return None
         for root in self.roots:
             path = root / name
-            if hub.DRAFT_MARK not in path.suffixes or not path.is_file():
+            if hub.DRAFT_MARK not in path.suffixes or not path.is_file() or not self._sendable(path):
                 continue
             stat = path.stat()
             return Model(path.name, path, stat.st_size, stat.st_mtime)
@@ -328,9 +329,23 @@ class Models:
         with lock.held(target_lock, check=transfer.check):
             return self._obtain(filename, source, transfer, autodownload)
 
+    _apart: Path | None = None
+
+    def for_another_device(self, files_root: Path) -> Models:
+        """This store as another device sees and asks it: only what `model_sharing.sendable` allows, ``files_root`` left out."""
+        view = copy.copy(self)
+        view._apart = files_root
+        return view
+
+    def _sendable(self, path: Path) -> bool:
+        return self._apart is None or model_sharing.sendable(path, self.roots, self._apart)
+
+    def _paths(self) -> list[Path]:
+        return [path for path in hub.weight_paths(self.roots) if self._sendable(path)]
+
     def _held_file(self, name: str) -> Model | None:
         """An exact installed weights filename, including explicit companion downloads."""
-        for path in hub.weight_paths(self.roots):
+        for path in self._paths():
             if path.name != name:
                 continue
             try:

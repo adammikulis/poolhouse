@@ -61,6 +61,9 @@ class InferProxy:
             self._send(503, {"error": "no model server is running on this machine"})
             return True
         if self.command not in ("GET", "HEAD") and self._requester():
+            if len(self.headers.get_all("Content-Type") or ()) > 1:
+                self._send(400, {"error": "name one Content-Type"})
+                return True
             try:
                 body = member_view.call_body(parsed.path, self.headers.get("Content-Type", ""), body or b"")
             except ValueError as exc:

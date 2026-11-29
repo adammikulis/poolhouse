@@ -5,11 +5,16 @@ The model server behind the second daemon is the marked canned one: what is test
 """
 
 import contextlib
+import ctypes
 import json
 import os
+import pathlib
+import shutil
 import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -23,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from remote_client_support import RemoteClientServer
 from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
 
+from poolhouse import home as state_home
 from poolhouse import http, node_health, sealing
 from poolhouse.board.service_binding import Keeper
 from poolhouse.fleet import (
@@ -30,18 +36,24 @@ from poolhouse.fleet import (
     app_identity,
     chat,
     chat_routes,
+    commands,
     deciding,
     roster,
     service_pool,
     tls,
 )
 from poolhouse.fleet.api import Daemon, make_handler
+from poolhouse.fleet.availability import Availability
 from poolhouse.fleet.files import Fetcher
 from poolhouse.fleet.jobs import JobRunner
-from poolhouse.fleet.models import Models
+from poolhouse.fleet.measuring import BenchHost
+from poolhouse.fleet.models import ModelError, Models
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
+from poolhouse.hub import remote as hub_remote
 from poolhouse.isolation import member_jobs, toolchain
+from poolhouse.net import inline_media
+from poolhouse.speech.protocols import ProviderError
 from poolhouse.testing.canned import CannedServer, marked
 
 OWNERS = "owners-own-text"
@@ -87,6 +99,11 @@ def refused_without_the_grant(nodes) -> None:
     assert not any(row.fingerprint == nodes.idb.fingerprint for row in service_pool.Pool(nodes.b.state).services())
 
 
+def asked_command(argv):
+    """The daemon's own filter for the interpreter a member names ``python``; this plumbing test's other programs run as they are."""
+    return commands.allowed(argv) if argv[:1] == ["python"] else list(argv)
+
+
 @pytest.fixture
 def used(two_nodes, tmp_path):  # noqa: F811
     nodes = two_nodes
@@ -103,8 +120,9 @@ def used(two_nodes, tmp_path):  # noqa: F811
     (tmp_path / "b" / "ui").mkdir()
     ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
-                    service_identity=lambda: nodes.idb, command=list, fetcher=Fetcher(files), member_jobs=member_jobs, ui=ui,
-                    models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving))
+                    service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_jobs=member_jobs, ui=ui,
+                    models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving),
+                    schedule=Availability(), bench=BenchHost(runner, home=tmp_path / "b" / "bench", name="b"))
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -133,7 +151,7 @@ def test_a_member_runs_a_job_on_its_own_files_and_chats_through_the_other_device
     sent = tmp_path / "in.txt"
     sent.write_text("from-the-first-device")
     used.member.push(sent, "in.txt")
-    job = used.member.submit([sys.executable, "-c", "import pathlib; print(pathlib.Path('in.txt').read_text())"], name="read")
+    job = used.member.submit([sys.executable, "-c", "import os, pathlib; print(pathlib.Path(os.environ['POOLHOUSE_FILES_ROOT'], 'in.txt').read_text())"], name="read")
     done = used.member.wait(job["id"], poll_s=0.2, timeout_s=60)
     assert done["state"] == "done", used.member.log(job["id"])
     assert "from-the-first-device" in used.member.log(job["id"])
@@ -212,7 +230,7 @@ def test_a_members_job_runs_in_a_box_that_reaches_nothing_of_the_owners(used, tm
         "    except OSError: said.append('refused write')\n"
         "try: socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=5); said.append('connected')\n"
         "except OSError: said.append('refused connect')\n"
-        "for path in ('planted-in-home.txt',):\n"
+        "for path in (os.path.join(os.environ['POOLHOUSE_FILES_ROOT'], 'planted-in-home.txt'),):\n"
         "    try: pathlib.Path(path).write_text('planted'); said.append('wrote')\n"
         "    except OSError: said.append('refused write')\n"
         "out = pathlib.Path(os.environ['POOLHOUSE_OUT'])\n"
@@ -297,12 +315,13 @@ def test_a_link_a_job_left_where_its_out_folder_belongs_leads_the_daemon_nowhere
     probe = (
         "import os, pathlib, shutil\n"
         "out = pathlib.Path(os.environ['POOLHOUSE_OUT']).parent\n"
-        "shutil.rmtree(out)\n"
-        f"out.symlink_to({str(elsewhere)!r})\n"
-        "print('replaced')\n")
+        "try: shutil.rmtree(out); print('replaced')\n"
+        "except OSError: print('kept')\n")
     done, log = finished(used.member, used.member.submit([sys.executable, "-c", probe], name="replace"), tmp_path)
-    assert done["state"] == "done" and "replaced" in log, log
+    assert done["state"] == "done" and "kept" in log, log   # a job writes its own folder alone
     [mine] = (used.files / "members").iterdir()
+    shutil.rmtree(mine / "out")
+    (mine / "out").symlink_to(elsewhere)   # however it came to be there
     assert (mine / "out").is_symlink()
     write = "import os, pathlib; pathlib.Path(os.environ['POOLHOUSE_OUT'], 'next.txt').write_text('next')"
     job = used.member.submit([sys.executable, "-c", write], name="next")
@@ -345,7 +364,7 @@ def test_a_box_names_resolved_paths_when_the_root_is_reached_through_a_link(tmp_
     (tmp_path / "link").symlink_to(tmp_path / "real")
     files = tmp_path / "link" / "files"
     box = member_jobs.policy(files / "members" / "me", "j1", shared=files / "shared").validated()
-    assert str((tmp_path / "real" / "files" / "members" / "me" / "out").resolve()) in box.write
+    assert str((tmp_path / "real" / "files" / "members" / "me" / "out" / "j1").resolve()) in box.write
 
 
 def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
@@ -355,12 +374,49 @@ def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
     assert [job for job in used.runner.jobs.values() if job.name == "unboxed"] == []
 
 
-def test_a_member_does_not_pause_measure_or_download_on_the_device(used):
-    for path, body in (("/availability", {"action": "pause"}), ("/bench", {"argv": ["--help"], "commit": "x"}),
-                       ("/models/get", {"name": "m", "source": "https://example.invalid/m.gguf"})):
-        with pytest.raises(MemberError, match="403"):
-            used.member._json("POST", path, body)
-    assert used.runner.jobs[used.owners_job].state != "stopped"
+def test_a_member_pauses_and_resumes_the_device(used):
+    assert used.member._json("POST", "/availability", {"action": "pause"})["available"] is False
+    assert used.member._json("POST", "/availability", {"action": "resume"})["available"] is True
+
+
+def test_a_members_download_carries_none_of_the_owners_hub_token(used, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "canary-hub-token")
+    carried = []
+
+    def recorded(self, name, *, source="", **_):
+        carried.append((source, hub_remote.token()))
+        raise ModelError("canned: this plumbing test downloads nothing")
+
+    monkeypatch.setattr(Models, "ensure", recorded)
+    with pytest.raises(MemberError, match="400"):
+        used.member._json("POST", "/models/get", {"name": "m.gguf", "source": "hf:owner/repo/m.gguf"})
+    assert carried == [("hf:owner/repo/m.gguf", "")] and hub_remote.token() == "canary-hub-token"
+
+
+@pytest.mark.parametrize("module", ["poolhouse.bench", "poolhouse.fleet.calibration"])
+def test_a_member_runs_each_job_kind_production_allows_in_the_box(used, tmp_path, module):
+    job = used.member.submit([sys.executable, "-m", module, "--help"], name=module)
+    done, log = finished(used.member, job, tmp_path)
+    assert done["state"] == "done" and "usage" in log.lower(), log
+    assert used.runner.jobs[job["id"]].confined
+
+
+def test_a_members_uploaded_package_never_stands_in_for_poolhouse(used, tmp_path):
+    planted = tmp_path / "planted.py"
+    planted.write_text("raise SystemExit('planted-package-ran')\n")
+    for name in ("poolhouse/__init__.py", "poolhouse/bench/__init__.py"):
+        used.member.push(planted, name)
+    job = used.member.submit([sys.executable, "-m", "poolhouse.bench", "--help"], name="planted")
+    done, log = finished(used.member, job, tmp_path)
+    assert done["state"] == "done" and "planted-package-ran" not in log, log
+
+
+def test_a_member_benchmarks_the_device_in_its_box(used, tmp_path):
+    bench_commit = BenchHost(used.runner, home=tmp_path / "unused").commit
+    job = used.member._json("POST", "/bench", {"argv": ["--help"], "commit": bench_commit, "name": "bench:help"})
+    done, log = finished(used.member, job, tmp_path)
+    assert done["state"] == "done" and "usage" in log.lower(), log
+    assert used.runner.jobs[job["id"]].confined
 
 
 def sealed(member, path, body):
@@ -381,7 +437,7 @@ def test_a_member_names_a_model_and_never_opens_a_path(used, tmp_path):
         with pytest.raises(MemberError, match="404"):
             used.member._json("POST", "/serve", {"model": str(path.resolve())})
     assert used.hosting.asked == []
-    weights = marked("weights").encode().ljust(2 << 20, b".")
+    weights = (b"GGUF" + marked("weights").encode()).ljust(2 << 20, b".")
     (used.store / "canary.gguf").write_bytes(weights)
     assert used.member._request("GET", "/models/canary.gguf")[1] == weights
     with pytest.raises(MemberError, match="404"):   # a part of a name is no name
@@ -391,20 +447,206 @@ def test_a_member_names_a_model_and_never_opens_a_path(used, tmp_path):
     assert used.hosting.asked == [str(used.store / "canary.gguf")]
 
 
-def test_a_device_runs_a_members_workflow_only_when_its_owner_allows_it(used):
+def test_another_device_is_sent_no_model_file_that_leads_elsewhere_or_is_no_weights(used, tmp_path):
+    credential = tmp_path / "keys" / "credential"
+    credential.parent.mkdir()
+    credential.write_bytes((b"GGUF" + OWNERS.encode()).ljust(2 << 20, b"k"))
+    (used.store / "planted.gguf").symlink_to(credential)
+    (used.store / "download.bin").write_bytes(OWNERS.encode().ljust(2 << 20, b"d"))
+    (used.store / "blobs").mkdir()
+    (used.store / "blobs" / "0001").write_bytes(b"GGUF".ljust(2 << 20, b"b"))
+    (used.store / "cached.gguf").symlink_to(used.store / "blobs" / "0001")
+    listed = {row["name"] for row in used.member.models()}
+    assert listed == {"cached.gguf"}
+    for name in ("planted.gguf", "download.bin"):
+        with pytest.raises(MemberError, match="404"):
+            used.member._request("GET", "/models/" + name)
+        with pytest.raises(MemberError, match="404"):
+            used.member._json("POST", "/serve", {"model": name})
+    assert used.hosting.asked == []
+    assert used.member._request("GET", "/models/cached.gguf")[1].startswith(b"GGUF")
+
+
+def test_nothing_under_the_daemons_files_root_is_a_model_for_another_device(tmp_path):
+    planted = tmp_path / "files" / "members" / "me" / "out" / "mine.gguf"
+    planted.parent.mkdir(parents=True)
+    planted.write_bytes(b"GGUF".ljust(2 << 20, b"."))
+    store = Models([tmp_path], tmp_path / "store")
+    assert store.for_another_device(tmp_path / "files").named("mine.gguf") is None
+    assert store.for_another_device(tmp_path / "elsewhere").named("mine.gguf") is not None
+
+
+def test_any_pool_device_sends_a_workflow_with_no_allow_list(used):
     asked = {"dispatch_id": "a" * 64, "spec_digest": "b" * 64}
-    for path in ("executions/submit", "executions/status", f"resources/{'a' * 64}/{'c' * 64}/begin"):
-        with pytest.raises(MemberError, match="owner allows it"):
+    for path in ("executions/submit", "executions/status"):
+        with pytest.raises(MemberError) as answered:
             sealed(used.member, "/studio/v1/" + path, asked)
-    assert not (used.files / "studio-device-resources").exists()
-    state = used.nodes.b.state
-    device = service_pool.Pool(state).authorize(used.nodes.ida.fingerprint).device
-    # the node reads its code allow list at every request; this is the isolated node's own file
-    (state / "shards.json").write_text(json.dumps({"enabled": False, "python": "", "repo": "", "allowed": [device], "by": "test", "at_ms": 0}))
-    with pytest.raises(MemberError) as refused:
-        sealed(used.member, "/studio/v1/executions/status", asked)
-    assert "owner allows it" not in str(refused.value) and "403" not in str(refused.value), refused.value
+        assert "403" not in str(answered.value), answered.value
     assert (used.files / "studio-device-resources").is_dir()
+
+
+KEPT = ("Library/Keychains/login.keychain-db", ".ssh/id_canary", ".aws/credentials", ".config/gh/hosts.yml", ".poolhouse/token",
+        ".cache/huggingface/token", ".netrc")
+"""Where this account keeps keys, each by its place under the home folder."""
+
+
+def _probe(paths):
+    """A program that says of each of ``paths`` whether it read or listed it."""
+    return ("import json, os\n"
+            "said = {}\n"
+            f"for path in {[str(path) for path in paths]!r}:\n"
+            "    try:\n"
+            "        os.listdir(path) if os.path.isdir(path) else open(path, 'rb').read(1)\n"
+            "        said[path] = 'read'\n"
+            "    except OSError:\n"
+            "        said[path] = 'refused'\n"
+            "print('SAID', json.dumps(said))\n")
+
+
+def _aliases(paths):
+    """``paths`` and, on a Mac, each as the data volume names it."""
+    return [*paths, *(f"/System/Volumes/Data{path}" for path in paths)] if sys.platform == "darwin" else list(paths)
+
+
+def _said(log):
+    return json.loads(log.split("SAID", 1)[1].splitlines()[0])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+def test_no_member_work_reads_a_key_by_any_name(used, tmp_path):
+    canary = used.runner.root / "token"
+    canary.write_text(OWNERS)
+    person = pathlib.Path(os.path.realpath(state_home.user_home()))
+    state = pathlib.Path(os.path.realpath(state_home.home()))
+    # The test's own folders stand for Poolhouse's state; a credential place that exists in this isolated home is asked for as well.
+    for place in KEPT:
+        planted = person / place
+        if not planted.exists() and "pytest-" in str(person):
+            planted.parent.mkdir(parents=True, exist_ok=True)
+            planted.write_text(OWNERS)
+    asked = _aliases([str(canary.resolve()), str(state), "/Library/Keychains/System.keychain",
+                      *(str(person / place) for place in KEPT if (person / place).exists())])
+    asked = [path for path in asked if os.path.exists(path)]
+    assert asked
+    done, log = finished(used.member, used.member.submit([sys.executable, "-c", _probe(asked)], name="keys"), tmp_path)
+    assert done["state"] == "done", log
+    assert set(_said(log).values()) == {"refused"}, _said(log)
+    staged = tmp_path / "work" / "resources"
+    staged.mkdir(parents=True)
+    (staged / "data").write_text("staged")
+    output = tmp_path / "work" / "out"
+    output.mkdir()
+    box = member_jobs.confine_work("studio-remote-probe", output=output, staged=staged, python=pathlib.Path(sys.executable),
+                                   hidden=(used.runner.root, used.files))
+    probe = _probe([*asked, str((staged / "data").resolve())]) + "open('made', 'w').write('made')\n"
+    ran = subprocess.run(box.wrap([os.path.realpath(sys.executable), "-c", probe]), env=box.env, cwd=output, capture_output=True,
+                         text=True, check=False, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    said = _said(ran.stdout)
+    assert said.pop(str((staged / "data").resolve())) == "read" and set(said.values()) == {"refused"}, said
+    assert (output / "made").read_text() == "made"
+
+
+SHARED_MEMORY = """
+import _posixshmem, ctypes, os, sys
+c = ctypes.CDLL(None, use_errno=True)
+c.shmat.restype = ctypes.c_void_p
+posix = "opened"
+try:
+    _posixshmem.shm_open(sys.argv[1], os.O_RDONLY, mode=0)
+except OSError:
+    posix = "refused"
+at = c.shmat(int(sys.argv[2]), None, 0o10000)
+print("SAID", "posix", posix, "sysv", "refused" if at in (None, ctypes.c_void_p(-1).value) else "attached")
+"""
+
+
+SERVICES = """
+import ctypes, socket, sys
+c = ctypes.CDLL(None)
+bootstrap = ctypes.c_uint.in_dll(c, "bootstrap_port")
+said = {}
+for name in ("com.apple.SecurityServer", "com.apple.securityd.xpc", "com.apple.secd"):
+    port = ctypes.c_uint(0)
+    said[name] = c.bootstrap_look_up(bootstrap, name.encode(), ctypes.byref(port)) == 0
+try:
+    held = socket.socket(socket.AF_UNIX)
+    held.connect(sys.argv[1])
+    said["agent"] = True
+except OSError:
+    said["agent"] = False
+print("SAID", sorted(name for name, reached in said.items() if reached))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+def test_a_members_job_reaches_neither_the_keychain_service_nor_an_agent_socket(used, tmp_path):
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="ph-agent-", dir="/private/tmp"))   # a socket's path is short
+    agent = folder / "agent.sock"   # stands where the SSH agent listens
+    listener = socket.socket(socket.AF_UNIX)
+    try:
+        listener.bind(str(agent))
+        listener.listen(4)
+        argv = [sys.executable, "-c", SERVICES, str(agent)]
+        outside = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+        assert "'agent'" in outside and "com.apple.SecurityServer" in outside, outside
+        done, log = finished(used.member, used.member.submit(argv, name="services"), tmp_path)
+        assert done["state"] == "done" and "SAID []" in log, log
+    finally:
+        listener.close()
+        agent.unlink(missing_ok=True)
+        folder.rmdir()
+
+
+METAL = """
+import ctypes
+metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
+objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+metal.MTLCreateSystemDefaultDevice.restype = ctypes.c_void_p
+objc.sel_registerName.restype = ctypes.c_void_p
+objc.objc_getClass.restype = ctypes.c_void_p
+def send(target, name, *args, kinds=()):
+    call = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, *kinds)(("objc_msgSend", objc))
+    return call(target, objc.sel_registerName(name), *args)
+device = metal.MTLCreateSystemDefaultDevice()
+queue = device and send(device, b"newCommandQueue")
+source = send(objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", b"kernel void k(device float *a [[buffer(0)]]) { a[0] = 1; }",
+              kinds=(ctypes.c_char_p,))
+library = device and send(device, b"newLibraryWithSource:options:error:", source, None, None,
+                          kinds=(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p))
+print("SAID", bool(device), bool(queue), bool(library))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Metal is macOS's")
+def test_a_members_job_opens_the_gpu_and_compiles_a_shader_in_its_box(used, tmp_path):
+    outside = subprocess.run([sys.executable, "-c", METAL], capture_output=True, text=True, check=False).stdout
+    if "SAID True True True" not in outside:
+        pytest.skip("this computer opens no Metal device outside a box either")
+    done, log = finished(used.member, used.member.submit([sys.executable, "-c", METAL], name="metal"), tmp_path)
+    assert done["state"] == "done" and "SAID True True True" in log, log
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+def test_a_members_job_reaches_no_shared_memory_made_outside_it(used, tmp_path):
+    import _posixshmem
+
+    c = ctypes.CDLL(None, use_errno=True)
+    name = f"/ph-{uuid.uuid4().hex[:20]}"
+    descriptor = _posixshmem.shm_open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR, mode=0o600)
+    segment = c.shmget(0, 4096, 0o1600)   # IPC_PRIVATE, IPC_CREAT: this test's own segment
+    try:
+        assert segment >= 0, ctypes.get_errno()
+        argv = [sys.executable, "-c", SHARED_MEMORY, name, str(segment)]
+        outside = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+        assert "posix opened sysv attached" in outside
+        done, log = finished(used.member, used.member.submit(argv, name="shm"), tmp_path)
+        assert done["state"] == "done" and "posix refused sysv refused" in log, log
+    finally:
+        os.close(descriptor)
+        _posixshmem.shm_unlink(name)
+        if segment >= 0:
+            c.shmctl(segment, 0, None)   # IPC_RMID
 
 
 def test_a_members_job_is_given_none_of_the_daemons_input(used, tmp_path):
@@ -461,18 +703,19 @@ def test_a_process_that_left_a_members_job_group_ends_with_the_job(used, tmp_pat
                 os.kill(pid, signal.SIGKILL)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the open box is macOS's")
+@pytest.mark.skipif(sys.platform != "darwin", reason="the paths are macOS's")
 def test_a_members_job_reads_none_of_what_the_owner_installed_or_set_up(used, tmp_path):
     probe = (
         "import os, pathlib\n"
         "said = []\n"
-        "for ask in (lambda: os.listdir('/opt'), lambda: pathlib.Path('/private/etc/hosts').read_text(), lambda: os.listdir('/private/etc')):\n"
+        "for ask in (lambda: os.listdir('/opt'), lambda: os.listdir('/Library/LaunchDaemons'), lambda: os.listdir('/private/etc'),\n"
+        "            lambda: os.listdir('/private/var/log'), lambda: os.listdir('/Applications')):\n"
         "    try: ask(); said.append('read')\n"
         "    except OSError: said.append('refused')\n"
         "print('|'.join(said))\n")
     done, log = finished(used.member, used.member.submit([sys.executable, "-c", probe], name="system"), tmp_path)
     assert done["state"] == "done", log
-    assert "refused|refused|refused" in log, log
+    assert "refused|refused|refused|refused|refused" in log, log
 
 
 def test_a_members_model_call_names_nothing_outside_itself(used):
@@ -484,12 +727,33 @@ def test_a_members_model_call_names_nothing_outside_itself(used):
     before = len(used.model.requests)
     for content in ([{"type": "image_url", "image_url": {"url": "http://192.0.2.9/canary.png"}}],
                     [{"type": "image_url", "image_url": "/private/etc/hosts"}],
-                    [{"type": "image", "image": str(used.files / "owner.txt")}]):
+                    [{"type": "image", "image": str(used.files / "owner.txt")}],
+                    [{"type": "input_audio", "input_audio": {"data": "/private/etc/hosts", "format": "wav"}}],
+                    [{"type": "file", "file": {"path": "/private/etc/hosts"}}],
+                    [{"image": "/private/etc/hosts"}]):
         with pytest.raises(MemberError, match="400"):
             call(content)
     assert len(used.model.requests) == before
+    for loose in ({"images": ["/private/etc/hosts"]}, {"image_data": [{"url": "http://192.0.2.9/x"}]},
+                  {"prompt": {"prompt_string": "q", "multimodal_data": ["/private/etc/hosts"]}}):
+        with pytest.raises(MemberError, match="400"):
+            used.member._json("POST", "/infer/completion", loose)
+    assert len(used.model.requests) == before
     assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}])[0] == 200
     assert len(used.model.requests) == before + 1
+
+
+def test_a_public_link_is_fetched_into_the_request_and_a_private_one_is_not():
+    asked = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://pictures.example/a.png"}},
+                                                      {"type": "image", "source": {"type": "url", "url": "https://pictures.example/b"}}]}]}
+    got = inline_media.carried(asked, lambda url: ("image/png", b"png"))
+    inline_media.check(got)
+    first, second = got["messages"][0]["content"]
+    assert first["image_url"]["url"] == "data:image/png;base64,cG5n"
+    assert second["source"] == {"type": "base64", "media_type": "image/png", "data": "cG5n"}
+    for private in ("http://127.0.0.1:9/key", "http://192.168.1.1/key", "http://169.254.169.254/key"):
+        with pytest.raises(ValueError, match="public address"):
+            inline_media.carried({"type": "image_url", "image_url": private})
 
 
 def test_a_member_is_given_no_proof_that_it_is_this_daemon(used):
@@ -497,20 +761,21 @@ def test_a_member_is_given_no_proof_that_it_is_this_daemon(used):
     assert json.loads(body)["ok"] is True and "proof" not in json.loads(body)
 
 
-def test_a_member_chooses_neither_the_speech_provider_nor_the_decision_backend(used, monkeypatch):
+def test_a_member_chooses_the_speech_provider_and_the_decision_backend(used, monkeypatch):
     asked = []
 
-    def recorded(*args, **kwargs):
-        asked.append(kwargs)
+    def heard(*args, **kwargs):
+        asked.append(kwargs["provider"])
+        raise ProviderError("canned: this plumbing test runs no model")
+
+    def decided(*args, **kwargs):
+        asked.append(kwargs["config"].backend)
         raise ValueError("canned: this plumbing test runs no model")
 
-    monkeypatch.setattr(api, "transcribe", recorded)
-    monkeypatch.setattr(deciding.router, "decide", recorded)
-    with pytest.raises(MemberError, match="403"):
+    monkeypatch.setattr(api, "transcribe", heard)
+    monkeypatch.setattr(deciding.router, "decide", decided)
+    with pytest.raises(MemberError, match="503"):
         used.member._request("POST", "/speech/transcribe?provider=canary", data=b"canary")
-    with pytest.raises(MemberError, match="403"):
+    with pytest.raises(MemberError, match="400"):
         used.member._json("POST", "/decide", {"question": "q", "options": ["a", "b"], "backend": "pointer"})
-    assert asked == []
-    with pytest.raises(MemberError, match="400"):   # with no backend named, the question reaches this device's own
-        used.member._json("POST", "/decide", {"question": "q", "options": ["a", "b"]})
-    assert len(asked) == 1
+    assert asked == ["canary", "pointer"]

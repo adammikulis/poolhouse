@@ -41,13 +41,10 @@ class Deciding:
                 self._configs[key] = held
             return held
 
-    def answer(self, body: Any, *, member: bool = False) -> tuple[int, dict[str, Any]]:
-        """``(status, payload)`` for a decoded request body; ``member`` when another device asked, which takes the backend this one is set to:
-        naming one installs and downloads what it needs."""
+    def answer(self, body: Any) -> tuple[int, dict[str, Any]]:
+        """``(status, payload)`` for a decoded request body."""
         if not isinstance(body, dict):
             return 400, {"error": "the body must be a JSON object"}
-        if member and str(body.get("backend") or self.config.backend) != self.config.backend:
-            return 403, {"error": "this device chooses the decision backend for another device"}
         try:
             question, options = str(body["question"]), body["options"]
             if not isinstance(options, (list, dict)):

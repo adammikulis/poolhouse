@@ -33,7 +33,13 @@ pub struct Body {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Binding { pub body: Body, pub signature: String }
+pub struct Binding { pub body: Body, pub signature: String, pub possession: Possession }
+
+/// The compute certificate's own signature over the challenge its binding was made with: every device that takes a binding checks
+/// that whoever published it held that certificate's key.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Possession { pub caller: Value, pub epoch: String, pub challenge: String, pub proof: String }
 
 fn denied() -> Error { Error::Denied("this certificate has no current compute service binding".into()) }
 fn short_hash(value: &str) -> bool {
@@ -67,6 +73,32 @@ pub fn endpoint_valid(endpoint: &str) -> bool {
 }
 
 impl Body {
+    pub fn resource(&self) -> Result<String> {
+        let mut capability = serde_json::to_value(self)?;
+        capability.as_object_mut().ok_or_else(denied)?.remove("generation");
+        let mut bytes = CAPABILITY_DOMAIN.to_vec();
+        bytes.extend(crate::row::canonical(&capability).as_bytes());
+        Ok(format!("service:{}", crate::fsutil::sha256_hex(&bytes)))
+    }
+
+    /// What the compute certificate's key signs to show it is held.
+    fn proof_bytes(&self, caller: &Value, epoch: &str, challenge: &str) -> Result<Vec<u8>> {
+        let mut bytes = PROOF_DOMAIN.to_vec();
+        bytes.extend(crate::row::canonical(&json!({"capability": self.resource()?, "binding": self,
+            "caller": caller, "epoch": epoch, "challenge": challenge})).as_bytes());
+        Ok(bytes)
+    }
+
+    fn possessed(&self, held: &Possession) -> Result<()> {
+        use x509_parser::prelude::{FromDer, X509Certificate};
+        let der = unhex(&self.cert).ok_or_else(denied)?;
+        let (_, parsed) = X509Certificate::from_der(&der).map_err(|_| denied())?;
+        let proof = unhex(&held.proof).ok_or_else(denied)?;
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_ASN1,
+            parsed.public_key().subject_public_key.data.as_ref())
+            .verify(&self.proof_bytes(&held.caller, &held.epoch, &held.challenge)?, &proof).map_err(|_| denied())
+    }
+
     pub fn valid(&self, now: u64) -> bool {
         self.service == SERVICE && short_hash(&self.pool) && valid_fingerprint(&self.device)
             && valid_fingerprint(&self.fingerprint) && short_hash(&self.generation)
@@ -87,8 +119,8 @@ fn certificate(der: &[u8]) -> Option<(u64, u64)> {
 }
 
 impl Binding {
-    pub fn signed(body: Body, key: &SigningKey) -> Result<Self> {
-        Ok(Self { signature: hex(&key.sign(&bytes(&body)?).to_bytes()), body })
+    pub fn signed(body: Body, key: &SigningKey, possession: Possession) -> Result<Self> {
+        Ok(Self { signature: hex(&key.sign(&bytes(&body)?).to_bytes()), body, possession })
     }
 
     pub fn verify(&self, pool: &str, device: &str, device_cert: &[u8], now: u64) -> Result<()> {
@@ -97,16 +129,11 @@ impl Binding {
         }
         let signature: [u8; 64] = unhex(&self.signature).and_then(|v| v.try_into().ok()).ok_or_else(denied)?;
         let key = VerifyingKey::from_bytes(&device_public(device_cert)?).map_err(|_| denied())?;
-        key.verify(&bytes(&self.body)?, &Signature::from_bytes(&signature)).map_err(|_| denied())
+        key.verify(&bytes(&self.body)?, &Signature::from_bytes(&signature)).map_err(|_| denied())?;
+        self.body.possessed(&self.possession)
     }
 
-    pub fn resource(&self) -> Result<String> {
-        let mut capability = serde_json::to_value(&self.body)?;
-        capability.as_object_mut().ok_or_else(denied)?.remove("generation");
-        let mut bytes = CAPABILITY_DOMAIN.to_vec();
-        bytes.extend(crate::row::canonical(&capability).as_bytes());
-        Ok(format!("service:{}", crate::fsutil::sha256_hex(&bytes)))
-    }
+    pub fn resource(&self) -> Result<String> { self.body.resource() }
 }
 
 #[derive(Clone)]
@@ -124,11 +151,7 @@ impl Challenge {
     }
 
     fn bytes(&self, epoch: &str) -> Result<Vec<u8>> {
-        let mut bytes = PROOF_DOMAIN.to_vec();
-        let binding = Binding { body: self.body.clone(), signature: String::new() };
-        bytes.extend(crate::row::canonical(&json!({"capability": binding.resource()?, "binding": self.body,
-            "caller": self.caller, "epoch": epoch, "challenge": self.nonce})).as_bytes());
-        Ok(bytes)
+        self.body.proof_bytes(&serde_json::to_value(self.caller)?, epoch, &self.nonce)
     }
 }
 
@@ -167,7 +190,8 @@ impl Node {
             crate::lease::live::inspect(anchor.pid).is_some_and(|p| !p.zombie && p.start == anchor.start)
         }) { return Err(denied()); }
         if body.device == self.cert.fingerprint() && self.current_service_capability().as_deref() != Some(binding.resource()?.as_str()) { return Err(denied()); }
-        let member = self.members.get(&body.device).filter(|_| self.members.is_active(&body.device)).ok_or_else(denied)?;
+        // A device that joined an open pool with no code and nobody's approval is given no compute: its binding authorizes nothing.
+        let member = self.members.get(&body.device).filter(|m| self.members.is_active(&body.device) && m.by != "open").ok_or_else(denied)?;
         binding.verify(&self.members.id, &body.device, &member.der().ok_or_else(denied)?, self.now_ms())?;
         Ok(json!({"pool": body.pool, "device": body.device, "service": body.service, "name": member.name,
             "cert": body.cert, "fingerprint": body.fingerprint, "endpoint": body.endpoint, "generation": body.generation}))
@@ -199,7 +223,7 @@ impl Node {
         if !self.members.is_active(from) || from == self.cert.fingerprint() { return Err(denied()); }
         if value.is_null() { self.services.bindings.remove(from); return Ok(()); }
         let binding: Binding = serde_json::from_value(value.clone()).map_err(|_| denied())?;
-        let member = self.members.get(from).filter(|_| self.members.is_active(from)).ok_or_else(denied)?;
+        let member = self.members.get(from).filter(|m| self.members.is_active(from) && m.by != "open").ok_or_else(denied)?;
         let der = member.der().ok_or_else(denied)?;
         self.services.take(binding, &self.members.id, from, &der, self.now_ms())
     }
@@ -246,8 +270,7 @@ impl Node {
         }
         let challenge = self.services.challenges.get(&body.generation).ok_or_else(denied)?;
         let generation = body.generation.clone();
-        let binding = Binding { body, signature: String::new() };
-        let draft = json!({"binding": binding.body, "resource": binding.resource()?, "challenge": challenge.nonce,
+        let draft = json!({"binding": body, "resource": body.resource()?, "challenge": challenge.nonce,
             "proof_bytes": hex(&challenge.bytes(&self.services.epoch)?)});
         if serde_json::to_vec(&draft)?.len() > crate::wire::MAX_FRAME {
             self.services.challenges.remove(&generation);
@@ -257,19 +280,16 @@ impl Node {
     }
 
     pub fn service_bind(&mut self, token: &str, cert: &str, endpoint: &str, nonce: &str, proof: &str) -> Result<Value> {
-        use x509_parser::prelude::{FromDer, X509Certificate};
         let (body, anchor) = self.service_draft_body(cert, endpoint)?;
         if self.services.binding(&body.device).is_some_and(|held| held.body == body) {
             return self.service_authorize(&body.fingerprint);
         }
         let challenge = self.services.challenges.get(&body.generation).filter(|challenge| challenge.body == body
             && challenge.caller == anchor && challenge.nonce == nonce && challenge.live(self.now_ms())).ok_or_else(denied)?;
-        let der = unhex(cert).ok_or_else(denied)?;
-        let (_, parsed) = X509Certificate::from_der(&der).map_err(|_| denied())?;
-        let proof = unhex(proof).ok_or_else(denied)?;
-        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_ASN1,
-            parsed.public_key().subject_public_key.data.as_ref()).verify(&challenge.bytes(&self.services.epoch)?, &proof).map_err(|_| denied())?;
-        let binding = Binding::signed(body, &self.key)?;
+        let possession = Possession { caller: serde_json::to_value(challenge.caller)?, epoch: self.services.epoch.clone(),
+            challenge: challenge.nonce.clone(), proof: proof.to_string() };
+        body.possessed(&possession)?;
+        let binding = Binding::signed(body, &self.key, possession)?;
         let resource = binding.resource()?;
         if self.current_service_capability().as_deref() != Some(resource.as_str()) {
             // This device's own session binds this device's own service with no grant: nothing waits for a person, and a pool member
@@ -332,21 +352,56 @@ pub fn peer_binding(node: &mut Node, request: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> (SigningKey, Vec<u8>, Binding) {
+    fn fixture() -> (SigningKey, Vec<u8>, Binding, Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
         let key = SigningKey::from_bytes(&[11; 32]);
         let cert = crate::cert::load_or_create(dir.path(), &key).unwrap();
-        let service = service_cert(); let service_der = unhex(&service).unwrap();
+        let (service, service_key) = service_cert(); let service_der = unhex(&service).unwrap();
         let (not_before_ms, not_after_ms) = certificate(&service_der).unwrap();
         let body = Body { pool: "a".repeat(32), device: cert.fingerprint(), service: SERVICE.into(), cert: service,
             fingerprint: cert_fingerprint(&service_der), endpoint: "https://127.0.0.1:8770".into(), generation: "1".repeat(32),
             not_before_ms, not_after_ms };
-        let binding = Binding::signed(body, &key).unwrap();
-        (key, cert.der, binding)
+        let binding = held(body, &key, &service_key);
+        (key, cert.der, binding, service_key)
+    }
+    /// ``body`` signed by the device ``key``, with the possession proof the compute key ``service`` (PKCS#8) makes over it.
+    fn held(body: Body, key: &SigningKey, service: &[u8]) -> Binding {
+        let rng = ring::rand::SystemRandom::new();
+        let pair = ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, service, &rng).unwrap();
+        let (caller, epoch, challenge) = (json!({"pid": 1, "start": 1}), "e".repeat(32), "c".repeat(32));
+        let proof = hex(pair.sign(&rng, &body.proof_bytes(&caller, &epoch, &challenge).unwrap()).unwrap().as_ref());
+        Binding::signed(body, key, Possession { caller, epoch, challenge, proof }).unwrap()
+    }
+    #[test]
+    fn a_member_admitted_as_open_gets_no_compute_binding_or_authorization() {
+        let (_, cert, binding, _) = fixture(); let body = binding.body.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let mut node = Node::open(dir.path()).unwrap();
+        node.members.id = body.pool.clone();
+        for (by, given) in [("join-code", true), ("open", false)] {
+            node.members.record_for_test(crate::membership::Device { fingerprint: body.device.clone(), cert: hex(&cert),
+                name: "other".into(), status: crate::membership::Status::Active, at: 0, by: by.into() });
+            node.services = Services::default();
+            let published = serde_json::to_value(&binding).unwrap();
+            assert_eq!(node.take_service_binding(&body.device, &published).is_ok(), given, "{by}");
+            // A binding held from before authorizes nothing for a device admitted as open.
+            node.services.take(binding.clone(), &body.pool, &body.device, &cert, node.now_ms()).unwrap();
+            assert_eq!(node.service_authorize(&body.fingerprint).is_ok(), given, "{by}");
+        }
+    }
+    #[test]
+    fn a_remote_binding_without_the_compute_key_is_refused() {
+        let (key, cert, binding, _) = fixture(); let body = &binding.body;
+        let now = body.not_before_ms + 1;
+        let other = held(body.clone(), &key, &service_cert().1);
+        assert!(other.verify(&body.pool, &body.device, &cert, now).is_err());
+        assert!(Services::default().take(other, &body.pool, &body.device, &cert, now).is_err());
+        let mut moved = binding.clone(); moved.possession.challenge = "d".repeat(32);
+        assert!(moved.verify(&body.pool, &body.device, &cert, now).is_err());
     }
     #[test]
     fn forged_signature_wrong_pool_and_wrong_member_are_refused() {
-        let (_, cert, binding) = fixture(); let body = &binding.body;
+        let (_, cert, binding, _) = fixture(); let body = &binding.body;
         let now = body.not_before_ms + 1;
         assert!(binding.verify(&body.pool, &body.device, &cert, now).is_ok());
         assert!(binding.verify(&"b".repeat(32), &body.device, &cert, now).is_err());
@@ -356,21 +411,22 @@ mod tests {
     }
     #[test]
     fn signed_endpoint_service_and_generation_cannot_be_rewritten() {
-        let (_, cert, binding) = fixture(); let original = &binding.body;
+        let (_, cert, binding, _) = fixture(); let original = &binding.body;
         for field in ["endpoint", "service", "generation"] {
             let mut value = serde_json::to_value(&binding).unwrap();
             value["body"][field] = json!("attacker");
             let changed: Binding = serde_json::from_value(value).unwrap();
             assert!(changed.verify(&original.pool, &original.device, &cert, original.not_before_ms + 1).is_err());
         }
-        assert!(serde_json::from_value::<Binding>(json!({"body": original, "signature": binding.signature, "owner": "x"})).is_err());
+        assert!(serde_json::from_value::<Binding>(json!({"body": original, "signature": binding.signature,
+            "possession": binding.possession, "owner": "x"})).is_err());
     }
     #[test]
     fn validity_and_certificate_hash_are_checked_before_authorization() {
-        let (key, cert, binding) = fixture(); let body = &binding.body;
+        let (key, cert, binding, _) = fixture(); let body = &binding.body;
         for now in [body.not_before_ms - 1, body.not_after_ms] { assert!(binding.verify(&body.pool, &body.device, &cert, now).is_err()); }
         let mut changed = body.clone(); changed.fingerprint = "f".repeat(64);
-        assert!(Binding::signed(changed, &key).unwrap().verify(&body.pool, &body.device, &cert, body.not_before_ms + 1).is_err());
+        assert!(Binding::signed(changed, &key, binding.possession.clone()).unwrap().verify(&body.pool, &body.device, &cert, body.not_before_ms + 1).is_err());
     }
     #[test]
     fn service_locations_exclude_credentials_paths_and_unbounded_destinations() {
@@ -381,29 +437,31 @@ mod tests {
     }
     #[test]
     fn replacing_generation_replaces_the_authoritative_certificate() {
-        let (key, cert, first) = fixture(); let body = &first.body;
+        let (key, cert, first, service_key) = fixture(); let body = &first.body;
         let mut services = Services::default();
         let now = body.not_before_ms + 1;
         services.take(first.clone(), &body.pool, &body.device, &cert, now).unwrap();
         let mut forged_same_generation = body.clone(); forged_same_generation.endpoint = "https://localhost:9999".into();
-        assert!(services.take(Binding::signed(forged_same_generation, &key).unwrap(), &body.pool, &body.device, &cert, now).is_err());
+        let forged = Binding::signed(forged_same_generation, &key, first.possession.clone()).unwrap();
+        assert!(services.take(forged, &body.pool, &body.device, &cert, now).is_err());
         let mut next = body.clone(); next.generation = "2".repeat(32);
-        let next = Binding::signed(next, &key).unwrap();
+        let next = held(next, &key, &service_key);
         services.take(next.clone(), &body.pool, &body.device, &cert, now).unwrap();
         assert_eq!(services.binding(&body.device), Some(&next));
         assert_eq!(first.resource().unwrap(), next.resource().unwrap());
     }
-    fn service_cert() -> String {
+    /// A new compute certificate as hex DER, with its key as PKCS#8.
+    fn service_cert() -> (String, Vec<u8>) {
         let key = rcgen::KeyPair::generate().unwrap();
         let params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
-        hex(params.self_signed(&key).unwrap().der())
+        (hex(params.self_signed(&key).unwrap().der()), key.serialize_der())
     }
     #[test]
     fn draft_generation_is_bound_to_actual_process_and_node_lifetime() {
         let dir = tempfile::tempdir().unwrap();
         let mut node = Node::open(dir.path()).unwrap();
         node.members.id = "a".repeat(32);
-        let cert = service_cert();
+        let cert = service_cert().0;
         assert!(node.service_draft(&cert, "https://localhost:8770").is_err());
         node.asking.peer.pid = Some(std::process::id());
         let first = node.service_draft(&cert, "https://localhost:8770").unwrap();
@@ -421,7 +479,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap(); let mut node = Node::open(dir.path()).unwrap();
         node.members.id = "a".repeat(32);
         node.asking.peer.pid = Some(std::process::id());
-        let cert = service_cert();
+        let cert = service_cert().0;
         assert!(node.service_bind("", &cert, "https://localhost:8770", "", "").is_err());
         assert_eq!(node.service_members().unwrap()["services"], json!([]));
         let cert_fp = cert_fingerprint(&unhex(&cert).unwrap());
@@ -447,7 +505,7 @@ mod tests {
     fn proof_challenges_expire_and_one_caller_cannot_fill_pending_capacity() {
         let dir = tempfile::tempdir().unwrap(); let mut node = Node::open(dir.path()).unwrap();
         node.members.id = "a".repeat(32); node.asking.peer.pid = Some(std::process::id());
-        let cert = service_cert(); let first = node.service_draft(&cert,"https://localhost:8770").unwrap();
+        let cert = service_cert().0; let first = node.service_draft(&cert,"https://localhost:8770").unwrap();
         let generation = first["binding"]["generation"].as_str().unwrap();
         node.services.challenges.get_mut(generation).unwrap().at_ms = node.now_ms() - crate::grants::spec::SKEW_MS;
         let next = node.service_draft(&cert,"https://localhost:8770").unwrap();

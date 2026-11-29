@@ -344,13 +344,17 @@ class JobRunner:
         self.record(job)
         return job
 
-    def reauthorize_studio(self, job_id: str) -> Job:
+    def reauthorize_studio(self, job_id: str, *, confine: Callable[[str], Any] | None = None) -> Job:
         """Requeue a Studio child whose durable record proves it never launched."""
         with self._lock:
             job = self.jobs[job_id]
             if (not job.id.startswith("studio-") or job.state != "interrupted" or job.pid is not None
                     or job.recovery_note != "Studio execution requires renewed authorization after restart."):
                 raise DaemonError("The prior child outcome is uncertain; it cannot be replayed.")
+            if job.confined:
+                if confine is None:
+                    raise DaemonError("another device's work starts only in its box, and none was made for it")
+                self._boxes[job_id] = confine(job_id)
             job.state, job.recovery_note, job.finished_at = "queued", "", None
             self.record(job)
             self._queue.append(job.id)

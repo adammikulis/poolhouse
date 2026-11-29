@@ -121,16 +121,11 @@ class Pool:
             raise PermissionError("The compute service is not bound to this local node.")
         return current
 
-    def code_allowed(self, fingerprint: str) -> bool:
-        """Whether this device runs the work of the compute service ``fingerprint`` as this user: this device's own, or a device on the
-        node's code allow list (``shard_consent``), which is empty until this device's owner names one. Being in the pool is not enough."""
+    def own_device(self, fingerprint: str) -> bool:
+        """Whether the compute service ``fingerprint`` is this device's own: its work runs as this user, any other device's in a box."""
         asker = self.authorize(fingerprint).device
         status = self._call("pool_status")
-        if isinstance(status, dict) and asker == status.get("fingerprint"):
-            return True
-        consent = self._call("shard_consent")
-        allowed = consent.get("allowed") if isinstance(consent, dict) else None
-        return isinstance(allowed, list) and asker in allowed
+        return isinstance(status, dict) and asker == status.get("fingerprint")
 
     def groups_of(self, fingerprint: str) -> frozenset[str]:
         return frozenset({self.authorize(fingerprint).pool})

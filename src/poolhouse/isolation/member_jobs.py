@@ -1,10 +1,11 @@
-"""The box another pool device's job runs in here: it writes its own output folder and nothing else, reads none of this account's files but
-the member's own, Poolhouse's code and the interpreter, and reaches no network.
+"""The box another pool device's work runs in here: it reads only what the work needs, writes only its own output folder, shares no memory
+with another process and reaches no network.
 
-A job a member asks for (``POST /jobs``) runs this account's programs, so without a box it could read the owner's projects, prompts and keys
-and write anywhere they can. On macOS it runs in an open box (`sandbox.Policy.open`): what a shell could do, the GPU among it, but the private
-trees (this account's home and Poolhouse's state, which hold everything the owner has), other processes and the network stay out of reach,
-and ``write`` names the member's output folder alone. Where no box can be made the job is not run, and the member is told why (`unavailable`).
+Work a member asks for (a job, a benchmark, a Studio node) runs this account's programs, so without a box it could read the owner's
+projects, prompts and keys and write anywhere they can. The box refuses everything it does not grant (`sandbox.Policy`, deny-by-default):
+it reads the system's libraries, the interpreter, Poolhouse's code and the folders named for this work, writes the output folder alone, uses
+the GPU, and has no network, no shared memory made outside it and no system service that answers for its caller. Where no box can be made
+the work is not run, and the member is told why (`unavailable`).
 
 The daemon's command hands this module to the daemon (`fleet.daemon.DaemonOptions.member_jobs`): the compute layer does not import the
 isolation layer.
@@ -21,22 +22,19 @@ from pathlib import Path
 
 from poolhouse import home as state_home
 from poolhouse.fleet.member_view import OUT, job_folder
-from poolhouse.isolation import toolchain
 from poolhouse.isolation.profile import interpreter_programs, interpreter_reads
 from poolhouse.log import warn
 from poolhouse.sandbox import Net, Policy, SandboxUnavailable, backend, process_tree
 from poolhouse.sandbox.hold import Hold
+from poolhouse.sandbox.policies import SYSTEM_EXEC
 from poolhouse.sandbox.policy import Limits
 
-__all__ = ["Confined", "confine", "policy", "unavailable"]
+__all__ = ["Confined", "confine", "confine_work", "policy", "unavailable", "work_policy"]
 
 
 SEARCH_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
-CLOSED = ("/opt", "/private/etc")
-"""System folders another device's job does not read on top of the open box's private trees: what this computer's owner installed and set up.
-The interpreter's own folders inside them are granted, and so still read."""
 LIBRARIES = ("/opt/homebrew/Cellar", "/opt/homebrew/opt", "/opt/homebrew/lib")
-"""Homebrew's installed programs, inside `CLOSED`, still read: an interpreter built on this computer loads its libraries from them."""
+"""Homebrew's installed programs: an interpreter built on this computer loads its libraries from them."""
 END_STALL_S = 10.0
 """Seconds without one of an ended job's processes going after which the wait for the rest is given up and they are named."""
 
@@ -46,34 +44,60 @@ def _package_root() -> str:
     return str(Path(os.path.realpath(Path(__file__).resolve().parents[1])).parent)
 
 
-def _code() -> tuple[str, ...]:
-    """What the interpreter and Poolhouse's code are read from: the interpreter's prefixes and the folder the `poolhouse` package is imported
-    from. A folder that holds this account's home, or is it, is never granted: that would give the job every file of the owner."""
-    person = Path(os.path.realpath(state_home.user_home()))
-    found = [*interpreter_reads(), *toolchain.interpreter_trees(), _package_root(), *(each for each in LIBRARIES if Path(each).is_dir())]
-    return tuple(dict.fromkeys(each for each in found if not person.is_relative_to(each)))
+def _granted(trees: Sequence[str], hidden: Sequence[Path]) -> tuple[str, ...]:
+    """``trees`` without any that is, or holds, this account's home, Poolhouse's state or one of ``hidden``: granting such a folder would
+    give the work the owner's keys with it."""
+    apart = [Path(os.path.realpath(each)) for each in (state_home.user_home(), state_home.home(), *hidden)]
+    return tuple(dict.fromkeys(each for each in trees if not any(kept.is_relative_to(each) for kept in apart)))
+
+
+def _code(hidden: Sequence[Path]) -> tuple[str, ...]:
+    """What the interpreter and Poolhouse's code are read from: the interpreter's prefixes, the folder the `poolhouse` package is imported
+    from and Homebrew's installed programs."""
+    found = [*interpreter_reads(), _package_root(), *(each for each in LIBRARIES if Path(each).is_dir())]
+    return _granted(found, hidden)
+
+
+def _box(name: str, *, read: Sequence[str], write: str, programs: Sequence[str], env: dict[str, str]) -> Policy:
+    """The one box another device's work runs in. ``strict`` leaves out the shared memory and the system services a looser deny-by-default
+    box reads; ``user_records`` answers the one question a starting interpreter asks, who its user is."""
+    return Policy(name, read=tuple(read), write=(write,), exec=tuple(dict.fromkeys((*programs, *SYSTEM_EXEC))), net=Net.deny(), env=env,
+                  limits=Limits(wall_seconds=None, output_bytes=None), gpu=True, strict=True, user_records=True, signal_children=True)
+
+
+def _environment(out: Path, home_folder: Path, job_id: str, files_root: Path) -> dict[str, str]:
+    return {"PATH": SEARCH_PATH, "HOME": str(home_folder), "TMPDIR": str(out / ".tmp"), "PYTHONUNBUFFERED": "1", "PYTHONSAFEPATH": "1",
+            "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_HOME": str(out / ".poolhouse"), "POOLHOUSE_JOB_ID": job_id,
+            "POOLHOUSE_JOB_DIR": str(out), "POOLHOUSE_FILES_ROOT": str(files_root), "POOLHOUSE_OUT": str(out)}
 
 
 def policy(member_home: Path, job_id: str, *, shared: Path | None = None, hidden: Sequence[Path] = ()) -> Policy:
-    """The box job ``job_id`` of the member whose folder is ``member_home`` runs in; ``shared`` is the folder the owner shares with every
-    member, which it reads. ``hidden`` is where the daemon keeps what is not this member's (its root, which holds the owner's token, its
-    files root, which holds the other members' folders, and its measuring home): private wherever ``--root`` puts them, since outside the
-    home folder and Poolhouse's state no other private tree holds them. The member's own home and the shared folder, granted, are longer
-    and so still read."""
+    """The box job ``job_id`` of the member whose folder is ``member_home`` runs in; it reads that folder, ``shared`` (the folder the owner
+    shares with every member) and the code, and writes the job's own folder under the member's ``out`` and nothing else. ``hidden`` is where the daemon keeps what is not this
+    member's (its root, which holds the owner's token, its files root and its measuring home): no granted code folder may hold one."""
     member_home = Path(os.path.realpath(member_home))   # a box names resolved paths only; ``--root`` may pass through a link
     job_folder(member_home, OUT, job_id, ".tmp")
     out = member_home / OUT / job_id
-    temporary = out / ".tmp"
     granted = [str(Path(os.path.realpath(shared.parent)) / shared.name)] if shared is not None and shared.is_dir() else []
-    reads = (*_code(), *granted)
-    opened = sys.platform == "darwin"
-    env = {"PATH": SEARCH_PATH, "HOME": str(member_home), "TMPDIR": str(temporary), "PYTHONUNBUFFERED": "1",
-           "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": _package_root(), "POOLHOUSE_JOB_ID": job_id,
-           "POOLHOUSE_JOB_DIR": str(out), "POOLHOUSE_FILES_ROOT": str(member_home), "POOLHOUSE_OUT": str(out)}
-    private = (*toolchain.private_trees(), *toolchain.tool_credentials(), *CLOSED, *(os.path.realpath(each) for each in hidden))
-    return Policy(f"member-job-{job_id}", read=(str(member_home), *reads), write=(str(member_home / OUT),), exec=interpreter_programs(),
-                  net=Net.deny(), env=env, limits=Limits(wall_seconds=None, output_bytes=None), open=opened,
-                  private=private if opened else ())
+    env = {**_environment(out, member_home, job_id, member_home), "PYTHONPATH": _package_root()}
+    return _box(f"member-job-{job_id}", read=(str(member_home), *_code(hidden), *granted), write=str(out),
+                programs=interpreter_programs(), env=env)
+
+
+def work_policy(job_id: str, *, output: Path, staged: Path, python: Path, hidden: Sequence[Path] = ()) -> Policy:
+    """The box the Studio node ``job_id`` another device sent runs in: it reads the resources staged for it (``staged``) and the runtime
+    whose interpreter is ``python``, and writes ``output`` alone. Both folders exist or are made by the daemon before the node starts."""
+    output = Path(os.path.realpath(output))
+    job_folder(output, ".tmp")
+    runtime = Path(python).absolute().parent.parent
+    real = Path(os.path.realpath(python))
+    base = real.parent.parent
+    app = base / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    trees = _granted([os.path.realpath(runtime), str(base), *(each for each in LIBRARIES if Path(each).is_dir())], hidden)
+    reads = (*trees, *([os.path.realpath(staged)] if Path(staged).is_dir() else []))
+    programs = (str(real), *((os.path.realpath(app),) if app.is_file() else ()))
+    return _box(f"member-work-{job_id}"[:64], read=reads, write=str(output), programs=programs,
+                env=_environment(output, output, job_id, output))
 
 
 @dataclass(frozen=True)
@@ -84,7 +108,10 @@ class Confined:
     env: dict[str, str] = field(default_factory=dict)
 
     def wrap(self, command: list[str]) -> list[str]:
-        """``command`` run inside the box; `SandboxUnavailable` where none can be made."""
+        """``command`` run inside the box; `SandboxUnavailable` where none can be made. This interpreter is started with ``-P``: it never
+        imports from the folder it runs in or a script's own, where another device's files could stand in for Poolhouse's."""
+        if command and command[0] == sys.executable and sys.version_info >= (3, 11):
+            command = [command[0], "-P", *command[1:]]
         chosen = backend()
         state = chosen.available()
         if not state.ok:
@@ -114,6 +141,12 @@ class Confined:
 def confine(member_home: Path, job_id: str, *, shared: Path | None = None, hidden: Sequence[Path] = ()) -> Confined:
     """The `Confined` start of job ``job_id`` for the member whose folder is ``member_home``."""
     box = policy(member_home, job_id, shared=shared, hidden=hidden)
+    return Confined(box, dict(box.env))
+
+
+def confine_work(job_id: str, *, output: Path, staged: Path, python: Path, hidden: Sequence[Path] = ()) -> Confined:
+    """The `Confined` start of the Studio node ``job_id`` another device sent (`work_policy`)."""
+    box = work_policy(job_id, output=output, staged=staged, python=python, hidden=hidden)
     return Confined(box, dict(box.env))
 
 

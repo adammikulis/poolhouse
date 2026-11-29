@@ -15,10 +15,12 @@ import contextlib
 import hmac
 import json
 import os
+import secrets
 import stat
+import time
 import unicodedata
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -29,7 +31,7 @@ from .files import safe_relpath, stream_digest
 from .jobs import DaemonError
 
 __all__ = ["JOBS", "MEMBERS", "OUT", "SHARED", "call_body", "file_path", "home", "in_home", "job_folder", "linkless", "open_mine", "owns",
-           "slots", "upload"]
+           "new_job", "slots", "upload"]
 
 JOBS = "jobs"
 MEMBERS = "members"
@@ -228,10 +230,25 @@ def upload(files_root: Path, requester: str, relpath: str, body: bytes, *, offse
         os.close(folder)
 
 
-def call_body(path: str, content_type: str, body: bytes) -> bytes:
+def new_job(files_root: Path, requester: str, files: Sequence[tuple[str, str, str]]) -> tuple[str, str, list[str]]:
+    """``(identity, folder, arguments)`` of a new job of ``requester``'s. The folder is the one it starts in, under its ``out``, which no
+    upload writes; each shipped file (flag, filename, text) is written there, following no link, and the arguments name them."""
+    job_id = f"{int(time.time())}-{secrets.token_hex(3)}"
+    mine = home(files_root, requester)
+    job_folder(mine, OUT, job_id, "given")
+    folder = Path(os.path.realpath(mine)) / OUT / job_id
+    placed: list[str] = []
+    for flag, name, text in files:
+        relpath = f"{OUT}/{job_id}/given/{name}"
+        upload(files_root, requester, urllib.parse.quote(relpath), text.encode(), offset=0, complete=True, want="")
+        placed += [flag, str(folder / "given" / name)]
+    return job_id, str(folder), placed
+
+
+def call_body(path: str, content_type: str, body: bytes, fetch: inline_media.Fetch = inline_media.fetched) -> bytes:
     """What a member's model call to ``path`` is passed on with: an uploaded recording as it is, else a JSON object whose pictures, sound
-    and files are inside it (`net.inline_media`), written out again so that the model server reads exactly what was checked. `ValueError`
-    for anything else."""
+    and files are inside it, each public link fetched into it first (`net.inline_media`), written out again so that the model server reads
+    exactly what was checked. `ValueError` for anything else."""
     if path == "/v1/audio/transcriptions" and content_type.startswith("multipart/form-data"):
         return body
     try:
@@ -240,7 +257,9 @@ def call_body(path: str, content_type: str, body: bytes) -> bytes:
         raise ValueError("another device's model call is a JSON object") from None
     if not isinstance(asked, dict):
         raise ValueError("another device's model call is a JSON object")
+    asked = inline_media.carried(asked, fetch)
     inline_media.check(asked)
+    inline_media.untyped(asked)
     return json.dumps(asked).encode()
 
 
