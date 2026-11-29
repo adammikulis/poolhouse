@@ -64,6 +64,30 @@ fn snapshot_materializes_borrowed_git_objects() {
     snapshot.verify().unwrap();
 }
 
+#[test]
+fn snapshot_derives_the_base_from_the_registered_checkout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let feature = tmp.path().join("feature");
+    let state = tmp.path().join("state");
+    std::fs::create_dir(&repo).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    git(&repo, &["init", "-b", "development"]);
+    git(&repo, &["config", "user.name", "Fixture"]);
+    git(&repo, &["config", "user.email", "fixture@example.invalid"]);
+    std::fs::write(repo.join("one"), "base").unwrap();
+    git(&repo, &["add", "one"]);
+    git(&repo, &["commit", "-m", "base"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["worktree", "add", "-b", "feature", feature.to_str().unwrap()]);
+    std::fs::write(feature.join("one"), "feature").unwrap();
+    git(&feature, &["commit", "-am", "feature"]);
+    let head = git(&feature, &["rev-parse", "HEAD"]);
+    let snapshot = ReviewSnapshot::for_head(&state, &repo, &head).unwrap();
+    assert_eq!(snapshot.base(), base);
+    assert!(ReviewSnapshot::for_head(&state, &repo, &base).is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn snapshot_does_not_follow_a_replaced_storage_directory() {

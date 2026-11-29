@@ -14,6 +14,22 @@ pub(crate) struct ReviewSnapshot {
 }
 
 impl ReviewSnapshot {
+    pub(crate) fn for_head(state: &Path, source: &Path, head: &str) -> Result<Self> {
+        if !full_sha(head) { return Err(Error::Invalid("review needs a full head commit".into())); }
+        let source = source.canonicalize()?;
+        let branch = git(state, &source, &["symbolic-ref".as_ref(), "--quiet".as_ref(), "HEAD".as_ref()])?;
+        let branch = branch.trim();
+        if !branch.starts_with("refs/heads/") || branch.contains('\n') {
+            return Err(Error::Invalid("the registered checkout has no development branch".into()));
+        }
+        let base = git(state, &source, &["merge-base".as_ref(), branch.as_ref(), head.as_ref()])?;
+        let base = base.trim();
+        if !full_sha(base) || base == head {
+            return Err(Error::Invalid("the requested commit has no change from the development branch".into()));
+        }
+        Self::create(state, &source, base, head)
+    }
+
     pub(crate) fn create(state: &Path, source: &Path, base: &str, head: &str) -> Result<Self> {
         if !full_sha(base) || !full_sha(head) {
             return Err(Error::Invalid("review snapshot needs full base and head commits".into()));
@@ -44,6 +60,7 @@ impl ReviewSnapshot {
     }
 
     pub(crate) fn path(&self) -> &Path { &self.tree }
+    pub(crate) fn base(&self) -> &str { &self.base }
 
     pub(crate) fn verify(&self) -> Result<()> {
         let head = git(&self.root, &self.tree, &["rev-parse".as_ref(), "HEAD".as_ref()])?;
