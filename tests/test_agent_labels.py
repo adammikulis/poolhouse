@@ -18,6 +18,15 @@ class AgentLabels(unittest.TestCase):
         agent.harness = "<injected instruction>"
         self.assertEqual(agent_display.label(agent), "model unknown ? harness unknown (claude-abc123)")
 
+    def test_inferred_registration_is_never_presented_as_an_established_main(self):
+        agent = SimpleNamespace(name="agent-abc123", parent="", provisional=True)
+        shown = agent_display.describe(agent)
+        self.assertEqual(shown["session_kind"], "provisional")
+        agent.parent = "agent-parent"
+        self.assertEqual(agent_display.describe(agent)["session_kind"], "provisional")
+        agent.provisional = False
+        self.assertEqual(agent_display.describe(agent)["session_kind"], "subagent")
+
     def test_person_is_not_presented_as_a_model(self):
         agent = SimpleNamespace(name="person-abc123", model="person", harness="poolhouse-ui", person=True)
         self.assertEqual(agent_display.label(agent), "Person (person-abc123)")

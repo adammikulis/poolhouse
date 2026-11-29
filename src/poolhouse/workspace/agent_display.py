@@ -5,7 +5,7 @@ from poolhouse import modelid
 
 def describe(agent) -> dict:
     """The presentation of an agent the node lists: its name, whether it is a main session or a subagent, and who spawned it."""
-    return {'display_name': agent.name, 'session_kind': 'subagent' if agent.parent else 'main', 'spawned_by': agent.parent}
+    return {'display_name': agent.name, 'session_kind': 'provisional' if agent.provisional else 'subagent' if agent.parent else 'main', 'spawned_by': agent.parent}
 
 
 def spoken(shown: dict) -> str:

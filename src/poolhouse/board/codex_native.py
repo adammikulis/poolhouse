@@ -17,7 +17,6 @@ if os.name == "nt":
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MAX_FILES = 2048  # bound one native day directory, without walking session history
 MAX_HEADER = 65536  # only the native metadata line is needed, never conversation content
-ROOT_SOURCES = frozenset({"cli", "vscode", "exec"})
 
 
 def _owned(path: Path, directory: bool = False) -> bool:
@@ -104,16 +103,6 @@ def record(identifier: str, transcript: str = "") -> tuple[Path, dict]:
 def metadata(identifier: str, transcript: str = "") -> dict:
     """The validated native metadata, without conversation contents."""
     return record(identifier, transcript)[1]
-
-
-def root(identifier: str) -> None:
-    """Require an actual root source before first-use registration; child headers never create roots.
-
-    The header corroborates the native context. Node root proof, lineage and grants still authorize registration and work.
-    """
-    source = metadata(identifier).get('source')
-    if not isinstance(source, str) or source not in ROOT_SOURCES:
-        raise ValueError('native session source is not a recognized root')
 
 
 def parent(event: dict) -> str:

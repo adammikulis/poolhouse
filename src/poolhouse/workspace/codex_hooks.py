@@ -34,7 +34,7 @@ def native_id(value: object) -> str:
     return value
 
 
-def own(node: client.Client, board: str, identifier: str, expected: str = '', parent: str = '') -> session.Session:
+def own(node: client.Client, board: str, identifier: str, expected: str = '') -> session.Session:
     name = str(node.call("session_lookup", board, harness="codex", session=identifier)["name"])
     if not name:
         raise ValueError('native session has no authenticated workspace registration')
@@ -42,11 +42,8 @@ def own(node: client.Client, board: str, identifier: str, expected: str = '', pa
         raise ValueError('assigned session does not own this Codex registration')
 
     def renew() -> str:
-        """The native session registered again (a subagent by its parent) when the node no longer knows its token."""
-        native = session.Native('', 'codex', identifier)
-        if parent:
-            return own(node, board, parent).register(native).token
-        return session.register(node, board, native).token
+        """Renew only this actor; the node derives native parentage without any parent credential."""
+        return session.register_native(node, board, session.Native('', 'codex', identifier, inherit_model=False)).token
     found = session.Session(node, board, credentials.load(node.state, board, name), name, renew=renew)
     identity = found.whoami()
     if identity.name != name or identity.harness != 'codex' or identity.retired:
@@ -72,18 +69,15 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
         if parent_id == child:
             raise ValueError('a subagent cannot spawn itself')
         if assigned and parent_id == identifier:
-            parent = assigned_session(node, board, assigned, identifier)
-        else:
-            parent = own(node, board, parent_id)
-        parent.register(session.Native(str(event.get('model') or ''), 'codex', child))
-        actor = own(node, board, child, parent=parent_id)
+            assigned_session(node, board, assigned, identifier)
+        session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', child, inherit_model=False))
+        actor = own(node, board, child)
     elif child:
-        actor = own(node, board, child, parent=identifier)
+        actor = own(node, board, child)
     elif assigned:
         actor = assigned_session(node, board, assigned, identifier)
     elif stage == 'SessionStart':
-        codex_native.root(identifier)
-        session.register(node, board, session.Native(str(event.get('model') or ''), 'codex', identifier))
+        session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', identifier, inherit_model=False))
         actor = own(node, board, identifier)
     else:
         actor = own(node, board, identifier)
