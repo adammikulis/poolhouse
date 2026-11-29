@@ -89,7 +89,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Risk-tiered reviews in the merge check, then reviewed branches editing guard code | Pull request and attack pass for the first; the second lands after it | branch `worktree-agent-a46c203791603610b`, branch `backup/guard-rule` |
 | The guard and the rule on a person's global settings agree | The owner decides | `tests/test_protected_writes.py` |
 | Comparison of agent-to-agent protocols (the tried protocol did not pass; its code stays unmerged) | Land only the comparison document | branch `backup/acp-trial` |
-| Failing on development | The macOS affected-tests job: the app build refuses a hosted runner's Swift toolchain, and the Prism archive is not fetched. #99 holds both fixes and leaves the build's demand as it is | #99 |
+| Failing on development | The macOS affected-tests job does not fetch the Prism archive; #99 holds a fix | #99 |
 | The commit hooks' name list and the guard's handling of `llama-server --help` | Fix both | `scripts/hooks` |
 | A workspace command a hook runs starts quickly: importing the command takes about 0.4 s (900 modules), and SubagentStart runs three in turn (2 s a helper) | Import each command's module when that command runs, and `board.client` without the updater and sandbox modules; budget the module count | `src/poolhouse/workspace/cli.py`, `src/poolhouse/node_launch.py`, `scripts/hooks/claude-subagent-start` |
 
