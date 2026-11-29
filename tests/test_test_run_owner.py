@@ -7,7 +7,11 @@ import os
 import runpy
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
+
+import pytest
 
 from poolhouse.workspace import testboard
 
@@ -32,6 +36,27 @@ def test_an_agent_run_with_no_workspace_identity_runs_through_the_local_queue(tm
     specs = [json.loads(path.read_text()) for path in (tmp_path / "reuse").rglob("spec.json")]
     assert any(spec.get("owner", {}).get("source") == "local-process" and spec["owner"]["id"] == ""
                for spec in specs)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the former host scan matched POSIX /tmp state paths")
+def test_a_followed_run_leaves_an_unrelated_supervisor_running(tmp_path):
+    fake = tmp_path / "fake"
+    (fake / "poolhouse").mkdir(parents=True)
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "node_launch.py").write_text("import time; time.sleep(120)\n")
+    with tempfile.TemporaryDirectory(prefix="ml", dir="/tmp") as state:
+        env = {**os.environ, "PYTHONPATH": str(fake)}
+        child = subprocess.Popen([sys.executable, "-m", "poolhouse.node_launch", "supervise", "--state", state,
+                                  "--parent-pid", "99999999"], cwd=tmp_path, env=env)
+        try:
+            time.sleep(0.2)
+            assert child.poll() is None
+            done = run_test_script(tmp_path)
+            assert done.returncode == 0, done.stdout + done.stderr
+            assert child.poll() is None
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
 
 
 def test_a_run_started_by_a_native_session_is_owned_by_the_session_the_board_named_for_it(workspace_node, monkeypatch):
