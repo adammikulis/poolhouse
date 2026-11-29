@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 from ctypes import wintypes
 from typing import ClassVar
@@ -111,14 +112,14 @@ class OwnedProcess:
             try:
                 self.terminate()
                 self.process.wait()
-            except BaseException as error:
+            finally:
+                failure = sys.exception()
                 try:
                     self.close()
                 except OSError as cleanup_error:
-                    error.add_note(f"job close also failed: {cleanup_error}")
-                raise
-            else:
-                self.close()
+                    if failure is None:
+                        raise
+                    failure.add_note(f"job close also failed: {cleanup_error}")
 
     def kill(self):
         self.terminate()
