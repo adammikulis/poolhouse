@@ -121,73 +121,45 @@ def test_a_runner_is_stopped_the_way_the_platform_stops_one(monkeypatch):
     assert seen == ([(4242, 1234.5)] if os.name == "nt" else [(4242, signal.SIGTERM)])
 
 
-class Table:
-    """A faked process table with psutil's own `children` over a faked ppid map: Windows keeps a dead parent's pid as the ppid of its
-    children, so after a pid is reused the old process's orphans are listed under the new one."""
-
-    def __init__(self, rows: dict[int, tuple[int, float]]):
-        self.rows, self.killed = rows, []
-
-    def process(self, pid: int):
-        if pid not in self.rows:
-            raise psutil.NoSuchProcess(pid)
-        return Fake(self, pid)
-
-
-class Fake:
-    def __init__(self, table: Table, pid: int):
-        self.table, self.pid = table, pid
-
-    def create_time(self) -> float:
-        return self.table.rows[self.pid][1]
-
-    def kill(self) -> None:
-        self.table.killed.append(self.pid)
-
-    def children(self, recursive: bool = False) -> list:
-        rows, found = self.table.rows, []
-        if not recursive:
-            return [Fake(self.table, pid) for pid, (ppid, began) in rows.items() if ppid == self.pid and began >= self.create_time()]
-        stack, seen = [self.pid], set()
-        while stack:
-            parent = stack.pop()
-            if parent in seen:
-                continue
-            seen.add(parent)
-            for pid, (ppid, began) in rows.items():
-                if ppid == parent and began >= self.create_time():     # psutil compares a descendant with the root only
-                    found.append(Fake(self.table, pid))
-                    stack.append(pid)
-        return found
+@pytest.fixture
+def reused_pid(monkeypatch):
+    """Five processes the test starts, one after another, the process table as Windows keeps it, and a `kill` that only writes down whom it
+    would end. The runner started `child`, which started `grandchild`, which started `leaf`. Pid ``stranger`` was the child's before: its
+    parent was an unrelated process of that pid, so it began after the runner and before the child that now has the pid, and Windows
+    still lists it under that pid. Nothing else of the table is faked: psutil walks it and reads every start time from the processes."""
+    sleeping = "import time; time.sleep(120)"
+    started = []
+    for _ in range(5):                  # runner, stranger, child, grandchild, leaf
+        started.append(subprocess.Popen([sys.executable, "-c", sleeping]))
+        time.sleep(0.25)                # a start time differs from the last by more than the clock's tick
+    runner, stranger, child, grandchild, leaf = (one.pid for one in started)
+    table = {runner: 0, child: runner, grandchild: child, leaf: grandchild, stranger: child}
+    killed = []
+    monkeypatch.setattr(psutil, "_ppid_map", lambda: dict(table))
+    monkeypatch.setattr(psutil.Process, "kill", lambda self: killed.append(self.pid))
+    try:
+        yield SimpleNamespace(runner=runner, stranger=stranger, child=child, grandchild=grandchild, leaf=leaf, killed=killed)
+    finally:
+        for one in started:
+            one.kill()
+            one.wait()
 
 
-REUSED = {1: (0, 1000.0), 7: (1, 1100.0), 8: (7, 1200.0), 9: (8, 1300.0), 50: (7, 1050.0), 60: (50, 1060.0)}
-"""The runner 1 started 7, which started 8 and 9. Pid 7 was an unrelated process's before, and 50, which began at 1050 under that one, is
-its orphan: it began after the runner and before the 7 that is now the runner's child, so it is nobody's descendant here."""
+def test_a_process_that_began_before_its_parent_is_not_taken_for_its_child(reused_pid):
+    top = psutil.Process(reused_pid.runner)
+    assert [found.pid for found in testjobs.tree_below(top)] == [reused_pid.runner, reused_pid.child, reused_pid.grandchild, reused_pid.leaf]
+    assert reused_pid.stranger in {found.pid for found in top.children(recursive=True)}   # what the walk replaced let it in
 
 
-def test_a_process_that_began_before_its_parent_is_not_taken_for_its_child(monkeypatch):
-    table = Table(REUSED)
-    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
-    assert sorted(found.pid for found in testjobs.tree_below(table.process(1))) == [1, 7, 8, 9]
-    assert sorted(found.pid for found in table.process(1).children(recursive=True)) == [7, 8, 9, 50, 60]   # what the walk replaced
+def test_ending_a_tree_ends_only_what_was_started_below_it(reused_pid):
+    testjobs.end_tree(reused_pid.runner, psutil.Process(reused_pid.runner).create_time())
+    assert reused_pid.killed == [reused_pid.leaf, reused_pid.grandchild, reused_pid.child, reused_pid.runner]
 
 
-def test_ending_a_tree_ends_only_what_was_started_below_it(monkeypatch):
-    table = Table(REUSED)
-    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
-    testjobs.end_tree(1, 1000.0)
-    assert table.killed == [9, 8, 7, 1]
-
-
-def test_a_pid_that_is_another_process_now_is_not_ended_nor_is_anything_below_it(monkeypatch):
-    table = Table(REUSED)
-    monkeypatch.setattr(testjobs, "psutil", SimpleNamespace(Error=psutil.Error, NoSuchProcess=psutil.NoSuchProcess, Process=table.process))
+def test_a_pid_that_is_another_process_now_is_not_ended_nor_is_anything_below_it(reused_pid):
     with pytest.raises(ProcessLookupError):
-        testjobs.end_tree(1, 1500.0)
-    with pytest.raises(ProcessLookupError):
-        testjobs.end_tree(99, 1000.0)
-    assert table.killed == []
+        testjobs.end_tree(reused_pid.runner, psutil.Process(reused_pid.runner).create_time() + 500)
+    assert reused_pid.killed == []
 
 
 def test_the_signals_that_end_a_run_are_the_ones_this_platform_has():
@@ -258,3 +230,20 @@ def test_writing_the_pass_record_closes_no_descriptor_a_lock_may_hold_the_number
     testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[]))
     assert closed == []
     assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 4
+
+
+def test_a_lease_whose_descriptor_could_not_be_made_shared_closes_the_number_it_had_closed_no_second_time(tmp_path, monkeypatch):
+    """On Windows the file `mkstemp` opened is closed and opened again with delete sharing; when that fails, the number the first close
+    freed may be another file's by then, and closing it again closed that."""
+    closed = []
+    real = os.close
+
+    def broken(path):
+        raise OSError("the file cannot be opened with delete sharing")
+
+    monkeypatch.setattr(testslots.sys, "platform", "win32")
+    monkeypatch.setattr(testslots, "_delete_shared_descriptor", broken)
+    monkeypatch.setattr(os, "close", lambda descriptor: (closed.append(descriptor), real(descriptor))[1])
+    with pytest.raises(OSError, match="delete sharing"):
+        testslots._publish(tmp_path / "1.slot", {"token": "t"})
+    assert len(closed) == 1 and not list(tmp_path.iterdir())

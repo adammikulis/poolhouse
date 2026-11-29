@@ -189,6 +189,7 @@ def _publish(path: Path, record: dict) -> int:
     try:
         if sys.platform == "win32":
             os.close(fd)
+            fd = -1     # closed: a failure below must not close the number again, which may be another file's by then
             fd = _delete_shared_descriptor(Path(name))
         if not take(fd):
             raise RuntimeError("testslots: unpublished lease already locked")
@@ -198,7 +199,8 @@ def _publish(path: Path, record: dict) -> int:
         Path(name).replace(path)
         return fd
     except BaseException:
-        os.close(fd)
+        if fd >= 0:
+            os.close(fd)
         raise
     finally:
         Path(name).unlink(missing_ok=True)
