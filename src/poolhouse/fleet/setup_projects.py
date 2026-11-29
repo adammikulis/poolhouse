@@ -257,9 +257,8 @@ class Projects:
             except OSError:
                 win32file.CloseHandle(raw_handle)
                 raise
-        except BaseException:
+        finally:
             handle.Close()
-            raise
 
     @staticmethod
     def _initial_message(candidate):
