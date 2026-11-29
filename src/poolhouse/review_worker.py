@@ -8,26 +8,30 @@ import sys
 from pathlib import Path
 
 from poolhouse import coding_policy, delegate_passes, delegate_review, delegate_store, log
+from poolhouse.board.names import valid_name
 from poolhouse.log import say
 from poolhouse.net import git
 from poolhouse.workspace import nudge_fence
 
 
-def source(directory: Path, commit: str) -> str:
-    """Return the change at a clean checkout of the requested commit."""
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise ValueError("a review requires a full commit")
+def source(directory: Path, commit: str, base: str) -> str:
+    """Return the change since base at a clean checkout of the requested commit."""
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, base)):
+        raise ValueError("a review requires full base and head commits")
     if git.run(['rev-parse', 'HEAD'], cwd=directory).stdout.strip() != commit:
         raise ValueError("the checkout does not hold the requested commit")
     if git.run(['status', '--porcelain', '--untracked-files=all'], cwd=directory).stdout:
         raise ValueError("the review checkout must be clean")
-    return git.run(['show', '--format=fuller', '--no-ext-diff', '--no-textconv', commit], cwd=directory).stdout
+    git.run(['merge-base', '--is-ancestor', base, commit], cwd=directory)
+    return git.run(['diff', '--no-ext-diff', '--no-textconv', base, commit, '--'], cwd=directory).stdout
 
 
 def run(request: dict) -> dict:
     """Run the review and return a commit-bound verdict from the model."""
-    directory, commit = Path(request['directory']).resolve(), str(request['commit'])
-    change = source(directory, commit)
+    if not isinstance(request.get('name'), str) or not valid_name(request['name']):
+        raise ValueError('the review run needs a valid name')
+    directory, commit, base = Path(request['directory']).resolve(), str(request['commit']), str(request['base'])
+    change = source(directory, commit, base)
     token = secrets.token_hex(12)
     task = nudge_fence.fenced([nudge_fence.clean(str(request['task']))])
     shown = nudge_fence.fenced([nudge_fence.clean(change)])
@@ -43,16 +47,17 @@ def run(request: dict) -> dict:
     verdict, why = delegate_review.verdict_of(ran.answer.text, token)
     if verdict is None or (verdict['verdict'] == 'accept' and not ran.calls):
         raise ValueError(why or 'the reviewer accepted without checking a tool')
-    source(directory, commit)
-    return {'commit': commit, **verdict}
+    source(directory, commit, base)
+    return {'base': base, 'commit': commit, **verdict}
 
 
-def main() -> None:
+def worker(_argv: list[str] | None = None) -> None:
+    if _argv == ['--help'] or _argv == ['-h']:
+        say('usage: poolhouse review-worker < REQUEST.json')
+        return
+    if _argv:
+        raise ValueError('review-worker reads its request from standard input')
     request = json.load(sys.stdin)
     with log.to(lambda _stream, text: sys.stderr.write(text)):
         result = run(request)
     say(json.dumps(result))
-
-
-if __name__ == '__main__':
-    main()
