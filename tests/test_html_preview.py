@@ -1,0 +1,147 @@
+﻿"""Preview data is confined to the chosen workspace, and reflects live edits."""
+import base64
+import os
+
+import pytest
+
+from poolhouse.fleet.html_preview import snapshot
+
+
+def test_snapshot_serves_live_html_and_assets_but_not_private_files(tmp_path):
+    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (tmp_path / 'game.js').write_text('before', encoding='utf-8')
+    (tmp_path / '.env').write_text('secret', encoding='utf-8')
+    (tmp_path / 'credentials.json').write_text('secret', encoding='utf-8')
+    (tmp_path / 'unreferenced.js').write_text('secret', encoding='utf-8')
+    hidden = tmp_path / '.private'
+    hidden.mkdir()
+    (hidden / 'secret.js').write_text('secret', encoding='utf-8')
+    first = snapshot(tmp_path)
+    assert [asset['path'] for asset in first['assets']] == ['game.js']
+    assert base64.b64decode(first['assets'][0]['data']) == b'before'
+    (tmp_path / 'game.js').write_text('after', encoding='utf-8')
+    second = snapshot(tmp_path)
+    assert second['revision'] != first['revision']
+    assert base64.b64decode(second['assets'][0]['data']) == b'after'
+
+
+def test_missing_index_waits_without_scanning_project(tmp_path):
+    assert snapshot(tmp_path)['error'] == 'Waiting for index.html'
+
+
+def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('<script src="public.js"></script>', encoding='utf-8')
+    secret = tmp_path / 'secret.js'
+    secret.write_text('private bytes', encoding='utf-8')
+    try:
+        os.symlink(secret, root / 'public.js')
+    except OSError:
+        pytest.skip('this account cannot create symlinks')
+    assert snapshot(root)['assets'] == []
+
+
+def test_stylesheet_references_its_own_relative_assets(tmp_path):
+    (tmp_path / 'css').mkdir()
+    (tmp_path / 'img').mkdir()
+    (tmp_path / 'index.html').write_text('<link rel="stylesheet" href="css/app.css">', encoding='utf-8')
+    (tmp_path / 'css' / 'app.css').write_text('body{background:url(../img/bg.png)}', encoding='utf-8')
+    (tmp_path / 'img' / 'bg.png').write_bytes(b'PNG')
+    assert {a['path'] for a in snapshot(tmp_path)['assets']} == {'css/app.css', 'img/bg.png'}
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows junctions')
+def test_referenced_junction_never_reads_outside_workspace(tmp_path):
+    import subprocess
+    root = tmp_path / 'project'
+    root.mkdir()
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'public.js').write_text('private bytes', encoding='utf-8')
+    (outside / 'index.html').write_text('private page', encoding='utf-8')
+    (root / 'index.html').write_text('<script src="assets/public.js"></script>', encoding='utf-8')
+    made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(root / 'assets'), str(outside)], capture_output=True)
+    assert made.returncode == 0, made.stderr
+    try:
+        result = snapshot(root)
+        assert result['assets'] == []
+        assert result['folders'] == ['root']
+    finally:
+        os.rmdir(root / 'assets')
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows directory handle')
+def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('hello', encoding='utf-8')
+    read = html_preview._read
+    def attempt(path, name, pinned=None):
+        with pytest.raises(OSError):
+            root.rename(tmp_path / 'moved')
+        return read(path, name, pinned)
+    monkeypatch.setattr(html_preview, '_read', attempt)
+    assert html_preview.snapshot(root)['html'] == 'hello'
+
+
+def test_a_replaced_workspace_is_refused_before_reading(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('first', encoding='utf-8')
+    stamp = root.stat()
+    root.rename(tmp_path / 'old')
+    root.mkdir()
+    (root / 'index.html').write_text('replacement', encoding='utf-8')
+    with pytest.raises(ValueError, match='workspace changed'):
+        snapshot(root, (stamp.st_dev, stamp.st_ino))
+
+
+def test_hardlinked_external_asset_is_not_returned(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('<script src="asset.js"></script>', encoding='utf-8')
+    outside = tmp_path / 'other.js'
+    outside.write_text('not public', encoding='utf-8')
+    os.link(outside, root / 'asset.js')
+    assert snapshot(root)['assets'] == []
+
+
+def test_discovers_and_reads_explicit_output_folder(tmp_path):
+    (tmp_path / 'examples' / 'game').mkdir(parents=True)
+    (tmp_path / 'examples' / 'game' / 'index.html').write_text('<script src="play.js"></script>', encoding='utf-8')
+    (tmp_path / 'examples' / 'game' / 'play.js').write_text('game', encoding='utf-8')
+    (tmp_path / '.private').mkdir()
+    (tmp_path / '.private' / 'index.html').write_text('secret', encoding='utf-8')
+    found = snapshot(tmp_path)
+    assert found['folders'] == ['examples/game', 'root']
+    result = snapshot(tmp_path, output='examples/game')
+    assert result['html'].startswith('<script')
+    assert [asset['path'] for asset in result['assets']] == ['play.js']
+    with pytest.raises(ValueError):
+        snapshot(tmp_path, output='../outside')
+
+
+def test_folder_named_root_can_be_selected_separately(tmp_path):
+    (tmp_path / 'root').mkdir()
+    (tmp_path / 'root' / 'index.html').write_text('nested', encoding='utf-8')
+    assert snapshot(tmp_path)['folders'] == ['root', 'root/']
+    assert snapshot(tmp_path, output='root/')['html'] == 'nested'
+
+
+def test_folder_discovery_checks_metadata_without_reading_index_bytes(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    nested = tmp_path / 'demo'
+    nested.mkdir()
+    (nested / 'index.html').write_text('not loaded during discovery', encoding='utf-8')
+    (tmp_path / 'index.html').write_text('shown', encoding='utf-8')
+    original = html_preview._read
+    seen = []
+    def checked(root, name, pinned=None, *, check_only=False):
+        seen.append((name, check_only))
+        return original(root, name, pinned, check_only=check_only)
+    monkeypatch.setattr(html_preview, '_read', checked)
+    assert 'demo' in snapshot(tmp_path)['folders']
+    assert ('demo/index.html', True) in seen
+    assert ('demo/index.html', False) not in seen
