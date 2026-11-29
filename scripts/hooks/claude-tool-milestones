@@ -16,9 +16,9 @@ import json
 import sys
 
 import hook_input
+import hook_python
 import milestones
 import tool_count
-import hook_python
 
 
 def main() -> int:
