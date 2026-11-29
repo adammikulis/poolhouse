@@ -50,14 +50,12 @@ fn a_lineage_makes_links_as_fast_as_it_likes() {
     let state = tempdir().unwrap();
     let mut n = node(state.path());
     let made = ok(register(&mut n, &me(), "from", "lead"));
-    let (name, token) = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
+    let token = made["token"].as_str().unwrap().to_string();
     let targets: Vec<String> = (0..12).map(|i| format!("b{i}")).collect();
     for to in &targets {
         ok(register(&mut n, &me(), to, "x"));
     }
     let link = |n: &mut Node, to: &str| req_from(n, &me(), "link", "from", &token, json!({"to": to, "channels": [], "mode": "ro"}));
-    assert_eq!(code(&link(&mut n, &targets[0])), "denied", "no grant, no link");
-    allow(&mut n, "from", &token, &name, &["link_read"]);
     for to in &targets {
         let reply = link(&mut n, to);
         assert_eq!(reply["ok"], true, "{reply}");

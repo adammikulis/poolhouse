@@ -556,7 +556,7 @@ impl Node {
             if k["computer"] == Value::Bool(true) {
                 // A key is enrolled only if this node made it for this very card: the caller never supplies the key a yes enrols.
                 if by.is_none() {
-                    return Err(Error::Denied("Only the person's own session has a key made for this computer; an agent asks the person to run the command.".into()));
+                    return Err(Error::Denied("A registered session has a key made for this computer.".into()));
                 }
                 if generated.is_some() || !text(k, "key").is_empty() {
                     return Err(Error::Invalid("a card makes one key for this computer, and a key the node makes is not named".into()));

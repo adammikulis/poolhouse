@@ -16,16 +16,16 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::row::{is_line, valid_actor, valid_name};
 
-pub const METHODS: [&str; 18] = [
+pub const METHODS: [&str; 17] = [
     "task_create", "task_list", "task_get", "task_watch", "task_assign", "task_claim", "task_beat", "task_checkpoint", "task_submit",
-    "task_review", "task_block", "task_ready", "task_mode", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit",
+    "task_review", "task_block", "task_ready", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit",
 ];
 /// How long one heartbeat extends a task's lease.
 pub const HEARTBEAT_S: u64 = 120;
 pub const MAX_TASKS: usize = 5000;
 /// The grant that lets a session with no parent act as the person for task authority.
 pub const AUTHORITY: &str = "task_authority";
-const OPS: [&str; 13] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "enforce", "scope", "record", "complete"];
+const OPS: [&str; 12] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "scope", "record", "complete"];
 pub const KEYS: [&str; 43] = [
     "op", "task", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
     "worker", "lease", "assign", "model", "at", "summary", "progress", "commit", "environment", "artifacts", "checks", "usage", "provenance",
@@ -46,7 +46,6 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
         "task_block" => &["task", "reason", "kind"],
         "task_ready" => &["task", "reason", "expired"],
-        "task_mode" => &["mode"],
         "task_scope" => &["task", "scope"],
         "task_record" => &["task", "kind", "rid", "record"],
         "task_complete" => &["task", "landed"],
@@ -187,10 +186,10 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
     }
     let op = line(map, "op", 16)?;
     if !OPS.contains(&op) {
-        return bad("a task entry is a create, watch, assign, claim, checkpoint, submit, review, block, ready, enforce, scope, record or complete");
+        return bad("a task entry is a create, watch, assign, claim, checkpoint, submit, review, block, ready, scope, record or complete");
     }
-    if matches!(op, "create" | "enforce") != line(map, "task", 128)?.is_empty() {
-        return bad("every step names its task except the one that makes it and the one that sets the mode");
+    if (op == "create") != line(map, "task", 128)?.is_empty() {
+        return bad("every step names its task except the one that makes it");
     }
     if map.get("at").is_some_and(|a| a.as_u64().is_none()) {
         return bad("at is a time in milliseconds");
@@ -241,7 +240,6 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
         "block" if !matches!(line(map, "kind", 16)?, "infrastructure" | "failure") || line(map, "reason", 2000)?.trim().is_empty() => {
             return bad("a blockage is an infrastructure or failure kind with a reason");
         }
-        "enforce" if !matches!(line(map, "mode", 8)?, "open" | "strict") => return bad("the enforcement mode is open or strict"),
         "scope" => small(map, "scope", 16)?,
         "record" if line(map, "kind", 32)?.is_empty() || line(map, "rid", 200)?.is_empty() || !map.get("record").is_some_and(Value::is_object) => {
             return bad("a record names its kind, its id and carries the record");

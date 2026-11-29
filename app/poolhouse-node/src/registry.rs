@@ -65,6 +65,18 @@ fn refuse_broad(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The folders below the user's home where keys and credentials are kept. A plain folder that is or lies in one is never a project's
+/// place: a project's places are what a launch lets a confined session and its jobs read.
+const CREDENTIAL_FOLDERS: [&str; 12] =
+    [".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".poolhouse", ".claude", ".codex", "Library", "AppData"];
+
+fn refuse_credentials(home: &Path, path: &Path) -> Result<()> {
+    match CREDENTIAL_FOLDERS.iter().find(|name| path.starts_with(home.join(name))) {
+        Some(name) => Err(Error::Invalid(format!("{name} in the user's home holds keys and credentials, so no folder in it is a project's place"))),
+        None => Ok(()),
+    }
+}
+
 /// How deep and how many entries a folder is searched for a git repository of its own.
 const SCAN_DEPTH: usize = 3;
 const SCAN_ENTRIES: usize = 4000;
@@ -122,6 +134,9 @@ impl Projects {
         let path = if kind == "git" { git_root(&real).ok_or_else(|| Error::Invalid("the path is not in a git repository".into()))? } else { real };
         refuse_broad(&path)?;
         if kind != "git" {
+            if let Ok(home) = crate::sys::home_dir().canonicalize() {
+                refuse_credentials(&home, &path)?;
+            }
             if let Some(repo) = nested_repository(&path) {
                 return Err(Error::Invalid(format!("that folder holds the git repository {}: add the repository as a project of its own", repo.display())));
             }
@@ -221,5 +236,21 @@ mod tests {
         assert!(matches!(projects.remove("first"), Err(Error::Invalid(_))), "an id that is gone is not a project");
         projects.add("second", "folder", place.to_str().unwrap()).unwrap();
         assert_eq!(Projects::open(&file).unwrap().all().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["second"]);
+    }
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_keeps_keys_is_never_a_projects_place() {
+        let home = Path::new("/home/someone");
+        for kept in [".ssh", ".ssh/old", ".aws", ".gnupg", ".config/gcloud", "Library/Keychains", "AppData/Roaming", ".poolhouse"] {
+            assert!(refuse_credentials(home, &home.join(kept)).is_err(), "{kept}");
+        }
+        for open in ["code", "Documents/notes", ".sshfs", "projects/.ssh"] {
+            assert!(refuse_credentials(home, &home.join(open)).is_ok(), "{open}");
+        }
     }
 }

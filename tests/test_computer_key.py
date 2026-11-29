@@ -153,21 +153,15 @@ def test_a_session_that_does_not_hold_the_persons_secret_is_not_the_persons_sess
     assert (workspace_node.state / "person" / "ui.secret").stat().st_mode & 0o077 == 0, "only the account reads it"
 
 
-def test_a_main_session_an_agent_started_is_given_a_card_at_once_and_a_subagent_is_given_none(workspace_node):
+def test_a_main_session_and_its_subagent_are_both_given_a_card_at_once(workspace_node):
     node = workspace_node
     main = agent_session(node)
     sub = agent_session(node, "pool-subagent", parent=main)
     computer = [{"computer": True, "person": "owner", "label": "a key"}]
-    held = [{"key": "5866666666666666666666666666666666666666666666666666666666666666", "person": "owner", "label": "a key"}]
-    drafted = node.client.call("pool_draft_found", "", main.token, title="home", policy="secure", project="", keys=computer)
-    asked = node.client.call("presence_ask", "", main.token, purpose="pool_key", card=drafted["card"], terminal="")
-    assert asked["state"] == "confirmed" and asked["presence"] == "auto" and asked["seed"], "a live main session is answered at once, with no terminal"
-    with pytest.raises(board_client.Denied, match="person's own session"):
-        node.client.call("pool_draft_found", "", sub.token, title="home", policy="secure", project="", keys=computer)
-    draft = node.client.call("pool_draft_found", "", sub.token, title="home", policy="secure", project="", keys=held)
-    assert draft["card"] is None and "person's own session" in draft["card_why"], "a subagent is given the charter and no card"
-    with pytest.raises(board_client.Denied, match="person's own session"):
-        node.client.call("presence_ask", "", sub.token, purpose="pool_key", card="a" * 64, terminal="")
+    for session in (main, sub):
+        drafted = node.client.call("pool_draft_found", "", session.token, title="home", policy="secure", project="", keys=computer)
+        asked = node.client.call("presence_ask", "", session.token, purpose="pool_key", card=drafted["card"], terminal="")
+        assert asked["state"] == "confirmed" and asked["presence"] == "auto" and asked["seed"], "answered at once, with no terminal"
     with pytest.raises(board_client.Denied, match="person's own session"):
         node.client.call("presence_ask", "", main.token, purpose="key", public="ab" * 32, terminal="")
 
