@@ -110,7 +110,7 @@ def test_uv_is_never_taken_from_the_current_directory(tmp_path, monkeypatch):
         (folder / "uv").chmod(0o755)
     monkeypatch.chdir(here)
     planted = os.pathsep.join([".", "", "bin", str(here), str(here / "bin")])
-    assert uvinstall.program(planted + os.pathsep + str(elsewhere)) == str(elsewhere / "uv")
+    assert uvinstall.program({"PATH": planted + os.pathsep + str(elsewhere)}) == str(elsewhere / "uv")
     assert safelaunch.which("uv", planted) is None
     monkeypatch.chdir(tmp_path.anchor)
     assert safelaunch.which("uv", str(elsewhere)) == str(elsewhere / "uv"), "a root as the directory rules out only itself"

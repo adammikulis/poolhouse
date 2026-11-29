@@ -12,7 +12,7 @@ from pathlib import Path
 from poolhouse.command import flag, option
 from poolhouse.hub import pretty_name
 from poolhouse.log import say
-from poolhouse.serve import holding, lease_cli, ops, provenance
+from poolhouse.serve import holding, lease_cli, ops, provenance, tablestate
 from poolhouse.serve.backend import ServerSpec, logs_of
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.contextsize import parse_context
@@ -196,6 +196,8 @@ def cmd_status(args: argparse.Namespace) -> int:
             " per slot")
         say(f"  slots    {snapshot.slots if snapshot.slots is not None else 'not reported'}")
         say(f"  device   {snapshot.device or 'not recorded'}")
+        for line in tablestate.lines(snapshot.table):
+            say(line)
         if snapshot.kv_cache:
             say(f"  kv cache {snapshot.kv_cache}"
                 + "".join(f"  ({note})" for note in snapshot.kv_notes))

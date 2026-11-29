@@ -151,6 +151,35 @@ def test_a_broker_does_not_refuse_the_measurement_that_asked(tmp_path, stranger)
     assert backend.started == [grant.port]
 
 
+def test_a_broker_start_does_not_refuse_the_measurement_that_asked(tmp_path, stranger):
+    from poolhouse.serve.events import Caller
+
+    _measuring(stranger, ["sweep", "--serve", "m.gguf"])
+    backend = _Backend()
+    spec = _spec()
+    info = _broker(tmp_path, backend).start(spec, Caller(pid=stranger), options={"roam": False})
+    assert backend.started == [info.port]
+
+
+def test_a_broker_escalation_does_not_refuse_the_measurement_that_asked(tmp_path, stranger):
+    from poolhouse.serve.events import Caller, Growth
+    from poolhouse.testing.canned import Canned, CannedServer
+
+    server = CannedServer(Canned(served_path="m.gguf", context=4096, slots=1))
+    held = _sleeper()
+    try:
+        record_server(tmp_path / "servers.json", server.port, model="m.gguf", pid=held.pid)
+        _measuring(stranger, ["sweep", "--serve", "m.gguf"])
+        backend = _Backend()
+        spec = ServerSpec(model="m.gguf", port=server.port, context=4096, slot_save_path="slots")
+        _broker(tmp_path, backend).escalate(spec, Growth(add_slots=1, room=1), Caller(pid=stranger))
+        assert backend.started == [server.port]
+    finally:
+        server.close()
+        held.kill()
+        held.wait(timeout=10)
+
+
 def test_a_broker_does_not_refuse_a_child_of_the_measurement():
     from poolhouse.serve.manager import ASKING, measurement_on_the_card
 
