@@ -112,7 +112,7 @@ def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
 def private_namespace(environment: dict[str, str], prefix: str) -> Path:
     protected = protected_roots(environment)
     if os.name == "nt":
-        parent = Path(tempfile.gettempdir()).parent
+        parent = Path(environment.get("LOCALAPPDATA") or home.user_home() / "AppData" / "Local")
         windows_private.validate(parent)
         parent = validate_storage(parent, protected)
         base = parent / "PoolhouseWorkspaces"

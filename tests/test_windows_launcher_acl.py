@@ -247,14 +247,14 @@ def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypa
     from poolhouse import windows_private
     from poolhouse.activity import source_snapshot
 
-    temp = tmp_path / "Temp"
-    temp.mkdir()
-    monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
+    # A machine may put TEMP directly beneath its system-owned drive root.
+    monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: "C:\\Temp")
     # The isolated pytest temp root is itself beneath Windows Temp; exercise the
     # real ACL of our new namespace while avoiding that unrelated ancestor.
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
-    first = source_snapshot.private_namespace({}, "first-")
-    second = source_snapshot.private_namespace({}, "second-")
+    env = {"LOCALAPPDATA": str(tmp_path)}
+    first = source_snapshot.private_namespace(env, "first-")
+    second = source_snapshot.private_namespace(env, "second-")
     assert first != second and first.parent == second.parent == tmp_path / "PoolhouseWorkspaces"
     assert not windows_private.storage_problem(first.parent, base=True)
 
@@ -274,4 +274,4 @@ def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
     monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
     with pytest.raises(ValueError, match="reparse"):
-        source_snapshot.private_namespace({}, "test-")
+        source_snapshot.private_namespace({"LOCALAPPDATA": str(tmp_path)}, "test-")
