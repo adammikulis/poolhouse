@@ -75,6 +75,18 @@ def test_a_bounded_wait_gives_up_and_says_so(tmp_path):
         pass
 
 
+def test_a_wait_can_be_cancelled_without_disturbing_the_holder(tmp_path):
+    path = tmp_path / 'lock'
+
+    def cancel():
+        raise KeyboardInterrupt
+
+    with held(path, note='owner'):
+        with pytest.raises(KeyboardInterrupt), held(path, check=cancel, announce=lambda _: None):
+            pass
+        assert 'owner' in held_by(path)
+
+
 def test_only_the_measuring_subcommands_take_it():
     """`show` reads the store and touches no GPU; making it queue behind a run would be a new
     way to hang."""

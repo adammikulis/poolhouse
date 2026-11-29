@@ -6,16 +6,15 @@ import hashlib
 import json
 import shutil
 import stat
-import subprocess
 import tempfile
 from pathlib import Path
 
 import testnode
+import testprocess
 import testswift
 
 from poolhouse.files import write_json, writing
-from poolhouse.lock import only_one
-from poolhouse.platform import start_process, terminate_process_group
+from poolhouse.lock import held
 
 ENV = 'DEV_TEST_APP_TESTS'
 
@@ -44,18 +43,10 @@ def checksum(path):
 
 
 def run(argv, work, environment):
-    process = start_process(argv, cwd=work, env=environment, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    try:
-        stdout, stderr = process.communicate(timeout=testnode.BUILD_TIMEOUT_S)
-    except BaseException:
-        with contextlib.suppress(ProcessLookupError):
-            terminate_process_group(process, force=True)
-        process.communicate()
-        raise
-    if process.returncode:
-        raise testnode.BuildError('The native app test build failed:\n' + stderr[-2000:])
-    return stdout
+    done = testprocess.run(argv, cwd=work, env=environment, timeout=testnode.BUILD_TIMEOUT_S)
+    if done.returncode:
+        raise testnode.BuildError('The native app test build failed:\n' + done.stderr[-2000:])
+    return done.stdout
 
 
 def executable(output, target):
@@ -81,7 +72,7 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
     if any(item.is_symlink() for item in (base, *base.parents)):
         raise testnode.BuildError('The native app test cache cannot contain directory links')
     base.mkdir(parents=True, exist_ok=True)
-    with only_one(build.target / 'app-tests.lock', announce=say, note='preparing native app tests'):
+    with held(build.target / 'app-tests.lock', announce=say, note='preparing native app tests', check=testprocess.check_cancelled):
         if regular(binary) and regular(receipt):
             try:
                 row = json.loads(receipt.read_text())
