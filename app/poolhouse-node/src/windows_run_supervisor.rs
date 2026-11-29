@@ -80,25 +80,77 @@ pub struct CancelHandle {
     helper: Arc<Mutex<OwnedProcess>>,
     custody: TransferCustody,
     gates: Arc<Vec<ChannelGate>>,
+    fence: Arc<Mutex<FenceStatus>>,
+}
+/// Channel fencing state does not claim process/job termination.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FenceStatus {
+    Idle,
+    Running,
+    Failed(String),
+    Complete,
+}
+fn unresolved_fences() -> &'static Mutex<Vec<CancelHandle>> {
+    static FENCES: std::sync::OnceLock<Mutex<Vec<CancelHandle>>> = std::sync::OnceLock::new();
+    FENCES.get_or_init(|| Mutex::new(Vec::new()))
+}
+/// Retry previously failed fencing without holding the registry during OS calls.
+pub fn retry_unresolved_fences() {
+    let pending = std::mem::take(
+        &mut *unresolved_fences()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()),
+    );
+    for cancel in pending {
+        cancel.schedule_fence();
+    }
 }
 impl CancelHandle {
-    /// Record cancellation before fencing channels. Fencing may wait on the
-    /// operating system; success does not claim job teardown.
-    pub fn cancel(&self) -> io::Result<()> {
-        {
-            let mut state = self
-                .shared
-                .lock()
-                .map_err(|_| io::Error::other("run state poisoned"))?;
-            if state.phase == Phase::Completed {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "run completed",
-                ));
+    pub fn fence_status(&self) -> FenceStatus {
+        self.fence.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    fn claim_fence(&self) -> io::Result<bool> {
+        let mut status = self.fence.lock().unwrap_or_else(|e| e.into_inner());
+        match *status {
+            FenceStatus::Complete => Ok(false),
+            FenceStatus::Running => Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "run fencing is still pending",
+            )),
+            _ => {
+                *status = FenceStatus::Running;
+                Ok(true)
             }
-            state.phase = Phase::Cancelled;
         }
-        owned_process::schedule_owned_cleanup(self.helper.clone(), self.custody.clone());
+    }
+    fn settle_fence(&self, result: &io::Result<()>) {
+        let mut status = self.fence.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = unresolved_fences()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *status = match result {
+            Ok(()) => {
+                pending.retain(|other| !Arc::ptr_eq(&other.shared, &self.shared));
+                FenceStatus::Complete
+            }
+            Err(error) => {
+                if !pending
+                    .iter()
+                    .any(|other| Arc::ptr_eq(&other.shared, &self.shared))
+                {
+                    pending.push(self.clone());
+                }
+                FenceStatus::Failed(error.to_string())
+            }
+        };
+    }
+    fn fence_claimed(&self, action: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(action))
+            .unwrap_or_else(|_| Err(io::Error::other("run fencing panicked")));
+        self.settle_fence(&result);
+        result
+    }
+    fn disconnect_gates(&self) -> io::Result<()> {
         let mut failure = None;
         for gate in self.gates.iter() {
             if let Err(error) = gate.cancel() {
@@ -112,7 +164,53 @@ impl CancelHandle {
             None => Ok(()),
         }
     }
+    fn schedule_fence(&self) {
+        self.schedule_fence_with(|job| {
+            std::thread::Builder::new()
+                .name("windows-run-fence".into())
+                .spawn(job)
+                .map(|_| ())
+        });
+    }
+    fn schedule_fence_with(&self, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>) {
+        if !matches!(self.claim_fence(), Ok(true)) {
+            return;
+        }
+        let worker = self.clone();
+        if let Err(error) = spawn(Box::new(move || {
+            let _ = worker.fence_claimed(|| worker.disconnect_gates());
+        })) {
+            self.settle_fence(&Err(error));
+        }
+    }
+    /// Record cancellation and fence channels; success does not claim job teardown.
+    pub fn cancel(&self) -> io::Result<()> {
+        let state_error = match self.shared.lock() {
+            Ok(state) if state.phase == Phase::Completed => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "run completed",
+                ))
+            }
+            Ok(mut state) => {
+                state.phase = Phase::Cancelled;
+                None
+            }
+            Err(_) => Some(io::Error::other("run state poisoned")),
+        };
+        owned_process::schedule_owned_cleanup(self.helper.clone(), self.custody.clone());
+        let fenced = if self.claim_fence()? {
+            self.fence_claimed(|| self.disconnect_gates())
+        } else {
+            Ok(())
+        };
+        match state_error {
+            Some(error) => Err(error),
+            None => fenced,
+        }
+    }
 }
+
 pub struct Controller {
     cancel: CancelHandle,
     start: Mutex<Option<mpsc::SyncSender<()>>>,
@@ -146,7 +244,12 @@ impl Controller {
             || request.env.keys().any(|k| {
                 k.is_empty()
                     || k.contains(['=', '\0'])
-                    || k.to_ascii_uppercase().starts_with("POOLHOUSE_BROKER_")
+                    || matches!(
+                        k.to_ascii_uppercase().as_str(),
+                        "POOLHOUSE_BROKER_PIPE"
+                            | "POOLHOUSE_BROKER_SERVER_PID"
+                            | "POOLHOUSE_BROKER_SERVER_CREATED"
+                    )
             })
             || request.env.values().any(|v| v.contains('\0'))
         {
@@ -253,6 +356,7 @@ impl Controller {
             helper: helper.clone(),
             custody,
             gates: gates.clone(),
+            fence: Arc::new(Mutex::new(FenceStatus::Idle)),
         };
         let (start_tx, start_rx) = mpsc::sync_channel(1);
         let (started_tx, started_rx) = mpsc::sync_channel(1);
@@ -533,13 +637,7 @@ impl Drop for Controller {
             self.cancel.helper.clone(),
             self.cancel.custody.clone(),
         );
-        let cancel = self.cancel.clone();
-        // Job ownership is already retained even if starting this fencing worker fails.
-        let _ = std::thread::Builder::new()
-            .name("windows-run-fence".into())
-            .spawn(move || {
-                let _ = cancel.cancel();
-            });
+        self.cancel.schedule_fence();
     }
 }
 fn request_stdin(bytes: &[u8]) -> io::Result<StdinMode> {
@@ -982,6 +1080,14 @@ mod tests {
         if std::env::var_os("POOLHOUSE_TEST_BROKER_CHILD").is_none() {
             return;
         }
+        assert_eq!(
+            std::env::var("POOLHOUSE_BROKER_GENERATION").unwrap(),
+            "plumbing"
+        );
+        assert_eq!(
+            std::env::var("POOLHOUSE_BROKER_REQUEST_LIMIT").unwrap(),
+            "1"
+        );
         let name = std::env::var_os("POOLHOUSE_BROKER_PIPE").unwrap();
         let mut pipe = std::fs::OpenOptions::new()
             .read(true)
@@ -1006,7 +1112,11 @@ mod tests {
                 "windows_run_supervisor::tests::broker_child".into(),
                 "--nocapture".into(),
             ],
-            env: BTreeMap::from([("POOLHOUSE_TEST_BROKER_CHILD".into(), "1".into())]),
+            env: BTreeMap::from([
+                ("POOLHOUSE_TEST_BROKER_CHILD".into(), "1".into()),
+                ("POOLHOUSE_BROKER_GENERATION".into(), "plumbing".into()),
+                ("POOLHOUSE_BROKER_REQUEST_LIMIT".into(), "1".into()),
+            ]),
             stdin: StdinMode::Closed,
         };
         let mut controller = Controller::spawn(
@@ -1173,6 +1283,79 @@ mod tests {
             .windows(b"node-owned".len())
             .any(|x| x == b"node-owned"));
         controller.wait().unwrap();
+    }
+    #[test]
+    fn poisoned_run_state_still_fences_and_requests_job_cleanup() {
+        let (temp, cwd) = root();
+        let request = Request {
+            program: shell(),
+            args: vec!["/c".into(), "exit 0".into()],
+            env: BTreeMap::new(),
+            stdin: StdinMode::Closed,
+        };
+        let controller = Controller::spawn(
+            &std::env::current_exe().unwrap(),
+            &request,
+            &cwd,
+            temp.path(),
+        )
+        .unwrap();
+        let cancel = controller.cancel_handle().unwrap();
+        let state = cancel.shared.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = state.lock().unwrap();
+            panic!("injected state failure");
+        })
+        .join();
+        assert!(cancel.cancel().is_err());
+        let until = Instant::now() + Duration::from_secs(2);
+        while cancel.fence_status() == FenceStatus::Running && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(cancel.fence_status(), FenceStatus::Complete);
+        assert_ne!(
+            cancel.custody.status().cleanup,
+            owned_process::TransferCleanup::Idle
+        );
+    }
+    #[test]
+    fn failed_fence_worker_remains_visible_and_retryable() {
+        let (temp, cwd) = root();
+        let request = Request {
+            program: shell(),
+            args: vec!["/c".into(), "exit 0".into()],
+            env: BTreeMap::new(),
+            stdin: StdinMode::Closed,
+        };
+        let controller = Controller::spawn(
+            &std::env::current_exe().unwrap(),
+            &request,
+            &cwd,
+            temp.path(),
+        )
+        .unwrap();
+        let cancel = controller.cancel_handle().unwrap();
+        cancel.schedule_fence_with(|_| Err(io::Error::other("injected worker failure")));
+        assert_eq!(
+            cancel.fence_status(),
+            FenceStatus::Failed("injected worker failure".into())
+        );
+        assert!(unresolved_fences()
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|other| Arc::ptr_eq(&other.shared, &cancel.shared)));
+        retry_unresolved_fences();
+        let until = Instant::now() + Duration::from_secs(2);
+        while cancel.fence_status() == FenceStatus::Running && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(cancel.fence_status(), FenceStatus::Complete);
+        assert!(!unresolved_fences()
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|other| Arc::ptr_eq(&other.shared, &cancel.shared)));
     }
     #[test]
     fn cancellation_before_start_denies_the_child() {
