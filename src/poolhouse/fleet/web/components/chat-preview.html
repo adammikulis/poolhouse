@@ -41,14 +41,16 @@
           const text = a => new TextDecoder().decode(bytes(a));
           const blob = (content, type) => URL.createObjectURL(new Blob([content], {type}));
           const assetURL = (value, from) => {
+            if (/^(?:data:|blob:|#)/i.test(value)) return value;
             const path = pathFor(value, from), asset = assets.get(path);
             if (!asset) return '';
             if (built.has(path)) return built.get(path);
             if (visiting.has(path)) return '';
             visiting.add(path); let content = bytes(asset);
             if (asset.type === 'text/css') content = text(asset).replace(/url\(\s*(['"]?)([^'"\)]+)\1\s*\)/gi,
-              (_, q, ref) => `url("${assetURL(ref, path)}")`);
-            if (/javascript|ecmascript/.test(asset.type)) content = text(asset).replace(/(\b(?:from\s*|import\s*\()\s*['"])([^'"]+)(['"])/g,
+              (_, q, ref) => `url("${assetURL(ref, path)}")`).replace(/(@import\s*['"])([^'"]+)(['"])/gi,
+              (_, lead, ref, tail) => lead + assetURL(ref, path) + tail);
+            if (/javascript|ecmascript/.test(asset.type)) content = text(asset).replace(/(\b(?:from\s*|import\s*(?:\(\s*)?)['"])([^'"]+)(['"])/g,
               (_, lead, ref, tail) => lead + assetURL(ref, path) + tail);
             const url = blob(content, asset.type); visiting.delete(path); built.set(path, url); return url;
           };
@@ -64,6 +66,7 @@
             (_, q, ref) => `url("${assetURL(ref, 'index.html')}")`);
           for (const node of doc.querySelectorAll('[style]')) node.setAttribute('style', css(node.getAttribute('style')));
           for (const node of doc.querySelectorAll('style')) node.textContent = css(node.textContent);
+          for (const node of doc.querySelectorAll('script[type=module]:not([src])')) node.textContent = node.textContent.replace(/(\b(?:from\s*|import\s*(?:\(\s*)?)['"])([^'"]+)(['"])/g, (_, lead, ref, tail) => lead + assetURL(ref, 'index.html') + tail);
           document.open(); document.write('<!doctype html>\n' + doc.documentElement.outerHTML); document.close();
         }, {once:true});
       };
