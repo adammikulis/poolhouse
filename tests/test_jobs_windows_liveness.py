@@ -1,0 +1,51 @@
+"""A Windows status query inspects handles and never sends a console signal."""
+
+import os
+import subprocess
+import sys
+import types
+
+import pytest
+
+from poolhouse import jobs, win32
+
+
+@pytest.mark.parametrize("alive", [False, True])
+def test_windows_liveness_uses_the_native_probe_without_signaling(monkeypatch, alive):
+    def no_signal(*_args):
+        raise AssertionError("a liveness query sent a signal")
+
+    def no_wait(*_args):
+        raise AssertionError("a Windows status query attempted POSIX reaping")
+
+    seen = []
+    monkeypatch.setattr(jobs, "os", types.SimpleNamespace(name="nt", kill=no_signal, waitpid=no_wait))
+    monkeypatch.setattr(win32, "process_alive", lambda pid: seen.append(pid) or alive)
+    assert jobs.ended(4711) is not alive
+    assert seen == [4711]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows handle query")
+def test_windows_status_leaves_the_job_and_an_unrelated_process_running(tmp_path, monkeypatch):
+    # Plumbing children, owned by this test; neither runs a model nor shares the parent console group.
+    children = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                for _ in range(2)]
+    try:
+        job, unrelated = children
+        jobs.record("probe", pid=job.pid, argv=[], log="", home=tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "kill", lambda *_args: pytest.fail("status attempted to send a signal"))
+            assert not jobs.ended(job.pid)
+            assert jobs.alive("probe", home=tmp_path) == job.pid
+            assert not jobs.ended(unrelated.pid)
+        assert job.poll() is None and unrelated.poll() is None
+        job.terminate()
+        job.wait(timeout=10)
+        assert jobs.ended(job.pid)
+        assert unrelated.poll() is None
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=10)
