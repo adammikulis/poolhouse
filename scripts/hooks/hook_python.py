@@ -141,11 +141,20 @@ def installed_python() -> Path | None:
     return None
 
 
+def unavailable(lacking: list[str]) -> str:
+    """Why nothing here can run what needs the modules in ``lacking``."""
+    return f"{sys.executable} has no {', '.join(lacking)} and no installed Poolhouse runtime is selected under {runtimes()}"
+
+
+def capable() -> Path | None:
+    """The interpreter that has the package's dependencies: this one, else the installed runtime's; None when there is neither."""
+    return installed_python() if missing() else Path(sys.executable)
+
+
 def give_up(stage: str, lacking: list[str], anyway: Callable[[], None] | None) -> None:
     """Tell, in one line on the error output and in the record the agent is told of, what this hook could not do and why; then do what
     needs none of the dependencies and end with status 0."""
-    line = (f"workspace {stage}: {sys.executable} has no {', '.join(lacking)} and no installed Poolhouse runtime is selected under "
-            f"{runtimes()}, so the hook did nothing; `poolhouse runtime ensure` installs it")
+    line = f"workspace {stage}: {unavailable(lacking)}, so the hook did nothing; `poolhouse runtime ensure` installs it"
     print(line, file=sys.stderr)
     with contextlib.suppress(ImportError, OSError):
         import hook_failures

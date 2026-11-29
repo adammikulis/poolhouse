@@ -367,9 +367,9 @@ mod tests {
     /// ``body`` signed by the device ``key``, with the possession proof the compute key ``service`` (PKCS#8) makes over it.
     fn held(body: Body, key: &SigningKey, service: &[u8]) -> Binding {
         let rng = ring::rand::SystemRandom::new();
-        let pair = ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, service, &rng).unwrap();
+        let signer = ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, service, &rng).unwrap();
         let (caller, epoch, challenge) = (json!({"pid": 1, "start": 1}), "e".repeat(32), "c".repeat(32));
-        let proof = hex(pair.sign(&rng, &body.proof_bytes(&caller, &epoch, &challenge).unwrap()).unwrap().as_ref());
+        let proof = hex(signer.sign(&rng, &body.proof_bytes(&caller, &epoch, &challenge).unwrap()).unwrap().as_ref());
         Binding::signed(body, key, Possession { caller, epoch, challenge, proof }).unwrap()
     }
     #[test]

@@ -12,7 +12,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -502,8 +502,9 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
     return 2
 
 
-def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: Any = None, compute_service: Any = None,
-        member_jobs: Any = None, keepers: tuple[Callable[[], object], ...] = ()) -> int:
+def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -> int:
+    """Run the daemon the arguments describe. `handed` carries what the command composes from higher layers (the pool actions, the
+    announcer, the compute service, the member jobs and the keepers); every setting the arguments give replaces its own."""
     ap = argparse.ArgumentParser(prog="poolhouse-traind")
     ap.add_argument("--root", default=str(default_root()))
     ap.add_argument(
@@ -656,7 +657,8 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: A
         return out
 
     serve(
-        DaemonOptions(
+        replace(
+            handed or DaemonOptions(),
             root=a.root,
             host=a.host,
             port=a.port,
@@ -675,11 +677,6 @@ def run(argv: list[str] | None = None, *, pool_actions: Any = None, announcer: A
             on_paused=a.on_paused,
             bench_home=a.bench_home,
             track=a.track,
-            pool_actions=pool_actions,
-            announcer=announcer,
-            compute_service=compute_service,
-            member_jobs=member_jobs,
-            keepers=keepers,
         )
     )
     return 0
