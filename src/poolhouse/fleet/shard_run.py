@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,10 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import psutil
-
 from poolhouse.credentials import child_environment
-from poolhouse.platform import start_grouped, terminate_process_group
+from poolhouse.owned_process import start
 
 from . import shard_box, shard_result, shard_tree
 
@@ -53,7 +49,7 @@ def environment(base: Path) -> dict[str, str]:
         env.pop(name, None)
     private_home = base / "home"
     private_home.mkdir(parents=True, exist_ok=True)
-    env.update({"POOLHOUSE_HOME": str(private_home / ".poolhouse"), "HOME": str(private_home),
+    env.update({"POOLHOUSE_HOME": str(base / "state"), "HOME": str(private_home),
                 "USERPROFILE": str(private_home), "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
                 "PYTHONDONTWRITEBYTECODE": "1"})
     return env
@@ -71,40 +67,6 @@ def cpu_seconds() -> float:
     """CPU seconds spent so far by this process's finished children."""
     times = os.times()
     return times.children_user + times.children_system
-
-
-def note(pid: int, seen: dict[int, psutil.Process]) -> None:
-    """Remember the processes below ``pid`` now, so that those it leaves behind can be ended."""
-    with contextlib.suppress(psutil.Error):
-        for child in psutil.Process(pid).children(recursive=True):
-            seen[child.pid] = child
-
-
-def end(seen: dict[int, psutil.Process]) -> None:
-    """End the remembered processes that still run."""
-    for child in seen.values():
-        with contextlib.suppress(psutil.Error, ValueError):
-            if child.is_running():
-                child.kill()
-
-
-def stop(proc: subprocess.Popen) -> None:
-    """Cancel a runner that overran: an interrupt first, so it cancels its job, then all of it.
-
-    The runner shares this process's group, which the node leads, so the node's own kill of that
-    group ends whatever this leaves behind."""
-    if sys.platform != "win32":
-        proc.send_signal(signal.SIGINT)
-        try:
-            proc.wait(GRACE_S)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-    try:
-        terminate_process_group(proc, force=True)
-    except OSError:
-        proc.kill()
-    proc.wait()
 
 
 def keep_output(pipe, out, flooded: threading.Event) -> None:
@@ -134,24 +96,27 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
     output open, so waiting first would give it the time to write what it likes after the run was over."""
     flooded = threading.Event()
     with log.open("wb") as out:
-        proc = start_grouped(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL)
+        proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                     stdin=subprocess.DEVNULL)
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
-        code, seen = None, {}
-        while code is None:
-            try:
-                code = proc.wait(max(0.0, min(POLL_S, deadline - time.monotonic())))
-            except subprocess.TimeoutExpired:
-                note(proc.pid, seen)
+        code = None
+        try:
+            while code is None:
+                code = proc.poll()
+                if code is not None:
+                    break
                 if limit.cancel.is_set():
-                    stop(proc)
+                    proc.cancel()
                     code = 130
                 elif time.monotonic() >= deadline or flooded.is_set():
-                    stop(proc)
+                    proc.cancel()
                     code = 124
-        end(seen)
+                else:
+                    time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+        finally:
+            proc.close()
         if settle:
             settle()
         reader.join(CUT_S if code in (124, 130) else GRACE_S)

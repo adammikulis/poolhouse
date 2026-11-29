@@ -458,7 +458,7 @@ def test_end_ends_every_process_that_carries_the_mark_and_scans_until_none_is_le
 
 
 def test_end_gives_up_loudly_on_a_process_that_will_not_end(tmp_path, monkeypatch):
-    stubborn = SimpleNamespace(pid=os.getpid() + 1)
+    stubborn = SimpleNamespace(pid=os.getpid() + 1, uids=lambda: SimpleNamespace(real=getattr(os, "getuid", lambda: 0)()))
     monkeypatch.setattr(shard_box.procscan, "readable", lambda attrs: [(stubborn, {"pid": stubborn.pid})])
     monkeypatch.setattr(shard_box, "SWEEPS", 3)
     monkeypatch.setattr(shard_box, "SETTLE_S", 0)
