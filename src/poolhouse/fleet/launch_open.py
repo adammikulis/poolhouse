@@ -22,6 +22,8 @@ from .runtime_paths import default_root
 __all__ = ["main", "page_url", "ticket_url"]
 
 TIMEOUT_S = 5.0
+OPENERS = {"darwin": ("/usr/bin/open",), "win32": (r"C:\Windows\System32\rundll32.exe", "url.dll,FileProtocolHandler")}
+"""The system's own opener of an address on each platform, by its full path, so that no `PATH` or `BROWSER` stands in for it."""
 
 
 def ticket_url(root: Path | None = None) -> str:
@@ -66,10 +68,7 @@ def _open_in_owners_browser() -> str:
         del os.environ[name]
     url = _issue(None)
     try:
-        if sys.platform == "win32":
-            os.startfile(url)
-        else:
-            subprocess.run(["/usr/bin/open", url], capture_output=True, check=True, timeout=TIMEOUT_S)
+        subprocess.run([*OPENERS[sys.platform], url], capture_output=True, check=True, timeout=TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as error:
         raise LaunchError(f"the system could not open the browser ({type(error).__name__})") from None
     record("ran", action="open the poolhouse page in the owner's browser")
@@ -79,7 +78,7 @@ def _open_in_owners_browser() -> str:
 def _open(args: argparse.Namespace) -> int:
     """Open this machine's running Poolhouse page with a one-use sign-in ticket."""
     try:
-        if marked() and not confined() and not args.print and sys.platform in ("darwin", "win32"):
+        if marked() and not confined() and not args.print and sys.platform in OPENERS:
             say(_open_in_owners_browser())
             return 0
         url = ticket_url()

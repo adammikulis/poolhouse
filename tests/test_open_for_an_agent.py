@@ -13,8 +13,7 @@ from test_redteam_agent_page_ticket import machine, minted
 from poolhouse.fleet import launch_open
 
 __all__ = ["machine"]
-pytestmark = [pytest.mark.redteam,
-              pytest.mark.skipif(sys.platform not in ("darwin", "win32"), reason="only macOS and Windows open it for an agent")]
+pytestmark = pytest.mark.redteam
 
 
 @pytest.fixture
@@ -26,8 +25,8 @@ def opened(machine, monkeypatch):
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
     monkeypatch.setattr(launch_open, "default_root", lambda: machine.root)
     monkeypatch.setattr(launch_open.webbrowser, "open", lambda url: pytest.fail("BROWSER decides where this goes"))
+    monkeypatch.setitem(launch_open.OPENERS, sys.platform, ("the-system-opener",))
     monkeypatch.setattr(launch_open.subprocess, "run", lambda argv, **how: seen.append(argv[-1]) or SimpleNamespace(returncode=0))
-    monkeypatch.setattr(launch_open.os, "startfile", seen.append, raising=False)
     return seen
 
 
@@ -50,7 +49,6 @@ def test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket(machine,
         raise OSError(f"cannot open {argv}")
 
     monkeypatch.setattr(launch_open.subprocess, "run", broken)
-    monkeypatch.setattr(launch_open.os, "startfile", broken, raising=False)
     assert launch_open.main([]) == 2
     said = capsys.readouterr()
     assert "could not open the browser" in said.out + said.err and "launch_ticket" not in said.out + said.err
