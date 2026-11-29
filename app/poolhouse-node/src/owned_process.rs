@@ -53,14 +53,6 @@ impl OwnedProcess {
         Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None })
     }
     pub fn id(&self) -> u32 { platform::id(&self.inner) }
-    /// Begin a file-capability transfer into this exact child. Callers must
-    /// authenticate its acknowledgement before committing the transfer.
-    #[cfg(windows)]
-    pub fn duplicate_file_to_child<'a>(&'a mut self, file: &std::fs::File, access: u32) -> io::Result<PendingFileTransfer<'a>> {
-        if self.try_wait()?.is_some() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "owned helper exited")); }
-        let remote = platform::duplicate_file_to_child(&self.inner, file, access)?;
-        Ok(PendingFileTransfer { owner: self, remote, resolved: false })
-    }
     pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
     pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
     pub fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>> { platform::stderr(&mut self.inner) }
@@ -81,25 +73,59 @@ impl OwnedProcess {
 }
 impl Drop for OwnedProcess { fn drop(&mut self) { let _ = self.cancel(); } }
 
-/// Until acknowledged, the capability stays coupled to its owned helper.
+/// Unconfirmed Windows file transfer; review authority must not rely on this
+/// prototype until the control channel supplies a sealed acknowledgment.
 #[cfg(windows)]
-pub struct PendingFileTransfer<'a> { owner: &'a mut OwnedProcess, remote: usize, resolved: bool }
+pub struct PendingFileTransfer { owner: std::sync::Arc<Mutex<OwnedProcess>>, remote: usize, resolved: bool }
 #[cfg(windows)]
-impl PendingFileTransfer<'_> {
-    pub fn remote_handle(&self) -> usize { self.remote }
-    /// Commit only after an authenticated acknowledgement from the helper.
-    pub fn acknowledge(mut self) { self.resolved = true; }
-    /// On failed or uncertain delivery, stop the entire owned job instead of
-    /// reopening or closing a potentially reused remote handle value.
-    pub fn abort(mut self) -> io::Result<ExitStatus> {
-        let result = self.owner.cancel();
-        self.resolved = true;
-        result
-    }
+fn unresolved_transfers() -> &'static Mutex<Vec<std::sync::Arc<Mutex<OwnedProcess>>>> {
+    static UNRESOLVED: OnceLock<Mutex<Vec<std::sync::Arc<Mutex<OwnedProcess>>>>> = OnceLock::new();
+    UNRESOLVED.get_or_init(|| Mutex::new(Vec::new()))
 }
 #[cfg(windows)]
-impl Drop for PendingFileTransfer<'_> {
-    fn drop(&mut self) { if !self.resolved { let _ = self.owner.cancel(); } }
+pub fn unresolved_file_transfers() -> usize { unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()).len() }
+/// Retry known failed cleanup without holding the registry lock during OS waits.
+#[cfg(windows)]
+pub fn retry_unresolved_file_transfers() {
+    let pending = std::mem::take(&mut *unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()));
+    for owner in pending { schedule_transfer_cleanup(owner); }
+}
+#[cfg(windows)]
+fn schedule_transfer_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>) {
+    let worker = owner.clone();
+    if std::thread::Builder::new().name("file-transfer-cleanup".into()).spawn(move || {
+        let result = worker.lock().map_err(|_| ()).and_then(|mut process| process.cancel().map(|_| ()).map_err(|_| ()));
+        if result.is_err() { unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()).push(worker); }
+    }).is_err() { unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()).push(owner); }
+}
+#[cfg(windows)]
+impl PendingFileTransfer {
+    pub fn begin(owner: std::sync::Arc<Mutex<OwnedProcess>>, file: &std::fs::File, access: u32) -> io::Result<Self> {
+        let remote = {
+            let mut process = owner.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?;
+            if process.try_wait()?.is_some() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "owned helper exited")); }
+            platform::duplicate_file_to_child(&process.inner, file, access)?
+        };
+        Ok(Self { owner, remote, resolved: false })
+    }
+    pub fn remote_handle(&self) -> usize { self.remote }
+    /// # Safety
+    /// Prototype only: the caller must establish an authenticated, transfer-
+    /// specific acknowledgement. No current call site can establish authority.
+    pub unsafe fn acknowledge_unverified(mut self) { self.resolved = true; }
+    fn abort_with(&mut self, stop: impl FnOnce(&mut OwnedProcess) -> io::Result<ExitStatus>) -> io::Result<ExitStatus> {
+        let result = { let mut owner = self.owner.lock().map_err(|_| io::Error::other("helper process lock poisoned"))?; stop(&mut owner) };
+        if result.is_ok() { self.resolved = true; }
+        result
+    }
+    pub fn abort(&mut self) -> io::Result<ExitStatus> { self.abort_with(OwnedProcess::cancel) }
+}
+#[cfg(windows)]
+impl Drop for PendingFileTransfer {
+    fn drop(&mut self) {
+        if self.resolved { return; }
+        schedule_transfer_cleanup(self.owner.clone());
+    }
 }
 
 #[cfg(unix)]
@@ -409,8 +435,10 @@ mod capability_tests {
             OwnedProcess::spawn(launch).unwrap()
         };
         let mut bystander = make();
-        let mut helper = make();
-        let transfer = helper.duplicate_file_to_child(&file, 0x8000_0000 | 0x0010_0000).unwrap();
+        let helper = std::sync::Arc::new(Mutex::new(make()));
+        let mut transfer = PendingFileTransfer::begin(helper, &file, 0x8000_0000 | 0x0010_0000).unwrap();
+        assert!(transfer.abort_with(|_| Err(io::Error::other("injected"))).is_err());
+        assert!(!transfer.resolved);
         transfer.abort().unwrap();
         assert!(bystander.try_wait().unwrap().is_none());
         bystander.cancel().unwrap();
@@ -423,14 +451,14 @@ mod capability_tests {
         let file = std::fs::File::open(&path).unwrap();
         let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
         launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
-        let mut child = OwnedProcess::spawn(launch).unwrap();
-        let mut stdin = child.take_stdin().unwrap();
-        let mut stdout = child.take_stdout().unwrap();
-        let pending = child.duplicate_file_to_child(&file, 0x8000_0000 | 0x0010_0000).unwrap();
+        let child = std::sync::Arc::new(Mutex::new(OwnedProcess::spawn(launch).unwrap()));
+        let mut stdin = child.lock().unwrap().take_stdin().unwrap();
+        let mut stdout = child.lock().unwrap().take_stdout().unwrap();
+        let pending = PendingFileTransfer::begin(child.clone(), &file, 0x8000_0000 | 0x0010_0000).unwrap();
         stdin.write_all(pending.remote_handle().to_string().as_bytes()).unwrap(); drop(stdin);
         let mut output = Vec::new(); stdout.read_to_end(&mut output).unwrap();
-        pending.acknowledge();
-        assert!(child.wait().unwrap().success());
+        unsafe { pending.acknowledge_unverified(); }
+        assert!(child.lock().unwrap().wait().unwrap().success());
         assert!(output.windows(b"capability".len()).any(|part| part == b"capability"));
     }
 }
