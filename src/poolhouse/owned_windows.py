@@ -6,7 +6,7 @@ import ctypes
 from ctypes import wintypes
 from typing import ClassVar
 
-from poolhouse import platform
+from poolhouse import owned_winlaunch
 
 
 class _BasicLimit(ctypes.Structure):
@@ -34,8 +34,6 @@ def _kernel():
     api.CreateJobObjectW.restype = wintypes.HANDLE
     api.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     api.SetInformationJobObject.restype = wintypes.BOOL
-    api.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    api.AssignProcessToJobObject.restype = wintypes.BOOL
     api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     api.TerminateJobObject.restype = wintypes.BOOL
     api.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -61,16 +59,6 @@ def _job(api):
         if not configured:
             api.CloseHandle(handle)
     return handle
-
-
-def _resume(handle):
-    """Resume the process using the Windows native NtResumeProcess entry point."""
-    api = ctypes.WinDLL("ntdll", use_last_error=True)
-    api.NtResumeProcess.argtypes = [wintypes.HANDLE]
-    api.NtResumeProcess.restype = ctypes.c_long
-    status = api.NtResumeProcess(handle)
-    if status:
-        raise OSError(f"could not resume process (NTSTATUS 0x{status & 0xffffffff:08x})")
 
 
 def _terminate(handle):
@@ -132,23 +120,15 @@ class OwnedProcess:
 
 
 def start(argv, **kwargs):
-    """Start a suspended command, assign it to a job, then resume it."""
+    """Start a command already assigned to its job."""
     api = _kernel()
     job = _job(api)
-    child = None
     started = False
     try:
-        kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000004  # CREATE_SUSPENDED
-        child = platform.start_grouped(argv, **kwargs)
-        _check(api.AssignProcessToJobObject(job, child._handle))
-        _resume(child._handle)
+        child = owned_winlaunch.start(job, argv, **kwargs)
         owner = OwnedProcess(child, job)
         started = True
         return owner
     finally:
         if not started:
-            if child is not None and child.poll() is None:
-                child.kill()
             api.CloseHandle(job)
-            if child is not None:
-                child.wait()

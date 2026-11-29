@@ -1,61 +1,136 @@
 """Windows runs own a job containing their descendants."""
 
+import ctypes
+import json
+import os
 import subprocess
 import sys
+import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 
-def test_the_suspended_child_joins_the_job_before_it_runs(monkeypatch):
+def intercepted_launch(self):
+    return _winapi.CreateProcess(self._job)  # noqa: F821
+
+
+def test_atomic_create_receives_original_process_arguments_and_job(monkeypatch):
+    from poolhouse import owned_winlaunch
+
+    seen = []
+    monkeypatch.setattr(owned_winlaunch, "_create", lambda job, *args: seen.append((job, args)) or (1, 2, 3, 4))
+    underlying = SimpleNamespace(CloseHandle=object())
+    proxy = owned_winlaunch._WinApi(underlying, 42)
+    args = ("exe", '"exe" "two words"', None, None, True, 16, {"A": "value"}, "cwd", object())
+    assert proxy.CreateProcess(*args) == (1, 2, 3, 4)
+    assert seen == [(42, args)] and proxy.CloseHandle is underlying.CloseHandle
+
+
+def test_concurrent_launches_keep_their_own_jobs(monkeypatch):
+    from poolhouse import owned_winlaunch
+
+    sync = threading.Barrier(2)
+    results = []
+    monkeypatch.setattr(subprocess.Popen, "_execute_child", intercepted_launch)
+    monkeypatch.setitem(sys.modules, "_winapi", SimpleNamespace())
+
+    def create(job, marker):
+        sync.wait(timeout=10)
+        results.append((job, marker))
+
+    monkeypatch.setattr(owned_winlaunch, "_create", create)
+    workers = []
+    for job in (42, 43):
+        instance = object.__new__(owned_winlaunch._Process)
+        instance._job = job
+        instance._child_created = False
+        workers.append(threading.Thread(target=instance._execute_child))
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+        assert not worker.is_alive()
+    assert sorted(results) == [(42, 42), (43, 43)]
+
+
+def test_create_passes_job_and_standard_handles_in_one_process_creation(monkeypatch):
+    from poolhouse import owned_winlaunch
+
+    events = []
+
+    def initialize(pointer, count, flags, size):
+        ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t))[0] = 128
+        events.append(("initialize", bool(pointer), count))
+        return 1
+
+    def update(*args):
+        _attributes, _flags, kind, values, size, _previous, _returned = args
+        values = ctypes.cast(values, ctypes.POINTER(owned_winlaunch.wintypes.HANDLE))
+        events.append(("attribute", kind, tuple(values[i] for i in range(size // ctypes.sizeof(owned_winlaunch.wintypes.HANDLE)))))
+        return 1
+
+    def create(*args):
+        exe, command, _proc, _thread, inherit, flags, _environment, cwd, startup, result = args
+        info = ctypes.cast(startup, ctypes.POINTER(owned_winlaunch._StartupInfoEx)).contents
+        output = ctypes.cast(result, ctypes.POINTER(owned_winlaunch._ProcessInfo)).contents
+        events.append(("create", exe, command.value, inherit, flags, cwd,
+                       info.StartupInfo.hStdInput, info.StartupInfo.hStdOutput, info.StartupInfo.hStdError))
+        output.hProcess, output.hThread, output.dwProcessId, output.dwThreadId = 51, 52, 53, 54
+        return 1
+
+    api = SimpleNamespace(InitializeProcThreadAttributeList=initialize, UpdateProcThreadAttribute=update,
+                          CreateProcessW=create, DeleteProcThreadAttributeList=lambda attributes: events.append(("delete",)))
+    monkeypatch.setattr(owned_winlaunch, "_api", lambda: api)
+    startup = SimpleNamespace(lpAttributeList={"handle_list": [11, 12]}, dwFlags=256, wShowWindow=0,
+                              hStdInput=10, hStdOutput=11, hStdError=12)
+    assert owned_winlaunch._create(42, "python", 'python "two words"', None, None, True, 16,
+                                   {"X": "value"}, "cwd", startup) == (51, 52, 53, 54)
+    assert events == [("initialize", False, 2), ("initialize", True, 2), ("attribute", 0x2000D, (42,)),
+                      ("attribute", 0x20002, (11, 12)),
+                      ("create", "python", 'python "two words"', True, 16 | 0x80000 | 0x400, "cwd", 10, 11, 12),
+                      ("delete",)]
+
+
+def test_environment_keeps_the_last_case_insensitive_name_and_validates_entries():
+    from poolhouse import owned_winlaunch
+
+    block = owned_winlaunch._environment({"Path": "old", "PATH": "new", "B": "value"})
+    assert block[:].startswith("B=value\0PATH=new\0\0")
+    for invalid in ({"": "x"}, {"a=b": "x"}, {"a": "x\0y"}, {"a": b"bytes"}):
+        with pytest.raises((ValueError, TypeError)):
+            owned_winlaunch._environment(invalid)
+
+
+def test_start_creates_the_process_in_the_job(monkeypatch):
     from poolhouse import owned_windows
 
     events = []
-    api = SimpleNamespace(AssignProcessToJobObject=lambda job, process: events.append(("assign", job, process)) or 1)
-    child = SimpleNamespace(_handle=88)
+    api = SimpleNamespace(CloseHandle=lambda handle: events.append(("close", handle)))
+    child = object()
     monkeypatch.setattr(owned_windows, "_kernel", lambda: api)
     monkeypatch.setattr(owned_windows, "_job", lambda api: 42)
-    monkeypatch.setattr(owned_windows, "_resume", lambda handle: events.append(("resume", handle)), raising=False)
-    monkeypatch.setattr(owned_windows.platform, "start_grouped",
-                        lambda argv, **kwargs: events.append(("start", argv, kwargs)) or child)
+    monkeypatch.setattr(owned_windows.owned_winlaunch, "start",
+                        lambda job, argv, **kwargs: events.append((job, argv, kwargs)) or child)
     owner = owned_windows.start(["program"], creationflags=16)
     assert owner.process is child
-    assert events == [("start", ["program"], {"creationflags": 20}), ("assign", 42, 88), ("resume", 88)]
+    assert events == [(42, ["program"], {"creationflags": 16})]
 
 
-def test_a_child_that_cannot_join_the_job_is_ended_and_reaped(monkeypatch):
+def test_start_closes_the_job_when_process_creation_fails(monkeypatch):
     from poolhouse import owned_windows
 
     events = []
-    api = SimpleNamespace(AssignProcessToJobObject=lambda job, process: 0,
-                          CloseHandle=lambda handle: events.append(("close", handle)))
-    child = SimpleNamespace(_handle=88, poll=lambda: None, kill=lambda: events.append("kill"),
-                            wait=lambda: events.append("wait"))
+    api = SimpleNamespace(CloseHandle=lambda handle: events.append(handle))
     monkeypatch.setattr(owned_windows, "_kernel", lambda: api)
     monkeypatch.setattr(owned_windows, "_job", lambda api: 42)
-    monkeypatch.setattr(owned_windows.platform, "start_grouped", lambda argv, **kwargs: child)
-    monkeypatch.setattr(owned_windows, "_check", lambda value: (_ for _ in ()).throw(OSError("assignment failed")))
-    with pytest.raises(OSError, match="assignment failed"):
+    monkeypatch.setattr(owned_windows.owned_winlaunch, "start",
+                        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("creation failed")))
+    with pytest.raises(OSError, match="creation failed"):
         owned_windows.start(["program"])
-    assert events == ["kill", ("close", 42), "wait"]
-
-
-def test_a_child_that_cannot_resume_is_ended_and_reaped(monkeypatch):
-    from poolhouse import owned_windows
-
-    events = []
-    api = SimpleNamespace(AssignProcessToJobObject=lambda job, process: 1,
-                          CloseHandle=lambda handle: events.append(("close", handle)))
-    child = SimpleNamespace(_handle=88, poll=lambda: None, kill=lambda: events.append("kill"),
-                            wait=lambda: events.append("wait"))
-    monkeypatch.setattr(owned_windows, "_kernel", lambda: api)
-    monkeypatch.setattr(owned_windows, "_job", lambda api: 42)
-    monkeypatch.setattr(owned_windows.platform, "start_grouped", lambda argv, **kwargs: child)
-    monkeypatch.setattr(owned_windows, "_resume", lambda handle: (_ for _ in ()).throw(OSError("resume failed")))
-    with pytest.raises(OSError, match="resume failed"):
-        owned_windows.start(["program"])
-    assert events == ["kill", ("close", 42), "wait"]
+    assert events == [42]
 
 
 def test_owned_job_closes_once_and_refuses_to_signal_after_close():
@@ -83,6 +158,64 @@ def test_cancel_waits_for_the_owned_process_and_releases_the_job():
     owner.cancel()
     assert calls == [('terminate', 123), 'wait', ('close', 123)]
 
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows job objects")
+def test_native_job_ends_its_child_when_the_owner_crashes(tmp_path):
+    import psutil
+
+    from poolhouse import owned_windows
+
+    child_file = tmp_path / "child.pid"
+    ready_file = tmp_path / "ready"
+    child_code = ("import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
+                  "time.sleep(120)")
+    owner_code = ("import os,pathlib,sys,time; from poolhouse import owned_windows; "
+                  "owned_windows.start([sys.executable,'-c',sys.argv[1],sys.argv[2]]); "
+                  "p=pathlib.Path(sys.argv[2]); "
+                  "exec('while not p.exists():\\n time.sleep(.05)'); "
+                  "pathlib.Path(sys.argv[3]).write_text('ready'); time.sleep(.5); os._exit(0)")
+    env = {**os.environ, "PYTHONPATH": str(Path(owned_windows.__file__).resolve().parents[1])}
+    owner = subprocess.Popen([sys.executable, "-c", owner_code, child_code, str(child_file), str(ready_file)], env=env)
+    try:
+        deadline = time.monotonic() + 20
+        while not ready_file.exists():
+            assert owner.poll() is None and time.monotonic() < deadline
+            time.sleep(.05)
+        child = psutil.Process(int(child_file.read_text()))
+        assert owner.wait(timeout=10) == 0
+        child.wait(timeout=10)
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+            owner.wait(timeout=10)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows job objects")
+@pytest.mark.parametrize("pipe", [True, False])
+def test_native_launch_preserves_streams_arguments_environment_and_cwd(tmp_path, pipe):
+    from poolhouse import owned_windows
+
+    command = [sys.executable, "-c", "import json,os,sys; print(json.dumps([sys.argv[1],os.environ['OWNED_TEST'],os.getcwd()])); "
+               "print('stderr line',file=sys.stderr)", "two words"]
+    env = {**os.environ, "OWNED_TEST": "value"}
+    with (tmp_path / "output").open("w+b") as output:
+        owner = owned_windows.start(command, cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE if pipe else output, stderr=subprocess.STDOUT,
+                                    close_fds=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        try:
+            if pipe:
+                captured = owner.process.communicate(timeout=10)[0]
+            else:
+                assert owner.wait(timeout=10) == 0
+                output.seek(0)
+                captured = output.read()
+            assert owner.returncode == 0
+            lines = captured.decode().splitlines()
+            data = next(json.loads(line) for line in lines if line.startswith("["))
+            assert data == ["two words", "value", str(tmp_path)] and "stderr line" in lines
+        finally:
+            owner.close()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows job objects")
