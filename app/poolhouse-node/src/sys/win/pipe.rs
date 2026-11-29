@@ -61,6 +61,10 @@ impl Event {
 struct IoState { poisoned: AtomicBool, pending: AtomicUsize, retained: AtomicUsize, gate: Mutex<()> }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PipeIoStatus { pub poisoned: bool, pub pending: usize, pub retained: usize }
+/// Keeps a run's I/O accounting observable after its stream handles close.
+#[derive(Clone)]
+pub struct PipeIoTracker(Arc<IoState>);
+impl PipeIoTracker { pub fn status(&self) -> PipeIoStatus { self.0.status() } }
 impl IoState {
     fn status(&self) -> PipeIoStatus { PipeIoStatus { poisoned: self.poisoned.load(Ordering::Acquire), pending: self.pending.load(Ordering::Acquire), retained: self.retained.load(Ordering::Acquire) } }
 }
@@ -326,6 +330,7 @@ impl Stream {
     /// Counts include running watchers and retained failures. Fields are
     /// sampled independently; zeros alone do not prove external quiescence.
     pub fn io_status(&self) -> PipeIoStatus { self.io.status() }
+    pub fn io_tracker(&self) -> PipeIoTracker { PipeIoTracker(self.io.clone()) }
 
     /// Operate only on memory owned until the kernel confirms completion.
     fn transfer(&self, timeout: Option<Duration>, bytes: Vec<u8>, writing: bool) -> std::io::Result<(Vec<u8>, usize)> {
@@ -565,6 +570,7 @@ mod clone_tests {
         let mut client = connect(temp.path()).unwrap();
         let server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
         let mut clone = server.try_clone().unwrap();
+        let tracker = server.io_tracker();
         let handle = server.try_clone().unwrap().handle;
         let event = Event::new().unwrap();
         let operation = Box::new(OwnedIo { handle, event, at: UnsafeCell::new(unsafe { std::mem::zeroed() }), bytes: (0..32).map(|_| UnsafeCell::new(0)).collect(), state: server.io.clone() });
@@ -574,14 +580,15 @@ mod clone_tests {
         let error = last();
         assert_eq!(started, 0); assert_eq!(error, ERROR_IO_PENDING);
         quarantine_with(operation, |_| Err(std::io::Error::other("injected worker failure")));
-        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 1, retained: 1 });
+        assert_eq!(tracker.status(), PipeIoStatus { poisoned: true, pending: 1, retained: 1 });
         assert!(clone.read(&mut [0]).is_err());
+        drop(clone); drop(server);
         // The kernel completes the actual read after the failed watcher launch.
         client.write_all(b"x").unwrap();
         retry_unconfirmed_pipe_io();
         let until = Instant::now() + Duration::from_secs(2);
-        while server.io_status().pending != 0 && Instant::now() < until { std::thread::sleep(Duration::from_millis(10)); }
-        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 0, retained: 0 });
+        while tracker.status().pending != 0 && Instant::now() < until { std::thread::sleep(Duration::from_millis(10)); }
+        assert_eq!(tracker.status(), PipeIoStatus { poisoned: true, pending: 0, retained: 0 });
     }
     #[test]
     fn signalled_event_without_completed_io_remains_retained() {

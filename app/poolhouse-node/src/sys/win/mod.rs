@@ -26,7 +26,7 @@ mod stop;
 
 pub use acl::{owner_only, private_dir};
 pub use account::account_home;
-pub use pipe::{connect, peer, pipe_io_scheduler_status, retry_unconfirmed_pipe_io, Listener, PipeIoSchedulerStatus, PipeIoStatus, Stream};
+pub use pipe::{connect, peer, pipe_io_scheduler_status, retry_unconfirmed_pipe_io, Listener, PipeIoSchedulerStatus, PipeIoStatus, PipeIoTracker, Stream};
 pub use proc::process_info;
 pub use stop::{signal_stop, stop_event_name, watch_stop};
 
