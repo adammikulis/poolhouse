@@ -89,9 +89,9 @@ fn terminal_io_error(error: &std::io::Error) -> bool {
 }
 type RetainedIo = Arc<Mutex<Option<Box<OwnedIo>>>>;
 #[derive(Default)]
-struct IoRegistry { pending: std::collections::VecDeque<RetainedIo>, active: bool, watchdog: bool, last_error: Option<String> }
+struct IoRegistry { pending: std::collections::VecDeque<RetainedIo>, active: bool, watchdog: bool, restart_pending: bool, last_error: Option<String> }
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PipeIoSchedulerStatus { pub worker_active: bool, pub watchdog_active: bool, pub retained: usize, pub last_error: Option<String> }
+pub struct PipeIoSchedulerStatus { pub worker_active: bool, pub watchdog_active: bool, pub restart_pending: bool, pub retained: usize, pub last_error: Option<String> }
 fn unconfirmed_io() -> &'static Mutex<IoRegistry> {
     static IO: OnceLock<Mutex<IoRegistry>> = OnceLock::new();
     IO.get_or_init(|| Mutex::new(IoRegistry::default()))
@@ -99,7 +99,7 @@ fn unconfirmed_io() -> &'static Mutex<IoRegistry> {
 /// A snapshot of automatic watcher availability and retained operations.
 pub fn pipe_io_scheduler_status() -> PipeIoSchedulerStatus {
     let state = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
-    PipeIoSchedulerStatus { worker_active: state.active, watchdog_active: state.watchdog, retained: state.pending.len(), last_error: state.last_error.clone() }
+    PipeIoSchedulerStatus { worker_active: state.active, watchdog_active: state.watchdog, restart_pending: state.restart_pending, retained: state.pending.len(), last_error: state.last_error.clone() }
 }
 // Batch size follows Windows MAXIMUM_WAIT_OBJECTS; operations are rotated,
 // never discarded, so a large backlog cannot permanently starve later ones.
@@ -181,18 +181,41 @@ fn start_retry_worker_with(spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::
 fn start_retry_worker() -> std::io::Result<()> {
     start_retry_worker_with(|job| std::thread::Builder::new().name("windows-pipe-retry".into()).spawn(job).map(|_| ()))
 }
+struct WatchdogExit { registry: &'static Mutex<IoRegistry>, restart: fn() }
+impl Drop for WatchdogExit {
+    fn drop(&mut self) {
+        let restart = {
+            let mut registry = self.registry.lock().unwrap_or_else(|e| e.into_inner());
+            registry.watchdog = false;
+            if !registry.active && !registry.pending.is_empty() {
+                registry.last_error = Some("pipe watchdog exited with retained I/O".into());
+                if registry.restart_pending { false } else { registry.restart_pending = true; true }
+            } else { false }
+        };
+        if restart { (self.restart)(); }
+    }
+}
+fn defer_watchdog() {
+    if let Err(error) = std::thread::Builder::new().name("windows-pipe-restart".into()).spawn(|| {
+        std::thread::sleep(RETRY_BACKOFF);
+        unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).restart_pending = false;
+        ensure_watchdog();
+    }) {
+        let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
+        registry.restart_pending = false;
+        registry.last_error = Some(format!("pipe watchdog restart unavailable: {error}"));
+    }
+}
 fn ensure_watchdog() {
     let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner());
     if registry.active || registry.watchdog || registry.pending.is_empty() { return; }
     match std::thread::Builder::new().name("windows-pipe-watchdog".into()).spawn(|| {
-        loop {
+        let _exit = WatchdogExit { registry: unconfirmed_io(), restart: defer_watchdog };
+        let result = std::panic::catch_unwind(|| loop {
             std::thread::sleep(RETRY_BACKOFF);
-            if start_retry_worker().is_ok() {
-                let restart = { let mut registry = unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()); registry.watchdog = false; !registry.active && !registry.pending.is_empty() };
-                if restart { ensure_watchdog(); }
-                return;
-            }
-        }
+            if start_retry_worker().is_ok() { return; }
+        });
+        if result.is_err() { unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).last_error = Some("pipe watchdog panicked".into()); }
     }) {
         Ok(_) => registry.watchdog = true,
         Err(error) => { registry.watchdog = false; registry.last_error = Some(format!("pipe retry and watchdog unavailable: {error}")); }
@@ -508,6 +531,23 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
 #[cfg(test)]
 mod clone_tests {
     use super::*;
+    #[test]
+    fn watchdog_panic_clears_running_state_and_requests_restart() {
+        static RESTARTS: AtomicUsize = AtomicUsize::new(0);
+        fn restart() { RESTARTS.fetch_add(1, Ordering::AcqRel); }
+        let registry = Box::leak(Box::new(Mutex::new(IoRegistry { pending: std::collections::VecDeque::from([Arc::new(Mutex::new(None))]), active: false, watchdog: true, restart_pending: false, last_error: None })));
+        let result = std::panic::catch_unwind(|| {
+            let _guard = WatchdogExit { registry, restart };
+            panic!("injected watchdog failure");
+        });
+        assert!(result.is_err());
+        let state = registry.lock().unwrap();
+        assert!(!state.watchdog);
+        assert!(state.restart_pending);
+        assert_eq!(state.pending.len(), 1);
+        assert!(state.last_error.is_some());
+        assert_eq!(RESTARTS.load(Ordering::Acquire), 1);
+    }
     #[test]
     fn retry_worker_creation_failure_is_visible_and_keeps_the_operation() {
         let mut registry = IoRegistry::default();
