@@ -1,44 +1,112 @@
-"""A launcher other accounts can read and run is accepted on Windows; one they can write is not."""
+"""What a launcher or a storage folder may grant on Windows: others may read and run a launcher but not write it, and a folder of a storage's
+ancestry that another account could remove, rename away, write or take over is refused whoever owns it.
+
+The grants are built in memory where a folder owned by the system cannot be made by an ordinary account, and on real folders where it can;
+nothing here relies on `restrict`, which refuses a folder an elevated account made (its owner is the administrators)."""
 
 import sys
+from pathlib import Path
 
 import pytest
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+EVERYONE, SYSTEM, ADMINISTRATORS = "S-1-1-0", "S-1-5-18", "S-1-5-32-544"
+
+
+def _sid(text):
+    import win32security
+    return win32security.ConvertStringSidToSid(text)
+
+
+def _user():
+    from poolhouse import windows_private
+    return windows_private._user()
+
+
+def _account_only(path):
+    """``path`` owned by this account and granted to it alone, whoever made it."""
+    import ntsecuritycon
+    import win32security
+
+    user = _user()
+    acl = win32security.ACL()
+    flags = win32security.OBJECT_INHERIT_ACE | win32security.CONTAINER_INHERIT_ACE if Path(path).is_dir() else 0
+    acl.AddAccessAllowedAceEx(win32security.ACL_REVISION, flags, ntsecuritycon.FILE_ALL_ACCESS, user)
+    win32security.SetNamedSecurityInfo(
+        str(path), win32security.SE_FILE_OBJECT,
+        win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+        user, None, acl, None)
 
 
 def _grant(path, mask):
     import win32security
-    everyone = win32security.ConvertStringSidToSid("S-1-1-0")
     descriptor = win32security.GetNamedSecurityInfo(str(path), win32security.SE_FILE_OBJECT, win32security.DACL_SECURITY_INFORMATION)
     acl = descriptor.GetSecurityDescriptorDacl()
-    acl.AddAccessAllowedAce(win32security.ACL_REVISION, mask, everyone)
+    acl.AddAccessAllowedAce(win32security.ACL_REVISION, mask, _sid(EVERYONE))
     win32security.SetNamedSecurityInfo(str(path), win32security.SE_FILE_OBJECT, win32security.DACL_SECURITY_INFORMATION, None, None, acl, None)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+class _Descriptor:
+    def __init__(self, owner, acl):
+        self.owner, self.acl = owner, acl
+
+    def GetSecurityDescriptorOwner(self):
+        return self.owner
+
+    def GetSecurityDescriptorDacl(self):
+        return self.acl
+
+
+def _described(monkeypatch, owner, acl):
+    """Make Windows answer that every path is owned by ``owner`` (a SID text, or the user when None) and holds ``acl``."""
+    import win32security
+    monkeypatch.setattr(win32security, "GetNamedSecurityInfo",
+                        lambda *_a, **_k: _Descriptor(_user() if owner is None else _sid(owner), acl))
+
+
+def _acl(*entries):
+    """An ACL of allowed entries ``(sid text, rights, flags)``."""
+    import win32security
+    acl = win32security.ACL()
+    for who, rights, flags in entries:
+        acl.AddAccessAllowedAceEx(win32security.ACL_REVISION, flags, rights, _sid(who))
+    return acl
+
+
+@windows_only
 def test_a_launcher_others_can_only_read_and_run_is_owned(tmp_path):
     import ntsecuritycon
 
     from poolhouse import windows_private
     target = tmp_path / "poolhouse-pool.exe"
     target.write_text("x")
-    windows_private.restrict(target)
+    _account_only(target)
     _grant(target, ntsecuritycon.FILE_GENERIC_READ | ntsecuritycon.FILE_GENERIC_EXECUTE)
     assert windows_private.launcher_problem(target) == ""
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
-def test_a_folder_of_the_account_is_a_safe_storage_ancestor_on_windows(tmp_path):
-    from pathlib import Path
+@windows_only
+def test_a_launcher_another_account_can_write_is_refused(tmp_path):
+    import ntsecuritycon
 
+    from poolhouse import windows_private
+    target = tmp_path / "poolhouse-pool.exe"
+    target.write_text("x")
+    _account_only(target)
+    _grant(target, ntsecuritycon.FILE_GENERIC_WRITE)
+    assert windows_private.launcher_problem(target)
+
+
+@windows_only
+def test_a_folder_of_the_account_is_a_safe_storage_base_on_windows(tmp_path):
     from poolhouse import windows_private
 
     folder = tmp_path / "folder"
     folder.mkdir(mode=0o700)   # Python 3.12 and later grant the owner's placeholder (OWNER RIGHTS), the system and the administrators
-    assert windows_private.storage_problem(folder) == ""
-    assert windows_private.storage_problem(Path(tmp_path.anchor)) == "", "the drive root is the system's"
+    assert windows_private.storage_problem(folder, base=True) == ""
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+@windows_only
 def test_a_folder_another_account_can_write_is_not_a_safe_storage_ancestor_on_windows(tmp_path):
     import ntsecuritycon
 
@@ -46,12 +114,92 @@ def test_a_folder_another_account_can_write_is_not_a_safe_storage_ancestor_on_wi
 
     folder = tmp_path / "folder"
     folder.mkdir()
-    windows_private.restrict(folder)
+    _account_only(folder)
     _grant(folder, ntsecuritycon.FILE_GENERIC_WRITE)
     assert windows_private.storage_problem(folder)
+    assert windows_private.storage_problem(folder, base=True)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+@windows_only
+def test_a_system_owned_ancestor_another_account_can_remove_or_take_over_is_refused(monkeypatch):
+    import ntsecuritycon
+
+    from poolhouse import windows_private
+    # the drive root and the Users folder are owned by the system and hold no such grant; any other folder that does is not the system's own
+    for name in ("FILE_DELETE_CHILD", "DELETE", "WRITE_DAC", "WRITE_OWNER", "GENERIC_ALL", "FILE_ALL_ACCESS"):
+        _described(monkeypatch, SYSTEM, _acl((EVERYONE, getattr(ntsecuritycon, name), 0)))
+        assert windows_private.storage_problem(Path("C:/work")), name
+
+
+@windows_only
+def test_a_system_owned_ancestor_may_let_others_create_names_and_pass_rights_to_what_it_holds(monkeypatch):
+    import ntsecuritycon
+    import win32security
+
+    from poolhouse import windows_private
+    create = ntsecuritycon.FILE_ADD_FILE | ntsecuritycon.FILE_ADD_SUBDIRECTORY | ntsecuritycon.FILE_WRITE_DATA | ntsecuritycon.FILE_APPEND_DATA
+    held = win32security.INHERIT_ONLY_ACE | win32security.OBJECT_INHERIT_ACE | win32security.CONTAINER_INHERIT_ACE
+    _described(monkeypatch, ADMINISTRATORS, _acl((EVERYONE, create, 0), (EVERYONE, ntsecuritycon.FILE_ALL_ACCESS, held)))
+    assert windows_private.storage_problem(Path("C:/work")) == ""
+    _described(monkeypatch, SYSTEM, _acl((EVERYONE, ntsecuritycon.DELETE, 0)))
+    assert windows_private.storage_problem(Path("C:/")) == "", "a volume cannot be deleted"
+    assert windows_private.storage_problem(Path("C:/work")), "a folder can"
+
+
+@windows_only
+def test_the_base_folder_is_held_to_the_full_rule_whoever_owns_it(monkeypatch):
+    import ntsecuritycon
+
+    from poolhouse import windows_private
+    _described(monkeypatch, ADMINISTRATORS, _acl((EVERYONE, ntsecuritycon.FILE_GENERIC_WRITE, 0)))
+    assert windows_private.storage_problem(Path("C:/work"), base=True), "another account may write the folder the storage is"
+    assert windows_private.storage_problem(Path("C:/work")) == "", "above it, the system's own folder may let others create names"
+
+
+@windows_only
+def test_the_right_to_remove_a_child_is_a_write(monkeypatch):
+    import ntsecuritycon
+
+    from poolhouse import windows_private
+    _described(monkeypatch, None, _acl((EVERYONE, ntsecuritycon.FILE_DELETE_CHILD, 0)))
+    assert windows_private.launcher_problem(Path("C:/work/launcher.exe"))
+    assert windows_private.storage_problem(Path("C:/work"))
+
+
+@windows_only
+def test_an_object_grant_counts_like_any_other(monkeypatch):
+    import ntsecuritycon
+    import pywintypes
+    import win32security
+
+    from poolhouse import windows_private
+    acl = win32security.ACL()
+    acl.AddAccessAllowedObjectAce(win32security.ACL_REVISION_DS, 0, ntsecuritycon.FILE_GENERIC_WRITE,
+                                  pywintypes.IID("{bf967aba-0de6-11d0-a285-00aa003049e2}"), None, _sid(EVERYONE))
+    _described(monkeypatch, None, acl)
+    assert windows_private.launcher_problem(Path("C:/work/launcher.exe"))
+    assert windows_private.storage_problem(Path("C:/work"))
+
+
+@windows_only
+def test_a_permission_entry_that_cannot_be_read_is_a_refusal(monkeypatch):
+    import pywintypes
+
+    from poolhouse import windows_private
+
+    class Unreadable:
+        def GetAceCount(self):
+            return 1
+
+        def GetAce(self, index):
+            raise pywintypes.error(87, "GetAce", "the parameter is incorrect")
+
+    _described(monkeypatch, None, Unreadable())
+    assert "could not be read" in windows_private.launcher_problem(Path("C:/work/launcher.exe"))
+    assert "could not be read" in windows_private.storage_problem(Path("C:/work"))
+
+
+@windows_only
 def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tmp_path, monkeypatch):
     # validate_storage called os.getuid, which Windows has not: every delegate project check ended in an AttributeError
     from poolhouse import windows_private
@@ -60,21 +208,10 @@ def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tm
     project = tmp_path / "project"
     project.mkdir()
     asked = []
-    monkeypatch.setattr(windows_private, "storage_problem", lambda path: asked.append(path) or "")
+    monkeypatch.setattr(windows_private, "storage_problem", lambda path, base=False: asked.append((path, base)) or "")
     assert source_snapshot.validate_storage(project, ()) == project.resolve()
-    assert asked[0] == project.resolve() and tmp_path.resolve() in asked
-    monkeypatch.setattr(windows_private, "storage_problem", lambda path: "Windows permissions let another account change it")
+    assert asked[0] == (project.resolve(), True) and all(not base for _path, base in asked[1:])
+    assert tmp_path.resolve() in [path for path, _base in asked]
+    monkeypatch.setattr(windows_private, "storage_problem", lambda path, base=False: "Windows permissions let another account change it")
     with pytest.raises(RuntimeError, match="foreign, writable or protected"):
         source_snapshot.validate_storage(project, ())
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
-def test_a_launcher_another_account_can_write_is_refused(tmp_path):
-    import ntsecuritycon
-
-    from poolhouse import windows_private
-    target = tmp_path / "poolhouse-pool.exe"
-    target.write_text("x")
-    windows_private.restrict(target)
-    _grant(target, ntsecuritycon.FILE_GENERIC_WRITE)
-    assert windows_private.launcher_problem(target)

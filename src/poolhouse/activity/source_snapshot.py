@@ -92,7 +92,7 @@ def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
     for parent in (base, *base.parents):
         info = parent.stat()
         if os.name == "nt":   # no user ids or mode bits: the owner and the grants say who may swap a folder
-            unsafe = (info.st_dev, info.st_ino) in identities or windows_private.storage_problem(parent)
+            unsafe = (info.st_dev, info.st_ino) in identities or windows_private.storage_problem(parent, base=parent == base)
         else:
             sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
             unsafe = ((info.st_dev, info.st_ino) in identities or info.st_uid not in (0, os.getuid())
