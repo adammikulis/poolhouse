@@ -43,6 +43,7 @@ class Turn:
     error: str = ""
     output: Any = None
     cancellation: Any = None
+    preview_root: str = ""
 
     def emit(self, payload: dict) -> None:
         if self.output is not None:
@@ -140,6 +141,10 @@ class Manager:
                     turn.error = "" if turn.cancelled.is_set() else "The coding worker ended before completing the turn"
                     turn.emit({"state": turn.state, "error": turn.error, "done": True})
                 break
+            if "_preview_root" in payload:
+                turn.preview_root = payload.pop("_preview_root")
+                if not payload:
+                    continue
             if "state" in payload:
                 turn.state = payload["state"]
             if "session" in payload:
@@ -265,6 +270,7 @@ class Manager:
         """Start the harness in ``confinement`` for one turn: the conversation's saved history is copied into the harness's config folder in the
         agent home before it starts, and what it wrote comes back after, so a native session resumes. The harness gets pipes, never a terminal."""
         home, harness, prompt, _folder = context
+        turn.emit({"_preview_root": str(confinement.cwd)})
         config = confinement.config
         if harness in ("codex", "claude"):
             for path in home.iterdir():

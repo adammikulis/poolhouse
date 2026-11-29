@@ -1,0 +1,51 @@
+﻿"""Preview data is confined to the chosen workspace, and reflects live edits."""
+import base64
+import os
+
+import pytest
+
+from poolhouse.fleet.html_preview import snapshot
+
+
+def test_snapshot_serves_live_html_and_assets_but_not_private_files(tmp_path):
+    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (tmp_path / 'game.js').write_text('before', encoding='utf-8')
+    (tmp_path / '.env').write_text('secret', encoding='utf-8')
+    (tmp_path / 'credentials.json').write_text('secret', encoding='utf-8')
+    (tmp_path / 'unreferenced.js').write_text('secret', encoding='utf-8')
+    hidden = tmp_path / '.private'
+    hidden.mkdir()
+    (hidden / 'secret.js').write_text('secret', encoding='utf-8')
+    first = snapshot(tmp_path)
+    assert [asset['path'] for asset in first['assets']] == ['game.js']
+    assert base64.b64decode(first['assets'][0]['data']) == b'before'
+    (tmp_path / 'game.js').write_text('after', encoding='utf-8')
+    second = snapshot(tmp_path)
+    assert second['revision'] != first['revision']
+    assert base64.b64decode(second['assets'][0]['data']) == b'after'
+
+
+def test_missing_index_waits_without_scanning_project(tmp_path):
+    assert snapshot(tmp_path)['error'] == 'Waiting for index.html'
+
+
+def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('hello', encoding='utf-8')
+    secret = tmp_path / 'secret.js'
+    secret.write_text('private bytes', encoding='utf-8')
+    try:
+        os.symlink(secret, root / 'public.js')
+    except OSError:
+        pytest.skip('this account cannot create symlinks')
+    assert snapshot(root)['assets'] == []
+
+
+def test_stylesheet_references_its_own_relative_assets(tmp_path):
+    (tmp_path / 'css').mkdir()
+    (tmp_path / 'img').mkdir()
+    (tmp_path / 'index.html').write_text('<link rel="stylesheet" href="css/app.css">', encoding='utf-8')
+    (tmp_path / 'css' / 'app.css').write_text('body{background:url(../img/bg.png)}', encoding='utf-8')
+    (tmp_path / 'img' / 'bg.png').write_bytes(b'PNG')
+    assert {a['path'] for a in snapshot(tmp_path)['assets']} == {'css/app.css', 'img/bg.png'}
