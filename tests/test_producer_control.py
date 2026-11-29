@@ -12,9 +12,33 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.fleet import producer_bootstrap, producer_control as control, tls
+from poolhouse.fleet import app_identity, launch_health, producer_bootstrap, producer_control as control, studio_epoch, studio_transfer, tls
 
 NONCE = "1" * 64
+
+
+@pytest.mark.skipif(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, reason="requires Unix directory permissions")
+def test_private_directories_can_be_reached_through_search_only_ancestor():
+    # Socket paths need a short temporary parent on macOS.
+    temporary = tempfile.TemporaryDirectory(prefix="walk-", dir="/tmp")
+    ancestor = Path(temporary.name).resolve() / "search-only"
+    root = ancestor / "private"
+    root.mkdir(parents=True, mode=0o700)
+    secret = root / app_identity.PROOF_KEY_FILE
+    secret.write_text("ab" * 32)
+    secret.chmod(0o600)
+    ancestor.chmod(0o100)
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(ancestor)
+        control._Location(root).close()
+        assert producer_bootstrap.read_existing(root) == launch_health._read_existing(root) == bytes.fromhex("ab" * 32)
+        with studio_epoch.directory(root) as fd:
+            os.fstat(fd)
+        os.close(studio_transfer._directory(root / "made", create=True))
+    finally:
+        ancestor.chmod(0o700)
+        temporary.cleanup()
 
 
 @pytest.fixture
