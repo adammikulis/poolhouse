@@ -158,16 +158,43 @@ pub fn helper_main() -> io::Result<()> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartState { Pending, Started, Cancelled }
 // Retain custody if an unexpectedly dead reaper cannot accept its helper.
-fn failed_reapers() -> &'static std::sync::Mutex<Vec<std::process::Child>> {
-    static FAILED: std::sync::OnceLock<std::sync::Mutex<Vec<std::process::Child>>> = std::sync::OnceLock::new();
-    FAILED.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+// Retention is not bounded until the broker provides a resource queue.
+struct FailedReaper { child: std::process::Child, cause: ReapFailure, attempts: u32 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReapFailure { ReaperUnavailable, WaitFailed { os_error: Option<i32> } }
+fn failed_reapers() -> &'static std::sync::Mutex<std::collections::VecDeque<FailedReaper>> {
+    static FAILED: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<FailedReaper>>> = std::sync::OnceLock::new();
+    FAILED.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
+}
+/// Diagnostic only; a process ID is not an authority or a signal target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReapIssue { pub helper_pid: u32, pub cause: ReapFailure, pub attempts: u32 }
+/// One bounded page of outstanding helpers. Retry rotates pending entries.
+pub fn unreaped_helper_issues() -> Vec<ReapIssue> {
+    failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).iter().take(64)
+        .map(|p| ReapIssue { helper_pid: p.child.id(), cause: p.cause.clone(), attempts: p.attempts }).collect()
 }
 /// Helpers retained after an unexpected reaper-thread failure need recovery.
 pub fn unreaped_helpers() -> usize { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).len() }
-/// Retry collecting retained helpers without signalling them or blocking.
+fn retry_batch<T>(pending: &mut std::collections::VecDeque<T>, limit: usize, mut done: impl FnMut(&mut T) -> bool) -> usize {
+    let count = pending.len().min(limit);
+    for _ in 0..count {
+        let mut value = pending.pop_front().expect("count bounded by queue length");
+        if !done(&mut value) { pending.push_back(value); }
+    }
+    count
+}
+/// Attempt at most 64 nonblocking collections; unresolved handles stay owned.
 pub fn retry_unreaped_helpers() -> usize {
     let mut pending = failed_reapers().lock().unwrap_or_else(|e| e.into_inner());
-    pending.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
+    retry_batch(&mut pending, 64, |entry| {
+        entry.attempts = entry.attempts.saturating_add(1);
+        match entry.child.try_wait() {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(error) => { entry.cause = ReapFailure::WaitFailed { os_error: error.raw_os_error() }; false },
+        }
+    });
     pending.len()
 }
 fn spawn_reaper() -> io::Result<mpsc::Sender<std::process::Child>> {
@@ -177,7 +204,7 @@ fn spawn_reaper() -> io::Result<mpsc::Sender<std::process::Child>> {
             loop { match child.wait() {
                 Ok(_) => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).push(child); break; }
+                Err(error) => { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).push_back(FailedReaper { child, cause: ReapFailure::WaitFailed { os_error: error.raw_os_error() }, attempts: 0 }); break; }
             } }
         }
     })?;
@@ -334,7 +361,7 @@ impl Drop for Controller {
         let _ = self.cancel();
         if let Some(helper) = self.helper.take() {
             if let Err(e) = self.reaper.send(helper) {
-                failed_reapers().lock().unwrap_or_else(|poison| poison.into_inner()).push(e.0);
+                failed_reapers().lock().unwrap_or_else(|poison| poison.into_inner()).push_back(FailedReaper { child: e.0, cause: ReapFailure::ReaperUnavailable, attempts: 0 });
             }
         }
     }
@@ -421,6 +448,7 @@ mod tests {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
         assert!(result.is_err()); assert_eq!(unreaped_helpers(), baseline + 1);
+        assert!(unreaped_helper_issues().iter().any(|issue| issue.cause == ReapFailure::ReaperUnavailable));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while retry_unreaped_helpers() > baseline { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
     }
@@ -432,6 +460,15 @@ mod tests {
         ready_rx.recv().unwrap();
         assert!(require_single_threaded_helper().is_err());
         done_tx.send(()).unwrap(); worker.join().unwrap();
+    }
+
+    #[test]
+    fn retry_work_is_bounded_and_rotates_unresolved_entries() {
+        let mut pending: std::collections::VecDeque<_> = (0..100).collect();
+        let mut visited = Vec::new();
+        let attempted = retry_batch(&mut pending, 8, |item| { visited.push(*item); false });
+        assert_eq!(attempted, 8); assert_eq!(visited, (0..8).collect::<Vec<_>>());
+        assert_eq!(pending.front(), Some(&8)); assert_eq!(pending.len(), 100);
     }
 
 }
