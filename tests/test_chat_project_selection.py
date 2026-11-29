@@ -37,13 +37,32 @@ def test_coding_project_rejects_expired_session(tmp_path, monkeypatch):
         coding_routes.project(request, 'chat', 'a' * 32, 4)
 
 
+def test_windows_git_path_separator_is_accepted_for_selected_project(tmp_path, monkeypatch):
+    import os
+    import threading
+    from poolhouse.fleet import projects
+
+    if os.name != 'nt':
+        pytest.skip('Windows Git outputs forward slashes')
+    root = tmp_path.resolve()
+    ident = 'a' * 32
+    selected = SimpleNamespace(root=str(root), id=ident)
+    registry = object.__new__(projects.ProjectRegistry)
+    registry.lock = threading.RLock()
+    monkeypatch.setattr(registry, 'get', lambda _ident: selected)
+    monkeypatch.setattr(projects.source_snapshot, 'validate_storage', lambda *_: None)
+    monkeypatch.setattr(projects.source_snapshot, 'protected_roots', lambda *_: ())
+    monkeypatch.setattr(projects, 'identity', lambda _: ident)
+    monkeypatch.setattr(projects.git, 'run', lambda *_, **__: SimpleNamespace(stdout=root.as_posix() + '\n'))
+    assert registry.resolve_coding_project(ident, current=lambda: True) is selected
+
+
 def test_revoked_project_binding_does_not_start_a_worker(tmp_path, monkeypatch):
     from poolhouse.workspace import coding_turns
 
     calls = []
     conversation = SimpleNamespace(settings={'harness': 'pi', 'permissions': 'read-only', 'execution_mode': 'execute', 'project_id': 'a' * 32}, policy_revision=4)
     store = SimpleNamespace(get=lambda _: conversation, root=tmp_path / 'chats', append=lambda *args: calls.append(args))
-    monkeypatch.setattr(coding_turns.isolation, 'require_capable', lambda: None)
     monkeypatch.setattr(coding_turns.harnessing, 'installed_binary', lambda _: 'fixture')
     first = True
     def binding(_id, _revision):

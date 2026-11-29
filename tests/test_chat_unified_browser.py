@@ -18,13 +18,15 @@ pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
 
 
-def test_tools_are_explicit_and_a_computer_that_cannot_confine_does_not_replay_or_switch_conversation(coding_browser, tmp_path):
+def test_tools_are_explicit_and_a_failed_start_does_not_replay_or_switch_conversation(coding_browser, tmp_path):
     served, page, project = coding_browser
     saved = served.ui.conversations.start(model='test-model', title='One conversation')
     served.ui.conversations.append(saved.id, 'user', 'Prior direct question')
     served.ui.conversations.append(saved.id, 'assistant', 'Prior direct response')
     starts = []
     page.on('request', lambda request: starts.append(request.url) if request.method == 'POST' and '/start' in request.url else None)
+    # A plumbing-only refusal exercises the UI without starting a model.
+    page.route('**/ui/coding/*/start', lambda route: route.fulfill(status=400, json={'error': 'The coding runtime is unavailable.'}))
     page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
     page.get_by_role('link', name='One conversation', exact=True).click()
     expect(page.get_by_label('Tools', exact=True)).not_to_be_checked()
@@ -43,7 +45,7 @@ def test_tools_are_explicit_and_a_computer_that_cannot_confine_does_not_replay_o
     composer.fill('A single new tool request')
     page.screenshot(path=str(tmp_path / 'tool-request-configured.png'))
     composer.press('Enter')
-    expect(page.locator('#chat-note')).to_contain_text('This Mac cannot confine coding agents: its built-in sandbox tool is missing.')
+    expect(page.locator('#chat-note')).to_contain_text('The coding runtime is unavailable.')
     expect(composer).to_have_value('A single new tool request')
     page.screenshot(path=str(tmp_path / 'tool-request-isolation-refusal.png'))
     expect(page.get_by_role('button', name='Stop', exact=True)).to_be_hidden()

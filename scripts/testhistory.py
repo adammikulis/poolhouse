@@ -6,7 +6,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -14,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import srcpath  # noqa: F401
+import testprocess
 
 from poolhouse import sandbox
 from poolhouse.lock import release, take
@@ -33,7 +33,8 @@ MIN_RECORDED = 50
 
 def history_path(root: Path) -> Path:
     """<git-common-dir>/test-history/durations.json for the checkout at ``root``."""
-    out = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, capture_output=True, text=True, check=True)
+    out = testprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root)
+    out.check_returncode()
     common = Path(out.stdout.strip())
     return (common if common.is_absolute() else root / common).resolve() / "test-history" / "durations.json"
 

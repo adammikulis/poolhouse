@@ -77,8 +77,8 @@ def test_native_turns_resume_and_revoke_only_their_agent(coding_api):
     assert final["state"] == "completed"
     assert final["session"] == SESSION
     saved = server.ui.conversations.get(conversation.id)
-    assert [message.content for message in saved.messages] == ["inspect the brakes", "Inspected: inspect the brakes",
-                                                              "inspect the sensors", "Inspected: inspect the sensors"]
+    assert [message.content for message in saved.messages] == ["inspect the brakes", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the brakes",
+                                                              "inspect the sensors", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the sensors"]
     persons = person.on(node.client, node.board)
     live = {a.name: a for a in sessions(node)}
     assert [a.harness for a in live.values()] == ["poolhouse-ui"] and persons.name in live
@@ -86,6 +86,23 @@ def test_native_turns_resume_and_revoke_only_their_agent(coding_api):
     assert [a.parent for a in ended] == [persons.name, persons.name]
     kept = {path.name for path in (node.state / "client" / node.board).glob("*.token")}
     assert kept == {f"{persons.name}.token", *(f"{member.name}.token" for member in node.members.values())}
+
+
+def test_preview_turn_keeps_the_users_message_and_delivers_preview_instructions(coding_api):
+    server, conversation, _node = coding_api
+    assert post(server, conversation.id, "start", {"message": "Make a game", "preview": True})[0] == 202
+    assert finished(server, conversation.id)["state"] == "completed"
+    messages = server.ui.conversations.get(conversation.id).messages
+    assert messages[0].content == "Make a game"
+    assert messages[1].content.startswith("[CANNED RESPONSE, NOT A MODEL] Inspected: Make a game")
+    assert "public/" in messages[1].content
+
+
+@pytest.mark.parametrize("preview", ["yes", 1, None, [], {}])
+def test_preview_choice_must_be_a_boolean(coding_api, preview):
+    server, conversation, _node = coding_api
+    assert post(server, conversation.id, "start", {"message": "Make a game", "preview": preview})[0] == 400
+    assert server.ui.conversations.get(conversation.id).messages == []
 
 
 def test_cancel_stops_native_process_and_the_next_turn_can_start(coding_api):

@@ -25,6 +25,34 @@ def test_raw_project_path_does_not_establish_registered_coding_scope(tmp_path):
         store.start(settings={"harness": "pi", "project": str(tmp_path)})
 
 
+def test_preview_instructions_reach_worker_without_changing_user_history(coding, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    store, conversation, _ = coding
+    project = tmp_path / "project"
+    project.mkdir()
+    launched = []
+    class Process:
+        def __init__(self, *, target, args, daemon):
+            launched.append(args)
+        def start(self):
+            pass
+    class Thread:
+        def __init__(self, **kwargs):
+            pass
+        def start(self):
+            pass
+    context = SimpleNamespace(Queue=lambda **_: object(), Pipe=lambda: (object(), object()),
+                              Event=lambda: object(), Process=Process)
+    monkeypatch.setattr(coding_turns.multiprocessing, 'get_context', lambda _: context)
+    monkeypatch.setattr(coding_turns.threading, 'Thread', Thread)
+    monkeypatch.setattr(coding_turns.harnessing, 'installed_binary', lambda _: 'available')
+    manager = coding_turns.Manager(store)
+    monkeypatch.setattr(manager, '_parent', lambda _: 'owner-session')
+    manager.start(conversation.id, 'Make a game', lambda *_: project, preview=True)
+    assert 'public/' in launched[0][3] and 'Make a game' in launched[0][3]
+    assert store.get(conversation.id).messages[-1].content == 'Make a game'
+
+
 @pytest.mark.parametrize("field,value", [("model", "other"), ("permissions", "yolo"),
     ("execution_mode", "plan"), ("harness", "codex"), ("project_id", "b" * 32), ("context", 4096)])
 def test_latest_saved_model_policy_and_resource_reject_stale_publication(coding, field, value):
@@ -78,6 +106,140 @@ def test_retained_root_replacement_invalidates_publication(coding, tmp_path):
         return (root.stat().st_dev, root.stat().st_ino) == (original.st_dev, original.st_ino)
     with pytest.raises(ValueError, match="session changed"), store.policy_guard(expected, current=current):
         pytest.fail("replaced root published")
+
+
+def test_replaced_root_is_refused_at_harness_spawn(coding, tmp_path):
+    store, conversation, _ = coding
+    project = tmp_path / "selected"
+    project.mkdir()
+    info = project.stat()
+    identity = (info.st_dev, info.st_ino)
+    project.rename(tmp_path / "original")
+    project.mkdir()
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a harness ran in the replacement folder")
+    with pytest.raises(ValueError, match="selected project changed"):
+        coding_turns.Manager(store)._process(coding_turns.Turn(conversation.id), Direct(),
+            (tmp_path, "pi", "inspect", str(project), identity))
+
+
+def test_deleting_chat_stops_its_turn_before_removing_history(coding):
+    store, conversation, _ = coding
+    manager = coding_turns.Manager(store)
+    turn = coding_turns.Turn(conversation.id, state="running")
+    called = []
+    turn.cancel = lambda: called.append(store.get(conversation.id) is not None)
+    manager.turns[conversation.id] = turn
+    assert manager.remove(conversation.id)
+    assert called == [True]
+    assert store.get(conversation.id) is None
+
+
+def test_worker_asks_parent_to_recheck_authority_before_launch(coding, tmp_path):
+    store, conversation, _ = coding
+    events = []
+    class Output:
+        def put(self, payload):
+            events.append(payload)
+    class Refused:
+        def poll(self, timeout):
+            return True
+        def recv(self):
+            return False
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a revoked session launched a harness")
+    turn = coding_turns.Turn(conversation.id, output=Output(), launch_authority=Refused())
+    with pytest.raises(ValueError, match="session or selected project changed"):
+        coding_turns.Manager(store)._process(turn, Direct(), (tmp_path, "pi", "inspect", str(tmp_path), None))
+    assert events == [{"authorize_launch": True}]
+
+
+def test_cancellation_during_authority_check_prevents_launch(coding, tmp_path):
+    store, conversation, _ = coding
+    class Output:
+        def put(self, payload):
+            pass
+    turn = coding_turns.Turn(conversation.id, output=Output())
+    class Authority:
+        def poll(self, timeout):
+            return True
+        def recv(self):
+            turn.cancelled.set()
+            return True
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a cancelled turn launched a harness")
+    turn.launch_authority = Authority()
+    assert coding_turns.Manager(store)._process(turn, Direct(), (tmp_path, "pi", "inspect", str(tmp_path), None)) == 0
+
+
+def test_parent_refuses_launch_after_session_revocation(coding, tmp_path):
+    import queue
+    store, conversation, _ = coding
+    messages = queue.Queue()
+    messages.put({"authorize_launch": True})
+    messages.close = lambda: None
+    class Process:
+        def is_alive(self):
+            return False
+        def join(self, timeout):
+            pass
+    class Authority:
+        responses = []
+        def send(self, value):
+            self.responses.append(value)
+        def close(self):
+            pass
+    turn = coding_turns.Turn(conversation.id, process=Process())
+    def revoked(_project, _revision):
+        raise PermissionError("session revoked")
+    authority = Authority()
+    coding_turns.Manager(store)._collect(turn, messages, authority, revoked, "a" * 32, 0, tmp_path, (0, 0))
+    assert authority.responses == [False]
+
+
+def test_cancelling_turn_cannot_authorize_launch(coding, tmp_path):
+    import queue
+    store, conversation, _ = coding
+    messages = queue.Queue()
+    messages.put({"authorize_launch": True})
+    messages.close = lambda: None
+    class Process:
+        def is_alive(self):
+            return False
+        def join(self, timeout):
+            pass
+    class Authority:
+        responses = []
+        def send(self, value):
+            self.responses.append(value)
+        def close(self):
+            pass
+    info = tmp_path.stat()
+    turn = coding_turns.Turn(conversation.id, state="cancelling", process=Process())
+    authority = Authority()
+    coding_turns.Manager(store)._collect(turn, messages, authority, lambda *_: tmp_path, "a" * 32, 0,
+                                         tmp_path, (info.st_dev, info.st_ino))
+    assert authority.responses == [False]
+
+
+def test_deletion_keeps_chat_if_worker_does_not_stop(coding):
+    store, conversation, _ = coding
+    class Alive:
+        def is_alive(self):
+            return True
+    manager = coding_turns.Manager(store)
+    turn = coding_turns.Turn(conversation.id, state="running", process=Alive())
+    turn.cancel = lambda: None
+    manager.turns[conversation.id] = turn
+    with pytest.raises(RuntimeError, match="still running"):
+        manager.remove(conversation.id)
+    assert store.get(conversation.id) is not None
 
 
 def test_concurrent_policy_change_cannot_cross_publication_guard(coding):

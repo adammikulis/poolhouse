@@ -86,9 +86,30 @@
         if (!challenge.ok) throw Error(challenge.error || 'Could not open folder selection.');
         const result = await window.__TAURI__.core.invoke('choose_coding_project', {requestId:challenge.request_id, nonce:challenge.nonce});
         if (!current()) return;
+        if (result?.purpose !== 'coding-project') throw Error('Folder selection did not finish.');
         if (result?.status === 'cancelled') { note.textContent = 'Folder selection cancelled.'; return; }
-        if (result?.status === 'needs-project') throw Error('Choose a folder containing a Git repository.');
-        if (result?.purpose !== 'coding-project' || result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
+        if (result?.status === 'needs-project' && result.project) {
+          note.replaceChildren(document.createTextNode(`Create a project in ${result.project.title}? `));
+          const create = el('button', {type:'button'}, 'Create project');
+          create.onclick = async () => {
+            try {
+              create.disabled = true;
+              const made = await M.api('/ui/setup/projects/create', {method:'POST', body:JSON.stringify({candidate_id:result.project.id})});
+              if (!current()) return;
+              if (!made.ok || made.selected !== true || !made.project) throw Error(made.error || 'The selected folder changed. Choose it again.');
+              const projects = await M.api('/ui/projects');
+              if (!current()) return;
+              this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+              this.projects(made.project.id);
+              if (!this.project.value) throw Error('The new project is unavailable. Choose it again.');
+              note.textContent = `Selected ${made.project.title}.`;
+              this.readiness(); this.chat.saveSettings();
+            } catch (error) { if (current()) note.textContent = error.message; }
+          };
+          note.append(create);
+          return;
+        }
+        if (result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
         const projects = await M.api('/ui/projects');
         if (!current()) return;
         this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
