@@ -80,6 +80,23 @@ def test_retained_root_replacement_invalidates_publication(coding, tmp_path):
         pytest.fail("replaced root published")
 
 
+def test_replaced_root_is_refused_at_harness_spawn(coding, tmp_path):
+    store, conversation, _ = coding
+    project = tmp_path / "selected"
+    project.mkdir()
+    info = project.stat()
+    identity = (info.st_dev, info.st_ino)
+    project.rename(tmp_path / "original")
+    project.mkdir()
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a harness ran in the replacement folder")
+    with pytest.raises(ValueError, match="selected project changed"):
+        coding_turns.Manager(store)._process(coding_turns.Turn(conversation.id), Direct(),
+            (tmp_path, "pi", "inspect", str(project), identity))
+
+
 def test_concurrent_policy_change_cannot_cross_publication_guard(coding):
     store, conversation, expected = coding
     attempted, finished = threading.Event(), threading.Event()
