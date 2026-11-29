@@ -44,6 +44,15 @@ fn only_local_person_can_ask_device_to_cosign() {
     let pool = poolhouse_node::gov::pool::GovPool::create(&node.dir, c.found_act()).unwrap();
     node.members = poolhouse_node::membership::Pool::governed(pool);
     assert!(node.owner_claim_draft(&device.token, &public(7), "owner", "key").is_err());
+    node.asking = poolhouse_node::lineage::Asking::of(&person, &poolhouse_node::lineage::Peer::none());
+    if poolhouse_node::lineage::ENFORCED { assert!(node.owner_claim_draft(&person, &public(7), "owner", "key").is_err()); }
+    if poolhouse_node::lineage::ENFORCED {
+        let holder = node.tokens.resolve(&person).unwrap().clone();
+        let sibling = node.tokens.issue(&holder.board, &holder.name, &[poolhouse_node::lineage::Anchor { pid: u32::MAX, start: 1 }]).unwrap();
+        node.asking = poolhouse_node::lineage::Asking::of(&sibling, &kit::me());
+        assert!(node.owner_claim_draft(&sibling, &public(7), "owner", "key").is_err());
+    }
+    node.asking = poolhouse_node::lineage::Asking::of(&person, &kit::me());
     let draft = node.owner_claim_draft(&person, &public(7), "owner", "key").unwrap();
     let mut entry = draft["entry"].clone();
     let bytes = poolhouse_node::fsutil::unhex(draft["acceptance_bytes"].as_str().unwrap()).unwrap();
