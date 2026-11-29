@@ -34,6 +34,7 @@ pub mod identity;
 mod review_supervisor;
 mod review_snapshot;
 mod review_manager;
+mod review_api;
 #[cfg(all(test, unix))]
 mod review_supervisor_tests;
 #[cfg(test)]

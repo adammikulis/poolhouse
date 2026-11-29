@@ -30,6 +30,8 @@ fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "project_add" | "source_add" => &["id", "kind", "path"],
         "project_list" => &[],
         "project_remove" => &["id"],
+        "reviewer_start" => &["branch", "commit", "task", "model"],
+        "reviewer_status" | "reviewer_cancel" => &["run"],
         "project_resolve" => &["path"],
         m => return crate::poolapi::params(m).or_else(|| crate::lease::rpc::params_for(m)).or_else(|| crate::sessions::params_for(m))
             .or_else(|| crate::claims::params_for(m)).or_else(|| crate::events::params_for(m)).or_else(|| crate::landing::params_for(m)).or_else(|| crate::notes::params_for(m))
@@ -239,6 +241,7 @@ fn dispatch(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "project_list" => Ok(json!(node.projects.all())),
         "project_remove" => project_remove(node, token, p),
         "project_resolve" => node.projects.resolve(str_of(p, "path")?).map(|p| json!({"board": p.id})),
+        "reviewer_start" | "reviewer_status" | "reviewer_cancel" => crate::review_api::call(node, method, board, token, p),
         m if crate::poolapi::handles(m) => crate::poolapi::dispatch(node, m, token, p),
         m if crate::lease::rpc::METHODS.contains(&m) => crate::lease::rpc::call(node, m, board, token, p),
         m if crate::sessions::METHODS.contains(&m) => crate::sessions::call(node, m, board, token, p, peer),

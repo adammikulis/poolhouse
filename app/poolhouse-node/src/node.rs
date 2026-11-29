@@ -98,6 +98,7 @@ pub struct Node {
     pub phone_port: u16,
     /// The exact local server owning this node; absent for library-only nodes.
     pub(crate) local_server: Weak<Mutex<Node>>,
+    pub(crate) reviewer: std::sync::Arc<crate::review_manager::ReviewManager>,
     /// The prompt of the operating system that the first key and the first phone need, and the one-time secret it makes (never a file).
     pub firsts: crate::presence::Firsts,
     /// The one-time code for a further phone that is waiting to be scanned, in memory only.
@@ -250,7 +251,7 @@ impl Node {
             dir: dir.into(), pool: String::new(), cert, members, services: crate::services::Services::new()?, persons: Persons::open(&dir.join("persons.json"))?,
             approvals: crate::approvals::Approvals::open(&dir.join("approvals.json"))?, answered: crate::approvals::answered::Answered::open(&dir.join("answered.json"))?,
             evidence: Box::new(crate::approvals::context::Unrecorded), phones: crate::phone::Phones::open(&dir.join("phones.json"))?,
-            phone_cert: crate::phone::cert::load_or_create(dir)?, phone_port: 0, local_server: Weak::new(), firsts: crate::presence::Firsts::new(crate::presence::default_presence()), offer: None, pusher: Box::new(crate::phone::push::NoPusher), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
+            phone_cert: crate::phone::cert::load_or_create(dir)?, phone_port: 0, local_server: Weak::new(), reviewer: std::sync::Arc::new(crate::review_manager::ReviewManager::new()), firsts: crate::presence::Firsts::new(crate::presence::default_presence()), offer: None, pusher: Box::new(crate::phone::push::NoPusher), device_trust: DeviceTrust::open(&dir.join("device_trust.json"))?, sharing: Sharing::open(&dir.join("sharing.json"))?, facts, key, custody, boards: BTreeMap::new(),
             tokens: Tokens::open(&dir.join("tokens.json"))?, links: Links::open(&dir.join("links.json"))?,
             projects: Projects::open(&dir.join("projects.json"))?, leases: Leases::open(dir, activity.clone())?, rates: Rates::default(), board_grace_ms: writes.board_grace_s * 1000, writes, log_bounds: crate::logbounds::Bounds::default(), log_rotate_percent: crate::logbounds::ROTATE_PERCENT, asking: Asking::default(),
             stop: Arc::new(AtomicBool::new(false)), started: Instant::now(), folds: 0,
@@ -270,6 +271,11 @@ impl Node {
                 if valid_name(&id) {
                     node.host(&id)?;
                 }
+            }
+        }
+        for board in node.boards.keys().cloned().collect::<Vec<_>>() {
+            if crate::review_runs::recover(&mut node, &board).is_err() {
+                eprintln!("node: review-run recovery unavailable for a board");
             }
         }
         for lease in node.leases.table.leases.clone() {

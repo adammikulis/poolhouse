@@ -24,6 +24,7 @@ pub(crate) struct ReviewSpec {
 
 #[derive(Debug)]
 pub(crate) enum ReviewEvent {
+    Preparing { id: String, base: String, incarnation: String, proceed: std::sync::mpsc::SyncSender<bool> },
     Running { id: String, base: String, incarnation: String },
     Proposed { id: String, base: String, head: String, result: Value },
     Failed { id: String, reason: String },
@@ -32,6 +33,7 @@ pub(crate) enum ReviewEvent {
 
 struct Control {
     stopped: AtomicBool,
+    terminal: AtomicBool,
     cancel: Mutex<Option<ReviewCancel>>,
 }
 
@@ -46,7 +48,7 @@ impl ReviewManager {
         if !crate::row::valid_name(&spec.id) || !crate::row::valid_name(&spec.board) || !full_sha(&spec.head) {
             return Err(Error::Invalid("review run needs valid identifiers and a full head commit".into()));
         }
-        let control = Arc::new(Control { stopped: AtomicBool::new(false), cancel: Mutex::new(None) });
+        let control = Arc::new(Control { stopped: AtomicBool::new(false), terminal: AtomicBool::new(false), cancel: Mutex::new(None) });
         let mut active = self.active.lock().map_err(|_| Error::Damaged("review manager was poisoned".into()))?;
         if active.contains_key(&spec.id) { return Err(Error::Denied("review run is already active".into())); }
         active.insert(spec.id.clone(), control.clone());
@@ -62,6 +64,7 @@ impl ReviewManager {
                         Err(error) => ReviewEvent::Failed { id: spec.id.clone(), reason: error.to_string() },
                     }
                 };
+                control.terminal.store(true, Ordering::SeqCst);
                 let _ = events.send(event);
             }
             if let Ok(mut active) = manager.active.lock() { active.remove(&spec.id); }
@@ -76,6 +79,7 @@ impl ReviewManager {
         let control = self.active.lock().map_err(|_| Error::Damaged("review manager was poisoned".into()))?.get(id).cloned();
         let Some(control) = control else { return Ok(false) };
         let guard = control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))?;
+        if control.terminal.load(Ordering::SeqCst) { return Ok(false); }
         control.stopped.store(true, Ordering::SeqCst);
         let cancel = guard.clone();
         drop(guard);
@@ -93,6 +97,13 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
     if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
     let base = snapshot.base().to_string();
     let incarnation = crate::fsutil::random_hex(16)?;
+    let (proceed, decision) = std::sync::mpsc::sync_channel(1);
+    events.send(ReviewEvent::Preparing { id: spec.id.clone(), base: base.clone(), incarnation: incarnation.clone(), proceed })
+        .map_err(|_| Error::Denied("the review record receiver stopped".into()))?;
+    if !matches!(decision.recv_timeout(std::time::Duration::from_secs(30)), Ok(true))
+        || control.stopped.load(Ordering::SeqCst) {
+        return Err(Error::Denied("review preparation was not authorized".into()));
+    }
     let mut launch = Launch::new(python.as_os_str()).args(["-I", "-m", "poolhouse", "review-worker"]).cwd(snapshot.path());
     for key in ["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL"] {
         if let Some(value) = std::env::var_os(key) { launch.env.push((key.into(), Some(value))); }
