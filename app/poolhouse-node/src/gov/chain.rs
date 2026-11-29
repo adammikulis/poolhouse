@@ -258,15 +258,19 @@ fn check(act: &Act, signed: &[String], body: &Body, s: &EpochState, pool: &str) 
     let c = &s.charter;
     if let Body::OwnerEnroll(add) = body {
         let Some(founder) = c.device_founder.as_ref() else { return Check::Void("only a device-founded pool has an owner enrollment".into()) };
-        if s.n != 1 || !c.admins.is_empty() || add.entry.key != founder.owner_public || add.entry.role != Role::Admin {
+        if s.n != 1 || !c.admins.is_empty() || (!founder.owner_public.is_empty() && add.entry.key != founder.owner_public) || add.entry.role != Role::Admin {
             return Check::Void("the founding owner alone can establish the first admin".into());
+        }
+        if c.first.device().and_then(|(der, _)| crate::cert::device_public(&der).ok()).is_some_and(|key| crate::fsutil::hex(&key) == add.entry.key) {
+            return Check::Void("the admission device cannot be its own owner".into());
         }
         if let Some(why) = check_add(add, s, pool) { return why; }
         let mut next = c.clone();
         next.admins.push(add.entry.clone());
         if next.check_numbers().is_err() { return Check::Void("the owner key must meet the pool's governance floors and thresholds".into()); }
-        return if signed.iter().any(|key| key == &founder.owner_public) {
-            Check::Ok(vec![founder.owner_public.clone()])
+        let device_signed = c.first.device().is_some_and(|(_, fingerprint)| act.device_keys().contains(&fingerprint.as_str()));
+        return if signed.iter().any(|key| key == &add.entry.key) && (!founder.owner_public.is_empty() || device_signed) {
+            Check::Ok(vec![add.entry.key.clone()])
         } else {
             Check::Short(0, 1, "the founding owner must sign the enrollment".into())
         };

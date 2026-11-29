@@ -13,7 +13,7 @@ use super::charter::{Charter, Mode, Unit};
 use super::WINDOW_AWAKE_MS;
 use super::keys::{valid_public, AdminKey, Level, Role};
 
-/// How a device came in: `found` (the first device of a pool), `join-code`, `open`, `tap`, `delegate`, `handoff`.
+/// How a device came in: `found` (the first device of a pool), `join-code`, `open`, `tap`, `admission signer`, `handoff`.
 pub const HOW: [&str; 6] = ["found", "join-code", "open", "tap", "delegate", "handoff"];
 const MOST_CUT: usize = 256;
 /// The most logs one removal names.
@@ -160,8 +160,8 @@ pub enum Body {
     SetMode(SetMode),
     SetFloors(Floors),
     RecoveryReplace(Add),
-    Delegate(Device),
-    DelegateEnd(Device),
+    AdmissionSigner(Device),
+    AdmissionSignerEnd(Device),
     /// The person's yes for one join window: the device may admit one new device that proves the window's code, for the length the person was shown.
     Window(Open),
 }
@@ -230,8 +230,8 @@ pub fn parse(act: &Act) -> Result<Body> {
             check_device(&d)?;
             match act.kind.as_str() {
                 "leave" => Body::Leave(d),
-                "delegate" => Body::Delegate(d),
-                _ => Body::DelegateEnd(d),
+                "delegate" => Body::AdmissionSigner(d),
+                _ => Body::AdmissionSignerEnd(d),
             }
         }
         "window" => {

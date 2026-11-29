@@ -57,7 +57,7 @@ def governance(raw: object) -> dict:
         raise errors.Error("The pool node returned an invalid governance state.")
     mode = raw.get("mode")
     governed_fields = {"name", "epoch", "charter_hash", "admins", "floors", "approved_from", "thresholds", "holds",
-                       "pending", "dispute", "waiting_for_signers", "delegates", "refused"}
+                       "pending", "dispute", "waiting_for_signers", "admission_signers", "refused"}
     if mode == "unfounded":
         valid = ({"mode", "say"} <= raw.keys() and not governed_fields.intersection(raw)
                  and isinstance(raw.get("say"), str) and bool(raw["say"].strip()))
@@ -74,7 +74,7 @@ def governance(raw: object) -> dict:
                  and isinstance(raw.get("thresholds"), dict) and isinstance(raw.get("holds"), dict)
                  and (raw.get("pending") is None or isinstance(raw["pending"], dict))
                  and (dispute is None or (isinstance(dispute, dict) and isinstance(dispute.get("say"), str) and bool(dispute["say"].strip())))
-                 and all(isinstance(raw.get(key), list) for key in ("waiting_for_signers", "delegates", "refused")))
+                 and all(isinstance(raw.get(key), list) for key in ("waiting_for_signers", "admission_signers", "refused")))
     else:
         valid = False
     if not valid:

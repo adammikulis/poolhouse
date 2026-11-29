@@ -41,8 +41,8 @@ pub fn shown_whole(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= MOST_NAME && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-'))
 }
 
-/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending a delegate), `Sensitive` (a removal, admitting a device,
-/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or delegate).
+/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending a admission_signer), `Sensitive` (a removal, admitting a device,
+/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or admission_signer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Routine,
@@ -151,8 +151,9 @@ pub struct First {
     pub cert: String,
     pub name: String,
     /// Whether the keys that accepted the charter let this device admit devices for thirty days without asking them again: the founding
-    /// computer's delegate, which the one answer to the founding card gives.
-    pub delegate: bool,
+    /// computer's admission_signer, which the one answer to the founding card gives.
+    #[serde(rename = "delegate")]
+    pub admission_signer: bool,
 }
 
 /// The longest name a device carries in a charter.
@@ -161,12 +162,12 @@ pub const MOST_DEVICE_NAME: usize = 40;
 impl First {
     /// The first device of the device whose certificate is ``der``, called ``name``.
     pub fn of(der: &[u8], name: &str) -> First {
-        First { cert: crate::fsutil::hex(der), name: name.chars().filter(|c| !c.is_control()).take(MOST_DEVICE_NAME).collect(), delegate: false }
+        First { cert: crate::fsutil::hex(der), name: name.chars().filter(|c| !c.is_control()).take(MOST_DEVICE_NAME).collect(), admission_signer: false }
     }
 
-    /// This first device, with the founding computer's thirty days as a delegate.
-    pub fn delegating(mut self) -> First {
-        self.delegate = true;
+    /// This first device, with the founding computer's thirty days as a admission_signer.
+    pub fn admission_signer_enabled(mut self) -> First {
+        self.admission_signer = true;
         self
     }
 
@@ -341,7 +342,7 @@ impl Charter {
         self.counted(Some(class), keys)
     }
 
-    /// Like `count`, keys below every floor included: only the end of a delegate is signed by them.
+    /// Like `count`, keys below every floor included: only the end of a admission_signer is signed by them.
     pub fn count_any(&self, keys: &[&str]) -> usize {
         self.counted(None, keys)
     }
@@ -375,7 +376,7 @@ impl Charter {
         }
         self.first.check()?;
         if let Some(founder) = &self.device_founder {
-            if !self.admins.is_empty() || !super::keys::valid_public(&founder.owner_public) || !founder.nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || founder.nonce.len() != 32 || self.thresholds != Thresholds::default() || self.holds != Holds::default() || self.floors != Floors::default() || self.recover_delay_days != 7 {
+            if !self.admins.is_empty() || (!founder.owner_public.is_empty() && !super::keys::valid_public(&founder.owner_public)) || !founder.nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || founder.nonce.len() != 32 || self.thresholds != Thresholds::default() || self.holds != Holds::default() || self.floors != Floors::default() || self.recover_delay_days != 7 {
                 return bad("a device-founded pool names one owner key and no administrators");
             }
             let (der, _) = self.first.device().ok_or_else(|| Error::Invalid("invalid founding device".into()))?;
@@ -429,7 +430,7 @@ impl Charter {
             if self.holds_level(Level::Computer) {
                 return bad(TYPED_FLOORS_WITH_COUNTING_KEY);
             }
-            if self.first.delegate {
+            if self.first.admission_signer {
                 return bad("a pool approved by a typed yes does not let any device admit others without asking");
             }
         }

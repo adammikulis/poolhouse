@@ -308,15 +308,15 @@ fn a_pool_of_weak_keys_alone_is_refused_at_founding() {
 }
 
 #[test]
-fn a_weak_key_may_end_a_delegate_and_nothing_else() {
+fn a_weak_key_may_end_a_admission_signer_and_nothing_else() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann"), weak(B, "ann")], Policy::Secure);
     let laptop = ident(10);
     put_admit(&mut g, &laptop, &[A]);
     put(&mut g, "delegate", json!({"fingerprint": laptop.fingerprint()}), &[A]);
     advance(&mut g, HELD);
-    assert!(g.state().roster.delegates.contains_key(&laptop.fingerprint()));
+    assert!(g.state().roster.admission_signers.contains_key(&laptop.fingerprint()));
     assert_eq!(put(&mut g, "delegate_end", json!({"fingerprint": laptop.fingerprint()}), &[B]), Ingest::Accepted);
-    assert!(!g.state().roster.delegates.contains_key(&laptop.fingerprint()), "a reduction of power needs no key at a floor");
+    assert!(!g.state().roster.admission_signers.contains_key(&laptop.fingerprint()), "a reduction of power needs no key at a floor");
 }
 
 // -- the recovery key --------------------------------------------------------------------------------------------------
