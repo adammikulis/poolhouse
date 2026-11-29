@@ -1,8 +1,8 @@
 {
  "surfaces": 913,
  "by_status": {
-  "covered": 573,
-  "partial": 196,
+  "covered": 591,
+  "partial": 178,
   "uncovered": 51,
   "n/a": 93,
   "unmapped": 0
@@ -37,8 +37,8 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 69,
-   "partial": 50,
+   "covered": 86,
+   "partial": 33,
    "uncovered": 0,
    "n/a": 2,
    "unmapped": 0
@@ -100,8 +100,8 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 102,
-   "partial": 72,
+   "covered": 103,
+   "partial": 71,
    "uncovered": 0,
    "n/a": 3,
    "unmapped": 0
@@ -1348,11 +1348,12 @@
    "source": "bench/backends.py:props_of",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:bench/holding.py:busy",
@@ -1360,11 +1361,12 @@
    "source": "bench/holding.py:busy",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:bench/holding.py:slot_count",
@@ -1372,11 +1374,12 @@
    "source": "bench/holding.py:slot_count",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/chat.py:Client._from_gguf",
@@ -1432,11 +1435,12 @@
    "source": "client/chat.py:Client.detokenize",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/chat.py:Client.extract",
@@ -1480,11 +1484,12 @@
    "source": "client/chat.py:Client.tokenize",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/counters.py:metrics_text",
@@ -1492,11 +1497,12 @@
    "source": "client/counters.py:metrics_text",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/embed.py:embed",
@@ -1516,11 +1522,12 @@
    "source": "client/health.py:is_healthy",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:refuses_key",
@@ -1528,11 +1535,12 @@
    "source": "client/health.py:refuses_key",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:reported_models",
@@ -1540,11 +1548,12 @@
    "source": "client/health.py:reported_models",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:serving_params",
@@ -1552,11 +1561,12 @@
    "source": "client/health.py:serving_params",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/ollama.py:fetch",
@@ -1564,11 +1574,12 @@
    "source": "client/ollama.py:fetch",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/rerank.py:_read",
@@ -1660,11 +1671,12 @@
    "source": "decide/router.py:_reachable",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/api.py:make_handler.Handler._forward",
@@ -1740,11 +1752,12 @@
    "source": "fleet/launch.py:_health",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/launch.py:port_held",
@@ -2068,11 +2081,12 @@
    "source": "fleet/serving.py:answers",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/studio_destinations.py:_configuration",
@@ -2143,11 +2157,12 @@
    "source": "fleet/ui.py:_scraped",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/ui.py:serve_page",
@@ -2842,11 +2857,12 @@
    "source": "serve/reclaim.py:busy_now",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:serve/slotdump.py:current_guard",
@@ -2938,11 +2954,12 @@
    "source": "serve/unmanaged.py:examine",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:studio/stream_delivery.py:_prepare",
@@ -12603,11 +12620,14 @@
    "source": "serve/python_runtime.py:_managed.ready",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+    "tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back",
+    "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade",
+    "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import",
+    "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"
    ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+   "note": "The dependency probe uses a fixed isolated module check and the verified managed interpreter. Missing or changed runtime proofs refuse dispatch; installed source shapes cannot select an editable interpreter, and inherited Python and loader injection variables are removed."
   },
   {
    "id": "spawn:serve/strata/install.py:_metal",

@@ -441,16 +441,32 @@ class TestThePoolView:
 
 # -- chat --------------------------------------------------------------------------------
 class TestTheChatView:
+    @pytest.fixture(autouse=True)
+    def agent_runtime_loaded(self):
+        """The first read of the serving models in a process loads the agent runtime, which takes seconds: it is
+        loaded before a page waits on that read, so no test's outcome depends on which test ran first."""
+        from poolhouse import agent_dependency
+
+        agent_dependency.problem()
+
     def test_with_nothing_serving_it_says_where_to_start_one(self, joined, open_page):
         page, errors = open_page(joined, cookie=joined.cookie)
+        sent = []
+        page.on("request", lambda r: sent.append(r.url) if r.method == "POST" and r.url.endswith("/ui/chat") else None)
         page.wait_for_selector("#pool:not([hidden])")
         page.click(RAIL["Chat"])
+        # the composer appears once the screen has read which models are serving; every check below is of that drawn screen
+        pw.expect(page.locator("#chat-askrow")).to_be_visible()
         page.locator("#conversation-choose-model").click()
         picker = page.get_by_role("dialog", name="Choose a model or workspace agent")
         pw.expect(picker.get_by_text("No chat models are available yet.", exact=True)).to_be_visible()
         pw.expect(picker.get_by_role("button", name="Add New Model (Model Library)")).to_be_visible()
-        assert page.locator("#chat-askrow").is_hidden()
-        pw.expect(page.locator("#chat-send")).to_be_hidden()
+        picker.get_by_role("button", name="Close", exact=True).click()
+        page.locator("#ask").fill("hello")
+        pw.expect(page.locator("#chat-send")).to_be_disabled()
+        page.locator("#ask").press("Enter")
+        page.wait_for_timeout(200)
+        assert page.locator("#ask").input_value().strip() == "hello" and not sent
         assert not errors
 
     def test_a_kept_conversation_is_listed_and_opens(self, governed, joined, open_page):  # noqa: F811
