@@ -400,6 +400,7 @@ def test_first_workspace_command_registers_native_root_without_hook_or_settings(
     actor = session.connect(client=node.client)
     assert actor.whoami().parent == ''
     assert actor.whoami().harness == 'codex'
+    assert actor.whoami().provisional
     assert session.connect(client=node.client).name == actor.name
     assert {who.name for who in actor.agents(True)} == before | {actor.name}
     assert not (native_home / 'config.toml').exists()
@@ -501,3 +502,34 @@ def test_native_child_needs_its_live_registered_parent_without_creating_another_
     with pytest.raises(session.Denied, match='native parent'):
         session.connect(client=node.client)
     assert observer.agents(True) == before
+
+
+def test_automatically_inferred_root_can_work_but_cannot_claim_independent_review(node):
+    actor = session.connect(client=node.client)
+    assert actor.whoami().provisional
+    with pytest.raises(session.Denied, match='provisional'):
+        actor.call('land_review', branch='review/scratch', sha='a' * 40, verdict='accept')
+    assert actor.whoami().provisional
+
+
+def test_provisional_parent_cannot_launder_a_child_into_independent_review(node):
+    root = session.connect(client=node.client)
+    assert root.whoami().provisional
+    made = root.register(session.Native('', 'codex', IDS['new-child']))
+    child = session.Session(node.client, node.board, made.token, made.name)
+    assert child.whoami().parent == root.name and child.whoami().provisional
+    with pytest.raises(session.Denied, match='provisional'):
+        child.call('land_review', branch='review/scratch', sha='a' * 40, verdict='accept')
+
+
+def test_only_an_established_authenticated_parent_can_confirm_inferred_child_parentage(node, monkeypatch):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['new-child'], IDS['native-root'], source='cli')
+    trusted = session.register(node.client, node.board, session.Native('', 'codex', IDS['new-child']))
+    parent = session.Session(node.client, node.board, trusted.token, trusted.name)
+    header(native_home, IDS['child'], IDS['new-child'])
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['child'])
+    child = session.connect(client=node.client)
+    assert child.whoami().provisional
+    parent.register(session.Native('', 'codex', IDS['child']))
+    assert not child.whoami().provisional and child.whoami().parent == parent.name

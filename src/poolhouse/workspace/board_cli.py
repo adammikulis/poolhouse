@@ -179,13 +179,13 @@ def whoami(args: argparse.Namespace, s: Session) -> Any:
     """Who the token says you are; --model and --harness record what you say you run on."""
     a = s.whoami(clean_model(args.model) if args.model else "", clean_harness(args.harness))
     return {"id": a.name, "parent": a.parent, "board": s.board, "model": safe(a.model) or "unknown", "model_state": a.model_state,
-            "harness": a.harness}
+            "harness": a.harness, "provisional": a.provisional}
 
 
 def agents(args: argparse.Namespace, s: Session) -> Any:
     """Every live identity with its model, harness and whether it is a main session or a subagent."""
     return [{"id": a.name, "role": "agent", "parent": a.parent, "model": safe(a.model), "model_state": a.model_state,
-             "harness": a.harness, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
+             "harness": a.harness, "provisional": a.provisional, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
              **agent_display.describe(a)}
             for a in s.agents()]
 

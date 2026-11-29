@@ -94,6 +94,8 @@ class Agent:
     idle: bool = False
     person: bool = False
     """Whether the node marked this as the person's own session (`register_person`); no claim sets it."""
+    provisional: bool = False
+    """Whether inferred parentage is insufficient evidence of independent review standing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +157,7 @@ def _entry(raw: dict[str, Any]) -> Entry:
 def _agent(raw: dict[str, Any]) -> Agent:
     return Agent(raw["name"], raw["parent"], raw["family"], raw["model"], raw["model_state"], raw["harness"],
                  raw["retired"], raw["seen_ms"], raw.get("retired_reason", ""),
-                 bool(raw.get("idle", False)), bool(raw.get("person", False)))
+                 bool(raw.get("idle", False)), bool(raw.get("person", False)), bool(raw.get("provisional", False)))
 
 
 def _claim(raw: dict[str, Any], changed: bool = True) -> Claim:
@@ -592,7 +594,7 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
 def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
     """Resolve this actual Codex actor, registering native root or child on first explicit workspace use.
 
-    The node derives parentage from its own native record and checks the OS peer lineage. Hooks remain optional.
+    The node derives parentage from its own native record and checks the calling process lineage. Hooks remain optional.
     """
     try:
         name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])

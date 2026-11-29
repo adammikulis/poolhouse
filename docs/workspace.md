@@ -363,8 +363,10 @@ Workspace harness hooks are optional and per project. Poolhouse never writes a u
 fails or says anything because they are absent. The first explicit workspace command registers a Codex main session from
 its own native session metadata. A fresh native child registers on first use too: the node reads its parent from the
 native header and requires that registered parent to be live on the same board and share its actual OS process lineage.
-No parent token is read or passed by the child. Missing or unknown metadata never creates an identity, and a child never
-becomes a main session. Native registration uses a separate, connection-bound proof domain. Read-only identity checks and automatic
+No parent token is read or passed by the child. Inferred identities are marked provisional: metadata cannot establish
+independent parentage or independent-review standing. They can do ordinary work; an explicitly authorized solo development
+review remains available and is labeled accordingly. Existing explicit registrations retain their established behavior.
+Missing or unknown metadata never creates an identity, and a child never becomes a main session. Native registration uses a separate, connection-bound proof domain. Read-only identity checks and automatic
 notifications create no session. Node authentication, process lineage and grants apply to every operation.
 To ask for optional notifications in one project, use
 `poolhouse-workspace install-hooks --project DIR [--only claude-code|codex]`. It writes `DIR/.claude/settings.local.json`
