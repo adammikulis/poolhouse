@@ -596,6 +596,9 @@ fn sponsors(node: &mut Node, board: &str, actor: &str, t: &Task, method: &str, p
 
 fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
+    if method == "task_record" && text(p, "kind") == "review_run" {
+        return denied("review run records are written by the node");
+    }
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
     if !(landing_hand(node, board, &actor, &t)? || sponsors(node, board, &actor, &t, method, p)?) {

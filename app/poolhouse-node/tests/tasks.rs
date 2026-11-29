@@ -938,3 +938,15 @@ fn task_scopes_are_fenced_by_run_and_preserve_earlier_checkouts() {
     assert_eq!(view["scopes"][0]["scope"]["project"], "/old");
     assert_eq!(view["scopes"][0]["disposition"], "preserved");
 }
+
+#[test]
+fn task_worker_cannot_forge_a_node_review_run_record() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    ok(claim(&mut n, &t, &task, &a));
+    let fake = json!({"task":task,"kind":"review_run","rid":"forged","record":{"state":"accepted"}});
+    assert_eq!(code(&req(&mut n, "task_record", "demo", &t.kid.1, fake)), "denied");
+}
