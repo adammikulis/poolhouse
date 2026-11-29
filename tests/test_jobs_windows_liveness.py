@@ -10,6 +10,28 @@ import pytest
 from poolhouse import jobs, win32
 
 
+@pytest.mark.skipif(os.name != "nt", reason="native Windows process wait state")
+def test_exited_process_with_code_259_is_not_alive_while_its_handle_is_kept():
+    # Retain the native process handle after waiting: the exited process object still exists.
+    with subprocess.Popen([sys.executable, "-c", "raise SystemExit(259)"],
+                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) as child:
+        assert child.wait(timeout=10) == 259
+        assert not win32.process_alive(child.pid)
+        assert jobs.ended(child.pid)
+
+
+def test_an_unavailable_wait_state_is_not_reported_as_a_dead_process(monkeypatch):
+    closed = []
+    kernel = types.SimpleNamespace(OpenProcess=lambda *_args: 7,
+                                   WaitForSingleObject=lambda *_args: 0xFFFFFFFF,
+                                   CloseHandle=closed.append)
+    monkeypatch.setattr(win32, "_k32", lambda: kernel)
+    monkeypatch.setattr(win32, "_last_error", lambda: 6)
+    with pytest.raises(OSError, match="cannot inspect process wait state"):
+        win32.process_alive(4711)
+    assert closed == [7]
+
+
 @pytest.mark.parametrize("alive", [False, True])
 def test_windows_liveness_uses_the_native_probe_without_signaling(monkeypatch, alive):
     def no_signal(*_args):
