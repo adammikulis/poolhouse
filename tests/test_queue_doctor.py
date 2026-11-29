@@ -171,3 +171,37 @@ def test_the_pass_survives_a_broken_jobs_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(queue_doctor, "jobs_of", lambda root: (_ for _ in ()).throw(OSError("no store")))
     said = []
     assert queue_doctor.mend(tmp_path, said.append) == [] and said
+
+
+def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
+    from poolhouse.serve import process as processes
+
+    class StaleNode:
+        pid = 81234
+
+        def parents(self):
+            return []
+
+        def parent(self):
+            return None
+
+        def terminate(self):
+            raise AssertionError("signalled unrelated test node")
+
+    row = {"pid": StaleNode.pid, "cmdline": ["/tmp/pytest-of-someone/run/poolhouse-node", "run", "--state", "/tmp/state"],
+           "create_time": 1.0}
+    monkeypatch.setattr(queue_doctor, "jobs_of", lambda root: testjobs.Jobs(tmp_path / "store"))
+    monkeypatch.setattr(processes, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
+    assert queue_doctor.check(tmp_path) == []
+
+
+def test_runner_reappearing_during_sweep_is_not_signalled(tmp_path, monkeypatch):
+    jobs = testjobs.Jobs(tmp_path)
+    name = job(tmp_path, "race", created=time.time(), log_age=1, process=None)
+    status = jobs.read(name)
+    jobs.write(name, "status.json", {**status, "pid": 42, "started": 1})
+    checks = iter([False, True, True])
+    monkeypatch.setattr(storage, "alive", lambda *args: next(checks))
+    monkeypatch.setattr(testjobs, "end_group", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("signalled unowned process")), raising=False)
+    assert queue_doctor.sweep(jobs) == []
+    assert jobs.read(name)["state"] == "running"
