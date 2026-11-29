@@ -119,7 +119,7 @@ fn eligible(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Re
 /// Whether ``who`` may judge the work of ``t`` under ``mode``: never its worker; the person, or any member in open
 /// mode, or a designated reviewer or the maker who is the worker's parent in strict mode.
 fn qualifies(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Result<bool> {
-    if who == t.worker {
+    if node.host(board)?.names.line_of(who).contains(&t.worker) {
         return Ok(false);
     }
     if mode == "open" || t.list("reviewers").iter().any(|r| r == who) || who == t.by && parent_of(node, board, &t.worker)? == who {

@@ -903,3 +903,14 @@ fn worker_interrupts_only_its_own_current_run() {
     assert_eq!(code(&req(&mut n, "task_interrupt_run", "demo", &t.kid.1, wrong)), "denied");
     assert_eq!(ok(req(&mut n, "task_interrupt_run", "demo", &t.kid.1, args))["state"], "queued");
 }
+
+#[test]
+fn a_workers_child_cannot_review_its_proposal() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let child = ok(req(&mut n, "register", "demo", &t.kid.1, json!({"model":"qwen3", "harness":"pi", "session":"child"})));
+    let task = proposed(&mut n, &t, "child-review");
+    assert_eq!(code(&judge(&mut n, child["token"].as_str().unwrap(), &task, accepted())), "denied");
+    assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
+}
