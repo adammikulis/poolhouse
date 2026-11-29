@@ -25,12 +25,15 @@ BUILD_SECONDS = 300.0
 
 
 class Rules(NamedTuple):
-    """The fence as the program writes it: ``after`` every profile it is asked for, and the filters of what it refuses to ``reads`` and to
-    ``writes``, for the file operations a profile names. ``predicate`` is the one the program reads the system log by, outside the fence."""
+    """The fence as the program writes it: ``after`` every profile it is asked for, and the filters of what it refuses to ``reads``, to
+    ``writes``, to look at (``looks``) and to be told of ``processes``, for the operations a profile names. ``predicate`` is the one the
+    program reads the system log by, outside the fence."""
 
     after: str
     reads: str
     writes: str
+    looks: str
+    processes: str
     predicate: str
 
 
@@ -60,6 +63,7 @@ def build(folder: Path, readable: tuple[Path, Path], rules: Rules, *, flags: tup
     header.write_text("".join(_array(name, value) for name, value in (("SELF", str(program)), ("ROOT", root), ("TEMP", temporary),
                                                                      ("FOLDER", str(folder)), ("FENCE", rules.after),
                                                                      ("READS", rules.reads), ("WRITES", rules.writes),
+                                                                     ("LOOKS", rules.looks), ("PROCESSES", rules.processes),
                                                                      ("PREDICATE", rules.predicate))), encoding="ascii")
     for argv in ([COMPILER, "-O1", "-Wall", "-Wextra", *flags, "-include", str(header), "-o", str(program), str(SOURCE)],
                  [SIGNER, "--force", "--sign", "-", "--options", "runtime", str(program)]):

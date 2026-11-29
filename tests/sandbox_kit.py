@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import psutil
 import pytest
 
 from poolhouse import sandbox
@@ -423,8 +424,10 @@ def processes():
 
 def running(pid: int) -> bool:
     """Whether ``pid`` is a process that has not ended (one that has ended and not been waited for has)."""
-    state = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
-    return bool(state) and not state.startswith("Z")
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 def gone_pid() -> int:
