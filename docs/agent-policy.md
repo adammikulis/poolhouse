@@ -471,8 +471,8 @@ human").
   a token or runs a command per session: launchers and authenticated commands establish it. A subagent runs every
   workspace command with `--agent NAME` (the Bash guard refuses one that omits it) and every subagent prompt carries
   "You are the subagent NAME, spawned by PARENT. Run workspace commands with `--agent NAME`." Subagent briefs use the
-  actual parent identity. A main session runs them as itself, with no `--agent`; its name (family plus six characters,
-  for example `claude-6e1a2f`) comes from the SessionStart hook, and a shared harness name is refused. Commands:
+  actual parent identity. A main session runs them as itself, with no `--agent`; its neutral name (`agent-` plus six characters,
+  for example `agent-6e1a2f`) comes from the SessionStart hook, and a shared harness name is refused. Commands:
   `announce KIND TEXT`, `inbox`, `send TO KIND TEXT`, `thread SEQ`, `claim KIND KEY`, `who KIND KEY`.
 - **Nobody acts as someone else.** Every agent, helper and person is its own identity and posts, claims and is recorded
   as itself; no agent borrows its parent's, a person's or another agent's name, credential or authority, or selects

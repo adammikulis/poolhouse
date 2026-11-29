@@ -77,6 +77,8 @@ def test_the_spawning_leads_verdict_is_recorded_commented_and_set_on_the_head_co
     assert comment[:2] == ("COMMENT", "pr/12")
     body = comment[2]
     assert world.head in body and word in body and world.lead.name in body and "Read the diff" in body
+    identity = world.node.session(world.lead).whoami()
+    assert f"model {identity.model}; harness {identity.harness}" in body
     assert status[:2] == ("POST", "repos/{owner}/{repo}/statuses/" + world.head)
     sent = json.loads(status[2])
     assert sent["state"] == state and sent["context"] == "lead-review" and world.lead.name in sent["description"]
