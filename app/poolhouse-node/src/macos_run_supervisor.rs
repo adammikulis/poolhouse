@@ -33,13 +33,16 @@ pub fn helper_main() -> io::Result<()> {
     if size > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidData, "launch request too large")); }
     let mut data = vec![0; size]; input.read_exact(&mut data)?;
     let request: Request = serde_json::from_slice(&data)?;
+    // This pins the helper-selected directory only; node scope binding remains open.
+    if !Path::new(&request.cwd).is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute working directory required")); }
+    let cwd = std::fs::File::open(&request.cwd)?;
     // No child is started until the node sends the explicit authorization.
     use std::os::fd::FromRawFd;
     let mut control = unsafe { std::os::unix::net::UnixStream::from_raw_fd(2) };
     let mut authorization = [0]; control.read_exact(&mut authorization)?;
     if authorization != *b"S" { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid start authorization")); }
     let args: Vec<&str> = request.args.iter().map(String::as_str).collect();
-    let mut child = Run::spawn(Path::new(&request.program), &args, Path::new(&request.cwd))?;
+    let mut child = Run::spawn(Path::new(&request.program), &args, &cwd)?;
     let pid = child.id();
     let mut wire = io::stdout();
     wire.write_all(&4u32.to_be_bytes())?; wire.write_all(&pid.to_be_bytes())?; wire.flush()?;
