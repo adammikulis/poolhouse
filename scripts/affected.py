@@ -78,12 +78,12 @@ def index(root: Path) -> dict[str, str]:
     """Every importable module in the repo, dotted name to repo-relative path."""
     out: dict[str, str] = {}
     for base, _ in PACKAGE_ROOTS:
-        for path in sorted((root / base).rglob("*.py")):
+        for path in sorted(testprocess.checked((root / base).rglob("*.py"))):
             rel = path.relative_to(root).as_posix()
             name = module_of(rel)
             if name:
                 out[name] = rel
-    for path in sorted((root / "tests").glob("*.py")):
+    for path in sorted(testprocess.checked((root / "tests").glob("*.py"))):
         rel = path.relative_to(root).as_posix()
         out[module_of(rel) or path.stem] = rel
     return out
@@ -137,7 +137,7 @@ def reexports(root: Path, known: dict[str, str]) -> dict[tuple[str, str], str]:
     not only on the package that forwards it, so a change there reaches the importer in one step.
     """
     out: dict[tuple[str, str], str] = {}
-    for name, rel in known.items():
+    for name, rel in testprocess.checked(known.items()):
         if not rel.endswith("__init__.py"):
             continue
         try:
@@ -256,7 +256,7 @@ def graph(root: Path, known: dict[str, str], memo: dict[str, Raw] | None = None,
     edges: dict[str, set[str]] = {}
     forwards = reexports(root, known)
     used: dict[str, Raw] = {}
-    for name, rel in known.items():
+    for name, rel in testprocess.checked(known.items()):
         if name == "tests.conftest":
             edges[name] = set()
             continue

@@ -84,24 +84,27 @@ def _stamp(path: Path) -> tuple[str, int, int, int, int]:
 
 def file_sha(path: Path) -> str:
     """The sha256 of a file's bytes, memoised on size and modification time."""
+    testprocess.check_cancelled()
     marker = _stamp(path)
     if marker not in _hashes:
-        _hashes[marker] = sha(path.read_bytes())
+        _hashes[marker] = testprocess.file_digest(path)
     return _hashes[marker]
 
 
 def text_of(path: Path) -> str:
     """A file's text, memoised on size and modification time."""
     marker = _stamp(path)
+    testprocess.check_cancelled()
     if marker not in _texts:
         _texts[marker] = path.read_text(encoding="utf-8", errors="replace")
+    testprocess.check_cancelled()
     return _texts[marker]
 
 
 def dir_sha(path: Path, skip: frozenset[str] = frozenset()) -> str:
     """A digest of the names in a directory without caches and the ``skip`` names, or ``missing``."""
     try:
-        return sha("\n".join(sorted(p.name for p in path.iterdir()
+        return sha("\n".join(sorted(p.name for p in testprocess.checked(path.iterdir())
                                    if p.name not in IGNORED_NAMES and p.name not in skip and p.suffix != ".pyc")))
     except (FileNotFoundError, NotADirectoryError):
         return "missing"
@@ -116,7 +119,7 @@ def tree_digest(root: Path) -> str:
     """One digest of the code, documents and packaging in the repository, and of its HEAD commit."""
     rows = []
     for top in TREE_DIRS:
-        for path in sorted((root / top).rglob("*")):
+        for path in testprocess.checked(sorted(testprocess.checked((root / top).rglob("*")))):
             if path.is_file() and not IGNORED_NAMES.intersection(path.parts) and not (
                     top == "tests" and path.name.startswith("test_")):
                 rows.append(f"{path.relative_to(root).as_posix()} {file_sha(path)}")
@@ -250,10 +253,12 @@ class Closures:
 
     def imports(self, rel: str, module: str = "", is_package: bool = False) -> tuple[frozenset[str], bool]:
         """Read current bytes before reusing pure analysis; filesystem metadata never selects a hit."""
+        testprocess.check_cancelled()
         return self._analysis((self.root / rel).read_bytes(), module, is_package)
 
     def deps(self, name: str) -> tuple[frozenset[str], bool]:
         """The first-party modules ``name`` imports, and whether it imports one by a computed name."""
+        testprocess.check_cancelled()
         rel = self.known[name]
         key = ((self.root / rel).read_bytes(), name, rel.endswith("__init__.py"))
         if key not in self.edges:
@@ -284,6 +289,7 @@ class Closures:
                     seen.add(module)
                     todo.append(module)
         while todo:
+            testprocess.check_cancelled()
             name = todo.pop()
             found, here = self.deps(name)
             dynamic = dynamic or here or bool(DYNAMIC.search(text_of(self.root / self.known[name])))
@@ -464,13 +470,13 @@ def snapshot(root: Path) -> dict[str, tuple[int, int, int]] | None:
     None when the walk outlasts ``SNAPSHOT_BUDGET_S``."""
     found: dict[str, tuple[int, int, int]] = {}
     started = time.monotonic()
-    for folder, names, files in os.walk(root):
+    for folder, names, files in testprocess.checked(os.walk(root)):
         here = Path(folder).relative_to(root).as_posix()
         names[:] = [n for n in names if n not in IGNORED_NAMES
                     and (n if here == "." else f"{here}/{n}") not in SNAPSHOT_SKIP]
         if time.monotonic() - started > SNAPSHOT_BUDGET_S:
             return None
-        for name in files:
+        for name in testprocess.checked(files):
             if name.endswith(".pyc") or name.startswith(".testmondata") or name == ".DS_Store" or (
                     here == "." and name in RUNNER_OWNED):
                 continue
@@ -486,35 +492,35 @@ def manifest_holds(root: Path, manifest: dict, closures: Closures) -> str:
     """Empty when every recorded input still matches the checkout, else the first that does not."""
     if manifest.get("unobserved"):
         return "unobserved input"
-    for path, digest in manifest["files"].items():
+    for path, digest in testprocess.checked(manifest["files"].items()):
         try:
             if file_sha(root / path) != digest:
                 return f"changed: {path}"
         except OSError:
             return f"missing: {path}"
-    for path, fields in manifest.get("fd_stats", {}).items():
+    for path, fields in testprocess.checked(manifest.get("fd_stats", {}).items()):
         try:
             if not fields or facts.stat_fields((root / path).stat()) != fields:
                 return f"descriptor metadata changed: {path}"
         except OSError:
             return f"descriptor metadata unavailable: {path}"
-    for path in manifest.get("absent", ()):
+    for path in testprocess.checked(manifest.get("absent", ())):
         if (root / path).exists():
             return f"appeared: {path}"
-    for path, target in manifest.get("links", {}).items():
+    for path, target in testprocess.checked(manifest.get("links", {}).items()):
         try:
             if (root / path).readlink().as_posix() != target:
                 return f"link changed: {path}"
         except OSError:
             return f"link changed: {path}"
-    for path, digest in manifest["dirs"].items():
+    for path, digest in testprocess.checked(manifest["dirs"].items()):
         try:
             current = listing(root, path)
         except OSError as error:
             return f"listing unavailable (errno {error.errno})"
         if current != digest:
             return f"listing changed: {path}"
-    for name, digest in manifest["env"].items():
+    for name, digest in testprocess.checked(manifest["env"].items()):
         if env_digest(root, name) != digest:
             return f"environment changed: {name}"
     if manifest["tree"] and closures.tree() != manifest["tree"]:

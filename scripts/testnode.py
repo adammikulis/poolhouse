@@ -122,12 +122,13 @@ def sources(app: Path, *, existing_only: bool = True, members: tuple[str, ...] =
         raise BuildError(f"git did not run: {error}") from error
     if done.returncode:
         raise BuildError(f"the sources of {app} are listed by git, and it said: {done.stderr.strip()[-300:]}")
-    return sorted({name for name in done.stdout.split("\0") if name and (not existing_only or (app / name).is_file())})
+    return sorted({name for name in testprocess.checked(done.stdout.split("\0"))
+                   if name and (not existing_only or (app / name).is_file())})
 
 
 def digest(path: Path) -> str:
     """The SHA-256 of one file."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return testprocess.file_digest(path)
 
 
 def key_of(app: Path, files: list[str], toolchain: str, *, salts: tuple[str, ...] = ()) -> str:
@@ -160,29 +161,29 @@ def key_of(app: Path, files: list[str], toolchain: str, *, salts: tuple[str, ...
 
 def stage(app: Path, files: list[str], work: Path) -> None:
     """Make ``work`` hold exactly ``files`` of ``app``, rewriting only what differs so the compiler sees only real edits."""
-    for name in files:
+    for name in testprocess.checked(files):
         target = work / name
         if not target.is_file() or digest(target) != digest(app / name):
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(app / name, target)
+            testprocess.copy_file(app / name, target)
     wanted = set(files)
-    for found in [p for p in work.rglob("*") if p.is_file()]:
+    for found in (p for p in testprocess.checked(work.rglob("*")) if p.is_file()):
         if found.relative_to(work).as_posix() not in wanted:
             found.unlink()
 
 
 def stage_fixtures(repository: Path, work: Path) -> None:
     """Copy the repository files in ``FIXTURES`` beside the staged workspace, where the tests' compile-time includes look for them."""
-    for name in FIXTURES:
+    for name in testprocess.checked(FIXTURES):
         target = work / name
         if (repository / name).is_file() and (not target.is_file() or digest(target) != digest(repository / name)):
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(repository / name, target)
+            testprocess.copy_file(repository / name, target)
 
 
 def prune(base: Path, keep: str) -> None:
     """Remove the binaries nothing has asked for in ``IDLE_S`` seconds; one that goes while this looks is not an error."""
-    for folder in base.iterdir():
+    for folder in testprocess.checked(base.iterdir()):
         try:
             idle = len(folder.name) == KEY_LENGTH and folder.name != keep and time.time() - folder.stat().st_mtime > IDLE_S
         except FileNotFoundError:
@@ -220,13 +221,17 @@ def seeded(path: Path, *, lock: str = "", say: Callable[[str], None] = lambda _t
             return
         staging = path.parent / f".{path.name}.seed-{os.getpid()}"
         shutil.rmtree(staging, ignore_errors=True)
-        with not_written(Path(named) / lock if lock else None):
-            library = ctypes.CDLL(None, use_errno=True)
-            if library.clonefile(os.fsencode(source), os.fsencode(staging), 0) != 0:
-                say(f"test: {source} could not be cloned ({os.strerror(ctypes.get_errno())}); it is built instead")
-                shutil.rmtree(staging, ignore_errors=True)
-                return
-        staging.rename(path)
+        try:
+            with not_written(Path(named) / lock if lock else None):
+                testprocess.check_cancelled()
+                library = ctypes.CDLL(None, use_errno=True)
+                if library.clonefile(os.fsencode(source), os.fsencode(staging), 0) != 0:
+                    say(f"test: {source} could not be cloned ({os.strerror(ctypes.get_errno())}); it is built instead")
+                    return
+            testprocess.check_cancelled()
+            staging.rename(path)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 @contextlib.contextmanager
@@ -352,9 +357,13 @@ def ensure(root: Path, *, cache: Path | None = None, cargo: str = "",
                     staging = base / f".{key}.{os.getpid()}"
                     shutil.rmtree(staging, ignore_errors=True)
                     staging.mkdir()
-                    shutil.copy2(made, staging / node_binary.name())
-                    (staging / "key.json").write_text(json.dumps({"key": key, "toolchain": toolchain, "files": len(files)}))
-                    staging.rename(base / key)
+                    try:
+                        testprocess.copy_file(made, staging / node_binary.name())
+                        (staging / "key.json").write_text(json.dumps({"key": key, "toolchain": toolchain, "files": len(files)}))
+                        testprocess.check_cancelled()
+                        staging.rename(base / key)
+                    finally:
+                        shutil.rmtree(staging, ignore_errors=True)
     try:
         os.utime(base / key)
     except FileNotFoundError:  # another run pruned it between the look and the touch

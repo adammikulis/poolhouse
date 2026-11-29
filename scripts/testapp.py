@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import shutil
 import stat
 import tempfile
 from pathlib import Path
@@ -13,7 +12,7 @@ import testnode
 import testprocess
 import testswift
 
-from poolhouse.files import write_json, writing
+from poolhouse.files import write_json
 from poolhouse.lock import held
 
 ENV = 'DEV_TEST_APP_TESTS'
@@ -38,8 +37,7 @@ def regular(path):
 
 
 def checksum(path):
-    with path.open('rb') as source:
-        return hashlib.file_digest(source, 'sha256').hexdigest()
+    return testprocess.file_digest(path)
 
 
 def run(argv, work, environment):
@@ -95,9 +93,6 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
             argv = [testnode.tool('cargo'), 'test', '--no-run', '--locked', '--offline',
                     '-p', 'poolhouse-app', '--bin', 'poolhouse-app', '--message-format=json']
             made = executable(run(argv, build.staged, environment), build.target)
-            with writing(binary) as staged, made.open('rb') as source:
-                with staged.open('wb') as destination:
-                    shutil.copyfileobj(source, destination)
-                staged.chmod(0o700)
+            testprocess.copy_file(made, binary, mode=0o700)
             write_json(receipt, {'version': 1, 'key': key, 'sha256': checksum(binary)})
     return binary
