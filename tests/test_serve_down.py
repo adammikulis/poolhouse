@@ -278,8 +278,9 @@ def test_escalating_never_signals_a_process_the_record_was_not_written_for(tmp_p
     try:
         record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid, **of_another(sleeper, "started"))
         spec = ServerSpec(model=weights(tmp_path), port=port, context=4096, parallel=1, slot_save_path=str(tmp_path / "slots"))
+        other = ServerManager(machine.backend, state_file=lease_file())   # holds no child: it has only the record's number
         with grant.broker_grant(), contextlib.suppress(ServerFailed):
-            machine._escalate(spec, Growth(add_slots=1, timeout=20), Caller())
+            other._escalate(spec, Growth(add_slots=1, timeout=20), Caller())
         assert pid_exists(sleeper.pid), "an unrelated process was ended"
     finally:
         kill_process_tree(served)
