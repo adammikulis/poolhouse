@@ -434,7 +434,11 @@ server that does not say its slots' prompts (it does when started to save slots,
 never shown. "About how many" is the size of the conversation at the last step, and is left out after a compaction.
 **`follow NAME`** prints the whole record from the start, fenced as data, and goes on while the run does (`--once` prints what there is).
 **The page.** The web app's **Work > Delegates** view (`/ui/#delegates`) lists the runs and shows one run's timeline as it grows. Its routes
-(`/ui/delegates`, `/ui/delegates/NAME?after=N`) are read-only, behind the page's own sign-in, and answered to this computer alone.
+(`/ui/delegates`, `/ui/delegates/NAME?after=N`) are behind the page's own sign-in and answered to this computer alone. A POST of `{"text": ...}` to a running run is the owner's message to it:
+it is posted as the lead's session, reaches the delegate after its next tool call (or answers a question it is waiting on) headed
+`lead_bridge.FROM_OWNER` in place of the lead's line, and shows in the timeline as sent, then delivered. The label comes from the ids the app keeps
+in the run's `owner.json`; the same words inside any message are defused (`nudge_fence.clean`). A delegate process still running older code is given
+the message under its lead's line. An ended run cannot be steered.
 
 ### What the lead is told
 

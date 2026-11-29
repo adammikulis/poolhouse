@@ -17,6 +17,9 @@ delegates-view .delegate-now { margin:14px 0 4px; font-size:1.143rem; font-weigh
 delegates-view .delegate-tests { margin:0 0 12px; color:var(--muted); overflow-wrap:anywhere; }
 delegates-view .delegate-why { margin:0 0 12px; overflow-wrap:anywhere; white-space:pre-wrap; }
 delegates-view .delegate-empty { color:var(--muted); }
+delegates-view .delegate-steer { display:grid; gap:8px; margin:0 0 14px; } delegates-view .delegate-steer[hidden] { display:none; }
+delegates-view .delegate-steer textarea { box-sizing:border-box; width:100%; font-size:max(16px,1rem); resize:vertical; }
+delegates-view .delegate-steer button { justify-self:start; margin:0; } delegates-view .delegate-steer p { margin:0; }
 delegates-view .delegate-cards { margin-bottom:18px; overflow-wrap:anywhere; } delegates-view .delegate-cards summary { cursor:pointer; }
 delegates-view .delegate-cards ul { list-style:none; margin:12px 0 0; padding:0; } delegates-view .delegate-cards li { display:flex; gap:10px; align-items:baseline; border-top:1px solid var(--line); padding:9px 0; }
 delegates-view .delegate-detail dl { display:grid; grid-template-columns:110px minmax(0,1fr); gap:6px 8px; font-size:0.929rem; margin:12px 0; }
@@ -46,6 +49,13 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
       <p class="delegate-now" id="delegate-now"></p>
       <p class="delegate-tests" id="delegate-tests"></p>
       <p class="delegate-why" id="delegate-why" hidden></p>
+      <form class="delegate-steer" id="delegate-steer" hidden>
+        <label for="delegate-message">Message this agent</label>
+        <textarea id="delegate-message" rows="3" maxlength="4000" placeholder="It reads this after its next tool call"></textarea>
+        <button type="submit" id="delegate-send">Send</button>
+        <p class="status" id="delegate-send-status" role="status"></p>
+      </form>
+      <p class="delegate-empty" id="delegate-ended" hidden>This run has ended and cannot be steered.</p>
       <details id="delegate-about"><summary>Task and settings</summary><dl id="delegate-facts"></dl></details>
       <h3>Timeline</h3>
       <p class="delegate-empty" id="delegate-empty" hidden></p>
@@ -64,6 +74,8 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
  const named=e=>`${e.phase} pass${e.round?' '+e.round:''}, attempt ${e.attempt}`;
  /** Each kind of event as [tone, head, command or file, output or message, whether that is shown open]. Every value is text, never markup. */
  const SAID={
+  steer:e=>['warn','From you (owner): sent, waiting for its next tool call','',e.text,true],
+  steered:e=>['good','Your message was delivered to the agent'],
   run:e=>['quiet',`Run started for ${e.lead} on ${e.model} (${e.tier})`,'',e.task,false],
   state:e=>['quiet',`State: ${e.state}${e.detail?' · '+e.detail:''}`],
   model:e=>['quiet',`Model leased: ${e.file}, window ${e.window}`],
@@ -88,6 +100,9 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    this.heading=find('delegate-name');this.badge=find('delegate-state');this.now=find('delegate-now');this.tests=find('delegate-tests');
    this.facts=find('delegate-facts');this.timeline=find('delegate-timeline');this.buttons=new Map();this.selected='';this.next=0;
    this.why=find('delegate-why');this.empty=find('delegate-empty');this.about=find('delegate-about');
+   this.form=find('delegate-steer');this.message=find('delegate-message');this.sendStatus=find('delegate-send-status');this.ended=find('delegate-ended');
+   this.sent=new Map();this.drafts=new Map();
+   this.form.addEventListener('submit',event=>{event.preventDefault();this.steer();});
    W.route(this.host,'delegates',()=>this.load());
    this.timer=setInterval(()=>{if(!this.host.hidden&&!document.hidden)this.load();},2000);
   }
@@ -135,6 +150,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
   }
   choose(name){
    if(name===this.selected)return;
+   this.drafts.set(this.selected,this.message.value);this.message.value=this.drafts.get(name)||'';this.sendStatus.textContent='';this.sent.clear();
    this.selected=name;this.next=0;this.timeline.replaceChildren();this.card.hidden=true;this.factsKey='';
    this.empty.hidden=true;this.about.open=false;this.unrecorded=false;
    for(const [each,button] of this.buttons)button.node.setAttribute('aria-pressed',String(each===name));
@@ -148,9 +164,27 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
     this.paintRun(found.run);
     const atEnd=this.next>0&&window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-40;
     this.timeline.append(...found.events.map(event=>this.row(event)));
+    for(const event of found.events)this.delivery(event);
+    if(!found.run.live)for(const row of this.sent.values())row.querySelector('.delegate-head').textContent='From you (owner): not seen delivered before the run ended';
     this.next=found.next;more=found.more;
     if(atEnd&&found.events.length)this.timeline.lastElementChild?.scrollIntoView({block:'end'});
     if(!more)this.paintEmpty(found.run);
+   }
+  }
+  async steer(){
+   const name=this.selected,text=this.message.value.trim(),button=this.querySelector('#delegate-send');
+   if(!text||button.disabled)return;
+   button.disabled=true;this.sendStatus.textContent='Sending…';
+   try{await W.post(`/ui/delegates/${encodeURIComponent(name)}`,{text});this.drafts.delete(name);if(name===this.selected){this.message.value='';this.sendStatus.textContent='';}this.load();}
+   catch(error){W.status(this.sendStatus,error);}
+   finally{button.disabled=false;}
+  }
+  /** A message sent from here is delivered once the run records handing it over, or its tag shows in what a tool call returned to it. */
+  delivery(event){
+   if(event.kind==='steer'){this.sent.set(event.id,this.timeline.querySelector(`[data-message="${CSS.escape(String(event.id))}"]`));return;}
+   for(const [id,row] of this.sent){
+    if(!(event.kind==='steered'&&event.id===id)&&!(event.kind==='result'&&String(event.output||'').includes(`[poolhouse message ${id}]`)))continue;
+    row.querySelector('.delegate-head').textContent='From you (owner): delivered';row.dataset.tone='good';this.sent.delete(id);
    }
   }
   /** A run with no step to show says why, and opens what it did leave, once. */
@@ -161,6 +195,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    if(!run.live&&!this.unrecorded){this.unrecorded=true;this.about.open=true;}
   }
   paintRun(run){
+   this.form.hidden=!run.live;this.ended.hidden=!!run.live;
    this.card.hidden=false;this.heading.textContent=run.name;this.badged(this.badge,run);
    this.now.textContent=run.live?`Now: ${run.doing}`:`${run.doing.charAt(0).toUpperCase()}${run.doing.slice(1)}, after ${span(run.seconds)}`;
    this.tests.textContent=run.tests_said||(run.live?'No test run yet.':'No test run recorded.');
@@ -181,10 +216,10 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    if(what)inside.append(E('code',{},String(what)));
    if(body){
     const text=E('pre',{},String(body));
-    if(event.kind==='text')inside.append(text);
+    if(event.kind==='text'||event.kind==='steer')inside.append(text);
     else inside.append(E('details',{open:!!open},E('summary',{},event.kind==='result'?'End of the output':'Details'),text));
    }
-   return E('li',{class:'delegate-event','data-tone':tone,'data-kind':event.kind},E('time',{datetime:time.toISOString()},clock(event.at)),inside);
+   return E('li',{class:'delegate-event','data-tone':tone,'data-kind':event.kind,'data-message':event.kind==='steer'?String(event.id):null},E('time',{datetime:time.toISOString()},clock(event.at)),inside);
   }
  }
  customElements.define('delegates-view',DelegatesView);
