@@ -16,6 +16,7 @@ import queue_notice
 import testjobs
 import testreuse_store as storage
 
+
 def test_a_doctor_pass_does_not_reap_host_processes(tmp_path, monkeypatch):
     monkeypatch.setattr(queue_doctor, 'jobs_of', lambda root: testjobs.Jobs(tmp_path / 'store'))
     monkeypatch.setattr(queue_doctor, 'reap_nodes', lambda *args: (_ for _ in ()).throw(AssertionError('host-wide reaper')),
