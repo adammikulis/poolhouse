@@ -112,6 +112,7 @@ def _snapshot(root: Path, pinned: int | None) -> dict:
     parser.feed(html)
     pending = [('index.html', path) for path in parser.paths]
     pending.extend(('index.html', path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', html, re.I))
+    pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', html))
     seen = {'index.html'}
     assets = []
     size = len(html.encode())
@@ -139,6 +140,7 @@ def _snapshot(root: Path, pinned: int | None) -> dict:
         elif suffix in ('.js', '.mjs'):
             text = data.decode('utf-8', 'replace')
             pending.extend((relative, path) for path in re.findall(r'''(?:import|export)\s+(?:[^;\n]*?\s+from\s+)?["']([^"']+)["']''', text))
+            pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', text))
         digest.update(relative.encode() + b'\0' + data)
         assets.append({'path': relative, 'type': mimetypes.guess_type(relative)[0] or 'application/octet-stream',
                        'data': base64.b64encode(data).decode('ascii')})

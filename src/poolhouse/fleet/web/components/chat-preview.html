@@ -60,6 +60,17 @@
           const policy = doc.createElement('meta'); policy.httpEquiv = 'Content-Security-Policy';
           policy.content = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
           doc.head.prepend(policy);
+          // Only already-snapshotted local assets are available to fetch; network stays blocked.
+          const bridge = doc.createElement('script');
+          const entries = JSON.stringify(data.assets || []).replace(/</g, '\\u003c');
+          bridge.textContent = `(() => { const files = new Map(${entries}.map(x => [x.path,x]));
+            window.fetch = async input => { let u; try { u = new URL(String(input), 'https://preview.invalid/'); } catch { throw new TypeError('Invalid preview URL'); }
+              const a = u.origin === 'https://preview.invalid' && files.get(decodeURIComponent(u.pathname).split('/').filter(Boolean).join('/'));
+              if (!a) return new Response('Not found', {status:404});
+              const bytes = Uint8Array.from(atob(a.data), c => c.charCodeAt(0));
+              return new Response(bytes, {status:200,headers:{'Content-Type':a.type}});
+            }; })();`;
+          policy.after(bridge);
           for (const node of doc.querySelectorAll('[src], link[href]')) {
             const attr = node.hasAttribute('src') ? 'src' : 'href';
             node.setAttribute(attr, assetURL(node.getAttribute(attr), 'index.html'));

@@ -1,4 +1,4 @@
-﻿"""Preview data is confined to the chosen workspace, and reflects live edits."""
+"""Preview data is confined to the chosen workspace, and reflects live edits."""
 import base64
 import os
 
@@ -103,3 +103,14 @@ def test_hardlinked_external_asset_is_not_returned(tmp_path):
     outside.write_text('not public', encoding='utf-8')
     os.link(outside, root / 'asset.js')
     assert snapshot(root)['assets'] == []
+
+
+def test_snapshot_includes_static_local_fetch_and_blocks_hidden_files(tmp_path):
+    from poolhouse.fleet.html_preview import snapshot
+
+    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (tmp_path / 'game.js').write_text('fetch("level.json"); fetch(".env.json");', encoding='utf-8')
+    (tmp_path / 'level.json').write_text('{"level": 7}', encoding='utf-8')
+    (tmp_path / '.env.json').write_text('{"secret": "fixture"}', encoding='utf-8')
+    found = snapshot(tmp_path)
+    assert {entry['path'] for entry in found['assets']} == {'game.js', 'level.json'}

@@ -40,17 +40,20 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
         with browser_owner.pages() as page:
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             asset = base64.b64encode(b'document.body.dataset.external="yes"; window.CONFIG="harmless-test-value"').decode()
+            level = base64.b64encode(b'{"level":7}').decode()
             page.evaluate('''data => {
                 const chat = {querySelector: selector => document.querySelector(selector)};
                 window.preview = new ChatPreview(chat); preview.render(data);
             }''', {'html': '''<html><body><script src="app.js"></script>
                 <img src="/ui/secret"><script>document.body.dataset.inline="yes";
-                fetch('/ui/secret', {credentials:'include'}).catch(()=>{});</script></body></html>''',
-                   'assets': [{'path': 'app.js', 'type': 'text/javascript', 'data': asset}]})
+                fetch('/ui/secret', {credentials:'include'}).catch(()=>{});
+                fetch('level.json').then(r=>r.json()).then(v=>document.body.dataset.level=v.level);</script></body></html>''',
+                   'assets': [{'path': 'app.js', 'type': 'text/javascript', 'data': asset}, {'path': 'level.json', 'type': 'application/json', 'data': level}]})
             frame = page.frame_locator('#preview-frame')
             from playwright.sync_api import expect
             expect(frame.locator('body')).to_have_attribute('data-external', 'yes')
             expect(frame.locator('body')).to_have_attribute('data-inline', 'yes')
+            expect(frame.locator('body')).to_have_attribute('data-level', '7')
             frame.locator('body').evaluate("() => { location.href = '/leak?value=harmless-test-value' }")
             page.wait_for_timeout(200)
             assert '/ui/secret' not in seen and not any(path.startswith('/leak') for path in seen)
