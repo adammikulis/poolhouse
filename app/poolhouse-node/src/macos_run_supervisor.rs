@@ -89,6 +89,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
     let mut authorization = [0]; control.read_exact(&mut authorization)?;
     if authorization != *b"S" { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid start authorization")); }
     let args: Vec<&str> = request.args.iter().map(String::as_str).collect();
+    let input_interrupt = input_socket.try_clone()?;
     let mut child = Run::spawn(Path::new(&request.program), &args, &cwd, &request.env)?;
     let pid = child.id();
     let mut wire = io::stdout();
@@ -97,18 +98,23 @@ pub unsafe fn helper_main() -> io::Result<()> {
     let mut incoming = child.channel.try_clone()?;
     let stderr = child.stderr.try_clone()?;
     let stdout = child.stdout.try_clone()?;
+    let (done, receiver) = mpsc::channel();
+    let (stdin_tx, stdin_rx) = mpsc::channel::<io::Result<()>>();
     if request.stdin == StdinMode::Stream {
         let mut sink = child.stdin.try_clone()?;
+        let input_done = done.clone();
         thread::spawn(move || {
             let mut source = input_socket;
-            let _ = io::copy(&mut source, &mut sink);
+            let result = io::copy(&mut source, &mut sink).map(|_| ());
             let _ = sink.shutdown(std::net::Shutdown::Write);
+            if let Err(error) = &result { let _ = input_done.send(Err(io::Error::other(error.to_string()))); }
+            let _ = stdin_tx.send(result);
         });
     } else {
         drop(input_socket);
         child.stdin.shutdown(std::net::Shutdown::Write)?;
+        let _ = stdin_tx.send(Ok(()));
     }
-    let (done, receiver) = mpsc::channel();
     // Child output streams into a bounded queue. Backpressure affects only
     // output producers; cancellation is read on the other socket direction.
     let mut event_writer = control.try_clone()?;
@@ -167,7 +173,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
         let _ = done.send(result);
     });
     // fd3 EOF only closes the broker channel; the process may still work.
-    let (status, relay_ok) = loop {
+    let (status, mut relay_ok) = loop {
         match receiver.recv_timeout(std::time::Duration::from_millis(20)) {
             Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -181,6 +187,22 @@ pub unsafe fn helper_main() -> io::Result<()> {
             Err(e) => break (Err(e), false),
         }
     };
+    // Successful status also requires the complete stdin stream to have been
+    // handed to the child's pipe. A child exit or stalled producer is not EOF.
+    if status.is_ok() && relay_ok {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            if matches!(receiver.try_recv(), Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected)) { relay_ok = false; break; }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() { relay_ok = false; break; }
+            match stdin_rx.recv_timeout(remaining.min(std::time::Duration::from_millis(20))) {
+                Ok(Ok(())) => break,
+                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => { relay_ok = false; break; },
+                Err(mpsc::RecvTimeoutError::Timeout) => (),
+            }
+        }
+    }
+    if !relay_ok { let _ = input_interrupt.shutdown(std::net::Shutdown::Read); }
     // If custody could not be resolved, do not invoke blocking Drop cleanup.
     // The helper will exit with an explicitly uncertain result.
     if status.is_err() { std::mem::forget(child); }
@@ -930,7 +952,7 @@ mod tests {
         std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 4\n").unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
         inject_watchdog_exit_and_start_failures(3);
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -955,7 +977,7 @@ mod tests {
         std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 4\n").unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
         inject_watchdog_exit_and_start_failures(3);
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });

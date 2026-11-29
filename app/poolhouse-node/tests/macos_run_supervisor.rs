@@ -307,3 +307,40 @@ fn child_environment_contains_only_explicit_entries() {
     }}
     assert_eq!(output, b"RUN_FIXTURE=only\n"); assert!(controller.wait().is_ok());
 }
+
+#[test]
+fn child_closing_stdin_before_input_delivery_cannot_report_success() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 0<&-; /bin/sleep 0.2; exit 0".into()],
+        env: Default::default(), stdin: StdinMode::Stream };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut input = controller.stdin().unwrap();
+    let _ = input.write_all(&vec![b'x'; 1_048_576]);
+    let _ = input.shutdown(std::net::Shutdown::Write);
+    let mut events = controller.events().unwrap();
+    let successful = loop { match events.next() {
+        Ok(OutputEvent::Stdout(_) | OutputEvent::Stderr(_)) => (),
+        Ok(OutputEvent::Complete { confirmed, status }) => break confirmed && status == Some(0),
+        Err(_) => break false,
+    }};
+    assert!(!successful, "an incomplete stdin transfer reported success");
+    assert!(controller.wait().is_err());
+}
+
+#[test]
+fn open_stdin_at_child_exit_never_yields_a_success_receipt() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let request = Request { program: "/usr/bin/true".into(), args: vec![], env: Default::default(), stdin: StdinMode::Stream };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let _input = controller.stdin().unwrap();
+    let mut events = controller.events().unwrap();
+    let successful = loop { match events.next() {
+        Ok(OutputEvent::Stdout(_) | OutputEvent::Stderr(_)) => (),
+        Ok(OutputEvent::Complete { confirmed, status }) => break confirmed && status == Some(0),
+        Err(_) => break false,
+    }};
+    assert!(!successful, "an unfinished stdin stream reported success");
+    assert!(controller.wait().is_err());
+}
