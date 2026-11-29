@@ -99,6 +99,7 @@ def main() -> int:
     event = workspace_hook.event("SubagentStart")
     if event is None:
         return 0
+    workspace_hook.ensure_line(event)
     rules = rules_loader.load()
     try:
         found = rules.checkouts(event.get("cwd") or ".") if rules else None

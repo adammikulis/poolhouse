@@ -9,7 +9,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -124,13 +123,14 @@ class Scene:
         assert guard.returncode == 0 and not guard.stdout.strip(), (guard.stdout, guard.stderr)
 
     def shell(self, command: str, cwd: Path | None = None, program: str = "/bin/bash", session: str = "sess1",
-              lines: str = "") -> subprocess.CompletedProcess:
+              lines: str = "", without: str = "") -> subprocess.CompletedProcess:
         """Run ``command`` unchanged in a shell the lead's session ``session`` starts, wrapped as the harness wraps it; ``lines``
-        replaces what the session's environment file holds."""
+        replaces what the session's environment file holds and ``without`` names a variable the harness does not have."""
         lines = lines or (self.exports.parents[1] / session / self.exports.name).read_text()
         text = wrapped(lines, command, self.tmp / "claude-0a1b-cwd")
-        return subprocess.run([program, "-c", text], cwd=cwd or self.world.proj.root,
-                              env={**self.inherited(), "CLAUDE_CODE_SESSION_ID": session},
+        env = {**self.inherited(), "CLAUDE_CODE_SESSION_ID": session}
+        env.pop(without, None)
+        return subprocess.run([program, "-c", text], cwd=cwd or self.world.proj.root, env=env,
                               text=True, capture_output=True, timeout=120, check=False)
 
     def run(self, agent: str, command: str, cwd: Path | None = None, tool: str = "Bash") -> subprocess.CompletedProcess:
@@ -789,7 +789,123 @@ def test_the_workspace_reads_the_hooks_records_where_the_hooks_keep_them(scene, 
 
     from poolhouse import shellcalls
 
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    for module in (shellcalls, hook_state.shell_identity.calls):
+        monkeypatch.setattr(module, "user_temp", lambda: tmp_path)
     for named in (str(tmp_path / "named"), ""):
         monkeypatch.setenv("POOLHOUSE_HOOK_STATE", named)
         assert shellcalls.state_dir() == hook_state.state_dir()
+
+
+def environment_file(scene, session: str, text: str = "") -> Path:
+    """The shell environment file of the session ``session``, in its directory and private as the harness and the hooks keep it,
+    holding ``text`` when given."""
+    held = scene.exports.parents[1] / session / scene.exports.name
+    held.parent.mkdir(mode=0o700)
+    if text:
+        held.write_text(text)
+        held.chmod(0o600)
+    return held
+
+
+@pytest.mark.redteam
+def test_a_running_session_is_given_the_line_when_a_helper_starts(scene):
+    """A session that began before the hooks added the line holds the lead's exports only, and no start hook of it runs again."""
+    held = environment_file(scene, "sess2", f"export POOLHOUSE_WORKSPACE_AGENT={scene.lead.name}\n")
+    for agent in ("rev1", "rev2"):
+        done = scene.hook("claude-subagent-start", scene.event(agent, session_id="sess2"))
+        assert done.returncode == 0, done.stderr
+    assert held.read_text().count("_poolhouse_caller=") == 1, held.read_text()
+    refused = scene.asked("rev1", RECORDS_A_VERDICT[0], session_id="sess2")
+    assert refused.returncode == 2 and "cd docs" in refused.stderr, refused.stderr
+    told = scene.asked(LEAD, "cd docs", session_id="sess2")
+    assert told.returncode == 0 and "Run `cd docs`" in told.stdout, (told.stdout, told.stderr)
+    again = scene.asked(LEAD, "ls", session_id="sess2")
+    assert again.returncode == 0 and not again.stdout.strip(), again.stdout
+    assert scene.asked("rev1", ASK, session_id="sess2").returncode == 0
+    assert who(scene.shell(ASK, session="sess2")) == scene.name("rev1")   # the file as the harness reads it again
+    allowed = scene.asked("rev1", RECORDS_A_VERDICT[0], session_id="sess2")
+    assert allowed.returncode == 0, allowed.stderr
+    unknown = scene.hook("claude-subagent-start", scene.event("rev3", session_id="sess3"))
+    assert unknown.returncode == 0 and not (scene.exports.parents[1] / "sess3").exists(), unknown.stderr
+
+
+NO_PACKAGE = ("import runpy, sys; sys.modules['poolhouse'] = None; sys.path.insert(0, sys.argv[1]); "
+              "runpy.run_path(sys.argv[1] + '/claude-session-start', run_name='__main__')")
+"""Runs the session start hook where no import of the package succeeds."""
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("python", ["unimportable", "system"])
+def test_the_line_is_added_even_where_the_start_hook_cannot_import_the_package(scene, python):
+    if python == "system" and not Path("/usr/bin/python3").exists():
+        pytest.skip("there is no /usr/bin/python3 here")
+    program = (["/usr/bin/python3", str(scene.hooks / "claude-session-start")] if python == "system"
+               else [sys.executable, "-c", NO_PACKAGE, str(scene.hooks)])
+    held = environment_file(scene, "sess2")
+    event = {"session_id": "sess2", "source": "startup", "cwd": str(scene.world.proj.root), "model": "claude-sonnet-5-5"}
+    done = subprocess.run(program, input=json.dumps(event), text=True, capture_output=True, timeout=90, check=False,
+                          env={**os.environ, **scene.inherited(), "CLAUDE_ENV_FILE": str(held)})
+    assert held.is_file() and "_poolhouse_caller=" in held.read_text(), done.stderr[-900:]
+    scene.start("rev1")
+    scene.allow("rev1", ASK, session_id="sess2")
+    assert who(scene.shell(ASK, session="sess2")) == scene.name("rev1")
+
+
+@pytest.mark.redteam
+def test_a_second_line_never_gives_a_helpers_shell_the_sessions_name_again(scene, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(scene.hooks))
+    import shell_identity
+
+    scene.session_start("resume")
+    own = shell_identity.loader(tmp_path / "hookstate")
+    before, found, after = scene.exports.read_text().rpartition(own)
+    assert found and own in before, "the session holds its line twice"
+    differing = before + shell_identity.loader(tmp_path / "other-state") + after
+    says = 'echo "$POOLHOUSE_WORKSPACE_AGENT ${POOLHOUSE_SESSION_ID-unset} ${POOLHOUSE_SESSION_HARNESS-unset}"'
+    scene.start("rev1")
+    scene.allow("rev1", says)
+    helper = scene.shell(says, lines=differing)
+    assert helper.stdout.split() == [scene.name("rev1"), "unset", "unset"], helper.stderr
+    scene.allow(LEAD, says)
+    lead = scene.shell(says, lines=differing)
+    assert lead.stdout.split() == [scene.lead.name, "sess1", "claude-code"], lead.stderr
+
+
+MOVED = {"temporary-folder": ("TMPDIR", False), "hooks-folder": ("POOLHOUSE_HOOK_STATE", False),
+         "hooks-folder-the-harness-names": ("POOLHOUSE_HOOK_STATE", True)}
+"""What a helper's command sets for the recorder, and whether the harness itself names the folder of the records."""
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("moved", MOVED)
+def test_a_helper_records_no_verdict_whatever_folder_its_command_names(scene, tmp_path, monkeypatch, moved):
+    variable, named = MOVED[moved]
+    account = tmp_path / "account-temp"
+    if not named:   # the records lie in the account's own folder, and the harness has no variable that names one
+        owner = os.getuid() if hasattr(os, "getuid") else "user"
+        monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(account / f"poolhouse-hooks-{owner}"))
+    _, sha = scene.world.start("fix/x", {"docs/a.md": "changed\n"})
+    scene.start("rev1")
+    step = scene.world.proj.root / "step.py"
+    step.write_text("from pathlib import Path\nfrom poolhouse import shellcalls\n"
+                    f"shellcalls.user_temp = lambda: Path({str(account)!r})\n"
+                    "from poolhouse.board import session\nfrom poolhouse.workspace import landing\n"
+                    f"landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\n")
+    command = f"{variable}={shlex.quote(str(tmp_path / 'elsewhere'))} {shlex.quote(sys.executable)} step.py"
+    hooked(scene, "rev1", command)
+    done = scene.shell(command, lines=" ", session=EARLIER, without="" if named else "POOLHOUSE_HOOK_STATE")
+    assert done.returncode != 0 and "a helper's command in a shell that was not told" in done.stderr, (done.stdout, done.stderr)
+    assert accepted(scene, sha) == "[]"
+
+
+@pytest.mark.redteam
+def test_the_hooks_folder_does_not_follow_the_environment(tmp_path):
+    """A sandboxed shell is given a temporary folder of its own; the folder the hooks and the recorder agree on stays."""
+    asks = "from poolhouse import shellcalls; print(shellcalls.default_state_dir())"
+    seen = []
+    for name in ("one", "two"):
+        env = {**os.environ, "PYTHONPATH": SRC, **{each: str(tmp_path / name) for each in ("TMPDIR", "TEMP", "TMP", "HOME")}}
+        done = subprocess.run([sys.executable, "-c", asks], env=env, text=True, capture_output=True, timeout=90, check=False)
+        assert done.returncode == 0, done.stderr
+        seen.append(done.stdout.strip())
+    assert seen[0] == seen[1] and str(tmp_path) not in seen[0], seen

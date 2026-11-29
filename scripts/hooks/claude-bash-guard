@@ -204,18 +204,25 @@ ACTS_AS_A_SESSION = re.compile(
 """A command that acts as a session: it runs a poolhouse program or module, commits or pushes (whose hooks do), or reviews a pull
 request (`scripts/lead-review` refuses the author, so it must know who runs it)."""
 
+REREAD = ("Claude Code reads a session's shell environment again after one command of the session that started you ends in another "
+          "directory (`cd docs`)")
+
 UNNAMED = ("note: no shell of this session has yet said which helper it runs for (the session began before the line that does was added, "
            "or the harness offered it no shell environment file), so take it that this command runs as the session that started you: what "
-           "it writes or claims is recorded under that session. A session's shells read the line when it starts, resumes or is cleared; "
-           "compacting is not enough.")
+           f"it writes or claims is recorded under that session. {REREAD}, and when it starts, resumes or is cleared.")
 UNNAMED_AS = " To act as yourself, add `--agent {name}` to a poolhouse-workspace command."
 UNNAMED_END = "\n(poolhouse scripts/hooks/claude-bash-guard. Only a command that records a review verdict is refused for this.)"
 
 UNNAMED_VERDICT = ("blocked: this command records a review verdict, and this session's shells cannot yet say which helper they run for, so "
                    "the verdict would be recorded as the session that started you and the check that nobody reviews their own work could "
-                   "not tell you apart. Restarting, resuming or clearing the session gives its shells the line that names helpers, and fixes "
-                   "this; compacting does not.\n\n"
+                   f"not tell you apart. {REREAD}: ask it to run that, then run this again. Restarting, resuming or clearing the session "
+                   "does the same.\n\n"
                    "(poolhouse scripts/hooks/claude-bash-guard. No switch opens this rule.)")
+
+LINE_ADDED = ("note: this session's shell environment was just given the line that names which helper a shell runs for, and Claude Code "
+              "reads it again only after one of your commands ends in another directory. Run `cd docs` (any other folder of the "
+              "project) on its own once, so your helpers' commands run as themselves and a helper can record a review verdict."
+              "\n(poolhouse scripts/hooks/claude-bash-guard. Nothing is refused.)")
 
 
 def unnamed_verdict(event: dict, rules) -> str:
@@ -235,7 +242,8 @@ def unnamed_verdict(event: dict, rules) -> str:
 
 def name_caller(event: dict) -> str:
     """Record who issued the shell command of ``event``, for its shell to find; a note for a subagent whose command no shell has said
-    it names, else an empty string. The command itself is never changed and nothing is refused here.
+    it names, or for a session just given the line that does so (`shell_identity.take_news`), else an empty string. The command
+    itself is never changed and nothing is refused here.
 
     A subagent's shell inherits the identity of the session that started it. The start hook's record of the subagent replaces it there,
     and a subagent with no record has none, so its workspace commands are refused."""
@@ -258,7 +266,9 @@ def name_caller(event: dict) -> str:
     except OSError:
         if named:
             raise
-    if named or not agent or not ACTS_AS_A_SESSION.search(command):
+    if not agent:
+        return LINE_ADDED if shell_identity.take_news(root, session) and not named else ""
+    if named or not ACTS_AS_A_SESSION.search(command):
         return ""
     own = UNNAMED_AS.format(name=held["name"]) if held.get("name") else ""
     return UNNAMED + own + UNNAMED_END

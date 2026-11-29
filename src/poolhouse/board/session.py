@@ -169,11 +169,11 @@ def _note(raw: dict[str, Any]) -> Note:
     return Note(*(raw[n] for n in names))
 
 
-def refuse_unnamed_helper() -> None:
+def refuse_unnamed_helper(client: Client | None = None) -> None:
     """Raise `Denied` when this process runs a subagent's command in a shell that was not told it is the subagent's
-    (`shellcalls.helper_above`), whatever form the command takes: what it records would carry the name of the session that started
-    the subagent."""
-    helper = shellcalls.helper_above()
+    (`shellcalls.helper_above`), whatever form the command takes and whatever its environment says of the hooks' folder: what it
+    records on the node of ``client`` (default this device's) would carry the name of the session that started the subagent."""
+    helper = shellcalls.helper_above((client or Client(autostart=False)).state)
     if helper and helper != os.environ.get(SUBAGENT_ENV, "").strip():
         raise Denied("denied", UNNAMED_HELPER)
 
@@ -206,7 +206,7 @@ class Session:
         """One node method as this session; a token the node does not know is replaced once by `renew` and the call sent again. A
         review verdict is recorded only where the caller is known (`refuse_unnamed_helper`)."""
         if method in VERDICTS:
-            refuse_unnamed_helper()
+            refuse_unnamed_helper(self.client)
         return self._healed(lambda token: self.client.call(method, self.board, token, **params))
 
     @property

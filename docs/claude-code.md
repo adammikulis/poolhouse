@@ -44,8 +44,15 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   runs a subagent's commands as the session that started it: what they write, claim or commit is recorded under that session,
   and the hook says so beside a command that acts as a session, with the `--agent` flag that makes a `poolhouse-workspace`
   command the subagent's own. Only a review verdict is refused. A session's shells read the line when it starts, resumes or is
-  cleared, which lifts the refusal. Compacting is not enough: Claude Code 2.1.332 keeps the shell environment it read before, so
-  a line added then counts only once a shell has run it.
+  cleared, which lifts the refusal. Compacting is not counted: a line added then counts only once a shell has run it.
+- **A session already running when the line arrives** is given it without a restart: the `SubagentStart` hook appends it to the
+  session's environment file when no file holds it. Claude Code 2.1.332 gives that hook no `CLAUDE_ENV_FILE` and caches what it
+  read, so the line cannot reach a shell at once: it reads the files again after a `SessionStart`, `Setup`, `CwdChanged` or
+  `FileChanged` hook, a change of session, or a command of the session's own shell that ends in another directory (read from the
+  program's code, not tried live). No hook can cause one of these without changing a command, so the Bash hook asks the session
+  once to run `cd docs`, and the refusal tells a helper to ask for it.
+- The file's exports of the session's name and id apply only where `POOLHOUSE_SUBAGENT` is unset, so a file that holds two
+  different lines cannot hand them back to a helper's shell.
 - A review verdict is refused to a subagent there in two places. The hook reads the command's text
   (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-delegate grade`,
   `gh pr review --approve` or `--request-changes` and a status or review written with `gh api`, also as handed to a shell,
@@ -54,6 +61,11 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   `poolhouse-delegate grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
   subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
   call of it is unfinished is refused too; changing the command's text lifts that.
+- The recorders find those records whatever the command's environment says. The hooks keep them in the account's own temporary
+  folder as the system names it (not `TMPDIR`, which a sandbox or a command sets), unless the harness's environment names
+  another with `POOLHOUSE_HOOK_STATE`. A recorder reads the account's folder, the folder its own environment names and the one
+  each process above it was started with, where the system shows that; a record counts on a node whose client has held a token
+  on the record's board.
 - Past both: a verdict written with `gh` from text the hook cannot read (a script file, a program, a GraphQL mutation in a
   file); a process that takes the harness's shell out from above it (`exec` in place of the shell, or one left running after the
   shell ended) while also hiding the verdict from the text; and a program that reads the session's token and calls the node
@@ -61,7 +73,8 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   (`workspace_task_review`) in every session. A subagent the board named, in a session whose shells name it, is told to record the
   verdict itself with `poolhouse-workspace task-review` in a Bash call; any other is told to hand the review to the session.
 - The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
-  and speak to the board need the package's own Python.
+  and speak to the board need the package's own Python; the session start hook appends the line before it imports the package,
+  so helpers are named even where the rest of that hook fails.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.
 - The guards leave alone what harms nothing outside the worktree: `git checkout` and `git restore` there, `git apply --check`, a

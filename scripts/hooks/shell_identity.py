@@ -74,10 +74,32 @@ def mark_installed(root: Path, session: str) -> None:
     (where / "installed").touch(mode=0o600)
 
 
+def holds_line(text: str, root: Path) -> bool:
+    """Whether ``text``, a shell environment file, holds the `loader` line of this checkout for the records under ``root``, whichever
+    interpreter runs it."""
+    return f" -I {shlex.quote(str(Path(__file__).resolve()))} {shlex.quote(str(root.resolve()))} || " in text
+
+
+def owe_news(root: Path, session: str) -> None:
+    """Note that the session itself is still to be told that its environment was given the line while it ran."""
+    where = calls.folder(root, session)
+    where.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (where / "untold").touch(mode=0o600)
+
+
+def take_news(root: Path, session: str) -> bool:
+    """Whether the session is still to be told (`owe_news`); only the first call after that note says so."""
+    try:
+        (calls.folder(root, session) / "untold").unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def loader(root: Path) -> str:
-    """The one line the file of a session's shell environment holds. A session that resumed holds it several times, between repeats of its
-    own exports, so the first run keeps its answer in a shell variable and each later one applies it again. The variable is the line's
-    own: a line left by another checkout, interpreter or state folder keeps its answer to itself."""
+    """The one line the file of a session's shell environment holds. A session that resumed holds it several times, so the first run
+    keeps its answer in a shell variable and each later one applies it again. The variable is the line's own: a line left by another
+    checkout, interpreter or state folder keeps its answer to itself."""
     program = str(Path(__file__).resolve())
     asked = f"{shlex.quote(sys.executable)} -I {shlex.quote(program)} {shlex.quote(str(root.resolve()))}"
     kept = f"_h{hashlib.sha256(asked.encode()).hexdigest()[:8]}_poolhouse_caller"

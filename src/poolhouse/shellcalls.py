@@ -15,13 +15,20 @@ import json
 import logging
 import os
 import re
-import tempfile
+import sys
 import time
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
-__all__ = ["KEPT_S", "SETTLED_S", "asked_for", "digest", "drop", "folder", "helper_above", "state_dir", "still_to_run", "untaken"]
+__all__ = ["KEPT_S", "SETTLED_S", "asked_for", "default_state_dir", "digest", "drop", "folder", "helper_above", "state_dir",
+           "still_to_run", "untaken", "user_temp"]
+
+STATE_ENV = "POOLHOUSE_HOOK_STATE"
+"""Names another folder for what the hooks keep."""
+
+DARWIN_USER_TEMP_DIR = 65537
+"""`_CS_DARWIN_USER_TEMP_DIR` of the macOS `unistd.h`, for which Python has no name."""
 
 KEPT_S = 3600
 """How long a record names its caller. A shell that starts later names nobody."""
@@ -39,11 +46,32 @@ STARTS_AFTER_S = 2.0
 """A call is recorded before its shell starts; this much later still counts, for the two clocks."""
 
 
+def user_temp() -> Path:
+    """This account's temporary folder as the system names it, whatever `TMPDIR`, `TEMP` or `HOME` say: the hooks run with the
+    environment of the harness, and a command, a sandboxed one too, with any other."""
+    if sys.platform == "darwin":
+        return Path(os.confstr(DARWIN_USER_TEMP_DIR))
+    if os.name != "nt":
+        return Path("/tmp")
+    import ctypes
+
+    held = ctypes.create_unicode_buffer(32768)
+    failed = ctypes.windll.shell32.SHGetFolderPathW(None, 0x1C, None, 0, held)   # CSIDL_LOCAL_APPDATA
+    if failed:
+        raise OSError(f"Windows names no local application data folder for this account (error {failed:#x})")
+    return Path(held.value, "Temp")
+
+
+def default_state_dir() -> Path:
+    """Where the hooks keep their memory when nothing names another folder."""
+    owner = os.getuid() if hasattr(os, "getuid") else "user"
+    return user_temp() / f"poolhouse-hooks-{owner}"
+
+
 def state_dir() -> Path:
     """Where the hooks keep their small per-session memory; `scripts/hooks/hook_state.py` makes it."""
-    named = os.environ.get("POOLHOUSE_HOOK_STATE")
-    owner = os.getuid() if hasattr(os, "getuid") else "user"
-    return Path(named) if named else Path(tempfile.gettempdir(), f"poolhouse-hooks-{owner}")
+    named = os.environ.get(STATE_ENV)
+    return Path(named) if named else default_state_dir()
 
 
 def folder(root: Path, session: str) -> Path:
@@ -159,14 +187,21 @@ def still_to_run(records: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
     return left
 
 
-def shells_above() -> list[tuple[float, str]]:
-    """When each process above this one started, with each of its arguments that is the text of a harness shell (it holds `&& eval`)."""
+def processes_above() -> list:
+    """The processes above this one, nearest first; none when the system will not say."""
     import psutil
 
     try:
-        above = psutil.Process().parents()
+        return psutil.Process().parents()
     except (psutil.Error, OSError):
         return []
+
+
+def shells_above(above: list) -> list[tuple[float, str]]:
+    """When each of the processes ``above`` started, with each of its arguments that is the text of a harness shell (it holds
+    `&& eval`)."""
+    import psutil
+
     found = []
     for process in above:
         try:
@@ -176,19 +211,39 @@ def shells_above() -> list[tuple[float, str]]:
     return found
 
 
-def helper_above(root: Path | None = None) -> str:
-    """The harness id of the subagent whose command a shell above this process runs, as the records under ``root`` (the hooks' folder)
-    show it; an empty string when none shows one.
+def record_roots(above: list) -> list[Path]:
+    """Every folder that may hold the hooks' records for the shells above this process. The command being judged chooses this
+    process's environment, so what that names only adds a folder: the account's own is always read, as is each one a process
+    ``above`` was started with, which a command cannot change."""
+    import psutil
+
+    named = [os.environ.get(STATE_ENV)]
+    for process in above:
+        try:
+            named.append(process.environ().get(STATE_ENV))
+        except (psutil.Error, OSError):
+            continue
+    return list(dict.fromkeys([default_state_dir(), *(Path(one) for one in named if one)]))
+
+
+def helper_above(node: Path | None = None) -> str:
+    """The harness id of the subagent whose command a shell above this process runs, as the hooks' records (`record_roots`) show
+    it; an empty string when none shows one. Where ``node``, the state folder of the client that is about to write, is given, a
+    record counts only if that client has held a token on the record's board, or the record names none: a subagent of another
+    node's board is none of this one's.
 
     A shell that ran the line which names callers took its record, so a record that stays was kept for a shell that ran none. A
     subagent's record counts for a shell above when it matches the shell's command and was kept before that shell started, unless
     its call has failed or was answered before then, either of which shows that shell is another call's. So a call still without a
     result counts, and so does one answered after the shell started, as a background call is at once. A record that names no call
     counts for `KEPT_S`."""
-    shells = [(started, wanted) for started, text in shells_above() if (wanted := asked_for(text))]
+    above = processes_above()
+    shells = [(started, wanted) for started, text in shells_above(above) if (wanted := asked_for(text))]
     if not shells:
         return ""
-    kept = [held for where in ((root or state_dir()) / "shell").glob("*") for _, held in untaken(where) if held.get("agent")]
+    kept = [held for root in record_roots(above) for where in (root / "shell").glob("*") for _, held in untaken(where)
+            if held.get("agent")
+            and (node is None or not held.get("board") or (node / "client" / str(held["board"])).is_dir())]
     for started, wanted in shells:
         matching = [held for held in kept if held.get("command") in wanted and held["at"] <= started + STARTS_AFTER_S]
         ended = results_of(matching)
