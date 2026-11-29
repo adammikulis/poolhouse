@@ -99,3 +99,23 @@ def test_transitive_importers_are_selected(repo):
     (repo / 'src/poolhouse/c.py').write_text('VALUE = 2\n')
     selected, _ = testchanged.choice(repo, 'development')
     assert 'tests/test_example.py' in selected
+
+
+def test_transitive_importers_of_changed_script_are_selected(repo):
+    files = {
+        'scripts/tool.py': 'print(1)\n',
+        'src/poolhouse/__init__.py': '',
+        'src/poolhouse/c.py': 'SCRIPT = "scripts/tool.py"\n',
+        'src/poolhouse/b.py': 'from poolhouse.c import SCRIPT\n',
+        'tests/test_example.py': 'from poolhouse.b import SCRIPT\n',
+    }
+    for name, text in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(repo, 'add', 'scripts', 'src', 'tests')
+    git(repo, 'commit', '-qm', 'add script and users')
+    git(repo, 'branch', '-f', 'development')
+    (repo / 'scripts/tool.py').write_text('print(2)\n')
+    selected, _ = testchanged.choice(repo, 'development')
+    assert 'tests/test_example.py' in selected
