@@ -689,7 +689,9 @@ def test_a_subagent_whose_identity_record_cannot_be_read_acts_as_no_session_rath
     scene.start("rev1")
     [held] = (tmp_path / "hookstate" / "subagents").glob(hashlib.sha256(b"rev1").hexdigest()[:24] + ".json")
     held.write_text(record)
-    for command, status in (("true", 0), ("git push --force origin x", 2), ("git commit -m x", 2), ("gh pr merge 12", 2)):
+    for command, status in (("true", 0), ("git push --force origin x", 2), ("git commit -m x", 2), ("gh pr merge 12", 2),
+                            ("git stash", 2), ("git update-ref refs/remotes/origin/main HEAD", 2),
+                            ("python3 -c 'from poolhouse.workspace import harness_ancestry'", 2)):
         asked = {"tool_name": "Bash", "agent_id": "rev1", "session_id": "sess1", "cwd": str(scene.world.proj.root), "tool_input": {"command": command}}
         done = scene.hook("claude-bash-guard", asked)
         assert done.returncode == status and not done.stdout.strip(), (command, done.returncode, done.stderr)
