@@ -795,8 +795,10 @@ fn expired_but_unsuperseded_run_can_deliver_its_outcome() {
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
     advance(&clock, 121);
     let event = json!({"task":task,"run":run,"event_id":"outcome-1","operation":"submit","payload":proposal(),"evidence":{}});
-    assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "applied");
-    assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
+    assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "unverified");
+    let saved = get(&mut n, &t.lead.1, &task);
+    assert_eq!(saved["state"], "working");
+    assert_eq!(saved["stale_results"][0]["operation"], "submit");
 }
 
 #[test]

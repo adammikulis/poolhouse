@@ -399,7 +399,7 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let allowed = if let Some(a) = &allocation {
         let within_wall = !t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000);
         let grant = match grant_live(node, board, &actor, a) { Ok(()) => true, Err(Error::Denied(_)) => false, Err(e) => return Err(e) };
-        within_wall && grant
+        within_wall && grant && b.held.contains(&run.to_string())
     } else { false };
     let status = if allowed { "applied" } else if current { "unverified" } else { "stale" };
     let mut body = step(if allowed { operation } else { "receipt" }, &t);
