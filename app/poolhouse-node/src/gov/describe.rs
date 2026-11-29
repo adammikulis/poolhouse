@@ -83,8 +83,8 @@ fn threshold_line(t: &body::Thresholds) -> String {
 pub fn founding_line(c: &Charter) -> String {
     let fingerprint = c.first.device().map(|(_, f)| short(&f)).unwrap_or_default();
     let open = if c.policy == Policy::Open { " Anyone on this network can join it." } else { "" };
-    let delegate = if c.first.delegate { " This computer may admit devices without asking for 30 days." } else { "" };
-    format!("Make the pool {} ({}) and put the computer {} (certificate {fingerprint}) in it. Its changes are {}.{open}{delegate}", quoted(&c.name), c.policy.name(), quoted(&c.first.name), c.floors.sensitive.approval())
+    let admission_signer = if c.first.admission_signer { " This computer may admit devices without asking for 30 days." } else { "" };
+    format!("Make the pool {} ({}) and put the computer {} (certificate {fingerprint}) in it. Its changes are {}.{open}{admission_signer}", quoted(&c.name), c.policy.name(), quoted(&c.first.name), c.floors.sensitive.approval())
 }
 
 /// The `LEVEL:` line of ``act``: how this pool approves a change of its class, and what that does not stop. Every key that counts is a
@@ -115,6 +115,7 @@ fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
         }
         Body::Remove(r) => format!("Remove {} from the pool; it stops working with every device at once.", device(g, &r.fingerprint)),
         Body::Leave(d) => format!("Let {} leave the pool.", device(g, &d.fingerprint)),
+        Body::OwnerEnroll(a) => format!("Establish the founding owner key {} for the pool.", key_line(&a.entry)),
         Body::AdminAdd(a) => format!("Add the key {} of the pool.", key_line(&a.entry)),
         Body::AdminRemove(d) => {
             let signed = g.acts().values().filter(|a| a.admin_keys().contains(&d.key.as_str())).count();
@@ -125,8 +126,8 @@ fn sentence(act: &Act, g: &GovPool, deep: bool) -> String {
         Body::SetMode(m) => format!("Change who may name admins to {}.", word(&m.mode)),
         Body::SetFloors(f) => floors_line(&f),
         Body::RecoveryReplace(a) => format!("Replace the recovery key with {}. The old recovery key can cancel this for 7 days.", key_line(&a.entry)),
-        Body::Delegate(d) => format!("Let {} admit devices for 30 days.", device(g, &d.fingerprint)),
-        Body::DelegateEnd(d) => format!("End {}'s power to admit devices.", device(g, &d.fingerprint)),
+        Body::AdmissionSigner(d) => format!("Let {} admit devices for 30 days.", device(g, &d.fingerprint)),
+        Body::AdmissionSignerEnd(d) => format!("End {}'s power to admit devices.", device(g, &d.fingerprint)),
         Body::Window(d) => format!("Let {} admit one new device that proves a code, in the next {}.", device(g, &d.fingerprint), d.words()),
         Body::Cancel(t) | Body::Veto(t) => {
             let held = g.acts().get(&t.act).filter(|h| deep && !matches!(h.kind.as_str(), "cancel" | "veto"));

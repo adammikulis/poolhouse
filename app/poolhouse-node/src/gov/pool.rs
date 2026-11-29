@@ -78,7 +78,7 @@ pub struct State {
 pub struct JoinPayload {
     pub found: Act,
     pub settled: Vec<Act>,
-    pub delegates: Vec<Act>,
+    pub admission_signers: Vec<Act>,
     pub acts: Vec<Act>,
 }
 
@@ -106,7 +106,7 @@ pub struct GovPool {
     saved_at: i64,
     /// The awake time this device took the history of the pool from a member that let it in, if it did.
     joined: Option<i64>,
-    /// The awake time the next hold, delegate or dispute ends.
+    /// The awake time the next hold, admission_signer or dispute ends.
     deadline: i64,
     folds: u64,
     pub(super) dirty: Dirty,
@@ -218,8 +218,7 @@ impl GovPool {
     /// so a directory under `pools/` always holds all of it.
     pub fn create(root: &Path, found: Act) -> Result<GovPool> {
         let id = founding(&found)?.pool_id();
-        let (scratch, dir) = (root.join(SCRATCH).join(&id), root.join("pools").join(&id));
-        let _ = std::fs::remove_dir_all(&scratch);
+        let (scratch, dir) = (root.join(SCRATCH).join(format!("{}-{}", id, crate::fsutil::random_hex(16)?)), root.join("pools").join(&id));
         private_dir(&root.join(SCRATCH))?;
         private_dir(&scratch)?;
         let mut pool = GovPool::assemble(scratch.clone(), found, Arc::new(Awake::new(0)))?;
@@ -299,7 +298,7 @@ impl GovPool {
         self.dirty.seen |= self.ready.len() != known;
         self.admits_live = self.acts.iter().filter(|(id, a)| a.kind == "admit" && !roster.void.contains_key(*id) && !roster.short.contains_key(*id)).count();
         let ends = [chain.pending.as_ref().map(|p| p.effective_ms), chain.dispute.as_ref().map(|d| d.ends_ms)];
-        self.deadline = ends.into_iter().flatten().chain(roster.delegates.values().map(|d| d.ends_ms)).chain(roster.next_delegate_start(now)).chain(roster.next_window_end(now)).min().unwrap_or(i64::MAX);
+        self.deadline = ends.into_iter().flatten().chain(roster.admission_signers.values().map(|d| d.ends_ms)).chain(roster.next_admission_signer_start(now)).chain(roster.next_window_end(now)).min().unwrap_or(i64::MAX);
         self.state = State { chain, roster };
         self.folded_at = now;
         self.folds += 1;
@@ -311,13 +310,13 @@ impl GovPool {
         self.folds
     }
 
-    /// Whether a hold, a delegate or a dispute has run out and a second of awake time has passed since the last fold.
+    /// Whether a hold, a admission_signer or a dispute has run out and a second of awake time has passed since the last fold.
     pub fn due(&self) -> bool {
         let now = self.clock.now_ms();
         now >= self.deadline && now.saturating_sub(self.folded_at) >= 1000
     }
 
-    /// Fold again when a second or more of awake time has passed since the last fold and a hold, a delegate or a dispute has run
+    /// Fold again when a second or more of awake time has passed since the last fold and a hold, a admission_signer or a dispute has run
     /// out, so what it ended takes effect; whether it did.
     pub fn tick(&mut self) -> bool {
         let due = self.due();
@@ -393,6 +392,13 @@ impl GovPool {
     fn signers_fit(&self, act: &Act) -> std::result::Result<(), String> {
         let (admin, device) = (act.admin_keys(), act.device_keys());
         let named = self.state.chain.state_for(act).map(|e| &e.charter);
+        if act.kind == "owner_enroll" {
+            return match named.and_then(|c| c.device_founder.as_ref().filter(|_| c.epoch == 1 && c.admins.is_empty())) {
+                Some(founder) if !founder.owner_public.is_empty() && admin.len() == 1 && admin[0] == founder.owner_public && device.is_empty() => Ok(()),
+                Some(founder) if founder.owner_public.is_empty() && admin.len() == 1 && act.body["entry"]["key"].as_str() == Some(admin[0]) && device.len() == 1 && named.and_then(|c| c.first.device()).is_some_and(|(_, fingerprint)| device[0] == fingerprint) => Ok(()),
+                _ => Err("owner enrollment requires the committed owner key alone".into()),
+            };
+        }
         if named.is_some_and(|c| !admin.is_empty() && admin.iter().all(|k| c.admin(k).is_none())) {
             return Err("none of the keys that signed is an admin of this pool at the epoch the act names".into());
         }
@@ -403,7 +409,7 @@ impl GovPool {
         match act.kind.as_str() {
             "admit" if admin.is_empty() && device.is_empty() => Err("an admit is signed".into()),
             "leave" if !admin.is_empty() || device.len() != 1 => Err("a device leaves by its own signature alone".into()),
-            "admit" | "leave" if device.iter().any(|d| !self.device_fits(act, d)) => Err("a device signs its own leave, and an admit only as a delegate or, in an open pool, as a member that says it checked the device is on its network".into()),
+            "admit" | "leave" if device.iter().any(|d| !self.device_fits(act, d)) => Err("a device signs its own leave, and an admit only as a admission_signer or, in an open pool, as a member that says it checked the device is on its network".into()),
             "admit" if !admin.is_empty() && !admin.iter().any(counts) => Err("a key below the pool's floor, or the recovery key, admits no device".into()),
             "admit" | "leave" => Ok(()),
             _ if !device.is_empty() => Err("only a device's own act is signed by a device".into()),
@@ -414,7 +420,7 @@ impl GovPool {
             "cancel" if admin.iter().all(|k| named.is_some_and(|c| c.admin(k).is_some_and(|x| x.role == Role::Recovery))) => Ok(()),
             _ if admin.iter().all(|k| named.is_some_and(|c| c.admin(k).is_some_and(|x| x.role == Role::Recovery))) => Err("the recovery key signs no immediate act".into()),
             _ if admin.iter().any(counts) => Ok(()),
-            _ => Err("a key below the pool's floor counts toward nothing but the end of a delegate".into()),
+            _ => Err("a key below the pool's floor counts toward nothing but the end of a admission_signer".into()),
         }
     }
 
@@ -425,13 +431,13 @@ impl GovPool {
     }
 
     /// Whether the device ``key`` may sign ``act``: a device that is a member signs its own `leave`, and an `admit` when it is a live
-    /// delegate or, in an open pool, says `segment`. A removed device signs nothing.
+    /// admission_signer or, in an open pool, says `segment`. A removed device signs nothing.
     fn device_fits(&self, act: &Act, key: &str) -> bool {
         let Some(device) = self.state.roster.devices.get(key).filter(|d| d.status != Status::Revoked) else { return false };
         let via = act.body["via"].as_str().unwrap_or("");
         match act.kind.as_str() {
             "leave" => device.status == Status::Active && act.body["fingerprint"] == key,
-            "admit" => (self.state.chain.latest().charter.policy == Policy::Open && via == "segment") || (via.is_empty() && (self.state.roster.delegates.contains_key(key) || self.state.roster.held_a_window(key))),
+            "admit" => (self.state.chain.latest().charter.policy == Policy::Open && via == "segment") || (via.is_empty() && (self.state.roster.admission_signers.contains_key(key) || self.state.roster.held_a_window(key))),
             _ => false,
         }
     }
@@ -458,7 +464,7 @@ impl GovPool {
     fn verify_signatures(&self, act: &Act) -> std::result::Result<(), Ingest> {
         for sig in &act.signatures {
             let der = match sig.kind {
-                SigKind::Admin if !self.listed(&sig.key) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
+                SigKind::Admin if !self.listed(&sig.key) && !(act.kind == "owner_enroll" && self.state.chain.state_for(act).is_some_and(|e| e.n == 1 && e.charter.admins.is_empty() && e.charter.device_founder.as_ref().is_some_and(|f| f.owner_public == sig.key || (f.owner_public.is_empty() && act.body["entry"]["key"].as_str() == Some(sig.key.as_str()))))) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
                 SigKind::Admin => None,
                 SigKind::Device => match self.cert_of(&sig.key) {
                     Some(d) => Some(d),
@@ -695,15 +701,15 @@ impl GovPool {
     }
 
     /// What a device that joins (``joiner``, by the fingerprint of its certificate) is handed: the founding act, the admin-set acts
-    /// that are in effect here (their holds were over before it arrived), the acts of the delegates that are live here (which run
+    /// that are in effect here (their holds were over before it arrived), the acts of the admission_signers that are live here (which run
     /// from the moment the joiner first sees them), the act that admitted the joiner and the other acts that stand, as many as fit
-    /// in ``budget`` bytes. The admin-set acts in effect and the live delegates' acts must all fit, or the join is refused whole.
+    /// in ``budget`` bytes. The admin-set acts in effect and the live admission_signers' acts must all fit, or the join is refused whole.
     pub fn join_payload(&self, budget: usize, joiner: &str) -> Result<JoinPayload> {
         let (chain, roster) = (&self.state.chain, &self.state.roster);
         let settled: Vec<Act> = chain.applied.iter().filter_map(|id| self.acts.get(id)).cloned().collect();
-        let live = |a: &Act| (a.kind == "delegate" && a.body["fingerprint"].as_str().is_some_and(|d| roster.delegates.contains_key(d))) || (a.kind == "window" && a.body["fingerprint"].as_str().is_some_and(|d| roster.held_a_window(d)));
-        let delegates: Vec<Act> = self.acts.values().filter(|a| live(a)).take(PAGE_ACTS).cloned().collect();
-        let history: usize = settled.iter().chain(&delegates).chain(std::iter::once(&self.found)).map(GovPool::weight).sum();
+        let live = |a: &Act| (a.kind == "delegate" && a.body["fingerprint"].as_str().is_some_and(|d| roster.admission_signers.contains_key(d))) || (a.kind == "window" && a.body["fingerprint"].as_str().is_some_and(|d| roster.held_a_window(d)));
+        let admission_signers: Vec<Act> = self.acts.values().filter(|a| live(a)).take(PAGE_ACTS).cloned().collect();
+        let history: usize = settled.iter().chain(&admission_signers).chain(std::iter::once(&self.found)).map(GovPool::weight).sum();
         if history > budget {
             return Err(Error::Invalid("this pool's history is too long to hand to a device that joins in one message".into()));
         }
@@ -717,6 +723,6 @@ impl GovPool {
             }
             acts.push(a.clone());
         }
-        Ok(JoinPayload { found: self.found.clone(), settled, delegates, acts })
+        Ok(JoinPayload { found: self.found.clone(), settled, admission_signers, acts })
     }
 }

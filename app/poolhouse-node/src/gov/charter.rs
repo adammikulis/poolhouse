@@ -41,8 +41,8 @@ pub fn shown_whole(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= MOST_NAME && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-'))
 }
 
-/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending a delegate), `Sensitive` (a removal, admitting a device,
-/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or delegate).
+/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending a admission_signer), `Sensitive` (a removal, admitting a device,
+/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or admission_signer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Routine,
@@ -151,8 +151,9 @@ pub struct First {
     pub cert: String,
     pub name: String,
     /// Whether the keys that accepted the charter let this device admit devices for thirty days without asking them again: the founding
-    /// computer's delegate, which the one answer to the founding card gives.
-    pub delegate: bool,
+    /// computer's admission_signer, which the one answer to the founding card gives.
+    #[serde(rename = "delegate")]
+    pub admission_signer: bool,
 }
 
 /// The longest name a device carries in a charter.
@@ -161,12 +162,12 @@ pub const MOST_DEVICE_NAME: usize = 40;
 impl First {
     /// The first device of the device whose certificate is ``der``, called ``name``.
     pub fn of(der: &[u8], name: &str) -> First {
-        First { cert: crate::fsutil::hex(der), name: name.chars().filter(|c| !c.is_control()).take(MOST_DEVICE_NAME).collect(), delegate: false }
+        First { cert: crate::fsutil::hex(der), name: name.chars().filter(|c| !c.is_control()).take(MOST_DEVICE_NAME).collect(), admission_signer: false }
     }
 
-    /// This first device, with the founding computer's thirty days as a delegate.
-    pub fn delegating(mut self) -> First {
-        self.delegate = true;
+    /// This first device, with the founding computer's thirty days as a admission_signer.
+    pub fn admission_signer_enabled(mut self) -> First {
+        self.admission_signer = true;
         self
     }
 
@@ -191,6 +192,14 @@ impl First {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct DeviceFounder {
+    pub owner_public: String,
+    pub nonce: String,
+    pub signature: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Charter {
     pub v: u32,
     pub epoch: u64,
@@ -203,6 +212,8 @@ pub struct Charter {
     pub first: First,
     /// Sorted by key.
     pub admins: Vec<AdminKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_founder: Option<DeviceFounder>,
     pub thresholds: Thresholds,
     pub holds: Holds,
     pub floors: Floors,
@@ -221,7 +232,7 @@ impl Charter {
     pub fn new(name: &str, policy: Policy, project: &str, mut admins: Vec<AdminKey>, first: First, at_ms: u64) -> Charter {
         admins.sort_by(|a, b| a.key.cmp(&b.key));
         Charter {
-            v: VERSION, epoch: 1, name: name.into(), policy, mode: Mode::Admins, project: project.into(), first, admins, thresholds: Thresholds::default(),
+            v: VERSION, epoch: 1, name: name.into(), policy, mode: Mode::Admins, project: project.into(), first, admins, device_founder: None, thresholds: Thresholds::default(),
             holds: Holds::default(), floors: Floors::default(), recover_delay_days: 7, succession: None, from: None, at_ms,
         }
     }
@@ -240,6 +251,7 @@ impl Charter {
 
     fn hashed(&self, blank: impl Fn(&AdminKey) -> bool) -> String {
         let mut bare = self.clone();
+        if let Some(founder) = &mut bare.device_founder { founder.signature.clear(); }
         bare.admins.iter_mut().filter(|k| blank(k)).for_each(|k| k.acceptance = String::new());
         sha256_hex(canonical(&bare.body()).as_bytes())
     }
@@ -259,6 +271,11 @@ impl Charter {
     /// The hash of this charter with every acceptance blanked: what the founding keys accept.
     pub fn anchor(&self) -> String {
         self.hashed(|_| true)
+    }
+
+    /// Domain-separated commitment by the admission device to this exact genesis.
+    pub fn device_founder_message(&self) -> Vec<u8> {
+        format!("poolhouse/device-genesis/v1\n{}", self.anchor()).into_bytes()
     }
 
     /// The act that founds the pool of this charter: made of nothing but the charter, so every device that holds the charter makes the same one.
@@ -325,7 +342,7 @@ impl Charter {
         self.counted(Some(class), keys)
     }
 
-    /// Like `count`, keys below every floor included: only the end of a delegate is signed by them.
+    /// Like `count`, keys below every floor included: only the end of a admission_signer is signed by them.
     pub fn count_any(&self, keys: &[&str]) -> usize {
         self.counted(None, keys)
     }
@@ -358,6 +375,20 @@ impl Charter {
             return bad("a pool's project is a project key");
         }
         self.first.check()?;
+        if let Some(founder) = &self.device_founder {
+            if !self.admins.is_empty() || (!founder.owner_public.is_empty() && !super::keys::valid_public(&founder.owner_public)) || !founder.nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || founder.nonce.len() != 32 || self.thresholds != Thresholds::default() || self.holds != Holds::default() || self.floors != Floors::default() || self.recover_delay_days != 7 {
+                return bad("a device-founded pool names one owner key and no administrators");
+            }
+            let (der, _) = self.first.device().ok_or_else(|| Error::Invalid("invalid founding device".into()))?;
+            let public = device_public(&der)?;
+            if founder.owner_public == crate::fsutil::hex(&public) {
+                return bad("the admission device cannot be its own owner key");
+            }
+            if !crate::grants::person::verifies(&crate::fsutil::hex(&public), &self.device_founder_message(), &founder.signature) {
+                return bad("the founding device must sign the genesis");
+            }
+            return Ok(());
+        }
         self.check_keys(1)?;
         self.check_founding_floors()?;
         let anchor = self.anchor();
@@ -399,7 +430,7 @@ impl Charter {
             if self.holds_level(Level::Computer) {
                 return bad(TYPED_FLOORS_WITH_COUNTING_KEY);
             }
-            if self.first.delegate {
+            if self.first.admission_signer {
                 return bad("a pool approved by a typed yes does not let any device admit others without asking");
             }
         }

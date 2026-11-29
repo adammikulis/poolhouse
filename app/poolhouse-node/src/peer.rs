@@ -80,7 +80,7 @@ const JOIN_BYTES: usize = 256 * 1024;
 pub fn record_json(node: &Node, joiner: &str) -> Result<Value> {
     let g = node.members.gov().ok_or_else(|| Error::Denied("this device is not in a pool yet".into()))?;
     let p = g.join_payload(JOIN_BYTES, joiner)?;
-    Ok(json!({"pool": g.id, "found": p.found, "settled": p.settled, "delegates": p.delegates, "acts": p.acts}))
+    Ok(json!({"pool": g.id, "found": p.found, "settled": p.settled, "admission_signers": p.admission_signers, "acts": p.acts}))
 }
 
 /// How many devices one address, and the whole pool, may ask to join without a code in ten minutes. The member that admits them signs
