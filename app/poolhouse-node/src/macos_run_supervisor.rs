@@ -10,6 +10,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 pub struct Request { pub program: String, pub args: Vec<String> }
 
+const MAX_LAUNCH_ARGS: usize = 4096;
+fn validate_launch_metadata(request: &Request) -> io::Result<()> {
+    if request.args.len() > MAX_LAUNCH_ARGS {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many launch arguments"));
+    }
+    // Each input byte can expand to at most six JSON bytes (e.g. a control
+    // character encoded as \u00XX); three bytes per argument cover punctuation.
+    let mut estimated = 64usize.saturating_add(request.program.len().saturating_mul(6))
+        .saturating_add(request.args.len().saturating_mul(3));
+    for arg in &request.args { estimated = estimated.saturating_add(arg.len().saturating_mul(6)); }
+    if estimated > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch metadata too large")); }
+    Ok(())
+}
+
 fn enqueue_completion(tx: &mpsc::SyncSender<(u8, Vec<u8>)>, mut event: (u8, Vec<u8>), deadline: std::time::Instant) -> io::Result<()> {
     loop {
         match tx.try_send(event) {
@@ -58,6 +72,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
     if size > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidData, "launch request too large")); }
     let mut data = vec![0; size]; input.read_exact(&mut data)?;
     let request: Request = serde_json::from_slice(&data)?;
+    validate_launch_metadata(&request)?;
     // No child is started until the node sends the explicit authorization.
     use std::os::fd::FromRawFd;
     let mut control = unsafe { std::os::unix::net::UnixStream::from_raw_fd(2) };
@@ -162,7 +177,8 @@ pub unsafe fn helper_main() -> io::Result<()> {
 }
 
 /// Node-held helper and run channel. Child output uses a bounded streaming
-/// queue. The child identity is helper-reported and bound to
+/// queue; total traffic has no lifetime limit and must be accounted by the
+/// resource-budget integration. The child identity is helper-reported and bound to
 /// this retained helper connection; it is not an independent review authority.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartState { Pending, Started, Cancelled }
@@ -240,6 +256,7 @@ impl Controller {
         use std::time::Duration;
         if !binary.is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute helper path required")); }
         if !cwd.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "working directory handle required")); }
+        validate_launch_metadata(request)?;
         let cwd = cwd.try_clone()?;
         let payload = serde_json::to_vec(request)?;
         if payload.len() > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch request too large")); }
@@ -478,6 +495,36 @@ mod tests {
         let attempted = retry_batch(&mut pending, 8, |item| { visited.push(*item); false });
         assert_eq!(attempted, 8); assert_eq!(visited, (0..8).collect::<Vec<_>>());
         assert_eq!(pending.front(), Some(&8)); assert_eq!(pending.len(), 100);
+    }
+
+    #[test]
+    fn oversized_launch_metadata_is_rejected_before_resource_setup() {
+        let cwd = std::fs::File::open("/tmp").unwrap();
+        let cases = [
+            Request { program: "/bin/sh".into(), args: vec![String::new(); 4097] },
+            Request { program: "/bin/sh".into(), args: vec!["a".repeat(180_000)] },
+            Request { program: "/bin/sh".into(), args: vec!["\0".repeat(180_000)] },
+        ];
+        for request in cases {
+            let clone_called = Cell::new(false);
+            let result = Controller::spawn_inner(Path::new("/bin/sh"), &request, &cwd, |_| {
+                clone_called.set(true); Err(io::Error::other("setup reached"))
+            }, |_| panic!("startup thread reached"), || panic!("reaper reached"));
+            assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::InvalidInput));
+            assert!(!clone_called.get());
+        }
+    }
+
+    #[test]
+    fn within_budget_launch_reaches_resource_setup() {
+        let cwd = std::fs::File::open("/tmp").unwrap();
+        let request = Request { program: "/bin/sh".into(), args: vec!["a".repeat(100_000)] };
+        let clone_called = Cell::new(false);
+        let result = Controller::spawn_inner(Path::new("/bin/sh"), &request, &cwd, |_| {
+            clone_called.set(true); Err(io::Error::other("setup reached"))
+        }, |_| panic!("startup thread reached"), || panic!("reaper reached"));
+        assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Other));
+        assert!(clone_called.get());
     }
 
 }
