@@ -1,7 +1,7 @@
 {
- "surfaces": 929,
+ "surfaces": 930,
  "by_status": {
-  "covered": 607,
+  "covered": 608,
   "partial": 177,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 113,
+   "covered": 114,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
