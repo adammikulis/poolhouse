@@ -70,6 +70,7 @@ pub mod quarantine;
 pub mod reach;
 pub mod reap;
 pub mod registry;
+pub mod review_runtime;
 pub mod row;
 pub mod root_auth;
 pub mod rooms;
