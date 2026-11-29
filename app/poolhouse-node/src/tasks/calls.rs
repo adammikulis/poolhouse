@@ -348,21 +348,6 @@ fn beat(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Re
     Ok(shown(node, board, &t.id)?["lease"].clone())
 }
 
-fn checkpoint(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let actor = member(node, token, board)?;
-    let (t, _) = working(node, board, &actor, text(p, "task"))?;
-    let mut body = step("checkpoint", &t);
-    for key in ["summary", "progress", "commit", "environment"] {
-        if let Some(v) = p.get(key) {
-            body.insert(key.into(), v.clone());
-        }
-    }
-    body.insert("lease".into(), json!(t.lease.map(|l| l.id).unwrap_or_default()));
-    let made = write(node, board, &actor, body)?;
-    let b = fold(node, board)?;
-    Ok(find(&b, &t.id)?.checkpoints.iter().find(|c| c["id"] == made["id"]).cloned().unwrap_or(Value::Null))
-}
-
 fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let event_id = super::text(p, "event_id", 128)?;
@@ -439,29 +424,6 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     Ok(json!({"status": status, "event_id": event_id, "receipt_id": made["id"]}))
 }
 
-fn submit(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let actor = member(node, token, board)?;
-    let (t, a) = working(node, board, &actor, text(p, "task"))?;
-    let ident = node.host(board)?.names.get(&actor).cloned().ok_or_else(|| Error::Denied("no such session".into()))?;
-    let lease = t.lease.clone().unwrap_or_default();
-    let device: String = node.fingerprint().chars().take(16).collect();
-    let mut body = step("submit", &t);
-    for key in ["artifacts", "checks", "usage", "summary", "provenance"] {
-        if let Some(v) = p.get(key) {
-            body.insert(key.into(), v.clone());
-        }
-    }
-    body.insert("observed".into(), json!({"actor": actor, "actor_source": "authenticated-task-worker", "model": a.model, "model_source": "verified-serving-resource",
-        "alias": actor, "alias_source": "registered-session", "allocation_id": a.id, "runtime": ident.harness, "runtime_source": "registered-session-harness",
-        "claimed_model": ident.model, "device_id": device}));
-    body.insert("lease".into(), json!(lease.id));
-    let made = write(node, board, &actor, body)?;
-    drop_lease(node, board, &lease.id)?;
-    announce(node, board, &actor, &t.id, &t.state)?;
-    let b = fold(node, board)?;
-    Ok(find(&b, &t.id)?.proposals.iter().find(|x| x["id"] == made["id"]).cloned().unwrap_or(Value::Null))
-}
-
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let b = fold(node, board)?;
@@ -497,30 +459,6 @@ fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     announce(node, board, &actor, &t.id, &t.state)?;
     let b = fold(node, board)?;
     Ok(find(&b, &t.id)?.reviews.iter().find(|x| x["id"] == made["id"]).cloned().unwrap_or(Value::Null))
-}
-
-fn block(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let actor = member(node, token, board)?;
-    let b = fold(node, board)?;
-    let t = find(&b, text(p, "task"))?.clone();
-    let kind = if text(p, "kind").is_empty() { "infrastructure" } else { text(p, "kind") };
-    let parent = parent_of(node, board, &t.worker)?;
-    if actor != t.worker && !(actor == t.by && t.by == parent) && !exercised(node, board, &actor, &t.id)? {
-        return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "only the worker, person or actual task parent may record blockage"));
-    }
-    if !matches!(t.state.as_str(), WORKING | REVIEW) {
-        return invalid("only an active task may be blocked");
-    }
-    let mut body = step("block", &t);
-    body.insert("lease".into(), json!(t.lease.as_ref().map(|l| l.id.as_str()).unwrap_or("")));
-    body.insert("reason".into(), json!(text(p, "reason")));
-    body.insert("kind".into(), json!(kind));
-    write(node, board, &actor, body)?;
-    if let Some(l) = &t.lease {
-        drop_lease(node, board, &l.id)?;
-    }
-    announce(node, board, &actor, &t.id, &t.state)?;
-    shown(node, board, &t.id)
 }
 
 fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
@@ -681,7 +619,6 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_assign" => assign(node, board, token, p),
         "task_claim" => claim(node, board, token, p),
         "task_beat" => beat(node, board, token, p),
-        "task_checkpoint" => checkpoint(node, board, token, p),
         "task_event" => run_event(node, board, token, p),
         "task_capability" => super::capability::issue(node, board, token, p),
         "task_recover_run" => {
@@ -695,9 +632,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             recovery.insert("expired".into(), json!(true));
             ready(node, board, token, &recovery)
         },
-        "task_submit" => submit(node, board, token, p),
         "task_review" => review(node, board, token, p),
-        "task_block" => block(node, board, token, p),
         "task_ready" => ready(node, board, token, p),
         "task_mode" => mode(node, board, token, p),
         _ => host_step(node, board, token, method, p),

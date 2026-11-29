@@ -211,12 +211,22 @@ fn remote_run_capability_is_bound_to_the_agent_and_live_run() {
     assert_eq!(serving.call("run_authorize", "", "", forged)["ok"], false);
     let mut wrong = args.clone(); wrong["requester"] = target["fingerprint"].clone();
     assert_eq!(serving.call("run_authorize", "", "", wrong)["ok"], false);
+    let task2 = execution.ok("task_create", "demo", &lead, json!({"title":"Other work", "acceptance":["Done"]}));
+    let assigned2 = execution.ok("task_assign", "demo", &lead, json!({"task":task2["id"], "worker":worker, "lease":model["id"], "capabilities":[]}));
+    let run2 = execution.ok("task_claim", "demo", token, json!({"task":task2["id"], "assign":assigned2["allocation_id"]}));
+    let cap2 = execution.ok("task_capability", "demo", token, json!({"task":task2["id"], "run":run2["id"], "requester":source["fingerprint"], "serving":target["fingerprint"], "model":"model", "context":4096, "agent_public":public}));
+    let args2 = json!({"capability":cap2, "requester":source["fingerprint"]});
+    assert_eq!(serving.call("run_authorize", "", "", args2.clone())["ok"], true);
+    let stop = json!({"task":task2["id"], "run":run2["id"], "event_id":"stop-2", "operation":"block", "payload":{"reason":"Stopped"}, "evidence":{}});
+    assert_eq!(execution.ok("task_event", "demo", token, stop)["status"], "applied");
+    assert_eq!(serving.call("run_authorize", "", "", args2)["ok"], false);
     let replacement = bind(&serving, &certificate(), "replacement-service");
     kit::govnode::sync(&execution);
     let second = execution.call("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":replacement["fingerprint"], "model":"model", "context":4096, "agent_public":public}));
     assert_eq!(second["ok"], false);
     execution.ok("lease_release", "demo", token, json!({"id":model["id"]}));
     assert_eq!(serving.call("run_authorize", "", "", args.clone())["ok"], false);
-    execution.ok("task_block", "demo", token, json!({"task":task["id"], "reason":"Stopped"}));
+    let event = json!({"task":task["id"], "run":run["id"], "event_id":"stop-1", "operation":"block", "payload":{"reason":"Stopped"}, "evidence":{}});
+    assert_eq!(execution.ok("task_event", "demo", token, event)["status"], "unverified");
     assert_eq!(serving.call("run_authorize", "", "", args)["ok"], false);
 }

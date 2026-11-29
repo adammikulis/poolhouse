@@ -178,7 +178,7 @@ def test_a_frame_is_one_bounded_line_of_json_with_each_field_once(room):
 
 
 @pytest.mark.parametrize("name", ["grant", "register", "retire", "whoami", "agents", "mint", "token", "revoke", "approve", "admin", "task_integrate",
-                                  "task_claim", "task_submit", "task_review", "file_save", "scratch_new", "scratch_rm", "scratch_path", "scratch_ls",
+                                  "task_claim", "task_event", "task_review", "file_save", "scratch_new", "scratch_rm", "scratch_path", "scratch_ls",
                                   "tasks", "task", "workspace_send", "__class__", "note ", "NOTE", "", "isolation.report", "../note", "status", "inbox",
                                   "thread", "who_owns", "claims", "notes_search", "note_get", "file", "file_search", "audit_verify", "reputation", "send",
                                   "announce", "ack", "note_add", "claim", "release", "heartbeat", "attach"])

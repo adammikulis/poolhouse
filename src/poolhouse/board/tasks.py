@@ -84,15 +84,6 @@ class Tasks:
         """Renew the lease of the task this session is working."""
         return dict(self._call("task_beat", task=ident, run=run))
 
-    def checkpoint(self, ident: str, value: dict[str, Any]) -> dict[str, Any]:
-        """Record progress under the live lease."""
-        return dict(self._call("task_checkpoint", task=ident, **_checkpoint(value)))
-
-    def submit(self, ident: str, value: dict[str, Any]) -> dict[str, Any]:
-        """Hand in artifact hashes and claimed checks for independent review."""
-        fields = taskspec.submission(value)
-        return dict(self._call("task_submit", task=ident, **{**fields, "usage": taskspec.wire_usage(fields["usage"])}))
-
     def review(self, ident: str, decision: dict[str, Any]) -> dict[str, Any]:
         """Decide a submitted task as an independent session."""
         task = self.get(ident)
@@ -101,10 +92,6 @@ class Tasks:
         if "verified_usage" in fields:
             fields["verified_usage"] = taskspec.wire_usage(fields["verified_usage"])
         return dict(self._call("task_review", task=ident, **fields))
-
-    def block(self, ident: str, reason: str, kind: str = "infrastructure") -> dict[str, Any]:
-        """Record that the task cannot go on, without an outcome."""
-        return dict(self._call("task_block", task=ident, reason=taskspec.text(reason, "blocked reason", 2000), kind=kind))
 
     def recover(self, ident: str, reason: str) -> dict[str, Any]:
         """Put a task whose lease expired back in the queue, spending one retry."""

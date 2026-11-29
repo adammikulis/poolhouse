@@ -68,9 +68,13 @@ fn proposal() -> Value {
 }
 
 fn submit(n: &mut Node, t: &Team, task: &str) -> Value {
-    let mut p = proposal();
-    p["task"] = json!(task);
-    ok(req(n, "task_submit", "demo", &t.kid.1, p))
+    ok(emit_event(n, t, &t.kid.1, task, "submit", proposal()));
+    get(n, &t.lead.1, task)["proposal"].clone()
+}
+
+fn emit_event(n: &mut Node, t: &Team, token: &str, task: &str, operation: &str, payload: Value) -> Value {
+    let run = get(n, &t.lead.1, task)["lease"]["id"].clone();
+    req(n, "task_event", "demo", token, json!({"task":task,"run":run,"event_id":poolhouse_node::fsutil::random_hex(16).unwrap(),"operation":operation,"payload":payload,"evidence":{}}))
 }
 
 fn accepted() -> Value {
@@ -131,9 +135,9 @@ fn a_task_is_claimed_on_a_live_model_lease_and_a_proposal_waits_for_an_independe
     let lease = ok(claim(&mut n, &t, &task, &a));
     assert_eq!((lease["active"].clone(), lease["worker"].clone(), lease["resource"]["model"].clone()), (json!(true), json!(t.kid.0), json!("qwen3")));
     assert_eq!(code(&claim(&mut n, &t, &task, &a)), "denied", "a claimed task is not claimed again");
-    let cp = ok(req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": task, "summary": "Replay started", "commit": "abc123"})));
-    assert_eq!(cp["summary"], "Replay started");
-    assert_eq!(code(&req(&mut n, "task_checkpoint", "demo", &t.lead.1, json!({"task": task, "summary": "not the worker"}))), "denied");
+    ok(emit_event(&mut n, &t, &t.kid.1, &task, "checkpoint", json!({"summary": "Replay started", "commit": "abc123"})));
+    assert_eq!(get(&mut n, &t.lead.1, &task)["checkpoints"][0]["summary"], "Replay started");
+    assert_eq!(code(&emit_event(&mut n, &t, &t.lead.1, &task, "checkpoint", json!({"summary": "not the worker"}))), "denied");
     let p = submit(&mut n, &t, &task);
     assert_eq!(p["provenance"]["actor"], json!(t.kid.0), "the node states who and what ran it");
     assert_eq!((p["provenance"]["commit"].clone(), p["provenance"]["model_source"].clone()), (json!("abc123"), json!("verified-serving-resource")));
@@ -181,7 +185,7 @@ fn the_overview_counts_states_and_a_workers_own_progress_claims_never_make_an_es
     let working = id_of(make(&mut n, &t.lead.1, json!({"source_key": "k:working"})));
     let a = assign(&mut n, &t, &working);
     ok(claim(&mut n, &t, &working, &a));
-    ok(req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": working, "summary": "Replay started", "progress": "99 percent complete"})));
+    ok(emit_event(&mut n, &t, &t.kid.1, &working, "checkpoint", json!({"summary": "Replay started", "progress": "99 percent complete"})));
     advance(&clock, 10);
     let listed = ok(req(&mut n, "task_list", "demo", &t.other.1, json!({})));
     let count = |key: &str| listed["overview"][key].clone();
@@ -237,9 +241,8 @@ fn a_second_claim_loses_and_a_released_model_lease_ends_the_workers_authority() 
     let (one, two) = (claim(&mut n, &t, &task, &a), claim(&mut n, &t, &task, &a));
     assert_eq!([one["ok"] == true, two["ok"] == true].iter().filter(|x| **x).count(), 1);
     ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.model})));
-    let late = req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": task, "summary": "Cannot bypass released resource"}));
-    assert_eq!(code(&late), "denied");
-    assert!(late["error"]["message"].as_str().unwrap().contains("managed grant"), "{late}");
+    let late = ok(emit_event(&mut n, &t, &t.kid.1, &task, "checkpoint", json!({"summary": "Cannot bypass released resource"})));
+    assert_eq!(late["status"], "unverified");
     assert_eq!(get(&mut n, &t.lead.1, &task)["checkpoints"], json!([]));
 }
 
@@ -340,11 +343,10 @@ fn dependencies_the_retry_budget_and_an_infrastructure_outcome() {
     assert_eq!(code(&claim(&mut n, &t, &dependent, &a)), "denied", "a dependency under review is not accepted");
     ok(judge(&mut n, &t.other.1, &first, accepted()));
     ok(claim(&mut n, &t, &dependent, &a));
-    ok(req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": dependent, "summary": "Replay started"})));
+    ok(emit_event(&mut n, &t, &t.kid.1, &dependent, "checkpoint", json!({"summary": "Replay started"})));
     let mut p = proposal();
-    p["task"] = json!(dependent);
     p["checks"] = json!([{"name": "Replay passes", "passed": false}]);
-    ok(req(&mut n, "task_submit", "demo", &t.kid.1, p));
+    ok(emit_event(&mut n, &t, &t.kid.1, &dependent, "submit", p));
     let outcome = ok(judge(&mut n, &t.other.1, &dependent, json!({"accepted": false, "outcome": "blocked_infrastructure", "reason": "Native simulator unavailable",
         "checks": [{"name": "Replay passes", "passed": false}]})));
     assert_eq!(outcome["outcome"], "blocked_infrastructure");
@@ -400,7 +402,7 @@ fn an_expired_claim_takes_a_bounded_independent_recovery_and_a_blocked_one_an_ex
     assert_eq!(code(&claim(&mut n, &t, &task, &a)), "denied", "an expired claim still stands until it is recovered");
     ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task": task, "reason": "Previous worker heartbeat expired", "expired": true})));
     ok(claim(&mut n, &t, &task, &a));
-    ok(req(&mut n, "task_block", "demo", &t.kid.1, json!({"task": task, "reason": "Approval pending"})));
+    ok(emit_event(&mut n, &t, &t.kid.1, &task, "block", json!({"reason": "Approval pending"})));
     assert_eq!(code(&claim(&mut n, &t, &task, &a)), "denied");
     assert_eq!(code(&req(&mut n, "task_ready", "demo", &t.kid.1, json!({"task": task, "reason": "Self approved", "expired": false}))), "denied");
     advance(&clock, 1);
@@ -421,8 +423,8 @@ fn a_blockage_counts_its_elapsed_time_and_releases_the_lease() {
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     ok(claim(&mut n, &t, &task, &a));
-    assert_eq!(code(&req(&mut n, "task_block", "demo", &t.other.1, json!({"task": task, "reason": "not mine"}))), "denied", "a stranger blocks nothing");
-    ok(req(&mut n, "task_block", "demo", &t.kid.1, json!({"task": task, "reason": "Waiting for native simulator"})));
+    assert_eq!(code(&emit_event(&mut n, &t, &t.other.1, &task, "block", json!({"reason": "not mine"}))), "denied", "a stranger blocks nothing");
+    ok(emit_event(&mut n, &t, &t.kid.1, &task, "block", json!({"reason": "Waiting for native simulator"})));
     advance(&clock, 30);
     let listed = ok(req(&mut n, "task_list", "demo", &t.lead.1, json!({})));
     assert_eq!((listed["metrics"]["blocked_seconds"].clone(), listed["metrics"]["verified_outcomes"].clone(), listed["metrics"]["accepted_artifacts"].clone()), (json!(30), json!(0), json!(0)));
@@ -444,8 +446,9 @@ fn a_wall_time_budget_ends_a_workers_authority() {
     advance(&clock, 90);
     ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run})));
     advance(&clock, 20);
-    let over = req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": task, "summary": "late"}));
-    assert_eq!((code(&over), over["error"]["message"].as_str().unwrap().contains("wall time")), ("denied".to_string(), true));
+    let over = ok(emit_event(&mut n, &t, &t.kid.1, &task, "checkpoint", json!({"summary": "late"})));
+    assert_eq!(over["status"], "unverified");
+    assert_eq!(get(&mut n, &t.lead.1, &task)["checkpoints"], json!([]));
 }
 
 #[test]
@@ -570,7 +573,7 @@ fn a_task_specification_is_the_signed_create_entry_and_no_step_of_the_task_chang
     let a = assign(&mut n, &t, &task);
     ok(req(&mut n, "task_scope", "demo", &t.lead.1, json!({"task": task, "scope": {"state": "reserved"}})));
     ok(claim(&mut n, &t, &task, &a));
-    ok(req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": task, "summary": "half way"})));
+    ok(emit_event(&mut n, &t, &t.kid.1, &task, "checkpoint", json!({"summary": "half way"})));
     ok(req(&mut n, "task_record", "demo", &t.lead.1, json!({"task": task, "kind": "allocation", "rid": a, "record": {"title": "another title", "acceptance": ["nothing"]}})));
     assert_eq!(specified(&get(&mut n, &t.lead.1, &task)), made, "a record or a scope never reaches the specification");
     submit(&mut n, &t, &task);
@@ -696,7 +699,7 @@ fn task_admission_refuses_released_resources_stopped_tasks_and_retired_sessions(
         match event {
             "model" => { ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.model}))); },
             "task" => { ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": held["id"]}))); },
-            "blocked" => { ok(req(&mut n, "task_block", "demo", &t.kid.1, json!({"task": task, "reason": "Stopped", "kind": "infrastructure"}))); },
+            "blocked" => { ok(emit_event(&mut n, &t, &t.kid.1, &task, "block", json!({"reason": "Stopped", "kind": "infrastructure"}))); },
             "submitted" => { submit(&mut n, &t, &task); },
             "retired" => { ok(req(&mut n, "retire", "demo", &t.lead.1, json!({"target": t.kid.0, "reason": "revoked"}))); },
             _ => unreachable!(),
@@ -872,4 +875,16 @@ fn worker_recovers_only_its_own_expired_current_run() {
     let mut wrong = args.clone(); wrong["run"] = json!("older");
     assert_eq!(code(&req(&mut n, "task_recover_run", "demo", &t.kid.1, wrong)), "denied");
     assert_eq!(ok(req(&mut n, "task_recover_run", "demo", &t.kid.1, args))["state"], "queued");
+}
+
+#[test]
+fn legacy_unfenced_task_mutations_are_not_available() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    for method in ["task_checkpoint", "task_submit", "task_block"] {
+        let result = req(&mut n, method, "demo", &t.kid.1, json!({}));
+        assert_eq!(code(&result), "invalid");
+        assert!(result["error"]["message"].as_str().unwrap().contains("unknown method"));
+    }
 }
