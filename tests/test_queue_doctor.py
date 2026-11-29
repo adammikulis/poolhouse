@@ -167,8 +167,24 @@ def test_the_pass_survives_a_broken_jobs_folder(monkeypatch, tmp_path):
 
 
 def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
+    from poolhouse.serve import process as processes
+
+    class StaleNode:
+        pid = 81234
+
+        def parents(self):
+            return []
+
+        def parent(self):
+            return None
+
+        def terminate(self):
+            raise AssertionError("signalled unrelated test node")
+
+    row = {"pid": StaleNode.pid, "cmdline": ["/tmp/pytest-of-someone/run/poolhouse-node", "run", "--state", "/tmp/state"],
+           "create_time": 1.0}
     monkeypatch.setattr(queue_doctor, "jobs_of", lambda root: testjobs.Jobs(tmp_path / "store"))
-    monkeypatch.setattr(queue_doctor, "reap_nodes", lambda *args: (_ for _ in ()).throw(AssertionError("host-wide scan")), raising=False)
+    monkeypatch.setattr(processes, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
     assert queue_doctor.check(tmp_path) == []
 
 
