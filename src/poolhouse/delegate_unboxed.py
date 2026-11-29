@@ -159,7 +159,7 @@ class _InPlace:
     def run(self) -> harness.Answer:
         """The work, and its self-check when the record asks for one."""
         rec, outcome = self.rec, None
-        if rec.review_rounds and rec.edit:
+        if rec.review_rounds != 0 and rec.edit:
             try:
                 self.before = delegate_candidate.Folder(Path(rec.workdir), self.scratch / "before")
             except (OSError, ValueError) as why:
@@ -168,7 +168,7 @@ class _InPlace:
         work = delegate_confined.work_pass(rec)
         try:
             latest = self.run_pass(work).answer
-            if rec.review_rounds and not latest.is_error:
+            if rec.review_rounds != 0 and not latest.is_error:
                 latest, outcome = delegate_review.looped(rec, self, work, latest)
                 if rec.edit and not outcome.accepted:
                     outcome = replace(outcome, where=self._kept_patch())
@@ -189,6 +189,15 @@ class _InPlace:
             return delegate_candidate.diff(self.before.edits())
         except (OSError, ValueError) as why:
             return f"the change is not shown: {why}"
+
+    def edits(self) -> list[delegate_candidate.Edit] | None:
+        """The files that differ from before the work; None where no copy of the folder was taken or it cannot be compared."""
+        if not self.rec.edit or self.before is None:
+            return None
+        try:
+            return self.before.edits()
+        except (OSError, ValueError):
+            return None
 
     def stamp(self) -> str:
         """Nothing: with no sandbox a call has run before the launcher hears of it, so what a test run found is not known."""
@@ -305,7 +314,7 @@ class _InPlace:
         drain()
         answer = stream.answer(status, why)
         answer.tried = hooks.tried
-        outside = delegate_resume.broke(stream.error, status, why, "", self.model.url) if answer.is_error and rec.resumes else ""
+        outside = delegate_resume.broke(stream.error, status, why, "", self.model.url) if answer.is_error and rec.resumes != 0 else ""
         return answer, outside
 
     def _kept_patch(self) -> str:

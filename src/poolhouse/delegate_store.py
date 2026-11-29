@@ -49,12 +49,14 @@ class Delegate:
     """Whether this computer sandboxes it; without a sandbox it works on the folder itself under its tier's rules."""
     kind: str = ""
     """The kind of task, as the lead named it; empty in a record made before there were kinds."""
-    review_rounds: int = 0
-    """The self-check rounds its work may take before delivery (`delegate_review`); 0 is none, which is also what an older record holds."""
+    review_rounds: int | None = 0
+    """The self-check of its work before delivery (`delegate_review`): 0 is none, None is rounds until one accepts or they make no progress, and a
+    number is the limit the lead named."""
     commit: str = ""
     """The commit the project was at when it was started; empty for a folder that is no git project."""
-    resumes: int = 0
-    """The attempts to continue a pass that something outside its task broke off (`delegate_resume`); 0 is none, which an older record holds."""
+    resumes: int | None = 0
+    """The attempts to continue a pass that something outside its task broke off (`delegate_resume`): 0 is none, None is until they make no
+    progress, and a number is the limit the lead named."""
     branch: str = ""
     """The branch of the worktree it edits, which is then ``workdir`` (`delegate_tree`); empty for one that edits no worktree of its own."""
     card: str = ""

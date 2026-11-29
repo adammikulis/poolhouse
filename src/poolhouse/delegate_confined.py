@@ -78,7 +78,9 @@ import subprocess
 import sys
 
 seconds, shell, command = float(sys.argv[1]), sys.argv[2], sys.argv[3]
-child = subprocess.Popen([shell, "-c", command], start_new_session=True)
+# zsh as a model writes shell: a word that begins with = is text, and a pattern that matches nothing is passed on as it is
+loose = ["-o", "NO_EQUALS", "-o", "NO_NOMATCH"] if os.path.basename(shell) == "zsh" else []
+child = subprocess.Popen([shell, *loose, "-c", command], start_new_session=True)
 
 
 def end():
@@ -627,7 +629,7 @@ class _Boxed:
                 passed = box.passed()
                 answer = stream.answer(status, passed or why)   # a resource bound is why, whatever ended after it
                 answer.tried = hooks.tried
-                outside = delegate_resume.broke(stream.error, status, why, passed, url) if answer.is_error and rec.resumes else ""
+                outside = delegate_resume.broke(stream.error, status, why, passed, url) if answer.is_error and rec.resumes != 0 else ""
                 return delegate_review.Ran(answer, hooks.calls, outside)
 
             if bridge is not None:
@@ -662,7 +664,7 @@ class _Boxed:
         try:
             with self._confined(work, self.mine, self.bridge, keep=True) as opened:
                 self.box = opened.box
-                release = held(opened.box) if self.rec.review_rounds else None
+                release = held(opened.box) if self.rec.review_rounds != 0 else None
                 publish = False
                 try:
                     latest = self._resumed(work, self._ran(work, opened)).answer
@@ -686,6 +688,9 @@ class _Boxed:
 
     def stamp(self) -> str:
         return delegate_candidate.stamp(delegate_candidate.made(self.box)) if self.rec.edit else ""
+
+    def edits(self) -> list[delegate_candidate.Edit] | None:
+        return delegate_candidate.made(self.box) if self.rec.edit else None
 
     def run_pass(self, ask: delegate_review.Pass) -> delegate_review.Ran:
         """A review or a fix, continued when it is broken off."""

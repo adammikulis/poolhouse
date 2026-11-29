@@ -165,9 +165,10 @@ if tokens:
     seen = (f"tools={{','.join(cfg['tools'])}} instructed={{os.path.exists('AGENTS.md')}} diff={{'+    return 0' in task or '+    return 1' in task}} "
             f"worker-words={{'WORKER-WORDS' in task}} taken-up={{bool(taken_up)}}")
     outcome = "failed" if "1 failed" in said_now else "passed" if "1 passed" in said_now else "none"
-    seen += f" test={{outcome}} sized={{'1 file(s), +2 -0 lines' in said_now}} told-finding={{'feature returns 0' in said_now}}"
+    seen += f" test={{outcome}} sized={{'1 file(s), +2 -0 lines' in said_now or '1 file(s), +1 -1 lines' in said_now}} told-finding={{'feature returns 0' in said_now}}"
     seen += f" stale={{'the files have changed since this run' in said_now}} unfinished={{'went in circles' in said_now}}"
     seen += f" unknown={{'is not known, so it settles' in said_now}}"
+    seen += f" narrow={{'narrower than a first one' in said_now}} untouched={{'UNTOUCHED-WORK' in said_now}}"
     if ("mode:double" in task or "mode:bare" in task) and "verdict did not hold" not in said_now:
         if "gave no verdict" in said_now:
             ended(verdict("accept", [], [{{"what": "asked again", "result": seen}}]))
@@ -179,6 +180,8 @@ if tokens:
             ended(verdict("reject", [{{"what": "the rest is missing", "evidence": f"told={{told}}"}}], []))
         ended(verdict("accept", [], [{{"what": "read", "result": f"told={{told}}"}}]))
     good = "return 1" in read("src/feature.py") or (os.path.exists("src/part.py") and os.path.exists("src/rest.py"))
+    if "mode:slow" in task:
+        good = "return 5" in read("src/feature.py")
     if good and "mode:never" not in task:
         ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]))
     ended(verdict("reject", [{{"what": "feature returns 0", "evidence": seen}}], []))
@@ -186,6 +189,11 @@ if "A reviewer rejected" in task:
     if "mode:fix-circles" in task and "went in circles" in said_now:
         ended("state: " + read("src/feature.py"))
     found = f"carried={{'return 0' in read('src/feature.py')}} told={{'feature returns 0' in task}}"
+    found += f" shown={{'+    return 0' in task}}"
+    if "mode:slow" in task:
+        now = int(read("src/feature.py").split()[-1])
+        write("src/feature.py", f"def feature():\\n    return {{now + 1}}\\n")
+        ended("fixed: one step")
     if "mode:long" in task:
         many_steps()
     write("src/feature.py", "def feature():\n    return 1\n")
@@ -202,6 +210,11 @@ if "mode:work-circles" in task:
     write("src/part.py", "part = 1\n")
     circle()
     ended("done")
+if "mode:dies" in task:
+    if not os.path.exists("src/part.py"):
+        write("src/part.py", "part = 1\\n")
+    event("error", error={{"type": "provider", "message": "PLUMBING: the same break every time"}})
+    sys.exit(1)
 if "mode:break" in task or "mode:no-session" in task:
     if not os.path.exists("src/part.py"):
         write("src/part.py", "part = 1\n")
@@ -226,6 +239,8 @@ if "mode:circles" in task or "mode:silent" in task:
     write("src/feature.py", "def feature():\n    return 1\n")
 if "mode:planted" in task:
     tested(1, "failed", 1)
+if "mode:scoped" in task:
+    write("src/untouched.py", "marker = 'UNTOUCHED-WORK'\\n")
 if "mode:stale" in task:
     tested(1, "passed", 0)
     open("src/feature.py", "w").write("def feature():\n    return 0   # changed by no editing tool\n")
@@ -307,14 +322,18 @@ def test_a_rejected_edit_is_fixed_and_published_only_once_a_reviewer_accepts_it(
     first = run.rounds[0]["findings"][0]
     assert first["what"] == "feature returns 0", run.rounds
     assert first["evidence"].startswith("tools=read,glob,grep,shell instructed=False diff=True worker-words=False taken-up=False "), "fresh, no editor"
-    assert "carried=True told=True" in run.row["text"], "the fix has the held change and the finding"
+    assert "carried=True told=True shown=True" in run.row["text"], "the fix has the held change, the finding and the change shown"
     assert run.row["review"]["accepted"] is True and run.row["review"]["rounds"] == 2
     assert (run.row["turns"], run.row["input_tokens"]) == (4, 40) and all(each["input_tokens"] == 10 for each in run.row["phases"])
     assert "taken-up=True" in run.rounds[1]["checks"][0]["result"], "the second round goes on in the reviewer's own session"
     capsys.readouterr()
     assert delegate.main(["result", run.name]) == 0
     shown = said(capsys)
-    assert "accepted after 2 of 3 round(s)" in shown and "review 1: reject, 1 finding(s)" in shown and "fix 1;" in shown
+    assert "accepted in round 2" in shown and "review 1: reject, 1 finding(s)" in shown and "fix 1;" in shown
+    assert "- feature returns 0" in shown, "an accepted run still shows what the rejected round found"
+    assert delegate.main(["status", run.name]) == 0
+    status = said(capsys)
+    assert "review 1: reject" in status and "- feature returns 0" in status and "review 2: accept" in status, status
 
 
 def test_work_no_reviewer_accepts_applies_nothing_keeps_the_patch_and_says_so_with_the_open_findings(checked, capsys):
@@ -374,23 +393,21 @@ def test_a_run_whose_model_server_goes_away_is_continued_with_its_files_and_conv
         assert "taken-up=conversation-1 remembered=True told=True anew=False" in text, text
 
 
-@pytest.mark.parametrize("words", [["--review-rounds", "3"], ["--no-review"]], ids=["checked", "unchecked"])
-def test_a_broken_run_that_cannot_be_continued_publishes_nothing_keeps_the_patch_and_says_why(checked, monkeypatch, words):
-    checked.plan[:] = ["breaks", "gone"]
-    monkeypatch.setattr(delegate_resume, "ANSWER_WAIT_S", 0.2)
-    run = ran(checked, "break", *words)
+@pytest.mark.parametrize("words", [[], ["--no-review"]], ids=["checked", "unchecked"])
+def test_a_run_whose_continuations_make_no_progress_publishes_nothing_keeps_the_patch_and_says_why(checked, words):
+    run = ran(checked, "dies", *words)
     assert run.status == 1 and run.row["state"] == "failed", run.row
-    assert "interrupted: the harness reported an error" in run.row["error"] and "did not answer within" in run.row["error"], run.row
+    assert "interrupted: the harness reported an error" in run.row["error"] and "no progress" in run.row["error"], run.row
     assert run.row["applied"] == [] and not (checked.project / "src").exists() and run.rounds == []
     [patch] = run.row["patches"]
     assert b"src/part.py" in Path(patch).read_bytes()
 
 
 def test_a_review_broken_off_from_outside_is_continued_and_a_reviewer_that_keeps_dying_never_accepts(checked):
-    run = ran(checked, "reviewer-dies", "--review-rounds", "1", "--resumes", "2")
+    run = ran(checked, "reviewer-dies", "--review-rounds", "1")
     assert run.row["state"] == "rejected" and run.row["applied"] == [] and not (checked.project / "src").exists(), run.row
     assert run.passes == [("work", 0, 0), ("review", 1, 0), ("review", 1, 1), ("review", 1, 2)], run.row
-    assert [each["verdict"] for each in run.rounds] == ["none"] and "all 2 attempt(s) are used" in run.rounds[0]["critique"], run.rounds
+    assert [each["verdict"] for each in run.rounds] == ["none"] and "no progress" in run.rounds[0]["critique"], run.rounds
 
 
 def test_a_conversation_is_carried_as_plain_files_only_and_nothing_outside_it_is_read(tmp_path):
@@ -415,8 +432,31 @@ def test_the_reviewer_is_given_the_change_its_size_and_the_test_result_and_rejec
     assert [each["verdict"] for each in run.rounds] == ["reject", "accept"], run.rounds
     first, second = run.rounds[0]["findings"][0]["evidence"], run.rounds[1]["checks"][0]["result"]
     assert "diff=True" in first and "taken-up=False test=failed sized=True told-finding=False stale=False unfinished=False unknown=False" in first, first
-    assert "taken-up=True test=passed sized=True told-finding=True stale=False unfinished=False unknown=False" in second, second
+    assert "taken-up=True test=passed sized=True told-finding=True stale=False unfinished=False unknown=False narrow=True" in second, second
     assert (checked.project / "src" / "feature.py").read_text() == "def feature():\n    return 1\n"
+
+
+def test_a_later_review_is_given_the_findings_and_only_what_the_fix_changed(checked):
+    run = ran(checked, "scoped-shelled")
+    assert run.status == 0 and run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], run.row
+    first, second = run.rounds[0]["findings"][0]["evidence"], run.rounds[1]["checks"][0]["result"]
+    assert "narrow=False untouched=True" in first, "the first review is given the whole change"
+    assert "taken-up=False" in second and "told-finding=True" in second and "narrow=True untouched=False" in second, second
+    assert [each["scope"] for each in run.rounds] == ["whole", "fix"], run.rounds
+    assert (checked.project / "src" / "untouched.py").exists()
+
+
+def test_rounds_go_on_past_three_while_each_fix_changes_the_work(checked):
+    run = ran(checked, "slow")
+    assert run.status == 0 and run.row["state"] == "done", (run.row, run.rounds)
+    assert [each["verdict"] for each in run.rounds] == ["reject"] * 5 + ["accept"], run.rounds
+
+
+def test_unchanged_work_rejected_twice_ends_the_rounds_for_want_of_progress(checked):
+    run = ran(checked, "never")
+    assert run.status == 1 and run.row["state"] == "rejected", run.row
+    assert run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0), ("fix", 2, 0), ("review", 3, 0)], run.row
+    assert "no progress" in run.row["detail"], run.row["detail"]
 
 
 def test_no_count_of_steps_ends_a_review_or_a_fix(checked):
@@ -497,6 +537,8 @@ def test_the_reviewers_brief_stays_true_where_its_tests_run_outside_its_box(tmp_
     brief = delegate_review.review(rec, 1, ("", "", ""), 8192, delegate_review.Before()).brief
     assert "outside this sandbox" in brief and "write nothing outside this copy" in brief.replace("\n", " "), brief
     assert "cannot change the project" not in brief and "reaches no network" not in brief, brief
+    flat = " ".join(brief.split())
+    assert "`scripts/test`" in flat and "git stash" in flat and "git show HEAD:PATH" in flat and "in one step" in flat, flat
 
 
 def part(path, output="lines", tool="read", **state):

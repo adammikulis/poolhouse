@@ -1,0 +1,137 @@
+"""A delegate's work is cut off on evidence that it goes nowhere, never on a number of its own, and its shell takes what a model writes."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import textwrap
+from types import SimpleNamespace
+
+import pytest
+
+from poolhouse import delegate_confined, delegate_resume, delegate_review, delegate_store as store, harness, opencode
+from poolhouse.activity import source_snapshot
+from poolhouse.isolation.environment import SHELL
+from test_opencode_harness import heard_by, node_runs
+
+
+def test_a_verdict_keeps_every_finding_and_every_character_of_it():
+    long = "e" * 3000
+    findings = [{"what": f"finding {number}", "evidence": long} for number in range(30)]
+    said = f'{{"review": "t", "verdict": "reject", "findings": {findings!r}, "checks": []}}'.replace("'", '"')
+    verdict, why = delegate_review.verdict_of(said, "t")
+    assert not why and len(verdict["findings"]) == 30 and verdict["findings"][-1]["evidence"] == long
+
+
+def test_a_model_that_cannot_be_taken_is_waited_for_however_long_it_takes(monkeypatch):
+    clock, tries = [0.0], []
+
+    def again():
+        tries.append(1)
+        if len(tries) < 5:
+            raise ValueError("PLUMBING: the model cannot be taken")
+
+    def sleep(_seconds):
+        clock[0] += 10_000.0
+
+    monkeypatch.setattr(delegate_resume.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(delegate_resume.time, "sleep", sleep)
+    monkeypatch.setattr(delegate_resume, "answers", lambda _url: len(tries) >= 5)
+    said: list[str] = []
+    assert delegate_resume.waited(SimpleNamespace(url="http://127.0.0.1:1", again=again), said.append) == ""
+    assert len(tries) == 5 and len(said) == 1, "the same reason is said once"
+
+
+def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progress(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    rec = store.Delegate("canned-delegate", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
+    store.save(rec)
+    ran: list[str] = []
+
+    class Bench:
+        """PLUMBING: canned passes in place of a model, to count the rounds the loop starts."""
+
+        window = 8192
+
+        def change(self):
+            return ""
+
+        def stamp(self):
+            return ""
+
+        def edits(self):
+            return None
+
+        def run_pass(self, ask):
+            ran.append(ask.phase)
+            assert len(ran) < 12, "the loop does not end"
+            text = f"PLUMBING answer {len(ran)}"
+            if ask.phase == "review":
+                text = (f'{{"review": "{ask.token}", "verdict": "reject", '
+                        '"findings": [{"what": "PLUMBING same finding", "evidence": "x"}], "checks": []}')
+            return delegate_review.Ran(harness.Answer(text, harness.Usage()), 1)
+
+    _answer, outcome = delegate_review.looped(rec, Bench(), delegate_confined.work_pass(rec), harness.Answer("PLUMBING first", harness.Usage()))
+    assert ran == ["review", "fix", "review"] and not outcome.accepted and "no progress" in outcome.why, (ran, outcome)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
+    program = tmp_path / "bounded.py"
+    program.write_text(delegate_confined.BOUNDED)
+    command = "echo === && echo --include=*.none"
+    done = subprocess.run([sys.executable, "-I", str(program), "30", SHELL, command], cwd=tmp_path, capture_output=True, text=True, timeout=60,
+                          check=False)
+    assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
+
+
+def _stand_in(tmp_path, monkeypatch, body):
+    """``body`` in the place of the git program `git_output` runs."""
+    program = tmp_path / "git"
+    program.write_text(f"#!{sys.executable}\n" + textwrap.dedent(body))
+    program.chmod(0o755)
+    monkeypatch.setattr(source_snapshot, "actual_git", lambda: program)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for git is a script with a first line naming its interpreter")
+def test_a_git_that_writes_nothing_while_it_works_is_waited_for(tmp_path, monkeypatch):
+    _stand_in(tmp_path, monkeypatch, """
+        import time
+        began = time.process_time()
+        while time.process_time() - began < 3.0:
+            pass
+        print("listed")
+    """)
+    assert source_snapshot.git_output(["ls-files"], cwd=tmp_path, seconds=1.0) == b"listed\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for git is a script with a first line naming its interpreter")
+def test_a_git_that_neither_writes_nor_works_is_ended(tmp_path, monkeypatch):
+    _stand_in(tmp_path, monkeypatch, """
+        import time
+        time.sleep(60)
+    """)
+    with pytest.raises(TimeoutError, match="no output and no processor time"):
+        source_snapshot.git_output(["ls-files"], cwd=tmp_path, seconds=1.0)
+
+
+def test_a_pass_is_told_when_a_call_brings_back_what_it_already_brought_back(tmp_path):
+    said, _record = heard_by(tmp_path, {})
+    (tmp_path / "again.mjs").write_text(opencode.plugin({"hook": said, "root": str(tmp_path)}))
+    seen = node_runs(tmp_path, """
+const {hooks} = await load("./again.mjs"), before = hooks["tool.execute.before"], after = hooks["tool.execute.after"];
+let n = 0;
+const ran = (command, output) => {
+  const id = "c" + (++n), event = {id, tool: "shell", input: {command}, status: "completed", result: {content: output}};
+  before(event); after(event);
+  return JSON.stringify(event.result.content);
+};
+console.log(JSON.stringify([
+  ran("grep -A 55 x f.py | head -58", "the lines"), ran("grep -A 55 x f.py | head -58; echo END", "the lines\\nEND"),
+  ran("cd /tmp/copy && grep -A 60 x f.py | head -64; echo ----", "the lines\\n----"), ran("grep -A 55 x f.py | head -58", "other lines"),
+  ran("grep y f.py", "the lines")]));
+""")
+    told = ["came back" in each for each in seen]
+    assert told == [False, True, True, False, False], seen
+    assert "3 times" in json.loads(seen[2])[-1]["text"], seen

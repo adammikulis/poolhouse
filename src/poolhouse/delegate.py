@@ -35,7 +35,6 @@ from poolhouse import (
     delegate_grade,
     delegate_memory,
     delegate_record,
-    delegate_resume,
     delegate_review,
     delegate_run,
     delegate_store as store,
@@ -132,11 +131,13 @@ def _folder(source: str, edit: bool) -> str:
     flag("--permissions", default="", choices=("", *coding_policy.PERMISSIONS),
          help="what it may do (default: read-only; --edit is guarded). A platform with no sandbox runs a higher tier on the folder itself, with a warning"),
     flag("--kind", default="", help="the kind of task, one short word, for the grading record (default: edit or read)"),
-    flag("--review-rounds", type=int, default=delegate_review.ROUNDS,
-         help="the rounds of self-check before delivery: a fresh reviewer, then a fix, until one accepts (default: %(default)s)"),
+    flag("--review-rounds", type=int, default=None,
+         help="a limit of self-check rounds before delivery: a fresh reviewer, then a fix, until one accepts (default: no limit, rounds go on while "
+              "they make progress)"),
     flag("--no-review", action="store_true", help="deliver the work with no self-check"),
-    flag("--resumes", type=int, default=delegate_resume.RESUMES,
-         help="the attempts to continue a run something outside its task broke off, such as its model's server going away (default: %(default)s)"),
+    flag("--resumes", type=int, default=None,
+         help="a limit of attempts to continue a run something outside its task broke off, such as its model's server going away (default: no "
+              "limit, it is continued while the attempts make progress)"),
     flag("--in-place", action="store_true",
          help="with --edit: change the project folder itself, not a worktree and branch of the delegate's own"),
     flag("--memory", action="store_true",
@@ -190,14 +191,14 @@ def start(args: argparse.Namespace) -> int:
     return _waited(rec.name) if args.wait else 0
 
 
-def _rounds(args: argparse.Namespace) -> int:
-    """The self-check rounds of a start, 0 for none, after what it was given is checked."""
+def _rounds(args: argparse.Namespace) -> int | None:
+    """The limit of self-check rounds of a start (0 for no self-check, None for no limit), after what it was given is checked."""
     if not args.task.strip():
         raise ValueError("give the task as text: --task TEXT")
-    if not 1 <= args.review_rounds <= delegate_review.MOST_ROUNDS:
-        raise ValueError(f"--review-rounds is 1 to {delegate_review.MOST_ROUNDS}; --no-review turns the self-check off")
-    if not 0 <= args.resumes <= delegate_resume.MOST_RESUMES:
-        raise ValueError(f"--resumes is 0 to {delegate_resume.MOST_RESUMES}")
+    if args.review_rounds is not None and args.review_rounds < 1:
+        raise ValueError("--review-rounds is 1 or more; --no-review turns the self-check off")
+    if args.resumes is not None and args.resumes < 0:
+        raise ValueError("--resumes is 0 or more")
     return 0 if args.no_review else args.review_rounds
 
 
@@ -237,9 +238,10 @@ def _announce(rec: store.Delegate, pid: int, why: str) -> None:
         say(delegate_unboxed.warning(rec.permissions, why))
         mode = f"{rec.permissions}, with no sandbox,"
     say(f"started {rec.name} (pid {pid}) for {rec.lead} on {Path(rec.model).name}: {mode} in {rec.workdir}")
-    if rec.review_rounds:
+    if rec.review_rounds != 0:
         held = "" if why or not rec.edit else ", and its change is applied only once accepted"
-        say(f"a fresh reviewer checks the work before delivery, in up to {rec.review_rounds} round(s){held}; --no-review turns it off")
+        rounds = f"up to {rec.review_rounds} round(s)" if rec.review_rounds else "rounds while they make progress"
+        say(f"a fresh reviewer checks the work before delivery, in {rounds}{held}; --no-review turns it off")
     say(f"it asks you with a message from {rec.name}: read `poolhouse-workspace inbox`, answer with `poolhouse-workspace send {rec.name} answer TEXT`")
     if rec.branch:
         say(f"it works on branch {rec.branch} in a worktree of its own; what stands is committed there for you to review and land")
@@ -294,7 +296,7 @@ WARM_TASK = "Reply with the single word ready. Use no tools."
 def warm(args: argparse.Namespace) -> int:
     """Run a delegate on a trivial task: the server is leased and stays up, and its prompt cache holds the part every delegate shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, max_turns=1, edit=args.edit, permissions="",
-                                    kind="warm", review_rounds=delegate_review.ROUNDS, no_review=True, resumes=0, in_place=True, wait=False,
+                                    kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
                                     memory=False, about="", card=""))
 
 
@@ -310,6 +312,8 @@ def status(args: argparse.Namespace) -> int:
             raise ValueError(f"no delegate {name}; `poolhouse-delegate status` lists them")
         found.append(_row(rec))
     say(nudge_fence.fenced(found) if found else "no delegate; `poolhouse-delegate start --task TEXT` starts one")
+    if args.name and (rounds := _found(args.name)):
+        say(rounds)
     return 0
 
 
@@ -337,12 +341,14 @@ def _phase(rec: store.Delegate, state: str, row: dict) -> str:
     """The phase a running delegate is in, or what the self-check of an ended one came to; empty for one that has neither."""
     if state in LIVE:
         phase, round_ = str(row.get("phase") or ""), row.get("round")
-        return f"  [{phase} {round_}/{rec.review_rounds}]" if round_ else f"  [{phase}]" if phase and rec.review_rounds else ""
+        of = f"/{rec.review_rounds}" if rec.review_rounds else ""
+        return f"  [{phase} {round_}{of}]" if round_ else f"  [{phase}]" if phase and rec.review_rounds != 0 else ""
     review = store.result(rec.name).get("review")
     if not review:
         return ""
     came = "accepted" if review["accepted"] else f"not accepted, {len(review['findings'])} open finding(s)"
-    return f"  [self-check {came}, round {review['rounds']}/{review['allowed']}]"
+    of = f"/{review['allowed']}" if review["allowed"] else ""
+    return f"  [self-check {came}, round {review['rounds']}{of}]"
 
 
 def _passes(name: str, row: dict) -> list[str]:
@@ -359,6 +365,23 @@ def _passes(name: str, row: dict) -> list[str]:
         said.append(f"  {title}{found}; {each['turns']} turn(s), {each['input_tokens']} read, {each['output_tokens']} written, {each['seconds']}s"
                     + (f"; {nudge_fence.clean(why)[:300]}" if why else ""))
     return said
+
+
+def _found(name: str) -> str:
+    """Each review round the run's grading record holds, fenced as data: its verdict, what it was asked to check, its time, why it gave no verdict
+    and its findings. Empty when no review has ended."""
+    said = []
+    for each in store.graded(name)["grades"]:
+        if each.get("kind") != delegate_review.SELF_CHECK:
+            continue
+        scope = "the findings and the fix" if each.get("scope") == "fix" else "the whole work"
+        why = str(each.get("critique") or "")
+        said.append(f"review {each.get('round')}: {each.get('verdict')}, checked {scope}, {each.get('seconds')}s" + (f"; {why}" if why else ""))
+        said += [f"- {found.get('what')} (evidence: {found.get('evidence') or 'none given'})" for found in each.get("findings") or []]
+    if not said:
+        return ""
+    rows = nudge_fence.clean("\n".join(said))
+    return nudge_fence.fenced([f"the self-check's rounds of {name}, a local model's words\n{rows}"])
 
 
 @COMMANDS.command("result", help="what the agent answered, and what it cost", options=[flag("name")])
@@ -378,11 +401,14 @@ def result(args: argparse.Namespace) -> int:
             say(nudge_fence.clean(str(said)))
     review = row.get("review")
     if review:
-        came = "accepted" if review["accepted"] else "not accepted"
-        say(f"self-check (the same model reviewing, not a grade): {came} after {review['rounds']} of {review['allowed']} round(s)")
+        of = f" of {review['allowed']}" if review["allowed"] else ""
+        came = f"accepted in round {review['rounds']}{of}" if review["accepted"] else f"not accepted after {review['rounds']}{of} round(s)"
+        say(f"self-check (the same model reviewing, not a grade): {came}")
     if len(row.get("phases") or []) > 1:
         for line in _passes(args.name, row):
             say(line)
+    if rounds := _found(args.name):
+        say(rounds)
     if review and review["findings"] and not review["accepted"]:
         found = "\n".join(f"- {each['what']} (evidence: {each.get('evidence') or 'none given'})" for each in review["findings"])
         say(nudge_fence.fenced([f"open findings of the self-check of {args.name}, a local model's words\n{nudge_fence.clean(found)}"]))

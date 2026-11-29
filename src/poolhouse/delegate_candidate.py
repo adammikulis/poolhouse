@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,6 +86,50 @@ def stamp(found: Sequence[Edit]) -> str:
             held = (b"x" if side.stat().st_mode & 0o111 else b"f") + hashlib.sha256(side.read_bytes()).digest()
         digest.update(os.fsencode(each.path) + b"\0" + held + b"\0")
     return digest.hexdigest()[:16]
+
+
+def _held(path: Path | None) -> tuple[str, bytes] | None:
+    """One side of a change as this process holds it: a link's target or a file's bytes, of a file too large to be shown only its digest."""
+    if path is None:
+        return None
+    if path.is_symlink():
+        return "link", os.fsencode(path.readlink())
+    if path.stat().st_size > SHOWN_BYTES:
+        with path.open("rb") as stream:
+            return "file", b"\0" + hashlib.file_digest(stream, "sha256").digest()
+    return "file", path.read_bytes()
+
+
+def _written(target: Path, held: tuple[str, bytes] | None) -> Path | None:
+    """``held`` written at ``target``, for `diff` to read; None for a side that has no file."""
+    if held is None:
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if held[0] == "link":
+        target.symlink_to(os.fsdecode(held[1]))
+    else:
+        target.write_bytes(held[1])
+    return target
+
+
+class Reviewed:
+    """The changed files ``found`` as one review was given them, so that a later one can be shown only what has changed since. They are held in
+    this process: a test the work runs outside its box can write any folder."""
+
+    def __init__(self, found: Sequence[Edit]) -> None:
+        self.sides = {each.path: (_held(each.before), _held(each.after)) for each in found}
+
+    def since(self, found: Sequence[Edit]) -> str:
+        """What differs between those files and the changed files ``found`` now, as `diff` gives it; a file put back is shown as changed back."""
+        now = {each.path: each for each in found}
+        with tempfile.TemporaryDirectory(prefix="poolhouse-reviewed-") as folder:
+            made = []
+            for path in sorted(self.sides.keys() | now.keys()):
+                was = self.sides[path][1] if path in self.sides else _held(now[path].before)
+                current = _held(now[path].after) if path in now else self.sides[path][0]
+                if was != current:
+                    made.append(Edit(path, _written(Path(folder, "before", path), was), _written(Path(folder, "after", path), current)))
+            return diff(made)
 
 
 def _inside(root: Path, name: str) -> Path | None:

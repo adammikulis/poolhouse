@@ -104,7 +104,8 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str
     short = said if len(said) <= nudge_fence.MESSAGE_CHARS // 2 else said[: nudge_fence.MESSAGE_CHARS // 2] + "..."
     review = row.get("review") or {}
     still = "".join(f"open finding: {each['what'][:100]}\n" for each in ([] if review.get("accepted") else review.get("findings", []))[:3])
-    checked = f"self-check accepted in round {review['rounds']} of {review['allowed']}" if review.get("accepted") else still.strip()
+    of = f" of {review['allowed']}" if review.get("allowed") else ""
+    checked = f"self-check accepted in round {review['rounds']}{of}" if review.get("accepted") else still.strip()
     parts = [str(row["error"] if row["text"] else ""), str(row["detail"]), checked, short]   # why and what was not applied first: a cut never drops them
     body = "\n".join(each for each in parts if each)
     waiting = " (review waiting)" if (row.get("tree") or {}).get("commit") else ""

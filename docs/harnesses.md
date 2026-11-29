@@ -467,7 +467,7 @@ for 10 minutes, again after 20, 40 and so on. A run sends at most 30. Nothing wa
 
 On by default (`--no-review` turns it off; `warm` never runs it), `poolhouse.delegate_review`. When the work pass ends without an error, a reviewer
 runs on the same served model in a new session with none of the worker's conversation, one pass at a time on the one model slot. It is told the task
-and, for a delegate that edits, the change, its size and the test runs the launcher saw the work make (the last of each command, at most three, with
+and, for a delegate that edits, the change, its size and the test runs the launcher saw the work make (the last of each command, the newest three, with
 the end of its output and whether the changed files are still as that run found them, compared by their content; a shell line records a test run
 only when what it prints and exits with is the tests' own: beside them only `cd`, `export`, `set`, `test`, `true`, `mkdir` and a pipe into `head`,
 `tail` or `tee`; where the launcher ran the line's tests, its run's output and exit status are what counts, and where the project's
@@ -486,12 +486,25 @@ work cannot instruct its own reviewer.
   asked nothing more: its findings stay open and a new reviewer is told of them. One that fails, or still gives none, has given no verdict, which
   never accepts. A model can still be talked into accepting by
   text it reads: the self-check is a filter, not a proof, and never a grade.
-- **Rounds.** A rejection starts a fix pass (the worker's tools and prompt, the task and the findings, a session of its own), then the next review,
-  up to `--review-rounds` reviews (default 3, at most 20). A fix pass that fails ends the loop. No round starts from nothing: each is given the
-  change as it now is, the test runs, the open findings and a new token. It goes on in the reviewer's own conversation, unless that reviewer ran a
-  shell (whose commands, the work's tests among them, can write the conversation it is held in), gave a verdict that does not hold, or its
-  conversation cannot be taken up or failed again after being taken up: then a new reviewer starts, told the findings.
-- **How a pass ends.** No count of steps ends a work pass, a review or a fix; `--max-turns` bounds the work and its fixes only when the lead names it.
+- **Rounds.** A rejection starts a fix pass (the worker's tools and prompt, a session of its own, told the task, the findings, the change as it
+  stands and its test runs), then the next review. A fix pass that fails ends the loop.
+- **The first review is of the whole work; a later one is narrower.** Until a review has rejected, each review is given the whole change. After
+  that, each is told to check only the earlier findings and what was changed since the work the rejecting review was given: it is shown that
+  difference (held by the launcher's process, not in a folder the work can write), what the fix pass said, the findings and the test runs, never
+  the whole change again. Where the difference cannot be told (an unsandboxed folder that could not be compared) it is shown the change. It goes on
+  in the reviewer's own conversation, unless that reviewer ran a shell (whose commands, the work's tests among them, can write the conversation it is
+  held in), gave a verdict that does not hold, or its conversation cannot be taken up or failed again after being taken up: then a new reviewer
+  starts, told the task, the findings and the same difference.
+- **No number ends the rounds.** They go on until a reviewer accepts or they make no progress: work is reviewed a second time as it is and still not
+  accepted, or (a delegate that only reads) a rewritten answer is rejected with the same findings as an earlier one. `--review-rounds` is a limit
+  only when the lead names it. Each round's verdict, findings, scope (`whole` or `fix`), time and tokens are in the grading record, and `result` and
+  `status NAME` print them, those of an accepted run too.
+- **What a shell reviewer is told of its box.** The change is only in its copy's files (git holds none of it), so it must not overwrite them to
+  compare with the old code; `git diff HEAD`, `git show HEAD:PATH` and `git archive HEAD` into `$TMPDIR` read the old and the new; `.git` is
+  read-only and `/tmp` refused; `scripts/test` runs outside the box and a test run any other way inside it. It is asked to make independent reads
+  together in one step. A delegate's `zsh` runs with `NO_EQUALS` and `NO_NOMATCH`, so `echo ===` and an unmatched pattern are text.
+- **How a pass ends.** No count of steps or time ends a work pass, a review or a fix; `--max-turns` bounds the work and its fixes only when the lead
+  names it.
   A pass is ended on evidence: it showed no progress (below), or it went in circles (one tool call came back 8 times, told the same but for a
   command's timings, with nothing new asked or told between, `delegate_resume.REPEATS`). Its session is then asked, once, for its verdict (a review
   that gave none) or for where it is (work and fixes), and what it had changed is kept. Every later review is told that the pass was ended, why, and
@@ -510,10 +523,12 @@ work cannot instruct its own reviewer.
 A pass that something outside its task broke off is continued (`poolhouse.delegate_resume`): the harness reported an error (its model's server gone
 or restarted, a lost connection), crashed, or went silent while the server did not answer. A stop, a limit of turns or resources, a missing plugin
 and an answer cut at its length are not interruptions. The files it had changed stay in the held work, its conversation (the harness's data folder,
-plain files only) is carried into the next attempt, and the attempt starts once the model answers: the model is leased again while it does not, for
-up to 900 seconds (`ANSWER_WAIT_S`). A harness that cannot take the conversation up starts a new one told what the last said. Up to `--resumes`
-attempts (default 3, 0 for none) share the pass's limit of turns. Each broken attempt is in the record with what broke it. A run that cannot be
-continued ends `failed` (a fix: `rejected`) with the reason, applies nothing and keeps the patch. The runner's own process ending (a restart of the
+plain files only) is carried into the next attempt, and the attempt starts once the model answers: the model is leased again while it does not,
+however long that takes (each new reason is said once, the status shows it waiting, and `stop` ends it). A harness that cannot take the
+conversation up starts a new one told what the last said. Attempts go on until two in a row come to the same break with the same tool calls and
+words (no progress); `--resumes` is a limit only when the lead names it (0 for none), and a limit of turns the lead named is shared by them. Each
+broken attempt is in the record with what broke it. A run that cannot be continued ends `failed` (a fix: `rejected`) with the reason, applies
+nothing and keeps the patch. The runner's own process ending (a restart of the
 computer) is not covered.
 
 ### The grading record
