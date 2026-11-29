@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home, shellcalls
-from poolhouse.board import credentials, place
+from poolhouse.board import codex_native, credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
-           "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "revive"]
+           "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "register_native", "revive"]
 
 AGENT_ENV = "POOLHOUSE_WORKSPACE_AGENT"
 SUBAGENT_ENV = "POOLHOUSE_SUBAGENT"
@@ -94,6 +94,8 @@ class Agent:
     idle: bool = False
     person: bool = False
     """Whether the node marked this as the person's own session (`register_person`); no claim sets it."""
+    provisional: bool = False
+    """Whether inferred parentage is insufficient evidence of independent review standing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +163,7 @@ def _entry(raw: dict[str, Any]) -> Entry:
 def _agent(raw: dict[str, Any]) -> Agent:
     return Agent(raw["name"], raw["parent"], raw["family"], raw["model"], raw["model_state"], raw["harness"],
                  raw["retired"], raw["seen_ms"], raw.get("retired_reason", ""),
-                 bool(raw.get("idle", False)), bool(raw.get("person", False)))
+                 bool(raw.get("idle", False)), bool(raw.get("person", False)), bool(raw.get("provisional", False)))
 
 
 def _claim(raw: dict[str, Any], changed: bool = True) -> Claim:
@@ -455,7 +457,19 @@ def register(client: Client, board: str, native: Native, parent_token: str = "",
     registers the person's own session, which the node marks."""
     method, params = ("register_person", {"session": native.id, "proof": credentials.person_secret(client.state)}) if person else ("register", {"model": native.model, "harness": native.harness, "session": native.id})
     if not person and not native.inherit_model:
-        params["inherit_model"] = False
+        params['inherit_model'] = False
+    return _registered(client, board, method, params, parent_token)
+
+
+def register_native(client: Client, board: str, native: Native) -> Registration:
+    """Register this actual native context; the node derives parentage and no parent token is read."""
+    params = {'model': native.model, 'harness': native.harness, 'session': native.id}
+    if not native.inherit_model or not native.model:
+        params['inherit_model'] = False
+    return _registered(client, board, 'register_native', params)
+
+
+def _registered(client: Client, board: str, method: str, params: dict, parent_token: str = '') -> Registration:
     got = client.call(method, board, parent_token, **params)
     credentials.store(client.state, board, got["name"], got["token"], got["parent"])
     return Registration(got["name"], got["token"], got["parent"], got["created"], board)
@@ -589,15 +603,23 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
 
 
 def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
-    """Resolve an already registered Codex session; other selectors must corroborate it.
+    """Resolve this actual Codex actor, registering native root or child on first explicit workspace use.
 
-    The native environment selects credentials, not authority. Node grants and process-lineage
-    checks remain responsible for privileged operations; this lookup registers no session of its own: a session the node already
-    registered, whose token it no longer knows, registers again under its name.
+    The node derives parentage from its own native record and checks the calling process lineage. Hooks remain optional.
     """
-    name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    try:
+        name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    except Denied:
+        if (_ONLY_EXISTING.is_set() or agent or token_file or any(os.environ.get(key, '').strip()
+                for key in (AGENT_ENV, TOKEN_ENV, SUBAGENT_ENV, *(identity for _, identity in NATIVE_SESSIONS)))):
+            raise
+        try:
+            codex_native.metadata(native)
+        except (OSError, ValueError, TypeError) as error:
+            raise Denied('denied', str(error)) from error
+        name = register_native(node, where, Native('', 'codex', native)).name
     def renew() -> str:
-        return register(node, where, Native("", "codex", native)).token
+        return register_native(node, where, Native("", "codex", native)).token
     actor = Session(node, where, credentials.load(node.state, where, name), name, renew=renew)
     identity = actor.whoami()
     if identity.name != name or identity.harness != "codex" or identity.retired:
@@ -635,8 +657,8 @@ def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
 
 def connect(*, token_file: str = "", agent: str = "", board: str = "", cwd: Path | None = None,
             client: Client | None = None) -> Session:
-    """Connect on an existing project or selected board without creating a project or session.
-    Codex resolves its registered native thread first
+    """Connect on an existing project or selected board without creating a project.
+    Codex resolves its native thread first (a proven root registers on first use without hooks)
     and requires supplied selectors to match. Other harnesses use their subagent context, token file,
     named workspace session, token environment or registered native session, in that order.
     """

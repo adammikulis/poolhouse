@@ -191,8 +191,13 @@ fn key(dir: &Path, name: &str) -> Result<Vec<u8>> { read_key(&folder(dir, false)
 pub fn bytes(nonce: &str, server_pid: u32, request: &Value) -> Vec<u8> {
     fn text(value: &Value) -> &str { value.as_str().unwrap_or("") }
     let p = &request["params"];
-    let body = json!([nonce, server_pid, text(&request["board"]), text(&request["token"]), text(&p["model"]), text(&p["harness"]), text(&p["session"])]);
-    format!("{DOMAIN}{}", crate::row::canonical(&body)).into_bytes()
+    let mut body = json!([nonce, server_pid, text(&request["board"]), text(&request["token"]), text(&p["model"]), text(&p["harness"]), text(&p["session"])]);
+    let native = request["method"] == "register_native";
+    if native || p.get("inherit_model") == Some(&Value::Bool(false)) {
+        body.as_array_mut().expect("proof fields are an array").push(json!(p.get("inherit_model").and_then(Value::as_bool).unwrap_or(false)));
+    }
+    let domain = if request["method"] == "register_native" { "poolhouse/native-register/v1\n" } else { DOMAIN };
+    format!("{domain}{}", crate::row::canonical(&body)).into_bytes()
 }
 
 pub fn sign(dir: &Path, nonce: &str, server_pid: u32, request: &Value) -> Result<String> {
@@ -211,6 +216,7 @@ pub fn verifies(dir: &Path, nonce: &str, request: &Value, proof: &str) -> Result
 
 /// A parent token may register a child; an empty, invalid or same-main-session token still needs root proof.
 pub fn needs_proof(node: &Node, request: &Value) -> bool {
+    if request["method"] == "register_native" { return true; }
     let board = request["board"].as_str().unwrap_or("");
     let token = request["token"].as_str().unwrap_or("");
     let Some(holder) = node.tokens.resolve(token).filter(|holder| holder.board == board) else { return true };
@@ -220,4 +226,23 @@ pub fn needs_proof(node: &Node, request: &Value) -> bool {
     let Some(names) = node.boards.get(board).map(|board| &board.names) else { return true };
     if names.find(&harness, session) != Some(holder.name.as_str()) { return false; }
     names.get(&holder.name).is_none_or(|identity| identity.parent.is_empty())
+}
+
+
+#[cfg(test)]
+mod native_proof_tests {
+    use super::*;
+    #[test]
+    fn native_registration_proof_is_separate_from_generic_registration() {
+        let mut request = json!({"method":"register","board":"work","params":{"model":"","harness":"codex","session":"native"}});
+        let generic = bytes("nonce", 123, &request);
+        request["method"] = json!("register_native");
+        let native = bytes("nonce", 123, &request);
+        assert_ne!(generic, native);
+        assert!(native.starts_with(b"poolhouse/native-register/v1\n"));
+        assert_ne!(native, bytes("another-connection", 123, &request));
+        assert_ne!(native, bytes("nonce", 124, &request));
+        request["params"]["inherit_model"] = json!(true);
+        assert_ne!(native, bytes("nonce", 123, &request), "effective inheritance is bound to the proof");
+    }
 }

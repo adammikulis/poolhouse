@@ -112,7 +112,7 @@ fn connection(mut stream: Stream, node: &Mutex<Node>, allowed: &Principal, net: 
             write_frame(&mut stream, &crate::api::respond(&request, Ok(json!({"nonce": nonce}))))?;
             continue;
         }
-        if request["method"] == "register" {
+        if matches!(request["method"].as_str(), Some("register" | "register_native")) {
             let offered = challenge.take();
             let (reply, bad) = if net.is_some() {
                 match crate::net::tracked_node(node, Source::Network) {
