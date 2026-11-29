@@ -1,5 +1,9 @@
+# Disabled so these servers add nothing to the project's context. Codex requires a
+# transport on every server entry, enabled or not.
 [mcp_servers.blender]
+command = "blender-mcp"
 enabled = false
 
 [mcp_servers.langchain-docs]
+url = "https://docs.langchain.com/mcp"
 enabled = false
