@@ -27,6 +27,15 @@ AGENT = {"CLAUDECODE": "1"}
 BASH = ROOT / "scripts" / "hooks" / "claude-bash-guard"
 
 
+def test_pull_request_decodes_utf8_independent_of_windows_locale(monkeypatch, tmp_path):
+    real_run = subprocess.run
+    def gh_as_child(argv, **kwargs):
+        assert argv[:3] == ["gh", "pr", "view"]
+        return real_run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'{\"body\":\"\\xe2\\x9c\\x93\"}')"], **kwargs)
+    monkeypatch.setattr(release_check.subprocess, "run", gh_as_child)
+    assert release_check.pull_request(str(tmp_path), "12", "body") == {"body": "✓"}
+
+
 @pytest.fixture
 def merge(tmp_path, monkeypatch, workspace_node):
     """A project on its own board, its tip on the development branch, a lead that would merge it and an independent reviewer."""

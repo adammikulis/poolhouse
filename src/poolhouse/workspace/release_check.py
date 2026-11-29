@@ -35,7 +35,7 @@ def _git(where: str, *args: str) -> tuple[str, str]:
 def pull_request(cwd: str, number: str, *fields: str) -> dict[str, Any]:
     """What `gh pr view` says of the pull request ``number`` of the repository at ``cwd``; OSError or ValueError when it cannot say."""
     try:
-        done = subprocess.run(["gh", "pr", "view", number, "--json", ",".join(fields)], cwd=cwd, capture_output=True, text=True,
+        done = subprocess.run(["gh", "pr", "view", number, "--json", ",".join(fields)], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
                               timeout=TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired:
         raise OSError(f"gh did not answer in {TIMEOUT_S} s") from None

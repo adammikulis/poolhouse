@@ -36,7 +36,7 @@ class Refused(RuntimeError):
 
 def gh(*args: str, given: str) -> None:
     """Run one `gh` command that writes ``given``, read from its standard input, to the pull request or its commit."""
-    done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     if done.returncode:
         raise Refused(f"gh {' '.join(args[:2])} failed: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
 
@@ -107,6 +107,8 @@ def review(args: argparse.Namespace) -> str:
     if me.harness == cards_keep.HARNESS:
         raise Refused(f"{me.name} is a card runner's session, which reviews nothing: a lead's own session records the review")
     solo = args.solo
+    if not solo and getattr(me, "provisional", False):
+        raise Refused("the native session's parentage is provisional; use --solo for your own development PR")
     if solo and args.verdict == "accept" and not all((args.probe.strip(), args.tests.strip(), args.mutation.strip(), args.findings.strip())):
         raise Refused("a solo accept needs --probe, --tests, --mutation and --findings with concrete review evidence")
     if args.verdict == "accept":
