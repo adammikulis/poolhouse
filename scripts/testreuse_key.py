@@ -10,7 +10,6 @@ import os
 import platform
 import re
 import stat
-import subprocess
 import sys
 import tempfile
 import time
@@ -20,6 +19,7 @@ from pathlib import Path
 
 import affected
 import testnode
+import testprocess
 import testreuse_facts as facts
 from testreuse_imports import ImportFacts, version
 
@@ -139,7 +139,7 @@ def tree_digest(root: Path) -> str:
                 raise ValueError("reuse: Rust source is not a regular file")
             rows.append(f"app/{name} {mode} {link} {file_sha(resolved)}")
     rows += [f"{name} {file_sha(root / name)}" for name in TREE_FILES if (root / name).is_file()]
-    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    head = testprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"])
     return sha("\n".join([*rows, f"HEAD {head.stdout.strip() if head.returncode == 0 else ''}"]))
 
 
@@ -380,8 +380,7 @@ def executed_identity(arguments: list[str]) -> str:
     exe = arguments[0] if arguments and Path(arguments[0]).is_file() and os.access(arguments[0], os.X_OK) \
         else sys.executable
     if exe not in _executed:
-        done = subprocess.run([exe, "-c", "import sys, pytest; print(sys.version); print(pytest.__version__)"],
-                              capture_output=True, text=True, check=False)
+        done = testprocess.run([exe, "-c", "import sys, pytest; print(sys.version); print(pytest.__version__)"])
         _executed[exe] = done.stdout if done.returncode == 0 else f"unknown {sys.version}"
     return _executed[exe]
 

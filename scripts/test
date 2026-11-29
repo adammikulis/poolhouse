@@ -71,6 +71,7 @@ import testjobs
 import testnode
 import testphases
 import testprelude
+import testprocess
 import testqueue
 import testreuse_key
 import testreuse_run
@@ -88,11 +89,20 @@ from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
 from poolhouse.lock import pid_alive
 from poolhouse.platform import process_group_kwargs, quit_signals
-from poolhouse.activity.gate import Run, read_counts, record_run, tree_hash
+from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.tasks import Tasks
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def tree_hash(root: Path) -> str:
+    code = ('import sys; sys.path.insert(0, sys.argv[1]); '
+            'from poolhouse.activity.gate import tree_hash; print(tree_hash(sys.argv[2]))')
+    result = testprocess.run([sys.executable, '-c', code, str(Path(__file__).resolve().parent.parent / 'src'), str(root)])
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 BASE = development_branch(ROOT)
 DATAFILE = ".testmondata"
 FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
@@ -246,8 +256,7 @@ def execute_run(command, environment, tier, record: OutputRecord):
         report_run(record, "test: the explicit node selector matched no tests")
         status = 4
     if tree_hash(ROOT) != executed_tree:
-        moved = subprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT,
-                               capture_output=True, text=True, check=False).stdout.split("\n")
+        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
         report_run(record, "test: source tree changed during the run; the result does not describe the tree "
                    "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
         status = 4
@@ -482,8 +491,7 @@ STALE_HINTS = {"command reference": "docs/commands.md is stale: run `scripts/ref
 def script_status(name: str, command: list[str]) -> int:
     """Run a check script and show its whole output as one block, so a lane running beside pytest does not interleave."""
     clean_env = {k: v for k, v in os.environ.items() if k not in ("DEV_TEST_REUSE_RECORD", "DEV_TEST_REUSE_ROOT")}
-    done = subprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, check=False,
-                          capture_output=True, text=True, env=clean_env)
+    done = testprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, env=clean_env)
     text = (done.stdout + done.stderr).rstrip()
     if text:
         print(f"gate: {name} output\n{text}", flush=True)

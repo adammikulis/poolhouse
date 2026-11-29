@@ -9,6 +9,8 @@ import psutil
 import pytest
 import testapp
 import testnode
+import testreuse_key
+import testreuse_run
 import testslots
 
 
@@ -63,3 +65,20 @@ def test_cancellation_stops_a_build_tree_without_signalling_a_bystander(tmp_path
         testslots.CHECK_CANCELLED.reset(token)
         bystander.terminate()
         bystander.wait()
+
+
+@pytest.mark.parametrize('operation', ['head', 'interpreter'])
+def test_reuse_probes_observe_cancellation(tmp_path, operation):
+    def cancel():
+        raise KeyboardInterrupt
+
+    token = testslots.CHECK_CANCELLED.set(cancel)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            if operation == 'head':
+                testreuse_run.head(tmp_path)
+            else:
+                testreuse_key._executed.clear()
+                testreuse_key.executed_identity([sys.executable])
+    finally:
+        testslots.CHECK_CANCELLED.reset(token)
