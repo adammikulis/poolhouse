@@ -368,3 +368,40 @@ fn cancellation_and_terminal_acceptance_have_one_parent_side_order() {
     assert!(completed.cancel().is_err(), "a terminal result must not be replaced by cancellation");
     assert!(completed.wait().is_ok(), "late cancellation must not revoke the accepted result");
 }
+
+#[test]
+fn stalled_launch_wait_is_bounded_and_cancel_remains_available() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("stalled-helper");
+    std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 3\n").unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let request = Request { program: "/usr/bin/true".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
+    let mut controller = Controller::spawn(&helper, &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
+    let cancel = controller.cancel_handle().unwrap(); controller.start().unwrap();
+    let start = Instant::now();
+    assert_eq!(controller.wait_started_timeout(Duration::from_millis(100)).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    let _ = cancel.cancel();
+    assert!(controller.wait_started_timeout(Duration::from_millis(100)).is_err());
+    assert!(controller.wait().is_err());
+}
+
+#[test]
+fn launch_wait_can_retry_after_a_timeout_without_losing_the_receipt() {
+    use std::os::unix::fs::PermissionsExt;
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("delayed-helper");
+    std::fs::write(&helper, format!("#!/bin/sh\n/bin/sleep 0.3\nexec '{}' __owned_run_helper\n", env!("CARGO_BIN_EXE_poolhouse-node"))).unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let request = Request { program: "/usr/bin/true".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
+    let mut controller = Controller::spawn(&helper, &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
+    controller.start().unwrap();
+    assert_eq!(controller.wait_started_timeout(Duration::from_millis(50)).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+    assert!(controller.wait_started_timeout(Duration::from_secs(3)).unwrap() > 0);
+    let mut events = controller.events().unwrap();
+    loop { match events.next().unwrap() {
+        OutputEvent::Stdout(_) | OutputEvent::Stderr(_) => (),
+        OutputEvent::DirectChildComplete { output_complete, status } => { assert!(output_complete); assert_eq!(status, Some(0)); break; }
+    }}
+    assert!(controller.wait().is_ok());
+}
