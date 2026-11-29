@@ -111,10 +111,13 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
     if let Some(home) = spec.state.parent() { launch.env.push(("POOLHOUSE_HOME".into(), Some(home.as_os_str().into()))); }
     let request = json!({"name": spec.id, "board": spec.board, "directory": snapshot.path(), "base": base,
         "commit": spec.head, "task": spec.task, "model": spec.model});
-    let mut run = ReviewRun::launch(launch, &request, &base, &spec.head)?;
-    let cancel = run.cancel_handle();
-    *control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))? = Some(cancel.clone());
-    if control.stopped.load(Ordering::SeqCst) { cancel.cancel()?; return Err(Error::Denied("review stopped".into())); }
+    let mut run = ReviewRun::prepare(launch, &request, &base, &spec.head, &spec.state)?;
+    {
+        let mut guard = control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))?;
+        *guard = Some(run.cancel_handle());
+        if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
+        run.start()?;
+    }
     events.send(ReviewEvent::Running { id: spec.id.clone(), base: base.clone(), incarnation })
         .map_err(|_| Error::Denied("the review record receiver stopped".into()))?;
     let result = run.result()?;
