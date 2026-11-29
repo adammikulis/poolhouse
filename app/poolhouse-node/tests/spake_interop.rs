@@ -13,8 +13,8 @@ impl spake2::rand_core::TryRng for VectorRng {
 impl spake2::rand_core::TryCryptoRng for VectorRng {}
 
 fn bytes(hex: &str) -> Vec<u8> {
-    hex.as_bytes().chunks_exact(2).map(|pair| {
-        u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()
+    hex.as_bytes().chunks_exact(2).map(|chunk| {
+        u8::from_str_radix(std::str::from_utf8(chunk).unwrap(), 16).unwrap()
     }).collect()
 }
 
