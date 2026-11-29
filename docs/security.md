@@ -167,6 +167,10 @@ own:
 - **The red-team lab** (`redteam/tools.py`, `redteam/scenarios/fleet.py`,
   `redteam/scenarios/isolation.py`), which only connects to servers it started on 127.0.0.1.
 
+One entry does reach public hosts: the guarded browser's proxy (`scrape/browserguard.py`). It
+holds the pipeline's own address rule (`httpguard.resolve`) on every connection of a browser a
+model drives, loopback included, and connects to the address it checked.
+
 A relative import such as `from .requests import ...` is a sibling module, not the `requests`
 library, and is not flagged. Everything that does reach a public host (the Hub, GitHub, the
 geocoder, pages, `huggingface_hub`) goes through `poolhouse.net`: the decider checkpoint and the
@@ -239,8 +243,8 @@ runner, not here.
 - Deserialization: no `pickle`, `marshal`, `yaml.load`, `torch.load`, `eval` or `exec` of data
   anywhere in `src`; weights are read as safetensors or GGUF; `from_pretrained` never sets
   `trust_remote_code`; `np.load` is called without `allow_pickle`.
-- Shelling out: one `shell=True` (`checks.ask`, a fix line shown to and confirmed by the
-  person); everything else is an argument list, and llama-server's arguments are built as a
+- Shelling out: no `shell=True`. `poolhouse-setup` and `poolhouse-doctor` show a fix and run none; every
+  process is started from an argument list, and llama-server's arguments are built as a
   list from validated values.
 - `fleet/files.py:safe_relpath` refuses absolute paths, `..`, odd characters and escapes after
   `resolve()`; tar extraction was already filtered.
@@ -277,15 +281,6 @@ These need a decision, or work that belongs to another branch (`HANDOFF.md`, Poo
   best effort, and the exit watchdog was not run on Windows.
 - **`scripts/test-on-linux`** needs Docker's daemon; `docs/notes/INTEGRATION-REPORT.md` says whether it
   ran for that integration.
-
-## Requests
-
-Everything that waits for a person (a tool call that asks first, a fact to remember, something
-sentinel holds) is one request in an encrypted per-user store (`docs/requests.md`). It is answered
-only by a person: at a terminal with a tty, or in the browser page behind a launch key, a session
-cookie, a CSRF token and the loopback Host/Origin checks. An answer is bound to the fingerprint of
-the words shown, the first answer wins, and expiry or a failing store denies. No token, tool, MCP
-route or workspace message can answer, cancel or list the answers of a request.
 
 ## Sentinel
 

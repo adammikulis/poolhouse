@@ -29,11 +29,10 @@ license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 # poolhouse.installed reads the pins with Requirement, SpecifierSet and Version.
 dependencies = [
     "cryptography>=50",
-    "ladybug>=0.20.4,<0.21",
+    "ladybug>=0.20.4,<0.24",
     "packaging>=24.2",
     "psutil>=7.2.2",
     "pywin32; sys_platform == 'win32'",
-    "qrcode>=8.2",
 ]
 
 # Nothing below is needed to find the other machines and pass work between them.
@@ -53,7 +52,9 @@ test = [
     "pytest-xdist>=3.8.0", "pytest-timeout>=2.3", "pytest-testmon>=2.2", "pyyaml>=6.0", "defusedxml>=0.7",
 ]
 
-claude = ["claude-agent-sdk>=0.1"]
+# `poolhouse.harness` (`poolhouse-agent`): the SDK bundles the Claude Code binary it drives, about 170 MB
+# per platform wheel. It is in `installed.STANDARD`, so every runtime and installer carries it.
+claude = ["claude-agent-sdk>=0.2.152"]
 arrays = ["numpy>=1.24"]
 torch = ["torch>=2.14"]
 transformers = ["transformers>=5.17"]
@@ -64,6 +65,10 @@ memory = ["cryptography>=50", "keyring>=24"]
 # through their own layer classes
 spec = ["mlx>=0.32.2", "mlx-lm>=0.31.3", "mlx-vlm>=0.7.1", "numpy>=1.24", "huggingface_hub>=1.32"]
 train = ["numpy>=1.24", "safetensors>=0.4"]
+# what the scripts of the Strata engine's server and model preparation import (`poolhouse.serve.strata`)
+serve-strata = ["numpy>=1.24", "jinja2>=3.1", "regex>=2024.11.6",
+    # NVIDIA's CUDA 13 libraries the prebuilt Windows engine loads (built against 13.0; a later 13.x loads the same names)
+    "nvidia-cublas>=13.0.2,<14; sys_platform == 'win32'", "nvidia-cuda-runtime>=13.0.96,<14; sys_platform == 'win32'"]
 train-mlx = ["poolhouse[train,mlx]", "mlx-lm>=0.31.3", "huggingface_hub>=1.32"]
 # a LoRA rather than a full fine-tune: two small matrices on each projection, the
 # base frozen. What makes an 8B tool caller trainable on one machine, where a full
@@ -76,26 +81,31 @@ fleet-tls = ["cryptography>=50"]
 # verifying the signature on a release or a tracked commit (`poolhouse-pool` updates)
 fleet-update = ["cryptography>=50"]
 # Ed25519 signing from cryptography, the signing key in the OS keystore through `keyring`
-fleet-onboard = ["cryptography>=50", "keyring>=24", "py-machineid", "qrcode"]
+fleet-onboard = ["cryptography>=50", "keyring>=24", "py-machineid"]
 coordinator = ["py-machineid"]
 # `poolhouse-speech`: faster-whisper transcribes, piper speaks. A piper voice is a
 # model file and config file named by POOLHOUSE_PIPER_VOICE; `poolhouse-speech providers` says what
 # each engine still wants
-speech = ["faster-whisper>=1.2.1", "piper-tts>=1.8.0"]
-audio = ["poolhouse[speech]", "imageio-ffmpeg>=0.6,<1", "torchaudio>=2.11"]
+speech = ["poolhouse[asr]", "piper-tts>=1.8.0"]
+# the parts installed alone, the first time something needs them (`poolhouse.provision`)
+asr = ["faster-whisper>=1.2.1"]
+ffmpeg = ["imageio-ffmpeg>=0.6,<1"]
+heif = ["pillow-heif>=0.22"]
+llama-build = ["cmake>=3.28"]
+audio = ["poolhouse[speech,ffmpeg]", "torchaudio>=2.11"]
 gguf = ["gguf>=0.10", "numpy>=1.24"]
 graph = ["numpy>=1.24"]
 # `poolhouse-decide`: the embed backend's head
 decide = ["numpy>=1.24", "safetensors>=0.4"]
-decide-data = ["pyarrow>=19"]
-# the pointer backend runs a released checkpoint on torch; its files are downloaded only on request
+# the pointer backend runs a released checkpoint on torch; its libraries and pinned files are fetched the first time it
+# is chosen by name (`backend="auto"` downloads nothing)
 decide-pointer = ["poolhouse[decide]", "torch>=2.14", "transformers>=5.17", "peft>=0.21.0",
                   "huggingface_hub>=1.32"]
 # an embedded property graph: one file on disk, native Cypher, no server.
 # tests/test_graph_engine_contract.py is what a bump is measured against
-store = ["ladybug>=0.20.4,<0.21"]
+store = ["ladybug>=0.20.4,<0.24"]
 # a browser that remembers who you are; needs `playwright install chromium` too
-scrape = ["playwright>=1.40"]
+scrape = ["playwright>=1.48"]
 # searching the web beside the graph: ddgs is keyless and rate-limited, SearXNG is not
 web = ["ddgs>=9", "trafilatura>=2"]
 # poolhouse-models fetch and hub.located read and fill the Hub cache through this
@@ -138,13 +148,13 @@ standard = ["lm-eval[ifeval]>=0.4"]
 # `python -m poolhouse.redteam`: attacks on this library's own model-facing surfaces, sent through
 # PyRIT: about 110 packages and 550 MB, installed in a virtualenv of its own.
 redteam = ["poolhouse[web,pdf,testing]", "pyrit>=1.1,<2"]
-agents = ["openai-agents>=0.24,<0.25", "openai>=3,<4", "httpx2>=2.12,<3"]
+agents = ["openai-agents>=0.24,<0.27", "openai>=3,<4", "httpx2>=2.12,<3"]
 pi = ["nodejs-wheel==24.19.0"]
 all = [
     "poolhouse[agents,train,gguf,graph,store,scrape,vision,pdf,testing,telemetry,plot,fleet-tls,fleet-update,fleet-onboard]",
 ]
 wsl-dev = [
-    "poolhouse[all,test,arrays,audio,claude,coordinator,decide,decide-data,decide-pointer,gym-drone,guardrails,guard-model,gym,hub,mcp,memory,privacy,redteam,standard,train-lora,web]",
+    "poolhouse[all,test,arrays,audio,claude,coordinator,decide,decide-pointer,gym-drone,guardrails,guard-model,gym,hub,mcp,memory,privacy,redteam,standard,train-lora,web]",
 ]
 
 [project.urls]
@@ -179,11 +189,14 @@ poolhouse-mcp = "poolhouse.mcp:main"
 # agents: the hooks, the node's own messages and the agent files name these
 # agents coordinating: messages, notes, scratch folders and claims, all data and no authority
 poolhouse-workspace = "poolhouse.workspace.cli:main"
-# a served model as a coding harness; scripts/review-backlog and scripts/compare-harnesses launch them by name
+# a served model as a coding harness; scripts/review-backlog launches poolhouse-claude by name
 poolhouse-claude = "poolhouse.claude:main"
 poolhouse-codex = "poolhouse.codex:launch"
+poolhouse-opencode = "poolhouse.opencode:launch"
 # one agentic task on the same lease; the workspace names its local harness `poolhouse-agent`
 poolhouse-agent = "poolhouse.harness:main"
+# a lead session hands a task to a local agent on that lease, which can message the lead; `start`, `status`, `result`, `stop`
+poolhouse-delegate = "poolhouse.delegate:main"
 # a conversation with a served model that operates poolhouse, asking before it changes anything;
 # the chat policy recognises the commands it may run by these names
 poolhouse-chat = "poolhouse.chat:main"
@@ -194,7 +207,6 @@ poolhouse-memory = "poolhouse.memory.cli:main"
 poolhouse-reputation = "poolhouse.reputation.cli:main"
 # the activity log: what agents, people and the stack did, read-only
 poolhouse-log = "poolhouse.activity.cli:main"
-poolhouse-requests = "poolhouse.inbox.cli:main"
 
 # named in the messages and hints these commands print, and in the docs a person follows
 # choose one of a named set of options and say how sure: ask, score, calibrate, compare

@@ -48,16 +48,15 @@ GATES: dict[str, str] = {
     "workspace.agents": "workspace",
     "sentinel.quarantine": "sentinel",
     "sentinel.policy": "sentinel",
-    "requests.answer": "requests",
     "memory.admin": "memory",
     "reputation.admin": "reputation",
     "activity.export": "activity",
-    "serve.wired-limit": "serve",
     "autostart.install": "autostart",
     "chat.policy": "chat",
     "runtime.deploy": "runtime",
     "github.release": "github",
     "runtime.deploy-unmerged": "runtime",
+    "isolation.grant": "isolation",
 }
 """Each delegable gate and its group."""
 
@@ -67,25 +66,24 @@ MEANS: dict[str, str] = {
     "workspace.agents": "start, stop and replace local agents",
     "sentinel.quarantine": "release or purge what the sentinel quarantined",
     "sentinel.policy": "change the sentinel's mode",
-    "requests.answer": "answer the requests that are waiting for you",
     "memory.admin": "administer the memory store",
     "reputation.admin": "change reputation records",
     "activity.export": "export the activity log",
-    "serve.wired-limit": "raise the memory limit models may use",
     "autostart.install": "install or roll back the login units that keep Poolhouse running",
     "chat.policy": "change what the chat refuses",
-    "runtime.deploy": "deploy a new runtime build on this device",
+    "runtime.deploy": "pin or unpin this device's runtime build, and with runtime.deploy-unmerged deploy a source commit that is not on the development branch",
     "github.release": "publish a reviewed development tip or prerelease through the repository App",
     "runtime.deploy-unmerged": "deploy an independently reviewed exact source commit on this device",
+    "isolation.grant": "launch a coding agent with a wider reach than the default (a folder, a toolchain, a host, a file to publish, in place)",
 }
-"""What a lead agent may do without asking the person while a gate is delegated."""
+"""What an agent may do without asking the person while a gate is delegated."""
 
 PROD_DELEGATED = frozenset({"workspace.setup", "workspace.model", "workspace.agents"})
 PRESETS = ("dev", "prod")
 
 
 def _file():
-    return home.state("authority.json")
+    return home.guarded("authority.json")
 
 
 def _read() -> dict[str, Any]:
@@ -164,15 +162,16 @@ def set_state(names: Iterable[str], new: str, *, by: str, scope: Scope | None = 
     return changes
 
 
-def require(gate: str, action: str, env: Mapping[str, str] | None = None, *, scope: Scope | None = None) -> str:
+def require(gate: str, action: str, env: Mapping[str, str] | None = None, *, scope: Scope | None = None, attested: str = "") -> str:
     """Decide ``gate`` for ``action`` at once: the state it is in, or `AgentRefused` for an agent when the gate is held back from agents.
-    Every pass is audited with who ran it, the agent's authenticated name when the node knows the session."""
+    Every pass is audited with who ran it, the agent's authenticated name when the node knows the session. ``attested`` names an agent the
+    node found in the caller's process ancestry, which counts as an agent whatever the environment says."""
     scope = scope or Scope()
     state = state_of(gate, scope.project)
     if state == PERSON:
-        refuse_agent(action, f"the gate {gate} is held back from agents (`poolhouse-workspace authority show`)", env)
+        refuse_agent(action, f"the gate {gate} is held back from agents (`poolhouse-workspace authority show`)", env, attested=attested)
         return PERSON
-    if marked(env):
+    if marked(env) or attested:
         record("authority.use", who=who(env), gate=gate, action=action, agent=_agent_name(scope), project=scope.project)
     else:
         record("authority.use", gate=gate, action=action, project=scope.project)

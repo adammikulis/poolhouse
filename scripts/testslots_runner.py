@@ -77,6 +77,7 @@ def open_admission(environment: dict[str, str], label: str, want: int, unix: boo
     return run_class, admission, record
 
 
+@testslots.aging()
 def run_pytest(command: list[str], want: int = 0, label: str = "pytest", env: dict[str, str] | None = None,
                *, container: bool = False) -> int:
     """Run pytest admitted by the broker; on a host that can, the tests that do not run

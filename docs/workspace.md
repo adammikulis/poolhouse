@@ -28,7 +28,18 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
    `POOLHOUSE_WORKSPACE_AGENT`, so a main session runs commands with no `--agent`.
 3. The board is the project's. The working directory resolves to a project through the node's project registry
    (`POOLHOUSE_BOARD` or `--board ID` names a board directly); a directory that is part of no project is refused,
-   never given another project's board ([docs/node.md](node.md), "Boards, projects, links").
+   never given another project's board ([docs/node.md](node.md), "Boards, projects, links"). A launch of `poolhouse-claude` or
+   `poolhouse-codex` by a session or one of its helpers (or from a terminal) registers the git project it works in when the node
+   does not hold it, with no step for anyone; `poolhouse-workspace project list` shows the projects of this computer and
+   `project remove PROJECT` (the project's id, or a folder of it, one that no longer exists too) forgets one at once, for the
+   same callers. A delegate, a local agent of a board and what the process table shows below either do neither
+   (docs/design-isolated-launcher.md, 8.3, which names what that check does not see). A project the person chose or shared in the
+   app is registered when they press **Join workspace as person** on its Tasks or Board page, and by nothing else there: reading
+   a page registers nothing. The folder must still be the one recorded (no link), the top of its own git worktree with the git
+   identity it had when chosen, in storage only the account writes. A folder the app only found is shared first, in Projects.
+   The app joins a repository with its own `.git` directory and a linked worktree of one whose record names the folder
+   back as written; for a submodule, a separate git directory or a worktree of a bare repository it says to start work from
+   a terminal agent there. How a launch registers any of them is the same with or without the app.
 
 The token is a bearer secret kept in `<state>/client/<board>/<name>.token` (mode 0600 in a 0700 directory; the node
 state is `~/.poolhouse/node`, moved by `POOLHOUSE_HOME`). The node knows a process by the lineage that registered
@@ -235,7 +246,7 @@ not allowed, 4 over a quota, 5 claim conflict; `watch --timeout` exits 3 when no
 
 | Area | Commands |
 | --- | --- |
-| setup | `doctor`, `hello NAME`, `snippet NAME`, `brief` (the subagent you run as), `hook-snippet claude-code\|codex`, `install-hooks [--settings PATH] [--codex-config PATH] [--only claude-code\|codex]` |
+| setup | `doctor`, `hello NAME`, `snippet NAME`, `brief` (the subagent you run as), `hook-snippet claude-code\|codex`, `install-hooks --project DIR [--only claude-code\|codex]` |
 | identity | `whoami [--model ID] [--harness H]`, `agents [--for-agent NAME]` (idle ones marked), `spawn --session ID [--harness H] [--model ID]` (a hook runs it), `retire` (the session you run as; a hook runs it) |
 | grants | `grants`, `grant-log`, `grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-proof`, `person-enroll`, `person-unenroll`, `rebind` (above) |
 | messages | `send TO TYPE BODY [--subject S] [--reply-to SEQ]`, `announce KIND TEXT`, `inbox [--ack] [--raw] [--limit N\|--all] [--children]`, `attention`, `wait [--timeout S]`, `watch [--once] [--room R\|--thread N\|--dm NAME] [--since SEQ] [--timeout S]`, `outbox`, `ack REF`, `thread ROOT`, `dm [NAME [BODY]]`, `digest [--thread N] [--status] [--ack]`, `nudge [--hook post\|stop\|prompt]` |
@@ -265,7 +276,7 @@ answered or acknowledged handoffs; automatic SubagentStop does not retire its ch
 thread, which closes the request whether or not it was read ([docs/node.md](node.md), "Replies, threads and held text");
 any other message to a retired session is refused.
 
-There is no sync command: the node dials the members of the pool each cycle and swaps the boards both hold in both
+There is no sync command: the node dials the members of the pool each cycle and swaps the boards both hold and share in both
 directions ([docs/node.md](node.md), its section on the pool). Every entry is in the device's signed log at once.
 `outbox` lists what you sent with a `sync` field: `provisional` until every device that has synced the board holds
 it, `synced` after, and `synced` at once when no other device is a member. A row from another device appears as an
@@ -347,11 +358,14 @@ message is a count.
 A notification hook prints nothing and exits 0 when nothing is unread. If the workspace cannot be reached it exits
 0 with a credential-redacted warning, without starting the daemon. An unknown project is quiet: notifications do not
 register it, start a daemon or mutate project state. Explicit authorization and task completion remain separate.
-Global workspace harness hooks are optional. `poolhouse-setup`, including `--yes`, does not automatically install,
-remove or repair them, and missing optional hooks do not make product readiness fail. To request that integration,
-use `poolhouse-workspace install-hooks [--settings PATH] [--codex-config PATH] [--only claude-code|codex]`.
-It preserves unrelated settings and writes only for agents present on the device. `hook-snippet` prints settings
-without writing them. This explicit integration is separate from product setup and ordinary local development.
+Workspace harness hooks are optional and per project. Poolhouse never writes a user's global settings (`~/.claude`,
+`~/.codex` or the folders `CLAUDE_CONFIG_DIR` and `CODEX_HOME` name), nothing installs the hooks unasked, and no check
+fails or says anything because they are absent. To ask for them in one project, use
+`poolhouse-workspace install-hooks --project DIR [--only claude-code|codex]`. It writes `DIR/.claude/settings.local.json`
+and `DIR/.codex/config.toml`, preserving unrelated settings, and refuses the home folder, a folder that holds it, and a
+link that leaves the project. Codex reads a project's `.codex/config.toml` only for a project it trusts. `hook-snippet`
+prints settings without writing them. A session started by `poolhouse-claude` or `poolhouse-codex` carries its hooks for
+that launch and needs no install.
 
 The repository hooks are also explicit: the own-repository installer records the local scope marker. It refuses foreign
 checkouts or custom hook paths without modifying them. Unscoped or mismatched copied push hooks skip this repository's
@@ -497,7 +511,7 @@ quota, trust level or person-only action reads it.
 
 It shows in the fenced message header (`[44] question from codex (gpt-5.1, claimed)`, the model the sender had when it
 sent), `status`, `agents`, `whoami`, the `poolhouse-board` page (plain text), the activity log (`model` and `model_verified`
-fields on messages and request records, never message text) and the requester line of the Requests inbox. Each change
+fields on messages, never message text). Each change
 is an identity entry on the board, so the history is kept and a reputation judgement can be attributed to the model at
 the time. The reputation ledger stays keyed by name.
 

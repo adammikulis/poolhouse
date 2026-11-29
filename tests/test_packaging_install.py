@@ -34,7 +34,7 @@ def test_the_windows_installer_opens_the_ports_the_daemon_and_the_rust_node_need
     rules = dict(re.findall(r'Name = "([^"]+)";\s+Protocol = "(?:TCP|UDP)"; Port = (\d+)', script))
     assert rules == {FIREWALL_RULE_HTTP: str(DEFAULT_HTTP_PORT), **{name: str(port) for name, _, port in RULES}}
     assert "Poolhouse discovery" not in script, "only the daemon port is opened"
-    assert "-Verb RunAs" in script, "the rules need an administrator's approval, once"
+    assert "RunAs" not in script and "IsInRole" in script, "the rules are added only where the shell is already an administrator's: no prompt is raised"
     assert "Get-NetFirewallRule" in script, "a rule already present is not added twice"
 
 
@@ -132,3 +132,15 @@ def test_an_offline_install_takes_its_extras_from_wheels_on_the_disk(script):
     body = script.read_text(encoding="utf-8")
     assert "--no-index" in body and "--find-links" in body
     assert "poolhouse.installed" in body
+
+
+def test_no_installer_changes_path_or_a_shell_file():
+    for script in (PS1, PACKAGING / "install.sh"):
+        text = script.read_text(encoding="utf-8")
+        assert "SetEnvironmentVariable" not in text and "setx " not in text, script.name
+        assert not [line for line in text.splitlines() if ">>" in line and any(rc in line for rc in ("bashrc", "zshrc", "profile"))], script.name
+
+
+def test_every_rule_the_windows_installer_adds_is_for_private_networks_only():
+    added = [line for line in PS1.read_text(encoding="utf-8").splitlines() if "firewall add rule" in line]
+    assert added and all("profile=private" in line for line in added), added

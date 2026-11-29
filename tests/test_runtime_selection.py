@@ -24,7 +24,7 @@ def _wheel(tmp_path, commit, value, runtime_module=True):
     wheel = tmp_path / commit / "poolhouse-0.1.0-py3-none-any.whl"
     wheel.parent.mkdir()
     contents = {f"poolhouse/{name}": (root / "src/poolhouse" / name).read_bytes()
-                for name in ("runtime.py", "home.py", "files.py", "platform.py", "windows_private.py")}
+                for name in ("runtime.py", "home.py", "files.py", "lazy.py", "platform.py", "windows_private.py")}
     contents["poolhouse/__init__.py"] = b""
     if not runtime_module:
         del contents["poolhouse/runtime.py"]

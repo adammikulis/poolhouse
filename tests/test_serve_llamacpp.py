@@ -9,12 +9,13 @@ import json
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 import poolhouse.setup as stack_setup
-from poolhouse import sandbox, sentinel
+from poolhouse import provision, safelaunch, sandbox, sentinel
 from poolhouse.sandbox.run import wrapped
 from poolhouse.serve import (
     binary,
@@ -210,17 +211,14 @@ def test_pin_stops_tracking_and_update_refuses_until_unpinned(site, pipe):
     assert cli(site, pipe, "pin", "--build", "b999-nothing") == 2
 
 
-def test_prune_keeps_three_good_builds_and_asks_before_deleting(site, pipe, monkeypatch, capsys):
+def test_prune_keeps_three_good_builds_and_deletes_the_rest_at_once(site, pipe, monkeypatch, capsys):
     names = []
     for number in range(100, 106):
         site.commit(number)
         names.append(run(site, pipe).build)
     assert [b.name for b in llamacpp_state.prune_candidates()] == names[:3]
-    monkeypatch.setattr("builtins.input", lambda _prompt="": "no")
+    monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("prune asks nothing"))
     assert cli(site, pipe, "prune") == 0
-    assert all((builds_dir() / n).is_dir() for n in names)
-    monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("--yes asks nothing"))
-    assert cli(site, pipe, "prune", "--yes") == 0
     assert [n for n in names if (builds_dir() / n).is_dir()] == names[3:]
     assert str((builds_dir() / names[0] / "llama-server").resolve()) not in sentinel.default().manifest.pins()
     assert llamacpp_state.active().name == names[-1]
@@ -259,15 +257,16 @@ def test_status_offline_says_unknown(site, pipe):
     assert llamacpp_status.gather(site.upstream, pipe, check=False)["upstream"] == {}
 
 
-def test_a_missing_tool_is_named_and_nothing_is_installed(site, pipe, monkeypatch):
+def test_a_cmake_that_cannot_be_installed_is_named_and_no_system_installer_is_run(site, pipe, monkeypatch):
+    monkeypatch.setitem(sys.modules, "cmake", None)  # the cmake package is not here either
     site.commit(100)
     asked = []
     real = subprocess.run
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "cmake" else real and "/usr/bin/" + name)
+    monkeypatch.setattr(safelaunch, "which", lambda name, *a, **k: None if name == "cmake" else real and "/usr/bin/" + name)
     monkeypatch.setattr(subprocess, "run", lambda argv, *a, **k: asked.append(argv) or real(argv, *a, **k))
     with pytest.raises(BuildFailed) as caught:
         llamacpp_update.update("master", llamacpp_update.Env(site.upstream, pipe, smoke=passes))
-    assert "missing cmake" in str(caught.value) and "installs nothing" in str(caught.value)
+    assert "missing cmake" in str(caught.value) and provision.SWITCH in str(caught.value)
     assert not any("brew" in str(a) or "install" in str(a) for a in asked)
     assert site.hits == []
 

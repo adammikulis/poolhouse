@@ -64,7 +64,7 @@ delivers either to a session's commands.
 | Child | How it is registered | How its commands find the secret |
 |---|---|---|
 | Claude Code main session | SessionStart hook: `session.register` writes the token file; `persist_session` exports `POOLHOUSE_WORKSPACE_AGENT=<name>` through `CLAUDE_ENV_FILE` | `connect()` loads the file named by that variable |
-| Claude Code subagent | SubagentStart hook runs `spawn` as the spawner's session (`workspace_hook.parent_environment`); the child's token file is written beside the others | the Bash guard's PreToolUse rewrite exports `POOLHOUSE_SUBAGENT`, `POOLHOUSE_WORKSPACE_AGENT` and unsets `POOLHOUSE_WORKSPACE_TOKEN`; `connect()` loads the file of the name the node gives that native id |
+| Claude Code subagent | SubagentStart hook runs `spawn` as the spawner's session (`workspace_hook.parent_environment`); the child's token file is written beside the others | the line `persist_session` appends to `CLAUDE_ENV_FILE` (`scripts/hooks/shell_identity.py`) exports `POOLHOUSE_SUBAGENT`, `POOLHOUSE_WORKSPACE_AGENT` and unsets `POOLHOUSE_WORKSPACE_TOKEN` in the call's shell; `connect()` loads the file of the name the node gives that native id |
 | Codex main and subagent | `codex-hook` registers; parentage is read from the Codex session header (`codex_native.parent`) | the hook tells the model `--agent NAME`; `connect(agent=name)` loads the file |
 | Local model, `poolhouse-claude`, `poolhouse-codex` | `harnessid.invite`: the launching session registers a child with its own token | the child process passes `--agent NAME` and loads the file |
 | Program, the person's CLI and app | `register` with no token; one session per terminal, named from `terminal_id()` (a `psutil` walk to the terminal's shell) | the file of that name |
@@ -210,7 +210,8 @@ by custody `file`.
 | `hook` | Claude Code main and subagents | `<state>/hooks/<opaque id>.cap` (0600, outside `client/`, in S0's `denyRead` and `denyWrite`); read by hooks | a ticket in `POOLHOUSE_WORKSPACE_TOKEN`, put there by the PreToolUse hook for that command | the ticket's rights and ends | a ticket: `act` and `spend` as that session until 15 minutes pass without use; no `spawn`; no secrecy until P2 passes, since a same-user process reads another's environment |
 | `file` | Codex, any harness with a start hook and no per-command hook, the person's CLI | the same custody file, read by the workspace command itself, chosen by the harness's own session variable (`CODEX_THREAD_ID`) | the CLI reads it | the token's ends; `act`, and `spend` for grants naming that session only | the session's `act` and its named grants until it ends; no `spawn`, no `launch`, no class grant |
 
-**Claude Code commands.** The PreToolUse Bash hook (`claude-bash-guard`, already wired and already rewriting a subagent's command)
+**Claude Code commands.** The delivery below is by `CLAUDE_ENV_FILE` (`scripts/hooks/shell_identity.py`), never by changing a
+command: auto mode can deny a call a hook changed. The PreToolUse Bash hook (`claude-bash-guard`, already wired)
 loads the session's token from hook custody by the event's `session_id` or, for a subagent, its `agent_id`; asks `ticket`;
 and delivers it as `POOLHOUSE_WORKSPACE_TOKEN=<ticket>`, replacing today's `POOLHOUSE_SUBAGENT` and `unset
 POOLHOUSE_WORKSPACE_TOKEN` lines. It does this for the main session too, which today relies on `CLAUDE_ENV_FILE`. A subagent
@@ -219,11 +220,10 @@ never falls back to the parent's ticket. The hook's cost is one node call; a tes
 section 4). A hook that cannot reach the node, or finds no custody, sends the command on with no ticket: the command is refused
 for want of a session, and says so.
 
-**Delivery.** A ticket prefixed to the command text is in `argv` and in `ps` for the command's life if the harness runs the
-rewritten command as `bash -c`, and for hours for a background command. **Probe P6** decides the form: how the harness runs the
-rewritten command and whether the text is visible to a same-user process; if it is argv, the hook delivers the ticket by
-`CLAUDE_ENV_FILE` or a descriptor and never in the command text. **Probe P1:** whether the transcript or the harness's log keeps
-the rewritten command; if it does, the ticket's idle end is what limits a leak. S4 starts only after P2 and P6 have run.
+**Delivery.** The ticket is never in the command text. Claude Code runs the lines of `CLAUDE_ENV_FILE` as part of the shell's
+`-c` text, so a ticket written there would be in `argv` and in `ps` for the command's life, and for hours for a background command:
+the program the line runs reads it from the record and sets it in the shell. **Probe P6** checks that it is not visible to a
+same-user process that way. S4 starts only after P2 and P6 have run.
 `docs/agent-sandbox.md` says that a ticket narrows rights and time and gives no secrecy on a device without S0, and says so
 again where it describes the environment.
 
@@ -358,8 +358,8 @@ needs the connecting process's id on a named pipe (`GetNamedPipeClientProcessId`
 and `lease::live::inspect` already reads a start time on Windows. Until slice S3 provides it, Windows sessions use `hook` and
 `file` custody, which is what a Windows session has now (nothing). Custody files take the `restrict` ACL as token files do.
 `anchor.rs` reads no terminal on Windows, so a Windows root has no evidence anchor and is cause `agent` for
-`docs/compromised-agents.md` 3.5 until a person taps `[Trust this session]` for that root (that document's `anchor` card, once
-per root).
+`docs/compromised-agents.md` 3.5, which the node decides at once by its own rule: the root keeps the rights of an agent session
+and nothing waits for a tap or a card.
 
 ## 4. The onboarding rule
 
@@ -368,9 +368,9 @@ No new step for a person. Nothing is installed, typed, pasted or approved.
 - The hook credential is made by the node at first start, like `node.sock`, and read by tools that already run as the person.
   The evidence anchor needs no visit: a person's own terminal is the anchor of the root a `claude` started in it registers.
 - Claude Code: the SessionStart, SubagentStart and Bash PreToolUse hooks do the work. `claude-bash-guard` and the two start hooks
-  are wired in this repository's `.claude/settings.json`; for other projects `agent_hooks.install_claude` writes only PostToolUse,
-  Stop and UserPromptSubmit today, so S4 adds the three events to what the installer writes, run by the same automatic path
-  (`install-hooks`, `doctor`) as now. **Probe P3:** which hook set a project outside this repository gets.
+  are wired in this repository's `.claude/settings.json`; for another project `install-hooks --project DIR` writes only
+  PostToolUse, Stop and UserPromptSubmit into that project's `.claude/settings.local.json`, so S4 adds the three events to what
+  it writes. Nothing runs it unasked and nothing writes global settings. **Probe P3:** which hook set another project gets.
 - Codex: the existing SessionStart and SubagentStart hooks; no new event.
 - Launchers: the launching session passes the voucher; the person starts `poolhouse-claude` or an agent as now.
 - A person's terminal, an unknown harness without hooks, a script: the CLI registers a session with the root key and keeps it.
@@ -508,7 +508,7 @@ reads as the worse case):
   synthetic target. This is not a test of the installed Claude or Codex wrappers, or of every alias.
   Resolve the process-environment and alias channels and verify the actual wrapper before relying on S0 or starting S4.
 - **P3** Which hooks a project outside this repository gets from `install-hooks`, and whether a SessionStart hook exists there.
-  On 2026-11-06, running `agent_hooks.install_claude` against a fresh temporary project settings file wrote only
+  On 2026-11-06, running the Claude Code installer against a fresh temporary project settings file wrote only
   `PostToolUse`, `Stop` and `UserPromptSubmit`; it wrote no `SessionStart`, `SubagentStart` or `PreToolUse`. This
   probes the installer function, not a running external Claude session. S4 must install its required events and verify
   them in an actual external project.

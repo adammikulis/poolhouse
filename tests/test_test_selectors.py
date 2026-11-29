@@ -20,6 +20,48 @@ def runner():
     return module
 
 
+def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch):
+    module = runner()
+    monkeypatch.delenv('DEV_TEST_JOB', raising=False)
+    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(module.testboard, 'acting', lambda: None)
+    monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, 'follow', lambda *args: 0)
+    import psutil
+    monkeypatch.setattr(psutil, 'process_iter', lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('host-wide process scan')))
+    assert module.main() == 0
+
+
+def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch):
+    import os
+
+    import psutil
+
+    class Supervisor:
+        pid = 424242
+
+        def cmdline(self):
+            return ['/usr/bin/python3', '-m', 'poolhouse.node_launch', 'supervise', '--state', '/tmp/mlsimulated/node']
+
+        def ppid(self):
+            return 1
+
+        def create_time(self):
+            return 1.0
+
+    module = runner()
+    monkeypatch.delenv('DEV_TEST_JOB', raising=False)
+    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(module.testboard, 'acting', lambda: None)
+    monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, 'follow', lambda *args: 0)
+    monkeypatch.setattr(psutil, 'process_iter', lambda *args, **kwargs: [Supervisor()])
+    monkeypatch.setattr(psutil, 'Process', lambda pid: Supervisor())
+    monkeypatch.setattr(os, 'getpgid', lambda pid: pid, raising=False)
+    monkeypatch.setattr(os, 'killpg', lambda *args: (_ for _ in ()).throw(AssertionError('signalled unrelated supervisor')), raising=False)
+    assert module.main() == 0
+
+
 @pytest.mark.parametrize('path', ['tests/no-such-file.py', 'tests/no-such-directory',
                                   'tests/no-such-file.py::test_missing'])
 def test_missing_explicit_path_is_rejected_before_broker(path):
@@ -115,3 +157,18 @@ def test_a_stale_command_table_fails_the_check_and_leaves_the_page_alone(tmp_pat
                           capture_output=True, text=True, check=False, cwd=ROOT)
     assert done.returncode != 0
     assert page.read_bytes() == before
+
+
+def test_quick_explain_says_what_it_would_run_and_why_and_runs_builds_and_queues_nothing(monkeypatch, capsys):
+    module = runner()
+    monkeypatch.setenv('DEV_TEST_JOB', 'inline')
+    for name in ('run', 'build_node', 'follow', 'start_recording', 'doctor_admits'):
+        monkeypatch.setattr(module, name, lambda *a, _name=name, **k: pytest.fail(f'--explain called {_name}'))
+    monkeypatch.setattr(module.affected, 'changed_since', lambda root, base: (['src/poolhouse/lazy.py'], frozenset()))
+    assert module.main(['quick', '--explain']) == 0
+    said = capsys.readouterr().out
+    assert 'tests/' in said and '<-' in said and 'nothing was run' in said
+    monkeypatch.setattr(module.affected, 'changed_since', lambda root, base: (['pyproject.toml'], frozenset()))
+    assert module.main(['quick', '--explain']) == 0
+    said = capsys.readouterr().out
+    assert 'pyproject.toml' in said and 'quick would run the full tier' in said and 'nothing was run' in said

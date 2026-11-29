@@ -43,7 +43,7 @@ $repo    = if ($env:POOLHOUSE_REPO) { $env:POOLHOUSE_REPO } else { "adammikulis/
 $api     = "https://api.github.com/repos/$repo/releases/latest"
 $gitUrl  = "https://github.com/$repo"
 $python  = "3.13"
-$extras  = "store,hub,web,plot,graph,coordinator,agents,memory,github-app"
+$extras  = "store,hub,web,plot,graph,coordinator,agents,claude,memory,github-app"
 $arch    = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x86_64" }
 $key     = "poolhouse-windows-$arch"
 $offZip  = $env:POOLHOUSE_OFFLINE_ZIP
@@ -98,14 +98,17 @@ function Open-Firewall {
         -not (Get-NetFirewallRule -DisplayName $_.Name -ErrorAction SilentlyContinue) })
     if ($missing.Count -eq 0) { return }
     $lines = ($missing | ForEach-Object {
-        "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow " +
+        "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow profile=private " +
         "protocol=$($_.Protocol) localport=$($_.Port)" }) -join " ; "
-    Write-Host "Letting the pool reach this machine (Windows asks for approval once)..."
-    try {
-        Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command", $lines
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($admin) {
+        Write-Host "Letting the pool reach this machine..."
+        cmd /c $lines
     }
-    catch {
-        Write-Host "Not approved. Other machines will not see this one until, as administrator:"
+    else {
+        Write-Host "Other machines will not see this one: only an administrator's PowerShell adds the firewall rules, and nothing here asks for one."
+        Write-Host "Run this once in an administrator prompt:"
         Write-Host "  $lines"
     }
 }
@@ -151,7 +154,7 @@ function Install-App {
                 ForEach-Object { Copy-Item $_.FullName -Destination $dest -Force }
         }
         else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
-        Add-ToPath $dest
+        Show-PathHint $dest
         Open-Firewall
         Write-Host ""
         Write-Host "Installed to $dest"
@@ -163,11 +166,10 @@ function Install-App {
     }
 }
 
-function Add-ToPath($dir) {
-    $path = [Environment]::GetEnvironmentVariable("Path", "User")
-    if ($path -notlike "*$dir*") {
-        [Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
-        Write-Host "Added $dir to your PATH (open a new terminal to pick it up)."
+# Your PATH is yours: nothing here changes it.
+function Show-PathHint($dir) {
+    if ($env:Path -notlike "*$dir*") {
+        Write-Host "To run the commands by name, add $dir to your PATH."
     }
 }
 
@@ -244,7 +246,7 @@ function Install-Headless {
         # The ref decides how it keeps itself current: a tag follows releases, main follows main.
         if ($want -in @("main", "master")) { $script:track = $want }
     }
-    Add-ToPath $script:bin
+    Show-PathHint $script:bin
     Open-Firewall
 }
 
@@ -272,9 +274,11 @@ function Install-Dev {
     Push-Location $src
     try { & (Join-Path $script:bin "pip.exe") install --quiet ".[$extras]"; if ($LASTEXITCODE -ne 0) { throw "could not install $src" } }
     finally { Pop-Location }
-    & (Join-Path $script:bin "python.exe") -c 'import sys; from pathlib import Path; from poolhouse.fleet.runtime_wheel import install_checkout; code, note = install_checkout(Path(sys.argv[1]), timeout=1800); print(note); raise SystemExit(code)' $src
+    & (Join-Path $script:bin "python.exe") -m poolhouse.runtime_cli ensure --checkout $src --no-update
     if ($LASTEXITCODE -ne 0) { throw "could not install the committed runtime from $src" }
-    Add-ToPath $script:bin
+    $selected = (& (Join-Path $script:bin "python.exe") -m poolhouse.runtime_cli status --json --checkout $src | Out-String | ConvertFrom-Json)
+    if (-not $selected.healthy) { throw "no runtime is selected after installing $src" }
+    Show-PathHint $script:bin
     Open-Firewall
 }
 

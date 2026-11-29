@@ -10,7 +10,6 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from poolhouse import jsonl
 from poolhouse.decide.base import text_of
@@ -41,11 +40,6 @@ class Findings:
     warnings: list[str] = field(default_factory=list)
     labels: dict[str, int] = field(default_factory=dict)
     kinds: dict[str, int] = field(default_factory=dict)
-
-    def raise_for_errors(self) -> None:
-        """Raise `DataError` listing every error."""
-        if self.errors:
-            raise DataError("; ".join(self.errors))
 
 
 def load(path: Path | str) -> list[Case]:
@@ -140,8 +134,3 @@ def leaks(train: Sequence[Case], held: Sequence[Case], *, held_label: str = "eva
         out.append(f"{len(shared)} groups are in both the training and {held_label} sets "
                    f"(first: {shared[0]!r})")
     return out
-
-
-def raw_rows(path: Path | str) -> list[Any]:
-    """The parsed lines of a JSONL file, unchecked."""
-    return list(jsonl.rows(path))

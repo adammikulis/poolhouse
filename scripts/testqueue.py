@@ -41,9 +41,11 @@ class RunRecord:
         self._write()
 
     def close(self) -> None:
-        """Remove the record."""
-        self.path.unlink(missing_ok=True)
+        """Remove the record. Closed first: Windows does not delete an open file, and a reader that holds it for an instant removes
+        an unlocked record itself."""
         self.stream.close()
+        with contextlib.suppress(OSError):
+            self.path.unlink(missing_ok=True)
 
 
 def read_runs(directory: Path) -> list[dict]:

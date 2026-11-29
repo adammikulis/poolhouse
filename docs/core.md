@@ -7,7 +7,7 @@ workspace, approval or app is imported or asked for, and no node, broker or sent
 ```python
 from poolhouse import core
 
-path = core.resolve("Qwen3.8-27B-UD-Q4_K_XL.gguf")   # a name or a path to an installed GGUF; ModelNotFound otherwise
+path = core.resolve("Qwen3.8-27B-UD-Q3_K_XL.gguf")   # a name or a path to an installed GGUF; ModelNotFound otherwise
 core.fit(path, 32768).said()                         # the preflight's report: would it load, and if not why
 with core.serve(path, 32768, reasoning_budget=0) as server:   # admitted, started, healthy
     server.base_url, server.model_id, server.port, server.api_key
@@ -23,7 +23,7 @@ request is sent: it would queue on the pool's node.
 
 The core and the pool's broker start a server the same way: both go through `LlamaServerBackend` (the binary found once per
 start and judged by the policy whichever route found it, the key handed over in a 0600 file, the listener checked to be the
-process just started before any key is sent) and both stop one through `core.stop_server`. What the broker keeps for itself is
+process just started before any key is sent) and both stop one through `serve.stopping.stop_server`. What the broker keeps for itself is
 the queue, the leases and the node's table.
 
 ## One memory ledger
@@ -54,8 +54,8 @@ person is asked:
   Homebrew Cellar file (real path under a Cellar, owned by this user, writable by no one else).
 - A changed binary nothing vouches for, including one whose `BUILD.json` records another digest, is not run. The newest earlier
   mainline build kept under `llama.cpp/builds/` that still hashes to its own record replaces it (`FELL BACK`). With none, a good
-  build is made the way `poolhouse-serve build` makes one (from source when a compiler is installed, else the newest release, and
-  the other if that fails), switched to as `current` and pinned (`RECOVERED`). Only when that fails too does `BinaryTampered` say
+  build is made the way `poolhouse-serve build` makes one (the verified commit from source when a compiler is installed, else the
+  verified release, and the other if that fails), switched to as `current` and pinned (`RECOVERED`). Only when that fails too does `BinaryTampered` say
   so, naming every attempt.
 - A pin file that cannot be read is moved aside as `pins.json.unreadable-<UTC timestamp>` and the pins start again
   (`PIN FILE REBUILT`).

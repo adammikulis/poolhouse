@@ -1,28 +1,36 @@
-"""Page-cache calls for a model file: ask the OS to read ranges ahead, and ask which pages of
-a range are resident now. The only module that touches the platform for this.
+"""Page-cache calls for a model file: ask the OS to read ranges ahead, ask which pages of
+a range are resident now, and which ranges of the file a process maps. The only module that
+touches the platform for this.
 
 Linux and macOS ask with ``madvise(WILLNEED)`` on a read-only mapping, Windows with
 ``PrefetchVirtualMemory``; residency is ``mincore`` on a read-only shared
-mapping (POSIX only).
+mapping (POSIX only); another process's mappings are read from libproc (macOS only).
 """
 
 from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import errno
 import mmap
+import os
+import struct
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import ClassVar
 
-__all__ = ["Advise", "Unsupported", "advise_for_platform", "resident_runs"]
+__all__ = ["Advise", "Unsupported", "advise_for_platform", "mapped_runs", "resident_runs"]
 
 Advise = Callable[[int, int, int], None]
 """``(file descriptor, offset, length)``: ask the OS to read those bytes into its cache."""
 
 _ONE_GIB = 1 << 30
 PAGE = mmap.PAGESIZE
+# `proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, address, …)` fills a `struct proc_regionwithpathinfo`: the first region at or
+# after the address, with the file behind it. Where the fields read here sit in it:
+_REGION_PATH, _REGION_BYTES = 8, 1272
+_FILE_OFFSET, _START_AND_SIZE, _DEVICE, _INODE = 16, 80, 96, 104
 
 
 class Unsupported(OSError):
@@ -92,6 +100,33 @@ def _window(lib: ctypes.CDLL, fd: int, start: int, end: int) -> bytes:
         return vec.raw
     finally:
         lib.munmap(where, length)
+
+
+def mapped_runs(pid: int, path: Path) -> list[tuple[int, int]]:
+    """The ranges of the file ``path`` that the process ``pid`` maps now, as ``(start, end)`` offsets in the file, one per
+    mapped region. `Unsupported` off macOS; ``OSError`` when the process's regions cannot be read."""
+    if sys.platform != "darwin":
+        raise Unsupported("this system has no reading of which parts of a file another process maps")
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    wanted = path.stat()
+    region = ctypes.create_string_buffer(_REGION_BYTES)
+    runs: list[tuple[int, int]] = []
+    address = 0
+    while lib.proc_pidinfo(pid, _REGION_PATH, address, region, _REGION_BYTES) == _REGION_BYTES:
+        offset, = struct.unpack_from("=Q", region, _FILE_OFFSET)
+        start, size = struct.unpack_from("=QQ", region, _START_AND_SIZE)
+        device, = struct.unpack_from("=I", region, _DEVICE)
+        inode, = struct.unpack_from("=Q", region, _INODE)
+        if (device, inode) == (wanted.st_dev & 0xFFFFFFFF, wanted.st_ino):
+            runs.append((offset, offset + size))
+        if start + size <= address:
+            break
+        address = start + size
+    # the walk ends with EINVAL past the last region; anything else, or no region at all, is a map that was not read
+    if (said := ctypes.get_errno()) != errno.EINVAL or not address:
+        raise OSError(said, f"the memory map of pid {pid} cannot be read: {os.strerror(said)}")
+    return runs
 
 
 def resident_runs(path: Path, start: int, end: int, *, lib: ctypes.CDLL | None = None

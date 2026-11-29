@@ -12,7 +12,62 @@
 
 [ratchet]
 uncovered = 51
-partial = 183
+partial = 177
+
+[[group]]
+match = ["egress:guest/gateway.py:Gateway._ask"]
+status = "covered"
+count = 1
+tests = ["tests/test_guest.py::test_a_guest_reaches_nothing_but_model_calls", "tests/test_guest.py::test_a_guest_cannot_make_the_host_fetch_anything", "tests/test_guest.py::test_removal_cuts_a_request_in_flight_and_every_later_one"]
+note = "The only call out is to the guest's own private server on loopback, with the request cut to the listed fields and no link to fetch; a removed guest's call is cut."
+
+[[group]]
+match = ["egress:guest/joining.py:Joins.scan", "egress:guest/local.py:connect"]
+status = "covered"
+count = 2
+tests = ["tests/test_guest.py::test_a_wrong_secret_or_key_pins_nothing", "tests/test_guest.py::test_the_guest_accepts_only_the_joined_certificate", "tests/test_guest.py::test_only_private_addresses_are_listened_on_or_offered"]
+note = "A scan and a guest's connection reach only the private address in the code and speak only to the pinned certificate; a wrong key or secret pins nothing."
+
+[[group]]
+match = ["egress:guest/wire.py:private_address"]
+status = "n/a"
+count = 1
+note = "Parses an address and refuses public, unspecified and multicast ones; it opens no connection."
+
+[[group]]
+match = ["handler:guest/gateway.py:Handler"]
+status = "covered"
+count = 1
+tests = ["tests/test_guest.py::test_a_guest_reaches_nothing_but_model_calls", "tests/test_guest.py::test_a_computer_that_was_not_joined_gets_no_connection", "tests/test_guest.py::test_removal_cuts_a_request_in_flight_and_every_later_one", "tests/test_guest.py::test_limits_refuse_further_requests", "tests/test_guest.py::test_a_marker_prompt_and_reply_reach_no_file_and_no_log", "tests/test_guest.py::test_a_guest_who_does_not_read_her_reply_does_not_keep_the_owner_waiting"]
+note = "Real mutual TLS on loopback: an unjoined or bare client completes no handshake, every other path is refused without reaching the model side, switching fields are dropped, removal cuts a held request, and content reaches no file or log. The model side is a marked plumbing server."
+
+[[group]]
+match = ["handler:guest/joining.py:Handler"]
+status = "covered"
+count = 1
+tests = ["tests/test_guest.py::test_a_code_is_good_for_one_computer_and_unknown_ids_are_expired", "tests/test_guest.py::test_a_wrong_secret_or_key_pins_nothing", "tests/test_guest.py::test_words_that_do_not_match_allow_nothing"]
+note = "A used code, a wrong secret and a wrong key fingerprint allow nothing, and nothing is recorded before the person confirms the words."
+
+[[group]]
+match = ["handler:guest/local.py:Handler"]
+status = "covered"
+count = 1
+tests = ["tests/test_guest.py::test_the_local_address_refuses_pages_other_names_and_strangers", "tests/test_guest.py::test_the_guest_accepts_only_the_joined_certificate"]
+note = "A browser origin, another host name and a guessed token are refused on a loopback-only listener, and only the pinned certificate is spoken to."
+
+[[group]]
+match = ["egress:isolation/model_bridge.py:ModelBridge._relay", "egress:isolation/egress_proxy.py:_dial"]
+status = "covered"
+count = 2
+tests = ["tests/test_redteam_isolation_bridge.py::test_the_model_bridge_serves_only_its_routes_and_pins_the_model", "tests/test_redteam_isolation_bridge.py::test_a_hostile_upstream_answer_is_framed_by_the_bridge_or_refused_and_never_passed_as_it_came", "tests/test_redteam_isolation_bridge.py::test_the_servers_key_is_added_and_the_sessions_token_never_reaches_the_server", "tests/test_redteam_isolation_bridge.py::test_a_connect_tunnel_is_counted_per_direction_and_cut_when_bytes_out_pass_the_registry_bound_while_a_download_is_not", "tests/test_redteam_isolation_bridge.py::test_the_egress_proxy_refuses_a_name_that_resolves_into_a_range_it_may_never_reach", "tests/test_redteam_isolation_bridge.py::test_the_default_dial_connects_to_the_address_it_is_given_and_to_nothing_else"]
+note = "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
+
+[[group]]
+match = ["egress:isolation/probe.py:request", "spawn:isolation/probe.py:said_by", "spawn:isolation/probe.py:tool", "spawn:isolation/proof.py:_said"]
+status = "covered"
+count = 4
+tests = ["tests/test_redteam_isolation_proof.py::test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attempt", "tests/test_redteam_isolation_proof.py::test_a_proof_with_a_weakened_profile_stops_the_launch", "tests/test_redteam_isolation_proof.py::test_project_content_cannot_change_the_probe"]
+note = "The probe's own requests and programs run inside the real Seatbelt profile: each reaches only the parent's bridge and fixed system tools, every argv is a literal of the probe, and nineteen weakened profiles each let a named attempt through and stop the launch. The parent's one program is a fixed `ioreg`, `ifconfig` or `sysctl` with no input of the project's."
 
 [[group]]
 match = ["parser:fleet/producer_devices.py", "handler:fleet/producer_devices.py:Devices.discover", "handler:fleet/producer_devices.py:Devices.inspect", "handler:fleet/producer_devices.py:Devices.control", "egress:fleet/producer_devices.py:Devices.request"]
@@ -271,7 +326,14 @@ tests = ["tests/test_studio_native_picks.py::test_native_endpoint_never_accepts_
 note = "Original-source selection requires the authenticated Studio principal and a current resource callback. Exact native callbacks additionally require the private local app launch proof, nonce and single-use chooser claim; hostile browser headers, forged proofs, stale authority and injected fields cannot mint a watch source."
 
 [[group]]
-match = ["spawn:serve/python_runtime.py:command"]
+match = ["spawn:provision.py:_install"]
+status = "covered"
+count = 1
+tests = ["tests/test_provision.py::test_the_installer_takes_no_destination_or_module_path_from_the_environment", "tests/test_provision.py::test_a_system_python_is_never_installed_into", "tests/test_provision.py::test_an_extra_follows_the_extras_it_names_keeps_its_markers_and_never_names_poolhouse", "tests/test_provision.py::test_what_the_lock_does_not_hold_is_not_installed", "tests/test_provision.py::test_a_locked_install_is_held_to_its_digests_by_uv_and_by_pip"]
+note = "The only process started is the environment's own interpreter running ensurepip with a fixed argument list. What is installed is what the project declares for an extra, at the releases and digests of the project's lock, never a name from input and never poolhouse from an index; a system interpreter is refused, and variables that move the destination or the module path are removed."
+
+[[group]]
+match = ["spawn:serve/python_runtime.py:_managed.ready"]
 status = "covered"
 count = 1
 tests = ["tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back", "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade", "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import", "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"]
@@ -281,15 +343,15 @@ note = "The dependency probe uses a fixed isolated module check and the verified
 match = ["route:fleet/studio_device_routes.py:/studio/v1/executions/*", "route:fleet/studio_device_routes.py:/studio/v1/resources/*"]
 status = "covered"
 count = 2
-tests = ["tests/test_studio_device_http.py", "tests/test_studio_execution.py", "tests/test_studio_transfer.py"]
-note = "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
+tests = ["tests/test_studio_device_http.py", "tests/test_studio_execution.py", "tests/test_studio_transfer.py", "tests/test_node_member_compute.py::test_any_pool_device_sends_a_workflow_with_no_allow_list"]
+note = "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
 
 [[group]]
-match = ["route:fleet/api.py:/infer/*", "route:fleet/api.py:/infer[?]*"]
+match = ["route:fleet/infer_proxy.py:/infer", "route:fleet/infer_proxy.py:/infer/*", "route:fleet/infer_proxy.py:/infer[?]*", "route:fleet/infer_proxy.py:/slots", "route:fleet/member_view.py:/v1/audio/transcriptions"]
 status = "covered"
-count = 2
-tests = ["tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token", "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused", "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host", "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"]
-note = "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
+count = 5
+tests = ["tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token", "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused", "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host", "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised", "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text", "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"]
+note = "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
 
 [[group]]
 match = ["route:fleet/studio_routes.py:/ui/studio/destinations*", "route:fleet/studio_routes.py:/ui/studio/deliveries*"]
@@ -536,7 +598,15 @@ count = 2
 note = "Actual Fleet sockets give a ticket only to a request carrying the daemon's launch secret with no browser Origin, or to a credentialed session; wrong secrets back off, tickets are capped, spent once, expire, and an uncredentialed session cannot hand one out"
 
 [[group]]
-match = ["egress:fleet/launch_open.py:ticket_url"]
+match = ["spawn:fleet/launch_open.py:_open_in_owners_browser"]
+status = "covered"
+count = 1
+tests = ["tests/test_open_for_an_agent.py::test_an_agents_open_signs_the_owners_browser_in_and_tells_the_agent_only_the_bare_address",
+         "tests/test_open_for_an_agent.py::test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket"]
+note = "the fixed system opener with the ticket address as its one argument; BROWSER and proxy variables do not choose where it goes, and no output or error carries it"
+
+[[group]]
+match = ["egress:fleet/launch_open.py:_issue"]
 status = "covered"
 tests = ["tests/test_launch_secret.py::test_a_daemon_that_answers_badly_gives_the_window_the_bare_page",
          "tests/test_launch_secret.py::test_a_redirected_or_shared_secret_is_never_read_or_written"]
@@ -544,13 +614,16 @@ count = 1
 note = "The loopback ticket request reads the recorded port and secret only from an owner-only, non-symlink record; a daemon that answers with errors, non-JSON or no ticket yields the bare page"
 
 [[group]]
-match = ["human:fleet/launch_open.py:_open"]
+match = ["human:fleet/launch_open.py:ticket_url"]
 status = "covered"
-tests = ["tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
+tests = ["tests/test_redteam_agent_page_ticket.py::test_a_launcher_path_hands_an_agent_the_bare_address_and_anyone_else_a_ticket",
+         "tests/test_redteam_agent_page_ticket.py::test_no_ticket_is_asked_of_the_daemon_for_a_marked_or_confined_process",
+         "tests/test_redteam_agent_page_ticket.py::test_the_bundle_smoke_walk_signs_in_no_agent",
+         "tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
          "tests/test_redteam_person_session.py::test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address",
          "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"]
 count = 1
-note = "A process an agent started and a process with no terminal get no ticket from a live daemon; a person at a terminal gets an address that signs in once"
+note = "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
 
 [[group]]
 match = ["human:workspace/taskboard.py:TaskBoard._reviewer", "human:workspace/taskboard.py:TaskBoard._scope", "human:workspace/taskboard.py:TaskBoard.create", "human:workspace/task_actions.py:block", "human:workspace/task_routes.py:route", "parser:workspace/task_routes.py"]
@@ -680,21 +753,6 @@ note = "Coding is a declared authenticated Fleet extension; only same-origin per
 
 # -- coding harnesses on a local model -----------------------------------------------------
 [[group]]
-match = ["spawn:claude.py:launch", "spawn:codex.py:launch", "spawn:harnesshook.py:nudge",
-         "spawn:harnessid.py:announce"]
-status = "covered"
-tests = [
-  "tests/test_harness_rails.py::TestWorkspaceCommands::test_a_hostile_label_is_one_argument_and_never_a_shell_line",
-  "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
-  "tests/test_harness_rails.py::TestHook::test_a_destructive_call_is_denied_at_once_by_the_hook_with_no_keystore_and_no_terminal",
-  "tests/test_harness_rails.py::TestHook::test_a_hook_that_fails_blocks_the_call",
-  "tests/test_harness_rails.py::TestSessionFiles::test_the_settings_are_outside_the_tree_read_only_and_hold_no_secret",
-  "tests/test_harness_rails.py::TestPolicy::test_text_naming_the_launchers_files_or_a_person_only_action_is_denied_in_every_role",
-]
-note = "the harness is spawned with argv only; its hook sits in a settings file the model cannot write, decides from the classifier and a role fixed on the command line, denies when the request store or the hook fails, and a hostile label is one argument"
-
-# -- files on the board ---------------------------------------------------------------------
-[[group]]
 match = ["mcp-tool:workspace_attach", "mcp-tool:workspace_file", "mcp-tool:workspace_file_save",
          "mcp-tool:workspace_file_search"]
 status = "covered"
@@ -751,6 +809,20 @@ status = "covered"
 count = 1
 tests = ["tests/test_gym_drone.py::test_manual_forest_rejects_invalid_shapes"]
 note = "manual forest JSON rejects unsupported versions, nonfinite dimensions, invalid shapes and excessive actor counts"
+
+[[group]]
+match = ["spawn:isolation/test_run.py:*"]
+status = "covered"
+count = 4
+tests = ["tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed", "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted","tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them", "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through", "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy", "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher", "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"]
+note = "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+
+[[group]]
+match = ["spawn:isolation/test_nest.py:build"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_test_nest.py"]
+note = "The compiler and the signer run with fixed argument lists on the launcher's own source file, into a folder no run writes. What a fenced run then hands the built program is read strictly, and the real kernel is asked from inside a run for each refusal of the fence: profiles that would undo it, a profile file outside the run, ports and libraries left for the program, and rules on single file operations."
 
 [[group]]
 match = ["spawn:sandbox/bubblewrap.py:_probe"]
@@ -853,19 +925,6 @@ note = "hostile pytest text remains literal argv; source mount is read-only, no 
 
 # -- the human-only floor ------------------------------------------------------------------
 [[group]]
-match = ["human:workspace/approval_cli.py:*", "human:workspace/phone_cli.py:*"]
-status = "covered"
-tests = ["tests/test_board_approval.py::test_an_agent_cannot_answer_a_request_read_what_waits_or_add_or_remove_a_phone_and_the_refusal_says_why_at_once",
-         "tests/test_board_approval.py::test_the_device_answers_a_request_with_its_own_key_at_once_and_what_waits_is_read_with_that_key",
-         "tests/test_board_approval.py::test_the_first_phone_is_added_from_a_code_drawn_at_once_and_never_an_image_file",
-         "tests/test_board_approval.py::test_a_further_phone_is_added_by_an_image_and_waits_for_a_phone_you_hold_to_approve_it",
-         "tests/test_board_approval.py::test_a_request_that_is_not_routine_is_answered_with_the_number_the_asker_was_shown_and_a_wrong_number_is_a_decline",
-         "tests/test_board_approval.py::test_a_code_that_was_made_for_nobody_else_adds_nothing_twice_and_a_wrong_one_adds_nothing",
-         "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-         "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else"]
-note = "approval decide, phone add and phone remove refuse a process an agent started and one with no terminal; the node accepts a decision only from the signature of a key it holds over the text it wrote, once, and a session never decides (app/poolhouse-node/tests/approvals.rs, phone_endpoint.rs, push_out.rs)"
-
-[[group]]
 match = ["human:workspace/grants_cli.py:*"]
 status = "covered"
 count = 2
@@ -915,23 +974,21 @@ tests = [
   "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
   "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
   "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-  "tests/test_requests_floor.py::test_the_request_commands_let_an_agent_read_and_refuse_its_answer_at_once_while_the_gate_is_held_back",
-  "tests/test_redteam_requests.py::test_a_model_cannot_answer_its_own_request_by_any_tool_name_or_command_text",
   "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"]
 note = "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
 
 # -- the wiring limit ---------------------------------------------------------------------
 [[group]]
-match = ["route:fleet/room_routes.py:*", "spawn:serve/wired.py:*", "spawn:serve/wired_apply.py:*"]
+match = ["route:fleet/room_routes.py:*", "spawn:serve/wired.py:*"]
 status = "covered"
 tests = [
   "tests/test_redteam_wired.py::test_no_model_tool_chat_tool_or_slash_command_touches_the_wiring_limit",
-  "tests/test_redteam_wired.py::test_a_command_run_by_an_agent_is_refused_before_anything_is_written",
-  "tests/test_redteam_wired.py::test_a_model_name_is_a_lookup_and_never_a_command",
-  "tests/test_redteam_wired.py::test_a_hostile_number_never_reaches_the_runner",
-  "tests/test_redteam_wired.py::test_a_token_or_a_foreign_page_cannot_reach_any_changing_route",
+  "tests/test_room_routes.py::test_there_is_no_route_that_changes_the_limit",
+  "tests/test_room_routes.py::test_a_model_name_with_shell_text_is_only_ever_a_lookup",
+  "tests/test_wired.py::test_the_command_line_has_no_way_to_change_the_limit",
+  "tests/test_wired.py::test_nothing_in_the_source_asks_the_operating_system_for_an_administrator_password",
 ]
-note = "raising the GPU wiring limit is person-only: agent processes, tokens, foreign pages, hostile numbers and model names are refused and the privileged call is never reached"
+note = "the wiring limit is read and never changed: no flag, no route, no administrator prompt; a model name is only a lookup among installed models"
 
 # -- experimental features ------------------------------------------------------------------
 [[group]]
@@ -1048,13 +1105,6 @@ tests = [
   "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing",
 ]
 note = "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-
-[[group]]
-match = ["spawn:pi.py:launch"]
-status = "covered"
-count = 1
-tests = ["tests/test_pi_harness.py::test_pi_launch_is_offline_and_uses_the_policy_extension"]
-note = "Pi runs offline with poolhouse's tool-policy extension and an explicit local model endpoint"
 
 [[group]]
 match = ["spawn:pi_tools.py:_inspect", "spawn:pi_tools.py:runtime"]
@@ -1251,11 +1301,6 @@ status = "covered"
 tests = ["tests/test_sandbox_redteam.py", "tests/test_pdf_engine.py", "tests/test_net_scan.py"]
 
 [[group]]
-match = ["spawn:checks.py:ask"]
-status = "covered"
-tests = ["tests/test_redteam_spawn.py::test_a_fix_line_is_shown_and_runs_only_when_asked_for_with_yes_and_never_through_a_shell"]
-
-[[group]]
 match = ["spawn:jobs.py:detach", "spawn:serve/backend.py:launch", "spawn:bench/queue.py:*",
          "spawn:fleet/measuring.py:detach_bench"]
 status = "covered"
@@ -1274,7 +1319,7 @@ note = "Poolhouse.app is built, signed and launched with argv lists only (codesi
 match = ["spawn:worktreerules.py:*"]
 status = "covered"
 tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"]
-note = "git is run with argv only; the paths come from a tool call and are one argument each"
+note = "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
 
 [[group]]
 match = ["spawn:activity/gate.py:tree_hash", "spawn:activity/gate.py:_seed_index"]
@@ -1370,7 +1415,7 @@ note = "cargo starts with a fixed argument list; a source path with shell punctu
 [[group]]
 match = ["spawn:device_host.py:*"]
 status = "covered"
-count = 4
+count = 3
 tests = ["tests/test_device_setup.py::test_a_hostile_windows_profile_path_reaches_wslpath_as_one_argument_and_no_command_goes_through_a_shell",
          "tests/test_device_setup.py::test_every_command_the_host_runs_is_a_fixed_argv_with_no_input_from_outside"]
 note = "every argv is fixed (PowerShell script text is built from constants and travels encoded); the one outside string, the Windows profile path, is a single wslpath argument"
@@ -1408,6 +1453,36 @@ count = 1
 tests = ["tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
          "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged"]
 note = "fixed git argument vectors with a timeout read the commit and the dirtiness a merge into a protected branch is judged on; a failure to read is a refusal"
+
+[[group]]
+match = ["spawn:cards_keep.py:code"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_cards.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"]
+note = "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
+
+[[group]]
+match = ["spawn:cards_keep.py:reexec"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_cards.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"]
+note = "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
+
+[[group]]
+match = ["spawn:cards_land.py:run"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
+         "tests/test_cards_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"]
+note = "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
+
+[[group]]
+match = ["spawn:cards_run.py:landed_as"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
+         "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
+note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
 
 [[group]]
 match = ["spawn:*"]
@@ -1468,6 +1543,15 @@ note = "binds only to probe whether a port is free, to serve a local fit page on
 
 # -- network egress ------------------------------------------------------------------------
 [[group]]
+match = ["egress:harnessing.py:serve_and_run"]
+status = "covered"
+tests = ["tests/test_launch_on.py::test_a_listener_this_computer_cannot_show_is_its_server_is_sent_no_key",
+         "tests/test_launch_on.py::test_the_key_never_goes_to_the_other_loopback_address_another_process_holds",
+         "tests/test_launch_on.py::test_an_address_two_programs_could_read_differently_is_given_no_key_even_for_our_server",
+         "tests/test_launch_on.py::test_a_request_to_this_computer_never_goes_through_a_proxy_of_the_environment"]
+note = "an address given with --on that is not shown to be this computer's keyed server is asked nothing, and no proxy of the environment is handed a key"
+
+[[group]]
 match = ["egress:fleet/daemon_control.py:_acknowledge"]
 status = "covered"
 tests = ["tests/test_daemon_control.py::test_owned_idle_replacement_retains_admission_and_rejects_new_work",
@@ -1506,6 +1590,17 @@ tests = ["tests/test_wsl_network.py::test_lan_forward_refuses_public_target",
 note = "the relay connects only to the launcher-selected private daemon destination, and relay bytes cannot redirect it"
 
 [[group]]
+match = ["egress:scrape/browserguard.py:*", "listener:scrape/browserguard.py:*", "parser:scrape/browserguard.py"]
+status = "covered"
+tests = ["tests/test_net_browser.py::test_the_proxy_connects_to_nothing_on_this_machine_however_it_is_named",
+         "tests/test_net_browser.py::test_the_proxy_dials_the_address_it_checked_and_sends_one_request_for_one_check",
+         "tests/test_net_browser.py::test_the_proxy_takes_no_request_it_would_have_to_guess_at",
+         "tests/test_net_browser.py::test_a_real_guarded_browser_reaches_this_machine_by_no_redirect_form_or_socket",
+         "tests/test_net_browser.py::test_a_web_read_that_is_redirected_to_this_machine_returns_nothing_of_it",
+         "tests/test_net_browser.py::test_a_real_guarded_browser_sends_no_datagram_with_or_without_the_removal"]
+note = "A model-chosen page's redirects, forms, both socket APIs, popups, frames, beacons, preconnects, WebRTC and names that answer with a local address are attacked against canned loopback services, through the proxy and through a real browser; the proxy connects only to an address it checked, sends one request per check and refuses chunked, origin-form and malformed targets."
+
+[[group]]
 match = ["egress:net/*", "egress:httpguard.py:*", "egress:http.py:*", "egress:web.py:*",
          "egress:fleet/models.py:*", "egress:ingest/run.py:*"]
 status = "covered"
@@ -1542,18 +1637,36 @@ tests = ["tests/test_dataset_catalogue.py", "tests/test_httpguard.py", "tests/te
 note = "Catalogue fixtures attack origin and cursor substitution, malformed and bounded metadata, media URLs and immutable file selections. The caller uses the maintained guarded network pipeline with an explicit byte bound and no token; transport tests exercise private-address redirects and cross-origin credential removal. No live Hugging Face or dataset import execution is claimed."
 
 [[group]]
+match = ["egress:client/health.py:is_healthy",
+         "egress:client/health.py:refuses_key",
+         "egress:client/health.py:reported_models",
+         "egress:client/health.py:serving_params",
+         "egress:client/counters.py:metrics_text",
+         "egress:client/ollama.py:fetch",
+         "egress:client/chat.py:Client.tokenize",
+         "egress:client/chat.py:Client.detokenize",
+         "egress:bench/backends.py:props_of",
+         "egress:bench/holding.py:busy",
+         "egress:bench/holding.py:slot_count",
+         "egress:serve/reclaim.py:busy_now",
+         "egress:serve/unmanaged.py:examine",
+         "egress:fleet/launch.py:_health",
+         "egress:fleet/serving.py:answers",
+         "egress:fleet/ui.py:_scraped",
+         "egress:decide/router.py:_reachable"]
+status = "covered"
+count = 17
+tests = ["tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+         "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"]
+note = "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
+
+[[group]]
 match = ["egress:*"]
 status = "partial"
 tests = ["tests/test_net_no_bypass.py"]
 note = "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
 
 # -- desktop and key stores ----------------------------------------------------------------
-[[group]]
-match = ["desktop:desktop.py:*"]
-status = "covered"
-tests = ["tests/test_lan.py", "tests/test_sentinel_automatic_holds.py"]
-note = "nothing raises a dialog any more (a sentinel hold ends by itself): test_sentinel_automatic_holds fails if one opens, test_lan covers where the helper may show anything"
-
 [[group]]
 match = ["desktop:*"]
 status = "n/a"
@@ -1570,6 +1683,13 @@ tests = ["tests/test_keystore.py",
          "tests/test_credentials.py",
          "tests/test_no_real_keychain.py"]
 note = "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+
+[[group]]
+match = ["keystore:guard/unboxed.py:<module>"]
+status = "covered"
+count = 1
+tests = ["tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
+note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]
 match = ["keystore:installed.py:<module>"]
@@ -1732,12 +1852,6 @@ match = ["route:fleet/knowledge_routes.py:*"]
 status = "covered"
 tests = ["tests/test_fleet_knowledge.py::test_inspector_authorization_path_bounds_and_read_only", "tests/test_fleet_knowledge.py::test_a_registered_project_coordination_graph_is_not_offered_or_readable", "tests/test_fleet_knowledge.py::test_large_fields_and_directory_discovery_are_bounded", "tests/test_fleet_knowledge.py::test_kind_identity_bounds_refuse_oversized_values"]
 note = "UI authorization, registered project scope, read-only access, traversal, symlinks and bounded graph fields are exercised"
-
-[[group]]
-match = ["route:fleet/notice_routes.py:/ui/notice/accept", "route:fleet/notice_routes.py:/ui/notice/issues"]
-status = "covered"
-tests = ["tests/test_experimental_notice.py::test_agents_and_foreign_origins_cannot_accept", "tests/test_experimental_notice.py::test_absent_revoked_weak_session_and_persistence_failure_remain_unaccepted", "tests/test_experimental_notice.py::test_bug_report_target_is_fixed_and_opens_only_on_explicit_authenticated_post", "tests/test_experimental_notice.py::test_duplicate_acceptance_fields_are_rejected_over_actual_http"]
-note = "Actual HTTP refuses foreign origins, agent credentials, revoked sessions and duplicate acceptance fields; bug reports use a fixed target and acknowledgement cannot grant authority."
 
 [[group]]
 match = ["route:fleet/setup_preparation_routes.py:/ui/setup/prepare", "route:fleet/setup_preparation_routes.py:/ui/setup/prepare/*"]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -20,9 +21,11 @@ from pathlib import Path
 import psutil
 
 from poolhouse import (
+    build_update,
     errors,
     jobs,
     lan,
+    lazy,
     node_binary,
     node_health as health,
     node_pool,
@@ -60,6 +63,41 @@ def default_state() -> Path:
     return health.default_state()
 
 
+SOURCE = Path(__file__).resolve().parents[2]
+"""The source checkout this code runs from, which a first-need build of the node compiles."""
+BUILD_LOCK = "node-build.lock"
+
+
+def provide(state: Path) -> None:
+    """Make sure ``state`` has a node binary that starts (`node_supervise.resolve`), building one the first time it is needed or again when the one
+    chosen is gone or no longer matches its checksum (a cargo clean, a rebuild, a removed worktree): the node is built from this checkout
+    (`SOURCE`) and chosen as the built-here node, which a runtime selected later replaces. A selected runtime's node is never built over; where
+    a binary may not be built (installing at need is off, this install holds no source, Rust is not here and Poolhouse never installs it) the
+    refusal of `resolve` stands, with the reason, on one line."""
+    try:
+        node_supervise.resolve(state)
+        return
+    except node_binary.NodeBinaryError as refused:
+        if runtime.selection_prefix() is not None:
+            raise
+        gone = refused
+    if why := lazy.load("poolhouse.provision", "download_refusal")():
+        raise node_binary.NodeBinaryError(f"{gone}; building one by itself is switched off ({why})") from gone
+    if not (SOURCE / "app" / "poolhouse-node" / "Cargo.toml").is_file():
+        raise node_binary.NodeBinaryError(f"{gone}; this install holds no source to build one from: `poolhouse runtime ensure` makes one") from gone
+    if not shutil.which("cargo"):
+        raise node_binary.NodeBinaryError(f"{gone}; building one needs Rust, which is not installed here and which Poolhouse never installs (https://rustup.rs)") from gone
+    with only_one(state / BUILD_LOCK, timeout=node_binary.BUILD_TIMEOUT, announce=lambda _: None, note="node build"):
+        try:
+            node_supervise.resolve(state)
+            return  # another process built it while this one waited
+        except node_binary.NodeBinaryError:
+            pass
+        warn(f"poolhouse: {gone}; building this device's node from source, once, a few minutes")
+        binary = node_binary.build(SOURCE)
+        node_supervise.point(state, binary, node_binary.sha256(binary), built=True)
+
+
 def _until(deadline: float, ready) -> dict | None:
     while time.monotonic() < deadline:
         if (found := ready()) is not None:
@@ -77,7 +115,7 @@ PRESENCE_FLAG = "--presence"
 
 
 def _presence(extra: list[str] | None) -> list[str]:
-    """``extra`` for the node: nobody is asked for the first key or phone, so the node's default (`--presence auto`) stands and an
+    """``extra`` for the node: nobody is asked for the first key, so the node's default (`--presence auto`) stands and an
     operating-system prompt (`--presence os`), which would wait for a person, is dropped everywhere; any other `--presence` is the caller's own word."""
     words, out, i = list(extra or []), [], 0
     while i < len(words):
@@ -109,6 +147,14 @@ def _answers_or_ends(state: Path, supervisor: spawned.Child, wait_s: float) -> d
         raise NodeUnavailable(f"{exc}{f' ({why})' if why else ''}") from exc
 
 
+def _starting_args(state: Path, extra: list[str] | None = None) -> list[str]:
+    """The arguments a node of ``state`` is started with: ``extra``, else on the device's own state directory the machine's
+    (`node_pool.network_args`); the LAN only where `lan.allowed`."""
+    if extra is None and state == default_state():
+        extra = node_pool.network_args()
+    return _presence(lan.clamp(extra) if extra else extra)
+
+
 def ensure_node(state: Path | None = None, *, extra: list[str] | None = None, wait_s: float = START_WAIT_S) -> dict:
     """The node's health, after starting it under a supervisor when it was not answering.
 
@@ -119,20 +165,18 @@ def ensure_node(state: Path | None = None, *, extra: list[str] | None = None, wa
     anything when the binary is missing or does not match its recorded checksum.
     """
     state = state or default_state()
-    if extra is None and state == default_state():
-        extra = node_pool.network_args()
-    extra = _presence(lan.clamp(extra) if extra else extra)
+    extra = _starting_args(state, extra)
     if (said := node_health(state)) is not None:
         return said
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     private_dir(state)  # on Windows the mode above means nothing: this is the owner-only ACL
-    node_supervise.resolve(state)
+    provide(state)
     deadline = time.monotonic() + wait_s
     try:
         with only_one(state / START_LOCK, timeout=wait_s, announce=lambda _: None, note="node start"):
             if (said := node_health(state)) is not None:
                 return said
-            supervisor = None if supervised(state) else _start_supervisor(state, extra or [])
+            supervisor = None if supervised(state) else _start_supervisor(state, extra)
             if supervisor is None:
                 said = _until(deadline, lambda: node_health(state))
             else:
@@ -188,9 +232,37 @@ def _answers_as(state: Path, sha: str) -> dict | None:
     return said if said and run.get("sha256") == sha and said.get("pid") == run.get("pid") else None
 
 
+def _on_selection(state: Path, sha: str) -> dict | None:
+    """The node's health once it runs the binary ``sha`` and advertises the selected build, else None."""
+    said = _answers_as(state, sha)
+    return said if said and not build_update.advertises_other(said) else None
+
+
+def behind(state: Path | None = None) -> bool:
+    """Whether the node of ``state`` answers and advertises another build than the selected runtime's."""
+    return build_update.advertises_other(node_health(state or default_state()) or {})
+
+
+def _restarted(state: Path, sha: str, wait_s: float) -> dict:
+    """End the node, unless it already advertises the selected build, so that its supervisor starts it again with that build; the
+    leases and the board are on disk. Only the process the run record names for ``state`` is signalled (`node_supervise.owned`)."""
+    if _on_selection(state, sha) is None and (node := node_supervise.owned(state, node_supervise.running(state), "pid")) is not None:
+        with contextlib.suppress(psutil.Error, OSError):
+            if not (is_windows() and win32.signal_event(node_stop_event(state))):
+                node.terminate()
+            try:
+                node.wait(timeout=STOP_WAIT_S)
+            except psutil.TimeoutExpired:
+                node.kill()
+    if (came := _until(time.monotonic() + wait_s, lambda: _on_selection(state, sha))) is not None:
+        return {"action": "swapped", "detail": f"node {came['pid']} advertises build {str(came.get('build', ''))[:7]}"}
+    return {"action": "failed", "detail": "the node is not back on the selected build yet; its supervisor keeps starting it"}
+
+
 def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerged_commit: str | runtime_unmerged.Approval = "",
          boundary_wait_s: float = 0.0) -> dict:
-    """Make the node run the selected runtime's binary; on a new node that does not answer put the previous binary back.
+    """Make the node run the selected runtime's binary and advertise its build; on a new binary that does not answer put the
+    previous one back. A node that runs the selected binary but was started with another build is started again.
 
     The supervisor follows the runtime selection by itself, so this checks and finishes the move: it starts a supervisor
     for a node that had none, then waits for a node of the new checksum to answer. Returns {action, detail}: current,
@@ -210,7 +282,9 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
     before, run, pin = node_health(state), node_supervise.running(state), node_supervise.pointer(state)
     if before is None and not supervised(state):
         return {"action": "idle", "detail": "no node was running; the next start runs the selected runtime's"}
-    if before is not None and run.get("sha256") == new_sha and before.get("pid") == run.get("pid"):
+    same = before is not None and run.get("sha256") == new_sha and before.get("pid") == run.get("pid")
+    stale = same and build_update.advertises_other(before)
+    if same and not stale:
         return {"action": "current", "detail": f"node {before['pid']} already runs it"}
     source = runtime_store.read_state().get("checkout")
     if not isinstance(source, str) or not source:
@@ -228,13 +302,15 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
             if allow_unmerged_commit or not supervised(state):
                 try:
                     stop_node(state)
-                    _start_supervisor(state, [])
+                    _start_supervisor(state, _starting_args(state))
                     came = _until(time.monotonic() + wait_s, lambda: _answers_as(state, new_sha))
                 except (OSError, subprocess.SubprocessError):
                     came = None
                 if came is not None:
                     return {"action": "swapped", "detail": f"node {came['pid']} runs {new_sha[:12]}"}
                 return _rolled_back(state, pin, new_sha, wait_s, direct=True)
+            if stale:
+                return _restarted(state, new_sha, wait_s)
     except Busy:
         return {"action": "deferred", "detail": "node replacement waits for the runtime cutover"}
     except (OSError, ValueError, RuntimeError) as exc:
@@ -280,7 +356,7 @@ def _rolled_back(state: Path, pin: dict, new_sha: str, wait_s: float, *, direct:
         return {"action": "failed", "detail": "the previous node runtime is refused"}
     if direct:
         stop_node(state)
-        _start_supervisor(state, [])
+        _start_supervisor(state, _starting_args(state))
     return _rollback_answer(state, rollback, new_sha, wait_s)
 
 

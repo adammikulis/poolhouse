@@ -5,9 +5,14 @@
 > is decided at once, signed with this device's own key, which is made and enrolled the first time it is needed. A process
 > with no agent marker may have every grant the node's floors allow; an agent is refused at once, with the reason, the few that
 > end another device's place in the pool, change who governs it or release what a scan failed. Nothing waits for a tap, a typed
-> `yes` or an inbox answer, and each decision is audited with who asked (`poolhouse.caller`). The protocol below still describes
-> what a linked phone is shown and what it signs; read "ask the person" as "tell the phone", and read every typed `yes` as the
-> automatic decision above.
+> `yes` or an inbox answer, and each decision is audited with who asked (`poolhouse.caller`).
+>
+> **No command or client reaches the phone side of the node any more.** `poolhouse-workspace phone`, `Board.offer_phone`, the QR code,
+> the pending request handle (`wait`, `cancel`, `approval status`) and the approval blocks a phone could put on a session are removed, and
+> nothing writes `phone.json`, which is what turns the node's phone listener on. A device in a pool refuses at once, with the reason, a
+> grant that reaches beyond the device, since a pool counts it only from an admin key and this device's own key is not one. What follows is
+> the protocol of the node's `phone/` and `approvals/` code and of `app/android`, which have no caller left; read every Python or command
+> line step below as removed.
 
 A person's phone is the second way a person signs. Today a person's signature on a node is a typed `yes` at `/dev/tty`
 (docs/node.md, "Key custody"). With the phone, an agent asks, the phone shows what is asked in plain words, the person
@@ -66,10 +71,8 @@ of exactly those terms (`poolhouse/pool-accept/v2`) with the proof of its own ad
 
 **The first phone.** A person runs `poolhouse-workspace phone add` once on the computer (a person's command: it refuses a
 process an agent started, like `grants-setup`). The command asks the node (`presence_ask`) to allow the session to add the first phone,
-and the node asks the person itself with **one prompt that no agent can answer**: the operating system's own dialog (macOS and Linux:
-a password or fingerprint, shown by the installed software on the real home, and the only way to ask there: a computer with no such prompt
-refuses), or, on a node of another state directory started with `--presence terminal` (the pool check, a server), a question the node writes
-on the terminal and reads the typed `yes` from itself. For the first key the prompt shows the key's own words and the yes is for that key only. Only then does the node make the one-time secret, in
+and the node confirms at once: it raises no dialog of the operating system and reads no terminal, so nobody is asked. For the first key
+the confirmation is for that key only. The node makes the one-time secret in
 its memory and in no file, so a program that can write the state directory (an agent) can neither make a code nor plant one. The command
 draws the QR code in the terminal; it writes no image file for the first phone, because a file could be read by any program that runs as
 the person. The person scans it. The phone's key is enrolled directly: the secret is the proof that the person at the computer said yes to
@@ -115,19 +118,17 @@ before approving. The terminal says what was added, and "Removing a phone" ends 
 ```python
 board = ph.board.connect()
 ask = board.request_approval([ph.board.Ask("add_device", "*", lasts="10m", uses=1)], note="adding the Linux box")
-ask.wait(timeout_s=60)     # "waiting" is not a failure: the same request is on the phone until it expires
+ask.state                  # "approved": decided before it was returned, with this device's key
 ```
 
-`poolhouse-workspace approval request ACTION[:RESOURCE] [ACTION[:RESOURCE] ...] [--for 10m] [--uses N] [--note TEXT] [--wait 60]`
-prints a handle (`ap-` and 16 hex digits) and the plain-words text, and with `--wait` waits that long. `approval status ID`
-and `approval wait ID` read it later; `approval cancel ID` withdraws it.
+`poolhouse-workspace approval request ACTION[:RESOURCE] [ACTION[:RESOURCE] ...] [--for 10m] [--uses N] [--note TEXT]`
+prints the request's id (`ap-` and 16 hex digits) and the plain-words text; it is decided before it returns.
 
 A request is one to eight **asks**, each a grant the requesting session would receive: an action of the registry
 (docs/node.md, "Standing grants"), a resource (an exact name, `*`, or a prefix before a final `*`), how long it lasts (a
 minute to thirty days), how often it may be used, and `review` where each use needs an independent review. They go to the person
 as one list, one tap and one fingerprint, and each becomes its own grant entry on approval. The grantee is always the
-requesting session: an ask names no other. A request lives for `--ttl` (default 30 minutes, at most 24 hours) and is
-refused past the node's limits: eight asks, sixty-four requests pending on the node, six requests a session in ten minutes.
+requesting session: an ask names no other. A request is refused past the node's limits: eight asks, sixty-four requests pending on the node, six requests a session in ten minutes.
 Asking the same thing again (the same session, the same actions on the same resources, whatever the note, the time or the count) is
 the same request: the reply says `deduplicated` and no new notification is made ("A request is never held back"). A request that is not routine
 comes back with a `code`, a two-digit number the agent shows its person in its own chat or screen; the phone offers three numbers
@@ -214,7 +215,7 @@ Every approval about connecting something (`add_device`, `join_pool`, `link_read
 `shard_call`, `shard_consent`, `sync_now`, and adding a phone) states the pool's join policy as a labelled line near the
 top, with what it means for the person, taken from the node's own pool state at the moment of the request:
 
-- `POOL: OPEN. Devices on the same network join without asking.`
+- `POOL: OPEN. A device on the same network can join without a code and is shared no board until you share one.`
 - `POOL: SECURE. Each device needs your code to join.`
 - For `join_pool` the pool being joined tells its policy only when this device connects, so the line says that:
   `POOL: this device's pool is SECURE; the pool it would join states its own policy when it connects.`
@@ -317,7 +318,6 @@ Each refusal is one sentence the agent can pass to its person.
 | An agent's `expect_policy` that is not the node's | "The pool is secure, not open as you wrote; ask again with what is true." |
 | Text with other than printable ASCII | "That text must be plain English letters, digits and punctuation." |
 | A code a session made, used to add the first phone | "A code made through the node cannot add the first phone: a person at the computer adds it with `poolhouse-workspace phone add`." |
-| The first key or phone asked of a node that has no way to ask the person (started with no `--presence`) | "This node was started with no way to ask the person, so the first key or phone cannot be added through it." |
 | The first key or phone on Windows | "The first key and phone cannot be added on Windows yet: it has no prompt the node can ask with." |
 | The person says no, or nobody answers in two minutes | "You said no, so nothing was added." / "Nobody said yes in time, so nothing was added." The node asks again only after a few minutes |
 | An agent asking for a code while one waits to be scanned | "A code for a phone is already waiting to be scanned; use it or wait for it to run out." |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import struct
 import threading
@@ -253,6 +254,7 @@ class TestProxy:
 
         daemon, _, model = wired
         model.api_key = serverkeys.issue(model.port)
+        serverkeys.bind(model.port, os.getpid())   # as the start of a leased server does: a key is sent only once its process is known
         with daemon.post("/infer/v1/chat/completions",
                          {"messages": [{"role": "user", "content": "hi"}]}) as r:
             assert json.loads(r.read())["choices"][0]["message"]["content"] == marked("hello")
@@ -320,7 +322,7 @@ class TestProxy:
     @pytest.mark.parametrize("path", [
         "/infer/v1/../props", "/infer/v1/%2e%2e/slots", "/infer/admin", "/infer/", "/infer",
         "/infer//etc/passwd", "/infer/v1/x%20y", "/infer/slots/0?action=erase",
-        "/infer/props", "/infer/models",
+        "/infer/props", "/infer/models", "/infer/v1/load", "/infer/v1/unload/", "/infer/v1/vram?device=0",
     ])
     def test_a_path_that_is_not_the_model_servers_to_give_is_refused(self, wired, path):
         daemon, _, _ = wired

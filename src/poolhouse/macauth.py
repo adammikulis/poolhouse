@@ -56,7 +56,7 @@ def parts(url: str) -> tuple[str, str]:
     return split.netloc, (split.path or "/") + (f"?{split.query}" if split.query else "")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Stamp:
     """When a request was signed and the nonce that makes it unique."""
 
@@ -96,7 +96,7 @@ def sign(secret: str, method: str, url: str, body: bytes | None,
             f"{SCHEME} k={key_id(secret)},t={stamp.at:.0f},n={stamp.nonce},s={mac}"}
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Verdict:
     """Whether a request is authentic, and when it is not, a reason safe to show."""
 

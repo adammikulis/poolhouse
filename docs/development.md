@@ -156,9 +156,10 @@ early. The app builds its own environment on 3.13 (`fleet.environment.PYTHON`, t
 ## WSL development environment
 
 Run `scripts/setup-wsl-dev` from the primary checkout in WSL. It fills the persistent
-`~/.venvs/poolhouse-dev` environment with the compatible `[wsl-dev]` dependency bundle using a
-regular wheel install, then configures Bash to use that environment and the checkout's live `src/`
-tree. It also adds existing Windows model stores and Hugging Face, Ollama, LM Studio, llama.cpp,
+`~/.poolhouse/wsl-dev-venv` environment with the compatible `[wsl-dev]` dependency bundle and an
+editable install of the checkout, so the environment holds no copy of it, then writes
+`~/.poolhouse/wsl-dev.sh`, which points a shell at that environment and the checkout's live `src/` tree.
+No shell file is changed. It also adds existing Windows model stores and Hugging Face, Ollama, LM Studio, llama.cpp,
 and Jan caches to `POOLHOUSE_MODEL_PATHS`, so WSL reuses downloaded weights.
 
 `[wsl-dev]` includes the Linux-compatible runtime and test extras plus the pinned Ruff and Pyright
@@ -167,8 +168,8 @@ revision pinned in [the Gym guide](studio-gym.md). `[viz]` conflicts with `[gym-
 `[privacy-transformers]` conflicts with `[train-lora]`; those optional combinations stay in
 separate environments. The Apple-only `[mlx]` and opt-in `[pdf-agpl]` are also excluded.
 
-The setup is repeatable after dependency changes. Open a new shell or run `source ~/.bashrc`
-after the first setup. `POOLHOUSE_WSL_VENV` selects another persistent venv, and
+The setup is repeatable after dependency changes. Run `. ~/.poolhouse/wsl-dev.sh` in each shell
+that should use it. `POOLHOUSE_WSL_VENV` selects another persistent venv, and
 `POOLHOUSE_WINDOWS_USER` selects the matching Windows profile when its name differs from the WSL
 login.
 
@@ -184,7 +185,7 @@ python scripts/test all tests/<affected-file>.py -n 1
 Agents test their own changes through `scripts/test`, which defaults to one worker and uses
 shared broker admission. Explicit `-n 0` requests an automatic pool; explicit worker ceilings
 remain effective. The main agent runs shared structural/security gates once per consolidated
-integration batch before publication. The full suite runs on GitHub for pull requests, `main` and nightly (a development push runs only the `gates` job); an agent never runs it.
+integration batch before publication. The full suite runs on GitHub for pull requests into `main`, `main` and nightly (docs/landing.md, "The CI run"); an agent never runs it.
 
 | tier | what it runs | about |
 |---|---|---|
@@ -203,6 +204,7 @@ integration batch before publication. The full suite runs on GitHub for pull req
 | `scripts/gaterun.py` | not a command: the library `scripts/test gate` uses to run the gate steps in parallel lanes |
 | `scripts/mutation-check-quick` | check, in a throwaway worktree, that `scripts/test quick` fails when a function in a named module is mutated; it writes into `src/` |
 | `scripts/preflight` | learn what this machine lacks for a purpose (`dev`, `gate`, `build`, `runtime`) and the command that closes the gap |
+| `scripts/prose_to_code.py` | list the agent guidance that is still prose, what enforces each sentence and what changed since the last run; the `/prose-to-code` skill runs it and judges the open ones |
 | `scripts/status` | learn whether anything is stuck: the verdict, the test broker, test jobs and GitHub runs of the development branch |
 | `scripts/sync-dev` | in a plain clone (a VS Code task, cron, a timer): fetch and fast-forward the current checkout when it is the development branch and clean |
 | `scripts/primary_sync.py` | fast-forward the primary checkout of a worktree layout to `origin/<dev>`; the push hook and `scripts/worktrees sweep` start it |
@@ -278,10 +280,3 @@ A test that needs a model's HTTP server and tests no model behaviour (ports, que
 must parse); the header, the model id and the metadata stay. The `model-replies` gate refuses a model-shaped reply
 built anywhere else under `tests/`, and `scripts/gates/model_replies.txt` lists the files that still build them and
 only shrinks.
-
-## Commit history by type
-
-`python3 scripts/commit_types_chart.py [--branch 0.2dev] [--bucket day|week|month] [--out commit-types.png]`
-draws the share of each commit type (feat, fix, chore, and the rest) over time as a 100% stacked
-area chart from `git log`, with no network. It writes the PNG to the current directory by default.
-Needs the `plot` extra (matplotlib).

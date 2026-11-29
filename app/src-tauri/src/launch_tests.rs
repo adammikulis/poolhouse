@@ -29,3 +29,12 @@ fn without_a_recorded_secret_the_window_opens_the_bare_page() {
     let root = std::env::temp_dir().join("poolhouse-launch-test-missing");
     assert_eq!(page_url(&root, 8770), "http://127.0.0.1:8770/ui/");
 }
+
+#[test]
+fn the_window_address_for_a_named_daemon() {
+    // tests/test_native_launch_ticket.py names a test daemon and reads what this process's environment is given.
+    let (Some(root), Ok(port)) = (std::env::var_os("DEV_TEST_LAUNCH_ROOT"), std::env::var("DEV_TEST_LAUNCH_PORT")) else {
+        return;
+    };
+    println!("window={}", page_url(std::path::Path::new(&root), port.parse().expect("a port")));
+}

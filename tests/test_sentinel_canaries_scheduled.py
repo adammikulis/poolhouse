@@ -5,6 +5,7 @@ processes whose answers a test rewrites while they run, a real sentinel store in
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import time
@@ -12,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import home, sentinel
+from poolhouse import gate, home, sentinel
+from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.sentinel import State, canary, permit, watch
 from poolhouse.serve import LlamaServerBackend, ServerManager, canaries, guarded
 from poolhouse.serve.broker import Ask, Broker
-from poolhouse.serve.leases import recorded_servers
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.fakes import fake_llama_binary
+from poolhouse.testing.registry import record_server
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -102,6 +104,21 @@ def test_the_first_round_records_a_sealed_baseline_and_a_steady_model_is_left_al
     clock.now += 4000
     assert round_() == []
     assert node.store.records(kind="model") == []
+
+
+def test_every_request_of_a_round_is_marked_in_the_request_line_as_poolhouses_own_check(broker, served, model, monkeypatch) -> None:
+    record_server(lease_file(), served.port, model=str(model))
+    seen: list[bool] = []
+    waited = gate._await
+
+    def looked(*asked: object) -> str:
+        ticket = waited(*asked)
+        seen.extend(row["check"] for row in gate.snapshot()["gpu"] if row["ticket"] == ticket)
+        return ticket
+
+    monkeypatch.setattr(gate, "_await", looked)
+    canaries.check(sentinel.default(), canaries.Target(str(model), lambda: contextlib.nullcontext(served.base_url)))
+    assert seen == [True] * 18
 
 
 def test_a_round_is_not_repeated_before_the_cadence_is_up(broker, served, where) -> None:

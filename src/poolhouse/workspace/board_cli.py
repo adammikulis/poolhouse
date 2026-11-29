@@ -10,17 +10,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import node_launch
-from poolhouse.board import credentials, person, person_key, session
+from poolhouse import delegate_lead, node_launch
+from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
 from poolhouse.command import flag
 from poolhouse.errors import Denied
+from poolhouse.isolation.refusals import IsolationRefused
 from poolhouse.log import say, warn
 from poolhouse.workspace import (
     agent_display,
     agent_filter,
     attention,
+    hook_event,
     inbound,
     limits,
     notification_context,
@@ -50,10 +52,10 @@ def exit_code(err: Exception) -> int:
         return {"invalid": 2, "quota": 4}.get(err.code, 3)
     if isinstance(err, (Refused, Denied)):
         return 3
-    return 2 if isinstance(err, (ValueError, EOFError)) else 3
+    return 2 if isinstance(err, (ValueError, EOFError, IsolationRefused)) else 3
 
 
-FAILURES = (NodeError, OSError, Denied, Refused, ValueError, EOFError)
+FAILURES = (NodeError, OSError, Denied, Refused, ValueError, EOFError, IsolationRefused)
 GENERIC = frozenset({"claude", "chatgpt", "qwen", "claude-code", "codex"})
 """The names `--agent` once carried for every session; each is refused in favour of the session's own."""
 
@@ -95,7 +97,8 @@ def connect(args: argparse.Namespace, *, notification: bool = False) -> Session 
             return None
         return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
     node = Client(state, person=person_key.provider(state, acting=person.acting(state)))
-    return session.connect(token_file=args.token_file, agent=args.agent, board=args.board, client=node)
+    board = place.resolve(node, Path.cwd(), args.board)  # the first command in a repository the node does not hold yet registers it as a project
+    return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
 
 
 def narrowed(s: Session, result: Any, named: str) -> Any:
@@ -337,7 +340,12 @@ def digest(args: argparse.Namespace, s: Session) -> Any:
 
 
 def waiting(s: Session) -> dict[str, Any]:
-    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read."""
+    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read. A main session first takes over the delegates whose lead has ended
+    (`poolhouse.delegate_lead`), so their notices are in what it is shown."""
+    try:
+        delegate_lead.take_over(s)
+    except (Denied, NodeError, OSError, ValueError) as why:
+        sys.stderr.write(f"poolhouse: delegates could not be taken over now: {type(why).__name__}\n")
     entries = s.read(s.cursor("inbox"), inbox=True, limit=nudge.PAGE).entries
     return waiting_entries(entries, s.name, s.clock())
 
@@ -369,9 +377,8 @@ def brief(args: argparse.Namespace, s: Session) -> Any:
 def nudging(args: argparse.Namespace) -> int:
     """One line summarising what waits (nothing when nothing does); with --hook, the JSON a harness hook expects."""
     try:
-        stdin = sys.stdin.read(65537) if args.hook == "stop" and not sys.stdin.isatty() else ""
-        if len(stdin) > 65536:
-            raise ValueError("native hook event exceeds 64 KiB")
+        event = hook_event.read(sys.stdin) if args.hook == "stop" and not sys.stdin.isatty() else None
+        stdin = "" if event is None else json.dumps(event)
         actor = connect(args, notification=bool(args.hook))
         if actor is None:
             return 0

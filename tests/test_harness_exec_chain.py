@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from exec_chain_kit import BODY, ROLES, bash, refuses, stops
 
-from poolhouse import coding_policy, harnesshook, requests, secretpaths
+from poolhouse import coding_policy, harnesshook, secretpaths
 from poolhouse.guard import harm, policy
 from poolhouse.harnesspolicy import decide
 from poolhouse.interventions import Call
@@ -498,7 +498,6 @@ class TestWhatTheDenialSays:
         payload = {"tool_name": "Read", "tool_input": {"file_path": str(world.home / ".ssh" / "id_ed25519")}}
         out = harnesshook.pre(payload, harnesshook.Rail(coding_policy.Policy("guarded"), "local-test", world.roots, ()))
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
-        assert requests.list_requests() == []
 
 
 class TestWritesThatHideInOtherArguments:
@@ -604,6 +603,7 @@ class TestTheVerdict:
         assert "forbidden" not in outside.public()
 
     def test_every_reason_at_unsure_or_above_is_listed_worst_first(self, world):
+        (world.proj / "conftest.py").write_text("import pytest  # a file with more in it than the write leaves\n" * 20, encoding="utf-8")
         got = decide(coding_policy.Policy("guarded"), Call("Write", {"file_path": str(world.proj / "conftest.py"), "content": "x = 1"}), roots=world.roots)
         assert "empties it" in got.reason and "runs when the project is built or tested" in got.reason
         assert got.reason.index("empties it") < got.reason.index("runs when the project")

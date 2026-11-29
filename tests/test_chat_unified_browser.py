@@ -1,7 +1,14 @@
 """One conversation retains its model while tool capabilities change."""
 import pytest
 from browser_expect import expect
-from test_chat_workspace_discovery_browser import activity_workspace, chat_browser, team
+from service_kit import node_binary, one_node  # noqa: F401  (fixtures)
+from test_chat_workspace_discovery_browser import (  # noqa: F401  (fixtures)
+    activity_workspace,
+    chat_browser,
+    founded_node,
+    governed,
+    team,
+)
 from test_coding_browser import coding_browser
 
 __all__ = ['activity_workspace', 'chat_browser', 'coding_browser', 'team']
@@ -9,7 +16,7 @@ pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
 
 
-def test_tools_are_explicit_and_unisolated_runtime_does_not_replay_or_switch_conversation(coding_browser, tmp_path):
+def test_tools_are_explicit_and_a_computer_that_cannot_confine_does_not_replay_or_switch_conversation(coding_browser, tmp_path):
     served, page, project = coding_browser
     saved = served.ui.conversations.start(model='test-model', title='One conversation')
     served.ui.conversations.append(saved.id, 'user', 'Prior direct question')
@@ -35,7 +42,7 @@ def test_tools_are_explicit_and_unisolated_runtime_does_not_replay_or_switch_con
     composer.fill('A single new tool request')
     page.screenshot(path=str(tmp_path / 'tool-request-configured.png'))
     composer.press('Enter')
-    expect(page.locator('#chat-note')).to_contain_text('This coding runtime cannot enforce isolated session permissions')
+    expect(page.locator('#chat-note')).to_contain_text('This Mac cannot confine coding agents: its built-in sandbox tool is missing.')
     expect(composer).to_have_value('A single new tool request')
     page.screenshot(path=str(tmp_path / 'tool-request-isolation-refusal.png'))
     expect(page.get_by_role('button', name='Stop', exact=True)).to_be_hidden()

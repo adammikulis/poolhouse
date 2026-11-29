@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import plistlib
-import shlex
 import shutil
 import subprocess
 import sys
@@ -27,7 +26,7 @@ from poolhouse import home, jobs, runtime, runtime_identity
 from poolhouse.log import say, warn
 
 from . import autostart_cli, autostart_keystore, wsl_startup
-from .autostart_backends import elevated as _ask_and_run
+from .autostart_backends import NEEDS_ROOT
 from .autostart_models import (
     ADOPTED,
     DEFAULT_MODEL,
@@ -129,14 +128,7 @@ def _mac_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
     body = plistlib.dumps(plist)
 
     if mode == "boot":
-        command = (f"printf %s {shlex.quote(body.decode())} > {shlex.quote(str(path))} && "
-                   f"launchctl load -w {shlex.quote(str(path))}")
-        ok, why = _ask_and_run(command, "Poolhouse needs permission to start at boot")
-        if ok:
-            return Autostart(mode, installed=True, path=path)
-        return Autostart(
-            mode, installed=False, path=path, command=f"sudo {command}",
-            note=why or "Permission was not given, so it will not start at boot yet.")
+        return Autostart(mode, installed=False, path=path, note=NEEDS_ROOT)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
@@ -173,15 +165,7 @@ def _unit(argv: list[str], mode: str) -> str:
 def _systemd_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
     body = _unit(argv, mode)
     if mode == "boot":
-        target = Path("/etc/systemd/system") / f"{SERVICE}.service"
-        command = (f"printf %s {shlex.quote(body)} > {shlex.quote(str(target))} && "
-                   f"systemctl daemon-reload && systemctl enable --now {SERVICE}")
-        ok, why = _ask_and_run(command, "Poolhouse needs permission to start at boot")
-        if ok:
-            return Autostart(mode, installed=True, path=target)
-        return Autostart(
-            mode, installed=False, path=target, command=f"sudo sh -c \"{command}\"",
-            note=why or "Permission was not given, so it will not start at boot yet.")
+        return Autostart(mode, installed=False, path=Path("/etc/systemd/system") / f"{SERVICE}.service", note=NEEDS_ROOT)
 
     path = home.user_home() / ".config" / "systemd" / "user" / f"{SERVICE}.service"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +185,7 @@ def _systemd_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
 
 # -- Windows -------------------------------------------------------------
 # Two Scheduled Tasks, the way `poolhouse-serve build --persist` keeps llama.cpp fresh:
-# LABEL at boot (as SYSTEM, needs an administrator once) and LOGIN_TASK at this user's
+# LABEL at boot (as SYSTEM: refused at once, as on macOS and Linux, since it needs an administrator) and LOGIN_TASK at this user's
 # logon (needs nothing). Both run a .cmd wrapper rather than the daemon directly, because a
 # task's /TR cannot redirect output and a daemon with no log is a daemon nobody can debug.
 # The Startup-folder .cmd is what older installs used for logon; it is still removed, and
@@ -251,21 +235,8 @@ def _windows_task_named(name: str) -> bool:
 
 
 def _windows_install(mode: str, argv: list[str], log_dir: Path, *, start_now: bool = True) -> Autostart:
-    quoted = _quote(argv)
     if mode == "boot":
-        command = (f'schtasks /Create /F /TN "{LABEL}" /TR "{quoted}" '
-                   f'/SC ONSTART /RL HIGHEST /RU SYSTEM')
-        try:
-            done = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 f"Start-Process -Verb RunAs -Wait -FilePath cmd -ArgumentList '/c {command}'"],
-                capture_output=True, text=True, timeout=120)
-            if done.returncode == 0:
-                return Autostart(mode, installed=True)
-        except (OSError, subprocess.SubprocessError):
-            pass
-        return Autostart(mode, installed=False, command=command,
-                         note="Permission was not given, so it will not start at boot.")
+        return Autostart(mode, installed=False, note=NEEDS_ROOT)
 
     wrapper = _windows_wrapper(log_dir)
     wrapper.parent.mkdir(parents=True, exist_ok=True)

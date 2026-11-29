@@ -119,29 +119,37 @@ class NetMode(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Net:
-    """Network access: none, this machine's loopback, or loopback on the named ports only."""
+    """Network access: none, this machine's loopback (``refused`` ports of it excepted), or loopback on the named ports only. On macOS no mode lets a process bind or listen on an
+    address of its own: a Seatbelt rule that names a port of this machine matches that port on every address of it, the wildcard and the network
+    address included, so a rule that allowed a bind would allow a listener the network reaches. A process there serves on a Unix socket
+    (`Policy.unix_namespaces`) or on ``accept``: ports of the loopback it reaches over TCP and serves on only through a socket its parent bound
+    and handed to it (macOS only). On Linux the namespace has a loopback of its own."""
 
     mode: NetMode = NetMode.DENY
     ports: tuple[int, ...] = ()
+    accept: tuple[int, ...] = ()
+    refused: tuple[int, ...] = ()
 
     @classmethod
     def deny(cls) -> Net:
         return cls()
 
     @classmethod
-    def loopback(cls) -> Net:
-        return cls(NetMode.LOOPBACK)
+    def loopback(cls, *, accept: tuple[int, ...] = (), refused: tuple[int, ...] = ()) -> Net:
+        return cls(NetMode.LOOPBACK, (), tuple(sorted(set(accept))), tuple(sorted(set(refused))))
 
     @classmethod
-    def only(cls, *ports: int) -> Net:
-        return cls(NetMode.PORTS, tuple(sorted(set(ports))))
+    def only(cls, *ports: int, accept: tuple[int, ...] = ()) -> Net:
+        return cls(NetMode.PORTS, tuple(sorted(set(ports))), tuple(sorted(set(accept))))
 
     def __post_init__(self) -> None:
         if self.mode == NetMode.PORTS and not self.ports:
             raise PolicyError("net: ports mode names no port")
-        if self.mode != NetMode.PORTS and self.ports:
+        if (self.mode != NetMode.PORTS and self.ports) or (self.mode == NetMode.DENY and self.accept) or (self.mode != NetMode.LOOPBACK and self.refused):
             raise PolicyError(f"net: {self.mode} mode takes no ports")
-        for port in self.ports:
+        if set(self.accept) & {*self.ports, *self.refused}:
+            raise PolicyError("net: an accept port is also named to be reached another way or refused")
+        for port in (*self.ports, *self.accept, *self.refused):
             if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
                 raise PolicyError(f"net: {port!r} is not a port")
 
@@ -175,8 +183,12 @@ class Policy:
     else; ``cache`` is one directory the process may read and write besides ``write`` (shader
     and compile caches). ``unix_sockets`` grants outbound connections to exact endpoints;
     ``unix_namespaces`` separately grants bind/inbound/outbound in one private Darwin tree,
-    without a process or listener count guarantee. ``deny_read`` freezes and hides protected
-    trees; ``deny_write`` freezes them, including paths that do not yet exist."""
+    and there the making of sockets and of no other file, without a process or listener count guarantee. ``deny_read`` freezes and hides protected
+    trees; ``deny_write`` freezes them, including paths that do not yet exist. ``signal_children``
+    lets the process signal the processes it started and every other process of its own
+    confinement, a grandchild or one that left its group among them (macOS only: the pid namespace
+    of Linux has no process outside the run to signal), and nothing else: not another run of the
+    same policy."""
 
     name: str = "policy"
     read: tuple[str, ...] = ()
@@ -195,9 +207,35 @@ class Policy:
     read_metadata: tuple[str, ...] = ()
     deny_read: tuple[str, ...] = ()
     deny_write: tuple[str, ...] = ()
+    signal_children: bool = False
+    preferences: tuple[str, ...] = ()
+    """macOS only: the preference domains the process may read (a program that loads its settings through the system's preference service, as Codex
+    does for the settings an administrator manages), and with them the lookups that service needs and nothing of another domain."""
+    user_records: bool = False
+    """macOS only: the process looks up users and groups by name and id (`getpwuid`, `getgrnam`) through the system's lookup service, which a
+    `strict` policy otherwise refuses; no other service is added with it."""
+    binds: tuple[tuple[str, str, bool], ...] = ()
+    """Linux and WSL only: (source, target, writable), a directory bound at another path inside the namespace, such as the stage at the person's
+    own project path. Another platform refuses a policy that holds one."""
+    open: bool = False
+    """macOS only: an open box. The process may do what it could in a shell, the GPU, browsers, the installed programs and this machine's loopback
+    among it, and is refused named harms (`sandbox.seatbelt_open`): it writes only ``write``, reads nothing of a ``private`` tree that no tree of
+    ``read``, ``write`` or ``exec`` inside it names, and reaches no network beyond loopback."""
+    private: tuple[str, ...] = ()
+    """The trees an open box may not read, write, link, run from or reach a socket in. Of the trees that hold a path, ``private`` or granted, the
+    longest decides."""
 
     def validated(self) -> Policy:
         """This policy with every path checked, or `PolicyError`."""
+        if self.private and not self.open:
+            raise PolicyError("private: only an open box has private trees; every other policy refuses what it does not grant")
+        if self.open and sys.platform != "darwin":
+            raise PolicyError("open: only the macOS backend has an open box")
+        if self.binds and sys.platform != "linux":
+            raise PolicyError("binds: only the Linux and WSL backends can bind a directory at another path")
+        for source, target, _ in self.binds:
+            checked_path(source, what="bind source")
+            checked_path(target, what="bind target", future=True)
         env = dict(self.env)
         for key, value in env.items():
             if not isinstance(key, str) or not NAME.fullmatch(key):
@@ -221,6 +259,7 @@ class Policy:
         return replace(
             self, read=checked_paths(self.read, what="read"),
             deny_read=_exclusions(self.deny_read), deny_write=_exclusions(self.deny_write),
+            private=tuple(dict.fromkeys(checked_path(path, what="private", future=True) for path in self.private)),
             read_files=checked_paths(self.read_files, what="read file"),
             read_dirs=checked_paths(self.read_dirs, what="read directory"),
             unix_sockets=checked_paths(self.unix_sockets, what="Unix endpoint"),

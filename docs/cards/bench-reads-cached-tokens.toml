@@ -1,0 +1,19 @@
+title = "bench reads a reply's cached tokens without building a telemetry record"
+row = "`bench` builds a `telemetry.Call` itself"
+task = """
+In src/poolhouse/bench/backends.py, `timings_of` handles a reply with neither llama.cpp's `timings` nor Ollama's counts by building
+`telemetry.Call.from_reply(reply, 0.0)` itself (`_call_of`) and picking fields off it (`_reported`). For such a reply the only figure that can come
+out is `cache_n`, from `usage.prompt_tokens_details.cached_tokens` when it is not 0, which the llama.cpp branch of the same function already reads.
+Replace both functions with one small helper that reads that figure from `usage`, used by both branches: the llama.cpp branch keeps writing 0 when
+none is said, and the other branch leaves None unless the figure is above 0. Remove `_call_of` and `_reported` and anything only they used
+(`git grep -n -w -e _call_of -e _reported -- src tests`; the `_call_of` under src/poolhouse/ingest is another function and stays).
+
+A refactor: report it as exempt from fail first. Add to tests/test_graph_bench_backends.py one test that a reply holding only
+`usage.prompt_tokens_details.cached_tokens` of 7 gives `cache_n == 7` and None for every other figure, and with 0 gives None everywhere. Run it before
+your change too.
+"""
+read = ["src/poolhouse/bench/backends.py:20-40", "src/poolhouse/bench/backends.py:190-265", "tests/test_graph_bench_backends.py:200-290"]
+write = ["src/poolhouse/bench/backends.py", "tests/test_graph_bench_backends.py"]
+check = "scripts/test all tests/test_graph_bench_backends.py"
+closes = true
+memory = false

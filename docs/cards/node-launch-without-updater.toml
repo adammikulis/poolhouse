@@ -1,0 +1,19 @@
+title = "Reaching the node does not load the updater"
+row = "A workspace command a hook runs"
+task = """
+`import poolhouse.node_launch`, which every node client does, loads the build updater: src/poolhouse/node_supervise.py imports
+`poolhouse.build_update`, which brings `poolhouse.fleet.updates` and the download pipeline. Only the supervisor uses it, in three places
+(`build_update.node_args`, `build_update.OFF_ENV`, `build_update.watch`). Take `build_update` out of the module's import list and load it where those
+lines run, with `poolhouse.lazy.load("poolhouse.build_update")`. Add no import statement inside a function (a check counts those). Behaviour stays
+the same.
+
+Write tests/test_node_launch_imports.py first and watch it fail: in a `sys.executable -c` subprocess, after `import poolhouse.node_launch`, neither
+`poolhouse.build_update` nor `poolhouse.fleet.updates` is in `sys.modules`. If something else still loads one of them, name the chain in your report
+and remove it only if it is in the files you may change. Tests that start the node cannot run in your sandbox: say so, and your lead runs them.
+"""
+read = ["src/poolhouse/lazy.py", "src/poolhouse/node_supervise.py:1-45", "src/poolhouse/node_supervise.py:150-290"]
+write = ["src/poolhouse/node_supervise.py", "tests/test_node_launch_imports.py"]
+creates = ["tests/test_node_launch_imports.py"]
+check = "scripts/test all tests/test_node_launch_imports.py"
+step = 2
+memory = false

@@ -24,6 +24,7 @@ from poolhouse.hub.probe import MachineMemory
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE, flash_attention_likely
 from poolhouse.serve.largest import contexts, largest_context, trained_window
 from poolhouse.serve.preflight import _head_kv_per_token, _kv_estimate_bytes, recurrent_state_bytes
+from poolhouse.serve.weights import resident_of
 from poolhouse.ui.verdict import THRESHOLDS, verdict_of
 
 __all__ = ["DEFAULT_KV", "Estimate", "Meter", "Setup", "estimate", "estimate_meta", "max_context", "meters", "rating", "verdict"]
@@ -262,7 +263,7 @@ def estimate(model: str | Path, setup: Setup | None = None, **changes: object) -
     """
     path = _locate(model)
     use = _sizes(path, replace(setup or Setup(), **changes))  # type: ignore[arg-type]
-    return estimate_meta(read_meta(path), _bytes_of(path), use)
+    return estimate_meta(read_meta(path), resident_of(path), use)
 
 
 def reserve_default(machine: MachineMemory) -> int:
@@ -359,7 +360,7 @@ def max_context(model: str | Path, machine: MachineMemory, setup: Setup | None =
     the trained context. The search every default shares (`largest.largest_context`)."""
     path = _locate(model)
     use = _sizes(path, setup or Setup())
-    found, weights = read_meta(path), _bytes_of(path)
+    found, weights = read_meta(path), resident_of(path)
     cap = trained_window(found)
     return largest_context(
         lambda ctx: ORDER[verdict(estimate_meta(found, weights, use, context=ctx), machine,

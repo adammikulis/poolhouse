@@ -44,12 +44,13 @@ from typing import Any
 
 from poolhouse import home
 from poolhouse.files import write_json
+from poolhouse.ownership import same_process
+from poolhouse.serve import inuse
 
 __all__ = [
     "TRUST_S",
     "Idleness",
     "busy_now",
-    "ports_idle",
     "reclaim_idle",
     "state_path",
     "watching",
@@ -166,19 +167,26 @@ class Idleness:
 
 
 def _recorded() -> dict[int, dict]:
-    from poolhouse.serve.leases import recorded_servers
+    from poolhouse.ownership import recorded_servers
 
     return {port: entry for port, entry in recorded_servers().items()
             if not entry.get("unmanaged")}
 
 
 def _stop(port: int, entry: Mapping[str, Any]) -> bool:
-    """Stop the server on ``port``. True when a process was ended."""
+    """Stop the server on ``port``. True when a process was ended. A record whose process is no longer the server it was
+    written for is forgotten, and that process is left alone."""
     from poolhouse.platform import stop_pid
     from poolhouse.serve.manager import default_manager
 
     pid = entry.get("pid")
+    if inuse.why_in_use(port, entry, default_manager().state_file):
+        return False
     if isinstance(pid, int) and pid > 0:
+        if not same_process(dict(entry)):
+            default_manager().drop_record(port, pid)
+            return False
+        inuse.stopped(port, pid, "idle past the reclaim time, nothing holds it and no request is on it")
         stop_pid(pid)
     return default_manager().reclaim(int(port)) or isinstance(pid, int)
 
@@ -244,10 +252,3 @@ def watching(*, older_than: float, every: float = EVERY_S,
     finally:
         done.set()
         thread.join(timeout=max(1.0, min(every, 5.0)))
-
-
-def ports_idle(seconds: float = 0.0, *, servers: Callable[[], Mapping[int, Mapping[str, Any]]] = _recorded,
-               idleness: Idleness | None = None) -> dict[int, float]:
-    """One reading of how long each recorded server has been idle. For a person looking."""
-    return {port: idle for port, idle in (idleness or Idleness()).look(dict(servers())).items()
-            if idle >= seconds}

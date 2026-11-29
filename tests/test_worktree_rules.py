@@ -108,6 +108,7 @@ def test_a_tree_changing_git_command_in_the_primary_checkout_is_refused(repo, co
     "git worktree remove ../work", "git worktree add -b x ../x dev", "git worktree prune",
     "git worktree list", "git branch -d work", "git fetch origin", "git status", "git log --oneline",
     "git diff HEAD", "echo 'git commit'", "grep -rn 'git add' docs/", "git branch --show-current",
+    "git apply --check p.patch", "git apply --stat p.patch",
 ])
 def test_landing_and_reading_are_allowed_in_the_primary_checkout(repo, command):
     primary, _, _ = repo
@@ -415,6 +416,11 @@ def test_the_primary_still_refuses_any_other_restore_or_checkout(repo, command):
     (primary / "sub" / "c.py").write_text("z = 1\n", encoding="utf-8")
     (primary / "a.py").write_text("x = 2\n", encoding="utf-8")
     assert worktreerules.bash_refusal(command, str(primary))
+
+
+def test_a_worktree_listing_git_cannot_give_is_refused_with_gits_own_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(worktreerules, "checkouts", lambda _: (tmp_path, tmp_path))
+    assert "not a git repository" in worktreerules.worktree_refusal(tmp_path / "task", tmp_path)
 
 
 def test_a_restore_in_the_guarded_hook_is_allowed_for_a_published_file(repo):

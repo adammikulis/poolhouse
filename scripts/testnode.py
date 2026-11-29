@@ -5,11 +5,15 @@ The folder is named by a key: the cargo workspace's files (``app/Cargo.toml``, `
 crate) and the compiler that builds them. The runner stages those files at a fixed path under the cache and builds there, in a
 cargo target folder of its own, so a build never writes under a checkout and every checkout reuses the dependencies another
 compiled. ``scripts/testnode.py build`` prints the binary's path for a run that is not started by ``scripts/test``.
+
+A run that may not write the account's build folder, since others execute what is there (`isolation.test_fence`), builds in one of its own
+and is told the account's as a seed: what its folder lacks is first cloned from it, copy on write (`seeded`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
@@ -25,6 +29,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import testartifacts
+import testsecrets
 
 from poolhouse import home, node_binary, worktreerules
 from poolhouse.files import writing
@@ -32,11 +37,15 @@ from poolhouse.lock import only_one
 from poolhouse.redact.secrets import env_secrets, redact
 
 ENV = "DEV_TEST_NODE_BINARY"
+UNBUILT = "DEV_TEST_NODE_UNBUILT"
+"""Why a run inside a coding box has no node binary: the tests that start one skip with these words."""
 """Output of the runner, input of the node fixture: the binary this run's tests start."""
 FOLDER = "test-node"
 CARGO_FOLDER = "test-cargo"
 CARGO_ENV = "DEV_TEST_CARGO_DIR"
 """Names the shared Rust build folder instead of the account's ``~/.cache/test-cargo``."""
+SEED_ENV = "DEV_TEST_CARGO_SEED"
+"""Names a Rust build folder this run reads and never writes, from which `seeded` clones what its own folder lacks."""
 FIXTURES = ("tests/fixtures/phone-approval-vectors.json", "contracts/node/vectors.json",
             "contracts/node/native_boundaries/transcript-vectors.json")
 """Files of the repository, outside the Rust workspace, that a Rust test includes at compile time."""
@@ -68,8 +77,9 @@ def tool(name: str) -> str:
 
 
 def account_environment() -> dict[str, str]:
-    """This environment with HOME the account's, where rustup keeps its toolchains (a test run moves HOME)."""
-    return {**os.environ, "HOME": str(account())}
+    """This environment without its credentials (a build's output is printed when it fails) and with HOME the account's, where
+    rustup keeps its toolchains (a test run moves HOME)."""
+    return {**testsecrets.build_environment(os.environ), "HOME": str(account())}
 
 
 def version(name: str, executable: str, arguments: list[str]) -> str:
@@ -194,6 +204,45 @@ def cargo_root() -> Path:
     return Path(named) if named else account() / ".cache" / CARGO_FOLDER
 
 
+def seeded(path: Path, *, lock: str = "", say: Callable[[str], None] = lambda _text: None) -> None:
+    """Where ``path``, a folder under the Rust build folder, does not exist and the seed (`SEED_ENV`) holds the same one, make it a
+    copy-on-write clone of the seed's: it takes no space until written, and nothing is written to the seed. ``lock`` names the seed's file a
+    builder holds while it writes there, which is waited for. Where no clone can be made the folder stays missing, to be built."""
+    named, root = os.environ.get(SEED_ENV), cargo_root()
+    if not named or sys.platform != "darwin" or os.path.lexists(path) or not path.is_relative_to(root):
+        return
+    source = Path(named) / path.relative_to(root)
+    if source.is_symlink() or not source.is_dir():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with only_one(path.parent / f".{path.name}.seed.lock", announce=lambda _text: None, note="cloning a Rust build folder"):
+        if os.path.lexists(path):
+            return
+        staging = path.parent / f".{path.name}.seed-{os.getpid()}"
+        shutil.rmtree(staging, ignore_errors=True)
+        with not_written(Path(named) / lock if lock else None):
+            library = ctypes.CDLL(None, use_errno=True)
+            if library.clonefile(os.fsencode(source), os.fsencode(staging), 0) != 0:
+                say(f"test: {source} could not be cloned ({os.strerror(ctypes.get_errno())}); it is built instead")
+                shutil.rmtree(staging, ignore_errors=True)
+                return
+        staging.rename(path)
+
+
+@contextlib.contextmanager
+def not_written(lock: Path | None):
+    """Hold ``lock``, where it exists, shared with other readers, so that no builder writes meanwhile. Opened to read: this run writes
+    nothing there."""
+    if lock is None or not lock.is_file():
+        yield
+        return
+    import fcntl
+
+    with lock.open("rb") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        yield
+
+
 def node_folder(cache: Path | None = None) -> Path:
     """The folder that holds the built node binaries, one per key: under the Rust build folder unless ``cache`` names another."""
     return (cache or cargo_root()) / FOLDER
@@ -229,6 +278,8 @@ def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str =
     locked = hashlib.sha256(b"\n".join([(app / "Cargo.lock").read_bytes(), toolchain.encode()])).hexdigest()[:KEY_LENGTH]
     base = root or cargo_root()
     staged, target = base / "workspaces" / key / "app", base / "targets" / locked
+    seeded(staged.parent, lock="stage.lock")
+    seeded(target, lock=f"targets/{locked}/debug/.cargo-lock")
     target.mkdir(parents=True, exist_ok=True)
     with only_one(base / "stage.lock", announce=lambda _text: None, note="staging the Rust workspace for the tests"):
         workspace_wrapper(staged.parent)
@@ -240,6 +291,20 @@ def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str =
         prune(base / "targets", locked)
         testartifacts.prune_when_due(target, app, files, IDLE_S)
     return SharedBuild(staged, target)
+
+
+def fetch(cargo: str, work: Path, environment: dict[str, str]) -> None:
+    """Download what the lock file of ``work`` names and the cargo home lacks (the exact versions, by their checksums), so the
+    ``--offline`` builds that follow find it. Nothing lacking takes no network."""
+    argv = [cargo, "fetch", "--locked"]
+    try:
+        for command in ([*argv, "--offline"], argv):
+            done = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, env=environment, check=False)
+            if not done.returncode:
+                return
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BuildError(f"cargo fetch did not run: {error}") from error
+    raise BuildError(f"cargo fetch failed:\n{done.stderr.strip()[-2000:]}")
 
 
 def compile_node(work: Path, target: Path, cargo: str) -> Path:
@@ -267,10 +332,13 @@ def ensure(root: Path, *, cache: Path | None = None, cargo: str = "",
     app = root / "app"
     files = sources(app)
     key = key_of(app, files, toolchain)
+    seeded(base / key, say=say)
     found = base / key / node_binary.name()
     if not found.is_file():
         with only_one(base / "build.lock", announce=say, note="building the node for the tests"):
             if not found.is_file():
+                for kept in ("workspace", "target"):
+                    seeded(base / kept, lock=f"{FOLDER}/build.lock", say=say)
                 say(f"test: building the node binary for sources {key}")
                 with admit():
                     stage(app, files, base / "workspace" / "app")

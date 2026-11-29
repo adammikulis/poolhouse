@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -200,16 +199,9 @@ def test_a_runner_that_starts_after_a_cancel_keeps_the_cancelling_mark(table):
 def test_the_runner_of_a_job_stops_when_its_last_follower_has_gone(table, monkeypatch):
     jobs, _, _ = table
     one, = sleepers(1)
-    sent, real = [], os.kill
-
-    def kill(pid, number):
-        if pid == os.getpid() and number == signal.SIGTERM:
-            sent.append(number)
-        else:
-            real(pid, number)
-
+    sent = []
     monkeypatch.setattr(testjobs, "WATCH_S", 0.05)
-    monkeypatch.setattr(os, "kill", kill)
+    monkeypatch.setattr(testjobs, "stop", lambda pid, started=None: sent.append(pid))   # the runner stops itself with `stop`: SIGTERM on POSIX, an end of its tree on Windows
     try:
         job, _ = start_following(table, ARGV, "tree-a", one.pid)
         jobs.watch_follower(job)
@@ -220,7 +212,7 @@ def test_the_runner_of_a_job_stops_when_its_last_follower_has_gone(table, monkey
         deadline = time.monotonic() + 10
         while not sent and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert sent == [signal.SIGTERM]
+        assert sent == [os.getpid()]
     finally:
         stop_all(jobs, (one,))
 
