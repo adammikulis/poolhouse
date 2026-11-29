@@ -13,6 +13,18 @@ struct Actions(libc::posix_spawn_file_actions_t);
 impl Drop for Actions { fn drop(&mut self) { unsafe { libc::posix_spawn_file_actions_destroy(&mut self.0); } } }
 struct Attr(libc::posix_spawnattr_t);
 impl Drop for Attr { fn drop(&mut self) { unsafe { libc::posix_spawnattr_destroy(&mut self.0); } } }
+/// Reset inherited SIGCHLD auto-reaping before the dedicated helper launches children.
+///
+/// # Safety
+/// Only call at startup in a dedicated process that owns and waits for all its
+/// children; this changes process-wide signal disposition.
+pub unsafe fn initialize_sole_waiter() -> io::Result<()> {
+    let mut action: libc::sigaction = std::mem::zeroed();
+    action.sa_sigaction = libc::SIG_DFL;
+    libc::sigemptyset(&mut action.sa_mask);
+    if libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut()) != 0 { return Err(io::Error::last_os_error()); }
+    Ok(())
+}
 pub struct Run { pid: libc::pid_t, collected: bool, pub channel: UnixStream, pub stdin: UnixStream, pub stdout: UnixStream, pub stderr: UnixStream }
 impl Run {
     /// Call only from a dedicated helper which is the sole waiter for this child.
@@ -92,6 +104,36 @@ mod tests {
         let alive = bystander.try_wait().unwrap().is_none();
         bystander.kill().unwrap(); bystander.wait().unwrap();
         assert!(libc::WIFSIGNALED(status)); assert!(alive);
+    }
+
+    #[test]
+    fn inherited_sigchld_ignore_is_reset_in_isolated_helper() {
+        const MARKER: &str = "POOLHOUSE_SIGCHLD_FIXTURE";
+        if std::env::var_os(MARKER).is_some() {
+            let mut before: libc::sigaction = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut before) }, 0);
+            assert_eq!(before.sa_sigaction, libc::SIG_IGN);
+            unsafe { super::initialize_sole_waiter().unwrap(); }
+            let mut after: libc::sigaction = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut after) }, 0);
+            assert_eq!(after.sa_sigaction, libc::SIG_DFL);
+            assert_eq!(after.sa_flags & libc::SA_NOCLDWAIT, 0);
+            let mut run = Run::spawn(Path::new("/bin/sleep"), &["30"], Path::new("/tmp")).unwrap();
+            assert!(libc::WIFSIGNALED(run.cancel().unwrap()));
+            return;
+        }
+        use std::os::unix::process::CommandExt;
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "macos_run_spawn::tests::inherited_sigchld_ignore_is_reset_in_isolated_helper", "--nocapture"])
+            .env(MARKER, "1");
+        unsafe { command.pre_exec(|| {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = libc::SIG_IGN;
+            libc::sigemptyset(&mut action.sa_mask);
+            if libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut()) != 0 { return Err(io::Error::last_os_error()); }
+            Ok(())
+        }); }
+        assert!(command.status().unwrap().success());
     }
 
 }
