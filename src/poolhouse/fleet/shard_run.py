@@ -49,8 +49,12 @@ def environment(base: Path) -> dict[str, str]:
         env.pop(name, None)
     private_home = base / "home"
     private_home.mkdir(parents=True, exist_ok=True)
+    for name in ("SSH_AUTH_SOCK", "GPG_AGENT_INFO", "HOMEDRIVE", "HOMEPATH"):
+        env.pop(name, None)
     env.update({"POOLHOUSE_HOME": str(base / "state"), "HOME": str(private_home),
-                "USERPROFILE": str(private_home), "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
+                "USERPROFILE": str(private_home), "APPDATA": str(private_home), "LOCALAPPDATA": str(private_home),
+                "XDG_CONFIG_HOME": str(private_home), "XDG_CACHE_HOME": str(private_home),
+                "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
                 "PYTHONDONTWRITEBYTECODE": "1"})
     return env
 
@@ -60,7 +64,7 @@ def checkout(data: bytes, digest: str, tree: Path) -> None:
     shard_tree.unpack(data, digest, tree)
     quiet = ["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
     for step in ([*quiet, "init", "-q"], [*quiet, "add", "--all"], COMMIT):
-        subprocess.run(step, cwd=tree, check=True, capture_output=True, env=child_environment())
+        subprocess.run(step, cwd=tree, check=True, capture_output=True, env=environment(tree.parent))
 
 
 def cpu_seconds() -> float:

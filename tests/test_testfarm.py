@@ -414,6 +414,15 @@ def test_a_second_name_for_a_file_of_this_device_is_not_read(tmp_path):
     assert shard_result.read_regular(secret, 1 << 20) is None
 
 
+def test_unfenced_run_uses_private_home_and_drops_agent_sockets(tmp_path, monkeypatch):
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/host/agent")
+    monkeypatch.setenv("APPDATA", "/host/appdata")
+    env = shard_run.environment(tmp_path)
+    assert env["HOME"] == env["USERPROFILE"] == env["APPDATA"] == str(tmp_path / "home")
+    assert env["LOCALAPPDATA"] == env["XDG_CONFIG_HOME"] == str(tmp_path / "home")
+    assert "SSH_AUTH_SOCK" not in env
+
+
 def test_a_platform_without_a_fence_runs_a_member_test_in_a_scratch_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_box, "_fence", lambda: None)
     tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
