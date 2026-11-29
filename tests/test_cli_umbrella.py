@@ -320,9 +320,8 @@ def test_primary_open_is_refused_to_an_agent_at_once_before_ticket_or_browser_wo
     assert cli.main(["open", "--print"]) == 2
     err = capsys.readouterr().err
     assert "refused to an agent" in err and marker in err and "owner of this device" in err
-    assert cli.main(["open"]) == 2
     rows = [r for r in caller.audit_rows() if r["event"] == "refused"]
-    assert len(rows) == 2 and all(r["action"] == "open the poolhouse page" and r["who"].startswith(f"agent {marker}") for r in rows)
+    assert len(rows) == 1 and rows[0]["action"] == "open the poolhouse page" and rows[0]["who"].startswith(f"agent {marker}")
 
 
 def test_primary_open_runs_for_a_process_no_agent_started_with_no_terminal_and_the_audit_says_who(monkeypatch, capsys):

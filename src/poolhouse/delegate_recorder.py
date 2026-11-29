@@ -1,7 +1,7 @@
-"""The launcher's side of a delegate's record (`poolhouse.delegate_record`): it takes in what the harness prints, what the box's hook asks and what
-the launcher sees, as each arrives, and keeps what the run is doing now in its status.
+"""The runner's side of a delegate's record (`poolhouse.delegate_record`): it takes in what the harness prints, what its hook is asked and what
+the runner sees, as each arrives, and keeps what the run is doing now in its status.
 
-Everything it is given from a box is data. It decides nothing about the run: a record that cannot be written is said in the run's log and the run
+Everything it is given by a harness is data. It decides nothing about the run: a record that cannot be written is said in the run's log and the run
 goes on.
 """
 
@@ -13,12 +13,9 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import delegate_candidate, delegate_record, delegate_store as store, delegate_testrun
-from poolhouse.errors import Denied
+from poolhouse import delegate_record, delegate_store as store, delegate_testrun
 from poolhouse.guard import shellscan
-from poolhouse.isolation import test_run
 from poolhouse.log import say
-from poolhouse.redact.secrets import env_secrets
 
 __all__ = ["Pass", "Recorder", "of"]
 
@@ -71,14 +68,12 @@ class Recorder:
     def __init__(self, name: str) -> None:
         self.name = name
         self.spent: dict[str, float] = {}
-        self.shells: set[tuple[str, int]] = set()
-        """The passes, by phase and round, whose model was let run a shell command."""
         self.contexts: dict[tuple[str, int], int] = {}
         """The tokens of each pass's conversation as its last step left it, by phase and round: about what its next prompt holds, in a later
         attempt too."""
         self.witnessed: list[dict[str, Any]] = []
         """The events of `WITNESSED` kinds as this process wrote them: what a review is told of the work's test runs, read from here and not
-        from the record's file, which a test the work runs outside its box can write."""
+        from the record's file, which a program the work runs can write."""
         self.submitted: dict[str, str] = {}
         """The files each background test job was submitted with (`delegate_candidate.stamp`), by its id: what its `wait` or `result` is
         judged by, whatever the files are by the time it is asked."""
@@ -135,24 +130,15 @@ class Pass:
         """Whether a compaction was asked for and its request is not yet over: the conversation's size says nothing after it."""
         self._model: dict[str, Any] | None = None
         self._rewritten: set[str] = set()
-        self._files: Callable[[], str] | None = None
-        """What names the files of this attempt as they are now (`delegate_candidate.stamp`); None where that cannot be told."""
         self._stamps: dict[str, str] = {}
-        """The files as each test command found them, by the command."""
-        self._runs: test_run.Runs | None = None
-        """The launcher's own test runs for this attempt's box (`isolation.test_run`), the evidence of every test run it made."""
-        self._marks: dict[str, tuple[int, int]] = {}
-        """How many of those runs there were, and how many that went past their call, when each test command was asked."""
+        """The files as each test command found them (`delegate_candidate.stamp`), by the command."""
         self._lock = threading.RLock()
 
-    @_never_ends_a_run
-    def boxed(self, box: Any) -> None:
-        """The confinement of this attempt is proved: its tokens are never written, and what its preflight found is recorded."""
-        self._files = lambda: delegate_candidate.stamp(delegate_candidate.made(box))
-        self._runs = next((each for each in box.made.services if isinstance(each, test_run.Runs)), None)
-        self.recorder.hide(*env_secrets(box.env), *(str(getattr(each, "token", "")) for each in box.made.services))
-        lacks, untested = str(box.made.lacks), str(box.untested)
-        self.recorder.add("preflight", ok=not untested and "The preflight " not in lacks, untested=untested, lacks=lacks, phase=self.ask.phase)
+    def found(self, command: str, files: str) -> None:
+        """What the hook said names the files the test command ``command`` is about to find; a review's own runs are not the work's."""
+        if self.ask.phase != "review":
+            with self._lock:
+                self._stamps[command] = files
 
     @_never_ends_a_run
     def started(self) -> None:
@@ -174,14 +160,6 @@ class Pass:
     def asked(self, call: str, name: str, arguments: Mapping[str, Any], denied: bool) -> None:
         tool = _tool(name)
         told = _told(tool, arguments)
-        if tool == "shell" and not denied:
-            self.recorder.shells.add((self.ask.phase, self.ask.round))
-            command = str(arguments.get("command") or "")
-            if delegate_testrun.read(command, "", None):   # the box waits for the hook: the test has not started
-                if self.ask.phase != "review":
-                    self._stamps[command] = self._stamped()
-                if self._runs is not None:
-                    self._marks[command] = len(self._runs.since(0)), len(self._runs.went)
         self.recorder.add("call", tool=tool, denied=denied, **told)
         with self._lock:
             if not denied:
@@ -189,16 +167,6 @@ class Pass:
                 shown = " ".join(self.recorder.clean(what, 160).split())
                 self._open[call] = (tool, f"{tool} `{shown}`" if shown else tool, time.time())
             self._show()
-
-    def _stamped(self) -> str:
-        """The files as they are now; empty where that cannot be told."""
-        if self._files is None:
-            return ""
-        try:
-            return self._files()
-        except (Denied, OSError, RuntimeError, ValueError) as why:
-            say(f"what the files were at this test run is not known: {type(why).__name__}: {why}")
-            return ""
 
     @_never_ends_a_run
     def row(self, row: Mapping[str, Any]) -> None:
@@ -282,31 +250,19 @@ class Pass:
             self._show()
 
     def _tested(self, command: str, output: str, exit_status: int | None) -> None:
-        """Record the test run the shell line ``command`` was: what the launcher's own run of it said, where it made one
-        (`isolation.test_run`); else what the line printed, when that is its tests' own (`_own`). A line naming a test entry point that hands
-        every run to the launcher, which made none, records none."""
-        mark = self._marks.pop(command, None)
-        made = self._runs.since(mark[0]) if self._runs is not None and mark is not None else []
-        if not made and mark is not None and (gone := self._runs.went[mark[1]:]):
-            with self.recorder.lock:   # the run goes on past this call: its answer later is of the files as they are now
-                self.recorder.submitted[gone[-1]] = self._stamps.pop(command, "")
-            return
-        if made:
-            output, exit_status = made[-1].output, made[-1].exit
-        elif mark is not None and self._runs.forwards and test_run.ENTRY in command:
-            return   # the box printed a run the launcher never made
+        """Record the test run the shell line ``command`` was: what the line printed, when that is its tests' own (`_own`)."""
         verb, job = delegate_testrun.job(command, output)
         if verb == "submit":   # it printed a job's id, no result: the job's files are the ones it was submitted with
             with self.recorder.lock:
                 self.recorder.submitted[job] = self._stamps.pop(command, "")
             return
         test = delegate_testrun.read(command, output, exit_status)
-        if not test or (not made and not _own(command, test)):
+        if not test or not _own(command, test):
             return
         with self.recorder.lock:
             files = self.recorder.submitted.get(job, "") if verb in ("wait", "result") else self._stamps.pop(command, "")
         test = {**test, "setup": self.recorder.clean(test["setup"]), "command": self.recorder.clean(command, 300), "phase": self.ask.phase,
-                "files": files, **({"launcher": made[-1].digest, "output": output} if made else {})}
+                "files": files}
         self.recorder.add("test", **test)
         store.note(self.recorder.name, tests={**test, "at": time.time()})
 

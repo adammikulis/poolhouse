@@ -53,9 +53,10 @@ def test_mention_projection_matches_actual_node_filter(workspace_node):
 
 
 def test_directory_uses_node_registered_person_flag():
-    known = [SimpleNamespace(name='registered-person', person=True, parent=''),
-             SimpleNamespace(name='registered-agent', person=False, parent='')]
-    reader = SimpleNamespace(name='current-reader', agents=lambda: known)
+    quiet = {'parent': '', 'model': '', 'harness': '', 'seen_ms': 0, 'retired': False}
+    known = [SimpleNamespace(name='registered-person', person=True, **quiet),
+             SimpleNamespace(name='registered-agent', person=False, **quiet)]
+    reader = SimpleNamespace(name='current-reader', agents=lambda retired=False: known)
     rows = board_page.agents(reader)['agents']
     assert {row['id']: row['role'] for row in rows} == {
         'registered-person': 'human', 'registered-agent': 'agent'}

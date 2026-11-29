@@ -2,7 +2,7 @@
 (`isolation.test_fence`), on a copy of its stage.
 
 Only the project's test entry point runs (``scripts/test``). Each run is in a copy of the stage made when it is asked (an APFS clone on macOS),
-under the fence's Seatbelt profile, its own home and Poolhouse state and an allow-listed environment. Every test runs under that profile, one
+without the secret files the stage held and nobody committed (`_secrets`), under the fence's Seatbelt profile, its own home and Poolhouse state and an allow-listed environment. Every test runs under that profile, one
 that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
 launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
 
@@ -33,7 +33,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import files, home as state_home, platform, procscan
+from poolhouse import files, home as state_home, platform, procscan, secretpaths
 from poolhouse.isolation import test_fence
 from poolhouse.isolation.environment import SHELL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
@@ -63,6 +63,9 @@ GOING = ("poolhouse: this run is still going after {waited:.0f}s, longer than a 
 SO_FAR = 4000
 """The characters of a going run's output that are shown."""
 PREFIX = "poolhouse-tests-"
+INSTALLED = secretpaths.SKIP_DIRS - {".worktrees", "worktrees"}
+"""The folders of a stage not looked in for secret files: git's own and those of installed programs and tools' caches, whose certificate
+bundles are named as keys are."""
 JOB_QUERIES = ("wait", "result", "status", "cancel", "subscribe")
 """The `scripts/test` commands that ask about a job by its id."""
 JOB = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{4})$", re.MULTILINE)
@@ -166,6 +169,57 @@ def _git_of(copy: Path) -> Iterator[dict[str, str] | None]:
                "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "none"}
 
 
+def _listed(env: dict[str, str]) -> list[tuple[bytes, bytes, str, bytes]]:
+    """Each file the index of ``env`` (`_git_of`) holds: its tag (``S`` where it is skip-worktree), mode, object name and path."""
+    listed = subprocess.run(["git", "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120, env=env,
+                            cwd=env["GIT_DIR"]).stdout
+    rows = (row.partition(b" ") for row in listed.split(b"\0"))
+    split = ((tag, rest.partition(b"\t")) for tag, _, rest in rows)
+    return [(tag, meta.split(b" ")[0], meta.split(b" ")[1].decode(), name) for tag, (meta, _, name) in split if name]
+
+
+def _blob(path: Path, width: int) -> str:
+    """The object name of ``width`` digits git gives what ``path`` itself holds, a link's target or a file's bytes; empty for anything else."""
+    try:
+        if path.is_symlink():
+            data = os.fsencode(path.readlink())
+        elif _real(path, stat.S_IFREG):
+            data = path.read_bytes()
+        else:
+            return ""
+    except OSError:
+        return ""
+    return hashlib.new("sha1" if width == 40 else "sha256", b"blob %d\0%s" % (len(data), data)).hexdigest()
+
+
+def _secrets(stage: Path) -> frozenset[str]:
+    """The files of ``stage``, by their path in it, under a credential's name (`secretpaths.name_hit`) that its index does not hold as they
+    stand: a project's `.env`, key or certificate that nobody committed, which no run reads. They are found as the runs begin, before the
+    session can write one of its own. No link is followed, and the folders of `INSTALLED` are not looked in."""
+    held: dict[str, str] = {}
+    with _git_of(stage) as env:
+        if env is not None:
+            held = {os.fsdecode(name): blob for _, _, blob, name in _listed(env)}
+    found = set()
+    for folder, folders, names in os.walk(stage):
+        folders[:] = [each for each in folders if each not in INSTALLED]
+        for name in (*names, *(each for each in folders if Path(folder, each).is_symlink())):
+            path = Path(folder, name)
+            relative = path.relative_to(stage).as_posix()
+            if secretpaths.name_hit(relative) and (relative not in held or _blob(path, len(held[relative])) != held[relative]):
+                found.add(relative)
+    return frozenset(found)
+
+
+def _without(copy: Path, names: frozenset[str]) -> None:
+    """Remove from ``copy`` each file or link whose path in it is one of ``names``, following no link."""
+    for folder, folders, held, descriptor in os.fwalk(copy):
+        for name in (*held, *folders):
+            if (Path(folder, name).relative_to(copy).as_posix() in names
+                    and not stat.S_ISDIR(os.stat(name, dir_fd=descriptor, follow_symlinks=False).st_mode)):
+                os.unlink(name, dir_fd=descriptor)
+
+
 def _given_back(copy: Path) -> None:
     """Write into ``copy`` the committed files a stage is not given (`history.give` marks them skip-worktree: a credential's name, a control
     name), as its own index holds them, so a test that reads one (a contract schema named for credentials) finds it. They are in the stage's
@@ -174,19 +228,15 @@ def _given_back(copy: Path) -> None:
     with _git_of(copy) as env:
         if env is None:
             return
-        listed = subprocess.run(["git", "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120, env=env,
-                                cwd=env["GIT_DIR"]).stdout
-        for row in listed.split(b"\0"):
-            tag, _, rest = row.partition(b" ")
-            meta, _, name = rest.partition(b"\t")
-            if tag != b"S" or not name or (mode := meta.split(b" ")[0]) not in (b"100644", b"100755"):
+        for tag, mode, blob, name in _listed(env):
+            if tag != b"S" or mode not in (b"100644", b"100755"):
                 continue
             folder = _inside(copy, name)
             if folder is None:
                 continue
             try:
-                data = subprocess.run(["git", "cat-file", "blob", meta.split(b" ")[1].decode()], check=True, capture_output=True, timeout=120,
-                                      env=env, cwd=env["GIT_DIR"]).stdout
+                data = subprocess.run(["git", "cat-file", "blob", blob], check=True, capture_output=True, timeout=120, env=env,
+                                      cwd=env["GIT_DIR"]).stdout
                 made = os.open(Path(os.fsdecode(name)).name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                0o755 if mode == b"100755" else 0o644, dir_fd=folder)
                 with os.fdopen(made, "wb") as out:
@@ -274,9 +324,13 @@ class Runs:
     made afresh and prepared before the run starts, so no run writes another's copy. They are kept until `stop`, so a job a run submitted still
     has its tree when the session waits for it; ``ran`` is every run as the launcher made it, in order."""
 
-    def __init__(self, stage: str) -> None:
+    def __init__(self, stage: str, reads: Sequence[str] = ()) -> None:
         sweep()
         self.stage = Path(stage)
+        self.reads = tuple(reads)
+        """What every run reads beside what it needs (`test_fence.Fence.reads`): what the session's own box was given."""
+        self.secrets = _secrets(self.stage)
+        """The secret files the stage held as the runs began, which no run's copy keeps (`_secrets`)."""
         self.forwards = _forwards(self.stage)
         """Whether a box's ``scripts/test`` is run by this launcher, so that one it never ran did not happen as printed."""
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
@@ -324,11 +378,12 @@ class Runs:
         copy = folder / "copy"
         try:
             subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)
+            _without(copy, self.secrets)
             _given_back(copy)
             _named(copy, self.origin)
         except subprocess.SubprocessError as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
             raise OSError(f"the stage could not be copied for a test run: {why}") from why
-        fence = test_fence.Fence(folder, programs=self.root)
+        fence = test_fence.Fence(folder, programs=self.root, reads=self.reads)
         with self._lock:
             self.fences.append(fence)
             self._keep()

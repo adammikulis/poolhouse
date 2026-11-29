@@ -1,4 +1,4 @@
-"""Who the cards answer to, on a real node: a release records the cards, a card runs only in a sandbox and under the runner's own session, so no
+"""Who the cards answer to, on a real node: a release records the cards, a card runs under the runner's own session on any computer, so no
 lead has to stay live, no unattended agent grades, a lead's grade comes from its own session and any live main session may give it, an ended run is
 settled by `cards wait` or the grade, and facts are saved only with accepted work. Git is real; the runner's computer is `test_cards_run.Computer`, which gives its own run of a check. No model is served or asked."""
 
@@ -23,7 +23,6 @@ from poolhouse import (
     cards_ledger,
     cards_run,
     delegate,
-    delegate_confined,
     delegate_memory,
     delegate_record,
     delegate_store as store,
@@ -84,12 +83,11 @@ host = cards_run.Host(delegate.main, status=lambda: {"claims": {}, "servers": []
                       servers=lambda: {8080: {"model": %(model)r, "context": 262144, "parallel": 1}}, live=lambda _entry: True,
                       measuring=lambda: None, busy=lambda _url: False, queued=lambda _url: 0, takes=lambda _model: True, idle_s=0.0)
 placed = ancestry.attest().agent   # asked, as the widening is, before a start registers the card delegate's session from this process
-widened = delegate.main(["start", "--task", "widened", "--edit", "--project", %(root)r, "--model", %(model)r, "--as", %(lead)r])
 step = cards_run.step(Path(%(root)r), host)
 made = [store.load(name) for name in store.names()]
 runner = host.session({"board": %(board)r}, Path(%(root)r)).whoami()
-print("RESULT " + json.dumps({"placed": placed, "step": step, "widened": widened, "runner": [runner.name, runner.parent, runner.harness],
-                              "made": [[each.lead, each.source, each.sandboxed, each.card] for each in made]}), flush=True)
+print("RESULT " + json.dumps({"placed": placed, "step": step, "runner": [runner.name, runner.parent, runner.harness],
+                              "made": [[each.lead, each.source, each.card] for each in made]}), flush=True)
 """
 STARTS = """
 import os, subprocess, sys
@@ -98,9 +96,8 @@ subprocess.Popen([sys.executable, "-c", sys.argv[1], str(os.getpid())], start_ne
 """
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a card runs only in a sandbox, and the node places no process on Windows")
-def test_a_detached_runner_the_node_places_nowhere_starts_the_card_under_its_own_session_and_is_still_refused_every_widening(carded, tmp_path,
-                                                                                                                              capsys):
+@pytest.mark.skipif(sys.platform == "win32", reason="the node places no process on Windows")
+def test_a_detached_runner_the_node_places_nowhere_starts_the_card_under_its_own_session(carded, tmp_path, capsys):
     """`cards run --detach`: the command ends, and the runner, left to the system's first process, is a marked agent's with no session above it."""
     node, lead, root = carded
     card(root, "junk-card", memory=False)   # a recall may lease an embedding model
@@ -121,8 +118,7 @@ def test_a_detached_runner_the_node_places_nowhere_starts_the_card_under_its_own
     assert result["step"][0] == "launched", heard
     name, parent, harness = result["runner"]
     assert (parent, harness) == ("", cards_keep.HARNESS) and name != lead.name, "a main session of the runner's own, which outlives the lead's"
-    assert result["made"] == [[name, str(root), True, "junk-card"]], "sandboxed, in the project itself, under the runner's session"
-    assert result["widened"] == 2 and "finds no session above it" in heard, "naming a project is still refused to the same process"
+    assert result["made"] == [[name, str(root), "junk-card"]], "in the project itself, under the runner's session"
 
 
 def test_a_detached_runner_starts_in_its_project_so_the_folder_it_was_started_from_may_go(carded, tmp_path, monkeypatch, capsys):
@@ -151,11 +147,13 @@ def test_a_release_records_each_card_as_it_stands(carded, capsys):
     assert cards_ledger.read(root)["release"]["cards"] == {"junk-card": cards_run.card_digest(root, found)}
 
 
-def test_a_cards_delegate_does_not_start_where_nothing_can_sandbox_it(carded, detached, monkeypatch, capsys):
+def test_a_cards_delegate_starts_where_there_is_no_sandbox(carded, detached, monkeypatch, capsys):
     node, lead, root = carded
-    monkeypatch.setattr(delegate_confined, "unsandboxable", lambda: "this platform has no sandbox")
-    assert delegate.main(["start", "--task", "work it", "--edit", "--project", str(root), "--card", "junk-card", "--model", "canned.gguf"]) == 2
-    assert "only in a sandbox" in said(capsys) and agent_names(node, lead) == [] and detached == []
+    monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "win32")   # a platform with none
+    assert delegate.main(["start", "--task", "work it", "--edit", "--project", str(root), "--card", "junk-card", "--model", "canned.gguf"]) == 0, \
+        said(capsys)
+    [name] = agent_names(node, lead)
+    assert store.load(name).card == "junk-card" and len(detached) == 1
 
 
 def test_a_live_main_session_that_did_not_release_the_runner_grades_and_accepts_a_card_and_a_subagent_does_not(ran, monkeypatch, capsys):

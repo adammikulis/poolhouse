@@ -71,8 +71,8 @@ import testjobs
 import testnode
 import testphases
 import testprelude
+import testprocess
 import testqueue
-import testreap
 import testreuse_key
 import testreuse_run
 import testreuse_store
@@ -89,11 +89,22 @@ from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
 from poolhouse.lock import pid_alive
 from poolhouse.platform import process_group_kwargs, quit_signals
-from poolhouse.activity.gate import Run, read_counts, record_run, tree_hash
+from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.tasks import Tasks
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def tree_hash(root: Path) -> str:
+    code = ('import sys; sys.path.insert(0, sys.argv[1]); '
+            'from poolhouse.activity.gate import tree_hash; print(tree_hash(sys.argv[2]))')
+    with tempfile.TemporaryDirectory(prefix='poolhouse-test-tree-') as directory:
+        result = testprocess.run([sys.executable, '-I', '-c', code, str(Path(__file__).resolve().parent.parent / 'src'), str(root)],
+                                 cwd=directory)
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 BASE = development_branch(ROOT)
 DATAFILE = ".testmondata"
 FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
@@ -247,8 +258,7 @@ def execute_run(command, environment, tier, record: OutputRecord):
         report_run(record, "test: the explicit node selector matched no tests")
         status = 4
     if tree_hash(ROOT) != executed_tree:
-        moved = subprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT,
-                               capture_output=True, text=True, check=False).stdout.split("\n")
+        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
         report_run(record, "test: source tree changed during the run; the result does not describe the tree "
                    "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
         status = 4
@@ -483,8 +493,7 @@ STALE_HINTS = {"command reference": "docs/commands.md is stale: run `scripts/ref
 def script_status(name: str, command: list[str]) -> int:
     """Run a check script and show its whole output as one block, so a lane running beside pytest does not interleave."""
     clean_env = {k: v for k, v in os.environ.items() if k not in ("DEV_TEST_REUSE_RECORD", "DEV_TEST_REUSE_ROOT")}
-    done = subprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, check=False,
-                          capture_output=True, text=True, env=clean_env)
+    done = testprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, env=clean_env)
     text = (done.stdout + done.stderr).rstrip()
     if text:
         print(f"gate: {name} output\n{text}", flush=True)
@@ -604,16 +613,21 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     me = {"pid": os.getpid(), "started": testreuse_store.process_start(os.getpid())}
     if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
-        jobs.write(job, "status.json", {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
+        jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
         return 4
     jobs.mark_running(job, me)
-    jobs.record_tree(job, tree_hash(ROOT))
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
         signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    jobs.watch_follower(job)
+    control = None
+    cancellation = testslots.CHECK_CANCELLED.set(testjobs.check_cancelled)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:
+        if jobs.read(job).get("state") == "cancelling":
+            raise KeyboardInterrupt
+        control = jobs.watch_control(job)
+        jobs.watch_follower(job)
+        jobs.record_tree(job, tree_hash(ROOT))
         code = main([*spec["argv"], *flags])
         state = "done"
     except KeyboardInterrupt:
@@ -621,13 +635,16 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     except SystemExit as stop:
         state, code = "done", stop.code if isinstance(stop.code, int) else 1
     finally:
+        testslots.CHECK_CANCELLED.reset(cancellation)
+        if control is not None:
+            control.close()
         report = REUSE.get("report")
         status = {"state": state, "exit": code, "finished": time.time(), **me,
                   **({"tree": tree_hash(ROOT)} if state == "done" and code == 0 else {}),
                   "queued_s": round(testslots_runner.QUEUED["seconds"], 1),
                   **(testphases.record(REUSE["phases"]) if REUSE.get("phases") else {}),
                   "summary": report.summary() if report else {}, **({"notes": REUSE["notes"]} if REUSE.get("notes") else {})}
-        jobs.write(job, "status.json", status)
+        jobs.finish(job, status)
         REUSE["events"].job_done(job, spec, status)
     return code
 
@@ -775,7 +792,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"test: {error}", file=sys.stderr)
             return 4
     if not os.environ.get("DEV_TEST_JOB"):
-        testreap.reap_all(say=lambda text: print(text, file=sys.stderr, flush=True))
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))

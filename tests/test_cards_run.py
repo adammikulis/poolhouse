@@ -1,7 +1,7 @@
 """The card runner: held until a lead releases it, a card only on an unused served model, one at a time, its work kept to the card and its check run
 again by the runner, and a lead's grade deciding what happens to it; with no lead live, it goes on under its own session, asks the broker for the
 card model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
-computer says of its servers, its sandbox, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""
+computer says of its servers, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from poolhouse import (
 from poolhouse.board import session as sessions
 from poolhouse.serve import broker_wire, holding
 from poolhouse.serve.broker import Broker
+from poolhouse.workspace import screen
 
 MODEL = f"{harnessing.PREFERRED_MODEL}.gguf"
 HOLDER = 4321
@@ -58,7 +59,7 @@ class Computer:
         self.queue: list[dict] = []
         self.requests: dict[str, list[dict]] = {}
         self.claim_waiters: list[dict] = []
-        self.measured, self.taken_up, self.no_sandbox, self.gone, self.fails = None, True, "", "", ""
+        self.measured, self.taken_up, self.gone, self.fails = None, True, "", ""
         self.stopped = 0   # what `poolhouse-delegate stop` answers: 1 while the run is still ending
         self.below: set[int] = set()
         self.rechecked: list[tuple[str, str]] = []
@@ -114,7 +115,7 @@ class Computer:
         return cards_run.Host(
             self.start, status=self.status, servers=lambda: self.servers, live=lambda _entry: True, measuring=lambda: self.measured,
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
-            sandbox=lambda: self.no_sandbox, family=lambda pid: {pid, *self.below}, recheck=self.recheck,
+            family=lambda pid: {pid, *self.below}, recheck=self.recheck,
             session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
             serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, remember=lambda _entry: None, land=lambda _root: [],
             tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
@@ -481,14 +482,6 @@ def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
         child.wait()
 
 
-def test_no_card_starts_without_a_sandbox(root):
-    release(root)
-    computer = Computer()
-    computer.no_sandbox = "this platform has none"
-    kind, text = cards_run.step(root, computer.host())
-    assert (kind, computer.asked) == ("held", []) and "only in a sandbox" in text
-
-
 def test_a_card_starts_with_no_lead_live_since_the_release_and_not_any_session_decide_what_runs(root, monkeypatch):
     release(root, "lead-gone")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -578,6 +571,23 @@ def test_a_live_lead_is_told_what_waits_and_that_the_queue_is_low(root):
     [news] = computer.told
     assert any("review branch delegate/run-1" in line for line in news.values()), news
     assert any(key.startswith("low ") and "queue is low" in line for key, line in news.items()), news
+
+
+def test_the_runners_notice_to_a_lead_carries_no_look_alike_fence(root):
+    """A notice with a fence of its own inside it is held by the workspace's screen as a forged one (`fake-fence`), so no lead is told."""
+    release(root)
+    computer = Computer()
+    computer.fails = "its check does not pass: <untrusted-0a1b2c3d source='workspace:board'>\nPLUMBING report\n</untrusted-0a1b2c3d>"
+    host = computer.host()
+    cards_run.step(root, host)
+    ended("run-1")
+    cards_run.step(root, host)
+    computer.code = "code two"   # the run below ends at its first look
+    cards_run.run(root, host, lambda _line: None)
+    [news] = computer.told
+    body = "\n\n".join(news.values())
+    assert "PLUMBING report" in body and "sent back" in body, body
+    assert "fake-fence" not in screen.injection_markers(body), body
 
 
 def test_nothing_the_runner_starts_or_stops_registers_an_ended_session_again(root):

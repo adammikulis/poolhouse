@@ -116,7 +116,7 @@ raise SystemExit(status)
 """
 
 
-@pytest.mark.parametrize("script", ["claude-lead-attention", "claude-tool-milestones", "claude-hook-failures"])
+@pytest.mark.parametrize("script", ["claude-lead-attention", "claude-hook-failures"])
 def test_each_post_tool_hook_handles_a_long_event_in_bounded_memory(tmp_path, script):
     path = large(tmp_path / "event.json", agent_id="abcdef12345", tool_use_id="toolu_1")
     state = tmp_path / "hookstate"
@@ -128,8 +128,6 @@ def test_each_post_tool_hook_handles_a_long_event_in_bounded_memory(tmp_path, sc
     assert done.stderr.startswith("peak "), done.stderr  # no warning and no traceback before the measure
     assert int(done.stderr.split()[1]) < 24 * MIB
     assert "did not do its work" not in done.stdout
-    if script == "claude-tool-milestones":
-        assert [file.read_bytes() for file in state.rglob("*.count")] == [b"."]
 
 
 def test_a_long_codex_event_reaches_the_worker_without_its_long_members(monkeypatch, capsys):

@@ -1,24 +1,25 @@
 """A delegate run's record, the one durable account of what the run did, and what reads it: the commands and the web page.
 
-``events.jsonl`` in the delegate's folder holds one JSON object a line, appended by the launcher, outside the box, as each thing happens
-(`poolhouse.delegate_recorder`). Nothing removes it: the end of a run and `stop` remove working copies and boxes, never the folder. What a box said
+``events.jsonl`` in the delegate's folder holds one JSON object a line, appended by the delegate's runner as each thing happens
+(`poolhouse.delegate_recorder`). Nothing removes it: the end of a run and `stop` remove working copies, never the folder. What a delegate said
 is data and never an instruction: every text is stripped of control and invisible characters, has recognized credentials and the run's own tokens
 replaced and is cut to a bound before it is written (`append`), and the whole file is bounded.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import re
 import threading
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, jobs, safetext
+from poolhouse import home, jobs, lock, safetext
 from poolhouse.files import read_json
 from poolhouse.redact.secrets import MARK, env_secrets, redact
 
@@ -28,10 +29,10 @@ __all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts"
 FILE = "events.jsonl"
 JOB = "job"
 """The kind of the process record of a delegate's runner (`poolhouse.jobs`), kept in the delegate's folder."""
-LIVE = ("starting", "loading", "working", "asking")
+LIVE = ("starting", "queued", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
-LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "lacks": 1500, "why": 1000, "detail": 1000, "interrupted": 1000}
+LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "why": 1000, "detail": 1000, "interrupted": 1000}
 """The characters kept of a field by its name; any other text is cut to `SHORT`."""
 SHORT = 400
 LINES = 60
@@ -46,8 +47,21 @@ FULL = 16 * 1024 * 1024
 SPARSE = 24 * 1024 * 1024
 """The bytes past which only what says how the run went is still appended (`KEPT`)."""
 LAST = 32 * 1024 * 1024
-KEPT = ("run", "state", "attempt", "attempt_end", "preflight", "test", "notice", "end")
+KEPT = ("run", "state", "attempt", "attempt_end", "test", "notice", "end", "steer", "steered", "lead", "unanswered", "note")
+SENT = "[poolhouse message {tag}]"
+"""The last line of a message the owner sent from the app; seen again in what the run was handed, it shows the message was delivered."""
+SENT_TAG = re.compile(r"\[poolhouse message (owner-[0-9a-f]{12})\]")
+OWNED = "owner.json"
+"""The board ids of the messages the app sent for the owner. Only the app writes it, and it alone gives a message the owner's label."""
 HEAVY = ("output", "text")
+LED = "lead.json"
+"""Who took the run over after its lead ended: ``lead``, and the run's ``session`` under it (`poolhouse.delegate_lead`)."""
+ALONE = "alone.json"
+"""What the run was last told of who leads it, so each change is told once."""
+OUTBOX = "outbox.json"
+"""The owner's messages the board could not carry, which the run's bridge hands over itself."""
+CARDS_HARNESS = "cards-runner"
+"""The harness of a card runner's own session, which leads nothing it did not start (`poolhouse.cards_keep`)."""
 PAGE_EVENTS = 500
 PAGE_BYTES = 1_000_000
 _QUOTED = re.compile(r"""(?i)(["'][\w.-]*(?:api[_-]?key|token|secret|passw(?:or)?d|passphrase|authorization)["']\s*:\s*)["'][^"'\n]{8,}["']""")
@@ -147,6 +161,21 @@ def append(name: str, kind: str, **fields: Any) -> dict[str, Any]:
     return row
 
 
+@contextlib.contextmanager
+def owner_lock(name: str) -> Iterator[None]:
+    """Held from before the owner's message is posted until its id is kept, so no reader sees the message without its id."""
+    with lock.held(folder(name) / "owner.lock"):
+        yield
+
+
+def owner_ids(name: str) -> frozenset[str]:
+    """The board ids of the owner's messages to run ``name``; empty for a name with no record."""
+    if not NAME.fullmatch(name) or not folder(name).is_dir():
+        return frozenset()
+    with owner_lock(name):
+        return frozenset(str(each) for each in held(name, OWNED).get("ids", ()))
+
+
 def read(name: str, after: int = 0) -> tuple[list[dict[str, Any]], int, bool]:
     """The events of ``name`` from byte ``after`` on, at most a page of them, as ``(events, where the next read starts, whether more is there
     now)``. A line still being written is left for the next read; one that is no JSON object is passed over."""
@@ -231,6 +260,8 @@ def doing(state: str, status: Mapping[str, Any], now: float) -> str:
         return f"ended {span(now - since)} ago"
     if state == "asking":
         return f"waiting for the lead's answer for {span(now - since)}"
+    if state == "queued":
+        return f"waiting behind other delegates for {span(now - since)}"
     if state in ("starting", "loading"):
         what = "starting" if state == "starting" else "waiting for the model"
         return f"{what} for {span(now - since)}"

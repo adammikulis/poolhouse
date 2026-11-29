@@ -78,8 +78,8 @@ def test_a_check_naming_a_test_that_is_not_defined_is_refused(root):
     ("def test_one(workspace_node): pass\npytest_plugins = ['node_kit']\n", ""),
     ("def test_one(): pass\n", "test_x.py\n"),
 ], ids=["starts a node", "starts a sandbox of its own"])
-def test_a_check_of_a_test_the_box_could_not_run_is_a_card_since_its_launcher_runs_it_outside(root, text, listed):
-    """A delegate's `scripts/test` is run outside its box (`isolation.test_run`), so a test that starts a node or a sandbox of its own is a check."""
+def test_a_check_of_a_test_that_starts_a_node_or_a_sandbox_is_a_card(root, text, listed):
+    """A delegate's `scripts/test` runs as the account's other agents run it, so a test that starts a node or a sandbox of its own is a check."""
     (root / "tests").mkdir()
     (root / "tests" / "test_x.py").write_text(text, encoding="utf-8")
     (root / "tests" / "seatbelt-modules.txt").write_text(listed, encoding="utf-8")
@@ -89,7 +89,7 @@ def test_a_check_of_a_test_the_box_could_not_run_is_a_card_since_its_launcher_ru
 
 def test_every_test_module_of_this_repository_is_a_check_a_card_may_name():
     """The gate of the owner's order "It needs to be able to run all tests": no module of the tree is refused as a delegate's check for what it
-    needs of the computer, since its `scripts/test` runs outside the box. A module a new rule refuses is named here."""
+    needs of the computer, since its `scripts/test` runs with no sandbox. A module a new rule refuses is named here."""
     modules = sorted(path.relative_to(REPO).as_posix() for path in (REPO / "tests").rglob("test_*.py"))
     held = cards.Card("every-module", "t", "r", "t", "scripts/test all " + " ".join(modules), ("junk.txt",))
     assert len(modules) > 1000 and cards._check_problems(REPO, held) == []

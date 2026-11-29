@@ -1,115 +1,60 @@
-"""A daemon a test started is stopped when the test ends, and by the runner when its run is gone."""
+"""Test daemons are stopped by their owning fixture."""
 
-from __future__ import annotations
-
-import os
-import re
 import subprocess
 import sys
-import tempfile
 import time
-from pathlib import Path
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 import daemon_guard
 import psutil
 import pytest
-import testreap
-from testreap import Proc
 
-from poolhouse import jobs, node_supervise
-
-DAEMON = "/usr/bin/python3 -m poolhouse.cli.daemon --port 6100 --root {root} --name studio --mode prod"
-TMP = "/private/var/folders/x/T/pytest-of-someone"
-ROOT = re.compile(r"--root (\S+)")
-NOW = 1_000_000.0
-OLD = testreap.MIN_AGE_S + 1
+from poolhouse import jobs, node_launch
 
 
-def daemon_row(pid, root, *, parent=1, age=5.0, template=DAEMON):
-    return Proc(pid, parent, NOW - age, template.format(root=root))
+def test_a_released_supervisor_is_waited_for_before_reporting_a_leak(monkeypatch, tmp_path):
+    replies = iter([None, 0])
+    owner = SimpleNamespace(pid=42, poll=lambda: next(replies, 0))
+    child = daemon_guard.Started('supervisor', owner)
+    child.state = tmp_path / 'node'
+
+    @contextmanager
+    def watching():
+        yield [child]
+
+    monkeypatch.setattr(daemon_guard, 'watching', watching)
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: False)
+    fixture = daemon_guard.daemons_stop_with_the_test.__wrapped__()
+    next(fixture)
+    with pytest.raises(StopIteration):
+        next(fixture)
 
 
-def stale(rows, *, owners=None, gone=(), roots=(TMP,)):
-    """The stale daemons of ``rows``; ``owners`` maps a pid to the process its environment names."""
-    readers = testreap.Readers(gone=lambda pid, started: pid in gone, owner_of=lambda pid: (owners or {}).get(pid))
-    return testreap.stale_daemons(rows, roots, now=NOW, readers=readers)
+def test_a_running_supervisor_is_reported_when_it_still_holds_its_lock(monkeypatch, tmp_path):
+    owner = SimpleNamespace(pid=42, poll=lambda: None)
+    child = daemon_guard.Started('supervisor', owner)
+    child.state = tmp_path / 'node'
+
+    @contextmanager
+    def watching():
+        yield [child]
+
+    monkeypatch.setattr(daemon_guard, 'watching', watching)
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: True)
+    fixture = daemon_guard.daemons_stop_with_the_test.__wrapped__()
+    next(fixture)
+    with pytest.raises(pytest.fail.Exception, match='42'):
+        next(fixture)
 
 
-def test_a_daemon_is_stale_once_the_process_its_environment_names_has_gone_however_young_it_is():
-    table = [daemon_row(11, f"{TMP}/pytest-3/popen-gw1/t0/traind"), daemon_row(12, f"{TMP}/pytest-3/popen-gw2/t0/traind")]
-    assert stale(table, owners={11: 500, 12: 501}, gone={500}) == [11]
-    assert stale(table, owners={11: 500, 12: 501}) == []
-
-
-def test_a_daemon_that_names_no_owner_is_stale_when_old_and_orphaned_and_not_before():
-    table = [daemon_row(11, f"{TMP}/pytest-3/a/traind", age=OLD), daemon_row(12, f"{TMP}/pytest-3/b/traind", age=60.0),
-             daemon_row(13, f"{TMP}/pytest-3/c/traind", age=OLD, parent=700), daemon_row(14, f"{TMP}/pytest-3/d/traind", age=OLD, parent=701)]
-    assert stale(table, gone={700}) == [11, 13]
-
-
-def test_only_a_daemon_with_a_root_under_the_test_folder_is_ever_stale():
-    table = [daemon_row(11, "/Users/someone/.poolhouse/traind", age=OLD), daemon_row(12, "/private/var/folders/x/T/elsewhere/traind", age=OLD),
-             daemon_row(13, f"{TMP}/pytest-3/a/traind", age=OLD)]
-    assert stale(table, owners={11: 500, 12: 500, 13: 500}, gone={500}) == [13]
-
-
-def test_only_python_running_the_daemon_module_is_a_daemon():
-    other = [Proc(5, 1, NOW - OLD, f"/usr/bin/perl -m poolhouse.cli.daemon --root {TMP}/pytest-3/a/traind"),
-             Proc(6, 1, NOW - OLD, f"/bin/zsh -c grep 'poolhouse.cli.daemon --root {TMP}/pytest-3/a/traind' log"),
-             Proc(7, 1, NOW - OLD, f"/usr/bin/python3 -m poolhouse.cli.daemon_other --root {TMP}/pytest-3/a/traind")]
-    assert stale(other, owners={5: 500, 6: 500, 7: 500}, gone={500}) == []
-
-
-def stand_in_daemon(root: Path, owner: int, fake: Path) -> subprocess.Popen:
-    """A process with the command line of a daemon, running a module that sleeps."""
-    (fake / "poolhouse" / "cli").mkdir(parents=True, exist_ok=True)
-    (fake / "poolhouse" / "__init__.py").write_text("")
-    (fake / "poolhouse" / "cli" / "__init__.py").write_text("")
-    (fake / "poolhouse" / "cli" / "daemon.py").write_text("import time\ntime.sleep(120)\n")
-    root.mkdir(parents=True, exist_ok=True)
-    child = subprocess.Popen([sys.executable, "-m", "poolhouse.cli.daemon", "--port", "6100", "--root", str(root)],
-                             env={**os.environ, "PYTHONPATH": str(fake), node_supervise.PARENT_ENV: str(owner)})
-    return child
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="a venv's python.exe on Windows is a launcher that runs the daemon as its child, so one daemon is listed as two processes and the count is two")
-def test_a_daemon_whose_run_is_gone_is_stopped_and_one_whose_run_is_alive_is_left_alone(tmp_path):
-    mine = Path(tempfile.mkdtemp(prefix="pytest-of-reap", dir=tempfile.gettempdir())).resolve()
-    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-    doomed = stand_in_daemon(mine / "a" / "traind", owner.pid, tmp_path / "a")
-    kept = stand_in_daemon(mine / "b" / "traind", os.getpid(), tmp_path / "b")
-    try:
-        deadline = time.monotonic() + 20
-        while not all(testreap.daemon_environment(p.pid) for p in (doomed, kept)):
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-        owner.kill()
-        owner.wait()
-        said = []
-        assert testreap.reap_daemons((str(mine),), say=said.append) == 1
-        assert doomed.wait(timeout=10) != 0 and kept.poll() is None
-        assert said and "stopped 1" in said[0]
-    finally:
-        for child in (doomed, kept, owner):
-            child.kill()
-            child.wait()
-
-
-def test_a_daemon_outside_the_given_roots_is_not_stopped_even_when_its_run_is_gone(tmp_path):
-    mine = Path(tempfile.mkdtemp(prefix="pytest-of-reap", dir=tempfile.gettempdir())).resolve()
-    owner = subprocess.Popen([sys.executable, "-c", "pass"])
-    owner.wait()
-    bystander = stand_in_daemon(mine / "a" / "traind", owner.pid, tmp_path)
-    try:
-        deadline = time.monotonic() + 20
-        while not testreap.daemon_environment(bystander.pid):
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-        assert testreap.reap_daemons((str(mine / "elsewhere"),)) == 0
-        assert bystander.poll() is None
-    finally:
-        bystander.kill()
-        bystander.wait()
+def test_a_supervisor_that_does_not_exit_after_releasing_its_lock_is_reported(monkeypatch, tmp_path):
+    owner = SimpleNamespace(pid=42, poll=lambda: None)
+    child = daemon_guard.Started('supervisor', owner, tmp_path / 'node')
+    ticks = iter([0, node_launch.STOP_WAIT_S + 1])
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: False)
+    monkeypatch.setattr(daemon_guard, 'time', SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _delay: None))
+    assert daemon_guard.remaining_supervisors([child]) == [42]
 
 
 def test_a_daemon_a_test_starts_is_stopped_with_its_children_when_the_test_ends(tmp_path, monkeypatch):
@@ -134,7 +79,7 @@ def test_a_daemon_a_test_starts_is_stopped_with_its_children_when_the_test_ends(
             time.sleep(0.05)
         child = int(grandchild.read_text())
         assert psutil.pid_exists(ran.pid) and psutil.pid_exists(child)
-        assert started == [ran.pid]
+        assert [child.pid for child in started] == [ran.pid]
     for pid in (ran.pid, child):
         assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
 
@@ -143,3 +88,91 @@ def test_a_process_that_is_not_the_daemon_module_is_not_tracked(tmp_path):
     with daemon_guard.watching() as started:
         jobs.detach("platform", [], log=tmp_path / "other.log")
         assert started == []
+
+
+def test_a_daemon_is_tracked_by_its_process_handle(tmp_path, monkeypatch):
+    fake = tmp_path / "fake"
+    (fake / "poolhouse" / "cli").mkdir(parents=True)
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "cli" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "cli" / "daemon.py").write_text("import time; time.sleep(120)")
+    monkeypatch.setenv("PYTHONPATH", str(fake))
+    monkeypatch.setattr(jobs.runtime, "available", lambda: None)
+    monkeypatch.setattr(jobs.runtime, "python", lambda: sys.executable)
+    with daemon_guard.watching() as started:
+        ran = jobs.detach("poolhouse.cli.daemon", [], log=tmp_path / "daemon.log")
+        assert started[0].pid == ran.pid
+        assert isinstance(started[0].process, subprocess.Popen)
+
+
+def test_a_supervisor_is_tracked_and_stopped_by_its_process_handle(tmp_path, monkeypatch):
+    fake = tmp_path / "fake"
+    (fake / "poolhouse").mkdir(parents=True)
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "node_launch.py").write_text("import time; time.sleep(120)")
+    monkeypatch.setenv("PYTHONPATH", str(fake))
+    monkeypatch.setattr(jobs.runtime, "available", lambda: None)
+    monkeypatch.setattr(jobs.runtime, "python", lambda: sys.executable)
+    with daemon_guard.watching() as started:
+        ran = jobs.detach("poolhouse.node_launch", ["supervise"], log=tmp_path / "node.log")
+        try:
+            assert started[0].pid == ran.pid and started[0].kind == 'supervisor'
+            assert isinstance(started[0].process, subprocess.Popen)
+        finally:
+            if not started:
+                ran.process.terminate()
+                ran.process.wait()
+    assert not psutil.pid_exists(ran.pid)
+
+
+def live_process(process):
+    try:
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def check_job_descendant(tmp_path, monkeypatch, *, stop):
+    fake = tmp_path / 'fake'
+    (fake / 'poolhouse' / 'cli').mkdir(parents=True)
+    (fake / 'poolhouse' / '__init__.py').write_text('')
+    (fake / 'poolhouse' / 'cli' / '__init__.py').write_text('')
+    (fake / 'poolhouse' / 'cli' / 'daemon.py').write_text(
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n"
+        + ("time.sleep(120)\n" if stop else ""))
+    monkeypatch.setenv('PYTHONPATH', str(fake))
+    monkeypatch.setattr(jobs.runtime, 'available', lambda: None)
+    monkeypatch.setattr(jobs.runtime, 'python', lambda: sys.executable)
+    marker = tmp_path / 'child'
+    descendant = None
+    try:
+        with daemon_guard.watching():
+            ran = jobs.detach('poolhouse.cli.daemon', [str(marker)], log=tmp_path / 'daemon.log', kind='daemon', home=tmp_path)
+            deadline = time.monotonic() + 20
+            while not marker.exists() or not marker.read_text():
+                assert time.monotonic() < deadline
+                time.sleep(.01)
+            descendant = psutil.Process(int(marker.read_text()))
+            if stop:
+                assert jobs.stop('daemon', home=tmp_path, wait=5) == 0
+            else:
+                while not jobs.ended(ran.pid):
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
+        deadline = time.monotonic() + 5
+        while live_process(descendant) and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert not live_process(descendant)
+    finally:
+        if descendant is not None and live_process(descendant):
+            descendant.kill()
+
+
+def test_checking_a_finished_job_keeps_ownership_of_its_descendant(tmp_path, monkeypatch):
+    check_job_descendant(tmp_path, monkeypatch, stop=False)
+
+
+def test_stopping_a_recorded_job_keeps_ownership_of_its_descendant(tmp_path, monkeypatch):
+    check_job_descendant(tmp_path, monkeypatch, stop=True)

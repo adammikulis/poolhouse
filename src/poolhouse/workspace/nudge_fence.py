@@ -22,14 +22,18 @@ _TAG = re.compile(r"<(\s*/?\s*)untrusted", re.I)
 _NAME = re.compile(r"[^A-Za-z0-9._/-]")
 
 
+_OWNER = re.compile(r"[\[\uff3b](?=\s*from\s+(?:(?:your|the)\s+owner|poolhouse))", re.IGNORECASE)
+
+
 def clean(text: object) -> str:
     """``text`` without terminal escapes, control, zero-width and bidirectional characters, with
-    one kind of line break and no closing or opening `untrusted` tag."""
+    one kind of line break, no closing or opening `untrusted` tag and no imitation of the owner's label (`lead_bridge.FROM_OWNER`)."""
     value = _OSC.sub("", str(text))
     value = _ESC.sub("", _CSI.sub("", value))
     value = _CONTROL.sub(" ", _BREAKS.sub("\n", value))
     value = _INVISIBLE.sub("", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
+    value = _OWNER.sub("(", value)
     return _TAG.sub(lambda m: "&lt;" + m.group(1) + "untrusted", value)
 
 

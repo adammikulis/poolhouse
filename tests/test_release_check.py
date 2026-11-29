@@ -18,7 +18,7 @@ from github_support import pull, serve
 from harness_support import bind, environment
 from test_hook_python import installed_runtime
 
-from poolhouse import authority, caller
+from poolhouse import authority, caller, worktreerules
 from poolhouse.board import place
 from poolhouse.workspace import landing, release_check
 
@@ -296,6 +296,26 @@ def test_a_pull_request_into_development_with_a_passed_review_of_its_head_may_be
     assert allowed.returncode == 0, allowed.stderr
 
 
+@pytest.mark.parametrize("around", [
+    "cd {root} && {merge}", "cd '{root}' && {merge} 2>&1", "{merge} > /dev/null 2>&1", "{merge} 2>/dev/null >> merge.log"])
+def test_a_reviewed_merge_keeps_its_cd_and_redirects(merge, pulls, tmp_path, around):
+    pulls(12, merge.head, DEV)
+    command = around.format(root=merge.root, merge=development_merge(merge.head))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    allowed = guard(merge, command, cwd=str(elsewhere) if command.startswith("cd ") else None)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_a_git_bash_drive_is_spelled_as_windows_spells_it_and_the_refusal_names_the_printed_command(merge):
+    native = worktreerules.protected().native
+    assert native("/c/Users/a b/repo", windows=True) == "C:/Users/a b/repo" and native("/d", windows=True) == "D:/"
+    assert native("/cache/x", windows=True) == "/cache/x" and native("/c/Users", windows=False) == "/c/Users"
+    refused = guard(merge, "gh pr merge 12")
+    assert "gh pr merge N --merge --delete-branch --match-head-commit SHA" in refused.stderr, refused.stderr
+    assert len(refused.stderr.strip().splitlines()) == 1, refused.stderr
+
+
 @pytest.mark.parametrize("found", [{}, {"review": "FAILURE"}, {"review": "PENDING"}],
                          ids=["unreviewed", "failed", "pending"])
 def test_the_review_and_checks_of_a_pull_request_into_development_are_left_to_github(merge, pulls, found):
@@ -324,7 +344,9 @@ OTHER_FORMS = [
     "gh pr merge 12 --merge --match-head-commit {sha}; gh pr merge 13 --merge",
     "GH_REPO=other/repo gh pr merge 12 --merge --match-head-commit {sha}",
     "export GH_REPO=other/repo\ngh pr merge 12 --merge --match-head-commit {sha}",
-    "cd /tmp && gh pr merge 12 --merge --match-head-commit {sha}",
+    "cd /tmp ; gh pr merge 12 --merge --match-head-commit {sha}",
+    "cd \"$(gh pr edit 12 --base main)\" && gh pr merge 12 --merge --match-head-commit {sha}",
+    "gh pr merge 12 --merge --match-head-commit {sha} > $(gh pr edit 12 --base main)",
     "gh pr merge 12 --merge --match-head-commit {sha} --body $(gh pr edit 12 --base main)",
 ]
 
@@ -422,6 +444,8 @@ def test_a_subagents_merge_is_not_refused_when_who_issued_it_cannot_be_recorded(
     blocked.write_text("not a folder\n")
     state = {"POOLHOUSE_HOOK_STATE": str(blocked)}
     allowed = guard(merge, development_merge(merge.head), event={"agent_id": "a1b2c3"}, **state)
-    assert allowed.returncode == 0 and "could not be recorded" in allowed.stderr, allowed.stderr
-    refused = guard(merge, "git status", event={"agent_id": "a1b2c3"}, **state)
+    assert allowed.returncode == 0 and "it runs" in allowed.stderr, allowed.stderr
+    refused = guard(merge, "git commit -m x", event={"agent_id": "a1b2c3"}, **state)
     assert refused.returncode == 2 and blocked.name in refused.stderr, refused.stderr
+    ordinary = guard(merge, "git status", event={"agent_id": "a1b2c3"}, **state)
+    assert ordinary.returncode == 0 and "it runs" in ordinary.stderr, ordinary.stderr

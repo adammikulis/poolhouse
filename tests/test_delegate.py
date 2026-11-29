@@ -3,7 +3,7 @@
 The board is a real node on a temporary root. The model side is never faked as a model: `converse` is the one function that
 talks to a served model, and the tests that run a delegate to its end replace it with a function that exercises the bridge
 and says in every word it returns that it is `[CANNED RESPONSE, NOT A MODEL]` (the run with a real model is in the report).
-The run in the confinement is tested in tests/test_delegate_confined.py.
+The run itself is tested in tests/test_delegate_run.py.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from poolhouse import (
     codex,
     coding_policy,
     delegate,
-    delegate_confined,
+    delegate_passes,
     delegate_run,
     delegate_store as store,
     harness,
@@ -371,9 +371,9 @@ def classified(tmp_path, tool, **arguments):
 
 
 def test_a_read_only_delegate_is_permitted_no_shell_and_no_edit_tool_and_the_classifier_lets_it_read_and_reach_its_lead_but_not_edit_or_message(tmp_path):
-    offered = delegate_confined.tools_of(False)
+    offered = delegate_passes.tools_of(False)
     assert offered == ("read", "glob", "grep", "lead_ask", "lead_note")
-    rules = delegate_confined.permissions(offered)
+    rules = delegate_passes.permissions(offered)
     assert rules[0] == {"action": "*", "resource": "*", "effect": "deny"}
     assert rules[1:] == [{"action": each, "resource": "*", "effect": "allow"} for each in offered]
     assert classified(tmp_path, "Read", file_path=str(tmp_path / "a.py")) == "allow"
@@ -462,3 +462,10 @@ def test_a_run_the_sdk_ends_with_a_result_error_keeps_the_text_and_the_usage_tha
     answer = harness.Harness("http://127.0.0.1:1", "m", options={"cli_path": str(script), "cwd": str(tmp_path)}).ask("read")
     assert answer.is_error and "error_max_turns" in answer.why and "[CANNED RESPONSE, NOT A MODEL] half" in answer.text
     assert (answer.spent.turns, answer.spent.input_tokens, answer.spent.output_tokens, answer.spent.subtype) == (4, 40, 9, "error_max_turns")
+
+
+def test_a_local_agents_session_is_named_and_labelled_by_its_own_model_not_its_leads(lead_node):
+    node, lead, project = lead_node
+    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("Qwen3.8-Flash-Next-Q4", "poolhouse-agent"))
+    [child] = [a for a in node.session(lead).agents() if a.name == made.name]
+    assert (made.name.split("-")[0], child.model, child.harness) == ("qwen", "Qwen3.8-Flash-Next-Q4", "poolhouse-agent")

@@ -1,6 +1,4 @@
-"""What the writes of a delegate's run come to (`delegate_refusals.Writes`) when the hook denies one call and lets a later one through, and when a
-tool fails at a path the box holds for a reason of its own.
-"""
+"""What the writes of a delegate's run come to (`delegate_refusals.Writes`) when the hook denies one call and lets a later one through."""
 
 from __future__ import annotations
 
@@ -11,9 +9,7 @@ from poolhouse.delegate_refusals import Writes, writes
 
 @pytest.fixture
 def seen(tmp_path):
-    made = Writes(str(tmp_path))
-    made.within(str(tmp_path))
-    return made
+    return Writes(str(tmp_path))
 
 
 def call(seen, number, what, *, denied=False, status=""):
@@ -50,20 +46,6 @@ def test_an_edit_of_the_same_path_that_completed_takes_a_denied_write_back(seen)
     call(seen, 1, ("Write", {"file_path": "held"}), denied=True)
     call(seen, 2, ("Edit", {"file_path": "held"}), status="completed")
     assert paths(seen) == []
-
-
-@pytest.mark.parametrize(("error", "refused"), [("Could not find oldString in the file", []), ("File not found: settings", []),
-                                                ("EPERM: operation not permitted, open '{path}'", ["settings"]),
-                                                ("Unable to edit settings: it is not UTF-8", []), ("Unable to edit settings", ["settings"]),
-                                                ("Unable to write settings\n\na word from the lead", ["settings"])])
-def test_an_edit_at_a_path_the_box_holds_counts_only_when_its_write_failed(tmp_path, error, refused):
-    seen = Writes(str(tmp_path))
-    seen.within(str(tmp_path), lambda _path: True)
-    arguments = {"path": "settings"}
-    seen.asked("1", "Edit", arguments, False)
-    seen.ran({"id": "1", "tool": "edit", "state": {"status": "error", "input": arguments,
-                                                    "error": error.format(path=tmp_path / "settings")}})
-    assert paths(seen) == refused
 
 
 @pytest.mark.parametrize("command", [

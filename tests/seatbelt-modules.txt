@@ -18,13 +18,7 @@ test_coding_import_boundary.py
 test_coding_routes.py
 test_coding_workspace.py
 test_coding_workspace_resume.py
-test_delegate_cards.py
-test_delegate_confined.py
-test_delegate_grading.py
-test_delegate_record_boxed.py
 test_delegate_record_pinned.py
-test_delegate_review.py
-test_delegate_unsandboxed.py
 test_harness_rails.py
 test_isolation_bounds.py
 test_isolation_capability.py
@@ -82,6 +76,7 @@ test_workspace_local_agent.py
 test_net_browser.py
 test_isolation_test_run.py
 test_isolation_test_nest.py
+test_isolation_test_reads.py
 test_delegate_suite.py
 test_testfarm.py
 test_testfarm_nodes.py

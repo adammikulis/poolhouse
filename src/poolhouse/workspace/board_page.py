@@ -110,12 +110,21 @@ def boards(s: Session) -> dict[str, Any]:
     return {"me": s.name, "view_scope": s.board, "boards": out}
 
 
+LIVE_S = 900.0
+"""How long after it was last heard from an agent still counts as running."""
+
+
 def agents(s: Session) -> dict[str, Any]:
-    """The sessions of the board other than the person's, as the page lists them."""
-    return {"owner_id": s.name, "agents": [
-        {"id": a.name, "role": "human" if a.person else "agent", "device": "", "display_name": describe(a)["display_name"],
-         "session_kind": describe(a)["session_kind"], "parent": a.parent}
-        for a in s.agents()[:200] if a.name != s.name]}
+    """The sessions of the board other than the person's, newest first: ``agents`` has not retired (``live`` says it was heard from lately),
+    ``history`` has."""
+    now = time.time()
+    found = sorted((a for a in s.agents(retired=True) if a.name != s.name), key=lambda a: -a.seen_ms)
+    rows = [{"id": a.name, "role": "human" if a.person else "agent", "device": "", "display_name": describe(a)["display_name"],
+             "session_kind": describe(a)["session_kind"], "parent": a.parent, "model": a.model, "harness": a.harness,
+             "seen": a.seen_ms / 1000, "live": not a.retired and now - a.seen_ms / 1000 <= LIVE_S} for a in found]
+    ended = {a.name for a in found if a.retired}
+    return {"owner_id": s.name, "agents": [r for r in rows if r["id"] not in ended][:200],
+            "history": [r for r in rows if r["id"] in ended][:200]}
 
 
 def _who(s: Session) -> dict[str, Agent]:

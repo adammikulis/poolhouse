@@ -7,14 +7,11 @@ import json
 import os
 import signal
 import socket
-import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import psutil
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +21,6 @@ sys.path.insert(0, str(SCRIPTS))
 import envcheck  # noqa: E402
 import testjobs  # noqa: E402
 import testqueue  # noqa: E402
-import testreap  # noqa: E402
 import testreuse_run as run  # noqa: E402
 import testreuse_store as storage  # noqa: E402
 import testslots  # noqa: E402
@@ -74,106 +70,9 @@ def test_the_job_table_and_the_reuse_store_let_one_process_in_at_a_time(tmp_path
     assert inside.is_set()
 
 
-def ended(pid: int) -> bool:
-    """Whether the process is gone (a process that has exited and is not waited for counts as gone)."""
-    try:
-        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
-    except psutil.NoSuchProcess:
-        return True
-
-
-def test_ending_a_runner_ends_what_it_started(tmp_path):
-    made = tmp_path / "child.pid"
-    program = ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); "
-               f"open({str(made)!r}, 'w').write(str(c.pid)); time.sleep(120)")
-    runner = subprocess.Popen([sys.executable, "-c", program])
-    try:
-        deadline = time.monotonic() + 30
-        while not made.is_file() or not made.read_text():
-            assert time.monotonic() < deadline
-            time.sleep(0.05)
-        child = int(made.read_text())
-        testjobs.end_tree(runner.pid)
-        runner.wait(timeout=30)
-        deadline = time.monotonic() + 10
-        while not ended(child) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert ended(child)
-    finally:
-        runner.kill()
-        runner.wait()
-
-
-def test_a_runner_that_is_gone_is_a_lookup_error_and_not_a_crash():
-    gone = subprocess.Popen([sys.executable, "-c", "pass"])
-    gone.wait()
-    with pytest.raises(ProcessLookupError):
-        testjobs.end_tree(gone.pid)
-
-
-def test_a_runner_is_stopped_the_way_the_platform_stops_one(monkeypatch):
-    seen = []
-    if os.name == "nt":
-        monkeypatch.setattr(testjobs, "end_tree", lambda pid, started=None: seen.append((pid, started)))
-    else:
-        monkeypatch.setattr(os, "kill", lambda pid, number: seen.append((pid, number)))
-    testjobs.stop(4242, 1234.5)
-    assert seen == ([(4242, 1234.5)] if os.name == "nt" else [(4242, signal.SIGTERM)])
-
-
-@pytest.fixture
-def reused_pid(monkeypatch):
-    """Five processes the test starts, one after another, the process table as Windows keeps it, and a `kill` that only writes down whom it
-    would end. The runner started `child`, which started `grandchild`, which started `leaf`. Pid ``stranger`` was the child's before: its
-    parent was an unrelated process of that pid, so it began after the runner and before the child that now has the pid, and Windows
-    still lists it under that pid. Nothing else of the table is faked: psutil walks it and reads every start time from the processes."""
-    sleeping = "import time; time.sleep(120)"
-    started = []
-    for _ in range(5):                  # runner, stranger, child, grandchild, leaf
-        started.append(subprocess.Popen([sys.executable, "-c", sleeping]))
-        time.sleep(0.25)                # a start time differs from the last by more than the clock's tick
-    runner, stranger, child, grandchild, leaf = (one.pid for one in started)
-    table = {runner: 0, child: runner, grandchild: child, leaf: grandchild, stranger: child}
-    killed = []
-    monkeypatch.setattr(psutil, "_ppid_map", lambda: dict(table))
-    monkeypatch.setattr(psutil.Process, "kill", lambda self: killed.append(self.pid))
-    try:
-        yield SimpleNamespace(runner=runner, stranger=stranger, child=child, grandchild=grandchild, leaf=leaf, killed=killed)
-    finally:
-        for one in started:
-            one.kill()
-            one.wait()
-
-
-def test_a_process_that_began_before_its_parent_is_not_taken_for_its_child(reused_pid):
-    top = psutil.Process(reused_pid.runner)
-    assert [found.pid for found in testjobs.tree_below(top)] == [reused_pid.runner, reused_pid.child, reused_pid.grandchild, reused_pid.leaf]
-    assert reused_pid.stranger in {found.pid for found in top.children(recursive=True)}   # what the walk replaced let it in
-
-
-def test_ending_a_tree_ends_only_what_was_started_below_it(reused_pid):
-    testjobs.end_tree(reused_pid.runner, psutil.Process(reused_pid.runner).create_time())
-    assert reused_pid.killed == [reused_pid.leaf, reused_pid.grandchild, reused_pid.child, reused_pid.runner]
-
-
-def test_a_pid_that_is_another_process_now_is_not_ended_nor_is_anything_below_it(reused_pid):
-    with pytest.raises(ProcessLookupError):
-        testjobs.end_tree(reused_pid.runner, psutil.Process(reused_pid.runner).create_time() + 500)
-    assert reused_pid.killed == []
-
-
 def test_the_signals_that_end_a_run_are_the_ones_this_platform_has():
     assert signal.SIGTERM in testjobs.STOP_SIGNALS
     assert all(isinstance(number, signal.Signals) for number in testjobs.STOP_SIGNALS)
-
-
-def test_a_test_process_is_ended_without_a_process_group_where_there_is_none(monkeypatch):
-    sent = []
-    for name in ("getpgid", "killpg"):
-        monkeypatch.delattr(os, name, raising=False)
-    monkeypatch.setattr(os, "kill", lambda pid, number: sent.append((pid, number)))
-    assert testreap.stop(4242) is True
-    assert sent == [(4242, signal.SIGTERM)]
 
 
 def test_the_admission_server_loads_where_python_has_no_unix_sockets(monkeypatch):

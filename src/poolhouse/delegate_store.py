@@ -45,22 +45,22 @@ class Delegate:
     started: float = field(default_factory=time.time)
     permissions: str = ""
     """The tier the lead chose: `read-only`, `guarded` or `yolo`."""
-    sandboxed: bool = True
-    """Whether this computer sandboxes it; without a sandbox it works on the folder itself under its tier's rules."""
     kind: str = ""
     """The kind of task, as the lead named it; empty in a record made before there were kinds."""
-    review_rounds: int = 0
-    """The self-check rounds its work may take before delivery (`delegate_review`); 0 is none, which is also what an older record holds."""
+    review_rounds: int | None = 0
+    """The self-check of its work before delivery (`delegate_review`): 0 is none, None is rounds until one accepts or they make no progress, and a
+    number is the limit the lead named."""
     commit: str = ""
     """The commit the project was at when it was started; empty for a folder that is no git project."""
-    resumes: int = 0
-    """The attempts to continue a pass that something outside its task broke off (`delegate_resume`); 0 is none, which an older record holds."""
+    resumes: int | None = 0
+    """The attempts to continue a pass that something outside its task broke off (`delegate_resume`): 0 is none, None is until they make no
+    progress, and a number is the limit the lead named."""
     branch: str = ""
     """The branch of the worktree it edits, which is then ``workdir`` (`delegate_tree`); empty for one that edits no worktree of its own."""
     card: str = ""
     """The session card it works (`poolhouse.cards`); empty for a delegate of no card."""
     memory: bool = False
-    """Whether it has its project's memory: the `recall` and `remember` tools of a sandboxed one (`delegate_memory`)."""
+    """Whether it has its project's memory: the `recall` and `remember` tools (`delegate_memory`)."""
     recalled: str = ""
     """What its project's memory said at its start, fenced as data and part of its first message; empty when nothing matched."""
 
@@ -110,7 +110,7 @@ def names() -> list[str]:
 
 
 def status(name: str) -> dict[str, Any]:
-    """What the runner last wrote: ``state`` (starting, loading, working, asking, done, partial, unapplied, rejected, failed or stopped),
+    """What the runner last wrote: ``state`` (starting, queued, loading, working, asking, done, partial, unapplied, rejected, failed or stopped),
     ``detail``, ``beat``, ``since`` the state began, the ``phase`` (work, review or fix) and its ``round`` and, once a run has said something, its
     ``turns`` and last ``tool``, what it is doing ``now`` and what the ``model`` server is doing with its request, when it was last ``heard``, its last ``tests``, what it ``spent`` and how many
     ``notices`` its lead was given, the last one ``told``."""

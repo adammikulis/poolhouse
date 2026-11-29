@@ -166,7 +166,7 @@ automatically and at once: nothing prompts, asks a phone or waits.
   `POOLHOUSE_AUTHORITY_FLOOR=person` reads every gate as `person`; it only tightens, and the test suite sets it.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
-  (`poolhouse open`), the release key and the repository's protection settings, and the grants that end another device's place in
+  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, and the grants that end another device's place in
   the pool, change who governs it, widen which devices it counts or release what a scan failed (`person_key.AGENT_REFUSED`).
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
@@ -314,7 +314,7 @@ which, in one line, at once, and do every part that is not blocked.
   defect: it reaches the lead, the requester or the subagent through an existing channel, with the exact fix command. A
   subagent's identity ends when its report is delivered, so a reviewer records its verdict before it reports.
 - **A rule needs a trigger.** A rule, hook, script or gate that nothing calls does not exist. A mechanism is added or
-  relied on only with its trigger named (a hook, a runner step, the heartbeat, session start), checked to be installed
+  relied on only with its trigger named (a hook, a runner step, session start), checked to be installed
   and running, and pinned by a test. A note alone does not stop a repeated mistake: where a mechanical check exists the
   rule says where it lives, and where none does, building it is part of the fix. `tests/test_wiring.py` covers code with
   no caller, not obligations with no trigger.
@@ -535,6 +535,12 @@ the suite result on that branch.
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
+- **No sandbox around a local-model delegate or card.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse-delegate` run and a card run, on every
+  platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
+  and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
+  hook refuses what docs/harnesses.md ("A delegate") lists, code that ends processes ends only what the run started, and
+  a stopped, failed or killed run keeps its changes. Work another device sends stays boxed.
 - Managed workers perform only their assigned task and report through their parent; they gain no workspace permissions
   and do not take over publication or the update.
 

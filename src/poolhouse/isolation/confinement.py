@@ -50,7 +50,7 @@ from poolhouse.isolation.grants import Grant
 from poolhouse.isolation.model_bridge import Lease, ModelBridge
 from poolhouse.isolation.notices import HEAD, Notice
 from poolhouse.isolation.ports import PortBridge
-from poolhouse.isolation.profile import Profile, build, search_path
+from poolhouse.isolation.profile import Profile, build, granted_reads, search_path
 from poolhouse.isolation.proof import Proof, Services, run as run_proof
 from poolhouse.isolation.publication import Refusal
 from poolhouse.isolation.refusals import IsolationFailed
@@ -432,7 +432,7 @@ def _services(plan: Plan, session: Session, parts: Parts) -> tuple[ModelBridge, 
     parts.scratch.append(root)
     tests = None
     if plan.policy.writable:   # a session that edits has its test commands run outside the box, on a copy of its stage (`isolation.test_run`)
-        tests = test_run.Runs(str(session.stage.physical))
+        tests = test_run.Runs(str(session.stage.physical), reads=(*session.reads, *granted_reads(plan.grants)))   # what its box reads
         parts.stack.append(tests)
     bridge = SessionBridge(Handlers(decide, plan.workspace, activity.record, _events, plan.verbs, tests), Terms(plan.lease.window), root=root,
                            admit=parts.admission)
