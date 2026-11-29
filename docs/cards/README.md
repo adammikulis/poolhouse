@@ -2,7 +2,8 @@
 
 A card is one session of one row of [HANDOFF.md](../../HANDOFF.md), written for the local model (Qwen3.8-Flash-Next, run by `poolhouse-delegate`).
 HANDOFF.md stays the only backlog: a card has no priority and no state of its own. Its place is its row's (tier, row, `step`), and the change that
-lands it deletes it. Where each run stands is kept under Poolhouse's state, and the app shows it under Delegates.
+lands it deletes it. Where each run stands is kept under Poolhouse's state, and the app shows it under Delegates. How one queue feeds every member
+of the pool, with one claim for each card: [design-pool-cards.md](../design-pool-cards.md).
 
 ## A card file, `docs/cards/ID.toml`
 
