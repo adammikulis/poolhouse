@@ -27,7 +27,7 @@ def native_cli() -> None:
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 4}}), flush=True)
 
 
-def fixture_worker(root, cid, conversation, prompt, communication) -> None:
+def fixture_worker(root, cid, conversation, prompt, execution) -> None:
     """PLUMBING ONLY: the turn worker with the model leasing and the board stood in for by the visibly marked plumbing server (`CANNED-NOT-A-MODEL`)
     and the fixture program above. The confinement the turn runs in is real: the stage, the bridges, the proof and the Seatbelt are the launcher's own.
     This process is spawned, so the parent's monkeypatch does not reach it."""
@@ -72,7 +72,7 @@ def fixture_worker(root, cid, conversation, prompt, communication) -> None:
         finally:
             session.revoke()
     coding.launch_coding_agent = launch
-    worker(root, cid, conversation, prompt, communication)
+    worker(root, cid, conversation, prompt, execution)
 
 
 if __name__ == "__main__":

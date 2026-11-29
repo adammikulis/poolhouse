@@ -33,10 +33,9 @@
 (function () {
   const M = window.fleetModel, el = M.el;
   const GROUPS = [
-    {id:"conversations", title:"Conversations", color:"pink", icon:"chat", pages:[["Model chats","chat"],["Team channels","board"]]},
+    {id:"conversations", title:"Chats and work", color:"pink", icon:"chat", pages:[["Model chats","chat"],["Team channels","board"],["Tasks","tasks"],["Agents","delegates"],["Projects","projects"],["Tools","tools"],["Graph","knowledge"],["Activity","history"]]},
     {id:"studio", title:"Studio", color:"orange", icon:"studio", pages:[["Canvas","studio"],["Training","training"],["Gym","gym"],["Evaluation","benchmarks"],["Datasets","data"]]},
     {id:"models", title:"Models", color:"orange", icon:"models", pages:[["Models","models"]]},
-    {id:"work", title:"Work", color:"yellow", icon:"work", pages:[["Tasks","tasks"],["Delegates","delegates"],["Projects","projects"],["Tools","tools"],["Graph","knowledge"],["Activity","history"]]},
     {id:"pool", title:"Pool", color:"cyan", icon:"pool", pages:[["Devices","pool"],["Capacity","fit"]]},
   ];
   const ICONS = {
@@ -137,7 +136,7 @@
         const key=this.remembered[g.id]||g.pages.find(here)[1];
         return el("a",{class:`rail-link${active===g?" on":""}`,href:`#${key}`,"data-workspace":g.id,
           "data-color":g.color,"aria-label":word(g.title),"aria-current":active===g?"page":null,title:word(g.title),
-          onclick:e=>{e.preventDefault();M.go(key);}},icon(g.icon),el("span",{},g.id === "conversations" ? "Chats" : word(g.title)));
+          onclick:e=>{e.preventDefault();M.go(key);}},icon(g.icon),el("span",{},g.id === "conversations" ? "Chats & work" : word(g.title)));
       }));
       const settings=this.querySelector("#nav-settings");
       settings.classList.toggle("on",route==="settings");

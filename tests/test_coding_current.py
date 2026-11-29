@@ -21,9 +21,8 @@ def coding(tmp_path):
 
 def test_raw_project_path_does_not_establish_registered_coding_scope(tmp_path):
     store = Conversations(tmp_path / "chat")
-    conversation = store.start(settings={"harness": "pi", "project": str(tmp_path)})
-    with pytest.raises(ValueError, match="registered project"):
-        store.coding_state(conversation.id)
+    with pytest.raises(ValueError, match="unknown conversation setting"):
+        store.start(settings={"harness": "pi", "project": str(tmp_path)})
 
 
 @pytest.mark.parametrize("field,value", [("model", "other"), ("permissions", "yolo"),
@@ -108,7 +107,7 @@ def test_turn_receipt_preserves_durable_workspace_and_tool_results(coding, monke
     monkeypatch.setattr(coding_turns.coding, "launch_coding_agent", lambda *args, **kwargs: 0)
     manager = coding_turns.Manager(store)
     monkeypatch.setattr(manager, "_parent", lambda project: "test-parent")
-    manager._run(coding_turns.Turn(conversation.id), conversation, "inspect the code")
+    manager._run(coding_turns.Turn(conversation.id), conversation, "inspect the code", str(store.root.parent))
     with graph.opened(store.root) as transaction:
         saved = transaction.get_doc(f"coding:{conversation.id}")
     assert {key: saved[key] for key in retained} == retained

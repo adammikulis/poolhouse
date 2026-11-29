@@ -16,9 +16,9 @@ pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 @pytest.fixture
 def sessions(tmp_path):
     store = Conversations(tmp_path / "chat")
-    first = store.start(model="model-a", settings={"harness": "pi", "project": str(tmp_path / "first"),
+    first = store.start(model="model-a", settings={"harness": "pi", "project_id": "a" * 32,
                                                   "permissions": "guarded"})
-    second = store.start(model="model-a", settings={"harness": "pi", "project": str(tmp_path / "second"),
+    second = store.start(model="model-a", settings={"harness": "pi", "project_id": "b" * 32,
                                                    "permissions": "read-only", "execution_mode": "plan"})
     return store, first, second
 
@@ -31,7 +31,7 @@ def test_each_session_keeps_independent_scope_permissions_and_mode(sessions):
     assert again.get(first.id).settings["permissions"] == "yolo"
     other = again.get(second.id)
     assert other.policy_revision == 0 and other.settings == second.settings
-    assert other.settings["project"] != changed.settings["project"]
+    assert other.settings["project_id"] != changed.settings["project_id"]
 
 
 @pytest.mark.parametrize("revision", [None, True, False, -1, 1, "0", 0.0])
@@ -39,7 +39,7 @@ def test_stale_or_coerced_revision_cannot_change_any_security_or_model_setting(s
     store, first, _ = sessions
     with pytest.raises(ValueError, match="session changed"):
         store.update(first.id, model="replacement", title="replacement",
-                     settings={"permissions": "yolo", "execution_mode": "execute", "project": "/unselected"},
+                     settings={"permissions": "yolo", "execution_mode": "execute", "project_id": "c" * 32},
                      expected_revision=revision)
     assert store.get(first.id).public() == first.public()
 
