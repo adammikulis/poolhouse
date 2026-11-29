@@ -3,11 +3,58 @@
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 import daemon_guard
 import psutil
+import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, node_launch
+
+
+def test_a_released_supervisor_is_waited_for_before_reporting_a_leak(monkeypatch, tmp_path):
+    replies = iter([None, 0])
+    owner = SimpleNamespace(pid=42, poll=lambda: next(replies, 0))
+    child = daemon_guard.Started('supervisor', owner)
+    child.state = tmp_path / 'node'
+
+    @contextmanager
+    def watching():
+        yield [child]
+
+    monkeypatch.setattr(daemon_guard, 'watching', watching)
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: False)
+    fixture = daemon_guard.daemons_stop_with_the_test.__wrapped__()
+    next(fixture)
+    with pytest.raises(StopIteration):
+        next(fixture)
+
+
+def test_a_running_supervisor_is_reported_when_it_still_holds_its_lock(monkeypatch, tmp_path):
+    owner = SimpleNamespace(pid=42, poll=lambda: None)
+    child = daemon_guard.Started('supervisor', owner)
+    child.state = tmp_path / 'node'
+
+    @contextmanager
+    def watching():
+        yield [child]
+
+    monkeypatch.setattr(daemon_guard, 'watching', watching)
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: True)
+    fixture = daemon_guard.daemons_stop_with_the_test.__wrapped__()
+    next(fixture)
+    with pytest.raises(pytest.fail.Exception, match='42'):
+        next(fixture)
+
+
+def test_a_supervisor_that_does_not_exit_after_releasing_its_lock_is_reported(monkeypatch, tmp_path):
+    owner = SimpleNamespace(pid=42, poll=lambda: None)
+    child = daemon_guard.Started('supervisor', owner, tmp_path / 'node')
+    ticks = iter([0, node_launch.STOP_WAIT_S + 1])
+    monkeypatch.setattr(node_launch, 'supervised', lambda state: False)
+    monkeypatch.setattr(daemon_guard, 'time', SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _delay: None))
+    assert daemon_guard.remaining_supervisors([child]) == [42]
 
 
 def test_a_daemon_a_test_starts_is_stopped_with_its_children_when_the_test_ends(tmp_path, monkeypatch):

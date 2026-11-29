@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from poolhouse import owned_process
+from poolhouse import node_launch, owned_process
 
 
 @dataclass
 class Started:
     kind: str
     owner: Any
+    state: Path | None = None
 
     @property
     def pid(self):
@@ -43,6 +46,28 @@ def kind(command: list[str]) -> str:
     return ''
 
 
+def supervisor_state(command: list[str]) -> Path | None:
+    try:
+        return Path(command[command.index('--state') + 1])
+    except (ValueError, IndexError):
+        return None
+
+
+def remaining_supervisors(started: list[Started]) -> list[int]:
+    left = []
+    for child in started:
+        if child.kind != 'supervisor' or not child.running():
+            continue
+        if child.state is not None:
+            deadline = time.monotonic() + node_launch.STOP_WAIT_S
+            while (child.running() and not node_launch.supervised(child.state)
+                   and time.monotonic() < deadline):
+                time.sleep(.02)
+        if child.running():
+            left.append(child.pid)
+    return left
+
+
 class _Spawns:
     def __init__(self, started: list[Started]) -> None:
         self._started = started
@@ -55,7 +80,7 @@ class _Spawns:
             return subprocess.Popen(command, *args, **kwargs)
         kwargs.pop('start_new_session', None)
         owner = owned_process.start(command, *args, **kwargs)
-        self._started.append(Started(name, owner))
+        self._started.append(Started(name, owner, supervisor_state(command) if name == 'supervisor' else None))
         return owner
 
 
@@ -91,6 +116,6 @@ def daemons_stop_with_the_test():
     """Stop each daemon started by the test."""
     with watching() as started:
         yield started
-        left = [child.pid for child in started if child.kind == 'supervisor' and child.running()]
+        left = remaining_supervisors(started)
     if left:
         pytest.fail('node supervisors left running by tests: ' + ', '.join(str(pid) for pid in left), pytrace=False)

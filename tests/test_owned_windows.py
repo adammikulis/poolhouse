@@ -7,10 +7,59 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires a Windows job object')
+def test_a_supervisor_finishing_after_releasing_its_lock_is_not_reported_as_leaked(tmp_path, monkeypatch):
+    import daemon_guard
+
+    from poolhouse import node_launch, owned_process
+
+    state = tmp_path / 'node'
+    state.mkdir()
+    ready, release, released = (tmp_path / name for name in ('ready', 'release', 'released'))
+    script = (
+        'import pathlib,sys,time\n'
+        'from poolhouse.lock import only_one\n'
+        'state,ready,release,released=map(pathlib.Path,sys.argv[1:])\n'
+        'with only_one(state / "supervisor.lock", note="node supervisor"):\n'
+        ' ready.touch()\n'
+        ' while not release.exists(): time.sleep(.01)\n'
+        'released.touch()\n'
+        'time.sleep(2)\n'
+    )
+    owner = owned_process.start([sys.executable, '-c', script, str(state), str(ready), str(release), str(released)],
+                                env={**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'src')})
+    try:
+        deadline = time.monotonic() + 20
+        while not ready.exists():
+            assert owner.poll() is None and time.monotonic() < deadline
+            time.sleep(.01)
+        assert node_launch.supervised(state)
+        release.touch()
+        while not released.exists():
+            assert owner.poll() is None and time.monotonic() < deadline
+            time.sleep(.01)
+        assert owner.poll() is None and not node_launch.supervised(state)
+        child = daemon_guard.Started('supervisor', owner, state)
+
+        @contextmanager
+        def watching():
+            yield [child]
+
+        monkeypatch.setattr(daemon_guard, 'watching', watching)
+        fixture = daemon_guard.daemons_stop_with_the_test.__wrapped__()
+        next(fixture)
+        with pytest.raises(StopIteration):
+            next(fixture)
+        assert owner.poll() == 0
+    finally:
+        owner.cancel()
 
 
 def intercepted_launch(self):
