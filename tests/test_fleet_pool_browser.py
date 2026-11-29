@@ -63,3 +63,26 @@ def test_benchmark_rejection_and_stop_error_are_visible(pool_page):
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors
+
+
+def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page, tmp_path):
+    from playwright.sync_api import expect
+
+    answer = pool_answer('governed')
+    member = answer['pool']['members'][0]
+    member['name'] = 'Display name'
+    member['fingerprint'] = 'a' * 64
+    page, errors = pool_page({'/ui/pool': answer})
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    page.get_by_text('Pool connections & joining', exact=True).click()
+    page.get_by_text('Fingerprint', exact=True).click()
+    expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
+    page.get_by_role('button', name='Copy fingerprint').click()
+    expect(page.locator('.device-fingerprint [role=status]')).to_have_text('Copied')
+    page.screenshot(path=str(tmp_path / 'pool-fingerprint.png'))
+    assert page.evaluate('navigator.clipboard.readText()') == 'a' * 64
+    page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('unavailable')); }")
+    page.get_by_role('button', name='Copy fingerprint').click()
+    expect(page.locator('.device-fingerprint [role=status]')).to_have_text('Select the fingerprint to copy it.')
+    expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
+    assert not errors
