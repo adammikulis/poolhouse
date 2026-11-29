@@ -24,6 +24,7 @@ A row's sessions for the local model are cards in [docs/cards](docs/cards/README
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server beside a running one and assumes 4 characters a token (this tokenizer gives ~2.8), so its 245,000 step exceeds 262,144: reuse the server, take lengths from it, with tests | `src/poolhouse/serve/strata/proof.py` |
 | 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
 | 14 | `poolhouse-delegate` on native Windows | `os.getuid` in `validate_storage` (fix written, uncommitted); `whoami` needs a runtime past 908117b; no Windows job object confines a delegate's processes. Open: one delegated task answered and its tests run | `activity/source_snapshot.py`, `windows_private.py` |
+| 15 | A Mac node cannot dial a Windows node that dials it | The Mac node's dial to the Windows device fails with `io: No route to host (os error 65)` while `nc` from a Mac shell connects and `poolhouse-node permission` reports Local Network access granted from the shell: likely the node process's own macOS Local Network grant after a rebuild. Find which program holds the grant, make the node report a missing grant by name, with a test | `poolhouse-node permission`, `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (active)
 
