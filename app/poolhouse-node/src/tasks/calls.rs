@@ -423,6 +423,7 @@ fn block(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
         return invalid("only an active task may be blocked");
     }
     let mut body = step("block", &t);
+    body.insert("lease".into(), json!(t.lease.as_ref().map(|l| l.id.as_str()).unwrap_or("")));
     body.insert("reason".into(), json!(text(p, "reason")));
     body.insert("kind".into(), json!(kind));
     write(node, board, &actor, body)?;
@@ -455,6 +456,7 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
         return denied("task retry budget exhausted");
     }
     let mut body = step("ready", &t);
+    body.insert("lease".into(), json!(t.lease.as_ref().map(|l| l.id.as_str()).unwrap_or("")));
     body.insert("reason".into(), json!(text(p, "reason")));
     body.insert("expired".into(), json!(expired));
     write(node, board, &actor, body)?;
