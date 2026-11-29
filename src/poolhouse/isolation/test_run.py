@@ -33,7 +33,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import home as state_home, platform, procscan
+from poolhouse import files, home as state_home, platform, procscan
 from poolhouse.isolation import test_fence
 from poolhouse.isolation.environment import SHELL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
@@ -203,7 +203,7 @@ def _named(copy: Path, origin: str) -> None:
     if not _real(copy / ".git", stat.S_IFDIR):
         return
     if os.path.lexists(config) and not _real(config, stat.S_IFREG):
-        os.unlink(config)
+        config.unlink()
     with _git_of(copy) as env:
         clean = env or {"PATH": os.environ.get("PATH", os.defpath), "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
         subprocess.run(["git", "config", "--file", str(config), "remote.origin.url", origin], check=True, capture_output=True, timeout=60,
@@ -307,10 +307,7 @@ class Runs:
     def _keep(self) -> None:
         """Write what the sweep of this launch, should it die, ends and removes: when the runs began, their folder and every run's tag."""
         held = {"began": self.began, "root": str(self.root), "tags": [each.tag for each in self.fences]}
-        kept = self.logs / f"{self.marker}.{LIVE}"
-        partial = kept.with_suffix(".partial")
-        partial.write_text(json.dumps(held), encoding="utf-8")
-        partial.replace(kept)
+        files.write_json(self.logs / f"{self.marker}.{LIVE}", held, indent=None)
 
     def since(self, count: int) -> list[Ran]:
         """The runs made after the first ``count``."""
@@ -323,7 +320,7 @@ class Runs:
         with self._lock:
             self._count += 1
             folder = self.root / str(self._count)
-        os.mkdir(folder, 0o700)
+        folder.mkdir(mode=0o700)   # never one that is there
         copy = folder / "copy"
         try:
             subprocess.run([*COPY, str(self.stage), str(copy)], check=True, capture_output=True, timeout=600)

@@ -1,20 +1,13 @@
 """The fence of a test run the launcher makes outside a confined session's box (`isolation.test_run`): its environment and Seatbelt profile.
 
 A box cannot nest a sandbox, bind a loopback port or reach a test node, so the session's tests run outside it, fenced, each run in a folder of its
-own (`Fence`): no credential file or keychain service is read, nothing is written outside that folder (its copy, home, state and Rust build folder),
-the run's temporary folder, the test broker's, the shader caches, the two files of the machine-wide Seatbelt log lock and names carrying the run's
-tag in the shared temporary folder (`isolation.test_site`), no connection leaves this computer, a Unix socket is reached only in the run's own
-folders (`_sockets`), no preference or pasteboard is written, no process outside the run's sandbox but its own children is signalled, the system
-is not asked to start a program outside the fence (`WAYS_OUT`) and the GPU is not refused. The environment is an allow-list (`PASSED`) with a
-home of the run's own. All else is allowed. ``ps``, which the system installs to run as root and so refuses to any sandbox, runs outside it
-(`LISTS`).
+own (`Fence`). `refusals` says what is refused: credentials, writes outside the run's folders, other computers, Unix sockets outside the run,
+preferences, the pasteboard, signals outside the run and programs started outside the fence (`WAYS_OUT`); all else is allowed, the GPU among
+it. The environment is an allow-list (`PASSED`). ``ps``, which only runs as root, runs outside the fence (`LISTS`).
 
 macOS cannot apply a sandbox inside one, so a run is given a ``sandbox-exec`` of its own (`isolation.test_nest`): the one program the profile
 lets start outside it, which applies what it is asked for with every refusal here written after it. Tests that apply sandboxes therefore run
 fenced like the rest.
-
-Seatbelt reads ``localhost`` of a local address as the wildcard one too (checked on 26.6: a rule allowing a bind to ``localhost:*`` allows one
-to ``0.0.0.0``), so a bind on every interface is not refused here; outbound connections to other computers are.
 """
 
 from __future__ import annotations
@@ -280,7 +273,8 @@ def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
             # a process of the run's own sandbox, or one it started into a sandbox of a test's (`test_nest`): never another of the account
             "(deny signal (require-all (require-not (target same-sandbox)) (require-not (target children))))",
             *PORTS,
-            # one rule that only refuses: the filters in the other order refuse this computer too (checked on 26.6)
+            # one rule that only refuses: the filters in the other order refuse this computer too (checked on 26.6). A bind to every
+            # interface is not refused: Seatbelt reads localhost of a local address as the wildcard one too (checked on 26.6)
             '(deny network-outbound (require-all (require-not (remote ip "localhost:*")) (remote ip "*:*")))',
             _sockets(fence, writes)]
 
