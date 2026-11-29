@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import threading
@@ -15,6 +16,7 @@ from poolhouse.studio.contracts import _finite, _parameters
 from poolhouse.studio.model_lineage import bind_model_base
 from poolhouse.studio.store import Conflict, StudioStore, digest
 
+from . import member_watch
 from .managed_compute import process_environment
 from .studio_references import validate_models
 from .studio_transfer import TransferStore
@@ -112,7 +114,9 @@ class DeviceExecutions:
                    "implementation": request["implementation"],
                    "command_digest": digest(command), "created_at": time.time()}
             self.store.put("execution", row)
-            self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"])
+            job = self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"])
+            member_watch.dispatched(getattr(self.ui, "pool", None), source.partition(":")[0], self.ui.runner, job,
+                                    json.dumps(node, default=str))
             row["state"] = "queued"
             self.store.put("execution", row)
             return self._public(row)

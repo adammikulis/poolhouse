@@ -37,6 +37,7 @@ from . import (
     callers,
     commands,
     device_auth,
+    member_watch,
     projects as project_routes,
     studio_device_routes,
     studio_library,
@@ -631,6 +632,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                         argv = shlex.split(argv)
                     job = runner.label(runner.submit(req.get("name", ""), command(argv or []),
                                                      str(files_root)), submitter(self))
+                    member_watch.sent(self, roster, runner, job)
                 except (DaemonError, ValueError) as e:
                     self._send(400, {"error": str(e)})
                     return
@@ -642,6 +644,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     return
                 try:
                     job = bench.submit(BenchJob.from_request(self._object(body)))
+                    member_watch.sent(self, roster, None, job, body.decode("utf-8", "replace"))
                 except Refused as e:
                     self._send(409, {"error": str(e), "refused": e.kind})
                     return
