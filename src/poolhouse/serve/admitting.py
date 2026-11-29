@@ -24,7 +24,7 @@ from poolhouse import leasetable
 from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.node_health import Refused
-from poolhouse.ownership import recorded_servers
+from poolhouse.ownership import recorded_servers, same_process
 from poolhouse.serve import admission, engines, inuse, ledger, node_memory, unmanaged
 from poolhouse.serve.backend import Lease, ServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.events import Event, emit
@@ -146,6 +146,24 @@ class Admitting:
         if entry and entry.get("lease"):
             with contextlib.suppress(Refused, OSError):
                 self.table.release(str(entry["lease"]))
+
+    def _record_of(self, port: int, pid: int | None) -> dict | None:
+        """The record naming ``pid`` as the server on ``port``: this manager's own entry, else the one on file."""
+        found = (self._mine.get(str(port)), self._load().get(str(port)))
+        return next((one for one in found if isinstance(one, dict) and one.get("pid") == pid), None)
+
+    def _proven(self, port: int, pid: int | None) -> int | None:
+        """``pid`` while a record names it as the server on ``port`` and `ownership.same_process` holds for that record, else
+        None: a stored number may be anybody's by now, so only a proven one is signalled."""
+        record = self._record_of(port, pid)
+        return pid if record and same_process(record) else None
+
+    def drop_record(self, port: int, pid: int | None) -> None:
+        """Take the record of ``port`` naming ``pid`` out of this manager and off the file, whoever wrote it. Nothing is signalled."""
+        own = self._mine.get(str(port))
+        if own is not None and own.get("pid") == pid:
+            self._given_back(self._mine.pop(str(port)))
+        self._given_back(ledger.forget(self.state_file, port, pid))
 
     def _stop_leaked(self, records: dict[int, dict], told: Callable[[str], None]) -> bool:
         """Stop every server whose leasing process has gone; whether any was."""

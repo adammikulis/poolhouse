@@ -26,7 +26,7 @@ from poolhouse.serve.backend import ServerInfo, ServerSpec
 from poolhouse.serve.leases import merge_state
 from poolhouse.serve.process import started_at
 
-__all__ = ["STATE_LOCK_S", "entry", "fits", "lock_file", "never_fits", "recorded", "reserving", "save", "taken"]
+__all__ = ["STATE_LOCK_S", "entry", "fits", "forget", "lock_file", "never_fits", "recorded", "reserving", "save", "taken"]
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,18 @@ def save(state: Path, mine: Mapping[str, Mapping[str, Any]], *, holder: str = ""
     with only_one(state.with_suffix(".lock"), wait=True, timeout=STATE_LOCK_S, announce=logger.debug):
         found = read_json(state, {})
         write_json(state, merge_state(found if isinstance(found, dict) else {}, dict(mine), os.getpid(), holder=holder))
+
+
+def forget(state: Path, port: int, pid: int | None) -> dict | None:
+    """Take the record of ``port`` naming ``pid`` off the file, whoever holds it (`save` keeps another live holder's); returns
+    what was taken, or None when the port's record names another process."""
+    with only_one(state.with_suffix(".lock"), wait=True, timeout=STATE_LOCK_S, announce=logger.debug):
+        found = read_json(state, {})
+        for key, one in found.items() if isinstance(found, dict) else ():
+            if isinstance(one, dict) and str(one.get("port", key)) == str(port) and one.get("pid") == pid:
+                write_json(state, {k: v for k, v in found.items() if k != key})
+                return one
+    return None
 
 
 def reserving(state: Path):

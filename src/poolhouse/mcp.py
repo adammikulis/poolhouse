@@ -191,13 +191,13 @@ def checked(fn: Callable[..., Any], arguments: dict[str, Any]) -> None:
 # -- the tools -------------------------------------------------------------------------
 def serve_status(port: int = 8080) -> list[dict[str, Any]]:
     """What is serving on this machine: every recorded server and ``port``, each with its
-    model, context, slots and lease -- what ``poolhouse-serve status`` prints."""
+    model, context, slots, lease and lookup table -- what ``poolhouse-serve status`` prints."""
     records = ops.recorded_servers(ops.lease_file())
     found = []
     for one in sorted({*records, int(port)}):
         snapshot = ops.look(one, records)
         if snapshot is not None:
-            found.append(_plain(snapshot))
+            found.append(_plain(ops.with_table(snapshot, records)))
     return found
 
 
