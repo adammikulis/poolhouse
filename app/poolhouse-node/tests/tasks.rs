@@ -739,9 +739,12 @@ fn run_event_replay_is_idempotent_and_conflicting_payload_is_refused() {
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
-    let mut p = json!({"task": task, "run": run, "event_id": "event-1", "operation": "checkpoint", "payload": {"summary": "Saved"}, "evidence": {}});
+    let mut p = json!({"task": task, "run": run, "event_id": "event-1", "operation": "checkpoint", "payload": {"summary": "Saved"}, "evidence": {"entries":[{"id":"test-entry"}]}});
     let first = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
     assert_eq!(first["status"], "applied");
+    let recorded = get(&mut n, &t.kid.1, &task);
+    assert_eq!(recorded["test_evidence"][0]["receipt_id"], first["receipt_id"]);
+    assert_eq!(recorded["test_evidence"][0]["entries"][0]["id"], "test-entry");
     let second = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
     assert_eq!(second["status"], "duplicate");
     assert_eq!(first["receipt_id"], second["receipt_id"]);
@@ -818,5 +821,32 @@ fn run_capability_refuses_a_service_not_admitted_by_the_node() {
     let a = assign(&mut n, &t, &task);
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
     assert_eq!(code(&req(&mut n, "task_capability", "demo", &t.kid.1,
-        json!({"task":task, "run":run, "requester":"0".repeat(64), "serving":"0".repeat(64)}))), "denied");
+        json!({"task":task, "run":run, "requester":"0".repeat(64), "serving":"0".repeat(64), "model":"qwen3", "context":4096}))), "denied");
+}
+
+#[test]
+fn another_agent_cannot_fabricate_a_stale_run_result() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let event = json!({"task":task,"run":run,"event_id":"forged-1","operation":"checkpoint","payload":{"summary":"Forged"},"evidence":{}});
+    assert_eq!(code(&req(&mut n, "task_event", "demo", &t.other.1, event)), "denied");
+}
+
+#[test]
+fn run_event_refuses_a_released_model_grant() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id":t.model})));
+    let event = json!({"task":task,"run":run,"event_id":"released-1","operation":"checkpoint","payload":{"summary":"Late"},"evidence":{}});
+    let receipt = ok(req(&mut n, "task_event", "demo", &t.kid.1, event));
+    assert_eq!(receipt["status"], "unverified");
+    assert_eq!(get(&mut n, &t.kid.1, &task)["stale_results"][0]["payload"]["summary"], "Late");
 }

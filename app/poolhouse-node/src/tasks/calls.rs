@@ -378,23 +378,37 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     }
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
+    let entries = node.view(board)?;
+    if !entries.iter().any(|e| e.kind == Kind::Task && e.sender == actor && e.fields.get("op").and_then(Value::as_str) == Some("claim")
+        && e.fields.get("task").and_then(Value::as_str) == Some(t.id.as_str()) && e.fields.get("lease").and_then(Value::as_str) == Some(run)) {
+        return denied("the run does not belong to this agent");
+    }
     let envelope = json!({"actor": actor, "board": board, "task": t.id, "run": run, "operation": operation, "payload": payload, "evidence": evidence});
     let hash = crate::fsutil::sha256_hex(crate::row::canonical(&envelope).as_bytes());
-    for entry in node.view(board)?.iter().filter(|e| e.kind == Kind::Task && e.sender == actor && e.fields.get("event_id").and_then(Value::as_str) == Some(event_id)) {
+    for entry in entries.iter().filter(|e| e.kind == Kind::Task && e.sender == actor && e.fields.get("event_id").and_then(Value::as_str) == Some(event_id)) {
         if entry.fields.get("event_hash").and_then(Value::as_str) != Some(hash.as_str()) {
             return invalid("event id was used for a different event");
         }
         return Ok(json!({"status": "duplicate", "disposition": entry.fields.get("event_status"), "event_id": event_id, "receipt_id": entry.id}));
     }
     let current = t.state == WORKING && t.worker == actor && t.lease.as_ref().is_some_and(|l| l.active && l.id == run);
-    let mut body = step(if current { operation } else { "receipt" }, &t);
-    if !current {
+    let allocation = if current {
+        Some(t.lease.as_ref().and_then(|l| assignment(&b, &t, &l.assign)).cloned()
+            .ok_or_else(|| Error::Denied("the run has no assignment".into()))?)
+    } else { None };
+    let allowed = if let Some(a) = &allocation {
+        let within_wall = !t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000);
+        let grant = match grant_live(node, board, &actor, a) { Ok(()) => true, Err(Error::Denied(_)) => false, Err(e) => return Err(e) };
+        within_wall && grant
+    } else { false };
+    let status = if allowed { "applied" } else if current { "unverified" } else { "stale" };
+    let mut body = step(if allowed { operation } else { "receipt" }, &t);
+    if !allowed {
         body.insert("event_operation".into(), json!(operation));
         body.insert("event_payload".into(), json!(payload));
     }
-    if current {
-        let allocation = t.lease.as_ref().and_then(|l| assignment(&b, &t, &l.assign)).cloned()
-            .ok_or_else(|| Error::Denied("the run has no assignment".into()))?;
+    if allowed {
+        let allocation = allocation.as_ref().unwrap();
         let allowed: &[&str] = match operation {
             "checkpoint" => &["summary", "progress", "commit", "environment"],
             "submit" => &["artifacts", "checks", "usage", "summary", "provenance"],
@@ -417,12 +431,12 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     body.insert("lease".into(), json!(run));
     body.insert("event_id".into(), json!(event_id));
     body.insert("event_hash".into(), json!(hash));
-    body.insert("event_status".into(), json!(if current { "applied" } else { "stale" }));
+    body.insert("event_status".into(), json!(status));
     body.insert("evidence".into(), json!(evidence));
     let made = write(node, board, &actor, body)?;
-    if current && matches!(operation, "submit" | "block") { drop_lease(node, board, run)?; }
-    if current { announce(node, board, &actor, &t.id, &t.state)?; }
-    Ok(json!({"status": if current { "applied" } else { "stale" }, "event_id": event_id, "receipt_id": made["id"]}))
+    if allowed && matches!(operation, "submit" | "block") { drop_lease(node, board, run)?; }
+    if allowed { announce(node, board, &actor, &t.id, &t.state)?; }
+    Ok(json!({"status": status, "event_id": event_id, "receipt_id": made["id"]}))
 }
 
 fn submit(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {

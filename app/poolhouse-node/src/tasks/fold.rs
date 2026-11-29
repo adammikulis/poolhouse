@@ -137,6 +137,16 @@ fn hashed(mut doc: Value, key: &str) -> Value {
     doc
 }
 
+fn event_evidence(t: &mut Task, e: &Entry) {
+    if let Some(evidence) = e.fields.get("evidence").and_then(Value::as_object).filter(|v| !v.is_empty()) {
+        let mut record = evidence.clone();
+        record.insert("receipt_id".into(), json!(e.id));
+        record.insert("event_id".into(), json!(field(e, "event_id")));
+        record.insert("run".into(), json!(field(e, "lease")));
+        t.records.push(json!({"kind":"evidence", "rid":e.id, "record":record}));
+    }
+}
+
 impl Board {
     pub fn find(&self, asked: &str) -> Option<&Task> {
         self.tasks.iter().find(|t| t.id == asked || t.shown == asked)
@@ -191,6 +201,7 @@ impl Board {
         if t.state != WORKING || t.worker != e.sender || !t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) {
             return;
         }
+        event_evidence(t, e);
         let lease = t.lease.as_mut().map(|l| {
             l.active = false;
             l.id.clone()
@@ -287,7 +298,7 @@ impl Board {
                 let Some(t) = self.get(e) else { return };
                 t.records.push(json!({"kind":"stale_run", "rid":e.id, "record":{
                     "run":field(e,"lease"), "event_id":field(e,"event_id"), "operation":field(e,"event_operation"),
-                    "payload":e.fields.get("event_payload"), "evidence":e.fields.get("evidence"), "actor":e.sender, "at":at(e)}}));
+                    "payload":e.fields.get("event_payload"), "evidence":e.fields.get("evidence"), "disposition":field(e,"event_status"), "actor":e.sender, "at":at(e)}}));
             },
             op => {
                 let when = at(e);
@@ -302,6 +313,7 @@ impl Board {
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
                     "checkpoint" if t.state == WORKING && t.worker == e.sender && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) => {
+                        event_evidence(t, e);
                         let mut doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "lease_id": t.lease.as_ref().map(|l| l.id.clone())});
                         for key in ["summary", "progress", "commit", "environment"] {
                             if !field(e, key).is_empty() {
