@@ -85,7 +85,7 @@ def exists(path: Path) -> bool:
 
 def expanded(text: str) -> str:
     """``text`` with a leading ``$HOME`` or ``${HOME}`` written out."""
-    return HOME_ENV.sub(str(home.user_home()), text.strip())
+    return HOME_ENV.sub(lambda _found: str(home.user_home()), text.strip())   # a string would be read as a template: "\U" in a Windows path
 
 
 def _normal(text: str, base: str) -> Path | None:
