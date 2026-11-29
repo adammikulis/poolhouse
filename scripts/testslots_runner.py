@@ -20,6 +20,8 @@ import testslots_policy as policy
 import testslots_rpc
 import testwritedeny
 
+from poolhouse import owned_process
+
 ROOT = Path(__file__).resolve().parent.parent
 ARTIFACT_CONTEXT = contextvars.ContextVar("test_artifact_context", default=None)
 QUEUED = {"seconds": 0.0}
@@ -131,11 +133,10 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             confined = prepared.confined
             record.update(state=testqueue.RUNNING, granted=int(environment["DEV_TEST_WORKERS"]), started=time.time(),
                           queued_s=note_queued(leased.waited))
-            process = subprocess.Popen(policy.lower_priority(command, run_class), env=environment, cwd=Path(__file__).resolve().parent.parent,
-                                       close_fds=True, pass_fds=confined.bootstrap.pass_fds if confined is not None else (),
-                                       stdin=subprocess.DEVNULL, start_new_session=True,
-                                       stdout=subprocess.PIPE if confined is not None else None,
-                                       stderr=subprocess.STDOUT if confined is not None else None)
+            process = owned_process.start(policy.lower_priority(command, run_class), env=environment, cwd=Path(__file__).resolve().parent.parent,
+                                          close_fds=True, pass_fds=confined.bootstrap.pass_fds if confined is not None else (),
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if confined is not None else None,
+                                          stderr=subprocess.STDOUT if confined is not None else None)
             if confined is not None:
                 output = threading.Thread(target=relay, args=(process, confined), daemon=True)
                 output.start()
@@ -150,13 +151,8 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
         admission.admitted.set()
         return process.wait()
     finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+        if process is not None:
+            process.cancel()
         record.close()
         try:
             if launch is not None:

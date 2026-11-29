@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from poolhouse.net import darwin_group as group
+from poolhouse import darwin_group as group
 
 
 class Library:
