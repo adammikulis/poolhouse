@@ -26,7 +26,7 @@ checks and background suites, including the Linux run on the WSL device.
 | `all` | everything, `--slow` included | CI, or explicit affected selectors (an agent: 1 to 30 files) |
 
 ```sh
-scripts/test quick --explain      # which file selected which test file
+scripts/test quick --explain      # which file selects which test file; runs nothing
 scripts/test fast -n 2            # while a bench has the GPU
 scripts/test all tests/<affected-file>.py -n 1   # brokered sequential reproduction
 scripts/test full --durations=0 --durations-min=1.8    # a person's terminal: timing of the whole suite
@@ -63,13 +63,13 @@ takes the union of two selections:
 - **The import graph** (`scripts/affected.py`): every test file that imports a changed
   module directly, counting imports inside functions and a module named in a string
   (`-m poolhouse.x`, `import_module`). It exists for what testmon cannot see, such as code that
-  only a child process runs. `--explain` prints each file and what selected it.
+  only a child process runs. `--explain` prints each file and what selects it, and runs nothing.
 
 It runs the full tier, and says why, when the change touches `pyproject.toml`,
 `tests/conftest.py`, a `budgets.json` change that raises a number or changes its shape, a file
 that is not source, a test or prose and that no test names, a deleted module, or when
 pytest-testmon is not installed (`pip install -e '.[test]'`). `--explain` prints the reason for
-each path that forces it.
+each path that would force it.
 
 Three cases are narrower (`scripts/affected_rules.py`; `tests/test_affected_scripts.py` pins them
 and replays recent commits). A changed **script** (`scripts/<name>.py`, an extensionless one such

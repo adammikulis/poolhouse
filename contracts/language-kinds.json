@@ -7,6 +7,7 @@
   ".aiignore": "data",
   ".all-contributorsrc": "data",
   ".arcconfig": "data",
+  ".astylerc": "data",
   ".atomignore": "data",
   ".auto-changelog": "data",
   ".autorc": "data",
@@ -87,6 +88,7 @@
   ".htmlhintrc": "data",
   ".ignore": "data",
   ".imgbotconfig": "data",
+  ".indent.pro": "data",
   ".inputrc": "data",
   ".irbrc": "programming",
   ".jscsrc": "data",
@@ -106,6 +108,8 @@
   ".nxignore": "data",
   ".nycrc": "data",
   ".oxlintrc.json": "data",
+  ".perlcriticrc": "data",
+  ".perltidyrc": "data",
   ".php": "programming",
   ".php_cs": "programming",
   ".php_cs.dist": "programming",
@@ -222,7 +226,9 @@
   "devcontainer.json": "data",
   "dir_colors": "data",
   "dockerfile": "programming",
+  "dune": "programming",
   "dune-project": "programming",
+  "dune-workspace": "programming",
   "earthfile": "programming",
   "eask": "programming",
   "emakefile": "programming",
@@ -423,9 +429,9 @@
   "zshrc": "programming"
  },
  "registry": {
-  "digest": "05e20bd736808a9e468ae1546e1a3b518b95fa215ee6f746903f7e164a9fd37b",
+  "digest": "a87d0099ab906235388b32c6d94cc9a25d1e2bd62d332607b5b739fdf53b30ba",
   "file": "lib/linguist/languages.yml",
   "repository": "https://github.com/github-linguist/linguist",
-  "revision": "cfd7a0113aa1efab99faeff38756f0ed4d48add8"
+  "revision": "60cad80ad84d8b0b7b70c49682983efb707b23e5"
  }
 }
