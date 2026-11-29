@@ -322,6 +322,8 @@ class Manager:
                     return 0
             if turn.launch_authority.recv() is not True:
                 raise ValueError("The coding session or selected project changed. Choose it again.")
+            if turn.cancelled.is_set():
+                return 0
         if identity is not None:
             selected = Path(folder)
             info = selected.stat()

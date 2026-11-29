@@ -130,6 +130,26 @@ def test_worker_asks_parent_to_recheck_authority_before_launch(coding, tmp_path)
     assert events == [{"authorize_launch": True}]
 
 
+def test_cancellation_during_authority_check_prevents_launch(coding, tmp_path):
+    store, conversation, _ = coding
+    class Output:
+        def put(self, payload):
+            pass
+    turn = coding_turns.Turn(conversation.id, output=Output())
+    class Authority:
+        def poll(self, timeout):
+            return True
+        def recv(self):
+            turn.cancelled.set()
+            return True
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a cancelled turn launched a harness")
+    turn.launch_authority = Authority()
+    assert coding_turns.Manager(store)._process(turn, Direct(), (tmp_path, "pi", "inspect", str(tmp_path), None)) == 0
+
+
 def test_parent_refuses_launch_after_session_revocation(coding, tmp_path):
     import queue
     store, conversation, _ = coding
