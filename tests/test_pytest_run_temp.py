@@ -44,6 +44,6 @@ def test_real_pytest_run_does_not_visit_shared_retention_and_keeps_failure_data(
     location = result.stderr.split("pytest temporary files retained at ")[-1].splitlines()[0]
     assert Path(location) == root
     try:
-        assert list(Path(location).rglob("evidence"))[0].read_text() == "failure"
+        assert next(Path(location).rglob("evidence")).read_text() == "failure"
     finally:
         shutil.rmtree(location)

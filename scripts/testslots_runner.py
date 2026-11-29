@@ -149,15 +149,9 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 output = threading.Thread(target=relay, args=(process, confined), daemon=True)
                 output.start()
                 confined.bootstrap.launched(process)
-            deadline = time.monotonic() + testslots.wait_limit(environment)
-            while not admission.ready.wait(.01):
-                testjobs.check_cancelled()
-                if process.poll() is not None:
-                    status = process.wait()
-                    return status
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
-                                       f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
+            if not wait_for_collection(process, admission, environment):
+                status = process.wait()
+                return status
         admission.admitted.set()
         while process.poll() is None:
             testjobs.CANCEL_REQUESTED.wait(.02)
@@ -183,6 +177,18 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                         shutil.rmtree(temporary)
                     else:
                         print(f"pytest temporary files retained at {temporary}", file=sys.stderr)
+
+
+def wait_for_collection(process, admission, environment):
+    deadline = time.monotonic() + testslots.wait_limit(environment)
+    while not admission.ready.wait(.01):
+        testjobs.check_cancelled()
+        if process.poll() is not None:
+            return False
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
+                               f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
+    return True
 
 
 def relay(process, confined):
