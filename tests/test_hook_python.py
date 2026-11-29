@@ -33,8 +33,6 @@ HOOKS_THAT_NEED_THE_BOARD = {
     "claude-subagent-start": {"hook_event_name": "SubagentStart", "session_id": SESSION, "agent_id": "a1b2c3", "cwd": "."},
     "claude-session-end": {"hook_event_name": "SessionEnd", "session_id": SESSION, "reason": "other", "cwd": "."},
     "claude-lead-attention": {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": "."},
-    "claude-tool-milestones": {"hook_event_name": "PostToolUse", "session_id": SESSION, "agent_id": "a1b2c3",
-                               "tool_use_id": "toolu_1", "cwd": "."},
 }
 
 

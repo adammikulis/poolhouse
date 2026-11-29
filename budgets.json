@@ -23,7 +23,7 @@
   "ruff-bugbear": 9,
   "ruff-other": 279,
   "ruff-security": 33,
-  "subprocess-spawns": 4,
+  "subprocess-spawns": 3,
   "unversioned-records": 0,
   "urlopen-calls": 1,
   "wide-signatures": 27,

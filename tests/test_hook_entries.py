@@ -88,10 +88,6 @@ def test_every_wired_hook_runs_end_to_end_within_its_limit(tmp_path, monkeypatch
         script = Path(command.replace("$CLAUDE_PROJECT_DIR", str(ROOT)))
         assert os.access(script, os.X_OK), f"{command} cannot be run"
         for given in events(event, script.name, project):
-            if script.name == "claude-tool-milestones" and given.get("agent_id"):
-                (state / "tool-count").mkdir(parents=True, exist_ok=True)
-                for count in (state / "tool-count").glob("*.count"):
-                    count.write_bytes(b"." * 99)  # this call reaches the milestone, so the post to the board runs too
             who = f"{event} {script.name}{' (subagent)' if given.get('agent_id') else ''}"
             began = time.monotonic()
             try:

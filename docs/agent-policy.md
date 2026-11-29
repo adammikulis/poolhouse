@@ -314,7 +314,7 @@ which, in one line, at once, and do every part that is not blocked.
   defect: it reaches the lead, the requester or the subagent through an existing channel, with the exact fix command. A
   subagent's identity ends when its report is delivered, so a reviewer records its verdict before it reports.
 - **A rule needs a trigger.** A rule, hook, script or gate that nothing calls does not exist. A mechanism is added or
-  relied on only with its trigger named (a hook, a runner step, the heartbeat, session start), checked to be installed
+  relied on only with its trigger named (a hook, a runner step, session start), checked to be installed
   and running, and pinned by a test. A note alone does not stop a repeated mistake: where a mechanical check exists the
   rule says where it lives, and where none does, building it is part of the fix. `tests/test_wiring.py` covers code with
   no caller, not obligations with no trigger.
