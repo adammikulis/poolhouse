@@ -1,4 +1,4 @@
-﻿"""Build a bounded snapshot of web assets for an isolated HTML preview."""
+"""Build a bounded snapshot of web assets for an isolated HTML preview."""
 from __future__ import annotations
 
 import base64

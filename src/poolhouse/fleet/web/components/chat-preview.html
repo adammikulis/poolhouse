@@ -9,6 +9,7 @@
       this.frame = chat.querySelector('#preview-frame');
       this.status = chat.querySelector('#preview-status');
       this.revision = null; this.epoch = 0; this.urls = [];
+      chat.coding?.project?.addEventListener('change', () => this.clear());
       this.toggle.onclick = () => {
         this.panel.hidden = !this.panel.hidden;
         this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden));
