@@ -188,7 +188,8 @@ def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):
     assert Path(rec.workdir, ".env").exists() and rec.workdir in said(capsys)
 
 
-def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys):
+@pytest.mark.parametrize("state", ["tracked", "staged-removal", "ignored-untracked"])
+def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, state):
     node, lead, project = leading
     nested = project / "nested"
     nested.mkdir()
@@ -196,12 +197,21 @@ def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys):
     (nested / "held.txt").write_text("committed\n")
     git(nested, "add", "held.txt")
     git(nested, "commit", "-q", "-m", "nested start")
-    git(project, "add", "nested")
-    git(project, "commit", "--no-verify", "-q", "-m", "record nested")
+    if state != "ignored-untracked":
+        git(project, "add", "nested")
+        git(project, "commit", "--no-verify", "-q", "-m", "record nested")
     name, rec = run_one(node, lead, project)
     tree = Path(rec.workdir)
     shutil.copytree(nested, tree / "nested", dirs_exist_ok=True)
     (tree / "nested" / "held.txt").write_text("uncommitted work\n")
+    if state == "staged-removal":
+        git(tree, "rm", "--cached", "nested")
+    if state != "tracked":
+        exclude = Path(git(tree, "rev-parse", "--git-path", "info/exclude"))
+        if not exclude.is_absolute():
+            exclude = tree / exclude
+        with exclude.open("a") as stream:
+            stream.write("\nnested/\n")
     capsys.readouterr()
     assert delegate.main(["stop", name]) == 0
     assert (tree / "nested" / "held.txt").read_text() == "uncommitted work\n"

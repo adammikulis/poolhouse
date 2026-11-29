@@ -115,8 +115,8 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
 
 
 def _nested_worktrees(folder: str) -> list[str]:
-    """Keep populated nested checkouts: their uncommitted and ignored files are not held by a Git link."""
-    found = []
+    """Keep nested checkouts, including ignored ones, without running their Git configuration."""
+    found = set()
     for row in delegate_candidate.git(folder, "ls-files", "-s", "-z").split(b"\0"):
         fields, _, name = row.partition(b"\t")
         if not fields.startswith(b"160000 "):
@@ -129,8 +129,21 @@ def _nested_worktrees(folder: str) -> list[str]:
                 continue
         except OSError:
             pass  # The checkout could hold work we cannot inspect.
-        found.append(os.fsdecode(name))
-    return found
+        found.add(os.fsdecode(name))
+
+    root = Path(folder)
+
+    def unreadable(_error: OSError) -> None:
+        found.add(".")  # A folder we could not inspect may contain work.
+
+    for current, dirs, _names in os.walk(root, topdown=True, onerror=unreadable, followlinks=False):
+        here = Path(current)
+        if here != root and os.path.lexists(here / ".git"):
+            found.add(str(here.relative_to(root)))
+            dirs.clear()
+        else:
+            dirs[:] = [name for name in dirs if name != ".git"]
+    return sorted(found)
 
 
 def _kept(rec: store.Delegate) -> tuple[str, str, list[str]]:
