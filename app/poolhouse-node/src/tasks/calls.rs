@@ -52,7 +52,7 @@ fn exercised(node: &mut Node, board: &str, name: &str, what: &str) -> Result<boo
     Ok(top && crate::grants::check(node, &Holder { board: board.into(), name: name.into() }, super::AUTHORITY, &Scope::on(what))?)
 }
 
-fn write(node: &mut Node, board: &str, actor: &str, mut body: Map<String, Value>) -> Result<Value> {
+pub(super) fn write(node: &mut Node, board: &str, actor: &str, mut body: Map<String, Value>) -> Result<Value> {
     body.insert("at".into(), json!(node.leases.now()));
     let body = Value::Object(body);
     crate::fold::check_local(Kind::Task, actor, &body, "")?;

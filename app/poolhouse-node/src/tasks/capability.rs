@@ -8,6 +8,7 @@ use crate::fsutil::{hex, unhex};
 use super::fold::{fold, WORKING};
 
 const DOMAIN: &[u8] = b"poolhouse/task-run-capability/v1\n";
+const CAPABILITY_MS: u64 = 1_200_000;
 
 fn denied() -> Error { Error::Denied("run capability is invalid or no longer active".into()) }
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
@@ -38,12 +39,24 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let requester = node.service_authorize(p.get("requester").and_then(Value::as_str).unwrap_or(""))?;
     let serving = node.service_authorize(p.get("serving").and_then(Value::as_str).unwrap_or(""))?;
     if requester["device"] != node.cert.fingerprint() || !node.shares(board, serving["device"].as_str().unwrap_or("")) { return Err(denied()); }
+    let binding = json!({"serving":serving["fingerprint"], "generation":serving["generation"]});
+    if t.run_service.is_null() {
+        let mut row = Map::new();
+        row.insert("op".into(), json!("run_service"));
+        row.insert("task".into(), json!(t.id));
+        row.insert("lease".into(), json!(run));
+        row.insert("serving".into(), serving["fingerprint"].clone());
+        row.insert("serving_generation".into(), serving["generation"].clone());
+        super::calls::write(node, board, &actor, row)?;
+        let b = fold(node, board)?;
+        if b.find(&t.id).is_none_or(|task| task.run_service != binding) { return Err(denied()); }
+    } else if t.run_service != binding { return Err(denied()); }
     let now = node.now_ms();
     let body = json!({"version":1, "pool":node.members.id, "board":board, "task":t.id, "run":run,
         "agent":actor, "execution_device":node.cert.fingerprint(), "requester":requester["fingerprint"],
         "requester_generation":requester["generation"], "serving_device":serving["device"], "serving":serving["fingerprint"],
         "serving_generation":serving["generation"], "model":model, "context":context, "action":"inference", "agent_public":agent_public,
-        "expires":now.saturating_add(60_000), "nonce":crate::fsutil::random_hex(16)?});
+        "expires":now.saturating_add(CAPABILITY_MS), "nonce":crate::fsutil::random_hex(16)?});
     Ok(json!({"signature":hex(&node.key.sign(&signed(&body)).to_bytes()), "body":body}))
 }
 
@@ -51,7 +64,7 @@ pub fn verify(node: &mut Node, cap: &Value) -> Result<Value> {
     let body = cap.get("body").filter(|v| v.is_object()).ok_or_else(denied)?;
     agent_key(field(body, "agent_public")?)?;
     if cap.as_object().is_none_or(|m| m.len() != 2) || body["version"] != 1 || body["pool"] != node.members.id
-        || body["expires"].as_u64().is_none_or(|until| until <= node.now_ms() || until > node.now_ms().saturating_add(60_000)) { return Err(denied()); }
+        || body["expires"].as_u64().is_none_or(|until| until <= node.now_ms() || until > node.now_ms().saturating_add(CAPABILITY_MS)) { return Err(denied()); }
     let device = field(body, "execution_device")?;
     let member = node.members.get(device).filter(|m| node.members.is_active(device) && m.by != "open").ok_or_else(denied)?;
     let der = member.der().ok_or_else(denied)?;
@@ -72,6 +85,7 @@ pub fn peer_check(node: &mut Node, peer: &str, cap: &Value) -> Result<Value> {
     let t = b.find(field(&body, "task")?).cloned().ok_or_else(denied)?;
     let lease = t.lease.as_ref().ok_or_else(denied)?;
     if t.state != WORKING || t.worker != agent || lease.id != field(&body, "run")? || !lease.active || !b.held.contains(&lease.id) { return Err(denied()); }
+    if t.run_service != json!({"serving":body["serving"], "generation":body["serving_generation"]}) { return Err(denied()); }
     if t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000) { return Err(denied()); }
     let allocation = super::calls::assignment(&b, &t, &lease.assign).cloned().ok_or_else(denied)?;
     super::calls::grant_live(node, board, agent, &allocation)?;

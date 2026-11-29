@@ -211,6 +211,10 @@ fn remote_run_capability_is_bound_to_the_agent_and_live_run() {
     assert_eq!(serving.call("run_authorize", "", "", forged)["ok"], false);
     let mut wrong = args.clone(); wrong["requester"] = target["fingerprint"].clone();
     assert_eq!(serving.call("run_authorize", "", "", wrong)["ok"], false);
+    let replacement = bind(&serving, &certificate(), "replacement-service");
+    kit::govnode::sync(&execution);
+    let second = execution.call("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":replacement["fingerprint"], "model":"model", "context":4096, "agent_public":public}));
+    assert_eq!(second["ok"], false);
     execution.ok("lease_release", "demo", token, json!({"id":model["id"]}));
     assert_eq!(serving.call("run_authorize", "", "", args.clone())["ok"], false);
     execution.ok("task_block", "demo", token, json!({"task":task["id"], "reason":"Stopped"}));

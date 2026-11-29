@@ -73,6 +73,7 @@ pub struct Task {
     pub records: Vec<Value>,
     pub landed: String,
     pub resumed_by: String,
+    pub run_service: Value,
     pub resume_reason: String,
     pub changed_at: u64,
 }
@@ -178,7 +179,7 @@ impl Board {
             id: e.id.clone(), shown, by: e.sender.clone(), origin: e.origin.clone(), at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
             blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), started_at: 0, lease: None, assigns: Vec::new(),
             proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null,
-            records: Vec::new(), landed: String::new(), resumed_by: String::new(), resume_reason: String::new(), changed_at: at(e),
+            records: Vec::new(), landed: String::new(), resumed_by: String::new(), run_service: Value::Null, resume_reason: String::new(), changed_at: at(e),
         });
     }
 
@@ -195,6 +196,7 @@ impl Board {
         }
         t.lease = Some(Lease { id: field(e, "lease").into(), assign: a.id, at: when, active: true, model: a.model, capabilities: a.capabilities, worker: e.sender.clone(), claim: e.id.clone(), execution_device });
         (t.state, t.worker, t.started_at) = (WORKING.into(), e.sender.clone(), when);
+        t.run_service = Value::Null;
         (t.blocked_reason, t.blocked_kind, t.review_id, t.proposal_id) = (String::new(), String::new(), String::new(), String::new());
     }
 
@@ -315,6 +317,9 @@ impl Board {
                         id: e.id.clone(), by: e.sender.clone(), at: when, worker: field(e, "worker").into(), lease: field(e, "lease").into(),
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
+                    "run_service" if t.state == WORKING && t.worker == e.sender && t.run_service.is_null() && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) => {
+                        t.run_service = json!({"serving":field(e,"serving"), "generation":field(e,"serving_generation")});
+                    }
                     "checkpoint" if t.state == WORKING && t.worker == e.sender && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) => {
                         event_evidence(t, e);
                         let mut doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "lease_id": t.lease.as_ref().map(|l| l.id.clone())});
