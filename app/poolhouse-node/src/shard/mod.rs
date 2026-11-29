@@ -51,7 +51,7 @@ pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Res
     }
     let mut accepts = Vec::new();
     for device in node.members.active() {
-        if node.shard_places.boxed && saved.reaches(node, &device.fingerprint) && device.fingerprint != node.cert.fingerprint() {
+        if saved.reaches(node, &device.fingerprint) && device.fingerprint != node.cert.fingerprint() {
             accepts.push(device.fingerprint);
         }
     }

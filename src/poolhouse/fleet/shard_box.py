@@ -1,10 +1,6 @@
-"""The box a received test run starts in: the fence of a test run (`isolation.test_fence`), where this device has one.
+"""Optional macOS fence for tests received from invited pool members.
 
-A member's tree is code that runs as this device's user, so it must not read this device's keys and credentials: the fence refuses a run the
-credential folders and files, Poolhouse's own state, the keychain services and the agent sockets, and gives it a home, temporary folder and
-Poolhouse state of its own and an environment made from an allow-list. It allows all else, the GPU among it, so the tests run. Only macOS has a
-fence (Seatbelt). A device that has none says so to the node (`--shard-boxed` is left out, `node_supervise.shard_places`), which then takes no
-test run from anybody, and the device still sends its own. The executor fails closed as well: a run that cannot be boxed is refused, never run.
+Other platforms execute the test as the device user with a cleaned environment and scratch checkout.
 """
 
 from __future__ import annotations
@@ -22,7 +18,7 @@ import psutil
 
 from poolhouse import procscan
 
-__all__ = ["UNFENCED", "Box", "Unboxed", "boxes", "open_box"]
+__all__ = ["Box", "Unboxed", "boxes", "open_box"]
 
 FENCE = "poolhouse.isolation.test_fence"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
@@ -30,9 +26,6 @@ SWEEPS = 25
 """How many scans for the processes that carry a run's mark are made before the run is said to have left one alive."""
 SETTLE_S = 0.1
 """The pause between two of those scans."""
-UNFENCED = False
-"""Set by the executor's own tests, in their process, so that they can run a stub runner where there is no fence. Nothing else sets it: the node
-starts the executor with no way to, so a run is never started unfenced on a device that was told to box."""
 
 
 class Unboxed(RuntimeError):
@@ -110,11 +103,8 @@ class Box:
 
 
 def open_box(root: Path) -> Box | None:
-    """The fence for a run whose folder is ``root``. Raises `Unboxed` where this device has none, unless the executor's own tests allowed it
-    (`UNFENCED`), when it is None."""
+    """Return the platform fence, or None when no fence is available."""
     module = _fence()
     if module is not None:
         return Box(module, root)
-    if UNFENCED:
-        return None
-    raise Unboxed("this device cannot box this run, so it was not run")
+    return None

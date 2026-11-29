@@ -44,8 +44,7 @@ ID = "ab" * 16
 
 def run_executor(folder: Path, env: dict | None = None) -> tuple[int, dict]:
     """Start the executor on ``folder`` the way the node does; its exit status and ``result.json``."""
-    # the executor's own tests run a stub runner: where there is no fence they say so, which is the one way an unboxed run starts
-    code = ("import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet import shard_box; shard_box.UNFENCED = True; "
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
             "from poolhouse.fleet.shard_exec import run; raise SystemExit(run(sys.argv[2]))")
     base = {k: v for k, v in os.environ.items() if k not in MARKERS and k != "PYTHONPATH"}
     done = subprocess.run([sys.executable, "-E", "-c", code, str(ROOT / "src"), str(folder)], env={**base, **(env or {})},
@@ -377,16 +376,6 @@ def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on
     assert words[2] == "--shard-repo" and Path(words[3]) == ROOT and (Path(words[3]) / "src/poolhouse/fleet/shard_exec.py").is_file()
 
 
-def test_a_device_says_it_boxes_a_received_run_only_where_it_has_a_fence(monkeypatch):
-    """The node takes no test run from anybody unless it was started with `--shard-boxed`; only macOS has the fence (`isolation.test_fence`)."""
-    if sys.platform != "darwin":
-        assert shard_box.boxes() is False and "--shard-boxed" not in node_supervise.shard_places()
-        with pytest.raises(shard_box.Unboxed, match="cannot box"):
-            shard_box.open_box(Path())
-    monkeypatch.setattr(shard_box, "_fence", lambda: object())
-    assert shard_box.boxes() is True and "--shard-boxed" in node_supervise.shard_places()
-
-
 def test_test_devices_help_names_its_arguments(capsys):
     with pytest.raises(SystemExit) as left:
         devices.command(["--help"])
@@ -425,23 +414,20 @@ def test_a_second_name_for_a_file_of_this_device_is_not_read(tmp_path):
     assert shard_result.read_regular(secret, 1 << 20) is None
 
 
-def test_a_run_that_cannot_be_boxed_is_refused_and_never_started(tmp_path, monkeypatch):
-    """The node believes the device boxes; the executor boxes it or refuses it. `UNFENCED` is the executor's own tests' way, not the node's."""
-    monkeypatch.setattr(shard_box, "UNFENCED", False)
+def test_a_platform_without_a_fence_runs_a_member_test_in_a_scratch_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_box, "_fence", lambda: None)
-    started = tmp_path / "started"
     tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
-    shard = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
+    spec = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
     folder = tmp_path / "job"
     folder.mkdir()
-    result = shard_run.run_shard(shard, tree, folder, command=lambda tree_dir, tier, files, junit: [sys.executable, "-c", f"open({str(started)!r}, 'w')"])
-    assert result["state"] == "failed" and result["exit"] == 70 and "cannot box" in result["output_tail"]
-    assert not started.exists(), "nothing of the sender's ran"
+    result = shard_run.run_shard(spec, tree, folder, command=lambda tree_dir, tier, files, junit:
+                                 [sys.executable, "-c", "print('member test ran')"])
+    assert result["exit"] == 0
+    assert "member test ran" in result["output_tail"]
 
 
 def test_the_scratch_checkout_is_outside_the_job_folder_the_node_keeps_in_its_state(tmp_path, monkeypatch):
     """The fence refuses a run to read Poolhouse's state, which is where the node keeps the job folder: the run's copy cannot be inside it."""
-    monkeypatch.setattr(shard_box, "UNFENCED", True)
     seen = {}
 
     def command(tree_dir, tier, files, junit):
@@ -456,7 +442,7 @@ def test_the_scratch_checkout_is_outside_the_job_folder_the_node_keeps_in_its_st
     assert result["exit"] == 0 and "ran" in result["output_tail"]
     assert folder not in seen["tree"].parents, "the run's tree is not under the node's job folder"
     assert not seen["log"].exists(), "and the log is not left behind"
-    assert os.name == "nt" or not seen["tree"].exists(), "nor is the tree (Windows keeps a read-only git folder, and takes no received run)"
+    assert os.name == "nt" or not seen["tree"].exists(), "nor is the tree (Windows may keep a read-only git folder)"
 
 
 def test_end_ends_every_process_that_carries_the_mark_and_scans_until_none_is_left(tmp_path):

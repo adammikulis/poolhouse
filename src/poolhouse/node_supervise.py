@@ -32,7 +32,6 @@ from poolhouse import (
     win32,
 )
 from poolhouse.files import read_json, write_json
-from poolhouse.fleet import shard_box
 from poolhouse.home import state as state_root
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.node_health import node_health, node_stop_event, state_key
@@ -175,10 +174,8 @@ def _program(binary: Path, sha: str, extra: list[str]) -> Path:
 
 
 def shard_places() -> list[str]:
-    """The node's words for the Python and checkout a test shard from another device runs on here unless a person names others: the interpreter
-    that starts the node (it must be Python 3.13, which a shard checks) and the checkout this code is; and ``--shard-boxed`` only where a received run
-    can be fenced (`fleet.shard_box`): the node takes no test run from anybody without it, and this device still sends its own."""
-    return ["--shard-python", sys.executable, "--shard-repo", str(Path(__file__).resolve().parents[2]), *(["--shard-boxed"] if shard_box.boxes() else [])]
+    """Interpreter and checkout used for received tests."""
+    return ["--shard-python", sys.executable, "--shard-repo", str(Path(__file__).resolve().parents[2])]
 
 
 def _spawn(state: Path, binary: Path, sha: str, extra: list[str], key: node_key.Released | None) -> subprocess.Popen:

@@ -165,7 +165,7 @@ impl Shards {
     fn allowed(&self, node: &mut Node, fp: &str, op: &str) -> Result<()> {
         let consent = consent::load_or_off(&node.dir);
         let member = consent.reaches(node, fp);
-        if member && node.shard_places.boxed {
+        if member {
             return Ok(());
         }
         let due = lock(&self.refused)?.get(fp).is_none_or(|at| at.elapsed() > Duration::from_secs(60));
@@ -174,7 +174,7 @@ impl Shards {
             let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
             node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not taken here ({})", &fp[..8], consent.mode.word()))?;
         }
-        Err(Error::Denied(if member { consent::UNBOXED.into() } else { not_taken(&consent) }))
+        Err(Error::Denied(not_taken(&consent)))
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
@@ -184,8 +184,6 @@ impl Shards {
         let allowed = consent.reaches(node, fp);
         if !allowed {
             reason = not_taken(&consent);
-        } else if !node.shard_places.boxed {
-            reason = consent::UNBOXED.into();
         } else {
             match node.shard_places.usable().and_then(|()| runtime::python_version(&node.shard_places.python)) {
                 Ok(v) => python = json!(v),

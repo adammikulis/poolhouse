@@ -51,7 +51,10 @@ def environment(base: Path) -> dict[str, str]:
     env = child_environment()
     for name in DROPPED:
         env.pop(name, None)
-    env.update({"POOLHOUSE_HOME": str(base / "home"), 
+    private_home = base / "home"
+    private_home.mkdir(parents=True, exist_ok=True)
+    env.update({"POOLHOUSE_HOME": str(private_home / ".poolhouse"), "HOME": str(private_home),
+                "USERPROFILE": str(private_home), "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
                 "PYTHONDONTWRITEBYTECODE": "1"})
     return env
 
@@ -160,10 +163,9 @@ def run_shard(shard: dict, data: bytes, folder: Path,
               cancel: threading.Event | None = None) -> dict:
     """Run ``shard`` in a scratch checkout and write ``result.json`` in ``folder``.
 
-    The scratch checkout is a folder of its own in the system's temporary place, never under ``folder`` (the node's state, which the fence refuses
-    to a run to read). The run writes in it and in nothing else: ``output.log`` is ours, kept in ``folder`` beside the result where the run cannot
-    reach it, and what the run wrote (the junit file) is read once, as a plain file (`shard_result.read_regular`), after every process that carries
-    the run's mark was ended. Where the device cannot box the run, it is refused (`shard_box.Unboxed`), never run."""
+    The checkout and home are in a temporary folder outside the node's state. The macOS fence limits what a test may access;
+    other platforms execute the invited member's code as this device's user. Results are read as regular files.
+    """
     scratch = Path(tempfile.mkdtemp(prefix="poolhouse-shard-"))
     log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()

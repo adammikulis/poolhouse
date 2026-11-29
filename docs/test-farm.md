@@ -40,45 +40,11 @@ The Python and checkout that run a shard are the interpreter and checkout of the
 (`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
 No other device sets them, and no session of this device does.
 
-### A received run is boxed, or not taken
+### Running a member's tests
 
-A member's tree is code that runs on this device, so a received run must not read this device's keys and credentials. On macOS the
-run starts in the fence of a test run (`isolation.test_fence`, via `fleet/shard_box.py`): its own home, temporary folder and
-Poolhouse state, an allow-listed environment (no token, key or agent variable passes), a Seatbelt profile that refuses it the
-credential folders and files (`~/.ssh`, cloud and package tokens, the Hugging Face token), Poolhouse's own state (the node's keys,
-tokens and pool keys), the keychain services and every Unix socket outside its own folders (agent sockets), and that allows all the
-rest, the GPU included, so the tests run. Every other platform has no fence yet (Windows has no job object or sandbox that denies
-file reads; Linux and WSL have none wired here): such a device does **not** take received runs. Its node says so with one line
-(`this device cannot yet box a received test run, so it takes none ...`), refuses `shard_put` and `shard_start`, and still sends
-its own runs to the devices that box. The node learns it from how it was started: `--shard-boxed` is given only where
-`fleet/shard_box.boxes()` finds the fence. The fence is `isolation.test_fence`; a checkout without it takes no received run.
+Invited members can send tests with no approval. Their tests execute as this device's user, with a scratch checkout and a cleaned environment. On macOS, Seatbelt additionally restricts access to credential folders, Poolhouse state, keychain services and agent sockets. Windows, Linux and WSL do not currently have that fence: an invited member's test code can access files and credentials available to the device user. Pool membership should therefore be limited to people trusted to run code on the device. Open-joined devices and outsiders cannot send tests.
 
-What the executor does around the run (`fleet/shard_run.py`), because the run chooses what is on disk where it writes: the run's copy is a folder of
-its own in the system's temporary place, never under the node's job folder (the fence refuses a run Poolhouse's state, where that folder is); the
-log of the run is ours, kept in the job folder where the run cannot reach it; the one file the run writes that we read (its junit file) is opened
-once without following a link and taken only as a regular file with one name (`shard_result.read_regular`; on Windows a link or a reparse point is
-refused the same way); every process that carries the run's mark, in whatever session it detached into, is ended before that file is read; and a
-run that cannot be boxed is refused by the executor too, so a node that believes it boxes never starts one unfenced.
-
-What a received run can still reach, per platform (the attack pass judges this):
-
-| | macOS (fenced) | Windows, Linux, WSL |
-| --- | --- | --- |
-| files | reads the account's files except credentials, Poolhouse state and the keychain; writes only its own folder and temporary folder | takes no received run: nothing |
-| environment | the allow-list (`PATH`, language, user name, the interpreter's variables and the model locations, read-only); no secret | nothing |
-| network | loopback and the network except Unix sockets outside its folders; other computers' ports are refused by the profile | nothing |
-| processes | its own and its children's; it may not signal others | nothing |
-| keys and credentials | refused: credential folders, Poolhouse state, keychain, agent sockets | nothing |
-
-No sender can name a download source: a shard is a tier, up to 200 `tests/NAME.py` names and a tree, and the executor downloads
-nothing. A test inside the run that downloads a model finds no Hugging Face token (it is not in the environment and the token files
-are refused).
-
-What a member can do under the rule: any member a person let in can have every other such member (that boxes) run a tree's tests
-as that device's user inside the fence above, and any process of the user on a member that registers a session with its node can
-send tests the same way. It cannot name argv, env or cwd (the receiver builds the command), reach another member's shards, exceed
-two runs at a time or the size and time limits, or reach a device outside the pool or admitted under `open`. Not boxed: a run uses
-this device's CPU, disk and network like any test run, and can write inside its own folders and temporary folder.
+The receiver selects the interpreter and command. Results are read as regular files without following links; runs are limited in size and duration. A device can turn test sharing off.
 
 ## What runs where
 
@@ -145,7 +111,7 @@ joins them with its own separators, and a name with a backslash or a drive is re
 
 `app/poolhouse-node/tests/shard_default.rs` (two real devices of a secure pool, then of an open one: members take and send with no
 grant and no consent step, an open joiner and a removed member are refused, `off` stops the next upload and the next send, a device
-that cannot box takes none) and `app/poolhouse-node/tests/shard.rs` (two real devices, TLS on loopback, a shell stub for the interpreter): the
+that is off takes none) and `app/poolhouse-node/tests/shard.rs` (two real devices, TLS on loopback, a shell stub for the interpreter): the
 modes, membership and revocation, a forged requester, every malformed request, ordering and size of an
 upload, the lease, two at once, cancel killing a grandchild. `tests/test_testfarm.py` (the executor as the node
 starts it, over a real git tree whose `scripts/test` is a stub: hostile trees and jobs, the environment, the

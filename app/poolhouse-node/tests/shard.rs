@@ -112,7 +112,6 @@ fn rig() -> Rig {
         dev.node.lock().unwrap().shard_places = Places {
             python: tools.path().join("python").to_string_lossy().into_owned(),
             repo: tools.path().join("repo").to_string_lossy().into_owned(),
-            boxed: true,
         };
     }
     Rig { a, b, tools }
@@ -153,7 +152,7 @@ fn a_vouched_member_is_taken_with_nothing_turned_on() {
 #[test]
 fn a_node_started_with_no_python_says_so_and_nothing_a_session_sends_names_one() {
     let rig = rig();
-    rig.b.node.lock().unwrap().shard_places = Places { python: String::new(), repo: String::new(), boxed: true };
+    rig.b.node.lock().unwrap().shard_places = Places { python: String::new(), repo: String::new() };
     let caps = rig.ok("shard_caps", json!({}));
     assert_eq!((caps["allowed"].clone(), caps["accepts"].clone()), (json!(true), json!(false)), "{caps}");
     assert!(caps["reason"].as_str().unwrap().contains("started with no Python 3.13"), "{caps}");

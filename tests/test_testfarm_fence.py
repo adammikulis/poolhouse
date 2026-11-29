@@ -1,9 +1,7 @@
 """A received test run cannot read this device's keys and credentials: on macOS it starts in the fence of a test run (`fleet.shard_box`,
 `isolation.test_fence`). The thing it tries to read is a canary: a file in a fake credential folder of a fake home, holding no key.
 
-Only macOS has a fence (Seatbelt). Every other platform takes no received run (`node_supervise.shard_places` leaves `--shard-boxed` out and the
-node answers with `consent::UNBOXED`, and the executor refuses a run it cannot box); that refusal is tested with the node
-(`app/poolhouse-node/tests/shard_default.rs`) and in `tests/test_testfarm.py`.
+Only macOS has a fence (Seatbelt); other platforms execute invited member tests as the device user.
 """
 
 from __future__ import annotations

@@ -62,13 +62,7 @@ pub struct Consent {
 pub struct Places {
     pub python: String,
     pub repo: String,
-    /// Whether the process that started this node can box a received test run (`--shard-boxed`) so that it cannot read this device's keys and
-    /// credentials. A device that cannot takes no test run, and still sends its own.
-    pub boxed: bool,
 }
-
-/// What a device that cannot box a received run says to the one that asks.
-pub const UNBOXED: &str = "this device cannot yet box a received test run, so it takes none (a run could read its keys and credentials); it still sends its own";
 
 /// The saved consent; the default (on) when there is none.
 pub fn load(dir: &Path) -> Result<Consent> {

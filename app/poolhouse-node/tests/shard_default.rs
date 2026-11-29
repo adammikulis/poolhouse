@@ -12,22 +12,16 @@ use poolhouse_node::error::Error;
 use poolhouse_node::peer::PeerClient;
 use serde_json::{json, Value};
 
-/// A device that can box a received test run (the launcher says so with `--shard-boxed`; the rule under test is membership, not the fence).
-fn boxed(dev: Dev) -> Dev {
-    dev.node.lock().unwrap().shard_places.boxed = true;
-    dev
-}
-
 /// A secure pool founded on the first device with the second joined by a code: the same person's two devices.
 fn joined() -> (Dev, Dev) {
-    let (a, b) = (boxed(device()), boxed(device()));
+    let (a, b) = (device(), device());
     a.join_with_code(&b);
     (a, b)
 }
 
 /// An open pool founded on the first device, a second that joined it with a code and a third that joined it without one.
 fn open_pool_of_three() -> (Dev, Dev, Dev) {
-    let (a, member, guest) = (boxed(device()), boxed(device()), boxed(device()));
+    let (a, member, guest) = (device(), device(), device());
     found(&a, person(ANN, "ann"), "open");
     a.join_with_code(&member);
     guest.net.join_pool(a.addr(), "", &a.fp()).unwrap();
@@ -150,20 +144,6 @@ fn a_shard_file_that_cannot_be_read_counts_as_off_never_as_on() {
     assert_eq!(held(&b)["mode"], "off", "it reads as off, and says so");
     assert_eq!(consent(&b, json!({"mode": "on"}))["mode"], "on", "`consent on` replaces it: there is no migration of an old file");
     assert!(put(&mut from_a, 20).is_ok() && kept(&b, 20));
-}
-
-#[test]
-fn a_device_that_cannot_box_a_received_run_takes_none_and_says_so_in_one_line() {
-    let (a, b) = joined();
-    b.node.lock().unwrap().shard_places.boxed = false;
-    let mut from_a = client(&a, &b);
-    let caps = from_a.call(&json!({"op": "shard_caps"})).unwrap();
-    assert_eq!((caps["allowed"].clone(), caps["accepts"].clone()), (json!(true), json!(false)), "{caps}");
-    assert!(caps["reason"].as_str().unwrap().contains("cannot yet box a received test run"), "{caps}");
-    assert!(refused(&put(&mut from_a, 21)) && !kept(&b, 21), "nothing of a run it cannot fence is kept");
-    assert_eq!(held(&b)["accepts"], json!([]));
-    let mut from_b = client(&b, &a);
-    assert!(put(&mut from_b, 22).is_ok(), "it still sends its own runs out, and the device that boxes takes them");
 }
 
 #[test]

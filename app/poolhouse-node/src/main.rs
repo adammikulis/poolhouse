@@ -104,13 +104,10 @@ fn set_build(node: &mut poolhouse_node::node::Node, args: &[String]) -> Result<(
     Ok(())
 }
 
-/// The Python and checkout that run test shards here unless a person names others: `--shard-python` and `--shard-repo`; and `--shard-boxed`, which
-/// the process that starts the node gives only when it can fence a received run (this device takes no test run without it). Whatever starts the
-/// node gives them, as it gives the key; the paths are checked when a shard is taken, so a path that moved only stops shards.
+/// The interpreter and checkout chosen by the process starting this node for received tests.
 fn set_shard_places(node: &mut poolhouse_node::node::Node, args: &[String]) {
     let word = |name: &str| flag(args, name).map(|v| v.chars().take(500).collect::<String>()).unwrap_or_default();
-    let boxed = args.iter().any(|a| a == "--shard-boxed");
-    node.shard_places = poolhouse_node::shard::consent::Places { python: word("--shard-python"), repo: word("--shard-repo"), boxed };
+    node.shard_places = poolhouse_node::shard::consent::Places { python: word("--shard-python"), repo: word("--shard-repo") };
 }
 
 /// Where the node listens for phones: `--phone ADDR`, else the address `phone.json` in the state directory holds (a person's command

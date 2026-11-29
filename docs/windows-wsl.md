@@ -126,10 +126,7 @@ and sends them to, the members a person vouched for, with nothing to turn on.
 
 ## Letting the Mac run tests on this device
 
-Nothing to do when this device is a member of the Mac's pool (it founded it or joined with a code or a tap), with one exception: **native
-Windows takes no received test run yet**, because it has no sandbox that keeps a run from reading this device's keys and credentials
-(docs/test-farm.md, "A received run is boxed, or not taken"). A Windows device still sends its own runs to the Mac (`scripts/test TIER --on MAC`);
-a WSL or Linux device takes none until it has a fence. The Windows and WSL sides are separate pool devices, each with its own node and checkout.
+A device that founded the pool or joined with a code takes tests from other invited members. On Windows and WSL those tests run as the device user without a filesystem sandbox, and can access that user's files and credentials. The Windows and WSL sides are separate pool devices, each with its own node and checkout.
 
 1. Have Python 3.13 on this device (`python --version`; Windows: `py -3.13 --version`; WSL and Linux: `python3.13
    --version`). If it is missing, install it (Windows: `winget install Python.Python.3.13`; WSL: the distribution's
@@ -142,5 +139,5 @@ a WSL or Linux device takes none until it has a fence. The Windows and WSL sides
    longer taken. Everything is in the pool board's audit entries.
 
 Failures say what to do: `Python 3.13 is missing` (install it and start the node with it), `test shards are off on this
-device` (`consent on`), `this device cannot yet box a received test run` (that device takes none; send from it instead), `this device's CPU slots are in use`
+device` (`consent on`), `this device's CPU slots are in use`
 (wait), `no other active device ... is called` (the name in `poolhouse test-devices`).
