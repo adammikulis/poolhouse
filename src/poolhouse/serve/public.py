@@ -69,7 +69,7 @@ def down(target: str) -> list[str]:
     """Release the lease named by ``target``: a lease id, a port, or part of a model name. The server stops when
     no other lease uses it. Returns the ids released (none when nothing matched)."""
     found = [h for h in holding.holds() if h.id == target] or holding.target(target)
-    return [released.id for released, _said in holding.down(found, manager=ops.manager_for())]
+    return [released.id for released, *_ in holding.down(found, manager=ops.manager_for())]
 
 
 def status() -> list[Served]:

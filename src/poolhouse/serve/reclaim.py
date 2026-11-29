@@ -44,6 +44,7 @@ from typing import Any
 
 from poolhouse import home
 from poolhouse.files import write_json
+from poolhouse.ownership import same_process
 from poolhouse.serve import inuse
 
 __all__ = [
@@ -173,7 +174,8 @@ def _recorded() -> dict[int, dict]:
 
 
 def _stop(port: int, entry: Mapping[str, Any]) -> bool:
-    """Stop the server on ``port``. True when a process was ended."""
+    """Stop the server on ``port``. True when a process was ended. A record whose process is no longer the server it was
+    written for is forgotten, and that process is left alone."""
     from poolhouse.platform import stop_pid
     from poolhouse.serve.manager import default_manager
 
@@ -181,6 +183,9 @@ def _stop(port: int, entry: Mapping[str, Any]) -> bool:
     if inuse.why_in_use(port, entry, default_manager().state_file):
         return False
     if isinstance(pid, int) and pid > 0:
+        if not same_process(dict(entry)):
+            default_manager().drop_record(port, pid)
+            return False
         inuse.stopped(port, pid, "idle past the reclaim time, nothing holds it and no request is on it")
         stop_pid(pid)
     return default_manager().reclaim(int(port)) or isinstance(pid, int)

@@ -1,7 +1,7 @@
 {
- "surfaces": 918,
+ "surfaces": 919,
  "by_status": {
-  "covered": 596,
+  "covered": 597,
   "partial": 178,
   "uncovered": 51,
   "n/a": 93,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 107,
+   "covered": 108,
    "partial": 71,
    "uncovered": 0,
    "n/a": 3,
@@ -11999,6 +11999,20 @@
    "id": "spawn:net/scanners.py:WindowsDefender.scan",
    "kind": "spawn",
    "source": "net/scanners.py:WindowsDefender.scan",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_redteam.py",
+    "tests/test_pdf_engine.py",
+    "tests/test_net_scan.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "spawn:net/uvinstall.py:_runs",
+   "kind": "spawn",
+   "source": "net/uvinstall.py:_runs",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
