@@ -22,6 +22,7 @@ from poolhouse.workspace import (
     agent_display,
     agent_filter,
     attention,
+    hook_event,
     inbound,
     limits,
     notification_context,
@@ -371,9 +372,8 @@ def brief(args: argparse.Namespace, s: Session) -> Any:
 def nudging(args: argparse.Namespace) -> int:
     """One line summarising what waits (nothing when nothing does); with --hook, the JSON a harness hook expects."""
     try:
-        stdin = sys.stdin.read(65537) if args.hook == "stop" and not sys.stdin.isatty() else ""
-        if len(stdin) > 65536:
-            raise ValueError("native hook event exceeds 64 KiB")
+        event = hook_event.read(sys.stdin) if args.hook == "stop" and not sys.stdin.isatty() else None
+        stdin = "" if event is None else json.dumps(event)
         actor = connect(args, notification=bool(args.hook))
         if actor is None:
             return 0

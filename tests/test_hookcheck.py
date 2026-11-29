@@ -176,7 +176,7 @@ def test_the_doctor_finding_offers_only_the_installer_and_leaves_config_for_a_pe
 @pytest.fixture
 def session(tmp_path, repo, workspace_node, monkeypatch):
     """The SessionStart hook of a repository that holds a copy of the real hook scripts, run against a real node."""
-    for name in ("claude-session-start", "workspace_hook.py", "tree_watch.py"):
+    for name in ("claude-session-start", "workspace_hook.py", "tree_watch.py", "hook_input.py"):
         shutil.copy(ROOT / "scripts" / "hooks" / name, repo / "scripts" / "hooks" / name)
     (repo / "src").symlink_to(ROOT / "src")
     git(repo, "add", "scripts")
@@ -206,7 +206,9 @@ def session(tmp_path, repo, workspace_node, monkeypatch):
 def test_a_healthy_repository_adds_no_board_line_and_no_context_line(session):
     start, announced = session
     done = start()
-    assert done.returncode == 0 and "git hooks" not in done.stdout and announced() == []
+    assert done.returncode == 0, done.stderr
+    context = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]   # the hook ran: a silent one fails here
+    assert "inbox line" in context and "git hooks" not in context and announced() == []
 
 
 def test_broken_hooks_are_announced_once_and_shown_to_the_agent_every_time(session, repo, tmp_path, workspace_node):

@@ -28,20 +28,12 @@ def warning(stage: str, reason: object) -> None:
     print(f'workspace {stage}: {redacted(reason)[:1000]}', file=sys.stderr)
 
 
-EVENT_LIMIT = 32 * 1024 * 1024
-"""A tool-call event carries the tool's input and result, so it is as long as they are."""
-
-
 def event(stage: str) -> dict | None:
+    """The event on the input, without its long members (`hook_input`); None, with a warning, when it holds none."""
     try:
-        text = sys.stdin.read(EVENT_LIMIT + 1)
-        if len(text) > EVENT_LIMIT:
-            raise ValueError('hook event exceeds 32 MiB')
-        value = json.loads(text)
-        if not isinstance(value, dict):
-            raise ValueError('hook event must be a JSON object')
-        return value
-    except (ValueError, OSError) as error:
+        import hook_input
+        return hook_input.read(sys.stdin)
+    except (ImportError, ValueError, OSError) as error:
         warning(stage, error)
         return None
 
