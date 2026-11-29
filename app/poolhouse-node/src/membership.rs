@@ -164,6 +164,10 @@ pub struct Pool {
 }
 
 impl Pool {
+    /// A roster entry put straight into a test node's record.
+    #[cfg(test)]
+    pub(crate) fn record_for_test(&mut self, device: Device) { self.devices.insert(device.fingerprint.clone(), device); }
+
     /// Open the pool of the state directory ``root``: the governed pool kept under `pools/`, or the unfounded pool of one when there
     /// is none. A pool this build cannot read stops the node.
     pub fn load(root: &Path) -> Result<Pool> {

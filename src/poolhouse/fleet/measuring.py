@@ -389,16 +389,10 @@ class BenchHost:
             return [j.public() for j in self._mine.values()]
 
     # -- taking a job --
-    def submit(self, job: Job) -> DaemonJob:
-        """Start ``job`` here, or raise `Refused` saying why not.
-
-        Three refusals, checked in this order: the dispatcher's ``commit`` is not this
-        machine's (`same_commit`); the measuring lock is held or a job of ours is still
-        running; a model's ``needs`` exceeds `room` (a need of 0 is unknown, and passes --
-        the member's own preflight sizes it before the load). Then `launch` starts the
-        bench detached, the pid is adopted into the runner under ``bench:<label>`` with
-        the bench's own log, and a thread watches the pid and settles the job.
-        """
+    def admit(self, job: Job) -> None:
+        """Raise `Refused` saying why ``job`` may not start here now, in this order: the dispatcher's ``commit`` is not this machine's
+        (`same_commit`); the measuring lock is held or a job of ours is still running; a model's ``needs`` exceeds `room` (a need of 0 is
+        unknown, and passes -- the member's own preflight sizes it before the load)."""
         if not optional.held("poolhouse.bench"):
             raise Refused("launch", f"{self.name} has no bench in this build, so it measures nothing")
         if not same_commit(self.commit, job.commit):
@@ -422,6 +416,11 @@ class BenchHost:
                 if need > room:
                     raise Refused("room", f"{model} needs {human_bytes(need)} and {self.name} may "
                                           f"use {human_bytes(room)}")
+
+    def submit(self, job: Job) -> DaemonJob:
+        """Start ``job`` here, or raise `Refused` saying why not (`admit`). Then `launch` starts the bench detached, the pid is adopted into
+        the runner under ``bench:<label>`` with the bench's own log, and a thread watches the pid and settles the job."""
+        self.admit(job)
         job_id = f"{int(time.time())}-{secrets.token_hex(3)}"
         prepared = self.home / "logs" / f"prepare-{job_id}.log"
         prepared.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from poolhouse.fleet import routes, serving, startup_models
 from poolhouse.fleet.models import Downloads, Getting
+from poolhouse.fleet.ui import UI
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve.estimate import Setup, estimate_meta
 
@@ -103,6 +104,7 @@ class StartupModelTests(unittest.TestCase):
                        command="GET", client_address=("192.0.2.1", 1000))
         handler.headers = {}
         ui = Mock()
+        ui.unsigned = UI.unsigned.__get__(ui)   # the window's own sign-in rule, over what this stand-in answers
         ui.authed.return_value = False
         ui.founded.return_value = False
         ui.may_setup.return_value = "remote setup refused"
