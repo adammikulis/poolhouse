@@ -87,6 +87,60 @@ def _joins_types(source: str) -> bool:
     return False
 
 
+READER_FILES = [*(HOOKS / name for name in ("claude-hook-failures", "claude-session-end", "hook_failures.py", "hook_state.py",
+                                            "workspace_hook.py")),
+                *(ROOT / "src" / "poolhouse" / name for name in ("__init__.py", "api/__init__.py", "errors.py", "macauth.py",
+                                                                 "redact/__init__.py", "redact/secrets.py"))]
+"""What the hooks that tell and record hook failures load, with the credential patterns they take from the package."""
+GUARD_FILES += READER_FILES
+
+LOAD_READER = """
+import importlib, importlib.machinery, importlib.util, sys
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+for number, path in enumerate(sys.argv[3:]):
+    loader = importlib.machinery.SourceFileLoader("_reader_file_%d" % number, path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+importlib.import_module("poolhouse.redact.secrets")
+"""
+"""Loads each hook file named, then the package's patterns as the reader imports them; no `main` runs."""
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_what_tells_a_hook_failure_loads(python, tree) -> None:
+    env = {**os.environ, "HOME": str(tree.parent / "home")}
+    hooks = [str(path) for path in READER_FILES if path.parent == HOOKS]
+    done = subprocess.run([python, "-I", "-B", "-c", LOAD_READER, str(HOOKS), str(ROOT / "src"), *hooks], env=env, cwd=tree,
+                          text=True, capture_output=True, timeout=90)
+    assert done.returncode == 0, (python, done.stderr[-1200:])
+
+
+POSSESSIVE = ("(?>", "++", "*+", "?+", "}+")
+"""How a pattern says that a repetition or a group gives nothing back, which `re` reads from Python 3.11."""
+
+
+def _newer_in_the_reader(source: str) -> list[str]:
+    """What ``source`` holds that Python 3.9 cannot take: a name or a call it lacks, or a repetition `re` cannot read."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime" and "UTC" in {name.name for name in node.names}:
+            found.append(f"datetime.UTC, line {node.lineno}")
+        elif isinstance(node, ast.Call):
+            found += [f"{word.arg}=, line {node.lineno}" for word in node.keywords if word.arg in ("slots", "kw_only", "strict")]
+            if getattr(node.func, "attr", "") == "compile" and node.args:
+                found += [f"possessive repetition, line {part.lineno}" for part in ast.walk(node.args[0])
+                          if isinstance(part, ast.Constant) and isinstance(part.value, str)
+                          and any(mark in part.value for mark in POSSESSIVE)]
+    return found
+
+
+def test_what_tells_a_hook_failure_holds_nothing_python_3_9_cannot_take() -> None:
+    found = {str(path.relative_to(ROOT)): newer for path in READER_FILES
+             if (newer := _newer_in_the_reader(path.read_text(encoding="utf-8")))}
+    assert not found
+
+
 @pytest.mark.parametrize("path", GUARD_FILES, ids=[p.name for p in GUARD_FILES])
 def test_a_guard_file_leaves_its_joined_annotations_unevaluated(path) -> None:
     source = path.read_text(encoding="utf-8")
