@@ -113,7 +113,13 @@ def queued_run(tmp_path: Path, body: str, *, wait_s: float, hold_s: float | None
         second = _holder(tmp_path, environment, "second holder")
         _until(lambda: ("second holder", 0) in _slots(tmp_path), "the second holder never queued")
         (tmp_path / "handshake" / "go").touch()
-        _until(lambda: (NODE, 0) in _slots(tmp_path), "the test never queued for its permit")
+        def test_queued():
+            if run.poll() is not None:
+                output, _ = run.communicate()
+                pytest.fail(f"the run ended before its test queued: {output}")
+            return (NODE, 0) in _slots(tmp_path)
+
+        _until(test_queued, "the test never queued for its permit")
         if hold_s is not None:
             time.sleep(hold_s)
         output, _ = run.communicate(timeout=120) if hold_s is None else (None, None)

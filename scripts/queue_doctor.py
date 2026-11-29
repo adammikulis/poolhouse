@@ -126,8 +126,9 @@ def sweep(jobs: testjobs.Jobs, now: float | None = None, say: Callable[[str], No
 
 def admitted(jobs: testjobs.Jobs, job: str, estimate_s: float, workers: int, say: Callable[[str], None] = print) -> None:
     """Record the running job's estimate and tell the board about an admission over `ADMIT_NOTICE_S`; nothing is ended."""
-    status = {**jobs.read(job), "estimate_s": estimate_s, "workers": workers}
-    jobs.write(job, "status.json", status)
+    with jobs.locked():
+        status = {**jobs.read(job), "estimate_s": estimate_s, "workers": workers}
+        jobs.write(job, "status.json", status)
     if not person(jobs.read(job, "spec.json")) and estimate_s > ADMIT_NOTICE_S:
         queue_notice.post(jobs, job, "admitted", f"admitted: {estimate_text(status)}", say)
 
