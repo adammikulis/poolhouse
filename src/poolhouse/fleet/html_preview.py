@@ -100,12 +100,12 @@ def _relative(base: str, value: str) -> str | None:
     return path
 
 
-def _snapshot(root: Path, pinned: int | None) -> dict:
+def _snapshot(root: Path, pinned: int | None, folder: str) -> dict:
     info = root.stat()
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError('workspace is unavailable')
     try:
-        html = _read(root, 'index.html', pinned).decode('utf-8')
+        html = _read(root, (folder + '/' if folder else '') + 'index.html', pinned).decode('utf-8')
     except FileNotFoundError:
         return {'html': '', 'assets': [], 'revision': '', 'error': 'Waiting for index.html'}
     parser = _References()
@@ -125,7 +125,7 @@ def _snapshot(root: Path, pinned: int | None) -> dict:
         if len(seen) > MAX_ASSETS:
             raise ValueError('The preview has too many assets')
         try:
-            data = _read(root, relative, pinned)
+            data = _read(root, (folder + '/' if folder else '') + relative, pinned)
         except (OSError, ValueError):
             continue
         size += len(data)
@@ -146,6 +146,99 @@ def _snapshot(root: Path, pinned: int | None) -> dict:
     if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino):
         raise ValueError('workspace changed while previewing')
     return {'html': html, 'assets': assets, 'revision': digest.hexdigest(), 'error': ''}
+
+
+MAX_SCAN = 10000  # Bound directory discovery even for large project trees.
+
+
+def discover(root: Path, pinned: int | None) -> list[str]:
+    """Find index files without following symlinks, junctions, or private folders."""
+    found = ['root']
+    pending = ['']
+    scanned = 0
+    while pending and scanned < MAX_SCAN:
+        relative = pending.pop()
+        directory = root / relative
+        if relative:
+            try:
+                if directory.is_symlink() or (getattr(directory.lstat(), 'st_file_attributes', 0)
+                        & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+                    continue
+                with _descendant_handle(root, relative, pinned) as child:
+                    held, live = os.fstat(child), directory.stat()
+                    if (held.st_dev, held.st_ino) != (live.st_dev, live.st_ino):
+                        continue
+                    names, count = _directory_names(directory, child, MAX_SCAN - scanned)
+            except (OSError, ValueError):
+                continue
+        else:
+            names, count = _directory_names(directory, pinned, MAX_SCAN - scanned)
+        scanned += count
+        for name, is_dir in names:
+            path = f'{relative}/{name}' if relative else name
+            if is_dir:
+                pending.append(path)
+            elif name == 'index.html' and relative:
+                try:
+                    _read(root, path, pinned)
+                except (OSError, ValueError):
+                    continue
+                found.append('root/' if relative == 'root' else relative)
+    return sorted(set(found))
+
+
+def _directory_names(directory: Path, handle: int | None, remaining: int) -> tuple[list[tuple[str, bool]], int]:
+    """List a held directory, bounding entries examined rather than matches."""
+    result = []
+    count = 0
+    with os.scandir(handle if os.name != 'nt' and handle is not None else directory) as entries:
+        for entry in entries:
+            if count >= remaining:
+                break
+            count += 1
+            if (entry.name.startswith('.') or entry.name == 'node_modules'
+                    or re.search(r'(secret|credential|password|private|token|apikey|api-key)', entry.name, re.I)):
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0):
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    result.append((entry.name, True))
+                elif entry.name == 'index.html' and stat.S_ISREG(info.st_mode):
+                    result.append((entry.name, False))
+            except OSError:
+                continue
+    return result, count
+
+
+@contextmanager
+def _descendant_handle(root: Path, relative: str, pinned: int | None):
+    """Open each POSIX ancestor without following links; Windows holds each directory."""
+    if os.name == 'nt':
+        import ctypes
+        import msvcrt
+        with _root_handle(root / relative) as child:
+            call = ctypes.windll.kernel32.GetFinalPathNameByHandleW
+            call.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong]
+            call.restype = ctypes.c_ulong
+            buf = ctypes.create_unicode_buffer(32768)
+            count = call(msvcrt.get_osfhandle(child), buf, len(buf), 0)
+            actual = Path(buf.value.removeprefix('\\\\?\\'))
+            if not count or count >= len(buf) or os.path.normcase(str(actual)) != os.path.normcase(str(root / relative)):
+                raise ValueError('Preview folder changed')
+            yield child
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.dup(pinned)
+    try:
+        for part in relative.split('/'):
+            child = os.open(part, flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        yield directory
+    finally:
+        os.close(directory)
 
 
 @contextmanager
@@ -178,9 +271,12 @@ def _root_handle(root: Path):
         os.close(fd)
 
 
-def snapshot(root: Path, expected=None) -> dict:
+def snapshot(root: Path, expected=None, *, output: str = "root") -> dict:
     """Return referenced web files while holding the workspace identity."""
     root = root.resolve(strict=True)
+    folder = '' if output == 'root' else output.rstrip('/')
+    if folder:
+        allowed(folder + '/index.html')
     if expected is None:
         info = root.stat()
         expected = (info.st_dev, info.st_ino)
@@ -188,5 +284,9 @@ def snapshot(root: Path, expected=None) -> dict:
         held = os.fstat(handle)
         if (held.st_dev, held.st_ino) != expected:
             raise ValueError('workspace changed while opening preview')
-        return _snapshot(root, None if os.name == 'nt' else handle)
+        pinned = None if os.name == 'nt' else handle
+        folders = discover(root, pinned)
+        if output not in folders:
+            raise ValueError('Preview folder is unavailable')
+        return {**_snapshot(root, pinned, folder), 'folders': folders}
 
