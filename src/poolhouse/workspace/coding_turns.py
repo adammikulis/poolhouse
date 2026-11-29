@@ -93,9 +93,11 @@ class Manager:
         self.turns: dict[str, Turn] = {}
         self.lock = threading.Lock()
 
-    def start(self, cid: str, prompt: str, project: Callable[[str, int], Path]) -> Turn:
+    def start(self, cid: str, prompt: str, project: Callable[[str, int], Path], *, preview: bool = False) -> Turn:
         if not safe(cid) or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200000:
             raise ValueError("a turn needs an existing conversation and a nonempty message under 200000 characters")
+        if type(preview) is not bool:
+            raise ValueError("preview must be a boolean")
         conversation = self.store.get(cid)
         if conversation is None:
             raise ValueError("choose an existing conversation first")
@@ -129,11 +131,14 @@ class Manager:
             messages = context.Queue(maxsize=128)
             parent_authority, child_authority = context.Pipe()
             turn.cancellation = context.Event()
-            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation, str(folder), identity, child_authority)), daemon=True)
-            turn.process = process
             latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
             if latest != folder or latest_identity != identity:
                 raise ValueError("The selected project changed. Choose it again.")
+            parent = self._parent(str(folder))
+            agent_prompt = prompt + ("\n\nPlace the browser-facing HTML, styles, scripts and assets in public/ for the live preview. Keep private files outside public/." if preview else "")
+            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, agent_prompt,
+                (messages, turn.cancellation, str(folder), identity, child_authority, parent)), daemon=True)
+            turn.process = process
             self.turns[cid] = turn
             self.store.append(cid, "user", prompt)
             process.start()
@@ -376,7 +381,7 @@ class Manager:
 
 
 def worker(root, cid, conversation, prompt, execution) -> None:
-    output, cancellation, project, identity, authority = execution
+    output, cancellation, project, identity, authority, parent = execution
     turn = Turn(cid, output=output, launch_authority=authority)
     finished = threading.Event()
     def watch():
@@ -394,7 +399,9 @@ def worker(root, cid, conversation, prompt, execution) -> None:
         info = folder.stat()
         if folder.resolve(strict=True) != folder or (info.st_dev, info.st_ino) != identity:
             raise ValueError("The selected project changed. Choose it again.")
-        Manager(Conversations(root))._run(turn, conversation, prompt, project, identity)
+        manager = Manager(Conversations(root))
+        manager._parent = lambda _project: parent
+        manager._run(turn, conversation, prompt, project, identity)
     finally:
         finished.set()
         authority.close()

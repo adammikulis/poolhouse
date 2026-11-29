@@ -99,9 +99,10 @@ def route(request) -> bool:
                     raise ValueError("cancel takes no fields")
                 request.send(200, manager.cancel(path[0]))
             else:
-                if set(body) != {"message"}:
-                    raise ValueError("a coding turn takes only a message")
-                request.send(202, manager.start(path[0], body["message"], lambda ident, revision: project(request, path[0], ident, revision)).view())
+                if "message" not in body or set(body) - {"message", "preview"} or type(body.get("preview", False)) is not bool:
+                    raise ValueError("a coding turn takes a message and optional preview choice")
+                request.send(202, manager.start(path[0], body["message"], lambda ident, revision: project(request, path[0], ident, revision),
+                                               preview=body.get("preview", False)).view())
         else:
             request.send(404, {"error": "no such Coding route"})
     except PermissionError as error:

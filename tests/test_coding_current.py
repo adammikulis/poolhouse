@@ -25,6 +25,34 @@ def test_raw_project_path_does_not_establish_registered_coding_scope(tmp_path):
         store.start(settings={"harness": "pi", "project": str(tmp_path)})
 
 
+def test_preview_instructions_reach_worker_without_changing_user_history(coding, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    store, conversation, _ = coding
+    project = tmp_path / "project"
+    project.mkdir()
+    launched = []
+    class Process:
+        def __init__(self, *, target, args, daemon):
+            launched.append(args)
+        def start(self):
+            pass
+    class Thread:
+        def __init__(self, **kwargs):
+            pass
+        def start(self):
+            pass
+    context = SimpleNamespace(Queue=lambda **_: object(), Pipe=lambda: (object(), object()),
+                              Event=lambda: object(), Process=Process)
+    monkeypatch.setattr(coding_turns.multiprocessing, 'get_context', lambda _: context)
+    monkeypatch.setattr(coding_turns.threading, 'Thread', Thread)
+    monkeypatch.setattr(coding_turns.harnessing, 'installed_binary', lambda _: 'available')
+    manager = coding_turns.Manager(store)
+    monkeypatch.setattr(manager, '_parent', lambda _: 'owner-session')
+    manager.start(conversation.id, 'Make a game', lambda *_: project, preview=True)
+    assert 'public/' in launched[0][3] and 'Make a game' in launched[0][3]
+    assert store.get(conversation.id).messages[-1].content == 'Make a game'
+
+
 @pytest.mark.parametrize("field,value", [("model", "other"), ("permissions", "yolo"),
     ("execution_mode", "plan"), ("harness", "codex"), ("project_id", "b" * 32), ("context", 4096)])
 def test_latest_saved_model_policy_and_resource_reject_stale_publication(coding, field, value):
