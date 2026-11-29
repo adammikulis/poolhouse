@@ -30,6 +30,7 @@ BOARD = "demo"
 RIG = "/rig"
 STATE = "/pc/node"
 CONTAINER_NODE = "/usr/local/bin/poolhouse-node"
+WSL_TEST_PARENT = "/tmp"
 AGENT_MARKERS = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "POOLHOUSE_WORKSPACE_TOKEN",
                  "POOLHOUSE_WORKSPACE_DENYLIST", "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_BOARD", "POOLHOUSE_HOME")
 
@@ -430,7 +431,7 @@ class WslDevice(ContainerDevice):
 
 def wsl_argv(distro: str, checkout: str, argv: list[str], env: dict[str, str]) -> list[str]:
     """The command line that runs ``argv`` in WSL distribution ``distro`` from ``checkout`` with ``env`` set (wsl.exe passes no environment through)."""
-    return ["wsl.exe", "-d", distro, "--cd", checkout, "--", "env", *(f"{k}={v}" for k, v in env.items()), *argv]
+    return ["wsl.exe", "-d", distro, "--cd", checkout, "--", "env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", *(f"{k}={v}" for k, v in env.items()), *argv]
 
 
 def windows_address(seen: str) -> str:
@@ -451,19 +452,30 @@ class WslHostedDevice(Device):
 
     distro: str = "Ubuntu"
     checkout: str = "/root/poolhouse"
-    home: str = "/tmp/pcw"
+    home: str = field(init=False, default="")
     binary_text: str = ""
 
     system_name = "Linux"
 
     def __post_init__(self) -> None:
+        made = self.driven(["mktemp", "-d", f"{WSL_TEST_PARENT}/poolhouse-check.XXXXXXXXXXXX"], {}, 120, True)
+        self.home = made.stdout.strip()
+        location = PurePosixPath(self.home)
+        if location.parent != PurePosixPath(WSL_TEST_PARENT) or not re.fullmatch(r"poolhouse-check\.[a-zA-Z0-9]{12}", location.name):
+            raise RuntimeError("WSL did not create a private test directory")
         self.state_text = f"{self.home}/node"
+        identity = self.run([*self.interpreter(), "-c", "import os,sys; s=os.stat(sys.argv[1],follow_symlinks=False); print(f'{s.st_dev}:{s.st_ino}')", self.home])
+        self._home_identity = identity.stdout.strip()
+        if not re.fullmatch(r"[0-9]+:[0-9]+", self._home_identity):
+            raise RuntimeError("WSL test directory identity is unavailable")
 
     def driver_argv(self):
         return wsl_argv(self.distro, self.checkout, [*self.interpreter(), f"{self.checkout}/tests/pool_check/driver.py"], {"PYTHONPATH": f"{self.checkout}/src"})
 
     def run(self, argv, env=None, timeout=120, check=True):
-        return self.driven(argv, {"POOLHOUSE_HOME": self.home, "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src", **(env or {})}, timeout, check)
+        return self.driven(argv, {**(env or {}), "POOLHOUSE_HOME": self.home, "POOLHOUSE_CACHE": f"{self.home}/cache",
+                                  "HOME": self.home, "XDG_CONFIG_HOME": f"{self.home}/config", "XDG_CACHE_HOME": f"{self.home}/xdg-cache",
+                                  "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src"}, timeout, check)
 
     def windows_host(self) -> str:
         """The address of Windows as WSL sees it: the default route's gateway (NAT mode)."""
@@ -498,7 +510,17 @@ class WslHostedDevice(Device):
         return pid
 
     def wipe_state(self):
-        self.run(["sh", "-c", f"rm -rf {self.home} && mkdir -p {self.home}"])
+        if not self.stop_node():
+            raise RuntimeError("WSL test node did not stop; its state was preserved")
+        script = ("import os,shutil,stat,sys\n"
+                  "fd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)\n"
+                  "s=os.fstat(fd)\n"
+                  "if f'{s.st_dev}:{s.st_ino}' != sys.argv[2]: raise RuntimeError('WSL test directory changed')\n"
+                  "for n in os.listdir(fd):\n"
+                  " m=os.stat(n,dir_fd=fd,follow_symlinks=False)\n"
+                  " if stat.S_ISDIR(m.st_mode): shutil.rmtree(n,dir_fd=fd)\n"
+                  " else: os.unlink(n,dir_fd=fd)\n")
+        self.run([*self.interpreter(), "-c", script, self.home, self._home_identity])
 
     def delete_files(self, *names):
         self.run(["sh", "-c", f"cd {self.state_text} && rm -f {' '.join(names)}"])

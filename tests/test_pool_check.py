@@ -110,7 +110,7 @@ def test_the_removal_failure_says_who_holds_the_entry_and_reads_the_fields_the_n
 
 def test_a_command_in_wsl_carries_its_environment_because_wsl_passes_none():
     argv = wsl_argv("Ubuntu-24.04", "/root/poolhouse", ["python", "x.py"], {"POOLHOUSE_HOME": "/tmp/pcw", "A": "b"})
-    assert argv == ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/root/poolhouse", "--", "env", "POOLHOUSE_HOME=/tmp/pcw", "A=b", "python", "x.py"]
+    assert argv == ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/root/poolhouse", "--", "env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", "POOLHOUSE_HOME=/tmp/pcw", "A=b", "python", "x.py"]
 
 
 def test_every_command_of_a_driven_device_is_a_child_of_one_process_so_a_token_can_spend_its_grants_in_all_of_them():
@@ -200,3 +200,54 @@ def test_the_rig_plays_the_person_so_a_session_with_no_grant_is_refused_and_a_re
 def test_a_linux_container_joins_and_a_device_behind_nat_runs_tests(node_binary):
     done = run_script("--devices", "2", "--wsl", "--binary", str(node_binary), "--only", "join-secure", "--only", "nat-tests", timeout=1800)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_wsl_hosted_runs_keep_distinct_state_when_one_is_wiped(tmp_path, monkeypatch):
+    import os
+    import stat
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from pool_check import device
+    from pool_check.device import WslHostedDevice
+
+    monkeypatch.setattr(device, "WSL_TEST_PARENT", str(tmp_path))
+
+    def local_driver(self, argv, env, timeout, check):
+        if argv and argv[0].endswith("/.venv/bin/python"):
+            argv = [sys.executable, *argv[1:]]
+        return subprocess.run(argv, env={"PATH": os.defpath, **env}, capture_output=True, text=True, timeout=timeout, check=check)
+
+    monkeypatch.setattr(WslHostedDevice, "driven", local_driver)
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: True)
+    first = WslHostedDevice(name="first", port=1)
+    second = WslHostedDevice(name="second", port=2)
+    assert first.home != second.home
+    assert stat.S_IMODE(Path(first.home).stat().st_mode) == 0o700
+    Path(first.home, "only-first").write_text("first")
+    Path(second.home, "only-second").write_text("second")
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: False)
+    import pytest
+    with pytest.raises(RuntimeError, match="did not stop"):
+        first.wipe_state()
+    assert Path(first.home, "only-first").read_text() == "first"
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: True)
+    first.wipe_state()
+    assert not Path(first.home, "only-first").exists()
+    assert Path(second.home, "only-second").read_text() == "second"
+    moved = Path(first.home + "-moved")
+    Path(first.home).rename(moved)
+    Path(first.home).mkdir()
+    Path(first.home, "unowned").write_text("preserve")
+    with pytest.raises(subprocess.CalledProcessError):
+        first.wipe_state()
+    assert Path(first.home, "unowned").read_text() == "preserve"
+
+
+def test_wsl_driver_does_not_inherit_distribution_environment():
+    from pool_check.device import WslHostedDevice
+    driver = WslHostedDevice.__new__(WslHostedDevice)
+    driver.distro, driver.checkout, driver.home = "Ubuntu", "/root/poolhouse", "/tmp/private"
+    argv = driver.driver_argv()
+    assert argv[argv.index("env") + 1] == "-i"
