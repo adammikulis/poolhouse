@@ -36,7 +36,7 @@ class Refused(RuntimeError):
 
 def gh(*args: str, given: str) -> None:
     """Run one `gh` command that writes ``given``, read from its standard input, to the pull request or its commit."""
-    done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     if done.returncode:
         raise Refused(f"gh {' '.join(args[:2])} failed: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
 
@@ -78,27 +78,65 @@ def independent(reviewer: str, parents: dict[str, str], authors: list[str]) -> N
                           "or by a main session")
 
 
+def solo_standing(session, found: dict, head: str) -> None:
+    """Do not let a solo accept supersede a recorded rejection."""
+    if "reviewDecision" not in found or found["reviewDecision"] not in (None, "", "APPROVED", "REVIEW_REQUIRED", "CHANGES_REQUESTED"):
+        raise Refused("GitHub did not report the pull request review decision")
+    if found["reviewDecision"] == "CHANGES_REQUESTED":
+        raise Refused("a requested change stands on this pull request")
+    checks = found.get("statusCheckRollup")
+    if not isinstance(checks, list) or any(not isinstance(check, dict) for check in checks):
+        raise Refused("GitHub did not report the commit's review statuses")
+    if any(check.get("context") == release_check.REVIEW_STATUS and check.get("state") not in ("PENDING", "SUCCESS", "FAILURE", "ERROR", "EXPECTED") for check in checks):
+        raise Refused("GitHub reported an unknown lead-review status")
+    if any(check.get("context") == release_check.REVIEW_STATUS and check.get("state") in ("FAILURE", "ERROR") for check in checks):
+        raise Refused("a failed lead-review stands on this commit")
+    if landing.rejected(session, landing.accepts(session, head, branch=str(found.get("headRefName")))):
+        raise Refused("an independent reviewer rejected this commit")
+
+
 def review(args: argparse.Namespace) -> str:
     """Record the review and return what to print."""
     note = args.note.strip()
     if not note:
         raise Refused("--note says what was read and why the verdict is that")
-    found = release_check.pull_request(".", args.number, "number", "state", "baseRefName", "headRefName", "headRefOid", "body", "author")
+    found = release_check.pull_request(".", args.number, "number", "state", "baseRefName", "headRefName", "headRefOid", "body", "author", "statusCheckRollup", "reviewDecision")
     head = reviewed(args.number, args.sha.lower(), found)
     session = board.session.connect(cwd=Path.cwd(), client=board.client.Client(autostart=False))
     me = session.whoami()
     if me.harness == cards_keep.HARNESS:
         raise Refused(f"{me.name} is a card runner's session, which reviews nothing: a lead's own session records the review")
+    solo = args.solo
+    if not solo and getattr(me, "provisional", False):
+        raise Refused("the native session's parentage is provisional; use --solo for your own development PR")
+    if solo and args.verdict == "accept" and not all((args.probe.strip(), args.tests.strip(), args.mutation.strip(), args.findings.strip())):
+        raise Refused("a solo accept needs --probe, --tests, --mutation and --findings with concrete review evidence")
     if args.verdict == "accept":
         authors = AUTHOR.findall(str(found.get("body") or ""))
         if not authors and not (found.get("author") or {}).get("is_bot"):
             raise Refused("the pull request names no author: its description needs an `Author-agent: NAME` line")
-        independent(me.name, {a.name: a.parent for a in session.agents(retired=True)}, authors)
-    landing.review(session, str(found.get("headRefName")), head, args.verdict)
+        if solo:
+            if me.name not in authors:
+                raise Refused("solo review is for an author reviewing its own pull request")
+            solo_standing(session, found, head)
+        else:
+            independent(me.name, {a.name: a.parent for a in session.agents(retired=True)}, authors)
+    if not solo:
+        landing.review(session, str(found.get("headRefName")), head, args.verdict)
     state, word = WORDS[args.verdict]
+    evidence = (f"\n\nAdversarial probe: {args.probe}\nTests: {args.tests}\nMutation or fail-first: {args.mutation}"
+                f"\nFindings: {args.findings}") if solo else ""
+    kind = "solo self-review" if solo else "independent review"
+    description = f"solo self-review submitted (proposed {word})" if solo else f"{kind} {word}"
     gh("pr", "comment", args.number, "--body-file", "-",
-       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} ({me.model}).\n\n{note}")
+       given=f"{release_check.REVIEW_STATUS} {description} for {head}, by {me.name} (model {me.model or 'unknown'}; harness {me.harness or 'unknown'}).\n\n{note}{evidence}")
+    if solo and args.verdict == "accept":
+        latest = release_check.pull_request(".", args.number, "number", "state", "baseRefName", "headRefName", "headRefOid", "statusCheckRollup", "reviewDecision")
+        reviewed(args.number, head, latest)
+        solo_standing(session, latest, head)
     status = {"state": state, "context": release_check.REVIEW_STATUS, "description": f"{word} by {me.name}"[:140]}
+    if solo:
+        status["description"] = f"{word} solo by {me.name}"[:140]
     gh("api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + head, "--input", "-", given=json.dumps(status))
     # "recorded" first: a bare "failed" reads as the command failing, when it is the review that was recorded
     said = f"review recorded for pull request {args.number} at {head[:12]}: {word}"
@@ -113,6 +151,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("sha", help="the head commit that was reviewed (7 to 40 hexadecimal characters)")
     parser.add_argument("--verdict", choices=tuple(WORDS), required=True)
     parser.add_argument("--note", required=True, help="posted on the pull request, which may be public")
+    parser.add_argument("--solo", action="store_true", help="review your own development PR when no independent reviewer is available")
+    parser.add_argument("--probe", default="", help="adversarial inputs and observed result for a solo review")
+    parser.add_argument("--tests", default="", help="tests run and results for a solo review")
+    parser.add_argument("--mutation", default="", help="mutation or fail-first result, or reason not applicable")
+    parser.add_argument("--findings", default="", help="findings and resolution, including any remaining risks")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if not args.number.isdigit():
         parser.error("a pull request is named by its number")

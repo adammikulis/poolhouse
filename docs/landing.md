@@ -6,7 +6,7 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 1. **Prepare.** In the branch's own worktree beside the primary checkout: `git fetch origin`, merge `origin/<dev>`, run the
    change's focused tests with explicit `scripts/test` selectors, and commit by named files. Avoid repeated unaffected checks.
 2. **Open a pull request.** `git push origin HEAD` (plain, never forced), then `gh pr create --base <dev>`. The
-   description holds one `Author-agent: <name>` line for each agent that wrote the change. The author never merges it.
+   description holds one `Author-agent: <name>` line for each agent that wrote the change. When no independent reviewer is available, the author may merge after its recorded solo review and the required checks pass.
 3. **Review.** "Review of a pull request" below. A new commit needs a new review.
 4. **Merge.** The reviewer waits for the required checks and runs the printed command.
    A session card's accepted work takes steps 2 to 4 in one command, `poolhouse-delegate cards land ID`, which a lead runs after its grade and the
@@ -16,18 +16,21 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 
 ## Review of a pull request
 
-The agent that spawned the author reviews the change; a main agent's own pull request is reviewed by an agent that did
-not write it. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
+The agent that spawned the author reviews the change; a main agent's pull request is ordinarily reviewed by an agent that did
+not write it. When no independent reviewer is available, the author performs an adversarial review and records it with `--solo`.
+The author actually runs the probes and tests it reports, reviews the findings and rejects unresolved significant defects. The recorded evidence and
+author list are claims, not authentication. The command rechecks standing rejections immediately before writing status, but GitHub does not make
+that check and the write atomic: a concurrent rejection may race it. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
 `lead-review` status:
 
 ```sh
 scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and why"
 ```
 
-It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
+It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. An independent review accepts
 nothing for an author the description names, for an agent that a subagent author started, or from a subagent that is not
 above a subagent author (a main session may review any subagent's work); a pull request that names no author is accepted
-only when a bot opened it. It then records the `land-review` verdict on the board, posts the note as a comment on the pull
+only when a bot opened it. An independent review records the `land-review` verdict on the board; both kinds post the note as a comment on the pull
 request (the repository is public) and sets the `lead-review` commit status on that commit. After an accept it prints:
 
 ```sh
@@ -48,7 +51,7 @@ the local branch because a worktree holds it, the merge is done: run `scripts/wo
 **What the status is not.** Every agent uses the owner's GitHub sign-in, so GitHub cannot take a formal approval and
 nothing there stops an agent from setting a status by hand, which the process forbids; the authors are the names the
 description gives. The same sign-in administers the repository, and the rule lets an administrator bypass it while
-merging a pull request; the guard refuses `--admin`, the flag `gh` asks for to do that. `lead-review` records the
+merging a pull request; the guard refuses `--admin`, the flag `gh` asks for to do that. For solo development review, the author uses `--solo` with `--probe`, `--tests`, `--mutation` and `--findings`, reporting actual evidence and any limitations; a surviving significant finding is rejected. A solo review is marked on GitHub and never recorded as an independent board accept. `lead-review` records the
 process. It is not a security boundary. The attack pass (docs/agent-policy.md, "Attack first") stays advice, and an author
 still runs its own checks.
 
