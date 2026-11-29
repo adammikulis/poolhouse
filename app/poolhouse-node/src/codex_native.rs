@@ -163,7 +163,8 @@ fn open_safe(path: &Path, directory: bool) -> Result<File> {
 
 #[cfg(windows)]
 fn windows_path(handle: std::os::windows::io::RawHandle, path: &Path) -> Result<()> {
-    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, GetLongPathNameW};
     // SAFETY: the open handle remains valid; a zero-sized first call asks for the UTF-16 length.
     let need = unsafe { GetFinalPathNameByHandleW(handle, std::ptr::null_mut(), 0, 0) };
     if need == 0 { return Err(std::io::Error::last_os_error().into()); }
@@ -172,8 +173,15 @@ fn windows_path(handle: std::os::windows::io::RawHandle, path: &Path) -> Result<
     let count = unsafe { GetFinalPathNameByHandleW(handle, text.as_mut_ptr(), text.len() as u32, 0) };
     if count == 0 || count as usize >= text.len() { return Err(denied("native metadata final path is unavailable")); }
     let actual = String::from_utf16_lossy(&text[..count as usize]);
+    let input: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let needed = unsafe { GetLongPathNameW(input.as_ptr(), std::ptr::null_mut(), 0) };
+    if needed == 0 { return Err(std::io::Error::last_os_error().into()); }
+    let mut long = vec![0u16; needed as usize];
+    let length = unsafe { GetLongPathNameW(input.as_ptr(), long.as_mut_ptr(), needed) };
+    if length == 0 || length >= needed { return Err(denied("native metadata path is unavailable")); }
+    let expected = String::from_utf16_lossy(&long[..length as usize]);
     let normalize = |value: &str| value.trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
-    if normalize(&actual) != normalize(&path.to_string_lossy()) { return Err(denied("native metadata path traverses a redirected directory")); }
+    if normalize(&actual) != normalize(&expected) { return Err(denied("native metadata path traverses a redirected directory")); }
     Ok(())
 }
 
@@ -301,6 +309,37 @@ mod tests {
         let mut data = std::io::Cursor::new(b"metadata\nconversation");
         assert_eq!(first_line(&mut data).unwrap(), b"metadata\n");
         assert_eq!(data.position(), b"metadata\n".len() as u64);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn short_windows_path_names_the_same_native_directory() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let root = tempfile::tempdir().unwrap();
+        header(root.path(), ROOT, json!("cli"));
+        let wide: Vec<u16> = root.path().as_os_str().encode_wide().chain(Some(0)).collect();
+        let needed = unsafe { GetShortPathNameW(wide.as_ptr(), std::ptr::null_mut(), 0) };
+        assert_ne!(needed, 0);
+        let mut short = vec![0; needed as usize];
+        let length = unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), needed) };
+        assert!(length > 0 && length < needed);
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&short[..length as usize]));
+        assert_eq!(parent_in(&short, ROOT).unwrap(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn redirected_windows_ancestor_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("target");
+        fs::create_dir(&target).unwrap();
+        header(&target, ROOT, json!("cli"));
+        let link = root.path().join("junction");
+        let status = std::process::Command::new("cmd").args(["/c", "mklink", "/J"])
+            .arg(&link).arg(&target).output().unwrap();
+        assert!(status.status.success());
+        assert!(open_safe(&link.join("sessions"), true).is_err());
     }
 
     #[test]
