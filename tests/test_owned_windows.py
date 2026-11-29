@@ -104,6 +104,17 @@ def test_environment_keeps_the_last_case_insensitive_name_and_validates_entries(
             owned_winlaunch._environment(invalid)
 
 
+@pytest.mark.parametrize("index", [0, 1, 7])
+def test_create_rejects_embedded_nul_in_paths_and_command(monkeypatch, index):
+    from poolhouse import owned_winlaunch
+
+    monkeypatch.setattr(owned_winlaunch, "_api", lambda: pytest.fail("native call started"))
+    args = ["program", "program arg", None, None, False, 0, None, "cwd", object()]
+    args[index] += "\0suffix"
+    with pytest.raises(ValueError, match="embedded null character"):
+        owned_winlaunch._create(42, *args)
+
+
 def test_start_creates_the_process_in_the_job(monkeypatch):
     from poolhouse import owned_windows
 

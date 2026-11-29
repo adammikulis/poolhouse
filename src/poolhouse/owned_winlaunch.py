@@ -67,6 +67,8 @@ def _environment(env):
 
 def _create(job, *args):
     executable, command, _process_security, _thread_security, inherit, flags, env, cwd, startup = args
+    if any(value is not None and "\0" in value for value in (executable, command, cwd)):
+        raise ValueError("embedded null character")
     sys.audit("_winapi.CreateProcess", executable, command, cwd)
     api = _api()
     handles = (startup.lpAttributeList or {}).get("handle_list", [])
