@@ -60,9 +60,12 @@ pub fn peer_check(node: &mut Node, peer: &str, cap: &Value) -> Result<Value> {
     let agent = field(&body, "agent")?;
     if node.host(board)?.names.get(agent).is_none_or(|i| i.retired) { return Err(denied()); }
     let b = fold(node, board)?;
-    let t = b.find(field(&body, "task")?).ok_or_else(denied)?;
+    let t = b.find(field(&body, "task")?).cloned().ok_or_else(denied)?;
     let lease = t.lease.as_ref().ok_or_else(denied)?;
     if t.state != WORKING || t.worker != agent || lease.id != field(&body, "run")? || !lease.active || !b.held.contains(&lease.id) { return Err(denied()); }
+    if t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000) { return Err(denied()); }
+    let allocation = super::calls::assignment(&b, &t, &lease.assign).cloned().ok_or_else(denied)?;
+    super::calls::grant_live(node, board, agent, &allocation)?;
     let requester = node.service_authorize(field(&body, "requester")?)?;
     let serving = node.service_authorize(field(&body, "serving")?)?;
     if requester["device"] != body["execution_device"] || requester["generation"] != body["requester_generation"]

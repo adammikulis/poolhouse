@@ -129,13 +129,13 @@ fn qualifies(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> R
 }
 
 /// The assignment ``asked`` of ``t``, a number of this device or an entry id.
-fn assignment<'t>(b: &Board, t: &'t Task, asked: &str) -> Option<&'t Assign> {
+pub(super) fn assignment<'t>(b: &Board, t: &'t Task, asked: &str) -> Option<&'t Assign> {
     let id = if !asked.is_empty() && asked.bytes().all(|c| c.is_ascii_digit()) { format!("{}:{}:{asked}", t.id.split(':').next().unwrap_or(""), b.own) } else { asked.to_string() };
     t.assigns.iter().find(|a| a.id == id)
 }
 
 /// Whether the lease of an assignment is still a grant of its worker's model, as this device's table says.
-fn grant_live(node: &mut Node, board: &str, worker: &str, a: &Assign) -> Result<()> {
+pub(super) fn grant_live(node: &mut Node, board: &str, worker: &str, a: &Assign) -> Result<()> {
     rpc::tick(node, &[board])?;
     let holder = format!("{board}/{worker}");
     let held = node.leases.table.find(&a.lease).is_some_and(|l| {
