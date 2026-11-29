@@ -29,7 +29,7 @@ __all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts"
 FILE = "events.jsonl"
 JOB = "job"
 """The kind of the process record of a delegate's runner (`poolhouse.jobs`), kept in the delegate's folder."""
-LIVE = ("starting", "loading", "working", "asking")
+LIVE = ("starting", "queued", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "why": 1000, "detail": 1000, "interrupted": 1000}
@@ -260,6 +260,8 @@ def doing(state: str, status: Mapping[str, Any], now: float) -> str:
         return f"ended {span(now - since)} ago"
     if state == "asking":
         return f"waiting for the lead's answer for {span(now - since)}"
+    if state == "queued":
+        return f"waiting behind other delegates for {span(now - since)}"
     if state in ("starting", "loading"):
         what = "starting" if state == "starting" else "waiting for the model"
         return f"{what} for {span(now - since)}"
