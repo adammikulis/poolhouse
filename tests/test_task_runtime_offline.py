@@ -113,3 +113,24 @@ def test_interrupted_local_run_requests_a_fresh_attempt_after_lease_expiry(board
     monkeypatch.setattr(Tasks, 'recover_run', lambda _self, task, run, reason: calls.append((task, run, reason)))
     task_runtime.recover(board.child, board.base, lambda *_: None)
     assert calls and calls[0][:2] == (board.task['id'], run_id)
+
+
+def test_unverified_completed_run_requests_a_fresh_attempt_after_expiry(board, monkeypatch):  # noqa: F811
+    def send(_self, event):
+        return {'event_id': event['event_id'], 'status': 'unverified', 'receipt_id': 'stored'}
+    monkeypatch.setattr(Tasks, 'event', send)
+    def run(_task, context):
+        context.boundary({'summary': 'Done'}, {'phase': 'turn_finished', 'project': str(context.project)})
+        return {'summary': 'Completed', 'artifacts': {'report.md': 'a' * 64},
+                'checks': [{'name': 'Done', 'passed': True}]}
+    assert task_runtime.execute(board.child, board.base, board.task['id'], board.allocation['allocation_id'], run)['state'] == 'unverified'
+    original = Tasks.get
+    def expired(self, ident):
+        task = original(self, ident)
+        task['lease']['active'] = False
+        return task
+    calls = []
+    monkeypatch.setattr(Tasks, 'get', expired)
+    monkeypatch.setattr(Tasks, 'recover_run', lambda _self, task, run, reason: calls.append((task, run, reason)))
+    task_runtime.recover(board.child, board.base, lambda *_: None)
+    assert calls and calls[0][0] == board.task['id']

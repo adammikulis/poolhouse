@@ -110,11 +110,15 @@ def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
     results = []
     for saved in outgoing.outbox.boundaries(s.board, s.name):
         task_id, run_id, state = saved['task'], saved['run'], saved['state']
-        if outgoing.outbox.has_outcome(s.board, s.name, task_id, run_id):
+        disposition = outgoing.outbox.outcome(s.board, s.name, task_id, run_id)
+        if disposition in ('pending', 'applied', 'duplicate'):
             continue
         task = outgoing.tasks.get(task_id)
         lease = task.get('lease') or {}
         if task['state'] != 'working' or task.get('worker') != s.name or lease.get('id') != run_id:
+            continue
+        if disposition in ('stale', 'unverified'):
+            results.append(_fresh(outgoing.tasks, task, run_id))
             continue
         scope = task.get('scope') or {}
         path = scope.get('project')

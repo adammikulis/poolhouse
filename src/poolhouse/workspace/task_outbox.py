@@ -93,12 +93,18 @@ class Outbox:
                 (board, agent)).fetchall()
         return [{'task': task, 'run': run, 'state': json.loads(state)} for task, run, state in rows]
 
-    def has_outcome(self, board: str, agent: str, task: str, run: str) -> bool:
-        """Whether this run has a durable submission or blockage."""
+    def outcome(self, board: str, agent: str, task: str, run: str) -> str | None:
+        """Return the delivery disposition of this run's terminal event."""
         with closing(self._connect()) as db:
-            rows = db.execute('SELECT event FROM events WHERE board=? AND agent=? AND task=? AND run=?',
-                              (board, agent, task, run)).fetchall()
-        return any(json.loads(row[0])['operation'] in ('submit', 'block') for row in rows)
+            rows = db.execute('SELECT event, receipt FROM events WHERE board=? AND agent=? AND task=? AND run=? '
+                              'ORDER BY sequence DESC', (board, agent, task, run)).fetchall()
+        for event, receipt in rows:
+            if json.loads(event)['operation'] in ('submit', 'block'):
+                if receipt is None:
+                    return 'pending'
+                saved = json.loads(receipt)
+                return saved.get('disposition') or saved['status']
+        return None
 
     def receipt(self, board: str, event_id: str) -> dict[str, Any] | None:
         """Return the node receipt of a delivered event."""
