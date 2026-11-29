@@ -196,3 +196,23 @@ def test_populated_nested_checkout_is_retained_without_running_its_config(tmp_pa
     (inner / "a.txt").write_text("uncommitted\n")
     assert delegate_tree._nested_worktrees(str(root)) == ["nested"]
     assert not ran(traps)
+
+
+@untried_on_windows
+def test_nested_gitlink_symlink_is_retained_without_listing_its_target(tmp_path, monkeypatch):
+    from poolhouse import delegate_tree
+
+    root = repository(tmp_path / "project")
+    inner = linked(root)
+    outside = tmp_path / "outside"
+    inner.rename(outside)
+    inner.symlink_to(outside, target_is_directory=True)
+    original = Path.iterdir
+
+    def no_external_listing(path):
+        if path == inner:
+            raise AssertionError("the symlink target was listed")
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", no_external_listing)
+    assert delegate_tree._nested_worktrees(str(root)) == ["nested"]

@@ -124,6 +124,9 @@ def _nested_worktrees(folder: str) -> list[str]:
         path = Path(folder) / os.fsdecode(name)
         if not os.path.lexists(path):
             continue
+        if path.is_symlink():
+            found.add(os.fsdecode(name))
+            continue
         try:
             if path.is_dir() and not any(path.iterdir()):
                 continue
@@ -136,9 +139,10 @@ def _nested_worktrees(folder: str) -> list[str]:
     def unreadable(_error: OSError) -> None:
         found.add(".")  # A folder we could not inspect may contain work.
 
-    for current, dirs, _names in os.walk(root, topdown=True, onerror=unreadable, followlinks=False):
+    for current, dirs, names in os.walk(root, topdown=True, onerror=unreadable, followlinks=False):
         here = Path(current)
-        if here != root and os.path.lexists(here / ".git"):
+        bare = {"HEAD", "objects", "refs"} <= (set(dirs) | set(names))
+        if here != root and (os.path.lexists(here / ".git") or bare):
             found.add(str(here.relative_to(root)))
             dirs.clear()
         else:

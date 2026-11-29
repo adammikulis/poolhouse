@@ -188,7 +188,7 @@ def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):
     assert Path(rec.workdir, ".env").exists() and rec.workdir in said(capsys)
 
 
-@pytest.mark.parametrize("state", ["tracked", "staged-removal", "ignored-untracked"])
+@pytest.mark.parametrize("state", ["tracked", "staged-removal", "ignored-untracked", "ignored-bare"])
 def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, state):
     node, lead, project = leading
     nested = project / "nested"
@@ -197,13 +197,17 @@ def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, 
     (nested / "held.txt").write_text("committed\n")
     git(nested, "add", "held.txt")
     git(nested, "commit", "-q", "-m", "nested start")
-    if state != "ignored-untracked":
+    if state not in ("ignored-untracked", "ignored-bare"):
         git(project, "add", "nested")
         git(project, "commit", "--no-verify", "-q", "-m", "record nested")
     name, rec = run_one(node, lead, project)
     tree = Path(rec.workdir)
-    shutil.copytree(nested, tree / "nested", dirs_exist_ok=True)
-    (tree / "nested" / "held.txt").write_text("uncommitted work\n")
+    if state == "ignored-bare":
+        git(tree, "clone", "--bare", str(nested), "nested")
+        (tree / "nested" / "refs" / "heads" / "unique").write_text(git(nested, "rev-parse", "HEAD") + "\n")
+    else:
+        shutil.copytree(nested, tree / "nested", dirs_exist_ok=True)
+        (tree / "nested" / "held.txt").write_text("uncommitted work\n")
     if state == "staged-removal":
         git(tree, "rm", "--cached", "nested")
     if state != "tracked":
@@ -214,7 +218,10 @@ def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, 
             stream.write("\nnested/\n")
     capsys.readouterr()
     assert delegate.main(["stop", name]) == 0
-    assert (tree / "nested" / "held.txt").read_text() == "uncommitted work\n"
+    if state == "ignored-bare":
+        assert (tree / "nested" / "refs" / "heads" / "unique").read_text().strip() == git(nested, "rev-parse", "HEAD")
+    else:
+        assert (tree / "nested" / "held.txt").read_text() == "uncommitted work\n"
     assert rec.workdir in said(capsys)
 
 
