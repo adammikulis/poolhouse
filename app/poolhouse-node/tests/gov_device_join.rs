@@ -43,3 +43,53 @@ fn open_stranger_gets_no_board_access() {
     let listed = peer.call(&json!({"op": "boards"})).unwrap();
     assert!(!listed.to_string().contains("demo"), "{listed}");
 }
+
+#[test]
+#[cfg(unix)]
+fn founder_code_requires_the_token_owning_peer_lineage() {
+    use poolhouse_node::lineage::{Anchor, Peer};
+    let founder = device();
+    founder.node.lock().unwrap().pool_create_device("home", Policy::Secure, "").unwrap();
+    let holder = founder.node.lock().unwrap().tokens.resolve(&founder.token).unwrap().clone();
+    let stale = founder.node.lock().unwrap().tokens.issue(&holder.board, &holder.name, &[Anchor { pid: u32::MAX, start: 1 }]).unwrap();
+    assert_eq!(founder.call("add_device", "", &stale, json!({}))["ok"], false);
+    let request = json!({"v": 1, "id": 1, "method": "add_device", "token": founder.token, "params": {}});
+    assert_eq!(founder.net.call(&request, &Peer::none())["ok"], false);
+}
+
+#[test]
+#[cfg(unix)]
+fn moving_a_session_invalidates_its_old_founder_token() {
+    let founder = device();
+    founder.node.lock().unwrap().pool_create_device("home", Policy::Secure, "").unwrap();
+    let mut node = founder.node.lock().unwrap();
+    let holder = node.tokens.resolve(&founder.token).unwrap().clone();
+    node.tokens.revoke_name(&holder.board, &holder.name).unwrap();
+    let renewed = node.tokens.issue(&holder.board, &holder.name, &kit::me().lineage()).unwrap();
+    drop(node);
+    assert_eq!(founder.call("add_device", "", &founder.token, json!({}))["ok"], false);
+    assert_eq!(founder.call("add_device", "", &renewed, json!({}))["ok"], true);
+}
+
+#[test]
+fn ending_founder_signer_revokes_the_join_window_exemption() {
+    use kit::gov::{advance, computer_admin, entry_after, make, take, HELD};
+    let founder = device();
+    enrol_phone_key(&founder, 1);
+    let fp = founder.fp();
+    {
+        let mut node = founder.node.lock().unwrap();
+        node.pool_create_device("home", Policy::Secure, "").unwrap();
+        let pool = node.members.gov_mut().unwrap();
+        pool.clock.freeze();
+        let entry = entry_after(computer_admin(1, "owner"), 2, pool);
+        let enrollment = make(pool, "owner_enroll", json!({"entry": entry}), &[1]);
+        take(pool, enrollment);
+        advance(pool, HELD);
+        let end = make(pool, "delegate_end", json!({"fingerprint": fp}), &[1]);
+        take(pool, end);
+        assert!(!pool.state().roster.admission_signers.contains_key(&fp));
+    }
+    let denied = founder.call("add_device", "", &founder.token, json!({}));
+    assert_eq!(denied["ok"], false, "{denied}");
+}

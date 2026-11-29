@@ -159,9 +159,12 @@ fn window_span(w: &Open, id: &str, at: i64) -> (i64, i64, String) {
 /// The admission signers: an admission signer act waits its hold from the moment it was *complete* on this device (``ready``: its last needed signature arrived),
 /// as every other held act does, and not from the first sight of its first signature.
 fn admission_signers(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64, joined: i64, out: &mut Roster) {
-    // The founding computer's admission signer is in the charter the keys accepted: it has no hold, and runs thirty days from when this device joined.
-    if let Some((_, fingerprint)) = chain.epochs.first().filter(|e| e.charter.first.admission_signer).and_then(|e| e.charter.first.device()) {
-        out.windows.entry(fingerprint).or_default().push((SETTLED, joined.saturating_add(ADMISSION_SIGNER_DAYS * DAY_MS)));
+    // A device-founded signer remains active until ended; earlier person-founded charters retain their thirty-day term.
+    if let Some(epoch) = chain.epochs.first().filter(|e| e.charter.first.admission_signer) {
+        if let Some((_, fingerprint)) = epoch.charter.first.device() {
+            let until = if epoch.charter.device_founder.is_some() { i64::MAX } else { joined.saturating_add(ADMISSION_SIGNER_DAYS * DAY_MS) };
+            out.windows.entry(fingerprint).or_default().push((SETTLED, until));
+        }
     }
     let mut ops: Vec<(i64, u64, &String, &Act)> = acts.iter().filter(|(_, a)| matches!(a.kind.as_str(), "delegate" | "delegate_end" | "window")).map(|(id, a)| (ready.get(id).copied().unwrap_or(now), a.at_ms, id, a)).collect();
     ops.sort_by_key(|(first, at, id, _)| (*first, *at, (*id).clone()));

@@ -847,13 +847,16 @@ impl Net {
             if ticket.is_empty() {
                 let founding_signer = node.members.gov().is_some_and(|g| {
                     let charter = &g.state().chain.latest().charter;
-                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der)
+                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der) && g.state().roster.admission_signers.contains_key(&node.cert.fingerprint())
                 }) && node.can_admit(false).is_ok();
                 if c.method=="add_device" && !founding_signer && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
                     return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
                 }
                 if c.method == "add_device" && founding_signer {
                     let holder = node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+                    if crate::lineage::ENFORCED && !node.tokens.lineage_of(&c.token).is_some_and(|bound| crate::lineage::shares(bound, &peer.lineage())) {
+                        return Err(Error::Denied("the session token is not bound to this process lineage".into()));
+                    }
                     if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
                         return Err(Error::Denied("a live session is needed".into()));
                     }

@@ -63,3 +63,13 @@ fn a_device_cannot_name_itself_as_owner_or_forge_its_signature() {
     charter.device_founder.as_mut().unwrap().signature = sig;
     assert!(founding(&charter.found_act()).is_err());
 }
+
+#[test]
+fn founding_without_an_enrolled_owner_keeps_governance_unclaimed() {
+    let device = kit::netkit::device();
+    let mut node = device.node.lock().unwrap();
+    node.pool_create_device("home", Policy::Secure, "").unwrap();
+    let genesis = &node.members.gov().unwrap().state().chain.epochs[0].charter;
+    assert!(genesis.device_founder.as_ref().unwrap().owner_public.is_empty());
+    assert!(genesis.admins.is_empty());
+}
