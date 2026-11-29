@@ -19,9 +19,10 @@ pub struct Supervisor {
 }
 
 pub struct Rendezvous(PathBuf);
-impl Drop for Rendezvous {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir(&self.0);
+impl Rendezvous {
+    /// The directory is retained: deleting by name could target a replacement.
+    pub fn path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -191,6 +192,20 @@ pub fn connect(endpoint: &Path, node_pid: u32, node_created: u64) -> io::Result<
 mod tests {
     use super::*;
     use std::ffi::OsString;
+    #[test]
+    fn dropping_rendezvous_does_not_delete_a_substituted_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("original");
+        let moved = temp.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        let directory = Rendezvous(original.clone());
+        std::fs::rename(&original, &moved).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        drop(directory);
+        assert!(original.is_dir());
+        assert!(moved.is_dir());
+    }
+
     #[test]
     fn helper() {
         let Some(endpoint) = std::env::var_os("POOLHOUSE_TEST_SUPERVISOR_PIPE") else {
