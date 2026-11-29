@@ -655,7 +655,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             let b = fold(node, board)?;
             let mut tasks: Vec<Value> = b.tasks.iter().map(|t| show::task(&b, t)).collect();
             tasks.sort_by_key(|t| std::cmp::Reverse(t["created_at"].as_u64().unwrap_or(0)));
-            Ok(json!({"tasks": tasks, "overview": show::overview(&b), "metrics": show::metrics(&b), "mode": b.mode, "foreign_ignored": b.ignored}))
+            Ok(json!({"tasks": tasks, "overview": show::overview(&b), "metrics": show::metrics(&b), "mode": b.mode, "foreign_ignored": b.ignored, "local_device":node.fingerprint()}))
         }
         "task_get" => {
             member(node, token, board)?;
@@ -688,7 +688,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
             let actor = member(node, token, board)?;
             let b = fold(node, board)?;
             let task = find(&b, text(p, "task"))?;
-            if task.worker != actor || task.lease.as_ref().is_none_or(|l| l.id != text(p, "run")) {
+            if task.worker != actor || task.lease.as_ref().is_none_or(|l| l.id != text(p, "run") || l.execution_device != node.fingerprint()) {
                 return denied("the run does not belong to this agent");
             }
             let mut recovery = p.clone();

@@ -12,7 +12,7 @@ fn lease(board: &Board, t: &Task) -> Value {
     let deadline = board.deadlines.get(&l.id).copied().unwrap_or(0);
     let active = l.active && board.held.contains(&l.id);
     let beat = if deadline > 0 { deadline.saturating_sub(HEARTBEAT_S * 1000).max(l.at) } else { 0 };
-    json!({"id": l.id, "task": t.shown, "worker": l.worker, "allocation_id": l.assign, "at": l.at, "heartbeat_at": beat, "deadline": deadline,
+    json!({"id": l.id, "task": t.shown, "worker": l.worker, "execution_device": l.execution_device, "allocation_id": l.assign, "at": l.at, "heartbeat_at": beat, "deadline": deadline,
            "active": active, "resource": {"model": l.model, "capabilities": l.capabilities, "allocation_id": l.assign}})
 }
 

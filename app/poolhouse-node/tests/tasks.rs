@@ -862,6 +862,9 @@ fn worker_recovers_only_its_own_expired_current_run() {
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let shown = get(&mut n, &t.kid.1, &task);
+    assert_eq!(shown["lease"]["execution_device"], n.fingerprint());
+    assert_eq!(ok(req(&mut n, "task_list", "demo", &t.kid.1, json!({})))["local_device"], n.fingerprint());
     let args = json!({"task":task,"run":run,"reason":"Worker restarted"});
     assert_eq!(code(&req(&mut n, "task_recover_run", "demo", &t.kid.1, args.clone())), "denied");
     advance(&clock, 121);

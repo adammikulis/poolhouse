@@ -31,6 +31,7 @@ pub struct Lease {
     pub capabilities: Vec<String>,
     pub worker: String,
     pub claim: String,
+    pub execution_device: String,
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +117,7 @@ pub struct Board {
     pub held: Vec<String>,
     /// When each lease of this device's table ends.
     pub deadlines: BTreeMap<String, u64>,
+    pub origin_devices: BTreeMap<String, String>,
 }
 
 fn field<'a>(e: &'a Entry, key: &str) -> &'a str {
@@ -182,6 +184,7 @@ impl Board {
 
     fn claim(&mut self, e: &Entry) {
         let when = at(e);
+        let execution_device = self.origin_devices.get(&e.origin).cloned().unwrap_or_default();
         let Some(t) = self.get(e) else { return };
         let Some(a) = t.assigns.iter().find(|a| a.id == field(e, "assign") && a.worker == e.actor).cloned() else { return };
         if t.state != QUEUED {
@@ -190,7 +193,7 @@ impl Board {
         if let Some(b) = t.blocked_at.take() {
             t.blocked_ms += when.saturating_sub(b);
         }
-        t.lease = Some(Lease { id: field(e, "lease").into(), assign: a.id, at: when, active: true, model: a.model, capabilities: a.capabilities, worker: e.sender.clone(), claim: e.id.clone() });
+        t.lease = Some(Lease { id: field(e, "lease").into(), assign: a.id, at: when, active: true, model: a.model, capabilities: a.capabilities, worker: e.sender.clone(), claim: e.id.clone(), execution_device });
         (t.state, t.worker, t.started_at) = (WORKING.into(), e.sender.clone(), when);
         (t.blocked_reason, t.blocked_kind, t.review_id, t.proposal_id) = (String::new(), String::new(), String::new(), String::new());
     }
@@ -351,7 +354,15 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     let entries = node.view(board)?;
     let writers = crate::device_trust::writers(node, board)?;
     let own = node.host(board)?.board.origin().to_string();
-    let mut out = Board { own: own.clone(), now: node.leases.now(), mode: "open".into(), ..Board::default() };
+    let mut origin_devices = BTreeMap::new();
+    origin_devices.insert(own.clone(), node.fingerprint());
+    for e in &entries {
+        if e.origin != own && !origin_devices.contains_key(&e.origin) {
+            let device = node.host(board)?.board.writer_fingerprint(&e.origin).unwrap_or_default();
+            origin_devices.insert(e.origin.clone(), device);
+        }
+    }
+    let mut out = Board { own: own.clone(), now: node.leases.now(), mode: "open".into(), origin_devices, ..Board::default() };
     for e in entries.iter().filter(|e| e.kind == Kind::Task) {
         if e.origin == own || writers.trusted.contains(&e.origin) {
             out.apply(e);

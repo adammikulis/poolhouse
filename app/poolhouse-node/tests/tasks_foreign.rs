@@ -36,4 +36,14 @@ fn a_task_of_another_device_counts_once_this_device_names_it_and_carries_its_mak
     assert!(task["created_by"].as_str().unwrap().starts_with(&format!("{maker}@d")), "the maker is shown with its device label: {task}");
     assert_eq!(task["id"], task["entry"], "a task of another device is named by its entry id");
     assert_ne!(task["id"], made["id"], "this device names its own tasks task-N, and the other device's id differs");
+    let child = b.ok("register", "demo", &token, json!({"model":"model", "harness":"pi", "session":"worker"}));
+    let worker = child["name"].as_str().unwrap();
+    let worker_token = child["token"].as_str().unwrap();
+    let slot = b.ok("lease_acquire", "demo", worker_token, json!({"resources":[{"type":"model_slot","model":"model"}],"ttl_s":5000}));
+    let assignment = b.ok("task_assign", "demo", &token, json!({"task":made["id"],"worker":worker,"lease":slot["id"],"capabilities":[]}));
+    b.ok("task_claim", "demo", worker_token, json!({"task":made["id"],"assign":assignment["allocation_id"]}));
+    both_ways(&a, &b);
+    let remote = a.ok("task_list", "demo", &a.token, json!({}));
+    assert_eq!(remote["tasks"][0]["lease"]["execution_device"], b.node.lock().unwrap().fingerprint());
+    assert_ne!(remote["tasks"][0]["lease"]["execution_device"], remote["local_device"]);
 }
