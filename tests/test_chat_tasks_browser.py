@@ -3,14 +3,18 @@
 import pytest
 from browser_expect import expect
 from test_chat_workspace_discovery_browser import (  # noqa: F401
-    activity_workspace, chat_browser, founded_node, governed, team,
+    activity_workspace,
+    chat_browser,
+    founded_node,
+    governed,
+    team,
 )
 
 pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
 
 
-def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_workspace, tmp_path):
+def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_workspace, tmp_path):  # noqa: F811
     app, page, identifier, _member = activity_workspace
     calls = []
     def tasks(route):
@@ -50,7 +54,7 @@ def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_works
     assert any(method == 'POST' and doc.get('action') == 'hold' and doc['held'] is True for method, _, doc in calls)
 
 
-def test_tasks_open_and_close_on_a_narrow_screen(activity_workspace, tmp_path):
+def test_tasks_open_and_close_on_a_narrow_screen(activity_workspace, tmp_path):  # noqa: F811
     app, page, identifier, _member = activity_workspace
     page.set_viewport_size({'width': 390, 'height': 844})
     page.route(f'**/ui/projects/{identifier}/tasks', lambda route: route.fulfill(json={'tasks': [

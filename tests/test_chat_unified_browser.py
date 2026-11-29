@@ -10,6 +10,7 @@ from test_chat_workspace_discovery_browser import (  # noqa: F401  (fixtures)
     team,
 )
 from test_coding_browser import coding_browser
+
 from poolhouse.fleet.projects import identity
 
 __all__ = ['activity_workspace', 'chat_browser', 'coding_browser', 'team']
