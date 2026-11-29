@@ -191,7 +191,11 @@ fn key(dir: &Path, name: &str) -> Result<Vec<u8>> { read_key(&folder(dir, false)
 pub fn bytes(nonce: &str, server_pid: u32, request: &Value) -> Vec<u8> {
     fn text(value: &Value) -> &str { value.as_str().unwrap_or("") }
     let p = &request["params"];
-    let body = json!([nonce, server_pid, text(&request["board"]), text(&request["token"]), text(&p["model"]), text(&p["harness"]), text(&p["session"])]);
+    let mut body = json!([nonce, server_pid, text(&request["board"]), text(&request["token"]), text(&p["model"]), text(&p["harness"]), text(&p["session"])]);
+    let native = request["method"] == "register_native";
+    if native || p.get("inherit_model") == Some(&Value::Bool(false)) {
+        body.as_array_mut().expect("proof fields are an array").push(json!(p.get("inherit_model").and_then(Value::as_bool).unwrap_or(false)));
+    }
     let domain = if request["method"] == "register_native" { "poolhouse/native-register/v1\n" } else { DOMAIN };
     format!("{domain}{}", crate::row::canonical(&body)).into_bytes()
 }
@@ -238,5 +242,7 @@ mod native_proof_tests {
         assert!(native.starts_with(b"poolhouse/native-register/v1\n"));
         assert_ne!(native, bytes("another-connection", 123, &request));
         assert_ne!(native, bytes("nonce", 124, &request));
+        request["params"]["inherit_model"] = json!(true);
+        assert_ne!(native, bytes("nonce", 123, &request), "effective inheritance is bound to the proof");
     }
 }
