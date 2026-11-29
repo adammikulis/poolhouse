@@ -6,12 +6,9 @@ under the fence's Seatbelt profile, its own home and Poolhouse state and an allo
 that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
 launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
 
-A run longer than a shell command of the box may take (`FOLLOW`) goes on: its call says so, with an id that `scripts/test wait` and `result`
-answer from the launcher, and the launcher's result is what answers them.
-
-What a run starts is followed (`sandbox.process_tree`) and carries a marker of the session's runs; the launch's end (`stop`) ends both, so a job
-`scripts/test submit` started outlives its command, for the next command's `wait`. A launch that died is swept by the next (`sweep`). Only a
-process the runs were seen to start, or one begun since they did that is positively theirs (`_marked`), is ever signalled.
+A run longer than a shell command of the box may take (`FOLLOW`) goes on, under an id the launcher answers `wait` and `result` for. What a run
+starts is followed and marked; the launch's end (`stop`) ends it, a submitted job included, and the next launch sweeps one that died (`sweep`).
+Only a process the runs were seen to start, or one begun since they did that is positively theirs (`_marked`), is ever signalled.
 """
 
 from __future__ import annotations

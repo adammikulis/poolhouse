@@ -153,7 +153,7 @@ static struct node *expression(const char **at, const char *end, int depth) {
     } else {
         for (after = here; after < end && of_a_name((unsigned char)*after); after++) {}
         if (after == here) refuse("the profile holds a character no profile here uses");
-        if (after - here == 1 && *here == '.') refuse("the profile holds a dotted pair");
+        if (after - here == 1 && *here == '.') refuse("the profile holds a dotted list");
     }
     if (after < end && kind == SYMBOL && !space((unsigned char)*after) && !strchr("();\"", *after))
         refuse("the profile holds a character no profile here uses");
