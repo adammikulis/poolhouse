@@ -55,7 +55,7 @@ fn read_frame(r: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 struct Control {
-    process: OwnedProcess,
+    process: Option<OwnedProcess>,
     cancelled: bool,
     completed: bool,
 }
@@ -63,27 +63,34 @@ struct Control {
 pub struct ReviewCancel(Arc<Mutex<Control>>);
 impl ReviewCancel {
     pub fn cancel(&self) -> io::Result<()> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| io::Error::other("review state poisoned"))?;
-        if state.completed {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "review already completed",
-            ));
+        let process = {
+            let mut state = self
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("review state poisoned"))?;
+            if state.completed {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "review already completed",
+                ));
+            }
+            state.cancelled = true;
+            state.process.take()
+        };
+        if let Some(mut process) = process {
+            // The job remains owned by this worker, whose wait cannot block callers.
+            std::thread::spawn(move || {
+                let _ = process.cancel();
+            });
         }
-        state.cancelled = true;
-        state.process.cancel().map(|_| ())
+        Ok(())
     }
 }
 pub struct ReviewHelper {
     control: ReviewCancel,
-    reader: crate::sys::Stream,
+    reader: mpsc::Receiver<io::Result<(crate::sys::Stream, windows_supervisor::Rendezvous)>>,
     start: Option<mpsc::SyncSender<()>>,
     taken: bool,
-    // Own the rendezvous directory until the operation ends.
-    _directory: windows_supervisor::Rendezvous,
 }
 impl ReviewHelper {
     pub fn spawn(
@@ -124,32 +131,58 @@ impl ReviewHelper {
             launch,
             input: input.to_vec(),
         })?;
-        let supervisor = windows_supervisor::start(
-            root,
-            |endpoint, pid, created| {
-                Launch::new(node_binary.as_ref()).cwd(root).args([
-                    "__owned_review_helper".into(),
-                    endpoint.as_os_str().to_owned(),
-                    pid.to_string().into(),
-                    created.to_string().into(),
-                ])
-            },
-            Duration::from_secs(10),
-        )?;
-        let (process, mut writer, reader, directory) = supervisor.into_parts();
+        let root = root.to_path_buf();
+        let binary = node_binary.as_ref().to_path_buf();
         let control = ReviewCancel(Arc::new(Mutex::new(Control {
-            process,
+            process: None,
             cancelled: false,
             completed: false,
         })));
-        let (start, receiver) = mpsc::sync_channel(1);
+        let worker_control = control.clone();
+        let (start, start_rx) = mpsc::sync_channel(1);
+        let (reader_tx, reader) = mpsc::sync_channel(1);
         std::thread::Builder::new()
-            .name("review-helper-request".into())
+            .name("review-helper-bootstrap".into())
             .spawn(move || {
+                let supervisor = windows_supervisor::start(
+                    &root,
+                    |endpoint, pid, created| {
+                        Launch::new(binary.as_os_str()).cwd(&root).args([
+                            "__owned_review_helper".into(),
+                            endpoint.as_os_str().to_owned(),
+                            pid.to_string().into(),
+                            created.to_string().into(),
+                        ])
+                    },
+                    Duration::from_secs(10),
+                );
+                let supervisor = match supervisor {
+                    Ok(supervisor) => supervisor,
+                    Err(error) => {
+                        let _ = reader_tx.send(Err(error));
+                        return;
+                    }
+                };
+                let (process, mut writer, reader, directory) = supervisor.into_parts();
+                {
+                    let Ok(mut state) = worker_control.0.lock() else {
+                        return;
+                    };
+                    if state.cancelled {
+                        drop(state);
+                        drop(process);
+                        return;
+                    }
+                    state.process = Some(process);
+                }
+                if reader_tx.send(Ok((reader, directory))).is_err() {
+                    let _ = worker_control.cancel();
+                    return;
+                }
                 if write_frame(&mut writer, &request).is_err() {
                     return;
                 }
-                if receiver.recv_timeout(Duration::from_secs(10)).is_ok() {
+                if start_rx.recv_timeout(Duration::from_secs(10)).is_ok() {
                     let _ = writer.write_all(b"S");
                 }
             })?;
@@ -158,7 +191,6 @@ impl ReviewHelper {
             reader,
             start: Some(start),
             taken: false,
-            _directory: directory,
         })
     }
     pub fn start(&mut self) -> io::Result<()> {
@@ -183,7 +215,11 @@ impl ReviewHelper {
         self.control.clone()
     }
     pub fn id(&self) -> Option<u32> {
-        self.control.0.lock().ok().map(|s| s.process.id())
+        self.control
+            .0
+            .lock()
+            .ok()
+            .and_then(|s| s.process.as_ref().map(OwnedProcess::id))
     }
     pub fn result(&mut self) -> io::Result<ReviewResult> {
         if self.taken {
@@ -193,7 +229,55 @@ impl ReviewHelper {
             ));
         }
         self.taken = true;
-        let bytes = read_frame(&mut self.reader);
+        let (mut reader, _directory) = loop {
+            match self.reader.recv_timeout(Duration::from_millis(20)) {
+                Ok(value) => break value?,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::other("review bootstrap stopped"))
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if self
+                        .control
+                        .0
+                        .lock()
+                        .map_err(|_| io::Error::other("review state poisoned"))?
+                        .cancelled
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "review cancelled",
+                        ));
+                    }
+                }
+            }
+        };
+        let (frame_tx, frame_rx) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _keep_directory = _directory;
+            let _ = frame_tx.send(read_frame(&mut reader));
+        });
+        let bytes = loop {
+            match frame_rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(bytes) => break bytes,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::other("review result reader stopped"))
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if self
+                        .control
+                        .0
+                        .lock()
+                        .map_err(|_| io::Error::other("review state poisoned"))?
+                        .cancelled
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "review cancelled",
+                        ));
+                    }
+                }
+            }
+        };
         loop {
             let mut state = self
                 .control
@@ -206,12 +290,59 @@ impl ReviewHelper {
                     "review cancelled",
                 ));
             }
-            if state.process.try_wait()?.is_some() {
-                let status = state.process.wait()?;
+            if let Some(status) = state
+                .process
+                .as_mut()
+                .ok_or_else(|| io::Error::other("review helper unavailable"))?
+                .try_wait()?
+            {
                 if !status.success() {
                     return Err(io::Error::other("review helper failed"));
                 }
                 let response = serde_json::from_slice::<Response>(&bytes?)?;
+                let mut process = state.process.take().unwrap();
+                drop(state);
+                let (tx, rx) = mpsc::sync_channel(1);
+                std::thread::spawn(move || {
+                    let _ = tx.send(process.cancel());
+                });
+                // Cancellation can win while the job closes and its child is collected.
+                loop {
+                    match rx.recv_timeout(Duration::from_millis(20)) {
+                        Ok(status) => {
+                            status?;
+                            break;
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(io::Error::other("review cleanup stopped"))
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            if self
+                                .control
+                                .0
+                                .lock()
+                                .map_err(|_| io::Error::other("review state poisoned"))?
+                                .cancelled
+                            {
+                                return Err(io::Error::new(
+                                    io::ErrorKind::Interrupted,
+                                    "review cancelled",
+                                ));
+                            }
+                        }
+                    }
+                }
+                let mut state = self
+                    .control
+                    .0
+                    .lock()
+                    .map_err(|_| io::Error::other("review state poisoned"))?;
+                if state.cancelled {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "review cancelled",
+                    ));
+                }
                 state.completed = true;
                 return match response {
                     Response::Done(result) => Ok(result),
@@ -332,4 +463,34 @@ pub fn helper_main(endpoint: &Path, pid: u32, created: u64) -> io::Result<()> {
         Err(error) => Response::Failed(error.to_string()),
     };
     write_frame(&mut result, &serde_json::to_vec(&response)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancellation_during_bootstrap_rejects_start_and_result() {
+        let control = ReviewCancel(Arc::new(Mutex::new(Control {
+            process: None,
+            cancelled: false,
+            completed: false,
+        })));
+        let (start, _start_rx) = mpsc::sync_channel(1);
+        let (_reader_tx, reader) = mpsc::sync_channel(1);
+        let mut helper = ReviewHelper {
+            control: control.clone(),
+            reader,
+            start: Some(start),
+            taken: false,
+        };
+        control.cancel().unwrap();
+        assert_eq!(
+            helper.start().unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            helper.result().err().unwrap().kind(),
+            io::ErrorKind::Interrupted
+        );
+    }
 }
