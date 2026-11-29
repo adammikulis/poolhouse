@@ -42,6 +42,11 @@ pub(crate) mod update_activity;
 #[allow(dead_code)] // Private pending data only; no RPC, caller issuer or execution consumer.
 mod managed_jobs;
 
+enum RegistrationParent<'a> {
+    Token(Option<&'a str>),
+    Native(String, Vec<Anchor>),
+}
+
 pub const INSTANCE_LOCK: &str = "node.lock";
 
 pub const READ_DEFAULT: usize = 200;
@@ -415,7 +420,33 @@ impl Node {
         if identity::is_person_harness(&identity::clean(native.harness)?) {
             return Err(Error::Denied(format!("the harness {} is the person's own session, which only the person's own call registers", identity::PERSON_HARNESS)));
         }
-        self.enter(board, parent_token, native, peer, false)
+        self.enter(board, RegistrationParent::Token(parent_token), native, peer, false)
+    }
+
+    /// Register an actual Codex root or child from node-read native metadata and the OS peer.
+    /// Parent credentials never leave the node; metadata corroborates context, not same-account integrity.
+    pub fn register_native(&mut self, board: &str, native: Native, peer: &Peer) -> Result<Value> {
+        if native.harness != "codex" {
+            return Err(Error::Denied("native registration requires the Codex harness".into()));
+        }
+        let here = peer.lineage();
+        if here.is_empty() {
+            return Err(Error::Denied("native registration requires an actual local process lineage".into()));
+        }
+        let Some(parent_id) = crate::codex_native::parent(native.session)? else {
+            return self.enter(board, RegistrationParent::Token(None), native, peer, false);
+        };
+        let hosted = self.boards.get(board).ok_or_else(|| Error::Denied("the native parent has no board registration".into()))?;
+        let parent = hosted.names.find("codex", &parent_id).ok_or_else(|| Error::Denied("the native parent is not registered on this board".into()))?;
+        let identity = hosted.names.get(parent).ok_or_else(|| Error::Denied("the native parent identity is missing".into()))?;
+        if identity.retired || identity.person || identity.harness != "codex" {
+            return Err(Error::Denied("the native parent is not a live Codex agent".into()));
+        }
+        if !shares(&identity.lineage, &here) {
+            return Err(Error::Denied("the native child does not run in its registered parent's process lineage".into()));
+        }
+        let parent = RegistrationParent::Native(parent.to_string(), here);
+        self.enter(board, parent, native, peer, false)
     }
 
     /// Register the person's own session of the native id ``session`` on ``board``: a main session of the harness and model the person's
@@ -429,10 +460,10 @@ impl Node {
             return Err(Error::Denied("The person's own session is registered with the secret this node keeps for the person (in its `person` folder); this process does not hold it, so it is an agent's session.".into()));
         }
         let native = Native { model: identity::PERSON_MODEL, harness: identity::PERSON_HARNESS, session };
-        self.enter(board, own_token, native, peer, true)
+        self.enter(board, RegistrationParent::Token(own_token), native, peer, true)
     }
 
-    fn enter(&mut self, board: &str, parent_token: Option<&str>, native: Native, peer: &Peer, person: bool) -> Result<Value> {
+    fn enter(&mut self, board: &str, registration: RegistrationParent<'_>, native: Native, peer: &Peer, person: bool) -> Result<Value> {
         let Native { model, harness, session } = native;
         let (model, harness) = (identity::clean_model(model)?, identity::clean(harness)?);
         if !valid_name(board) {
@@ -446,7 +477,10 @@ impl Node {
         if fresh {
             self.make_room_for_a_board(&lineage)?;
         }
-        let (parent, bound) = self.parent_of(board, parent_token, (&harness, session), &lineage)?;
+        let (parent, bound) = match registration {
+            RegistrationParent::Token(token) => self.parent_of(board, token, (&harness, session), &lineage)?,
+            RegistrationParent::Native(parent, bound) => (parent, bound),
+        };
         if person && !parent.is_empty() {
             return Err(Error::Denied("the person's session has no parent: it is registered with no token, or with its own".into()));
         }

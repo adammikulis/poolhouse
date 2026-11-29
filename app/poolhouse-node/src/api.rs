@@ -21,7 +21,7 @@ const FORBIDDEN: [&str; 9] = ["sender", "name", "parent", "label", "from", "auth
 fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "hello" | "status" | "shutdown" | "links" | "lineage" => &[],
-        "register" => &["model", "harness", "session"],
+        "register" | "register_native" => &["model", "harness", "session"],
         "register_person" => &["session", "proof"],
         "post" => &["kind", "idem", "fields"],
         "read" => &["since", "kind", "channel", "by", "limit", "inbox", "with", "thread", "digest", "mentions", "head", "files"],
@@ -224,6 +224,10 @@ fn dispatch(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "register" => {
             let native = Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")? };
             node.register(board, (!token.is_empty()).then_some(token), native, peer)
+        }
+        "register_native" => {
+            if !token.is_empty() { return Err(Error::Denied("native registration selects no parent token".into())); }
+            node.register_native(board, Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")? }, peer)
         }
         "register_person" => node.register_person(board, (!token.is_empty()).then_some(token), str_of(p, "session")?, str_of(p, "proof")?, peer),
         "status" => status(node, token, board),

@@ -27,7 +27,7 @@ mod stop;
 pub use acl::{owner_only, private_dir};
 pub use account::account_home;
 pub use pipe::{connect, peer, Listener, Stream};
-pub use proc::process_info;
+pub use proc::{process_ancestors, process_info};
 pub use stop::{signal_stop, stop_event_name, watch_stop};
 
 pub(in crate::sys) use acl::current_principal;

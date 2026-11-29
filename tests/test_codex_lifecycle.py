@@ -34,6 +34,12 @@ def header(home, identifier, parent, **extra):
     return path
 
 
+@pytest.fixture(autouse=True)
+def native_home_before_node(tmp_path, monkeypatch):
+    """The real scratch node inherits only this test's native metadata home, never the account's."""
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
+
+
 @pytest.fixture
 def node(workspace_node, monkeypatch, tmp_path):  # noqa: F811
     project_owner = workspace_node.member("notification-project-owner")
@@ -462,4 +468,36 @@ def test_session_start_of_actual_child_never_registers_it_as_root(node, monkeypa
     before = observer.agents(True)
     with pytest.raises(ValueError, match='recognized root'):
         lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
+    assert observer.agents(True) == before
+
+
+def test_fresh_native_child_and_nested_child_register_without_hooks_or_parent_token_reads(node, monkeypatch):
+    root = session.connect(client=node.client)
+    loaded = []
+    original = session.credentials.load
+    def own_only(state, board, name):
+        loaded.append(name)
+        assert name != root.name, 'a child must never read its parent token'
+        return original(state, board, name)
+    monkeypatch.setattr(session.credentials, 'load', own_only)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    child = session.connect(client=node.client)
+    assert child.whoami().parent == root.name
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-nested'])
+    nested = session.connect(client=node.client)
+    assert nested.whoami().parent == child.name
+    assert child.name in loaded and nested.name in loaded
+    assert not (Path(os.environ['CODEX_HOME']) / 'config.toml').exists()
+
+
+@pytest.mark.parametrize('status', ['missing', 'retired'])
+def test_native_child_needs_its_live_registered_parent_without_creating_another_root(node, monkeypatch, status):
+    observer = node.session(node.member('observer'))
+    if status == 'retired':
+        root = session.connect(client=node.client)
+        root.retire()
+    before = observer.agents(True)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    with pytest.raises(session.Denied, match='native parent'):
+        session.connect(client=node.client)
     assert observer.agents(True) == before
