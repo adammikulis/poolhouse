@@ -16,9 +16,9 @@ from poolhouse import (
     delegate_resume,
     delegate_review,
     delegate_store as store,
-    delegate_stream,
     harness,
     opencode,
+    runtime,
 )
 from poolhouse.activity import source_snapshot
 from poolhouse.isolation.environment import SHELL
@@ -86,10 +86,9 @@ def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progr
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
 def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
-    program = tmp_path / "bounded.py"
-    program.write_text(delegate_stream.BOUNDED)
     command = "echo === && echo --include=*.none"
-    done = subprocess.run([sys.executable, "-I", str(program), "30", SHELL, command], cwd=tmp_path, capture_output=True, text=True, timeout=60,
+    argv = runtime.module_argv("poolhouse.delegate_shell", tmp_path, "30", SHELL, command)
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=60,
                           check=False)
     assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
 
@@ -168,3 +167,32 @@ console.log(JSON.stringify([
   ran("grep running jobs.txt", running), ran("grep running jobs.txt", running)]));
 """)
     assert seen == [False] * 9 + [True, False, True], seen
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the test uses a POSIX shell command")
+def test_a_delegate_shell_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
+    import time
+
+    import psutil
+
+    marker = tmp_path / "child"
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        command = f"sleep 120 & echo $! > {marker}; exit 0"
+        argv = runtime.module_argv("poolhouse.delegate_shell", tmp_path, "30", "/bin/sh", command)
+        done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False)
+        assert done.returncode == 0, done.stderr
+        child = int(marker.read_text())
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                if psutil.Process(child).status() == psutil.STATUS_ZOMBIE:
+                    break
+            except psutil.NoSuchProcess:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert bystander.poll() is None
+    finally:
+        bystander.terminate()
+        bystander.wait()
