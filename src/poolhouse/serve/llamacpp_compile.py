@@ -10,14 +10,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import net, sandbox
+from poolhouse import net, safelaunch, sandbox
 from poolhouse.httpguard import Refused
 from poolhouse.net import git as netgit
 from poolhouse.sandbox.policies import SYSTEM_EXEC, system_env
 from poolhouse.sandbox.policy import Limits, Net, Policy
 from poolhouse.serve import llamacpp_ccache
 from poolhouse.serve.build_paths import BuildFailed
-from poolhouse.serve.build_platform import cmake_flags, server_name
+from poolhouse.serve.build_platform import cmake_flags, cmake_program, server_name
 from poolhouse.serve.llamacpp_upstream import Upstream
 
 __all__ = ["CMAKE_TARGET", "Job", "Toolchain", "checkout", "compile_source", "toolchain"]
@@ -60,7 +60,7 @@ def _tree(path: str) -> str:
 
 def _which(name: str) -> str | None:
     """``name`` on PATH, else in the Homebrew directories a launchd or systemd unit's PATH leaves out."""
-    return shutil.which(name) or shutil.which(name, path=HOMEBREW_PATH)
+    return safelaunch.which(name) or safelaunch.which(name, path=HOMEBREW_PATH)
 
 
 def _xcode(*query: str) -> str:
@@ -81,9 +81,9 @@ def find_make() -> str:
 
 
 def toolchain() -> Toolchain:
-    """The tools a build needs, found on this machine. `BuildFailed` names each one missing;
-    nothing is installed."""
-    missing = [name for name in ("git", "cmake") if _which(name) is None]
+    """The tools a build needs: ``cmake`` is installed when it is not here (`build_platform.cmake_program`); git, the
+    compiler and make are the operating system's, and `BuildFailed` names each one missing."""
+    missing = [name for name in ("git",) if _which(name) is None]
     if platform.system() == "Windows":
         raise BuildFailed("building llama.cpp from source is not supported on Windows; "
                           "`poolhouse-serve build --from release` downloads a release instead")
@@ -103,8 +103,12 @@ def toolchain() -> Toolchain:
         missing.append("make or ninja")
     if missing:
         raise BuildFailed("cannot build llama.cpp: missing " + ", ".join(missing)
-                          + "; poolhouse installs nothing, install them and run it again")
-    cmake = os.path.realpath(_which("cmake") or "")
+                          + "; these are the operating system's own developer tools, which only the account holder can "
+                            "add (Apple's installer asks for its licence to be accepted)")
+    try:
+        cmake = os.path.realpath(cmake_program(_which("cmake")))
+    except ImportError as exc:
+        raise BuildFailed(f"cannot build llama.cpp: missing cmake, which could not be installed: {exc}") from exc
     trees = {_tree(cmake), _tree(cc), _tree(cxx), _tree(make), "/usr", "/Library/Developer"}
     if sysroot:
         trees.add(_tree(sysroot) if "/Developer/" not in sysroot else sysroot.split("/Developer/")[0] + "/Developer")
@@ -164,12 +168,14 @@ class Job:
     jobs: int
     tools: Toolchain
     wall_seconds: float = WALL_SECONDS
+    target: str = CMAKE_TARGET
 
 
 def compile_source(job: Job, say: Callable[[str], None] = lambda _text: None) -> Path:
     """Configure and build ``job.source`` with fixed cmake arguments inside the sandbox: it reads
     the source tree and the toolchain, writes only ``job.work``, and has no network. Returns the
-    built server binary; `BuildFailed` carries the tail of the output otherwise."""
+    built binary of ``job.target`` (the server's unless a tool is named); `BuildFailed` carries the
+    tail of the output otherwise."""
     tools = job.tools
     work, source = Path(os.path.realpath(job.work)), Path(os.path.realpath(job.source))
     policy = _policy(tools, source, work, job.wall_seconds)
@@ -179,7 +185,7 @@ def compile_source(job: Job, say: Callable[[str], None] = lambda _text: None) ->
         ("configure", [tools.cmake, "-S", str(source), "-B", str(build), *FIXED_FLAGS, *tools.arguments(),
                        *cmake_flags(), "-DLLAMA_CURL=OFF", *version, f"-DLLAMA_BUILD_COMMIT={job.commit[:9]}"]),
         ("compile", [tools.cmake, "--build", str(build), "--config", "Release", "--target",
-                     CMAKE_TARGET, "-j", str(job.jobs)]),
+                     job.target, "-j", str(job.jobs)]),
     )
     cached = tools.ccache
     say(f"  ccache: {cached.exe}, cache {cached.directory} (limit {llamacpp_ccache.MAX_SIZE})" if cached
@@ -194,7 +200,8 @@ def compile_source(job: Job, say: Callable[[str], None] = lambda _text: None) ->
             raise BuildFailed(f"{name} failed ({'timed out' if done.timed_out else done.returncode}):\n{tail}")
     if cached:
         say(f"  {cached.summary(work.parent)}")
-    built = build / "bin" / server_name()
+    name = server_name() if job.target == CMAKE_TARGET else job.target + Path(server_name()).suffix
+    built = build / "bin" / name
     if not built.is_file():
-        raise BuildFailed(f"the build produced no {server_name()} in {built.parent}")
+        raise BuildFailed(f"the build produced no {name} in {built.parent}")
     return built

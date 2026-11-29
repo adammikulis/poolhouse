@@ -1,8 +1,8 @@
 """What a model server asks of this device, and what the node's lease table gives it: memory and a slot for the model.
 
 A server about to start is a lease of the node (`poolhouse.leasetable`) tagged with its port: the memory it will take
-(`estimate_bytes`: the weights, the draft and projector files, the KV cache read off the GGUF header and a fixed allowance for the
-runtime) and its slot (`slot_name`). The node holds the machine's budget, the red share of what `poolhouse.hub.room` allows,
+(`estimate_bytes`: the weights, the draft and projector files, the KV cache read off the GGUF header, a prompt cache asked for and a
+fixed allowance for the runtime) and its slot (`slot_name`). The node holds the machine's budget, the red share of what `poolhouse.hub.room` allows,
 queues a start that does not fit beside the servers up, refuses one that could never fit, and ends the lease when the process it
 is bound to ends. A server runs on the device ``gpu``, or on ``cpu`` when it offloads no layer or says so. `poolhouse.gate` queues
 the requests of a device.
@@ -27,7 +27,7 @@ from poolhouse.serve.preflight import (
     recurrent_state_bytes,
 )
 from poolhouse.serve.process import pid_exists
-from poolhouse.serve.weights import weight_of
+from poolhouse.serve.weights import resident_of
 from poolhouse.ui.verdict import THRESHOLDS
 
 __all__ = [
@@ -37,6 +37,7 @@ __all__ = [
     "budget_mb",
     "compatible",
     "device_of",
+    "differences",
     "entry_mb",
     "estimate_bytes",
     "live",
@@ -88,13 +89,14 @@ def device_of(settings: ServerSpec | Mapping[str, Any]) -> str:
 
 
 def _size(ref: str | Path | None) -> int:
-    return weight_of(ref) if ref else 0
+    return resident_of(ref) if ref else 0
 
 
 def estimate_bytes(spec: ServerSpec) -> int:
     """What serving ``spec`` will take: weights, draft and projector files, the KV cache
-    read off the GGUF header, and a fixed allowance for the runtime. Weights not on disk
-    are unknown and count as 0."""
+    read off the GGUF header, a prompt cache the spec asks for (llama-server's own default,
+    when it asks for none, is not counted) and a fixed allowance for the runtime. Weights
+    not on disk are unknown and count as 0."""
     weights = _size(spec.model)
     if not weights:
         return 0
@@ -107,7 +109,7 @@ def estimate_bytes(spec: ServerSpec) -> int:
     except (OSError, ValueError, struct.error):
         kv = 0
     return (weights + _size(spec.draft) + _size(spec.mmproj) + kv
-            + draft_kv_estimate_bytes(spec) + RUNTIME_ALLOWANCE_BYTES)
+            + draft_kv_estimate_bytes(spec) + max(spec.cache_ram_mb or 0, 0) * MIB + RUNTIME_ALLOWANCE_BYTES)
 
 
 def live(entry: Mapping[str, Any]) -> bool:
@@ -122,35 +124,77 @@ def live(entry: Mapping[str, Any]) -> bool:
 def pending_serves(spec: ServerSpec, entry: Mapping[str, Any]) -> bool:
     """Whether the server being started on ``entry`` will serve ``spec`` when it is up."""
     held = max(1, int(entry.get("parallel") or 1))
-    return (int(entry.get("context") or 0) // held >= int(spec.context) // max(1, int(spec.parallel or 1))
+    return (not engine_difference(spec.engine, entry)
+            and int(entry.get("context") or 0) // held >= int(spec.context) // max(1, int(spec.parallel or 1))
             and held >= max(1, int(spec.parallel or 1))
             and bool(entry.get("embedding")) == bool(spec.embedding)
             and bool(entry.get("reranking")) == bool(spec.reranking)
             and not (spec.mmproj and not entry.get("mmproj")))
 
 
-def compatible(spec: ServerSpec, entry: Mapping[str, Any], mismatches: list[str]) -> bool:
-    """Whether the server on ``entry`` can serve ``spec`` as it is, given the settings
-    in which it differs (``mismatches``, from `serving_mismatch`)."""
-    if mismatches:
-        return False
+def engine_difference(asked: str, entry: Mapping[str, Any]) -> str:
+    """How the engine of the server on ``entry`` differs from the one ``asked`` for ("" is llama.cpp, or tree decoding), or
+    "" when it is that one. One engine never answers for another, whatever else matches."""
+    running = str(entry.get("engine") or "")
+    if running == asked:
+        return ""
+    return f"engine: {asked or 'llama.cpp'} was asked for and the server runs {running or 'llama.cpp'}"
+
+
+def servings(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The settings a record, or a held server's shape, may be asked for by: as it serves, and, where it was started
+    with another draft head than was asked, with the head settings of each such asking (``asked``, ``also``)."""
+    others = (entry.get("asked"), *(entry.get("also") or ()))
+    return [entry, *({**entry, **one} for one in others if one)]
+
+
+def as_served(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The head settings the server on ``entry`` is asked for by as it serves."""
+    mtp = {"mtp": True} if entry.get("mtp") else {} if entry.get("draft") else {"mtp": False}
+    return {"draft": str(entry.get("draft") or ""), "spec_type": str(entry.get("spec_type") or ""), **mtp}
+
+
+def differences(spec: ServerSpec, entry: Mapping[str, Any], mismatches: list[str]) -> list[str]:
+    """Each way the server on ``entry`` differs from ``spec``, in plain words: ``mismatches``
+    (from `serving_mismatch`) and then the recorded settings that were asked for and are not
+    the server's. Empty when it can serve ``spec`` as it is, by any of its `servings`."""
+    other = engine_difference(spec.engine, entry)
+    if spec.private != str(entry.get("private") or ""):
+        other = "private: " + ("the server is for someone else alone" if entry.get("private") else "a server of its own was asked for")
+    found = [_unlike(spec, one) for one in servings(entry)]
+    return [*mismatches, *([other] if other else []), *next((one for one in found if not one), found[0])]
+
+
+def _unlike(spec: ServerSpec, entry: Mapping[str, Any]) -> list[str]:
+    """Each recorded setting ``spec`` asks for that ``entry``, read one way, does not have."""
+    out: list[str] = []
     if bool(entry.get("embedding")) != bool(spec.embedding):
-        return False
+        out.append("embedding: the server " + ("serves embeddings" if entry.get("embedding") else "does not"))
     if bool(entry.get("reranking")) != bool(spec.reranking):
-        return False
-    if spec.mtp is not None and entry.get("mtp") is not spec.mtp:
-        return False
+        out.append("reranking: the server " + ("reranks" if entry.get("reranking") else "does not"))
+    if spec.mtp is not None and bool(entry.get("mtp")) is not bool(spec.mtp):
+        out.append("draft head: " + ("one was asked for and the server runs none" if spec.mtp
+                                     else f"none was asked for and the server runs {entry.get('mtp')}"))
     kept = kvcache.effective(spec)
     for field, asked in (("cache_type_k", kept.k), ("cache_type_v", kept.v),
                          ("spec_type", spec.spec_type)):
         if asked and entry.get(field) != asked:
-            return False
+            out.append(f"{field}: asked for {asked}, the server runs {entry.get(field) or 'none'}")
     for field in ("draft", "chat_template_file"):
         asked = getattr(spec, field)
         loaded = entry.get(field)
         if asked and (not loaded or Path(asked).resolve() != Path(loaded).resolve()):
-            return False
-    return not (spec.mmproj and not entry.get("mmproj"))
+            out.append(f"{field}: asked for {Path(str(asked)).name}, the server runs "
+                       f"{Path(str(loaded)).name if loaded else 'none'}")
+    if spec.mmproj and not entry.get("mmproj"):
+        out.append("mmproj: a vision projector was asked for and the server runs none")
+    return out
+
+
+def compatible(spec: ServerSpec, entry: Mapping[str, Any], mismatches: list[str]) -> bool:
+    """Whether the server on ``entry`` can serve ``spec`` as it is, given the settings
+    in which it differs (``mismatches``, from `serving_mismatch`)."""
+    return not differences(spec, entry, mismatches)
 
 
 def tag_of(port: int) -> str:

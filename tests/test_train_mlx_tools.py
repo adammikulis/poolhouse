@@ -1,6 +1,9 @@
 """Conversation adapters train, cancel and save without copying frozen MLX bases."""
 
+import importlib
+import inspect
 import json
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -230,12 +233,22 @@ def test_checkpoint_loads_for_generation_without_training_data(base, data, cpu, 
     assert restored.config['framework'] == 'mlx'
 
 
-@pytest.mark.parametrize('base', [128], indirect=True)
-def test_studio_generates_from_checkpoint_with_quantized_cache(base, data, cpu, tmp_path, monkeypatch):
-    from contextlib import nullcontext
-
+def generate_on_cpu(monkeypatch, mx):
+    """Run mlx-lm's generation on the CPU: a release that takes a ``stream`` is given one, an older one reads the
+    module's ``generation_stream``. The wired memory limit it raises around a generation is the GPU's, so none is set."""
     import mlx_lm
 
+    generation = importlib.import_module('mlx_lm.generate')
+    stream, generate = mx.new_stream(mx.cpu), mlx_lm.generate
+    monkeypatch.setattr(generation, 'wired_limit', lambda *args, **kwargs: nullcontext())
+    if 'stream' in inspect.signature(generation.generate_step).parameters:
+        monkeypatch.setattr(mlx_lm, 'generate', lambda *args, **kwargs: generate(*args, stream=stream, **kwargs))
+    else:
+        monkeypatch.setattr(generation, 'generation_stream', stream)
+
+
+@pytest.mark.parametrize('base', [128], indirect=True)
+def test_studio_generates_from_checkpoint_with_quantized_cache(base, data, cpu, tmp_path, monkeypatch):
     from poolhouse.serve import gpu
     from poolhouse.studio.resources import base_fingerprint, materialize_checkpoint
     from poolhouse.studio.worker import execute
@@ -244,10 +257,8 @@ def test_studio_generates_from_checkpoint_with_quantized_cache(base, data, cpu, 
     out = tmp_path / 'trained'
     result = run('tool-calls', settings(base), data, out, say=lambda line: None)
     checkpoint = materialize_checkpoint(Path(result['checkpoint']), out, tmp_path / 'model')
-    generate = mlx_lm.generate
-    monkeypatch.setattr(gpu, 'hold', lambda purpose: nullcontext())
-    monkeypatch.setattr(mlx_lm, 'generate', lambda *args, **kwargs:
-                        generate(*args, stream=cpu.new_stream(cpu.cpu), **kwargs))
+    monkeypatch.setattr(gpu, 'hold', lambda purpose, *, wait_s=None: nullcontext())
+    generate_on_cpu(monkeypatch, cpu)
     result = execute({'type': 'generate', 'parameters': {'temperature': 0, 'max_tokens': 2}},
                      {'model': {'path': str(checkpoint), 'recipe': 'tool-calls',
                                 'base': {'kind': 'model', 'path': str(base)},

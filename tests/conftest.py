@@ -10,10 +10,12 @@ reproduce any of them.
 from __future__ import annotations
 
 import contextlib
+import errno
 import inspect
 import json
 import math
 import os
+import shutil
 import site
 import socket
 import struct
@@ -51,15 +53,15 @@ os.environ.setdefault("POOLHOUSE_GUARD_JUDGE", "off")
 sys.path.insert(0, str(REPO / "src"))
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["POOLHOUSE_RUNTIME_ENSURE"] = "off"
+# no test, and no command a test starts, installs a package or downloads a tool at first use (`poolhouse.provision`)
+os.environ["POOLHOUSE_INSTALL_AT_NEED"] = "off"
 sys.path.insert(0, str(REPO / "scripts"))
 
 
 def _no_desktop_notifications() -> None:
-    """A test never raises a real desktop notification or dialog. ``POOLHOUSE_NOTIFY=console``
-    makes the code under test choose the console, and shims named like the desktop's tools sit
-    first on PATH (so child processes inherit them): a shim records the attempt in
-    ``POOLHOUSE_SHIM_LOG`` and fails, and the session fails if anything was recorded."""
-    os.environ["POOLHOUSE_NOTIFY"] = "console"
+    """A test never raises a real desktop notification or dialog. Shims named like the
+    desktop's tools sit first on PATH (so child processes inherit them): a shim records the
+    attempt in ``POOLHOUSE_SHIM_LOG`` and fails, and the session fails if anything was recorded."""
     if os.name == "nt":
         return
     import tempfile
@@ -90,6 +92,8 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
+import testbox  # noqa: E402
+import testsecrets  # noqa: E402
 import testslots  # noqa: E402
 import walkbound  # noqa: E402
 from daemon_guard import daemons_stop_with_the_test  # noqa: E402,F401  (an autouse fixture)
@@ -97,17 +101,21 @@ from environ_guard import (  # noqa: E402,F401  (autouse fixtures)
     environment_is_restored,
     nodes_stop_with_this_process,
 )
+from machine_guard import installed_ports, signals_refused  # noqa: E402,F401  (an autouse fixture)
 from network_guard import nothing_beyond_loopback  # noqa: E402,F401  (an autouse fixture)
 from signal_guard import signal_handlers_are_restored  # noqa: E402,F401  (an autouse fixture)
 from system_guard import no_system_probes  # noqa: E402,F401  (an autouse fixture)
 from testoptions import pytest_addoption  # noqa: E402,F401  (the suite's tier options)
 
+from poolhouse import loopback_window, sandbox  # noqa: E402
 from poolhouse.http import Server  # noqa: E402
 from poolhouse.testing import live  # noqa: E402
 from poolhouse.testing.fakes import (  # noqa: E402
     LLAMA_SERVER_HELP as LLAMA_SERVER_HELP,
     fake_binary as fake_binary,
 )
+
+loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
 testslots.pin_slots_dir()
 """The machine-wide slot directory, fixed before the session moves ``HOME`` so every worker and
@@ -242,6 +250,9 @@ def _no_machine_state(monkeypatch, tmp_path):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "machine-state"))
     monkeypatch.setenv("POOLHOUSE_STORE_MEMORY", str(STORE_MEMORY))
     monkeypatch.setenv("POOLHOUSE_BROKER_LOCAL", "1")
+    # a review recorded in a test asks the hooks' records who runs it (`shellcalls.helper_above`): never those of this machine
+    monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hook-state"))
+    monkeypatch.setattr("poolhouse.shellcalls.user_temp", lambda: tmp_path / "account-temp", raising=False)
     for name in _STEERING:
         monkeypatch.delenv(name, raising=False)
 
@@ -546,6 +557,7 @@ def _no_real_cache_or_ports(monkeypatch, tmp_path):
 
 
 from real_machine_guard import _keyring_never_resolves_a_real_backend  # noqa: E402, F401
+from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (without `scripts/test` too)
 
 REAL_KEYSTORES = (("macOS", "Keyring"), ("SecretService", "Keyring"), ("Windows", "WinVaultKeyring"),
                   ("kwallet", "DBusKeyring"), ("libsecret", "Keyring"))
@@ -731,6 +743,9 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
+    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
+    testsecrets.withhold_credentials()
+    testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()
     config.addinivalue_line(
         "markers",
@@ -755,43 +770,53 @@ def _call_site() -> str:
 
 @pytest.fixture(autouse=True)
 def _no_real_ports(request):
-    """No test binds a privileged or 8080-8099 port, or connects to one on loopback.
+    """No test binds a privileged or 8080-8099 port, or connects on loopback to 8080-8099 or to a port the machine's model servers and installed
+    Poolhouse services listen on: the call is refused, and the test fails.
 
     2026-09-03: a test started a fake server on the default port through the real
     backend and killed the real Flash-Next that had been reading textbooks for
-    twelve hours. Port 0 (ephemeral) stays allowed -- ``threaded_server`` and the
-    ``server`` fixture above both bind it. A test with a genuine reason to touch a real
-    port opts out with ``@pytest.mark.real_port``.
+    twelve hours. 2026-11-27: connections that were only listed here reached the
+    real server on 8080. Port 0 (ephemeral) stays allowed -- ``threaded_server``
+    and the ``server`` fixture above both bind it. A test with a genuine reason to
+    touch a real port opts out with ``@pytest.mark.real_port``.
     """
     if request.node.get_closest_marker("real_port"):
-        yield
+        yield []
         return
 
+    installed_ports()   # read before the test can replace what lists the processes
     violations: list[str] = []
     real_bind = socket.socket.bind
     real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def refuse(what: str) -> None:
+        violations.append(f"{what} at {_call_site()}")
+        raise PermissionError(errno.EACCES, f"a test may not {what}")
 
     def guarded_bind(self, address):
         if isinstance(address, tuple) and len(address) >= 2:
             port = address[1]
             if port and (port < 1024 or port in _GUARDED_PORTS):
-                violations.append(f"bind to port {port} at {_call_site()}")
+                refuse(f"bind to port {port}")
         return real_bind(self, address)
 
-    def guarded_connect(self, address):
-        if isinstance(address, tuple) and len(address) >= 2:
-            host, port = address[0], address[1]
-            if host in ("127.0.0.1", "localhost", "::1", "") and port in _GUARDED_PORTS:
-                violations.append(f"connect to {host}:{port} at {_call_site()}")
-        return real_connect(self, address)
+    def reach(real):
+        def go(self, address):
+            if isinstance(address, tuple) and len(address) >= 2:
+                host, port = address[0], address[1]
+                if host in ("127.0.0.1", "localhost", "::1", "") and (port in _GUARDED_PORTS or port in installed_ports()):
+                    refuse(f"connect to {host}:{port}")
+            return real(self, address)
+        return go
 
     socket.socket.bind = guarded_bind
-    socket.socket.connect = guarded_connect
+    socket.socket.connect, socket.socket.connect_ex = reach(real_connect), reach(real_connect_ex)
     try:
-        yield
+        yield violations
     finally:
         socket.socket.bind = real_bind
-        socket.socket.connect = real_connect
+        socket.socket.connect, socket.socket.connect_ex = real_connect, real_connect_ex
 
     if violations:
         pytest.fail("a real port was touched:\n" + "\n".join(violations), pytrace=False)
@@ -1102,6 +1127,15 @@ def _public_suffix_list_is_the_bundled_one():
     module.TLD_EXTRACTOR = kept
 
 
+def link_or_copy(source: Path, target: Path) -> None:
+    """``target`` as a link to the folder ``source``, or as a copy of it where the account may not make links
+    (Windows without Developer Mode refuses with WinError 1314): a run never stops for a privilege the account lacks."""
+    try:
+        target.symlink_to(source, target_is_directory=True)
+    except OSError:
+        shutil.copytree(source, target)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _real_home(tmp_path_factory):
     """The real state and cache roots, captured before the session moves ``HOME``,
@@ -1126,7 +1160,7 @@ def _real_home(tmp_path_factory):
         # the graph engine installs its fts and vector extensions under HOME on first use: link the machine's downloaded ones
         if (account / ".lbdb" / "extension").is_dir():
             (away / ".lbdb").mkdir()
-            (away / ".lbdb" / "extension").symlink_to(account / ".lbdb" / "extension", target_is_directory=True)
+            link_or_copy(account / ".lbdb" / "extension", away / ".lbdb" / "extension")
         mp.setenv("HOME", str(away))
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
@@ -1276,15 +1310,21 @@ def seatbelt_modules() -> frozenset[str]:
                      if line.split("#")[0].strip())
 
 
+NO_NESTED_BOX = "this module starts its own Seatbelt box, which a process already in one cannot do (sandbox_apply is refused)"
+
+
 def pytest_collection_modifyitems(config, items) -> None:
     """Mark the modules in ``heavy-modules.txt`` and ``seatbelt-modules.txt``, skip the live tests nobody switched on, leave
     the slow tests out unless --slow, the scans out unless --gate, the redteam out unless --redteam, real_model out unless --real-model."""
     heavy, seatbelt = heavy_modules(), seatbelt_modules()
+    boxed = sandbox.confined()
     for item in items:
         if Path(str(item.fspath)).name in heavy:
             item.add_marker(pytest.mark.heavy)
         if (Path(str(item.fspath)).as_posix().removeprefix(Path(__file__).parent.as_posix() + "/")) in seatbelt:
             item.add_marker(pytest.mark.seatbelt)
+            if boxed:
+                item.add_marker(pytest.mark.skip(reason=NO_NESTED_BOX))
         reason = live.skip_reason((m.name for m in item.iter_markers()), os.environ)
         if reason:
             item.add_marker(pytest.mark.skip(reason=reason))

@@ -52,8 +52,8 @@ thread: `answer` when the model called `done`, `status` when it stopped.
 Under its role the agent has Poolhouse's own tools (`poolhouse-chat`'s) plus `workspace_roster`,
 `workspace_thread`, `workspace_reputation`, `workspace_send` (kind `task`, `question` or `status`, up to five a task, no `task`
 after reading an agent it does not obey; not offered in the role that only reads) and `set_effort`.
-Anything the role says needs a person goes to `localtools.ask_a_person`, which answers no: nobody can
-answer in a detached process. That function is the one seam the Requests inbox replaces. The agent
+A question to a person (`Unattended.ask_user` in `localtools`) gets an empty answer at once, with the note to say in `done` what
+is left and why: nobody can answer in a detached process and nothing waits. The agent
 cannot change roles, rules, quarantine, approvals, its ceiling or its caps; it holds no credential.
 
 A task has no cap unless the person sets one: `--max-rounds`, `--max-tool-calls`, `--max-model-calls` and
@@ -93,8 +93,8 @@ checks this against a fake server.
 `--profile chat` (default) and `--profile coding` differ in the model and the harness, not in limits: the context of both is the
 largest safe fit for the selected model on this device's memory (`serve.suggest.largest_fit`, one slot: the model's trained window,
 as much of it as the memory holds, the same answer `poolhouse-serve up` serves). `--ctx 256k` (k and K are accepted) overrides that
-choice. Coding prefers Qwen3.8-27B (Q4_K_XL first; `poolhouse-serve memory` rates it 27.2 GiB at 256K,
-q8_0 cache, MTP head shared) and has no task caps. A coding
+choice. Coding prefers Qwen3.8-27B (Q3_K_XL first, 13.1 GB of weights; `poolhouse-serve memory` rates what it
+needs at a context) and has no task caps. A coding
 agent runs on Pi by default through `poolhouse.coding.launch_coding_agent(model, role, project,
 harness='pi')`; Codex and Claude Code are also supported.
 Flash-Next is used only when named with `--model`. Before starting, the memory estimator checks the

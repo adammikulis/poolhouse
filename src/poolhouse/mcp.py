@@ -9,7 +9,7 @@ terminal, and the handle (log path and pid) comes back at once. ``bench_status``
 ``bench_history`` read the same files ``python -m poolhouse.bench status|history`` read.
 
 The protocol is spoken two ways, chosen at startup: the ``mcp`` SDK's ``FastMCP`` when it
-is installed (``pip install 'poolhouse[mcp]'``), and otherwise a small JSON-RPC loop over
+is here (the ``mcp`` extra), and otherwise a small JSON-RPC loop over
 newline-delimited stdio that answers ``initialize``, ``tools/list``, ``tools/call`` and
 ``ping`` -- the four an MCP client needs to list and call tools. The tool table and the
 functions are shared, so the two differ only in transport; ``--builtin`` forces the loop.
@@ -191,13 +191,13 @@ def checked(fn: Callable[..., Any], arguments: dict[str, Any]) -> None:
 # -- the tools -------------------------------------------------------------------------
 def serve_status(port: int = 8080) -> list[dict[str, Any]]:
     """What is serving on this machine: every recorded server and ``port``, each with its
-    model, context, slots and lease -- what ``poolhouse-serve status`` prints."""
+    model, context, slots, lease and lookup table -- what ``poolhouse-serve status`` prints."""
     records = ops.recorded_servers(ops.lease_file())
     found = []
     for one in sorted({*records, int(port)}):
         snapshot = ops.look(one, records)
         if snapshot is not None:
-            found.append(_plain(snapshot))
+            found.append(_plain(ops.with_table(snapshot, records)))
     return found
 
 
@@ -218,7 +218,7 @@ def serve_up(model: str, *, context: int = 0, draft: str = "",
         flag = str(one).split("=", 1)[0]
         if flag in _NOT_A_TOOL_ARGUMENT or flag.startswith(("--iq-", "--iq_")):
             raise ValueError(f"{flag} is not a tool argument: set it on the command line")
-    argv = ["up", _not_an_option(model, "model"), "--no-wait", "--parallel", "1"]
+    argv = ["up", _not_an_option(model, "model"), "--no-wait", "--parallel", "1", "--no-repin"]
     if context:
         argv += ["--context", str(context)]
     if draft:
@@ -282,7 +282,7 @@ _BENCH_FLAGS = frozenset({
     "--label-suffix", "--serve-mlock", "--serve-no-flash-attn", "--serve-mmproj", "--n-max",
     "--reasoning-budget", "--plain-only", "--resume", "--shortlist", "--shortlist-for",
     "--margin", "--smoke", "--sample", "--short", "--trace", "--no-trace", "--temperature",
-    "--top-p", "--top-k", "--min-p", "--n-predict", "--card", "--anyway", "--ceiling", "--yes",
+    "--top-p", "--top-k", "--min-p", "--n-predict", "--card", "--anyway", "--ceiling",
     "--no-smoke", "--per-question", "--no-queue", "--no-prefetch",
 })
 """The ``python -m poolhouse.bench`` subcommands and flags a tool may pass: none takes a path to run, a
@@ -595,7 +595,7 @@ def sdk_available() -> bool:
 
 def build_sdk_server() -> Any:
     """An ``MCPServer`` carrying the same tools, with their behaviour hints and structured
-    results; needs ``pip install 'poolhouse[mcp]'`` (mcp 2.3 or later)."""
+    results; needs the ``mcp`` extra (mcp 2.3 or later), without which the built-in loop serves the same tools."""
     from mcp.server.mcpserver import MCPServer
     from mcp_types import ToolAnnotations
 

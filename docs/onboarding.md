@@ -5,7 +5,7 @@ Choose a model, tick its download box, and select **Install and continue** to ac
 **Not now** leaves downloads for the Models screen. Downloads run in the background;
 the model is loaded only when requested through the serving broker.
 
-The default on a nominal 24 GiB or larger GPU is Qwen3.8 27B in UD-Q4_K_XL,
+The default on a nominal 24 GiB or larger GPU is Qwen3.8 27B in UD-Q3_K_XL (13.1 GB),
 with its matching Q4_0 MTP head. The tier uses the rounded capacity of the largest
 individual card, including cards reporting slightly below their advertised capacity.
 It does not add memory from separate cards or use host RAM as VRAM. Shared GPU memory
@@ -83,9 +83,10 @@ Nobody pushes software to them. Opt-in paths, ranked by ease and then by safety:
      `-oProxyCommand=...` and `host;rm`), and passed as one argv element after `--`;
      no shell string is built from input: both remote commands are constants;
    * the host key must already be in the owner's `known_hosts`, or `ssh-keyscan` fetches it, its
-     SHA-256 fingerprint is shown, and the owner types it in full (or passes it with
-     `--host-key-fingerprint` after reading it off that machine); only that key is then trusted,
-     through a temporary `known_hosts` that is removed afterwards;
+     SHA-256 fingerprints are compared with the one passed as `--host-key-fingerprint` (read off
+     that machine); with none passed, or a different one, the command is refused at once, naming
+     what the host presents, and nothing is asked at a terminal; only the matching key is then
+     trusted, through a temporary `known_hosts` that is removed afterwards;
    * `--dry-run` prints the commands, the remote script in full (145 lines) with its SHA-256 and
      the files with theirs, and runs and contacts nothing and touches no key;
    * the payload goes over the SSH connection on stdin as a tar of plain files; the remote
@@ -185,7 +186,7 @@ What this protects: the key leaking through a file copy, a backup or a repositor
 not: **code running as you can ask the keystore for the key** unless the operating system prompts
 for each use; the keystore protects against theft of files, not against execution as you. If the
 signing key is stolen anyway a thief can sign manifests members accept until the owner rotates
-and each member runs `signing accept`; that recovery is by hand. What a signature vouches for:
+and each member adopts the new key at its next fetch, because the old key signed the hand-over. What a signature vouches for:
 the controller lists a file only after checking it itself (a wheel against the digest the release
 or index publishes, through `httpguard`; a model through the guarded download and scan); it is
 "the controller vouches for these bytes", not "these bytes are safe".

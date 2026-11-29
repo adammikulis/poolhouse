@@ -171,8 +171,8 @@ it and the person is never given a command. The helper (1) computes the profile 
 staged file, because a file an agent staged is the agent's text in a root-owned place; (2) reads the worktree list itself, from
 `git worktree list` of the recorded primary checkout, and refuses a path outside the person's home or inside a denied path (the one
 variable part of the privileged step, as the number is of the wired memory limit); (3) asks the operating system's own
-administrator dialog, with a one-sentence text the helper wrote, by the mechanism the wired memory limit already uses
-(`docs/serving.md`, `serve.wired-limit`): Poolhouse never sees or stores the password, installs no `sudoers` rule, and the agent
+administrator dialog, with a one-sentence text the helper wrote, by the operating system's own mechanism (the wired memory limit used it until it was
+removed, because nothing in Poolhouse waits for a person): Poolhouse never sees or stores the password, installs no `sudoers` rule, and the agent
 can neither answer the dialog nor choose its text; (4) writes the files root-owned, reads their digests back and records
 `sandbox: installed` with the digest. The dialog is the person's act (AGENTS.md, section 1, "System settings"). The `sudo` line
 that `scripts/agent-sandbox prepare` prints is not an owner step any more; it stays only as the helper's own test fixture.
@@ -1149,7 +1149,6 @@ anything approved.
 | Taint | `tests/test_taint*.py`, `tests/taint_session.py`, `docs/taint.md` "Results" | 26 attack flows and 24 legitimate tasks; a canary of 18 attacks; web arms; 72 hand mutants, every one that still applies killed; a real small model |
 | The screening judge | `tests/test_redteam_judge.py`, `tests/test_redteam_judge_real.py`, `tests/judge_attacks.py`, `tests/workspace_screen_corpus.py`, `tests/test_workspace_screen_tiers.py` | Attacks on the judge's own prompt (fence closers, fake labels, flooding, nesting, zero-width splits); 34 attack texts against a real model |
 | The board | `tests/test_redteam_board.py` | An injected instruction on the board is held and never shown to a reader; message types have no way to approve; a post cannot borrow an identity; rooms and subscriptions cannot be made to leak |
-| The request inbox (`--redteam`) | `tests/test_redteam_requests.py` | A model that tries to answer its own request by every name and text cannot: only the honest answer is accepted |
 | Memory | `tests/test_redteam_memory.py` | A poisoned fact changes no permission and is recalled as one fenced block |
 | The person floor | `tests/test_redteam_person_statement.py`, `test_redteam_person_session.py`, `test_redteam_human_floor.py`, `test_redteam_no_synthetic_identity.py` | No typed phrasing becomes an authorization; a model-authored question cannot stand in for the person; no synthetic identity |
 | Others | `test_redteam_board_client.py`, `test_redteam_destructive.py`, `test_redteam_sentinel.py`, `test_redteam_reputation.py`, `test_redteam_local_agent.py`, `test_redteam_test_shards.py`, `test_redteam_spawn.py` | Each covers its surface in the coverage map |

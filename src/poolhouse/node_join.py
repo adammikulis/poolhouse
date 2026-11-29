@@ -1,8 +1,8 @@
 """Join this device to a pool by the beacon: start the node with its network on, and show who is in. A library: `poolhouse pool listen` and
 `poolhouse pool join` are the commands.
 
-A device in no pool joins an `open` pool whose signed beacon it hears on the same network; each enrolment is recorded (by `open`, with the certificate fingerprint) and can be revoked
-with `member_remove`. A `secure` pool takes no one without a join code; a pool is founded on this device by its own key, with nothing asked. `pool-join-check` (scripts/) walks every step
+A device in no pool lists the pools whose signed beacons it hears on the same network (`pool_status` `nearby`) and joins none by itself: its person chooses an `open` one, and that enrolment is
+recorded (by `open`, with the certificate fingerprint) and can be revoked with `member_remove`. A `secure` pool takes no one without a join code; a pool is founded on this device by its own key, with nothing asked. `pool-join-check` (scripts/) walks every step
 of this on one device and says which fails and what to change.
 """
 
@@ -36,14 +36,12 @@ This turns on the node's network so this device can find and join another one on
 """
 
 
-def consent(port: int, beacon_port: int, *, yes: bool) -> None:
-    """Show what turning the network on does; PoolError unless the command said `--yes`. Nothing is asked and nothing waits.
+def consent(port: int, beacon_port: int) -> None:
+    """Show what turning the network on does. Nothing is asked and nothing waits.
 
     Nothing that runs by itself (a test, an install, a first run) calls this or turns the network on.
     """
     say(EXPLANATION.format(port=port, beacon_port=beacon_port))
-    if not yes:
-        raise PoolError("the network stays off: pass --yes (`poolhouse pool listen --yes`) to turn it on after reading the above")
 
 
 def network_args() -> list[str]:
@@ -54,7 +52,7 @@ def network_args() -> list[str]:
 def pin_binary(state: Path, binary: Path) -> None:
     """Make the node of ``state`` run ``binary`` (recorded with its checksum, checked at every start)."""
     if not binary.is_file():
-        raise PoolError(f"{binary} is not a file; build it with: cargo build --release -p poolhouse-node (in app/)")
+        raise PoolError(f"{binary} is not a file")
     node_supervise.point(state, binary, node_binary.sha256(binary))
 
 
@@ -82,7 +80,7 @@ def start(state: Path, *, port: int = DEFAULT_PORT, binary: Path | None = None,
     try:
         return ensure_node(state, extra=[*network_args(), *(extra or [])])
     except (NodeUnavailable, node_binary.NodeBinaryError) as exc:
-        raise PoolError(f"{exc}; build the node with: cargo build --release -p poolhouse-node (in app/), then pass --binary") from exc
+        raise PoolError(str(exc)) from exc
 
 
 def others(shown: dict) -> list[dict]:

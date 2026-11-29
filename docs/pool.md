@@ -17,7 +17,7 @@ performance are not claimed anywhere.
    (`app/android/README.md` [D]). It cannot command anything else.
 2. No person action can come from a phone today. Every person-session browser route requires the client
    address to be loopback and a Host header that is not a DNS name (`workspace/person_session.py:_validate`
-   [V], `fleet/room_routes.py:_person` [V], `fleet/ui.py:host_ok` [V]). That is a deliberate floor, so the
+   [V], `fleet/ui.py:host_ok` [V]). That is a deliberate floor, so the
    phone needs a new person credential kind, not a looser check (section 2.3).
 3. Tailscale is already half-built as a route: read-only detection, a learned tailnet address after the
    certificate matched, and no install or config (`fleet/tailnet.py`, `fleet/onboard/routes.py` [V]).
@@ -52,7 +52,7 @@ signed logs, a hybrid-clock merge, membership as signed records and board sync o
 
 What runs today:
 
-- Each device's node holds the boards of the projects it takes part in and syncs the boards both members hold once
+- Each device's node holds the boards of the projects it takes part in and syncs the boards both members hold and share once
   the devices are in one pool (`docs/node.md`, its section on the pool). A session registers on its own device's
   node, so there is no host to join, no code to carry, and no fallback to choose between.
 - The first `poolhouse-workspace` command in a Git checkout registers the project on the device's node and resolves

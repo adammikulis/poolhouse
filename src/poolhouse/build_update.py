@@ -1,15 +1,19 @@
 """Keep this device on the newest build its pool runs, automatically and without asking.
 
-A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no work.
-This brings it current at a safe boundary: never while a lease is held or queued or a runtime build runs. A source
+A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no test
+shard from another device, while its own sessions' work goes on. This brings it current without waiting for that work:
+a held or queued lease is on the node's disk and a model server is the serve broker's, so only a test shard run here
+for another device, which ends with the node, and a runtime build that is already running make it wait. A source
 checkout fast-forwards its development branch from its own origin and runs `runtime ensure` (build, health check, node
 swap, rollback); a release install takes the signed update path. A failed update selects the previous runtime again and
-backs off (5 minutes doubling to 6 hours). Every outcome is audited; nothing prompts. `poolhouse runtime pin` turns it off.
+waits before the same failure is tried again (15 seconds doubling to 5 minutes); a different failure, or a success, ends
+the wait. Every outcome is audited; nothing prompts. `poolhouse runtime pin` turns it off.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -26,9 +30,12 @@ from poolhouse.lock import held_by
 KIND = "runtime.update"
 PIN_ENV = "POOLHOUSE_BUILD_PINNED"
 OFF_ENV = "POOLHOUSE_BUILD_UPDATE"
-BACKOFF_S = 300.0
-BACKOFF_MAX_S = 6 * 3600.0
+# Seconds before the same failure is tried again: BACKOFF_S, doubling with each repeat up to BACKOFF_MAX_S.
+BACKOFF_S = 15.0
+BACKOFF_MAX_S = 300.0
 EVERY_S = 120.0
+CAUSE_CHARS = 100
+VARYING = re.compile(r"[0-9a-f]{7,}|/\S+|\d+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +78,27 @@ def checkout_of() -> Path | None:
     return Path(str(named)) if named and (Path(str(named)) / ".git").exists() else None
 
 
+def selected_build() -> tuple[str, int]:
+    """The selected runtime's commit and order, which a node started now advertises; ("", 0) when the selection names no commit."""
+    commit = str(runtime_store.selection().get("commit", ""))
+    return (commit, count(commit, checkout_of())) if runtime.COMMIT.fullmatch(commit) else ("", 0)
+
+
 def node_args() -> list[str]:
     """The flags that tell a starting node which build it is: the selected runtime's commit and order, and whether it is pinned."""
-    commit = str(runtime_store.selection().get("commit", ""))
-    commit = commit if runtime.COMMIT.fullmatch(commit) else ""
-    args = ["--build-id", commit, "--build-seq", str(count(commit, checkout_of()))] if commit else []
+    commit, seq = selected_build()
+    args = ["--build-id", commit, "--build-seq", str(seq)] if commit else []
     return [*args, *(["--pinned"] if pinned() else [])]
+
+
+def advertises_other(said: dict) -> bool:
+    """Whether the node that answered ``said`` advertises another build than the selected runtime's. A node keeps the build it was
+    started with, so such a node has to be started again, also when its binary is the selected one. An order that cannot be told
+    (0) is not compared."""
+    if "build" not in said:  # nothing answered, so nothing is looked up
+        return False
+    commit, seq = selected_build()
+    return bool(commit) and (said["build"] != commit or (seq > 0 and said.get("build_seq") != seq))
 
 
 def newest(pool: dict) -> dict | None:
@@ -87,10 +109,10 @@ def newest(pool: dict) -> dict | None:
 
 
 def in_the_way(pool: dict) -> str:
-    """Why this device cannot be interrupted now, or ''."""
-    leases = pool.get("leases") or {}
-    if leases.get("held") or leases.get("queued"):
-        return f"a lease is held or queued ({leases.get('held', 0)} held, {leases.get('queued', 0)} queued)"
+    """Why this device cannot be updated now, or ''. A held or queued lease does not count: it is on the node's disk and survives
+    the node's restart. A test shard run here for another device ends with the node, and a stale device takes no new one."""
+    if shards := (pool.get("leases") or {}).get("shards"):
+        return f"{shards} test shard(s) run here for another device"
     lock = runtime.directory() / "deploy.lock"
     return f"a runtime build is running ({holder})" if lock.exists() and (holder := held_by(lock)) else ""
 
@@ -123,11 +145,8 @@ def fast_forward(checkout: Path) -> tuple[int, str]:
 
 
 def rebuild(checkout: Path) -> tuple[int, str]:
-    """Build, check, select and swap in the checkout's HEAD: `runtime ensure`, which rolls back on its own failures.
-
-    A process an agent started may not run a deploy in the foreground; it asks for the background build the hooks use.
-    """
-    argv = [sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--no-update", "--checkout", str(checkout), *(["--background"] if caller.marked() else [])]
+    """Build, check, select and swap in the checkout's HEAD: `runtime ensure`, which rolls back on its own failures."""
+    argv = [sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--no-update", "--checkout", str(checkout)]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=updates.PIP_TIMEOUT, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -153,9 +172,9 @@ class Steps:
     now: Callable[[], float] = time.time
 
 
-def _record(result: Result, fails: int, next_at: float, now: float) -> Result:
+def _record(result: Result, cause: str, fails: int, next_at: float, now: float) -> Result:
     runtime_store.write_state({"update": {"last": result.action, "detail": result.detail[:300], "target": result.target, "at": now,
-                                          "fails": fails, "next_at": next_at}})
+                                          "cause": cause, "fails": fails, "next_at": next_at}})
     return result
 
 
@@ -183,33 +202,44 @@ def update_once(state: Path | None = None, *, steps: Steps | None = None, agent:
         return Result("current")
     target, now = int(ahead["build_seq"]), steps.now()
     held = runtime_store.read_state().get("update")
-    held = held if isinstance(held, dict) and held.get("target") == target else {}
+    held = held if isinstance(held, dict) else {}
     if now < float(held.get("next_at") or 0):
-        return Result("waiting", f"backing off until the next try after {held.get('detail', 'a failed update')}", target)
+        return Result("waiting", f"waiting to try again after {held.get('detail', 'a failed update')}", target)
     if why := in_the_way(pool):
         return Result("waiting", f"{why}; the update waits", target)
-    return _audit(_catch_up(steps, target, int(held.get("fails") or 0), now), agent)
+    return _audit(_catch_up(steps, target, held, now), agent)
 
 
-def _catch_up(steps: Steps, target: int, fails: int, now: float) -> Result:
+def _cause(stage: str, text: str) -> str:
+    """The step that failed and its first line without the numbers and paths that differ between attempts."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    return f"{stage}: {VARYING.sub('#', first)[:CAUSE_CHARS]}"
+
+
+def _catch_up(steps: Steps, target: int, held: dict, now: float) -> Result:
     previous, checkout = steps.selected(), checkout_of()
+    stage = "release"
     if checkout is None:
         done = steps.release()
         code, text = (0, str(done.get("version", ""))) if done.get("ok") else (1, str(done.get("error", "release update failed")))
     else:
+        stage = "fetch"
         code, text = steps.fetch(checkout)
         if code == 0:
+            stage = "ensure"
             code, text = steps.ensure(checkout)
-    if code == 0 and checkout is not None and caller.marked():
-        return _record(Result("started", "the build runs in the background; it is tried again after a wait if the device is still behind", target),
-                       fails + 1, now + min(BACKOFF_S * 2 ** fails, BACKOFF_MAX_S), now)
-    if code == 0 and (checkout is None or steps.selected() != previous):
-        return _record(Result("updated", text[-200:], target), 0, 0.0, now)
+    if code == 0 and (checkout is None or steps.selected() != previous or count(steps.selected(), checkout) >= target):
+        return _record(Result("updated", text[-200:], target), "", 0, 0.0, now)
     if previous and steps.selected() != previous:
         steps.rollback(previous)
         text = f"{text}; rolled back to {previous[:7]}"
-    wait = min(BACKOFF_S * 2 ** fails, BACKOFF_MAX_S)
-    return _record(Result("failed", text[-300:] or "the build did not become the selected runtime", target), fails + 1, now + wait, now)
+    elif code == 0:
+        stage = "select"
+    text = text or "the build did not become the selected runtime"
+    cause = _cause(stage, text)
+    fails = int(held.get("fails") or 0) + 1 if held.get("cause") == cause else 1
+    wait = min(BACKOFF_S * 2 ** (fails - 1), BACKOFF_MAX_S)
+    return _record(Result("failed", text[-300:], target), cause, fails, now + wait, now)
 
 
 def last_line() -> str:

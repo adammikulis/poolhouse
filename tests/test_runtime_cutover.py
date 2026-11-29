@@ -13,6 +13,7 @@ from poolhouse import (
     node_launch,
     node_supervise,
     runtime,
+    runtime_age,
     runtime_deploy,
     runtime_source,
     runtime_store,
@@ -20,18 +21,7 @@ from poolhouse import (
 )
 from poolhouse.lock import Busy, only_one
 
-
-@pytest.fixture
-def source(tmp_path, monkeypatch):
-    repo = tmp_path / "source"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "dev")
-    head = commit(repo, "file")
-    git(repo, "update-ref", "refs/remotes/origin/dev", head)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
-    runtime_store.write_state({"checkout": str(repo)})
-    return repo, head
+pytest_plugins = ["cutover_kit"]
 
 
 @pytest.fixture(autouse=True)
@@ -185,7 +175,6 @@ def test_busy_landing_keeps_the_prepared_runtime_and_current_selection(source, m
         prepared.append(chosen)
         return chosen
 
-    monkeypatch.setattr(runtime_deploy, "acting", lambda _plan: None)
     monkeypatch.setattr(runtime_deploy, "smoke", lambda *_args: None)
     try:
         with pytest.raises(Busy):
@@ -193,7 +182,7 @@ def test_busy_landing_keeps_the_prepared_runtime_and_current_selection(source, m
     finally:
         runner.release()
     assert len(prepared) == 1 and prepared[0].prefix.is_dir()
-    assert runtime_store.verified_at(prepared[0].prefix) > 0
+    assert runtime_age.verified_at(prepared[0].prefix) > 0
     assert selected.read_bytes() == b"existing-selection"
 
 

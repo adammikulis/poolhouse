@@ -19,6 +19,9 @@ import testslots
 import testslots_policy
 from testkit.kernel_endpoint import connection, private_directory, socket_identity, verify_socket
 
+AF_UNIX = getattr(socket, "AF_UNIX", None)
+"""The Unix-domain address family. Python on Windows does not name it, and only the macOS confinement kernel asks for it."""
+
 
 class AdmissionWaitExpired(RuntimeError):
     """The admission server ended a request because its wait limit passed before a permit was free."""
@@ -95,6 +98,7 @@ class Admission(socketserver.ThreadingTCPServer):
     def __init__(self, run_class: str = testslots_policy.INTERACTIVE):
         self.terminals = None
         self.run_class = run_class
+        self.age = testslots.RUN_AGE.get() or testslots.RunAge()
         self.token = secrets.token_hex(24)
         self.ready = threading.Event()
         self.admitted = threading.Event()
@@ -113,20 +117,20 @@ class Admission(socketserver.ThreadingTCPServer):
             raise ValueError(f"testslots: DEV_TEST_WAIT_S is {self.wait_limit}; it must be a finite number of seconds above 0 (default {testslots.WAIT_S:.0f})")
         address = self.address()
         super().__init__(address, Handler)
-        self.endpoint = "unix:" + self.server_address if self.address_family == socket.AF_UNIX else f"127.0.0.1:{self.server_address[1]}"
-        self.identity = socket_identity(self.server_address) if self.address_family == socket.AF_UNIX else None
+        self.endpoint = "unix:" + self.server_address if self.address_family == AF_UNIX else f"127.0.0.1:{self.server_address[1]}"
+        self.identity = socket_identity(self.server_address) if self.address_family == AF_UNIX else None
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
         self.thread.start()
 
     def address(self):
-        if self.address_family == socket.AF_UNIX:
+        if self.address_family == AF_UNIX:
             self.directory = private_directory()
             return str(self.directory / "admission.sock")
         return ("127.0.0.1", 0)
 
     def server_bind(self):
         super().server_bind()
-        if self.address_family == socket.AF_UNIX:
+        if self.address_family == AF_UNIX:
             Path(self.server_address).chmod(0o600)
 
     def check_identity(self):
@@ -254,8 +258,8 @@ class Handler(socketserver.StreamRequestHandler):
             cancel = testslots.CHECK_CANCELLED.set(self.check_connection)
             try:
                 lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
-                with lane, testslots.lease(1, 1, label=str(request.get("label", "pytest")), say=lambda message: None,
-                                                   run_class=server.run_class):
+                with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
+                                                                        say=lambda message: None, run_class=server.run_class):
                     identifier = secrets.token_hex(24)
                     with server.guard:
                         granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()
@@ -358,5 +362,5 @@ def terminal_slave(identifier: str) -> int:
 
 
 class UnixAdmission(Admission):
-    address_family = socket.AF_UNIX
+    address_family = AF_UNIX
     allow_reuse_address = False

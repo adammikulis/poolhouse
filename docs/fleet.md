@@ -132,7 +132,7 @@ A pool is founded and approved by a person's admin key on the Rust node (docs/no
 
 ```
 owner$   poolhouse-pool add-device                     # prints a short join code
-newbox$  poolhouse-pool join CODE --host 192.168.2.44  # joins the owner's pool
+newbox$  poolhouse-pool join CODE --host 192.0.2.44  # joins the owner's pool
 owner$   poolhouse-pool members                        # the new device is a member
 poolhouse-pool status                                  # the devices that answered
 ```
@@ -141,9 +141,9 @@ poolhouse-pool status                                  # the devices that answer
 
 ```
 NAME             URL                          ROOM             STATE        COMMIT       UPDATES      SERVING
-studio           http://192.168.2.44:8770     96.0G            idle         0ce5bc5 3h   main 4m      quince-2b.gguf:8099
-larch            http://192.168.2.27:8770     20.5/24.0 GB     measuring    0ce5bc5 3h   releases 2h  -
-harrowgate       http://192.168.2.31:8770     20.5/24.0 GB     idle         9f2c1ab 6d   off          -
+studio           https://192.0.2.44:8770      96.0G            idle         0ce5bc5 3h   main 4m      quince-2b.gguf:8099
+larch            https://192.0.2.27:8770      20.5/24.0 GB     measuring    0ce5bc5 3h   releases 2h  -
+harrowgate       https://192.0.2.31:8770      20.5/24.0 GB     idle         9f2c1ab 6d   off          -
 ```
 
 COMMIT is what each device is running and how old that commit is; UPDATES is how it keeps
@@ -157,7 +157,7 @@ following nothing, which is a machine somebody has to visit.
 2. Open Poolhouse there. On Windows, open it from Windows: it adds the inbound rule the first time (TCP 8770 for the daemon, on
    private networks) after one Windows prompt that says why, and says in one sentence what to do when the
    prompt was declined or the network is classed Public. Opened inside WSL on Windows' private network, it says that no other device
-   can reach it and the one command that fixes it (`python -m poolhouse.device_setup --yes`).
+   can reach it and the one command that fixes it (`python -m poolhouse.device_setup`).
 3. Join it with the code from the first device, as above. Then, from the first device:
 
 ```
@@ -168,7 +168,7 @@ scripts/test all tests/test_x.py tests/test_y.py --on NAME --split     divide th
 ```
 
 A member takes tests from the pool's other members once the node authorizes the compute service for it (docs/test-farm.md). It runs them on
-its own Python 3.13 that imports pytest: the one `scripts/setup-wsl-dev` makes (`~/.venvs/poolhouse-dev`), else
+its own Python 3.13 that imports pytest: the one `scripts/setup-wsl-dev` makes (`~/.poolhouse/wsl-dev-venv`), else
 the Python the node recorded when shards were turned on (docs/test-farm.md); with none it says so and what to run. A job on a member records the
 device that asked and the agent behind the request (`GET /jobs`, the `by` field), and the reuse record, the exit status and the printed
 report are those of a run on the node's pool. A member that stops answering while its tests run ends the run with a message that says its

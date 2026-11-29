@@ -52,19 +52,12 @@ def finding(marker: Path) -> checks.Finding:
     return checks.Finding(name="x", good=False, said="broken", fix=["touch", str(marker)])
 
 
-def test_a_fix_line_is_shown_and_runs_only_when_asked_for_with_yes_and_never_through_a_shell(tmp_path, monkeypatch, capsys):
-    marker = tmp_path / "ran"
-    for terminal in (False, True):
-        monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda terminal=terminal: terminal))
-        monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("nothing is asked"))
-        checks.ask([finding(marker)])
-        assert not marker.exists(), "shown, not run, whatever the terminal"
-    assert f"fix: touch {marker}" in capsys.readouterr().out
-    checks.ask([finding(marker)], yes=True)
-    assert marker.exists(), "asked for with yes, the shown line runs"
+def test_a_fix_line_is_shown_quoted_and_never_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("nothing is asked"))
     hostile = tmp_path / "ran; touch injected"
-    checks.ask([finding(hostile)], yes=True)
-    assert hostile.exists() and not (tmp_path / "injected").exists(), "the argument is one argument: no shell splits it"
+    assert checks.show([finding(hostile)]) == 1
+    assert not hostile.exists() and not (tmp_path / "injected").exists(), "looking changes nothing"
+    assert f"fix: touch '{hostile}'" in capsys.readouterr().out
 
 
 class Recorded:

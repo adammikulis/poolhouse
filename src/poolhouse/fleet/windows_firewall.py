@@ -1,15 +1,15 @@
-"""Windows only: the inbound rule the daemon needs to be reached, added with the one administrator prompt.
+"""Windows only: whether the inbound rule the daemon needs to be reached is in place, said with the reason and the line to run where it is not.
 
-The rule is TCP for the daemon's port, on private networks. The Rust node's own ports are opened by `poolhouse.device_host`.
+Nothing here changes the firewall: the installer and `python -m poolhouse.device_setup`, which a person runs, are what add rules, and no
+administrator prompt is ever raised. The rule is TCP for the daemon's port, on private networks.
 """
 
 from __future__ import annotations
 
-import base64
 import subprocess
 from collections.abc import Callable
 
-from poolhouse.log import say, warn
+from poolhouse.log import warn
 
 from .onboard.lan import DEFAULT_HTTP_PORT
 
@@ -18,6 +18,9 @@ POWERSHELL = "powershell.exe"
 TIMEOUT_S = 300
 PUBLIC = (r"Windows treats this network as Public, which blocks your other devices from reaching Poolhouse here: "
           r"in Settings > Network & internet, open this network's properties and choose Private")
+
+NOT_ADDED = ("the Windows firewall rule that lets your other devices reach Poolhouse is not there, and starting Poolhouse does not change the "
+             "firewall: run this line once in an administrator prompt")
 
 Run = Callable[[str], str]
 
@@ -39,7 +42,7 @@ def rules() -> list[tuple[str, str, int]]:
 
 def line() -> str:
     """The rule as one line a person can paste into an administrator's prompt."""
-    return " && ".join(f'netsh advfirewall firewall add rule name="{name}" dir=in action=allow protocol={proto} localport={port}'
+    return " && ".join(f'netsh advfirewall firewall add rule name="{name}" dir=in action=allow profile=private protocol={proto} localport={port}'
                        for name, proto, port in rules())
 
 
@@ -50,29 +53,16 @@ def missing(run: Run = powershell) -> list[tuple[str, str, int]]:
     return [rule for rule in rules() if rule[0] not in held]
 
 
-def add(absent: list[tuple[str, str, int]], run: Run = powershell) -> None:
-    """Add ``absent`` in an elevated PowerShell: Windows asks the person once."""
-    adds = "; ".join(f"New-NetFirewallRule -DisplayName '{name}' -Direction Inbound -Action Allow -Profile Private -Protocol {proto} -LocalPort {port} | Out-Null"
-                     for name, proto, port in absent)
-    encoded = base64.b64encode(adds.encode("utf-16-le")).decode("ascii")
-    run(f"Start-Process {POWERSHELL} -Verb RunAs -Wait -ArgumentList '-NoProfile','-EncodedCommand','{encoded}'")
-
-
 def public_only(run: Run = powershell) -> bool:
     """Whether every network this Windows is connected to is classed Public."""
     kinds = run("(Get-NetConnectionProfile | ForEach-Object { $_.NetworkCategory }) -join ','").split(",")
     return bool(kinds) and "Private" not in kinds and "DomainAuthenticated" not in kinds and "Public" in kinds
 
 
-def ensure(run: Run = powershell) -> bool:
-    """Make sure the rules are in place, asking Windows once; False, after saying what to do, when they are not."""
-    absent = missing(run)
-    if absent:
-        say("Windows will ask once to let your other devices reach Poolhouse: press Yes.")
-        add(absent, run)
-        absent = missing(run)
-    if absent:
-        warn("Windows did not add the firewall rules, so your other devices cannot reach this one: open Poolhouse again and press Yes when Windows asks.")
+def check(run: Run = powershell) -> bool:
+    """Whether the rule is in place on a network that lets it work. False, after saying what to do, when not; nothing is changed."""
+    if missing(run):
+        warn(f"{NOT_ADDED}: {line()}")
         return False
     if public_only(run):
         warn(PUBLIC)

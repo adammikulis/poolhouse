@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler
@@ -63,7 +65,7 @@ def _scraped(source: str) -> dict[str, Any]:
         with open_stream(source, options=Options(timeout=SCRAPE_TIMEOUT_S)) as got:
             raw = got.read(1_000_000)
         return {"serving": True, "metrics": json.loads(raw or b"{}")}
-    except (ServerError, OSError, ValueError) as exc:
+    except (ServerError, OSError, ValueError, RecursionError) as exc:
         return {"serving": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
 
@@ -132,7 +134,9 @@ class UI:
                     "to the machine itself, which is how a web page tries to reach your "
                     "loopback. Open the address bar and type it yourself.")
         if client_ip in LOOPBACK:
-            return ""
+            if _names_itself(host_header):
+                return ""
+            return "refused: open this page at localhost or 127.0.0.1, not at a name that was looked up."
         if self.setup_token and token and _same(token, self.setup_token):
             return ""
         return ("refused: set this machine up on the machine itself, or over an ssh tunnel to it. "
@@ -170,6 +174,20 @@ class UI:
     def authed(self, cookie_header: str) -> bool:
         return self.sessions.get(parse_cookie(cookie_header)) is not None
 
+    def unsigned(self, cookie_header: str, client_ip: str, host_header: str, token: str) -> tuple[int, str] | None:
+        """The refusal of a request that is not signed in, or None when it may go on. A device in a pool and one in none alike answer only
+        a signed-in window: this computer's own signs in with a launch ticket, so no other program here, a boxed agent or another device's
+        job among them, acts through the page. The one request that goes on unsigned is first-run setup from another machine that presents
+        the setup token (``--setup-from-lan``); a page that answers this machine alone (``gated`` off, `serve_page`) needs no sign-in."""
+        if self.authed(cookie_header):
+            return None
+        if self.founded():
+            return 401, "sign in first"
+        if self.gated and client_ip in LOOPBACK:
+            return 401, "sign in from the Poolhouse window of this computer"
+        why = self.may_setup(client_ip, host_header, token)
+        return (403, why) if why else None
+
     def credentialed(self, cookie_header: str) -> bool:
         """Whether the cookie names a session whose origin the server checked a credential for."""
         session = self.sessions.get(parse_cookie(cookie_header))
@@ -190,9 +208,8 @@ class UI:
         founded = self.founded()
         done = bool(self.settings and self.settings.setup_done)
         return {"version": current_version(),
-                "experimental_notice_accepted": bool(self.settings and self.settings.experimental_notice_accepted is True),
                 "in_pool": founded, "name": self.name, "group": self.group(),
-                "needs_sign_in": founded,
+                "needs_sign_in": founded or self.gated,
                 "needs_setup": not done,
                 "needs_setup_theme": bool(self.settings and not done and self.settings.appearance_initialized is False)}
 
@@ -233,11 +250,17 @@ class UI:
         return found_rows
 
     def set_name(self, name: str) -> str:
-        """Set the device name through the active advertiser."""
+        """Set the device name through the active advertiser, and tell this device's node."""
         self.name = self.rename(name) if callable(self.rename) else name
         if self.settings is not None:
             self.settings.name = self.name
+        self.name_node()
         return self.name
+
+    def name_node(self) -> None:
+        """Tell this device's node the name this page shows for it, so a pool it founds or joins lists it by that name."""
+        if self.name:
+            node_pool.name_device(self.pool.state, self.name)
 
     def apply_prefs(self, req: dict[str, Any]) -> dict[str, Any]:
         """Apply the wizard's preference step. Everything takes effect now."""
@@ -505,6 +528,21 @@ class UI:
 def _same(a: str, b: str) -> bool:
     import hmac
     return hmac.compare_digest(a.strip(), b.strip())
+
+
+def _names_itself(host_header: str) -> bool:
+    """Whether a Host header reaches this computer without a name anybody else can point at it: an address, or ``localhost``."""
+    try:
+        host = urllib.parse.urlsplit("//" + (host_header or "")).hostname or ""
+    except ValueError:
+        return False
+    if not host_header or host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _looks_like_dns(host: str) -> bool:

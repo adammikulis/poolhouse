@@ -1,31 +1,17 @@
-//! The step of the operating system that only the person at this computer can answer, and the cards it answers.
+//! The step that says a person at this computer agrees, and the cards it answers.
 //!
-//! Nothing can sign for the first key, so something else has to say that a person is at this computer and agrees. The node asks the
-//! operating system itself, in a prompt of its own (the system's password or fingerprint dialog, which a process that runs as the
-//! person cannot click or type into), and only a yes from it makes what the prompt was for: the one-time secret that adds the first key or the
-//! first phone, or the ticket for a change the node drafted. Everything around it, which session asked and what happens next, can be done by
-//! an agent: the prompt is the one step that cannot. What a yes makes lives in the node's memory, never in a file, so a program that can write
-//! the state directory cannot leave one.
+//! A node started with no `--presence` asks nobody (`Auto`): the user of this computer runs it, nothing waits for a person, and what a yes
+//! makes (the one-time secret that adds the first key or the first phone, or the ticket for a change the node drafted) is made at once. What
+//! a yes makes lives in the node's memory, never in a file, so a program that can write the state directory cannot leave one. The node
+//! raises no dialog of the operating system and reads no terminal.
 //!
 //! Who may ask is proven, not claimed: the person's own session (`register_person` with the secret the node keeps for the person,
-//! `identity::person_secret`) drafts a change and raises its prompt, and a live main session does too when the prompt is the system's own dialog (`may_ask`), and every operation the person's session does without a grant is one
-//! prompt for exactly that operation (the card of a pool, a removal, a join window, a join). What the prompt does not do is make an
-//! unsandboxed program that runs as the person unable to sign: that is the weakness of a `computer` key, and why governance is held.
-//!
-//! A node started with no `--presence` asks nobody (`Auto`): the user of this computer runs it, nothing waits for a person, and a key, a
-//! ticket or a card is made at once. `--presence os`
-//! asks with the operating system's own prompt where the system has one, and otherwise (a computer with no prompt of its own, `os::can_prompt`)
-//! on the person's terminal, and what that makes counts as a typed yes; the launcher passes it only for the installed software on the real home
-//! (`poolhouse.real_machine`), so a test, a checkout or a rig never raises a dialog. `--presence terminal` asks on the person's terminal device
-//! that the node itself reads (`terminal::Terminal`). Tests of this crate put their own `Presence` on `Node::firsts` (a library field no binary
-//! sets), and the pool check answers the terminal the way a person does.
+//! `identity::person_secret`) drafts a change and asks for it, and a live main session does too while nobody is asked (`may_ask`). Tests of
+//! this crate put their own `Presence` on `Node::firsts` (a library field no binary sets).
 
-mod announce;
 pub mod card;
 mod firsts;
-mod os;
-pub mod terminal;
-pub mod tty;
+mod mode;
 
 use serde_json::{json, Map, Value};
 
@@ -33,8 +19,8 @@ use crate::error::{Error, Result};
 use crate::node::Node;
 
 pub use firsts::Firsts;
-pub use os::{can_prompt, default_presence, Auto, Mode, Os};
-pub(crate) use os::{on_real_home, plain};
+pub use mode::{default_presence, Auto};
+pub(crate) use mode::{on_real_home, plain};
 
 pub const METHODS: [&str; 3] = ["presence_ask", "presence_status", "ticket_spend"];
 
@@ -115,15 +101,10 @@ pub trait Asking: Send {
 
 /// Where the question is put to the person.
 pub trait Presence: Send {
-    /// `os` for the operating system's own prompt, `terminal` for the person's terminal device.
+    /// `auto` when nobody is asked, the only kind a binary makes; a test of this crate names its own.
     fn kind(&self) -> &'static str;
     /// Open a prompt that says ``what``; ``terminal`` is the terminal device the asker named, which only a terminal prompt uses.
     fn begin(&mut self, what: &str, terminal: &str) -> Result<Box<dyn Asking>>;
-    /// Whether this presence asks only on the controlling terminal of the process that asks, which the node finds itself and the asker does not
-    /// name: a computer whose own node has no prompt of the system's to ask with (`os::can_prompt`).
-    fn own_terminal(&self) -> bool {
-        false
-    }
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -147,20 +128,12 @@ pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) 
     if method == "presence_ask" {
         let purpose = Purpose::named(text(p, "purpose")?)?;
         // The first key and the first phone are the person's own session's to ask. A change (a pool's card, a window, a join) is asked by the
-        // person's own session too, and also by a live main session when the prompt is the system's own dialog, which no process can answer; where
-        // the only prompt is a typed yes on a terminal, a session an agent started could open a terminal of its own and answer it, so it is refused.
+        // person's own session too, and also by a live main session while nobody is asked (`may_ask`).
         let person = person_session(node, &holder);
         if !person && !(matches!(purpose, Purpose::PoolKey | Purpose::Card) && may_ask(node, &holder)) {
-            return Err(Error::Denied("Only the person's own session asks the person at this computer's prompt for that. An agent asks for a pool's change only where the computer shows the system's own dialog for the person's password or fingerprint; here the person runs the command in a terminal of their own.".into()));
+            return Err(Error::Denied("Only the person's own session asks the person at this computer's prompt for that. A live main session also asks for a pool's change while the node asks nobody; a subagent never does.".into()));
         }
-        // Where the system has no prompt of its own the question is put on the terminal of the process that asks, which the node finds itself.
-        let terminal = if node.firsts.asks_on_own_terminal() {
-            node.asking.peer.pid.and_then(tty::of).map(|t| t.to_string_lossy().into_owned()).ok_or_else(|| {
-                Error::Denied("This computer asks you on your terminal, and this request does not come from a process that has one: run the command in a terminal of yours.".into())
-            })?
-        } else {
-            text(p, "terminal")?.to_string()
-        };
+        let terminal = text(p, "terminal")?.to_string();
         if matches!(purpose, Purpose::PoolKey | Purpose::Card) {
             if !text(p, "public")?.is_empty() {
                 return Err(Error::Invalid("A change names no key: the node makes the key a card enrols, and a card asks for no other.".into()));
@@ -187,7 +160,7 @@ pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) 
 }
 
 /// Whether the node puts a change to the person for ``holder``: the person's own session, or a live main session (not a subagent, not retired)
-/// when the prompt is the operating system's own dialog. A typed yes can be given by whoever owns a terminal, so it is never an agent's to ask.
+/// while nobody is asked (`auto`).
 pub(crate) fn may_ask(node: &mut Node, holder: &crate::identity::Holder) -> bool {
     if person_session(node, holder) {
         return true;

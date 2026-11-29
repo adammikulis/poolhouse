@@ -11,6 +11,7 @@ import fnmatch
 import os
 import re
 import time
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +35,8 @@ NAMES = frozenset({
 })
 """File names that hold credentials wherever they are."""
 SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".tfvars")
-STATE_NAMES = ("node", "keystore", "pool.key", "server-keys.json", "credentials.toml", "person", "authority.json", "harness", "harness-fetched")
+STATE_NAMES = ("node", "keystore", "pool.key", "server-keys.json", "server-keys.d", "engine-runs", "credentials.toml", "person", "authority.json",
+               "harness", "harness-fetched")
 """What the state root holds that is a key, a credential or a launcher's session."""
 ABSOLUTE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/sudoers.d", "/etc/master.passwd", "/etc/ssh", "/etc/kubernetes",
             "/private/etc/sudoers", "/private/etc/ssh", "/private/var/db/dslocal", "/var/run/secrets", "/run/secrets")
@@ -83,7 +85,7 @@ def exists(path: Path) -> bool:
 
 def expanded(text: str) -> str:
     """``text`` with a leading ``$HOME`` or ``${HOME}`` written out."""
-    return HOME_ENV.sub(str(home.user_home()), text.strip())
+    return HOME_ENV.sub(lambda _found: str(home.user_home()), text.strip())   # a string would be read as a template: "\U" in a Windows path
 
 
 def _normal(text: str, base: str) -> Path | None:
@@ -96,8 +98,14 @@ def _normal(text: str, base: str) -> Path | None:
     return Path(os.path.normpath(path if path.is_absolute() else (Path(base) if base else Path.cwd()) / path))
 
 
+def fold(text: str) -> str:
+    """A name as a filesystem that ignores case and Unicode form reads it (APFS opens `id_r\u017fa` as `id_rsa`). It is decomposed again after
+    the case fold, which can leave two spellings of one name in different forms."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", text).casefold())
+
+
 def _named(name: str) -> str:
-    low = name.lower()
+    low = fold(name)
     if low in NAMES:
         return low
     if low.startswith(".env.") and low not in PLACEHOLDER_ENV:
@@ -108,7 +116,7 @@ def _named(name: str) -> str:
 
 
 def _run(parts: tuple[str, ...], entry: str) -> bool:
-    want = entry.lower().split("/")
+    want = fold(entry).split("/")
     return any(parts[at:at + len(want)] == tuple(want) for at in range(len(parts) - len(want) + 1))
 
 
@@ -122,8 +130,8 @@ def _state(path: Path) -> str:
 
 
 def _rule(path: Path, directory: bool = False) -> str:
-    low = str(path).lower()
-    parts = tuple(p.lower() for p in path.parts)
+    low = fold(str(path))
+    parts = tuple(fold(p) for p in path.parts)
     for entry in HOME_DIRS:
         if _run(parts, entry):
             return entry
@@ -145,6 +153,12 @@ def path_hit(text: str, base: str = "") -> Hit | None:
         return Hit(found, real)
     rule = _rule(path, is_dir(path))
     return Hit(rule, path) if rule else None
+
+
+def name_hit(relative: str) -> str:
+    """The credential entry a project-relative path names by its spelling alone: no link is followed and nothing is read, so a whole tree is
+    matched in one pass; empty when it names none."""
+    return _rule(Path(relative))
 
 
 def _braces(text: str) -> list[str]:
@@ -241,9 +255,11 @@ def inside_home(path: Path) -> bool:
     return path == user or path in user.parents
 
 
-def tree_hit(path: Path) -> Hit | None:
+def tree_hit(path: Path, *, suffixes: bool = True) -> Hit | None:
     """The first credential file or folder under the folder ``path``, `TOO_LARGE` when the folder is too big
-    to look through, nothing when it holds none; links are not followed and build caches are skipped."""
+    to look through, nothing when it holds none; links are not followed and build caches are skipped. With ``suffixes`` off the
+    key and certificate extensions (`SUFFIXES`) are not credentials: a program tree holds certificate bundles and test data under them, and
+    what marks a stolen folder is a credential's name or location."""
     stack, seen, stop = [path], 0, time.monotonic() + WALK_SECONDS
     while stack:
         try:
@@ -254,7 +270,7 @@ def tree_hit(path: Path) -> Hit | None:
                         return Hit(TOO_LARGE, path)
                     here = Path(entry.path)
                     directory = entry.is_dir(follow_symlinks=False)
-                    if rule := _rule(here, directory):
+                    if (rule := _rule(here, directory)) and (suffixes or rule not in SUFFIXES):
                         return Hit(rule, here)
                     if directory and entry.name not in SKIP_DIRS:
                         stack.append(here)

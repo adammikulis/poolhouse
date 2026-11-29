@@ -236,7 +236,7 @@ class PoolhouseBoard extends PoolhouseElement {
 
   clearAuthorization(error) {
     if (![401, 403].includes(error.status)) return;
-    this.me = ""; bindFocus(this, null); this.boards = []; this.dms = []; this.agents = []; this.items = [];
+    this.me = ""; bindFocus(this, null); this.boards = []; this.dms = []; this.agents = []; this.past = []; this.items = [];
     this.view = {kind:"none"}; this.page = null; this.loading = false;
     this.viewRevision++; this.draft = {body:"", subject:"", error:""};
     this.personSetupRequired = error.personSetupRequired === true;
@@ -252,9 +252,9 @@ class PoolhouseBoard extends PoolhouseElement {
       this.boards = b.boards ?? [];
       bindFocus(this, b.view_scope);
       this.dms = d.conversations ?? [];
-      try { this.agents = (await this.get("agents")).agents || []; } catch (error) {
+      try { const found = await this.get("agents"); this.agents = found.agents || []; this.past = found.history || []; } catch (error) {
         if ([401, 403].includes(error.status)) throw error;
-        this.agents = [];
+        this.agents = []; this.past = [];
       }
       if (revision !== this.loadRevision || this.stopped) return;
       this.error = "";
@@ -318,7 +318,7 @@ class PoolhouseBoard extends PoolhouseElement {
 
   update() {
     if (!this.nav) return;
-    const navigation = {boards:this.boards, dms:this.dms, agents:this.agents,
+    const navigation = {boards:this.boards, dms:this.dms, agents:this.agents, history:this.past || [],
       me:this.me, view:this.view, pinnedChannels:pinnedChannels(this), personSetupRequired:this.personSetupRequired === true, error:this.error || ""};
     const navigationKey = JSON.stringify(navigation);
     if (navigationKey !== this.navigationKey) {
