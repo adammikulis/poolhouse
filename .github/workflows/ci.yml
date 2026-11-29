@@ -516,12 +516,21 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: macos-15
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: diagnose Swift runtime paths
         run: |
           /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/swiftc -target arm64-apple-macosx13.0 -print-target-info > "$RUNNER_TEMP/swift-target.json"
           /usr/bin/python3 -c 'import json,os,stat,sys,pathlib; paths=json.load(open(sys.argv[1]))["paths"]["runtimeLibraryPaths"]; [(print("reported:",p,"canonical:",os.path.realpath(p)),[(print("component:",q,"uid:",q.stat().st_uid,"gid:",q.stat().st_gid,"mode:",oct(stat.S_IMODE(q.stat().st_mode)),"link:",q.is_symlink())) for q in [pathlib.Path(p),*pathlib.Path(p).parents]]) for p in paths]' "$RUNNER_TEMP/swift-target.json"
           /usr/bin/xcode-select -p
           /usr/bin/xcrun --find swiftc
+      - name: compile Swift bridge using the build helper
+        run: |
+          mkdir -p "$RUNNER_TEMP/swiftcheck/src" "$RUNNER_TEMP/swiftcheck/out"
+          printf '[package]\nname="swiftcheck"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nserde_json="1"\n' > "$RUNNER_TEMP/swiftcheck/Cargo.toml"
+          printf '#[path="%s/app/src-tauri/native_service_build.rs"] mod helper;\nfn main(){std::env::set_var("CARGO_MANIFEST_DIR",format!("{}/app/src-tauri",std::env::var("GITHUB_WORKSPACE").unwrap()));std::env::set_var("OUT_DIR",format!("{}/swiftcheck/out",std::env::var("RUNNER_TEMP").unwrap()));std::env::set_var("CARGO_CFG_TARGET_ARCH","aarch64");helper::build();}\n' "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/swiftcheck/src/main.rs"
+          cargo run --quiet --manifest-path "$RUNNER_TEMP/swiftcheck/Cargo.toml"
 
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
