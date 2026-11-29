@@ -214,7 +214,7 @@ class ContainerRun:
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                 errors.append(exc)
         for identifier, runtime in ((self.runtime, True), (self.setup, False)):
-            if runtime and getattr(self, "preserve_runtime", False):
+            if runtime and self.preserve_runtime:
                 continue
             if identifier is not None:
                 try:
@@ -222,14 +222,14 @@ class ContainerRun:
                     self.call("rm", "-f", identifier)
                 except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                     errors.append(exc)
-        if self.runtime_image is not None and not getattr(self, "preserve_runtime", False):
+        if self.runtime_image is not None and not self.preserve_runtime:
             try:
                 self.call("image", "rm", self.runtime_image)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, ExceptionGroup) as exc:
                 errors.append(exc)
         if errors:
             raise ExceptionGroup("container admission: cleanup failed; ownership proof retained at " + str(self.control), errors)
-        if not getattr(self, "preserve_runtime", False):
+        if not self.preserve_runtime:
             shutil.rmtree(self.control)
 
 

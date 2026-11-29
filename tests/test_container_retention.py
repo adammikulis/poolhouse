@@ -9,6 +9,7 @@ from testkit.container_launch import ContainerRun
 def container(tmp_path):
     run = ContainerRun.__new__(ContainerRun)
     run.runtime, run.setup, run.runtime_image = "runtime", None, None
+    run.preserve_runtime = False
     run.arguments = []
     run.bridge = run.bridge_process = None
     run.control = tmp_path / "control"
