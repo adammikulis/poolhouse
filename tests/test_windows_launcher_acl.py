@@ -252,10 +252,13 @@ def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypa
     # The isolated pytest temp root is itself beneath Windows Temp; exercise the
     # real ACL of our new namespace while avoiding that unrelated ancestor.
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
-    env = {"LOCALAPPDATA": str(tmp_path)}
-    first = source_snapshot.private_namespace(env, "first-")
-    second = source_snapshot.private_namespace(env, "second-")
-    assert first != second and first.parent == second.parent == tmp_path / "PoolhouseWorkspaces"
+    appdata = tmp_path / "AppData" / "Local"
+    appdata.mkdir(parents=True)
+    monkeypatch.setattr(source_snapshot.home, "user_home", lambda: tmp_path)
+    monkeypatch.setattr(source_snapshot, "_local_appdata", lambda: appdata)
+    first = source_snapshot.private_namespace({}, "first-")
+    second = source_snapshot.private_namespace({}, "second-")
+    assert first != second and first.parent == second.parent == appdata / "PoolhouseWorkspaces"
     assert not windows_private.storage_problem(first.parent, base=True)
 
 
@@ -268,10 +271,14 @@ def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
     temp.mkdir()
     target = tmp_path / "elsewhere"
     target.mkdir()
-    link = tmp_path / "PoolhouseWorkspaces"
+    appdata = tmp_path / "AppData" / "Local"
+    appdata.mkdir(parents=True)
+    monkeypatch.setattr(source_snapshot.home, "user_home", lambda: tmp_path)
+    monkeypatch.setattr(source_snapshot, "_local_appdata", lambda: appdata)
+    link = appdata / "PoolhouseWorkspaces"
     made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False)
     assert made.returncode == 0, made.stderr
     monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
     with pytest.raises(ValueError, match="reparse"):
-        source_snapshot.private_namespace({"LOCALAPPDATA": str(tmp_path)}, "test-")
+        source_snapshot.private_namespace({}, "test-")

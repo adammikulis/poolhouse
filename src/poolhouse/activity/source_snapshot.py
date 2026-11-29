@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import uuid
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,10 +110,23 @@ def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
     return tuple(sorted(roots))
 
 
+def _local_appdata() -> Path:
+    """Ask Windows for this account's LocalAppData without trusting environment overrides."""
+    identifier = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091").bytes_le)
+    result = ctypes.c_wchar_p()
+    status = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(identifier), 0, None, ctypes.byref(result))
+    if status:
+        raise OSError(f"LocalAppData lookup failed: {status}")
+    try:
+        return Path(result.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(result)
+
+
 def private_namespace(environment: dict[str, str], prefix: str) -> Path:
     protected = protected_roots(environment)
     if os.name == "nt":
-        parent = Path(environment.get("LOCALAPPDATA") or home.user_home() / "AppData" / "Local")
+        parent = _local_appdata()
         windows_private.validate(parent)
         parent = validate_storage(parent, protected)
         base = parent / "PoolhouseWorkspaces"
