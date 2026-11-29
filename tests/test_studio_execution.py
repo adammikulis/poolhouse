@@ -36,7 +36,7 @@ def target(tmp_path):
     runner = JobRunner(tmp_path, slots=2, gate=lambda: (permissions['queue'], 'test'))
     ui = SimpleNamespace(root=tmp_path, runner=runner)
     service = DeviceExecutions(ui, lambda source, dispatch: permissions['member'],
-                               lambda source, dispatch, fingerprint: permissions['origin'])
+                               lambda source, dispatch, fingerprint: permissions['origin'], own=lambda source: True)   # this plumbing test runs this device's own work
     service.adapters = Adapters()
     try:
         yield service, runner, permissions

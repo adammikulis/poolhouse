@@ -8,7 +8,7 @@ NATIVE_TARGETS = (testunits.LIB, "service_bindings")
 
 def test_service_binding_signatures_membership_and_generation(native_targets_built):  # noqa: F811
     output = native_targets_built.start_built(testunits.LIB, ["services::tests::"])
-    assert "9 passed; 0 failed" in output
+    assert "11 passed; 0 failed" in output
 
 
 def test_service_bindings_over_real_node_tls(native_targets_built):  # noqa: F811
