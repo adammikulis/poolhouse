@@ -28,7 +28,7 @@ pub unsafe fn initialize_sole_waiter() -> io::Result<()> {
 pub struct Run { pid: libc::pid_t, collected: bool, pub channel: UnixStream, pub stdin: UnixStream, pub stdout: UnixStream, pub stderr: UnixStream }
 impl Run {
     /// Call only from a dedicated helper which is the sole waiter for this child.
-    pub fn spawn(program: &Path, args: &[&str], cwd: &std::fs::File) -> io::Result<Self> {
+    pub fn spawn(program: &Path, args: &[&str], cwd: &std::fs::File, env: &std::collections::BTreeMap<String, String>) -> io::Result<Self> {
         if !program.is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute executable required")); }
         if !cwd.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "working directory handle required")); }
         let executable = cstr(program.as_os_str())?;
@@ -39,7 +39,13 @@ impl Run {
         let mut argv = vec![executable.clone()];
         for arg in args { argv.push(cstr(OsStr::new(arg))?); }
         let mut pointers: Vec<_> = argv.iter().map(|a| a.as_ptr() as *mut libc::c_char).collect(); pointers.push(std::ptr::null_mut());
-        let env: [*mut libc::c_char; 1] = [std::ptr::null_mut()];
+        let mut environment = Vec::with_capacity(env.len());
+        for (key, value) in env {
+            if key.is_empty() || key.contains('=') { return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid environment name")); }
+            environment.push(CString::new(format!("{key}={value}")).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in environment"))?);
+        }
+        let mut env: Vec<_> = environment.iter().map(|v| v.as_ptr() as *mut libc::c_char).collect();
+        env.push(std::ptr::null_mut());
         let (stdin, child_in) = UnixStream::pair()?;
         let (stdout, child_out) = UnixStream::pair()?;
         let (stderr, child_err) = UnixStream::pair()?;
@@ -99,7 +105,7 @@ mod tests {
     use std::io::{Read, Write};
     #[test]
     fn channel_and_stdio_are_separate() {
-        let mut run = Run::spawn(Path::new("/bin/sh"), &["-c", "read x <&3; printf 'reply:%s' \"$x\" >&3; echo stdout; echo stderr >&2"], &std::fs::File::open("/tmp").unwrap()).unwrap();
+        let mut run = Run::spawn(Path::new("/bin/sh"), &["-c", "read x <&3; printf 'reply:%s' \"$x\" >&3; echo stdout; echo stderr >&2"], &std::fs::File::open("/tmp").unwrap(), &Default::default()).unwrap();
         run.channel.write_all(b"hello\n").unwrap();
         let mut reply = String::new(); run.channel.read_to_string(&mut reply).unwrap();
         let mut stdout = String::new(); run.stdout.read_to_string(&mut stdout).unwrap();
@@ -107,7 +113,7 @@ mod tests {
         assert_eq!(reply, "reply:hello"); assert_eq!(stdout, "stdout\n"); assert_eq!(stderr, "stderr\n"); assert_eq!(run.wait().unwrap(), 0);
     }
     #[test]
-    fn spawn_failure_is_reported() { assert!(Run::spawn(Path::new("/no/such/executable"), &[], &std::fs::File::open("/tmp").unwrap()).is_err()); }
+    fn spawn_failure_is_reported() { assert!(Run::spawn(Path::new("/no/such/executable"), &[], &std::fs::File::open("/tmp").unwrap(), &Default::default()).is_err()); }
     #[test]
     fn unrelated_descriptor_is_not_inherited() {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -116,14 +122,14 @@ mod tests {
         assert!(fd >= 100);
         let _guard = unsafe { OwnedFd::from_raw_fd(fd) };
         let script = format!("if test -e /dev/fd/{fd}; then exit 9; fi");
-        let mut run = Run::spawn(Path::new("/bin/sh"), &["-c", &script], &std::fs::File::open("/tmp").unwrap()).unwrap();
+        let mut run = Run::spawn(Path::new("/bin/sh"), &["-c", &script], &std::fs::File::open("/tmp").unwrap(), &Default::default()).unwrap();
         assert_eq!(run.wait().unwrap(), 0);
     }
     #[test]
     fn cancellation_leaves_a_real_bystander_alive() {
         use std::process::{Command, Stdio};
         let mut bystander = Command::new("/bin/sleep").arg("30").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let mut run = Run::spawn(Path::new("/bin/sleep"), &["30"], &std::fs::File::open("/tmp").unwrap()).unwrap();
+        let mut run = Run::spawn(Path::new("/bin/sleep"), &["30"], &std::fs::File::open("/tmp").unwrap(), &Default::default()).unwrap();
         let status = run.cancel().unwrap();
         let alive = bystander.try_wait().unwrap().is_none();
         bystander.kill().unwrap(); bystander.wait().unwrap();
@@ -142,7 +148,7 @@ mod tests {
             assert_eq!(unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut after) }, 0);
             assert_eq!(after.sa_sigaction, libc::SIG_DFL);
             assert_eq!(after.sa_flags & libc::SA_NOCLDWAIT, 0);
-            let mut run = Run::spawn(Path::new("/bin/sleep"), &["30"], &std::fs::File::open("/tmp").unwrap()).unwrap();
+            let mut run = Run::spawn(Path::new("/bin/sleep"), &["30"], &std::fs::File::open("/tmp").unwrap(), &Default::default()).unwrap();
             assert!(libc::WIFSIGNALED(run.cancel().unwrap()));
             return;
         }
@@ -170,7 +176,7 @@ mod tests {
         std::fs::rename(&original, &renamed).unwrap();
         std::fs::create_dir(&original).unwrap();
         std::fs::write(original.join("token"), b"replacement").unwrap();
-        let mut run = Run::spawn(Path::new("/bin/cat"), &["token"], &pinned).unwrap();
+        let mut run = Run::spawn(Path::new("/bin/cat"), &["token"], &pinned, &Default::default()).unwrap();
         let mut actual = String::new(); run.stdout.read_to_string(&mut actual).unwrap();
         assert_eq!(run.wait().unwrap(), 0); assert_eq!(actual, "original");
     }
@@ -178,7 +184,7 @@ mod tests {
     #[test]
     fn non_directory_handle_is_rejected() {
         let file = std::fs::File::open("/dev/null").unwrap();
-        assert!(matches!(Run::spawn(Path::new("/bin/sh"), &[], &file), Err(e) if e.kind() == io::ErrorKind::InvalidInput));
+        assert!(matches!(Run::spawn(Path::new("/bin/sh"), &[], &file, &Default::default()), Err(e) if e.kind() == io::ErrorKind::InvalidInput));
     }
 
 }

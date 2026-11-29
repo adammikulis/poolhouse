@@ -2,17 +2,22 @@
 use crate::macos_run_relay::{forward_frame, MAX_FRAME};
 use crate::macos_run_spawn::{initialize_sole_waiter, Run};
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
-pub struct Request { pub program: String, pub args: Vec<String> }
+pub struct Request { pub program: String, pub args: Vec<String>, pub env: std::collections::BTreeMap<String, String>, pub stdin: StdinMode }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StdinMode { Closed, Stream }
 
 const MAX_LAUNCH_ARGS: usize = 4096;
 fn validate_launch_metadata(request: &Request) -> io::Result<()> {
-    if request.args.len() > MAX_LAUNCH_ARGS {
+    if request.args.len() > MAX_LAUNCH_ARGS || request.env.len() > MAX_LAUNCH_ARGS {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many launch arguments"));
     }
     // Each input byte can expand to at most six JSON bytes (e.g. a control
@@ -20,6 +25,10 @@ fn validate_launch_metadata(request: &Request) -> io::Result<()> {
     let mut estimated = 64usize.saturating_add(request.program.len().saturating_mul(6))
         .saturating_add(request.args.len().saturating_mul(3));
     for arg in &request.args { estimated = estimated.saturating_add(arg.len().saturating_mul(6)); }
+    for (key, value) in &request.env {
+        if key.is_empty() || key.contains('=') || key.contains('\0') || value.contains('\0') { return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid environment")); }
+        estimated = estimated.saturating_add(key.len().saturating_add(value.len()).saturating_mul(6)).saturating_add(8);
+    }
     if estimated > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch metadata too large")); }
     Ok(())
 }
@@ -66,6 +75,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
     unsafe { initialize_sole_waiter()?; }
     // Receive the capability before starting helper threads or subprocesses.
     let cwd = unsafe { crate::macos_fd_transfer::receive_directory(0)? };
+    let input_socket = unsafe { crate::macos_fd_transfer::receive_input(0)? };
     let mut input = io::stdin();
     let mut header = [0u8; 4]; input.read_exact(&mut header)?;
     let size = u32::from_be_bytes(header) as usize;
@@ -79,7 +89,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
     let mut authorization = [0]; control.read_exact(&mut authorization)?;
     if authorization != *b"S" { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid start authorization")); }
     let args: Vec<&str> = request.args.iter().map(String::as_str).collect();
-    let mut child = Run::spawn(Path::new(&request.program), &args, &cwd)?;
+    let mut child = Run::spawn(Path::new(&request.program), &args, &cwd, &request.env)?;
     let pid = child.id();
     let mut wire = io::stdout();
     wire.write_all(&4u32.to_be_bytes())?; wire.write_all(&pid.to_be_bytes())?; wire.flush()?;
@@ -87,7 +97,17 @@ pub unsafe fn helper_main() -> io::Result<()> {
     let mut incoming = child.channel.try_clone()?;
     let stderr = child.stderr.try_clone()?;
     let stdout = child.stdout.try_clone()?;
-    child.stdin.shutdown(std::net::Shutdown::Write)?;
+    if request.stdin == StdinMode::Stream {
+        let mut sink = child.stdin.try_clone()?;
+        thread::spawn(move || {
+            let mut source = input_socket;
+            let _ = io::copy(&mut source, &mut sink);
+            let _ = sink.shutdown(std::net::Shutdown::Write);
+        });
+    } else {
+        drop(input_socket);
+        child.stdin.shutdown(std::net::Shutdown::Write)?;
+    }
     let (done, receiver) = mpsc::channel();
     // Child output streams into a bounded queue. Backpressure affects only
     // output producers; cancellation is read on the other socket direction.
@@ -417,6 +437,9 @@ pub struct Controller {
     helper: Option<std::process::Child>,
     reaper: mpsc::Sender<std::process::Child>,
     channel: std::os::unix::net::UnixStream,
+    input: std::os::unix::net::UnixStream,
+    input_mode: StdinMode,
+    input_taken: std::sync::atomic::AtomicBool,
     control: std::os::unix::net::UnixStream,
     started: Option<mpsc::Receiver<io::Result<u32>>>,
     child_pid: Option<u32>,
@@ -440,6 +463,7 @@ impl Controller {
         if payload.len() > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch request too large")); }
         let (channel, child_channel) = std::os::unix::net::UnixStream::pair()?;
         let (control, child_control) = std::os::unix::net::UnixStream::pair()?;
+        let (input, child_input_socket) = std::os::unix::net::UnixStream::pair()?;
         // All fallible duplication and timeout setup happens before launch.
         let mut handshake = clone(&channel)?;
         let child_input: OwnedFd = clone(&child_channel)?.into();
@@ -455,10 +479,11 @@ impl Controller {
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
         // Establish cleanup ownership before the fallible thread launch.
-        let controller = Self { helper: Some(helper), reaper, channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
+        let controller = Self { helper: Some(helper), reaper, channel, input, input_mode: request.stdin, input_taken: std::sync::atomic::AtomicBool::new(false), control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
         start(Box::new(move || {
             let result = (|| -> io::Result<u32> {
                 crate::macos_fd_transfer::send_directory(&handshake, &cwd)?;
+                crate::macos_fd_transfer::send_fds(&handshake, &[child_input_socket.as_raw_fd()], b'I')?;
                 handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
                 let mut ack = [0; 8]; handshake.read_exact(&mut ack)?;
                 if &ack[..4] != 4u32.to_be_bytes().as_slice() { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child launch receipt")); }
@@ -495,6 +520,13 @@ impl Controller {
         if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
         self.channel.try_clone()
     }
+    /// Take the private stdin stream once; shut down its write side to send EOF.
+    pub fn stdin(&self) -> io::Result<std::os::unix::net::UnixStream> {
+        if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
+        if self.input_mode != StdinMode::Stream || self.child_pid.is_none() { return Err(io::Error::other("run stdin is unavailable")); }
+        if self.input_taken.swap(true, std::sync::atomic::Ordering::AcqRel) { return Err(io::Error::other("run stdin already taken")); }
+        match self.input.try_clone() { Ok(input) => Ok(input), Err(error) => { self.input_taken.store(false, std::sync::atomic::Ordering::Release); Err(error) } }
+    }
     /// Take the output stream once. Slow readers apply bounded backpressure.
     pub fn events(&self) -> io::Result<OutputReader> {
         if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
@@ -506,12 +538,13 @@ impl Controller {
     }
     /// Obtain a separately owned cancellation channel before waiting for startup.
     pub fn cancel_handle(&self) -> io::Result<CancelHandle> {
-        Ok(CancelHandle { control: self.control.try_clone()?, channel: self.channel.try_clone()?, state: self.state.clone() })
+        Ok(CancelHandle { control: self.control.try_clone()?, channel: self.channel.try_clone()?, input: self.input.try_clone()?, state: self.state.clone() })
     }
     pub fn cancel(&self) -> io::Result<()> {
         *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
         let control = self.control.shutdown(std::net::Shutdown::Write);
         let _ = self.channel.shutdown(std::net::Shutdown::Both);
+        let _ = self.input.shutdown(std::net::Shutdown::Both);
         control
     }
     /// Success requires the caller to consume a confirmed output receipt. It
@@ -552,6 +585,7 @@ impl OutputReader {
 pub struct CancelHandle {
     control: std::os::unix::net::UnixStream,
     channel: std::os::unix::net::UnixStream,
+    input: std::os::unix::net::UnixStream,
     state: std::sync::Arc<std::sync::Mutex<StartState>>,
 }
 impl CancelHandle {
@@ -559,6 +593,7 @@ impl CancelHandle {
         *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
         let control = self.control.shutdown(std::net::Shutdown::Write);
         let _ = self.channel.shutdown(std::net::Shutdown::Both);
+        let _ = self.input.shutdown(std::net::Shutdown::Both);
         control
     }
 }
@@ -589,7 +624,7 @@ mod tests {
         let marker = dir.path().join("ran");
         std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let count = Cell::new(0);
         let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |stream| {
             let n = count.get() + 1; count.set(n);
@@ -604,7 +639,7 @@ mod tests {
         let marker = dir.path().join("exited");
         std::fs::write(&binary, format!("#!/bin/sh\n/bin/dd bs=1 count=1 <&2 >/dev/null 2>&1\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")), spawn_reaper);
         assert!(result.is_err());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -645,7 +680,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap(); let binary = dir.path().join("helper"); let marker = dir.path().join("ran");
         std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Ok(()), || Err(io::Error::other("injected reaper creation failure")));
         assert!(result.is_err()); assert!(!marker.exists());
     }
@@ -657,7 +692,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
         std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 0.5\n").unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -689,9 +724,12 @@ mod tests {
     fn oversized_launch_metadata_is_rejected_before_resource_setup() {
         let cwd = std::fs::File::open("/tmp").unwrap();
         let cases = [
-            Request { program: "/bin/sh".into(), args: vec![String::new(); 4097] },
-            Request { program: "/bin/sh".into(), args: vec!["a".repeat(180_000)] },
-            Request { program: "/bin/sh".into(), args: vec!["\0".repeat(180_000)] },
+            Request { program: "/bin/sh".into(), args: vec![String::new(); 4097], env: Default::default(), stdin: StdinMode::Closed },
+            Request { program: "/bin/sh".into(), args: vec!["a".repeat(180_000)], env: Default::default(), stdin: StdinMode::Closed },
+            Request { program: "/bin/sh".into(), args: vec!["\0".repeat(180_000)], env: Default::default(), stdin: StdinMode::Closed },
+            Request { program: "/bin/sh".into(), args: vec![], env: [("KEY".into(), "x".repeat(180_000))].into_iter().collect(), stdin: StdinMode::Closed },
+            Request { program: "/bin/sh".into(), args: vec![], env: [("BAD=NAME".into(), "value".into())].into_iter().collect(), stdin: StdinMode::Closed },
+            Request { program: "/bin/sh".into(), args: vec![], env: [("OK".into(), "bad\0value".into())].into_iter().collect(), stdin: StdinMode::Closed },
         ];
         for request in cases {
             let clone_called = Cell::new(false);
@@ -706,7 +744,7 @@ mod tests {
     #[test]
     fn within_budget_launch_reaches_resource_setup() {
         let cwd = std::fs::File::open("/tmp").unwrap();
-        let request = Request { program: "/bin/sh".into(), args: vec!["a".repeat(100_000)] };
+        let request = Request { program: "/bin/sh".into(), args: vec!["a".repeat(100_000)], env: Default::default(), stdin: StdinMode::Closed };
         let clone_called = Cell::new(false);
         let result = Controller::spawn_inner(Path::new("/bin/sh"), &request, &cwd, |_| {
             clone_called.set(true); Err(io::Error::other("setup reached"))
@@ -719,7 +757,7 @@ mod tests {
     fn failed_reaper_is_automatically_retried_without_pid_signal() {
         let _guard = reaper_test_lock();
         let baseline = unreaped_helpers();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -746,7 +784,7 @@ mod tests {
         let _guard = reaper_test_lock();
         let baseline = unreaped_helpers();
         inject_scheduler_panic_once();
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -774,7 +812,7 @@ mod tests {
         let _guard = reaper_test_lock(); let baseline = unreaped_helpers();
         EXIT_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
         EXIT_RETRY_ONCE.store(true, std::sync::atomic::Ordering::Release);
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -803,7 +841,7 @@ mod tests {
         EXIT_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
         EXIT_RETRY_ONCE.store(true, std::sync::atomic::Ordering::Release);
         inject_scheduler_restart_failures(3);
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
@@ -823,7 +861,7 @@ mod tests {
         let _guard = reaper_test_lock(); recover_retry_scheduler().unwrap(); let baseline = unreaped_helpers();
         EXIT_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
         EXIT_RETRY_REMAINING.store(3, std::sync::atomic::Ordering::Release);
-        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let request = Request { program: "/bin/sleep".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
         let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });

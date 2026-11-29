@@ -9,7 +9,7 @@ pub(crate) fn send_directory(socket: &UnixStream, directory: &File) -> io::Resul
     if !directory.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "directory required")); }
     send_fds(socket, &[directory.as_raw_fd()], b'D')
 }
-fn send_fds(socket: &UnixStream, fds: &[libc::c_int], marker: u8) -> io::Result<()> {
+pub(crate) fn send_fds(socket: &UnixStream, fds: &[libc::c_int], marker: u8) -> io::Result<()> {
     if fds.len() > 128 { return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many descriptors")); }
     unsafe {
         let mut byte = marker; let mut iov = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
@@ -36,6 +36,29 @@ fn send_fds(socket: &UnixStream, fds: &[libc::c_int], marker: u8) -> io::Result<
 /// Must never be called in the node, in a multithreaded process, or after child
 /// launch: malformed truncated ancillary data intentionally terminates the caller.
 pub(crate) unsafe fn receive_directory(fd: libc::c_int) -> io::Result<File> {
+    let file = unsafe { receive_one(fd, b'D')? };
+    if !file.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidData, "transferred handle is not a directory")); }
+    Ok(file)
+}
+
+/// Receive the private stdin socket before the helper starts any threads.
+///
+/// # Safety
+/// The same disposable, single-threaded helper preconditions as receive_directory apply.
+pub(crate) unsafe fn receive_input(fd: libc::c_int) -> io::Result<UnixStream> {
+    let file = unsafe { receive_one(fd, b'I')? };
+    let mut socket_type: libc::c_int = 0;
+    let mut size = size_of::<libc::c_int>() as libc::socklen_t;
+    if unsafe { libc::getsockopt(file.as_raw_fd(), libc::SOL_SOCKET, libc::SO_TYPE, (&mut socket_type as *mut libc::c_int).cast(), &mut size) } != 0
+        || socket_type != libc::SOCK_STREAM {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "transferred input must be a stream socket"));
+    }
+    let stream = UnixStream::from(OwnedFd::from(file));
+    stream.peer_addr()?;
+    Ok(stream)
+}
+
+unsafe fn receive_one(fd: libc::c_int, marker: u8) -> io::Result<File> {
     unsafe {
         let mut byte = 0u8; let mut iov = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
         let mut ancillary = [0usize; 32]; let mut msg: libc::msghdr = zeroed();
@@ -43,7 +66,7 @@ pub(crate) unsafe fn receive_directory(fd: libc::c_int) -> io::Result<File> {
         msg.msg_control = ancillary.as_mut_ptr().cast(); msg.msg_controllen = size_of_val(&ancillary) as _;
         let n = loop { let n = libc::recvmsg(fd, &mut msg, 0); if n >= 0 { break n; } let e = io::Error::last_os_error(); if e.kind() != io::ErrorKind::Interrupted { return Err(e); } };
         if msg.msg_flags & libc::MSG_CTRUNC != 0 { libc::_exit(86); }
-        let mut owned = Vec::<OwnedFd>::new(); let mut valid = n == 1 && byte == b'D' && msg.msg_flags & libc::MSG_CTRUNC == 0;
+        let mut owned = Vec::<OwnedFd>::new(); let mut valid = n == 1 && byte == marker && msg.msg_flags & libc::MSG_CTRUNC == 0;
         let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
         while !cmsg.is_null() {
             let header_len = libc::CMSG_LEN(0) as usize; let len = (*cmsg).cmsg_len as usize;
@@ -64,9 +87,7 @@ pub(crate) unsafe fn receive_directory(fd: libc::c_int) -> io::Result<File> {
             cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
         }
         if !valid || owned.len() != 1 { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid directory transfer")); }
-        let file = File::from(owned.pop().unwrap());
-        if !file.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidData, "transferred handle is not a directory")); }
-        Ok(file)
+        Ok(File::from(owned.pop().unwrap()))
     }
 }
 
@@ -89,6 +110,21 @@ mod tests {
         send_fds(&sender, &[directory.as_raw_fd()], b'X').unwrap();
         assert!(unsafe { receive_directory(receiver.as_raw_fd()) }.is_err());
     }
+    #[test]
+    fn input_requires_exactly_one_connected_stream_socket() {
+        let dir = File::open("/tmp").unwrap();
+        for descriptors in [vec![], vec![dir.as_raw_fd()], vec![dir.as_raw_fd(), dir.as_raw_fd()]] {
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            send_fds(&sender, &descriptors, b'I').unwrap();
+            assert!(unsafe { receive_input(receiver.as_raw_fd()) }.is_err());
+        }
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        let (input, _peer) = UnixStream::pair().unwrap();
+        send_fds(&sender, &[input.as_raw_fd()], b'I').unwrap();
+        let received = unsafe { receive_input(receiver.as_raw_fd()) }.unwrap();
+        assert_ne!(unsafe { libc::fcntl(received.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC, 0);
+    }
+
     #[test]
     fn received_directory_is_close_on_exec() {
         let dir = File::open("/tmp").unwrap(); let (sender, receiver) = UnixStream::pair().unwrap();
