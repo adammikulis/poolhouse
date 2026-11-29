@@ -19,6 +19,7 @@ import sys
 import tarfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from testfarm_tree import MARKERS, make_tree
@@ -165,8 +166,8 @@ def test_the_time_limit_cancels_the_run(tmp_path):
     code, result = run_executor(job(tmp_path, files=["tests/test_hang.py"], timeout_s=1), {"DEV_TEST_SLOTS_DIR": str(slots)})
     assert code == 124 and result["exit"] == 124 and time.monotonic() - began < 60
     for pid in (slots / "pids").read_text().split():
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(int(pid), signal.SIGKILL)  # the node ends the group in real use; here nothing does
+        with contextlib.suppress(ProcessLookupError, OSError):   # a process that already ended
+            os.kill(int(pid), getattr(signal, "SIGKILL", signal.SIGTERM))  # the node ends the group in real use; here nothing does
 
 
 def test_split_balances_by_duration_and_keeps_mac_files_here(tmp_path):
@@ -456,3 +457,42 @@ def test_the_scratch_checkout_is_outside_the_job_folder_the_node_keeps_in_its_st
     assert folder not in seen["tree"].parents, "the run's tree is not under the node's job folder"
     assert not seen["log"].exists(), "and the log is not left behind"
     assert os.name == "nt" or not seen["tree"].exists(), "nor is the tree (Windows keeps a read-only git folder, and takes no received run)"
+
+
+def test_end_ends_every_process_that_carries_the_mark_and_scans_until_none_is_left(tmp_path):
+    """The mark is the fence's to read (`test_fence.marked`); here it is a stand-in, so that the scan, the kills and the two clean scans run anywhere."""
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    marks = SimpleNamespace(Fence=lambda root: SimpleNamespace(root=root, close=lambda: None), marked=lambda pid, token: pid == victim.pid and victim.poll() is None)
+    try:
+        shard_box.Box(marks, tmp_path).end()
+        assert victim.poll() is not None, "a process that carried the mark was left alive"
+    finally:
+        victim.kill()
+        victim.wait()
+
+
+def test_end_gives_up_loudly_on_a_process_that_will_not_end(tmp_path, monkeypatch):
+    stubborn = SimpleNamespace(pid=os.getpid() + 1)
+    monkeypatch.setattr(shard_box.procscan, "readable", lambda attrs: [(stubborn, {"pid": stubborn.pid})])
+    monkeypatch.setattr(shard_box, "SWEEPS", 3)
+    monkeypatch.setattr(shard_box, "SETTLE_S", 0)
+    monkeypatch.setattr(shard_box.psutil, "wait_procs", lambda procs, timeout: ([], procs))
+    stubborn.kill = lambda: None
+    marks = SimpleNamespace(Fence=lambda root: SimpleNamespace(root=root, close=lambda: None), marked=lambda pid, token: True)
+    with pytest.raises(shard_box.Unboxed, match="would not end"):
+        shard_box.Box(marks, tmp_path).end()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a child that holds the run's output open is a POSIX case")
+def test_the_run_is_settled_before_its_output_is_waited_for(tmp_path):
+    """A child that detached still holds the output open: waiting for the output first would give it the whole grace period to write."""
+    pids = tmp_path / "pids"
+    script = ("import subprocess, sys; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+              f"open({str(pids)!r}, 'w').write(str(c.pid))")
+
+    def settle():
+        os.kill(int(pids.read_text()), signal.SIGKILL)
+
+    began = time.monotonic()
+    code = shard_run.execute([sys.executable, "-c", script], tmp_path, dict(os.environ), tmp_path / "out.log", shard_run.Limit(60), settle)
+    assert code == 0 and time.monotonic() - began < 15, "the run waited for the child that held its output"

@@ -27,7 +27,9 @@ __all__ = ["UNFENCED", "Box", "Unboxed", "boxes", "open_box"]
 FENCE = "poolhouse.isolation.test_fence"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SWEEPS = 25
-"""How many times the processes that carry a run's mark are ended before the run is said to have left one alive."""
+"""How many scans for the processes that carry a run's mark are made before the run is said to have left one alive."""
+SETTLE_S = 0.1
+"""The pause between two of those scans."""
 UNFENCED = False
 """Set by the executor's own tests, in their process, so that they can run a stub runner where there is no fence. Nothing else sets it: the node
 starts the executor with no way to, so a run is never started unfenced on a device that was told to box."""
@@ -81,16 +83,23 @@ class Box:
 
     def end(self) -> None:
         """End every process that carries the run's mark, before anything the run wrote is read: a process that detached from the run's group
-        (a new session, a daemon) would otherwise change a file after it was judged. Raises `Unboxed` when one will not end."""
+        (a new session, a daemon) would otherwise change a file after it was judged. Scans again until two scans, a moment apart, find none (a
+        process one of them was ending may have started another). Raises `Unboxed` when one will not end."""
+        clean = 0
         for _ in range(SWEEPS):
             mine = [process for process, _ in procscan.readable(["pid"]) if process.pid != os.getpid() and self.carries(process)]
             if not mine:
-                return
+                clean += 1
+                if clean == 2:
+                    return
+                time.sleep(SETTLE_S)
+                continue
+            clean = 0
             for process in mine:
                 with contextlib.suppress(psutil.Error):
                     process.kill()
             psutil.wait_procs(mine, timeout=2)
-            time.sleep(0.05)
+            time.sleep(SETTLE_S)
         raise Unboxed("a process of the run would not end, so nothing it wrote is read")
 
     def close(self) -> None:

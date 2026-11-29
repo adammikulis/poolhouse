@@ -129,8 +129,7 @@ def test_files_run_on_the_device_in_the_shape_of_a_local_run_and_the_pass_is_reu
     (tree / "tests" / "test_a.py").write_text("def test_one():\n    assert 1 == 1\n", encoding="utf-8")
     assert go(fp, tree, ["tests/test_a.py", "tests/test_b.py"]) == 0
     assert "reused: tests/test_b.py passed on" in capsys.readouterr().out and jobs_on(b) == 3, "only the changed file ran again"
-    reader = a.call("register", place.DEVICE, "", model="claude-sonnet-5-5", harness="claude-code", session="reader")["token"]
-    page = a.call("read", place.DEVICE, reader, kind="message", limit=200)["entries"]   # the notice goes to the device's board
+    page = a.call("read", place.DEVICE, a.device_token, kind="message", limit=200)["entries"]   # the notice goes to the device's board, by the runner's own session
     posted = [e["fields"]["body"] for e in page if e["fields"].get("body", "").startswith("test-result device=")]
     assert len(posted) >= 3 and all(f"fp={fp[:16]}" in line and f"platform={sys.platform}" in line for line in posted)
 

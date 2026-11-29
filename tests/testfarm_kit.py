@@ -32,7 +32,7 @@ from poolhouse import (
     node_launch,
     node_supervise,
 )
-from poolhouse.board import grants, session as board_session
+from poolhouse.board import grants, place, session as board_session
 from poolhouse.board.client import Client
 from poolhouse.fleet import shard_box
 from poolhouse.testfarm.client import Shards, pool_devices
@@ -54,6 +54,9 @@ class Device:
     name: str = ""
     person: RigPerson | None = None
     """The test person who granted this device's session what it may do."""
+    device_token: str = ""
+    """A session of this device on the device's own board (`place.DEVICE`): the board the test runner posts its `test-result` notices to, which is
+    where `scripts/test --on` finds its session when it is run from no project."""
 
     def call(self, method: str, board: str = "", token: str = "", **params):
         return self.client.call(method, board, token, **params)
@@ -163,7 +166,9 @@ def pool(node_binary, monkeypatch, tmp_path):  # noqa: F811
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
         monkeypatch.setenv("POOLHOUSE_BOARD", BOARD)
-        monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
+        monkeypatch.chdir(tmp_path)   # no project is here, so the runner's session is the device's (`board.session.device`), not the checkout's project board
+        a.device_token = a.call("register", place.DEVICE, "", model="claude-sonnet-5-5", harness="claude-code", session="a-device")["token"]
+        monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.device_token)   # the runner's session (`board.session.device`) is on the device's board, and its token must be too
         monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(tmp_path / "reuse"))
         tree = make_tree(tmp_path / "tree", tmp_path / "pids")
         yield a, b, Shards(board_session.Session(a.client, BOARD, a.token)), tree

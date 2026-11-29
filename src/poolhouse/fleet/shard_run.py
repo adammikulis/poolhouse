@@ -124,8 +124,11 @@ class Limit:
     cancel: threading.Event = field(default_factory=threading.Event)
 
 
-def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
-    """Run ``argv``; its exit status, or 124 when the time limit or the output limit cancelled it, 130 when ``limit.cancel`` was set."""
+def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit, settle: Callable[[], None] | None = None) -> int:
+    """Run ``argv``; its exit status, or 124 when the time limit or the output limit cancelled it, 130 when ``limit.cancel`` was set.
+
+    ``settle`` runs as soon as the runner has ended, before the output is waited for: a process of the run that detached from its group holds the
+    output open, so waiting first would give it the time to write what it likes after the run was over."""
     flooded = threading.Event()
     with log.open("wb") as out:
         proc = start_grouped(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -146,6 +149,8 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
                     stop(proc)
                     code = 124
         end(seen)
+        if settle:
+            settle()
         reader.join(CUT_S if code in (124, 130) else GRACE_S)
         return 124 if flooded.is_set() else code
 
@@ -170,9 +175,9 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event()))
+                       Limit(shard["timeout_s"], cancel or threading.Event()), box.end if box else None)
         if box:
-            box.end()
+            box.end()   # once more, before anything the run wrote is read
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except shard_box.Unboxed as exc:
