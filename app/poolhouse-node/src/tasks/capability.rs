@@ -27,6 +27,9 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     if t.lease.as_ref().is_none_or(|l| l.id != run) { return Err(denied()); }
     let model = p.get("model").and_then(Value::as_str).filter(|m| *m == allocation.model).ok_or_else(denied)?;
     let context = p.get("context").and_then(Value::as_u64).filter(|n| *n <= 16_777_216).ok_or_else(denied)?;
+    let agent_public = p.get("agent_public").and_then(Value::as_str).ok_or_else(denied)?;
+    let key: [u8; 32] = unhex(agent_public).and_then(|v| v.try_into().ok()).ok_or_else(denied)?;
+    if hex(&key) != agent_public || VerifyingKey::from_bytes(&key).is_err() { return Err(denied()); }
     let requester = node.service_authorize(p.get("requester").and_then(Value::as_str).unwrap_or(""))?;
     let serving = node.service_authorize(p.get("serving").and_then(Value::as_str).unwrap_or(""))?;
     if requester["device"] != node.cert.fingerprint() || !node.shares(board, serving["device"].as_str().unwrap_or("")) { return Err(denied()); }
@@ -34,7 +37,7 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let body = json!({"version":1, "pool":node.members.id, "board":board, "task":t.id, "run":run,
         "agent":actor, "execution_device":node.cert.fingerprint(), "requester":requester["fingerprint"],
         "requester_generation":requester["generation"], "serving_device":serving["device"], "serving":serving["fingerprint"],
-        "serving_generation":serving["generation"], "model":model, "context":context, "action":"inference",
+        "serving_generation":serving["generation"], "model":model, "context":context, "action":"inference", "agent_public":agent_public,
         "expires":now.saturating_add(60_000), "nonce":crate::fsutil::random_hex(16)?});
     Ok(json!({"signature":hex(&node.key.sign(&signed(&body)).to_bytes()), "body":body}))
 }
@@ -60,9 +63,12 @@ pub fn peer_check(node: &mut Node, peer: &str, cap: &Value) -> Result<Value> {
     let agent = field(&body, "agent")?;
     if node.host(board)?.names.get(agent).is_none_or(|i| i.retired) { return Err(denied()); }
     let b = fold(node, board)?;
-    let t = b.find(field(&body, "task")?).ok_or_else(denied)?;
+    let t = b.find(field(&body, "task")?).cloned().ok_or_else(denied)?;
     let lease = t.lease.as_ref().ok_or_else(denied)?;
     if t.state != WORKING || t.worker != agent || lease.id != field(&body, "run")? || !lease.active || !b.held.contains(&lease.id) { return Err(denied()); }
+    if t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000) { return Err(denied()); }
+    let allocation = super::calls::assignment(&b, &t, &lease.assign).cloned().ok_or_else(denied)?;
+    super::calls::grant_live(node, board, agent, &allocation)?;
     let requester = node.service_authorize(field(&body, "requester")?)?;
     let serving = node.service_authorize(field(&body, "serving")?)?;
     if requester["device"] != body["execution_device"] || requester["generation"] != body["requester_generation"]
