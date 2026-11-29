@@ -230,7 +230,9 @@ fn main() -> ExitCode {
     let state = state_dir(&args);
     let result = match args.first().map(String::as_str) {
         #[cfg(target_os = "macos")]
-        Some("__owned_run_helper") => poolhouse_node::macos_run_supervisor::helper_main().map(|_| String::new()).map_err(|e| e.to_string()),
+        // SAFETY: this hidden entry runs at process startup before node work or
+        // child processes exist; the helper validates its single-thread state.
+        Some("__owned_run_helper") => unsafe { poolhouse_node::macos_run_supervisor::helper_main() }.map(|_| String::new()).map_err(|e| e.to_string()),
         #[cfg(unix)]
         Some("__owned_review_helper") => poolhouse_node::review_helper::helper_main().map(|_| String::new()).map_err(|e| e.to_string()),
         Some("run") => run(&state, &args).map(|_| String::new()),

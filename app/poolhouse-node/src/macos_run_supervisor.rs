@@ -38,7 +38,16 @@ fn require_single_threaded_helper() -> io::Result<()> {
 /// The helper owns its child and is the sole waiter. stdin and stdout carry only
 /// broker frames after the initial launch request; child stdio is separate.
 /// EOF, a malformed frame, or a broken receiver cancels the run.
-pub fn helper_main() -> io::Result<()> {
+/// # Safety
+/// Call only as the dedicated, disposable helper process entry point, before
+/// any threads or children are created. The process must hold no unrelated
+/// state or work: truncated descriptor transfer terminates it immediately.
+/// The thread-count check is a snapshot and does not establish these conditions.
+///
+/// ```compile_fail
+/// let _ = poolhouse_node::macos_run_supervisor::helper_main();
+/// ```
+pub unsafe fn helper_main() -> io::Result<()> {
     require_single_threaded_helper()?;
     unsafe { initialize_sole_waiter()?; }
     // Receive the capability before starting helper threads or subprocesses.
