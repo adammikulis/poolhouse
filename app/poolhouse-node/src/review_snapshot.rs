@@ -12,6 +12,7 @@ pub(crate) struct ReviewSnapshot {
     base: String,
     head: String,
     branch: Option<(PathBuf, String)>,
+    retained: bool,
 }
 
 impl ReviewSnapshot {
@@ -60,7 +61,7 @@ impl ReviewSnapshot {
         crate::sys::private_dir(&parent)?;
         let root = parent.join(crate::fsutil::random_hex(16)?);
         std::fs::create_dir(&root)?;
-        let snapshot = Self { tree: root.join("tree"), root, base: base.into(), head: head.into(), branch: None };
+        let snapshot = Self { tree: root.join("tree"), root, base: base.into(), head: head.into(), branch: None, retained: false };
         crate::sys::private_dir(&snapshot.root)?;
         git(&snapshot.root, &snapshot.root, &["clone".as_ref(), "--local".as_ref(), "--no-hardlinks".as_ref(),
             "--no-checkout".as_ref(), "--".as_ref(), source.as_os_str(), snapshot.tree.as_os_str()])?;
@@ -75,6 +76,8 @@ impl ReviewSnapshot {
         Ok(snapshot)
     }
 
+    /// Keep the snapshot when reviewer descendant termination cannot be proven.
+    pub(crate) fn retain(&mut self) { self.retained = true; }
     pub(crate) fn path(&self) -> &Path { &self.tree }
     pub(crate) fn base(&self) -> &str { &self.base }
 
@@ -100,7 +103,7 @@ impl ReviewSnapshot {
 }
 
 impl Drop for ReviewSnapshot {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.root); }
+    fn drop(&mut self) { if !self.retained { let _ = std::fs::remove_dir_all(&self.root); } }
 }
 
 fn git(home: &Path, at: &Path, args: &[&OsStr]) -> Result<String> {

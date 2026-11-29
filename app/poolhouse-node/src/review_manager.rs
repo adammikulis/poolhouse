@@ -94,7 +94,7 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
     let python = crate::review_runtime::for_current_node()
         .map_err(|_| Error::Denied("the matching review runtime is unavailable".into()))?;
     if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
-    let snapshot = ReviewSnapshot::for_branch(&spec.state, &spec.source, &spec.branch, &spec.head)
+    let mut snapshot = ReviewSnapshot::for_branch(&spec.state, &spec.source, &spec.branch, &spec.head)
         .map_err(|_| Error::Denied("the review snapshot could not be prepared".into()))?;
     if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
     let base = snapshot.base().to_string();
@@ -118,6 +118,8 @@ fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -
         let mut guard = control.cancel.lock().map_err(|_| Error::Damaged("review cancellation was poisoned".into()))?;
         *guard = Some(run.cancel_handle());
         if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
+        // A reviewer may outlive its helper; preserve its checkout until custody is proven.
+        snapshot.retain();
         run.start()?;
     }
     events.send(ReviewEvent::Running { id: spec.id.clone(), base: base.clone(), incarnation })

@@ -39,6 +39,11 @@ fn snapshot_owns_a_separate_copy_of_the_requested_commits() {
     assert!(snapshot.verify().is_err());
     drop(snapshot);
     assert!(!path.exists());
+    let mut retained = ReviewSnapshot::create(&state, &repo, &base, &head).unwrap();
+    let retained_path = retained.path().to_path_buf();
+    retained.retain();
+    drop(retained);
+    assert_eq!(std::fs::read_to_string(retained_path.join("one")).unwrap(), "head");
     assert_eq!(std::fs::read_to_string(repo.join("one")).unwrap(), "active work");
 }
 
