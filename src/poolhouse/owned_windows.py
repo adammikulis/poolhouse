@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import ctypes
-import os
-import subprocess
-import sys
 from ctypes import wintypes
-from pathlib import Path
 from typing import ClassVar
 
-if __name__ != "__main__":
-    from poolhouse import platform
+from poolhouse import platform
 
 
 class _BasicLimit(ctypes.Structure):
@@ -39,12 +34,8 @@ def _kernel():
     api.CreateJobObjectW.restype = wintypes.HANDLE
     api.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     api.SetInformationJobObject.restype = wintypes.BOOL
-    api.GetCurrentProcess.restype = wintypes.HANDLE
     api.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     api.AssignProcessToJobObject.restype = wintypes.BOOL
-    api.DuplicateHandle.argtypes = [wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
-                                    ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    api.DuplicateHandle.restype = wintypes.BOOL
     api.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     api.TerminateJobObject.restype = wintypes.BOOL
     api.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -72,11 +63,14 @@ def _job(api):
     return handle
 
 
-def _inheritable(api, handle):
-    duplicate = wintypes.HANDLE()
-    process = api.GetCurrentProcess()
-    _check(api.DuplicateHandle(process, handle, process, ctypes.byref(duplicate), 0, True, 2))
-    return duplicate.value
+def _resume(handle):
+    """Resume the process using the Windows native NtResumeProcess entry point."""
+    api = ctypes.WinDLL("ntdll", use_last_error=True)
+    api.NtResumeProcess.argtypes = [wintypes.HANDLE]
+    api.NtResumeProcess.restype = ctypes.c_long
+    status = api.NtResumeProcess(handle)
+    if status:
+        raise OSError(f"could not resume process (NTSTATUS 0x{status & 0xffffffff:08x})")
 
 
 def _terminate(handle):
@@ -138,36 +132,16 @@ class OwnedProcess:
 
 
 def start(argv, **kwargs):
-    """Start a command in a job, returning its process and owned job handle."""
-    import msvcrt
-
+    """Start a suspended command, assign it to a job, then resume it."""
     api = _kernel()
     job = _job(api)
-    inherited_job = None
-    read_fd = write_fd = None
     child = None
     started = False
     try:
-        inherited_job = _inheritable(api, job)
-        read_fd, write_fd = os.pipe()
-        pipe_handle = msvcrt.get_osfhandle(write_fd)
-        os.set_handle_inheritable(pipe_handle, True)
-        startup = kwargs.pop("startupinfo", None) or subprocess.STARTUPINFO()
-        attrs = dict(startup.lpAttributeList or {})
-        attrs["handle_list"] = [*attrs.get("handle_list", []), inherited_job, pipe_handle]
-        startup.lpAttributeList = attrs
-        kwargs["close_fds"] = True
-        kwargs["startupinfo"] = startup
-        interpreter = getattr(sys, "_base_executable", None) or sys.executable
-        child = platform.start_grouped([interpreter, "-I", str(Path(__file__).resolve()), "--bootstrap",
-                                        str(inherited_job), str(pipe_handle), *argv], **kwargs)
-        api.CloseHandle(inherited_job)
-        inherited_job = None
-        os.close(write_fd)
-        write_fd = None
-        if os.read(read_fd, 1) != b"1":
-            child.wait()
-            raise OSError("the child could not join its process job")
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000004  # CREATE_SUSPENDED
+        child = platform.start_grouped(argv, **kwargs)
+        _check(api.AssignProcessToJobObject(job, child._handle))
+        _resume(child._handle)
         owner = OwnedProcess(child, job)
         started = True
         return owner
@@ -178,27 +152,3 @@ def start(argv, **kwargs):
             api.CloseHandle(job)
             if child is not None:
                 child.wait()
-        if inherited_job is not None:
-            api.CloseHandle(inherited_job)
-        if read_fd is not None:
-            os.close(read_fd)
-        if write_fd is not None:
-            os.close(write_fd)
-
-
-def _bootstrap(handle, pipe, argv):
-    import msvcrt
-
-    api = _kernel()
-    fd = msvcrt.open_osfhandle(pipe, os.O_WRONLY)
-    try:
-        _check(api.AssignProcessToJobObject(handle, api.GetCurrentProcess()))
-        _check(api.CloseHandle(handle))
-        os.write(fd, b"1")
-    finally:
-        os.close(fd)
-    return subprocess.call(argv)
-
-
-if __name__ == "__main__" and sys.argv[1:2] == ["--bootstrap"]:
-    raise SystemExit(_bootstrap(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]))
