@@ -1,12 +1,11 @@
-"""The passes of a delegate: OpenCode on the folder itself, as this account's other agent sessions run, under the tier the lead chose. There is no
-sandbox or fence around it or its test runs, on any computer, and no switch for one.
+"""The passes of a delegate: OpenCode on the folder itself, as this account's other agent sessions run, under the tier the lead chose, with no
+sandbox or fence around it or its test runs and no switch for one.
 
-Every tier has OpenCode's own permission rules (`read-only` denies the shell and editing) and the plugin that asks Poolhouse's hook before each tool
-call (`poolhouse.delegate_guard`): the deterministic blocks and, below `yolo`, the classifier of the tier. OpenCode keeps its settings in a folder of
-its own, so nothing of the user's is read as them or written. What the delegate's shell runs has this account's own home, temporary folder and tool
-settings, no variable that carries a key or a login, and the delegate's own name for git. The model is reached through a loopback bridge, behind a
-token of this run, so the server's key stays in this process. None of this is a boundary: a program the model writes or runs reaches whatever the
-account reaches.
+Every tier has OpenCode's own permission rules (`read-only` denies the shell and editing) and a hook before each tool call
+(`poolhouse.delegate_guard`): the deterministic blocks and, below `yolo`, the tier's classifier. OpenCode keeps its settings in a folder of its own,
+so nothing of the user's is read as them or written. Its shell has this account's home, temporary folder and tool settings, no variable that carries
+a key or a login, and the delegate's own name for git; the model's key stays in this process, behind a loopback bridge with a token of this run.
+None of this is a boundary: a program the model writes or runs reaches whatever the account reaches.
 
 A self-check (`poolhouse.delegate_review`) runs each review and fix the same way, with settings of its own. A review only reads, and for a delegate
 that edits it reads a copy of the folder with each instruction and settings file as it was before the work. What the work changed is in the folder at

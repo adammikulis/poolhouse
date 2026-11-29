@@ -15,7 +15,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Any
 
-from poolhouse import coding_policy, delegate_candidate, delegate_testrun, harnesspolicy, home, lead_mcp, safetext
+from poolhouse import (
+    coding_policy,
+    delegate_candidate,
+    delegate_testrun,
+    harnesspolicy,
+    home,
+    lead_mcp,
+    safetext,
+)
 from poolhouse.board.client import NodeError
 from poolhouse.errors import Denied
 from poolhouse.guard import unboxed

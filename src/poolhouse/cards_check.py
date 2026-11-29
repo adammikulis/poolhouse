@@ -100,8 +100,8 @@ def _run(tree: Path, check: str, name: str, log: Path) -> str:
     """Why ``check`` does not pass in the folder ``tree``, run as the shell of delegate ``name`` runs a command."""
     shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
     with log.open("wb") as out:
-        process = subprocess.Popen([shell, "-c", check], cwd=tree, env={**delegate_passes.shell_environment(name), "PWD": str(tree)},
-                                   stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **platform.process_group_kwargs())
+        process = platform.start_process([shell, "-c", check], cwd=tree, env={**delegate_passes.shell_environment(name), "PWD": str(tree)},
+                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
             status = process.wait(timeout=SHELL_MAX_S)
         except subprocess.TimeoutExpired:
