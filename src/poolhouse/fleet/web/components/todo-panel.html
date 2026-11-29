@@ -1,0 +1,96 @@
+<style>
+chat-view todo-panel { display:contents; }
+chat-view .chatmain:has(todo-panel) { grid-template-columns:260px minmax(0,1fr) minmax(240px,320px); }
+chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) minmax(240px,320px); }
+chat-view .chatmain[data-todo=closed] { grid-template-columns:260px minmax(0,1fr); }
+chat-view .chatmain[data-list=closed][data-todo=closed] { grid-template-columns:minmax(0,1fr); }
+chat-view .chatmain[data-list=closed] .chats,chat-view .chatmain[data-todo=closed] .todo-panel { display:none; }
+chat-view .todo-panel { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; overflow-y:auto; padding:calc(16px * var(--ui-density,1)); background:var(--bg-sunken); border-left:1px solid var(--line); }
+chat-view .todo-panel h2 { margin:0; font-size:1rem; }
+chat-view .todo-list { margin:0; padding:0; list-style:none; display:grid; gap:6px; }
+chat-view .todo-list li { background:var(--bg-raised); border:1px solid var(--line); border-radius:10px; padding:6px; }
+chat-view .todo-list li[data-held=true] textarea { color:var(--muted); font-style:italic; }
+chat-view .todo-list textarea { width:100%; min-height:0; margin:0; padding:4px; border:0; background:transparent; color:var(--text); resize:none; field-sizing:content; }
+chat-view .todo-list small { display:block; color:var(--muted); padding:0 4px; }
+chat-view .todo-actions { display:none; gap:4px; justify-content:flex-end; }
+chat-view .todo-list li:hover .todo-actions,chat-view .todo-list li:focus-within .todo-actions { display:flex; }
+chat-view .todo-actions button { margin:0; padding:2px 8px; font-size:0.857rem; }
+chat-view .todo-add { display:flex; gap:6px; } chat-view .todo-add input { flex:1; min-width:0; margin:0; } chat-view .todo-add button { margin:0; }
+@media(max-width:850px) { chat-view .chatmain:has(todo-panel) { grid-template-columns:200px minmax(0,1fr) 240px; } chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) 240px; } chat-view .chatmain[data-todo=closed] { grid-template-columns:200px minmax(0,1fr); } chat-view .chatmain[data-list=closed][data-todo=closed] { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) { chat-view .chatmain.chatmain:has(todo-panel) { grid-template-columns:minmax(0,1fr) auto; } chat-view .conversation-mobile-nav { grid-column:1; } chat-view #todo-toggle { grid-row:1; grid-column:2; margin:0; } chat-view .chats,chat-view #conversation-team,chat-view .talk,chat-view .todo-panel { grid-column:1/-1; } chat-view .chatmain[data-list=closed] .chats { display:none; } chat-view .chatmain[data-list=closed][data-sidebar=true] .chats { display:flex; } chat-view #conversation-list-toggle { display:none; } chat-view .todo-panel { grid-row:3; z-index:2; border:0; } chat-view .todo-actions { display:flex; } }
+</style>
+<template>
+  <aside class="todo-panel" aria-label="Task list">
+    <h2>Tasks</h2>
+    <p class="hint" role="status"></p>
+    <ol class="todo-list" aria-label="Tasks, the next one first"></ol>
+    <form class="todo-add"><input aria-label="New task" placeholder="Add a task" maxlength="2000"><button>Add</button></form>
+  </aside>
+</template>
+<script>
+(function(){
+ const M=window.fleetModel,W=window.workspaceModel,E=M.el;
+ const OPEN='poolhouse.panels',PHONE=matchMedia('(max-width:600px)');
+ const kept=()=>{try{return JSON.parse(localStorage.getItem(OPEN))||{};}catch{return {};}};
+ /** The task list of the chosen workspace, beside the conversation: the order shown is the order agents take. */
+ class TodoPanel extends HTMLElement {
+  connectedCallback(){
+   if(this.wired)return;this.wired=true;
+   const main=this.closest('.chatmain');this.main=main;this.host=main;
+   this.list=this.querySelector('.todo-list');this.note=this.querySelector('.hint');this.form=this.querySelector('form');this.add=this.form.querySelector('input');
+   this.project=main.querySelector('#conversation-project');
+   const open=kept();
+   this.listToggle=this.toggle('conversation-list-toggle','List','list',open.list!==false);
+   this.todoToggle=this.toggle('todo-toggle','Tasks','todo',open.todo!==false&&!PHONE.matches);
+   const actions=main.querySelector('.conversation-actions');actions.append(this.listToggle);
+   const place=()=>PHONE.matches?main.append(this.todoToggle):actions.append(this.todoToggle);
+   place();PHONE.addEventListener('change',place);
+   this.project.addEventListener('change',()=>{this.list.replaceChildren();this.shown='';this.load();});
+   this.form.addEventListener('submit',async event=>{event.preventDefault();const text=this.add.value.trim();
+    if(text&&await this.send({action:'add',text}))this.add.value='';});
+   this.timer=setInterval(()=>{if(!main.hidden&&!document.hidden)this.load();},3000);
+   new MutationObserver(()=>{if(!main.hidden)this.load();}).observe(main,{attributes:true,attributeFilter:['hidden']});
+   if(!main.hidden)this.load();
+  }
+  disconnectedCallback(){clearInterval(this.timer);}
+  toggle(id,label,panel,open){
+   const set=value=>{this.main.dataset[panel]=value?'open':'closed';button.setAttribute('aria-expanded',String(value));};
+   const button=E('button',{type:'button',id,class:'ghost',onclick:()=>{
+    const value=this.main.dataset[panel]==='closed';set(value);
+    if(!PHONE.matches){try{localStorage.setItem(OPEN,JSON.stringify({...kept(),[panel]:value}));}catch{}}
+    if(value&&panel==='todo')this.load();}},label);
+   set(open);return button;
+  }
+  endpoint(){const id=this.project.value;return !id?'':id==='local'?'/ui/todo':`/ui/projects/${encodeURIComponent(id)}/todo`;}
+  async load(){
+   const path=this.endpoint();this.form.hidden=!path;
+   if(!path){this.note.textContent='Choose a workspace to see its tasks.';return;}
+   try{const found=await W.api(path);if(path===this.endpoint())this.paint(found.items);}
+   catch(error){W.status(this.note,error);}
+  }
+  async send(doc){
+   const path=this.endpoint();
+   try{const found=await W.post(path,doc);if(path===this.endpoint())this.paint(found.items,true);return true;}
+   catch(error){W.status(this.note,error);return false;}
+  }
+  paint(items,changed=false){
+   this.note.textContent=items.length?'':'No tasks yet. Agents take them from the top.';
+   const key=JSON.stringify(items);
+   if(key===this.shown||(!changed&&this.list.contains(document.activeElement)))return;
+   this.shown=key;
+   this.list.replaceChildren(...items.map((item,index)=>{
+    const field=E('textarea',{'aria-label':'Task',rows:1,maxlength:2000});field.value=item.text;
+    field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();field.blur();}});
+    field.addEventListener('change',()=>this.send({action:'edit',id:item.id,text:field.value}));
+    const act=(name,label,doc,off=false)=>{const button=E('button',{type:'button',class:'ghost','aria-label':name,title:name,onclick:()=>this.send({...doc,id:item.id})},label);button.disabled=off;return button;};
+    return E('li',{'data-held':String(!!item.held)},field,
+     ...(item.held?[E('small',{},'On hold')]:item.taken?[E('small',{},`Taken by ${item.taken}`)]:[]),
+     E('div',{class:'todo-actions'},
+      act('Move up','↑',{action:'move',to:index-1},!index),act('Move down','↓',{action:'move',to:index+1},index===items.length-1),
+      act(item.held?'Resume':'Hold',item.held?'Resume':'Hold',{action:'hold',held:!item.held}),act('Delete','×',{action:'delete'})));
+   }));
+  }
+ }
+ customElements.define('todo-panel',TodoPanel);
+})();
+</script>
