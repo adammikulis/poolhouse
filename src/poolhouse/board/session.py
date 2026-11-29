@@ -12,11 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home, shellcalls
-from poolhouse.board import credentials, place
+from poolhouse.board import codex_native, credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
-from poolhouse.workspace import codex_native
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
            "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "revive"]
@@ -619,7 +618,6 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         supplied = Session(node, where, token).whoami()
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
-    from poolhouse.board import codex_model
     codex_model.record(actor, native)
     return actor
 

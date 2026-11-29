@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 
-from poolhouse import modelid
+from poolhouse import modelid, platform
 from poolhouse.board import codex_native
 from poolhouse.board.client import NodeError
 from poolhouse.log import warn
@@ -22,7 +22,7 @@ FRAMES = 16  # at most 1 MiB pending metadata, matching the native hook event's 
 def _query(command: list[str], identifier: str) -> str:
     """Ask only thread/read with includeTurns=false; never start, resume, or invoke a model."""
     replies: queue.Queue = queue.Queue(FRAMES)
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    process = platform.start_process(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     def read() -> None:
         while True:
             line = process.stdout.readline(FRAME_BYTES + 1)
@@ -66,7 +66,7 @@ def _query(command: list[str], identifier: str) -> str:
         try:
             process.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            process.kill()  # only this metadata process, never the running host or its threads
+            platform.terminate_process_group(process, force=True)  # only this metadata process group
             process.wait()
         reader.join(timeout=WAIT_S)
         process.stdout.close()

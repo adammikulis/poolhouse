@@ -10,12 +10,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import agent_hooks
-from poolhouse.board import client, codex_model, credentials, session
+from poolhouse.board import client, codex_model, codex_native, credentials, session
 from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import (
     board_cli,
-    codex_native,
     device_metadata,
     hook_event,
     limits,
