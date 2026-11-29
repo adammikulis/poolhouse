@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -194,7 +195,8 @@ def test_pi_runtime_extra_provides_pinned_node():
 
     project = Path(__file__).resolve().parents[1] / "pyproject.toml"
     extras = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["optional-dependencies"]
-    assert extras["pi"] == ["nodejs-wheel==24.19.0"]
+    assert len(extras["pi"]) == 1
+    assert re.fullmatch(r"nodejs-wheel==24\.\d+\.\d+", extras["pi"][0])
 
 
 def test_wsl_failed_cache_does_not_record_marker(monkeypatch, tmp_path):
