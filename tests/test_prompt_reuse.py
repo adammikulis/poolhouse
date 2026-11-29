@@ -16,13 +16,13 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import (
-    delegate_confined,
     delegate_notices,
     delegate_record,
     delegate_recorder,
     delegate_resume,
     delegate_review,
     delegate_store as store,
+    delegate_stream,
     harnessing,
     http,
     leasetable,
@@ -252,7 +252,7 @@ def look(read=0, cached=0, written=0, **known):
 
 
 def finished(going, input_tokens, cache_read, output):
-    stream = delegate_confined.Stream(record=going)
+    stream = delegate_stream.Stream(record=going)
     stream.line(b'{"type": "step_start", "part": {}}')
     used = {"input": input_tokens, "output": output, "cache": {"read": cache_read}}
     stream.line(json.dumps({"type": "step_finish", "part": {"reason": "tool-calls", "tokens": used}}).encode())

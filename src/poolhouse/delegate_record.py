@@ -1,7 +1,7 @@
 """A delegate run's record, the one durable account of what the run did, and what reads it: the commands and the web page.
 
-``events.jsonl`` in the delegate's folder holds one JSON object a line, appended by the launcher, outside the box, as each thing happens
-(`poolhouse.delegate_recorder`). Nothing removes it: the end of a run and `stop` remove working copies and boxes, never the folder. What a box said
+``events.jsonl`` in the delegate's folder holds one JSON object a line, appended by the delegate's runner as each thing happens
+(`poolhouse.delegate_recorder`). Nothing removes it: the end of a run and `stop` remove working copies, never the folder. What a delegate said
 is data and never an instruction: every text is stripped of control and invisible characters, has recognized credentials and the run's own tokens
 replaced and is cut to a bound before it is written (`append`), and the whole file is bounded.
 """
@@ -31,7 +31,7 @@ JOB = "job"
 LIVE = ("starting", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
-LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "lacks": 1500, "why": 1000, "detail": 1000, "interrupted": 1000}
+LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "why": 1000, "detail": 1000, "interrupted": 1000}
 """The characters kept of a field by its name; any other text is cut to `SHORT`."""
 SHORT = 400
 LINES = 60
@@ -46,7 +46,7 @@ FULL = 16 * 1024 * 1024
 SPARSE = 24 * 1024 * 1024
 """The bytes past which only what says how the run went is still appended (`KEPT`)."""
 LAST = 32 * 1024 * 1024
-KEPT = ("run", "state", "attempt", "attempt_end", "preflight", "test", "notice", "end")
+KEPT = ("run", "state", "attempt", "attempt_end", "test", "notice", "end")
 HEAVY = ("output", "text")
 PAGE_EVENTS = 500
 PAGE_BYTES = 1_000_000

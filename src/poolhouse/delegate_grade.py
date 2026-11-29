@@ -24,7 +24,7 @@ VERDICTS = ("correct", "partly", "wrong", "unusable")
 KIND = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 START_BYTES = 32 << 20
 """The most bytes of files that differ from the starting commit a run keeps for a replay."""
-PUBLICATION = ("applied", "refused", "conflicts", "withheld", "patches", "runs_later", "refused_writes")
+PUBLICATION = ("refused_writes",)
 TOKENS = ("turns", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "model_seconds")
 
 
@@ -79,7 +79,7 @@ def snapshot(source: str, into: Path) -> dict[str, Any]:
 
 def _asked(rec: store.Delegate) -> dict[str, Any]:
     return {"name": rec.name, "lead": rec.lead, "board": rec.board, "task": rec.task, "kind": rec.kind or ("edit" if rec.edit else "read"),
-            "label": rec.label, "project": rec.source, "edit": rec.edit, "permissions": rec.permissions, "sandboxed": rec.sandboxed,
+            "label": rec.label, "project": rec.source, "edit": rec.edit, "permissions": rec.permissions,
             "max_turns": rec.max_turns, "review_rounds": rec.review_rounds, "model": rec.model, "commit": rec.commit, "started": rec.started,
             "card": rec.card, "memory": rec.memory}
 

@@ -67,7 +67,6 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
   run:e=>['quiet',`Run started for ${e.lead} on ${e.model} (${e.tier})`,'',e.task,false],
   state:e=>['quiet',`State: ${e.state}${e.detail?' · '+e.detail:''}`],
   model:e=>['quiet',`Model leased: ${e.file}, window ${e.window}`],
-  preflight:e=>e.ok?['quiet','Preflight passed','',e.lacks,false]:['bad','Preflight failed','',e.lacks||e.untested,true],
   attempt:e=>e.attempt?['warn',`Restart: ${named(e)}`]:['',`Started: ${named(e)}`],
   step:e=>['quiet',`Step ${e.turn}`],
   text:e=>['','The model says','',e.text,true],

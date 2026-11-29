@@ -18,13 +18,13 @@ from delegate_kit import agent_names, said, started
 
 from poolhouse import (
     delegate,
-    delegate_confined,
     delegate_notices,
     delegate_record,
     delegate_recorder,
     delegate_review,
     delegate_run,
     delegate_store as store,
+    delegate_stream,
     delegate_testrun,
     harness,
     lead_bridge,
@@ -50,7 +50,7 @@ def of_kind(name: str, kind: str) -> list[dict]:
 
 def step(going, command: str, output: str, exit_status: int = 0, call: str = "c1", **tokens) -> None:
     """One step as the release prints it: it starts, the hook is asked about the command, the command ends and the step finishes."""
-    stream = delegate_confined.Stream(record=going)
+    stream = delegate_stream.Stream(record=going)
     stream.line(json.dumps({"type": "step_start", "part": {}}).encode())
     stream.line(json.dumps({"type": "text", "part": {"text": f"{CANNED} running it"}}).encode())
     going.asked(call, "Bash", {"command": command}, False)
@@ -81,22 +81,22 @@ def test_only_a_shell_line_whose_output_and_status_are_its_tests_own_records_a_t
 def test_a_submitted_test_jobs_result_is_judged_by_the_files_it_was_submitted_with_and_the_submit_is_no_result():
     name = a_run()
     going = delegate_recorder.of(name).of_pass(WORK)
-    files = ["as-submitted"]
-    going._files = lambda: files[0]
-    step(going, "scripts/test submit all tests/x.py -n 3", "test: estimated 9 s\n20261128-141024-d92b\n")
-    files[0] = "changed-since"
-    step(going, "scripts/test result 20261128-141024-d92b", "== 3 passed in 1.0s ==", call="c2")
-    step(going, "scripts/test all tests/x.py", "== 3 passed in 1.0s ==", call="c3")
+    for number, (command, files, output) in enumerate((
+            ("scripts/test submit all tests/x.py -n 3", "as-submitted", "test: estimated 9 s\n20261128-141024-d92b\n"),
+            ("scripts/test result 20261128-141024-d92b", "changed-since", "== 3 passed in 1.0s =="),
+            ("scripts/test all tests/x.py", "changed-since", "== 3 passed in 1.0s =="))):
+        going.found(command, files)   # what the hook said names the files before the command ran
+        step(going, command, output, call=f"c{number}")
     found = of_kind(name, "test")
     assert [each["command"].split()[1] for each in found] == ["result", "all"], "a submit printed an id, no result"
     assert [each["files"] for each in found] == ["as-submitted", "changed-since"], found
 
 
 def test_a_review_is_told_the_test_runs_this_process_recorded_and_not_what_the_record_file_says_since():
-    """Code the work runs outside its box can write the record's file: what a review is told of its test runs is what the launcher saw."""
+    """A program the work runs can write the record's file: what a review is told of its test runs is what the runner saw."""
     name = a_run("child-forged")
     going = delegate_recorder.of(name).of_pass(WORK)
-    going._files = lambda: "the-files"
+    going.found("scripts/test all tests/x.py", "the-files")
     delegate_recorder.of(name).add("attempt", phase="work")
     step(going, "scripts/test all tests/x.py", "E assert 0 == 1\n== 1 failed in 0.1s ==", exit_status=1)
     forged = {"at": 1, "kind": "test", "command": "scripts/test all tests/x.py", "phase": "work", "exit": 0, "passed": 9, "failed": 0, "errors": 0,
@@ -236,7 +236,7 @@ def test_a_step_reports_the_speed_of_the_time_the_model_server_had_it(monkeypatc
     clock = [100.0]
     monkeypatch.setattr(delegate_recorder.time, "monotonic", lambda: clock[0])
     going = delegate_recorder.of(name).of_pass(WORK)
-    stream = delegate_confined.Stream(record=going)
+    stream = delegate_stream.Stream(record=going)
     stream.line(b'{"type": "step_start", "part": {}}')
     going.beat(True)
     clock[0] += 4.0
@@ -285,33 +285,17 @@ def test_stop_says_what_the_run_came_to_and_where_its_changes_are_kept(lead_node
     assert "stopped: 91 turn(s), 600 read, 42 written; kept patches: /PLUMBING/kept.patch" in said(capsys)
 
 
-@pytest.mark.parametrize("applied,line", [
-    (["a.py", "b.py"], "done: 3 turn(s), 6 read, 4 written; 2 file(s) applied to the project"),
-    ([], "done: 3 turn(s), 6 read, 4 written"),
-])
-def test_stop_of_a_run_that_changed_files_never_says_nothing_was_kept(lead_node, detached, capsys, applied, line):
-    node, lead, _project = lead_node
-    started("--task", "run the tests")
-    [name] = agent_names(node, lead)
-    store.save_result(name, {"state": "done", "turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "applied": applied,
-                             "detail": ""})
-    store.set_status(name, "done")
-    capsys.readouterr()
-    assert delegate.main(["stop", name]) == 0
-    shown = said(capsys)
-    assert line in shown and "nothing was kept" not in shown, shown
-
-
 def test_stop_of_a_run_on_the_folder_itself_says_its_changes_are_there(lead_node, detached, capsys):
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.save(dataclasses.replace(store.load(name), edit=True, sandboxed=False, branch=""))
+    store.save(dataclasses.replace(store.load(name), edit=True, branch=""))
     store.save_result(name, {"state": "done", "turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "detail": ""})
     store.set_status(name, "done")
     capsys.readouterr()
     assert delegate.main(["stop", name]) == 0
-    assert "whatever it changed is in the folder itself" in said(capsys)
+    shown = said(capsys)
+    assert "done: 3 turn(s), 6 read, 4 written; whatever it changed is in the folder itself" in shown and "nothing was kept" not in shown, shown
 
 
 def test_stop_removes_nothing_of_a_run_that_has_not_ended(lead_node, detached, monkeypatch, capsys):
@@ -344,11 +328,10 @@ def telling(lead_node, name="child-agent"):
     return node, lead, child.name, teller
 
 
-def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_a_failed_preflight_and_a_test_that_failed_for_setup(lead_node):
+def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_and_a_test_that_failed_for_setup(lead_node):
     node, lead, name, teller = telling(lead_node)
     recorder = delegate_recorder.of(name)
     going = recorder.of_pass(WORK)
-    recorder.add("preflight", ok=False, untested="`scripts/test` failed", lacks="The preflight could not start this project's tests")
     going.started()
     setup = "E ModuleNotFoundError: No module named 'x'\n1 error in 0.1s"
     step(going, "pytest -q", setup, 1, "c1")
@@ -358,15 +341,13 @@ def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_a_failed_prefli
     delegate_review.noted(name, WORK, delegate_review.Ran(broke, 1, broke.why), time.time() - 3180)
     teller.look()
     recorder.of_pass(delegate_review.Pass("work", 0, "m", "b", (), "guarded", None, attempt=1)).started()
-    recorder.add("preflight", ok=False, untested="`scripts/test` failed", lacks="The preflight could not start this project's tests")
     teller.look()
     told = posted(node, lead, name)
-    assert [subject.removeprefix("delegate notice: ") for subject, _text in told] == [
-        "preflight failed", "test setup", "attempt ended in error", "restart"], told
+    assert [subject.removeprefix("delegate notice: ") for subject, _text in told] == ["test setup", "attempt ended in error", "restart"], told
     texts = "\n".join(text for _subject, text in told)
     assert "No module named 'x'" in texts and "'pytest -q'" in texts and "after 53m 0s, 27 turn(s)" in texts and "429" in texts, texts
-    assert f"poolhouse-delegate follow {name}" in texts and texts.count("[from delegate ") == 4
-    assert len(of_kind(name, "notice")) == 4 and store.status(name)["notices"] == 4
+    assert f"poolhouse-delegate follow {name}" in texts and texts.count("[from delegate ") == 3
+    assert len(of_kind(name, "notice")) == 3 and store.status(name)["notices"] == 3
 
 
 def test_an_error_that_ends_the_run_is_told_once_by_the_runners_last_message_and_a_failed_review_at_once(lead_node):

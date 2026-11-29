@@ -234,31 +234,43 @@ def actual_git() -> Path:
     raise RuntimeError("source snapshot: owned Git unavailable; Apple shim refused")
 
 
+def _worked(pid: int) -> float:
+    """The processor seconds the process ``pid`` and the programs it started have used; 0 where that cannot be asked."""
+    try:
+        import psutil  # asked only of a program that has gone quiet
+        tree = psutil.Process(pid)
+        return sum(sum(each.cpu_times()[:2]) for each in (tree, *tree.children(recursive=True)))
+    except (ImportError, OSError, psutil.Error):
+        return 0.0
+
+
 def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
-    """Git's output for ``args``; ``seconds`` is how long it may go without writing a byte, not a total."""
+    """Git's output for ``args``. No time ends it while it writes or works: it is ended only when for ``seconds`` it has written no byte and used no
+    processor time."""
     program = actual_git()
     if seconds <= 0:
         raise RuntimeError("source snapshot: Git or deadline unavailable")
     command = [str(program), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args]
     process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    deadline = time.monotonic() + seconds
-    value = bytearray()
+    value, used = bytearray(), 0.0
     try:
         with selectors.DefaultSelector() as ready:
             ready.register(process.stdout, selectors.EVENT_READ)
             while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not ready.select(remaining):
-                    raise TimeoutError("source snapshot: Git inventory deadline exceeded")
+                if not ready.select(seconds):
+                    now = _worked(process.pid)
+                    if now <= used:
+                        raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
+                    used = now
+                    continue
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:
                     break
                 value.extend(block)
-                deadline = time.monotonic() + seconds
                 if len(value) > OUTPUT_LIMIT:
                     raise RuntimeError("source snapshot: Git inventory output exceeds bound")
-        if process.wait(timeout=max(.001, deadline - time.monotonic())):
+        if process.wait(timeout=seconds):
             raise RuntimeError("source snapshot: Git inventory failed")
         return bytes(value)
     finally:
@@ -303,7 +315,6 @@ class SourceSnapshot:
         if owner.st_uid != os.getuid() or owner.st_mode & 0o077:
             raise RuntimeError("source snapshot: private owned storage required")
         self.strict = strict
-        self.deadline = time.monotonic() + 30
         self.total = 0
         self.moved, self.files, self.bytes = time.monotonic(), 0, 0
         self.parents: dict[Path, tuple[int, int] | None] = {}
@@ -400,11 +411,8 @@ class SourceSnapshot:
         return git_output(["--git-dir=" + str(self.directory), "--work-tree=" + str(self.root), *args], cwd=self.root, seconds=STALL_S)
 
     def advance(self, files: int = 0, size: int = 0) -> None:
-        """Count progress: an unbounded capture is judged stalled when none has been made for `STALL_S`, never by how long it takes in all (a
-        bounded one keeps its total deadline)."""
+        """Count progress: a capture is judged stalled when none has been made for `STALL_S`, never by how long it takes in all."""
         now = time.monotonic()
-        if self.strict and now >= self.deadline:
-            raise TimeoutError("source snapshot: capture deadline exceeded")
         if now - self.moved > STALL_S:
             raise TimeoutError("source snapshot: no file visited and no byte read for the stall limit")
         self.moved, self.files, self.bytes = now, self.files + files, self.bytes + size

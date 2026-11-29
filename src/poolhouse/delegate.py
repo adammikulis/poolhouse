@@ -3,12 +3,12 @@
     poolhouse-delegate start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
     poolhouse-delegate grade NAME VERDICT --critique TEXT [--check "RUN => SAW"] [--facts DIGEST|drop]     record NAME     summary
 
-The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead chooses another tier, and
-confined (`poolhouse.delegate_confined`; on the folder itself, with a warning, where there is no sandbox). Before
-delivery a fresh reviewer on the same model tries to prove the work wrong (`poolhouse.delegate_review`); a change is
-published once accepted, except `.git`, coding tools' settings, credentials and links that lead out. Every run keeps a
-grading record (`poolhouse.delegate_grade`) and a record of each thing it did (`poolhouse.delegate_record`), which `follow` and the web page's
-Delegates view read. Nothing waits on a person: a refusal says why (docs/harnesses.md).
+The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
+this account's other agent sessions do, with no sandbox (`poolhouse.delegate_passes`). One that edits a git project works on a worktree and branch of
+its own, which keeps what it changed however the run ends (`poolhouse.delegate_tree`). Before delivery a fresh reviewer on the same model tries to
+prove the work wrong (`poolhouse.delegate_review`). Every run keeps a grading record (`poolhouse.delegate_grade`) and a record of each thing it did
+(`poolhouse.delegate_record`), which `follow` and the web page's Delegates view read. Nothing waits on a person: a refusal says why
+(docs/harnesses.md).
 """
 
 from __future__ import annotations
@@ -16,12 +16,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import shutil
-import subprocess
 import tempfile
 import time
-from dataclasses import replace
 from pathlib import Path
 
 from poolhouse import (
@@ -31,24 +28,21 @@ from poolhouse import (
     cards_ledger,
     cards_run,
     coding_policy,
-    delegate_confined,
     delegate_grade,
     delegate_memory,
+    delegate_passes,
     delegate_record,
-    delegate_resume,
     delegate_review,
     delegate_run,
     delegate_store as store,
     delegate_timeline,
     delegate_tree,
-    delegate_unboxed,
     harnessid,
     harnessing,
     isolation,
     jobs,
     lead_bridge,
     node_launch,
-    safelaunch,
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
@@ -95,30 +89,10 @@ def _running(asked: store.Delegate) -> str:
 
 
 def tier_of(edit: bool, permissions: str) -> str:
-    """The tier a delegate runs in: ``permissions`` when named, `guarded` for ``--edit``, else `read-only`."""
+    """The tier a delegate runs in: ``permissions`` when named, else `delegate_passes.default_tier`."""
     if edit and permissions == coding_policy.READ_ONLY:
         raise ValueError("--edit changes files and --permissions read-only does not: give one of them")
-    return permissions or (coding_policy.GUARDED if edit else coding_policy.READ_ONLY)
-
-
-def _folder(source: str, edit: bool) -> str:
-    """The folder a delegate is confined to a stage of: its project, or, for one with none or one that only reads a folder that is no git project's
-    root, a git repository of its own under the temporary folder, holding a copy of that folder (links are copied as links). A confinement stages
-    a git project and nothing else; one that edits such a folder is refused by it."""
-    if source and (edit or os.path.lexists(Path(source) / ".git")):
-        return source
-    made = tempfile.mkdtemp(prefix="poolhouse-delegate-")
-    try:
-        if source:
-            shutil.copytree(source, made, symlinks=True, dirs_exist_ok=True)
-        program = safelaunch.which("git")
-        if not program:
-            raise FileNotFoundError("git is not installed")
-        subprocess.run([program, "init", "--quiet", made], check=True, capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        shutil.rmtree(made, ignore_errors=True)
-        raise
-    return made
+    return permissions or delegate_passes.default_tier(edit)
 
 
 @COMMANDS.command("start", help="start a local agent on a task and print its name", options=[
@@ -128,20 +102,22 @@ def _folder(source: str, edit: bool) -> str:
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session it is a subagent of (default: the session this command runs in)"),
     option("model", help="the model (default: the one served on this machine now)"),
     flag("--max-turns", type=int, default=None),
-    flag("--edit", action="store_true", help="let it change the project (the guarded tier); in a sandbox its change is published into the project when it ends"),
+    flag("--edit", action="store_true", help="let it change the project, on a worktree and branch of its own"),
     flag("--permissions", default="", choices=("", *coding_policy.PERMISSIONS),
-         help="what it may do (default: read-only; --edit is guarded). A platform with no sandbox runs a higher tier on the folder itself, with a warning"),
+         help="what it may do (default: read-only; --edit is yolo, the blocks alone; guarded adds the classifier). It runs with no sandbox"),
     flag("--kind", default="", help="the kind of task, one short word, for the grading record (default: edit or read)"),
-    flag("--review-rounds", type=int, default=delegate_review.ROUNDS,
-         help="the rounds of self-check before delivery: a fresh reviewer, then a fix, until one accepts (default: %(default)s)"),
+    flag("--review-rounds", type=int, default=None,
+         help="a limit of self-check rounds before delivery: a fresh reviewer, then a fix, until one accepts (default: no limit, rounds go on while "
+              "they make progress)"),
     flag("--no-review", action="store_true", help="deliver the work with no self-check"),
-    flag("--resumes", type=int, default=delegate_resume.RESUMES,
-         help="the attempts to continue a run something outside its task broke off, such as its model's server going away (default: %(default)s)"),
+    flag("--resumes", type=int, default=None,
+         help="a limit of attempts to continue a run something outside its task broke off, such as its model's server going away (default: no "
+              "limit, it is continued while the attempts make progress)"),
     flag("--in-place", action="store_true",
          help="with --edit: change the project folder itself, not a worktree and branch of the delegate's own"),
     flag("--memory", action="store_true",
-         help="give it the project's memory: what matches is in its first message, a sandboxed one has recall and remember, and what it "
-              "proposes is saved when your checked grade accepts its work"),
+         help="give it the project's memory: what matches is in its first message, it has recall and remember, and what it proposes is saved "
+              "when your checked grade accepts its work"),
     flag("--about", default="", help="with --memory: the words its first recall is made with (default: the task)"),
     flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse-delegate cards`)"),
     flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")])
@@ -162,23 +138,21 @@ def start(args: argparse.Namespace) -> int:
     if same := _running(asked):
         say(f"{same} is already running that task; `poolhouse-delegate status {same}`")
         return 0
-    why = delegate_confined.unsandboxable()
-    if args.card and why:
-        raise Denied(f"a session card runs only in a sandbox: {why}")
-    workdir, branch = _admitted(asked, args.project, why), ""
     made = harnessid.invite(harnessid.agent_name(model, "delegate", args.name), Path.cwd(), lead, say, claim=("", "poolhouse-agent"))
     if made.native is None:
         raise ValueError("the agent's session carries no native identity to run under")
+    workdir, branch = source, ""
     if edit and not args.in_place and delegate_tree.possible(source):
         try:
-            workdir, branch = _own_tree(asked, made.name, why)
+            workdir, branch = _own_tree(source, made.name)
         except (Denied, OSError, RuntimeError, ValueError):
             with contextlib.suppress(Denied, NodeError, ValueError, OSError):
                 harnessid.launcher(client, board, lead).retire(made.name)
             raise
+    workdir = workdir or tempfile.mkdtemp(prefix="poolhouse-delegate-")
     remembered = delegate_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
     rec = store.Delegate(made.name, lead, board, args.task, workdir, model, args.name, source, edit, args.max_turns,
-                         [made.native.model, made.native.harness, made.native.id], permissions=tier, sandboxed=not why, kind=kind,
+                         [made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
                          review_rounds=rounds, commit=delegate_grade.commit_of(source), resumes=args.resumes, branch=branch,
                          card=args.card, memory=args.memory, recalled=remembered)
     store.save(rec)
@@ -186,60 +160,37 @@ def start(args: argparse.Namespace) -> int:
     job = jobs.detach(delegate_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
                       home=store.folder(rec.name), same_interpreter=True)
     store.set_status(rec.name, "starting", "")
-    _announce(rec, job.pid, why)
+    _announce(rec, job.pid)
     return _waited(rec.name) if args.wait else 0
 
 
-def _rounds(args: argparse.Namespace) -> int:
-    """The self-check rounds of a start, 0 for none, after what it was given is checked."""
+def _rounds(args: argparse.Namespace) -> int | None:
+    """The limit of self-check rounds of a start (0 for no self-check, None for no limit), after what it was given is checked."""
     if not args.task.strip():
         raise ValueError("give the task as text: --task TEXT")
-    if not 1 <= args.review_rounds <= delegate_review.MOST_ROUNDS:
-        raise ValueError(f"--review-rounds is 1 to {delegate_review.MOST_ROUNDS}; --no-review turns the self-check off")
-    if not 0 <= args.resumes <= delegate_resume.MOST_RESUMES:
-        raise ValueError(f"--resumes is 0 to {delegate_resume.MOST_RESUMES}")
+    if args.review_rounds is not None and args.review_rounds < 1:
+        raise ValueError("--review-rounds is 1 or more; --no-review turns the self-check off")
+    if args.resumes is not None and args.resumes < 0:
+        raise ValueError("--resumes is 0 or more")
     return 0 if args.no_review else args.review_rounds
 
 
-def _admitted(asked: store.Delegate, typed: str, why: str) -> str:
-    """The folder of a delegate that has no worktree of its own. With no sandbox (``why``) the folder itself, or an empty one; in a sandbox the
-    folder and the gate are decided now, so a refusal is at once and starts nothing."""
-    if why:
-        return asked.source or tempfile.mkdtemp(prefix="poolhouse-delegate-")
-    workdir = _folder(asked.source, asked.edit)
-    try:
-        delegate_confined.admit(replace(asked, workdir=workdir), typed if workdir == asked.source else "")
-    except (Denied, OSError, RuntimeError, ValueError):
-        if workdir != asked.source:
-            shutil.rmtree(workdir, ignore_errors=True)
-        raise
-    return workdir
+def _own_tree(source: str, name: str) -> tuple[str, str]:
+    """A worktree and branch of delegate ``name`` of the project ``source``."""
+    if behind := delegate_tree.uncommitted(source):
+        say(f"it starts from the project's commit: {len(behind)} uncommitted file(s) of {source} are not in its worktree")
+    return delegate_tree.made(source, name)
 
 
-def _own_tree(asked: store.Delegate, name: str, why: str) -> tuple[str, str]:
-    """A worktree and branch of delegate ``name``, admitted like its project; removed again when it is refused."""
-    if behind := delegate_tree.uncommitted(asked.source):
-        say(f"it starts from the project's commit: {len(behind)} uncommitted file(s) of {asked.source} are not in its worktree")
-    workdir, branch = delegate_tree.made(asked.source, name)
-    try:
-        if not why:
-            delegate_confined.admit(replace(asked, workdir=workdir), "")
-    except (Denied, OSError, RuntimeError, ValueError):
-        delegate_tree.removed(asked.source, workdir, branch, keep_branch=False)
-        raise
-    return workdir, branch
-
-
-def _announce(rec: store.Delegate, pid: int, why: str) -> None:
+def _announce(rec: store.Delegate, pid: int) -> None:
     """What the lead is told of a delegate that has started."""
-    mode = "edits the project in a confinement" if rec.edit else "reads only"
-    if why:
-        say(delegate_unboxed.warning(rec.permissions, why))
-        mode = f"{rec.permissions}, with no sandbox,"
+    if said := delegate_passes.warning(rec.permissions, rec.workdir):
+        say(said)
+    mode = f"{rec.permissions}, edits" if rec.edit else "reads only"
     say(f"started {rec.name} (pid {pid}) for {rec.lead} on {Path(rec.model).name}: {mode} in {rec.workdir}")
-    if rec.review_rounds:
-        held = "" if why or not rec.edit else ", and its change is applied only once accepted"
-        say(f"a fresh reviewer checks the work before delivery, in up to {rec.review_rounds} round(s){held}; --no-review turns it off")
+    if rec.review_rounds != 0:
+        rounds = f"up to {rec.review_rounds} round(s)" if rec.review_rounds else "rounds while they make progress"
+        say(f"a fresh reviewer checks the work before delivery, in {rounds}; --no-review turns it off")
     say(f"it asks you with a message from {rec.name}: read `poolhouse-workspace inbox`, answer with `poolhouse-workspace send {rec.name} answer TEXT`")
     if rec.branch:
         say(f"it works on branch {rec.branch} in a worktree of its own; what stands is committed there for you to review and land")
@@ -265,6 +216,7 @@ def _waited(name: str) -> int:
             if store.result(name):
                 return result(argparse.Namespace(name=name))
             say(f"{name} {state}: {nudge_fence.clean(detail)}")
+            _recovered(name)
             return 1
         row = store.status(name)
         if (new := int(row.get("notices") or 0) - seen) > 0:
@@ -294,7 +246,7 @@ WARM_TASK = "Reply with the single word ready. Use no tools."
 def warm(args: argparse.Namespace) -> int:
     """Run a delegate on a trivial task: the server is leased and stays up, and its prompt cache holds the part every delegate shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, max_turns=1, edit=args.edit, permissions="",
-                                    kind="warm", review_rounds=delegate_review.ROUNDS, no_review=True, resumes=0, in_place=True, wait=False,
+                                    kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
                                     memory=False, about="", card=""))
 
 
@@ -310,7 +262,17 @@ def status(args: argparse.Namespace) -> int:
             raise ValueError(f"no delegate {name}; `poolhouse-delegate status` lists them")
         found.append(_row(rec))
     say(nudge_fence.fenced(found) if found else "no delegate; `poolhouse-delegate start --task TEXT` starts one")
+    for name in shown:
+        _recovered(name)
+    if args.name and (rounds := _found(args.name)):
+        say(rounds)
     return 0
+
+
+def _recovered(name: str) -> None:
+    """Keep on its branch what a run changed whose runner is gone (`delegate_tree.recovered`), and say where."""
+    if (rec := store.load(name)) and (said := delegate_tree.recovered(rec)):
+        say(nudge_fence.clean(said))
 
 
 def _row(rec: store.Delegate) -> str:
@@ -337,12 +299,14 @@ def _phase(rec: store.Delegate, state: str, row: dict) -> str:
     """The phase a running delegate is in, or what the self-check of an ended one came to; empty for one that has neither."""
     if state in LIVE:
         phase, round_ = str(row.get("phase") or ""), row.get("round")
-        return f"  [{phase} {round_}/{rec.review_rounds}]" if round_ else f"  [{phase}]" if phase and rec.review_rounds else ""
+        of = f"/{rec.review_rounds}" if rec.review_rounds else ""
+        return f"  [{phase} {round_}{of}]" if round_ else f"  [{phase}]" if phase and rec.review_rounds != 0 else ""
     review = store.result(rec.name).get("review")
     if not review:
         return ""
     came = "accepted" if review["accepted"] else f"not accepted, {len(review['findings'])} open finding(s)"
-    return f"  [self-check {came}, round {review['rounds']}/{review['allowed']}]"
+    of = f"/{review['allowed']}" if review["allowed"] else ""
+    return f"  [self-check {came}, round {review['rounds']}{of}]"
 
 
 def _passes(name: str, row: dict) -> list[str]:
@@ -361,6 +325,23 @@ def _passes(name: str, row: dict) -> list[str]:
     return said
 
 
+def _found(name: str) -> str:
+    """Each review round the run's grading record holds, fenced as data: its verdict, what it was asked to check, its time, why it gave no verdict
+    and its findings. Empty when no review has ended."""
+    said = []
+    for each in store.graded(name)["grades"]:
+        if each.get("kind") != delegate_review.SELF_CHECK:
+            continue
+        scope = "the findings and the fix" if each.get("scope") == "fix" else "the whole work"
+        why = str(each.get("critique") or "")
+        said.append(f"review {each.get('round')}: {each.get('verdict')}, checked {scope}, {each.get('seconds')}s" + (f"; {why}" if why else ""))
+        said += [f"- {found.get('what')} (evidence: {found.get('evidence') or 'none given'})" for found in each.get("findings") or []]
+    if not said:
+        return ""
+    rows = nudge_fence.clean("\n".join(said))
+    return nudge_fence.fenced([f"the self-check's rounds of {name}, a local model's words\n{rows}"])
+
+
 @COMMANDS.command("result", help="what the agent answered, and what it cost", options=[flag("name")])
 def result(args: argparse.Namespace) -> int:
     """The final text and what it cost; exit 1 while there is none."""
@@ -370,6 +351,7 @@ def result(args: argparse.Namespace) -> int:
     row = store.result(args.name)
     if not row:
         say(f"{args.name} has no result yet: {state}" + (f", {detail}" if detail else "") + "; it may be waiting on your answer: `poolhouse-workspace inbox`")
+        _recovered(args.name)
         return 1
     seen = f"{row['input_tokens']} read ({row['cache_read_tokens']} from cache), {row['output_tokens']} written"
     say(f"{args.name} {row['state']}: {row['turns']} turn(s), {seen}, {row['seconds']}s in all ({row['model_seconds']}s on the model)")
@@ -378,11 +360,14 @@ def result(args: argparse.Namespace) -> int:
             say(nudge_fence.clean(str(said)))
     review = row.get("review")
     if review:
-        came = "accepted" if review["accepted"] else "not accepted"
-        say(f"self-check (the same model reviewing, not a grade): {came} after {review['rounds']} of {review['allowed']} round(s)")
+        of = f" of {review['allowed']}" if review["allowed"] else ""
+        came = f"accepted in round {review['rounds']}{of}" if review["accepted"] else f"not accepted after {review['rounds']}{of} round(s)"
+        say(f"self-check (the same model reviewing, not a grade): {came}")
     if len(row.get("phases") or []) > 1:
         for line in _passes(args.name, row):
             say(line)
+    if rounds := _found(args.name):
+        say(rounds)
     if review and review["findings"] and not review["accepted"]:
         found = "\n".join(f"- {each['what']} (evidence: {each.get('evidence') or 'none given'})" for each in review["findings"])
         say(nudge_fence.fenced([f"open findings of the self-check of {args.name}, a local model's words\n{nudge_fence.clean(found)}"]))
@@ -395,11 +380,12 @@ def result(args: argparse.Namespace) -> int:
     return 0 if row["state"] == "done" else 1
 
 
-@COMMANDS.command("stop", help="end the agent, and its confined processes, and remove what it made", options=[
+@COMMANDS.command("stop", help="end the agent and the processes of its run; what it changed is kept on its branch", options=[
     flag("name"), flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")])
 def stop(args: argparse.Namespace) -> int:
-    """End the process if it runs (its confinement ends every process of the session and publishes nothing more), the session if it still stands,
-    and remove the scratch folder of a delegate that had no project."""
+    """End the process if it runs, and the session if it still stands. What it changed is never removed: it goes to its branch
+    (`delegate_tree.settled`), stays in its worktree where it cannot be committed, or is in the folder it edited. The empty scratch folder of a
+    delegate that only read and had no project goes."""
     rec = store.load(args.name)
     if rec is None:
         raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
@@ -415,11 +401,11 @@ def stop(args: argparse.Namespace) -> int:
         store.keep(rec.name, run={"state": store.status(rec.name).get("state", "stopped"), "ended": time.time()})
     with contextlib.suppress(Denied, NodeError, ValueError, OSError):
         harnessid.launcher(Client(node_launch.default_state()), rec.board, rec.lead).retire(rec.name)
-    if rec.branch:   # a runner that ended removed its own; one that is gone left it
-        _state, said, _kept = delegate_tree.settled(rec, "stopped", ())
+    if rec.branch:   # a runner that ended settled its own; one that is gone left it
+        _state, said, _kept = delegate_tree.settled(rec, "stopped")
         if said:
-            say(said)
-    elif rec.workdir != rec.source:
+            say(nudge_fence.clean(said))
+    elif rec.workdir != rec.source and not rec.edit:
         shutil.rmtree(rec.workdir, ignore_errors=True)
     say(f"stopped {rec.name}")
     if row := store.result(rec.name):
@@ -430,9 +416,7 @@ def stop(args: argparse.Namespace) -> int:
 def _came_to(rec: store.Delegate, row: dict) -> str:
     """What a run with a result came to, in one line: its state, turns and tokens and, where its record says, what became of its changes."""
     changed = str(row.get("detail") or "")
-    if not changed and row.get("applied"):
-        changed = f"{len(row['applied'])} file(s) applied to the project"
-    elif not changed and rec.edit and not rec.sandboxed:
+    if not changed and rec.edit and not rec.branch:
         changed = "whatever it changed is in the folder itself"
     came = f"{row.get('state')}: {row.get('turns')} turn(s), {row.get('input_tokens')} read, {row.get('output_tokens')} written"
     return f"{came}; {changed}" if changed else came

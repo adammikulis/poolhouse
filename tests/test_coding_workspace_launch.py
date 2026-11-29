@@ -211,16 +211,17 @@ def test_a_tree_of_small_files_stages_by_progress_and_a_stalled_capture_is_judge
         snapshot.advance(1)
     snapshot.moved = time.monotonic()
     snapshot.advance(1)
-    snapshot.deadline = 0
-    snapshot.advance(1)
-    with pytest.raises(TimeoutError, match="capture deadline exceeded"):
-        _expired(project, storage)
+    _moving_long_after_its_start(project, storage)
 
 
-def _expired(project, storage):
+def _moving_long_after_its_start(project, storage):
+    """A bounded capture that keeps moving is ended by no total time."""
     bounded = source.SourceSnapshot(project, storage)
-    bounded.deadline = 0
-    bounded.advance(1)
+    with pytest.MonkeyPatch.context() as later:
+        later.setattr(source.time, "monotonic", lambda: 1e9)
+        bounded.moved = 1e9
+        bounded.advance(1)
+    bounded.close()
 
 
 def hostile_index(names: list[bytes]) -> bytes:
