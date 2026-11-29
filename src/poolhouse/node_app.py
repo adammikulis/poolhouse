@@ -98,13 +98,15 @@ def _assemble(bundle: Path, binary: Path, icon: Path | None) -> str:
     version = str(read_json(binary.parent / node_binary.RECORD, {}).get("commit", "0"))[:12] or "0"
     (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info_plist(version, icon=has_icon)))
     sha = node_binary.sha256(binary)
-    write_json(resources / SOURCE_RECORD, {"sha256": sha})
+    write_json(resources / SOURCE_RECORD, {"sha256": sha, "runtime": str(binary.parent.parent.absolute())})
     return sha
 
 
 def bundled(binary: Path, sha: str) -> Path:
     """The bundle executable that stands for a verified node binary, building (and signing) the bundle when it is not that binary's."""
-    if current_source() != sha or not executable_path().is_file():
+    record = read_json(bundle_path() / "Contents" / "Resources" / SOURCE_RECORD, {})
+    if (current_source() != sha or record.get("runtime") != str(binary.parent.parent.absolute())
+            or not executable_path().is_file()):
         say(f"node: building {bundle_path()} from {sha[:12]}")
         build(binary)
     return executable_path()

@@ -161,40 +161,26 @@ pub(crate) fn bundled(node: &Path) -> io::Result<PathBuf> {
         .parent()
         .ok_or_else(|| invalid("missing runtime root"))?
         .join("runtimes");
-    for identity in fs::read_dir(root)?.flatten() {
-        if !identity.file_type().map(|f| f.is_dir()).unwrap_or(false) {
-            continue;
-        }
-        let families = match fs::read_dir(identity.path()) {
-            Ok(x) => x,
-            Err(_) => continue,
-        };
-        for family in families.flatten() {
-            if !family.file_type().map(|f| f.is_dir()).unwrap_or(false) {
-                continue;
-            }
-            let prefixes = match fs::read_dir(family.path()) {
-                Ok(x) => x,
-                Err(_) => continue,
-            };
-            for prefix in prefixes.flatten() {
-                if !prefix.file_type().map(|f| f.is_dir()).unwrap_or(false) {
-                    continue;
-                }
-                let node_dir = prefix.path().join("node");
-                let metadata = match record(&node_dir.join("node.json")) {
-                    Ok(x) => x,
-                    Err(_) => continue,
-                };
-                if metadata["sha256"].as_str() == Some(sha) {
-                    if let Ok(python) = paired(&node_dir.join("poolhouse-node")) {
-                        return Ok(python);
-                    }
-                }
-            }
-        }
+    let prefix = source["runtime"]
+        .as_str()
+        .map(Path::new)
+        .ok_or_else(|| invalid("bundle has no source runtime"))?;
+    let relative = prefix
+        .strip_prefix(root)
+        .map_err(|_| invalid("bundle runtime outside state"))?;
+    if relative.components().count() != 3
+        || !relative
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(invalid("invalid bundle runtime path"));
     }
-    Err(invalid("bundle source runtime is unavailable"))
+    let node_dir = prefix.join("node");
+    let metadata = record(&node_dir.join("node.json"))?;
+    if metadata["sha256"].as_str() != Some(sha) {
+        return Err(invalid("bundle source mismatch"));
+    }
+    paired(&node_dir.join("poolhouse-node"))
 }
 
 /// Return the interpreter installed beside this running node. The caller must launch it

@@ -103,7 +103,7 @@ fn signed_bundle_finds_the_runtime_of_its_source() {
     let bundle = temp.path().join("apps/Poolhouse.app/Contents");
     fs::create_dir_all(bundle.join("MacOS")).unwrap();
     fs::create_dir_all(bundle.join("Resources")).unwrap();
-    let source = serde_json::json!({"sha256": format!("{:x}", Sha256::digest(b"node fixture"))});
+    let source = serde_json::json!({"sha256": format!("{:x}", Sha256::digest(b"node fixture")), "runtime": python.parent().unwrap().parent().unwrap()});
     fs::write(bundle.join("Resources/source.json"), source.to_string()).unwrap();
     let executable = bundle.join("MacOS/poolhouse-node");
     fs::write(&executable, b"signed node fixture").unwrap();
