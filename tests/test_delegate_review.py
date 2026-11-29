@@ -28,6 +28,7 @@ from poolhouse import (
     delegate_review,
     delegate_run,
     delegate_store as store,
+    harness,
     lead_bridge,
 )
 from tests import isolation_kit as kit
@@ -529,6 +530,30 @@ def test_a_failing_edit_and_test_that_repeat_but_for_their_timings_end_as_circle
         if circles.why:
             break
     assert "went in circles" in circles.why and number <= delegate_resume.REPEATS, number
+
+
+def test_looking_at_a_test_job_that_has_not_ended_is_never_going_in_circles():
+    circles = delegate_resume.Circles()
+    poll = {"tool": "shell", "state": {"status": "completed", "input": {"command": "scripts/test wait 20261128-141024-d92b --timeout 500"},
+                                       "output": "20261128-141024-d92b  running    all tests/test_a.py  owner -"}}
+    for _ in range(10 * delegate_resume.REPEATS):
+        circles.take(poll)
+    assert circles.why == ""
+    done = {**poll, "state": {**poll["state"], "output": "20261128-141024-d92b  done  all tests/test_a.py  exit 1"}}
+    for _ in range(delegate_resume.REPEATS + 1):
+        circles.take(done)
+    assert "went in circles" in circles.why, "a job that has ended and is asked after again and again is a circle"
+
+
+def test_a_held_conversation_changed_after_it_was_kept_is_not_taken_up(tmp_path):
+    data, held = tmp_path / "data", tmp_path / "talk" / "review" / "data"
+    (data / "storage").mkdir(parents=True)
+    (data / "storage" / "session.json").write_text('{"said": "PLUMBING: a held conversation"}')
+    ran = delegate_review.Ran(harness.Answer("done", harness.Usage()), 0)
+    delegate_resume.hold(held, data, ran, lambda _said: None)
+    assert delegate_resume.intact(held)
+    (held / "storage" / "session.json").write_text('{"said": "written by a test run outside the box"}')
+    assert not delegate_resume.intact(held) and not delegate_resume.intact(tmp_path / "never-held")
 
 
 def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_as_it_found_them(tmp_path, monkeypatch):

@@ -73,7 +73,11 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   (`workspace_task_review`) in every session. A subagent the board named, in a session whose shells name it, is told to record the
   verdict itself with `poolhouse-workspace task-review` in a Bash call; any other is told to hand the review to the session.
 - The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
-  and speak to the board need the package's own Python; the session start hook appends the line before it imports the package,
+  and speak to the board need the package's dependencies, which the `python3` the harness's PATH finds may lack (a newly installed
+  Python on Windows has none): `scripts/hooks/hook_python.py` runs such a hook again under the installed runtime's interpreter (the
+  one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is kept per Python
+  version) and, with no runtime installed, says in one line what is missing, records it for `claude-hook-failures` and ends with
+  status 0; it installs nothing. The session start hook appends the line before it imports the package,
   so helpers are named even where the rest of that hook fails.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.

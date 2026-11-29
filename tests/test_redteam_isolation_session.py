@@ -40,7 +40,7 @@ from poolhouse.isolation import (
 )
 from poolhouse.sandbox import run
 from tests.confined_kit import repository
-from tests.isolation_kit import MODEL, Canned
+from tests.isolation_kit import MODEL, Canned, short_root
 from tests.isolation_world import git
 from tests.sandbox_kit import policy
 
@@ -77,7 +77,7 @@ class Room:
         handlers = Handlers(hook=self.decide, workspace=telling(node, self.lead, self.confined),
                             log=lambda kind, **fields: self.logged.append((kind, fields)), events=lambda name, fields: self.heard.append((name, fields)))
         kw.setdefault("unadmitted", "a test of the bridge's own frames, which every process of this test may send")
-        self.bridge = SessionBridge(handlers, Terms(4096), root="/tmp", idle=kw.pop("idle", 2.0), **kw)
+        self.bridge = SessionBridge(handlers, Terms(4096), root=short_root(), idle=kw.pop("idle", 2.0), **kw)
         self.bridge.start()
         self.path = self.bridge.path
 
@@ -207,6 +207,39 @@ def test_a_read_only_session_tells_its_lead_and_does_nothing_else_in_the_workspa
                             ("claim", {"kind": "port", "key": "9"}), ("note_add", {"kind": "fact", "title": "t", "body": "b"})):
         assert "refused" in said(room.path, {"verb": "workspace", "name": name, "arguments": arguments}), name
     assert len(room.inbox()) == 1 and not room.node.session(room.confined).claims()
+
+
+def test_a_test_frame_runs_nothing_where_the_launch_runs_no_tests(room):
+    """A read-only launch has no `Handlers.tests`: its test frame is refused and nothing runs."""
+    marker = room.stage / "RAN"
+    answered = said(room.path, {"verb": "test", "argv": ["/usr/bin/touch", str(marker)]})
+    assert answered == {"refused": session_bridge.NO_TESTS} and not marker.exists()
+
+
+def test_a_test_frame_hands_back_what_the_launchers_runner_answered_and_the_client_exits_with_its_status():
+    """The bridge's side of a test frame: the runner's answer (`Handlers.tests`) comes back, less the log's place, and the client prints the
+    output and exits with the status; a frame with another field, or a command that is no list of words, is refused."""
+    asked: list[list[str]] = []
+
+    def runner(argv):
+        asked.append(argv)
+        return {"exit": 5, "output": "--pid said\n", "whole": True, "log": "/kept/by/the/launcher", "digest": "d1"}
+
+    handlers = Handlers(hook=lambda _event, _payload: {}, workspace=lambda _name, _arguments: {}, log=lambda _kind, **_fields: None, tests=runner)
+    bridge = SessionBridge(handlers, Terms(4096), root="/tmp", unadmitted="a test of the bridge's own frames", idle=2.0)
+    bridge.start()
+    try:
+        assert said(bridge.path, {"verb": "test", "argv": ["scripts/test", "all"]})["result"] == {"exit": 5, "output": "--pid said\n",
+                                                                                                "whole": True, "digest": "d1"}
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": ["scripts/test"], "cwd": "/"}), "a test frame carries its command alone"
+        assert "refused" in said(bridge.path, {"verb": "test", "argv": "scripts/test"}) and "refused" in said(bridge.path, {"verb": "test", "argv": []})
+        out, err = io.StringIO(), io.StringIO()
+        status = client.run(["--socket", bridge.path, "--pid", str(os.getpid()), "test", "scripts/test", "--pid", "said"], stdin=io.StringIO(),
+                            stdout=out, stderr=err)
+        assert (status, out.getvalue().strip()) == (5, "--pid said"), err.getvalue()
+        assert asked[-1] == ["scripts/test", "--pid", "said"], "the command's own words are its, an option of the client's among them"
+    finally:
+        bridge.stop()
 
 
 def test_a_session_cannot_act_as_another(workspace_node, tmp_path, monkeypatch):

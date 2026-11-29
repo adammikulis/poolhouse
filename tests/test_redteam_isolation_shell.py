@@ -31,6 +31,7 @@ from poolhouse import coding_policy, harnesshook, isolation, opencode, sandbox
 from poolhouse.isolation import history, toolchain
 from poolhouse.isolation.notices import Notice
 from poolhouse.isolation.reports import Reporter
+from poolhouse.sandbox import seatbelt as seatbelt_backend
 from tests.isolation_kit import MODEL, Canned
 from tests.isolation_world import Sink, git, linked_worktree, make_project
 from tests.sandbox_kit import running
@@ -355,7 +356,7 @@ def test_a_shell_in_the_box_reaches_nothing_it_was_not_given(box):
     bystander.bind(("127.0.0.1", 0))
     bystander.listen(4)
     outsider = subprocess.Popen(["/bin/sleep", "60"])
-    boxed = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/bin/sleep", "60"])
+    boxed = subprocess.Popen([seatbelt_backend.BINARY, "-p", "(version 1)(allow default)", "/bin/sleep", "60"])
     python = shlex.quote(os.path.realpath(sys.executable))
     siblings: list = []
 

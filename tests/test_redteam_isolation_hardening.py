@@ -18,7 +18,7 @@ from poolhouse.isolation.grants import Request, Rule, decide
 from poolhouse.isolation.profile import build
 from poolhouse.isolation.refusals import sentence
 from poolhouse.platform import start_process
-from poolhouse.sandbox import run
+from poolhouse.sandbox import run, seatbelt as seatbelt_backend
 from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.isolation_kit import (
     REGISTRY,
@@ -169,7 +169,7 @@ def answered(text: str) -> bool:
 
 def test_confined_and_the_attestation_give_one_answer_for_the_same_profile(tmp_path):
     held = policy(env={"PATH": "/usr/bin:/bin"})
-    deny_list = ["/usr/bin/sandbox-exec", "-p", ALLOW_DEFAULT]
+    deny_list = [seatbelt_backend.BINARY, "-p", ALLOW_DEFAULT]
     children = {
         "none": ["/bin/sleep", "30"],
         "allows": [*deny_list, "/bin/sleep", "30"],

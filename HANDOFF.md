@@ -6,6 +6,13 @@ A branch named below without a pull request is on GitHub and unmerged, except on
 
 A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-delegate cards`; a card has no place or state of its own.
 
+## 0. A delegate runs every test it is assigned, safely (active)
+
+| Item | Next | Where |
+|---|---|---|
+| A delegate runs any assigned test | Owner order; #150. Open: run the whole suite the delegate way in chunks and fix failures (one run projected past the 4 h cap); attack pass on `isolation/nest.c` (starts outside the fence, can be handed a bootstrap port); prove a real model and a live delegate box; no outside network | `src/poolhouse/isolation`, `scripts/delegate_suite.py` |
+| The kernel refuses an ordinary test run any signal to a process outside its own sandbox | A run-ending check signalled 216 of one computer's 570 processes, its browser and system agents among them. A delegate's fenced runs refuse it (`isolation/test_fence.py`); add that rule to the profile ordinary runs are under, with a test that an outside process is refused | `scripts/testwritedeny.py` |
+
 ## 1. Speed of the local model (active)
 
 | Order | Item | Next | Where |
@@ -114,7 +121,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
-| A delegate's sandbox cannot run a test that opens a graph store (its full-text extension is downloaded at first use and the box has no network), nor the node contract tests (the box leaves out `contracts/node/domains/credentials.toml`) | Give the box the installed extension and that source file, then card the `absorb` and `tidy` splits | `src/poolhouse/graph/store.py`, `src/poolhouse/isolation` |
+| The `absorb` and `tidy` splits are not carded | A delegate now runs the graph store and node contract tests (its `scripts/test` runs outside its box): card both splits | `src/poolhouse/graph/store.py` |
 | `contracts/node/retained-features.json` | Mostly paths of deleted code; no script, source or test reads it, but other files in `contracts/` cite it with a sha256, so deleting it means rewriting those pins | `contracts/node/` |
 | `scripts/sync-dev` | Its own shell fast-forward beside `scripts/primary_sync.py`; merging them changes messages `tests/test_sync_dev.py` asserts and adds a Python dependency to a script for a plain clone | `scripts/sync-dev` |
 | Launcher recovery runs no working-tree source | With no usable runtime the launcher starts `runtime ensure` with the recorded checkout's `src` on `PYTHONPATH`, so whatever branch is checked out there runs unattended; run the published commit or a verified tree instead | `src/poolhouse/runtime.py` |

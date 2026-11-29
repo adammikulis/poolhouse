@@ -176,7 +176,7 @@ def test_the_doctor_finding_offers_only_the_installer_and_leaves_config_for_a_pe
 @pytest.fixture
 def session(tmp_path, repo, workspace_node, monkeypatch):
     """The SessionStart hook of a repository that holds a copy of the real hook scripts, run against a real node."""
-    for name in ("claude-session-start", "workspace_hook.py", "tree_watch.py", "hook_input.py"):
+    for name in ("claude-session-start", "workspace_hook.py", "tree_watch.py", "hook_input.py", "hook_python.py"):
         shutil.copy(ROOT / "scripts" / "hooks" / name, repo / "scripts" / "hooks" / name)
     (repo / "src").symlink_to(ROOT / "src")
     git(repo, "add", "scripts")
