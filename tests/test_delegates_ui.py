@@ -254,3 +254,23 @@ def test_the_delegates_view_lists_the_runs_follows_one_live_and_shows_box_text_a
         expect(view.locator(".delegate-now")).to_contain_text("Ended", timeout=10000)
         expect(timeline).to_contain_text("Run ended failed after 55m 0s")
         assert problems == []
+
+
+@pytest.mark.slow
+def test_a_run_that_ended_long_ago_is_in_history_and_not_in_the_list(serving, playwright):
+    store.save(store.Delegate(NAME, "lead-1", "board", "PLUMBING old task", "/tmp/work", "Plumbing-Q4.gguf"))
+    store.set_status(NAME, "done")
+    status = delegate_record.folder(NAME) / "status.json"
+    status.write_text(json.dumps({**json.loads(status.read_text()), "beat": time.time() - 3 * 86400}))
+    with playwright.chromium.launch(headless=True) as browser:
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(f"http://127.0.0.1:{serving.port}/ui/#delegates")
+        history = page.locator("#delegate-history")
+        expect(history.locator("summary")).to_have_text("History (1)")
+        expect(history.locator(".delegate-run")).to_be_hidden()
+        expect(page.locator("#delegate-list > .delegate-run")).to_have_count(0)
+        history.locator("summary").click()
+        history.locator(".delegate-run").click()
+        expect(page.locator("#delegate-name")).to_have_text(NAME)
+        expect(history.locator(".delegate-run")).to_contain_text("Plumbing-Q4")
+

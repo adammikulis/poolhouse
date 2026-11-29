@@ -139,7 +139,8 @@ def start(args: argparse.Namespace) -> int:
     if same := _running(asked):
         say(f"{same} is already running that task; `poolhouse-delegate status {same}`")
         return 0
-    made = harnessid.invite(harnessid.agent_name(model, "delegate", args.name), Path.cwd(), lead, say, claim=("", "poolhouse-agent"))
+    made = harnessid.invite(harnessid.agent_name(model, "delegate", args.name), Path.cwd(), lead, say,
+                           claim=(Path(model).name.removesuffix(".gguf") or "local-model", "poolhouse-agent"))   # unnamed, it would be its lead's
     if made.native is None:
         raise ValueError("the agent's session carries no native identity to run under")
     workdir, branch = source, ""

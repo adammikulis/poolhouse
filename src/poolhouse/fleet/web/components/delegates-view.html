@@ -43,7 +43,9 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
   <p class="status" id="delegates-status" role="status">Loading delegate runs…</p>
   <details class="workspace-card delegate-cards" id="delegate-cards" hidden><summary id="delegate-cards-said"></summary><ul id="delegate-card-list"></ul></details>
   <div class="delegate-layout">
-    <div class="delegate-list" id="delegate-list" aria-label="Delegate runs"></div>
+    <div class="delegate-list" id="delegate-list" aria-label="Delegate runs">
+      <details id="delegate-history" hidden><summary></summary><div class="delegate-list" id="delegate-past"></div></details>
+    </div>
     <article class="workspace-card delegate-detail" id="delegate-detail" aria-label="Delegate run" hidden>
       <div class="delegate-top"><h2 id="delegate-name"></h2><span class="delegate-state" id="delegate-state"></span></div>
       <p class="delegate-now" id="delegate-now"></p>
@@ -68,6 +70,9 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
 (function(){
  const M=window.fleetModel,W=window.workspaceModel,E=M.el;
  const BAD=['failed','rejected','unapplied'];
+ /** How long an ended run nobody has moved on from stays in the list. */
+ const UNREAD_S=86400,SEEN='poolhouse.delegates.seen';
+ const kept=()=>{try{return new Set(JSON.parse(localStorage.getItem(SEEN))||[]);}catch{return new Set();}};
  const clock=at=>new Date(at*1000).toLocaleTimeString();
  const span=seconds=>{const s=Math.max(Math.round(seconds||0),0);return s<60?`${s}s`:s<3600?`${Math.floor(s/60)}m ${s%60}s`:`${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`;};
  const counts=e=>{const found=['passed','failed','errors','skipped'].filter(k=>Number.isInteger(e[k])&&(e[k]||k==='passed'||k==='failed')).map(k=>`${e[k]} ${k}`);return found.join(', ')||(e.ok?'ended well, with no counts':`failed with no counts (exit ${e.exit})`);};
@@ -98,7 +103,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    const find=id=>this.querySelector('#'+id);
    this.host=this.querySelector('section');this.note=find('delegates-status');this.list=find('delegate-list');this.card=find('delegate-detail');
    this.heading=find('delegate-name');this.badge=find('delegate-state');this.now=find('delegate-now');this.tests=find('delegate-tests');
-   this.facts=find('delegate-facts');this.timeline=find('delegate-timeline');this.buttons=new Map();this.selected='';this.next=0;
+   this.seen=kept();this.facts=find('delegate-facts');this.timeline=find('delegate-timeline');this.buttons=new Map();this.selected='';this.next=0;
    this.why=find('delegate-why');this.empty=find('delegate-empty');this.about=find('delegate-about');
    this.form=find('delegate-steer');this.message=find('delegate-message');this.sendStatus=find('delegate-send-status');this.ended=find('delegate-ended');
    this.sent=new Map();this.drafts=new Map();
@@ -111,21 +116,25 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    if(this.loading){this.again=true;return;}this.loading=true;
    try{
     const found=await W.api('/ui/delegates');this.paintList(found.runs||[]);this.paintCards(found.cards||{});
-    if(!this.selected&&found.runs?.length)this.choose(found.runs[0].name);
+    const first=(found.runs||[]).find(run=>this.current(run));if(!this.selected&&first){this.choose(first.name);this.paintList(found.runs);}
     await this.follow();
     this.note.textContent=found.runs?.length?'':'No delegate has run on this computer yet.';
    }catch(error){W.status(this.note,error);}
    finally{this.loading=false;if(this.again){this.again=false;this.load();}}
   }
   badged(node,run){node.textContent=run.state;node.dataset.live=String(!!run.live);node.dataset.bad=String(BAD.includes(run.state));}
+  /** A running run, or a result that ended lately and was not yet looked at and left. */
+  current(run){return !!run.live||(!this.seen.has(run.name)&&Date.now()/1000-(run.ended||run.started)<UNREAD_S);}
   paintList(runs){
+   this.runs=runs;
    const seen=new Set(runs.map(run=>run.name));
    for(const [name,button] of this.buttons)if(!seen.has(name)){button.node.remove();this.buttons.delete(name);}
-   runs.forEach((run,index)=>{
+   const past=this.querySelector('#delegate-past'),history=this.querySelector('#delegate-history'),at={now:0,past:0};
+   runs.forEach(run=>{
     let held=this.buttons.get(run.name);
     if(!held){
      const state=E('span',{class:'delegate-state'}),task=E('small'),doing=E('small'),tests=E('small');
-     const node=E('button',{type:'button',class:'delegate-run',onclick:()=>{this.choose(run.name);this.load();}},E('span',{class:'delegate-top'},E('strong',{},run.name),state),task,doing,tests);
+     const node=E('button',{type:'button',class:'delegate-run',onclick:()=>{this.choose(run.name);this.load();}},E('span',{class:'delegate-top'},E('strong',{},run.name),state),E('small',{},run.model),task,doing,tests);
      held={node,state,task,doing,tests};this.buttons.set(run.name,held);
     }
     this.badged(held.state,run);
@@ -133,8 +142,10 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
     const outcome=run.tests_said||(run.live||run.state==='done'?'':run.detail.length>160?run.detail.slice(0,160)+'…':run.detail);
     held.doing.textContent=run.doing;held.tests.textContent=outcome;held.tests.hidden=!outcome;
     held.node.setAttribute('aria-pressed',String(run.name===this.selected));
-    if(this.list.children[index]!==held.node)this.list.insertBefore(held.node,this.list.children[index]||null);
+    const now=this.current(run),box=now?this.list:past,index=at[now?'now':'past']++;
+    if(box.children[index]!==held.node)box.insertBefore(held.node,box.children[index]||null);
    });
+   history.hidden=!at.past;history.querySelector('summary').textContent=`History (${at.past})`;
   }
   /** The session cards as the card commands last listed them: where each stands, and what waits for its lead. */
   paintCards(shown){
@@ -150,6 +161,8 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
   }
   choose(name){
    if(name===this.selected)return;
+   const left=this.runs?.find(run=>run.name===this.selected);
+   if(left&&!left.live){this.seen.add(left.name);try{localStorage.setItem(SEEN,JSON.stringify([...this.seen].slice(-500)));}catch{}}
    this.drafts.set(this.selected,this.message.value);this.message.value=this.drafts.get(name)||'';this.sendStatus.textContent='';this.sent.clear();
    this.selected=name;this.next=0;this.timeline.replaceChildren();this.card.hidden=true;this.factsKey='';
    this.empty.hidden=true;this.about.open=false;this.unrecorded=false;
