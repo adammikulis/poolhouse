@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 
-from poolhouse import modelid, platform
+import psutil
+
+from poolhouse import modelid, owned_process
 from poolhouse.board import codex_native
 from poolhouse.board.client import NodeError
 from poolhouse.log import warn
@@ -22,18 +24,20 @@ FRAMES = 16  # at most 1 MiB pending metadata, matching the native hook event's 
 def _query(command: list[str], identifier: str) -> str:
     """Ask only thread/read with includeTurns=false; never start, resume, or invoke a model."""
     replies: queue.Queue = queue.Queue(FRAMES)
-    process = platform.start_process(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    owner = owned_process.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    process = owner.process
     def read() -> None:
-        while True:
-            line = process.stdout.readline(FRAME_BYTES + 1)
-            if not line or len(line) > FRAME_BYTES:
-                line = None
-            try:
-                replies.put_nowait(line)
-            except queue.Full:
-                return
-            if line is None:
-                return
+        with process.stdout:
+            while True:
+                line = process.stdout.readline(FRAME_BYTES + 1)
+                if not line or len(line) > FRAME_BYTES:
+                    line = None
+                try:
+                    replies.put_nowait(line)
+                except queue.Full:
+                    return
+                if line is None:
+                    return
     reader = threading.Thread(target=read, name="codex-model-metadata", daemon=True)
     reader.start()
     deadline = time.monotonic() + WAIT_S
@@ -63,13 +67,22 @@ def _query(command: list[str], identifier: str) -> str:
         return modelid.safe(model) if isinstance(model, str) else ""
     finally:
         process.stdin.close()
-        try:
-            process.wait(timeout=max(0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            platform.terminate_process_group(process, force=True)  # only this metadata process group
-            process.wait()
-        reader.join(timeout=WAIT_S)
-        process.stdout.close()
+        owner.close()  # retain custody until the whole owned group/job is ended, even after its leader exits
+        process.wait()
+        reader.join(timeout=max(0, deadline - time.monotonic()))
+
+
+def _binary() -> str:
+    """Use the exact executable of our live native Codex ancestor, never PATH or the project directory."""
+    try:
+        for process in psutil.Process().parents():
+            if process.name().lower() in {"codex", "codex.exe", "codex-cli", "codex-tui"}:
+                binary = Path(process.exe())
+                if binary.is_absolute() and binary.is_file():
+                    return str(binary.resolve(strict=True))
+    except (psutil.Error, OSError):
+        pass
+    return ""
 
 
 def current(identifier: str) -> str:
@@ -77,10 +90,8 @@ def current(identifier: str) -> str:
     if identifier != os.environ.get("CODEX_THREAD_ID"):
         return ""
     try:
-        native, _ = codex_native.record(identifier)
-        if not next(native.parents[4].glob("state_*.sqlite"), None):
-            return ""  # no native runtime index: there is no configured/persisted model to query
-        binary = shutil.which("codex")
+        codex_native.record(identifier)
+        binary = _binary()
         return _query([binary, "app-server", "--stdio"], identifier) if binary else ""
     except (OSError, ValueError, TypeError, queue.Empty):
         return ""

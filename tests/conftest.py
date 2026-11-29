@@ -295,11 +295,12 @@ def _no_reputation_observer_leaks():
 
 
 @pytest.fixture(autouse=True)
-def _no_broker_left(_no_machine_state):
+def _no_broker_left(_no_machine_state, request):
     """Fails a test that leaves a broker running under its temporary state root, and stops it."""
+    started = request.getfixturevalue('daemons_stop_with_the_test')
     yield
     from poolhouse.home import state
-    from poolhouse.serve.process import kill_process_tree, pid_exists
+    from poolhouse.serve.process import pid_exists
 
     record = state("broker.json")
     try:
@@ -307,7 +308,10 @@ def _no_broker_left(_no_machine_state):
     except (OSError, ValueError, AttributeError):
         return
     if isinstance(pid, int) and pid != os.getpid() and pid_exists(pid):
-        kill_process_tree(pid)
+        for child in started:
+            if child.kind == 'broker' and child.pid == pid:
+                with contextlib.suppress(ChildProcessError):
+                    child.owner.cancel()
         pytest.fail(f"a broker (pid {pid}) was left running; its record is {record}",
                     pytrace=False)
 
@@ -1339,20 +1343,3 @@ def pytest_collection_modifyitems(config, items) -> None:
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _no_supervisor_left(tmp_path_factory):
-    """Fails the run when a node supervisor that a test started under this session's temporary directory is
-    still alive at the end, and stops it so the machine is left as it was."""
-    yield
-    from poolhouse.serve import process
-
-    base = str(tmp_path_factory.getbasetemp())
-    left = [(pid, argv) for pid, _t, argv in process.command_lines()
-            if "poolhouse.node_launch" in argv and "supervise" in argv
-            and any(word.startswith("--state") and base in " ".join(argv[i:i + 2]) for i, word in enumerate(argv))]
-    for pid, _argv in left:
-        process.kill_process_tree(pid)
-    if left:
-        pytest.fail("node supervisors left running by tests: " + ", ".join(str(pid) for pid, _ in left), pytrace=False)
