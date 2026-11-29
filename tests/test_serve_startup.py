@@ -284,7 +284,9 @@ def test_parser_digest_is_code_owned_and_independent_of_install_prefix(monkeypat
     assert startup.parser_identity() != before
 def test_windows_native_receipt_does_not_use_unavailable_unix_open_flags(tmp_path):
     import os
+
     import pytest
+
     from poolhouse.serve import startup
 
     if os.name != 'nt':

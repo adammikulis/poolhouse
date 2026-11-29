@@ -265,6 +265,7 @@ def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypa
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
 def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
     import subprocess
+
     from poolhouse.activity import source_snapshot
 
     temp = tmp_path / "Temp"
