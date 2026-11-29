@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from poolhouse import errors
 from poolhouse.files import read_json, write_json, writing
 from poolhouse.platform import is_windows
 from poolhouse.runtime_store import MARK
@@ -21,8 +22,8 @@ BUILD_TIMEOUT = 1800.0
 CHUNK = 1 << 20
 
 
-class NodeBinaryError(OSError):
-    """The node binary is missing, was built wrongly or does not match its recorded checksum."""
+class NodeBinaryError(OSError, errors.NotRunning):
+    """The node binary is missing, was built wrongly or does not match its recorded checksum: no node can run, which a command says in one line."""
 
 
 def name() -> str:

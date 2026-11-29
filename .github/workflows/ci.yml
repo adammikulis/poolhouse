@@ -103,8 +103,10 @@ jobs:
         run: |
           binary=$(python scripts/testnode.py build)
           echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
-          # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
-          cargo fetch --locked --manifest-path app/Cargo.toml
+
+      # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
+      - name: fetch the crates the native tests compile offline
+        run: cargo fetch --locked --manifest-path app/Cargo.toml
 
       # This shard's files; a test that outlasts 120 s fails alone and the run goes on. junit.xml
       # holds every test's time, which scripts/ci_shards.py record --junit turns into the durations file.
@@ -177,8 +179,10 @@ jobs:
         run: |
           binary=$(python scripts/testnode.py build)
           echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
-          # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
-          cargo fetch --locked --manifest-path app/Cargo.toml
+
+      # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
+      - name: fetch the crates the native tests compile offline
+        run: cargo fetch --locked --manifest-path app/Cargo.toml
 
       - name: tests
         run: |
@@ -349,8 +353,17 @@ jobs:
           $ErrorActionPreference = "Stop"
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32
           $env:PYTHONPATH = "src"
-          python -m pytest tests/test_node_windows.py -q -n 0 -p no:cacheprovider
+          python -m pytest tests/test_node_windows.py tests/test_confinement_windows.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows node tests failed" }
+      # What a launcher or a storage folder may grant on Windows is decided by file ACLs, so these tests run here and on no other system.
+      - name: the Windows permission rules hold
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
 
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}
@@ -502,8 +515,10 @@ jobs:
         run: |
           binary=$(python scripts/testnode.py build)
           echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
-          # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
-          cargo fetch --locked --manifest-path app/Cargo.toml
+
+      # the native tests compile the crate with --offline, and its test dependencies are not part of the node build
+      - name: fetch the crates the native tests compile offline
+        run: cargo fetch --locked --manifest-path app/Cargo.toml
 
       # The checkout is the pull request merged into its base; the first parent is the base commit the change is measured from.
       - name: the tests the pull request reaches

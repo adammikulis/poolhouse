@@ -96,7 +96,7 @@ def command(config: dict[str, Any], cell: Cell, out_dir: Path) -> list[str]:
     bench = [sys.executable, "-m", "poolhouse.bench.run"]
     if cell.task == "jevbench":
         spec = config["tasks"]["jevbench"]
-        return [sys.executable, "-m", "poolhouse.decide_cli", "jevbench", "--yes", "--backend",
+        return [sys.executable, "-m", "poolhouse.decide_cli", "jevbench", "--backend",
                 "logprob", "--gguf", model, "--context", str(spec["context"]), "--tier",
                 spec["tier"], "--limit", str(spec["limit"]),
                 "--out", str(out_dir / f"{cell.id}.json")]

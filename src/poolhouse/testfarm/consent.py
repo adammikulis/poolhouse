@@ -38,10 +38,10 @@ def fingerprints(named: list[str]) -> list[str]:
     return [choose(name, devices)[0]["fingerprint"] if not FINGERPRINT.match(name) else name for name in named]
 
 
-def switch(action: str, python: str = "", repo: str = "", devices: list[str] | None = None) -> dict:
-    """Apply ``action`` through this device's node; what the node now holds."""
+def switch(action: str, python: str = "", repo: str = "", devices: list[str] | None = None, client: Client | None = None) -> dict:
+    """Apply ``action`` through this device's node; what the node now holds. The switch is the device's, so it needs no project."""
     state = node_launch.default_state()
-    session = board_session.connect(client=Client(state, person=person_key.provider(state, acting=person.acting(state))))
+    session = board_session.device(client or Client(state, person=person_key.provider(state, acting=person.acting(state))))
     params: dict = {"mode": action} if action in MODES else {}
     if python:
         params["python"] = python

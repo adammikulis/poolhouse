@@ -333,7 +333,7 @@ class RecordingNode:
 @pytest.fixture
 def asked(monkeypatch):
     node = RecordingNode()
-    monkeypatch.setattr(consent.board_session, "connect", lambda client=None: node)
+    monkeypatch.setattr(consent.board_session, "device", lambda client=None: node)
     monkeypatch.setattr(consent.node_launch, "default_state", lambda: Path("."))
     monkeypatch.setattr(consent.person, "acting", lambda state: None)
     monkeypatch.setattr(consent.person_key, "provider", lambda state, acting=None: None)

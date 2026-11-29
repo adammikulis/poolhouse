@@ -13,7 +13,8 @@ def _build_of(device, fingerprint: str) -> dict:
 
 
 def one_stale_device_shows_as_stale_only_for_itself(world: World) -> None:
-    """One device runs an older build: it shows `catching up` and takes no work, the others show it `older`, and nobody else is flagged."""
+    """One device runs an older build: it shows `catching up` and still serves its own sessions, the others show it `older`, and nobody
+    else is flagged."""
     if world.count < 3:
         raise Skip("needs three devices to show that only one is flagged")
     world.fresh(builds={1: OLD})
@@ -27,8 +28,8 @@ def one_stale_device_shows_as_stale_only_for_itself(world: World) -> None:
         for other in rest:
             if other is not device:
                 assert _build_of(device, other.fingerprint)["build_state"] == "current", f"{device.name} shows {other.name} as {_build_of(device, other.fingerprint)['build_state']}"
-    refused = stale.try_call("lease_acquire", "demo", resources=[{"type": "gpu", "device": "local"}], wait=False)
-    assert not refused["ok"] and "catching up" in refused["error"], f"a stale device took work: {refused}"
+    own = stale.try_call("lease_acquire", "demo", resources=[{"type": "gpu", "device": "local"}], wait=False)
+    assert own["ok"], f"a stale device refused its own session's work: {own}"
 
 
 def a_wire_mismatch_shows_needs_update_with_the_fix(world: World) -> None:

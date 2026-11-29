@@ -15,7 +15,7 @@ Classes
 - **C, plain config**: a path, a name, a limit, an address; no safety consequence.
 - **D, opt-in speed-up**: faster when set and off by default. The decision column says why it stays off or why it was turned on.
 
-Counts: A 33, B 34, C 120, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
+Counts: A 33, B 35, C 120, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
 
 ## A: opt-in safety
 
@@ -57,12 +57,13 @@ Counts: A 33, B 34, C 120, D 6 (a variable name counts once, a row naming no var
 | `POOLHOUSE_LIVE_API`, `POOLHOUSE_LIVE_NET`, `POOLHOUSE_LAN_TESTS` | `poolhouse.testing.live`, `poolhouse.lan` | the marked tests skip | a person at the machine | **`lan_network` tests skip under an agent marker**; the other two are documented "do not set" | no | kept; `POOLHOUSE_LAN_TESTS=1` also lets a person's own run listen on the LAN (`lan.allowed`), never under an agent marker |
 | `POOLHOUSE_NET`, `POOLHOUSE_TEST_SSHD`, `POOLHOUSE_POOL_CHECK` | tests and the `scripts/pool-check` rig only | the marked tests skip | a person | its own process | no | kept |
 | `POOLHOUSE_TEST_GGUF` | `tests/real_model.py` only | the chat model pinned there is read from the Hugging Face cache | a person | its own process | no | kept; a file named here that is missing fails the test, never skips it |
+| `POOLHOUSE_TEST_OPENCODE` | `tests/test_opencode_pinned.py` only | the release kept under the account's state root is run | a person | its own process | no | kept |
 | `POOLHOUSE_MUTATION` | `scripts/gates/_mutation.py` | normal runs | the mutation runner | its own child | no | kept |
 | `POOLHOUSE_FLEET_TLS` | nothing: removed | nothing | nobody | ignored (a test proves it) | no | removed |
 
 Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONINTERACTIVE` mark an agent (`caller.AGENT_MARKERS`); a command could run
 `env -u CLAUDECODE`: the marker is an input to automatic policy (`caller.marked`) and the audit log (`authority-audit.jsonl`) records who ran each action, so this is detected afterwards, not stopped.
-`poolhouse device-setup`, `poolhouse pool listen` and `poolhouse runtime ensure --force-build` are an ordered agent's on the owner's instruction, and are audited by the authority registry.
+`poolhouse device-setup` and `poolhouse pool listen` are an ordered agent's on the owner's instruction, and are audited by the authority registry.
 
 ## C: plain config
 

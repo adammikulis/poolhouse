@@ -310,10 +310,11 @@ def test_primary_open_is_refused_to_an_agent_at_once_before_ticket_or_browser_wo
     from poolhouse import caller
     from poolhouse.fleet import launch_open
 
-    def forbidden(*args):
+    def forbidden(*args, **options):
         raise AssertionError("a refused caller reached ticket or browser work")
 
-    monkeypatch.setattr(launch_open, "ticket_url", forbidden)
+    monkeypatch.setattr(launch_open.launch_secret, "read", forbidden)
+    monkeypatch.setattr(launch_open, "request_json", forbidden)
     monkeypatch.setattr(launch_open.webbrowser, "open", forbidden)
     monkeypatch.setenv(marker, "1")
     assert cli.main(["open", "--print"]) == 2
@@ -330,7 +331,8 @@ def test_primary_open_runs_for_a_process_no_agent_started_with_no_terminal_and_t
 
     assert not caller.marked() and not caller.is_terminal(sys.stdin) and not caller.is_terminal(sys.stdout)
     opened: list[str] = []
-    monkeypatch.setattr(launch_open, "ticket_url", lambda: "http://127.0.0.1:1/ui/?launch_ticket=abc")
+    monkeypatch.setattr(launch_open.launch_secret, "read", lambda root: {"port": 1, "secret": "fixture"})
+    monkeypatch.setattr(launch_open, "request_json", lambda *args, **options: {"ticket": "abc"})
     monkeypatch.setattr(launch_open.webbrowser, "open", opened.append)
     assert cli.main(["open", "--print"]) == 0
     assert capsys.readouterr().out.strip() == "http://127.0.0.1:1/ui/?launch_ticket=abc" and opened == []

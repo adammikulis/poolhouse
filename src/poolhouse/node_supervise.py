@@ -83,21 +83,24 @@ def supervisor_stop_event(state: Path) -> str:
 
 
 def pointer(state: Path) -> dict:
-    """The binary a swap chose for this state directory ({binary, sha256}), or {} when the selected runtime decides."""
+    """The binary chosen for this state directory ({binary, sha256}, and ``built`` when the first-need build chose it), or {} when the selected
+    runtime decides."""
     row = read_json(state / POINTER, {})
     return row if isinstance(row, dict) else {}
 
 
-def point(state: Path, binary: Path | None, sha: str = "") -> None:
-    """Choose the binary the next start runs; None goes back to the selected runtime's."""
+def point(state: Path, binary: Path | None, sha: str = "", *, built: bool = False) -> None:
+    """Choose the binary the next start runs; None goes back to the selected runtime's. ``built`` marks a choice nobody made: the node built
+    from this checkout because none existed, which a runtime selected later replaces (`resolve`)."""
     if binary is None:
         (state / POINTER).unlink(missing_ok=True)
     else:
-        write_json(state / POINTER, {"binary": str(binary), "sha256": sha})
+        write_json(state / POINTER, {"binary": str(binary), "sha256": sha, **({"built": True} if built else {})})
 
 
 def signature(state: Path) -> tuple[bytes, bytes]:
-    """What decides the binary a start runs, as bytes: the pointer file and the runtime selection. A change restarts the node."""
+    """What decides the binary a start runs and the build it advertises, as bytes: the pointer file and the runtime selection. A
+    change restarts the node when either is then another."""
     def read(path: Path) -> bytes:
         try:
             return path.read_bytes()
@@ -107,9 +110,10 @@ def signature(state: Path) -> tuple[bytes, bytes]:
 
 
 def resolve(state: Path) -> tuple[Path, str]:
-    """The verified binary a start runs and its checksum: the pointer's when set, else the selected runtime's."""
+    """The verified binary a start runs and its checksum: the pointer's when somebody chose one (a pin or a swap), else the selected runtime's,
+    else the one built here for want of both. A runtime selected after that build replaces it: only a choice somebody made outranks a runtime."""
     chosen = pointer(state)
-    if chosen:
+    if chosen and not (chosen.get("built") and runtime.selection_prefix() is not None):
         binary = Path(str(chosen.get("binary", "")))
         if not binary.is_file() or node_binary.sha256(binary) != chosen.get("sha256"):
             raise node_binary.NodeBinaryError(f"{binary} does not match the checksum it was chosen with; refusing to start it")
@@ -429,7 +433,8 @@ def _prepare(child: subprocess.Popen, state: Path, extra: list[str], binding: _C
             if signature(state) != seen or not _same_identity(state, binding.identity) or stopping():
                 return None
             _admitted(binary, sha, Path(source))
-            current = running(state).get("sha256") == sha and _ready(child, state, sha, stopping)
+            current = (running(state).get("sha256") == sha and _ready(child, state, sha, stopping)
+                       and not build_update.advertises_other(node_health(state) or {}))
         return _Replacement(state, Path(source), boundary, binary, sha, seen, extra, current)
     except (Busy, runtime_source.DeployError, OSError, ValueError):
         return None
