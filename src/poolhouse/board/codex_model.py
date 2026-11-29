@@ -60,7 +60,7 @@ def _query(command: list[str], identifier: str) -> str:
         if not isinstance(thread, dict) or thread.get("id") != identifier or thread.get("turns"):
             return ""
         model = thread.get("model")
-        return modelid.clean_model(model) if isinstance(model, str) else ""
+        return modelid.safe(model) if isinstance(model, str) else ""
     finally:
         process.stdin.close()
         try:
@@ -77,7 +77,9 @@ def current(identifier: str) -> str:
     if identifier != os.environ.get("CODEX_THREAD_ID"):
         return ""
     try:
-        codex_native.record(identifier)
+        native, _ = codex_native.record(identifier)
+        if not next(native.parents[4].glob("state_*.sqlite"), None):
+            return ""  # no native runtime index: there is no configured/persisted model to query
         binary = shutil.which("codex")
         return _query([binary, "app-server", "--stdio"], identifier) if binary else ""
     except (OSError, ValueError, TypeError, queue.Empty):

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home, shellcalls
-from poolhouse.board import codex_native, credentials, place
+from poolhouse.board import codex_model, codex_native, credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
