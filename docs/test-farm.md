@@ -82,11 +82,7 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
   its cores, at least one, class background) in the node's lease table until it ends, so it queues behind and
   yields to the device's own work like any other holder. `shard_start` and `shard_done` are `audit` entries on
   the pool board.
-- Cancel and time: the executor enforces `timeout_s` on the runner (an interrupt, then a kill). Cancelling, a
-  node stop or `timeout_s` plus 120 s makes the node send SIGTERM to the executor, which interrupts the runner;
-  after 45 s it kills the executor's whole process group, and it always kills the group when the executor has
-  gone, so no child outlives a shard. The runner shares the executor's group (the node leads it). Windows:
-  `taskkill /T /F` on the tree.
+- Cancel and time: the executor enforces `timeout_s` through its owned test process handle. The node asks the executor to cancel through its private channel. Windows uses a Job for the test process; POSIX uses a process group, which a descendant can leave. A hung executor or an escaped POSIX descendant cannot yet be proven stopped.
 - Output and results: a runner that writes more than 64 MiB is cancelled (exit 124); a result is at most 900 KiB
   (3000 slowest tests, 200 failures); the executor's own output tail is 8000 characters.
 - Environment: the executor starts without `PYTHONPATH`, `PYTHONHOME` and the variables that mark an agent's
@@ -121,7 +117,4 @@ tree, cancel, the two-at-once cap, devices by name and fingerprint) cover the Py
 
 ## Not verified
 
-Native Windows has not run it: the Rust side compiles for it (the process helpers use `taskkill`) and the
-executor avoids POSIX-only calls, but `scripts/test` itself has only run on macOS and Linux, and WSL start-up,
-the firewall and the real network are the device setup's (`docs/windows-wsl.md`). Neither has a speedup been
-measured on real machines.
+Native Windows has not yet run this test-sharing path on an installed device. Neither has a speedup been measured on real machines.

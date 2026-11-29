@@ -19,7 +19,6 @@ import sys
 import tarfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from testfarm_tree import MARKERS, make_tree
