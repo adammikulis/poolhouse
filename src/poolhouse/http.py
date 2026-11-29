@@ -27,6 +27,7 @@ from typing import Any
 
 from poolhouse import errors, lazy, macauth, sealing, serverkeys
 from poolhouse.httpguard import Limits, Refused, resolve, split
+from poolhouse.scopedflag import bound
 
 USER_AGENT = "poolhouse"
 
@@ -629,11 +630,8 @@ class Cancellation:
 @contextmanager
 def cancel_scope(control: Cancellation):
     """Bind one request-opening thread to its cancellation handle."""
-    token = _CURRENT.set(control)
-    try:
+    with bound(_CURRENT, control):
         yield
-    finally:
-        _CURRENT.reset(token)
 
 
 def active_cancellation() -> Cancellation | None:

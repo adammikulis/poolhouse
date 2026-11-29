@@ -1,6 +1,6 @@
-"""A session card end to end: the lead releases the runner, the runner starts a real delegate in the real confinement, the delegate recalls and
-proposes a fact, asks its lead and runs the check, the lead is told, the runner runs the check again on the commit in a confinement of its own, the
-lead reads the fact and grades, and only then is the fact saved. The model side is the kit's marked canned server and the harness a marked program
+"""A session card end to end: the lead releases the runner, the runner starts a real delegate under its own session in the real confinement, the
+delegate recalls and proposes a fact, asks and runs the check, a lead answers through the runner (`cards answer`), the runner runs the check again on
+the commit in a confinement of its own, the lead reads the fact and grades, and only then is the fact saved. The model side is the kit's marked canned server and the harness a marked program
 (`test_delegate_confined.HARNESS`, NOT A MODEL and NOT OPENCODE)."""
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from test_delegate_confined import CANNED, answering, editing  # noqa: F401 - th
 from poolhouse import (
     cards,
     cards_check,
+    cards_keep,
     cards_ledger,
     cards_run,
     delegate,
@@ -43,7 +44,7 @@ def host(**more) -> cards_run.Host:
     def start(words: list[str]) -> int:
         return delegate.main([*words, *(("--no-review", "--resumes", "0") if words[0] == "start" else ())])
 
-    return cards_run.Host(start, status=lambda: {"claims": {}, "servers": []},
+    return cards_run.Host(start, status=lambda: {"claims": {}, "servers": []}, land=lambda _root: [], tell=lambda _root, _news: [],
                           servers=lambda: {8080: {"model": MODEL, "context": 262_144, "parallel": 1}}, live=lambda _entry: True,
                           measuring=lambda: None, busy=lambda _url: False, queued=lambda _url: 0, takes=lambda _model: True, idle_s=0.0, **more)
 
@@ -67,27 +68,28 @@ def test_a_card_is_run_asked_about_reported_graded_and_only_then_remembered(edit
     remembered(root, "junk.txt is listed by no other file")
     assert delegate.main(["cards", "release", "--why", "the speed changes are in", "--project", str(root)]) == 0, said(capsys)
     assert cards_ledger.read(root)["release"]["lead"] == lead.name
-    kind, text = cards_run.step(root, host())
+    runner = node.member("the-card-runner", model="", harness=cards_keep.HARNESS)
+    kind, text = cards_run.step(root, host(session=lambda _release, _root: node.session(runner)))
     assert kind == "launched", (text, said(capsys))
-    [name] = agent_names(node, lead)
+    [name] = agent_names(node, runner)
     rec = store.load(name)
-    assert (rec.lead, rec.card, rec.memory, rec.branch) == (lead.name, "junk-card", True, f"delegate/{name}")
+    assert (rec.lead, rec.card, rec.memory, rec.branch) == (runner.name, "junk-card", True, f"delegate/{name}")
     assert "junk.txt is listed by no other file" in rec.message() and rec.message().startswith(f"You are {name}.")
     assert "git commands that write are refused in your sandbox" in rec.message() and "the launcher commits the files" in rec.message()
-    asked = answering(node, lead, name, "the root one")
+    asked = answering(node, runner, name, lambda: delegate.main(["cards", "answer", "junk-card", "--why", "the root one", "--project", str(root)]))
     status = delegate_run.run(name)
     asked.join(30)
     asked.done.set()
     row = store.result(name)
     assert status == 0, row
     answer = row["text"]
-    assert CANNED in answer and f"{lead.name} answered:" in answer and "the root one" in answer
+    assert CANNED in answer and f"{runner.name} answered:" in answer and "the root one" in answer, "a lead's answer, sent by the runner's session"
     for tool in ("lead_ask", "lead_note", "lead_recall", "lead_remember"):
         assert tool in answer.split("offered=")[1].split(" | ")[0]
     assert "junk.txt is listed by no other file" in answer.split("recalled=")[1].split(" | proposed=")[0]
     assert "saved only if your lead's review accepts" in answer.split("proposed=")[1].split(" | ")[0]
     assert "the root module is at the top" not in remembered(root), "nothing is saved before the lead accepts"
-    told = [(e.fields.get("type"), e.fields.get("subject", "")) for e in node.session(lead).read(inbox=True, limit=100).entries
+    told = [(e.fields.get("type"), e.fields.get("subject", "")) for e in node.session(runner).read(inbox=True, limit=100).entries
             if e.sender == name]
     assert ("question", "question") in told and ("handoff", "delegate done (review waiting)") in told, told
     said(capsys)

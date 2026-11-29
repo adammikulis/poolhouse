@@ -16,7 +16,7 @@ from pathlib import Path
 
 from poolhouse.isolation import places
 
-__all__ = ["ENVIRONMENT_LINKS", "folders", "main_checkout", "note", "sources"]
+__all__ = ["ENVIRONMENT_LINKS", "PYTHON", "folders", "main_checkout", "note", "sources"]
 
 PYTHON = (".venv", "venv")
 NODE = ("node_modules",)

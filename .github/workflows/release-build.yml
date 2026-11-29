@@ -108,7 +108,8 @@ jobs:
       # The headless binary is the daemon and page the window runs as its sidecar.
       - name: a browser to drive the page
         run: |
-          python -m pip install playwright
+          # smoke.py asks for its sign-in ticket as the launcher does, which imports these two
+          python -m pip install playwright psutil cryptography
           python -m playwright install --with-deps chromium
       - name: it starts and serves the interface
         if: runner.os != 'Windows'
@@ -126,6 +127,8 @@ jobs:
           curl -sf http://127.0.0.1:8899/health
       - name: a person sets it up and opens every screen
         if: runner.os != 'Windows'
+        env:
+          PYTHONPATH: src
         run: >-
           python packaging/smoke.py http://127.0.0.1:8899
           --screenshot dist/smoke.png

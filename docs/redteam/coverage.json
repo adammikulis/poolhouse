@@ -1,7 +1,7 @@
 {
- "surfaces": 916,
+ "surfaces": 922,
  "by_status": {
-  "covered": 594,
+  "covered": 600,
   "partial": 178,
   "uncovered": 51,
   "n/a": 93,
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 59,
+   "covered": 60,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 106,
+   "covered": 111,
    "partial": 71,
    "uncovered": 0,
    "n/a": 3,
@@ -3961,18 +3961,21 @@
    "note": "install and rollback refuse any agent marker or missing terminal before reading the manifest; an expired, replayed, other-device, tampered or redirected manifest writes nothing"
   },
   {
-   "id": "human:fleet/launch_open.py:_open",
+   "id": "human:fleet/launch_open.py:ticket_url",
    "kind": "human",
-   "source": "fleet/launch_open.py:_open",
+   "source": "fleet/launch_open.py:ticket_url",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
    "tests": [
+    "tests/test_redteam_agent_page_ticket.py::test_a_launcher_path_hands_an_agent_the_bare_address_and_anyone_else_a_ticket",
+    "tests/test_redteam_agent_page_ticket.py::test_no_ticket_is_asked_of_the_daemon_for_a_marked_or_confined_process",
+    "tests/test_redteam_agent_page_ticket.py::test_the_bundle_smoke_walk_signs_in_no_agent",
     "tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
     "tests/test_redteam_person_session.py::test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address",
     "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"
    ],
-   "note": "A process an agent started and a process with no terminal get no ticket from a live daemon; a person at a terminal gets an address that signs in once"
+   "note": "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
   },
   {
    "id": "human:fleet/launch_secret.py:_private_directory",
@@ -4263,6 +4266,21 @@
    "id": "human:runtime_cli.py:_gated",
    "kind": "human",
    "source": "runtime_cli.py:_gated",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:runtime_cli.py:_repair_checkout_environments",
+   "kind": "human",
+   "source": "runtime_cli.py:_repair_checkout_environments",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -10799,6 +10817,56 @@
    "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
   },
   {
+   "id": "spawn:cards_keep.py:code",
+   "kind": "spawn",
+   "source": "cards_keep.py:code",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"
+   ],
+   "note": "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
+  },
+  {
+   "id": "spawn:cards_keep.py:reexec",
+   "kind": "spawn",
+   "source": "cards_keep.py:reexec",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"
+   ],
+   "note": "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
+  },
+  {
+   "id": "spawn:cards_land.py:run",
+   "kind": "spawn",
+   "source": "cards_land.py:run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
+    "tests/test_cards_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"
+   ],
+   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
+  },
+  {
+   "id": "spawn:cards_run.py:landed_as",
+   "kind": "spawn",
+   "source": "cards_run.py:landed_as",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
+    "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
+   ],
+   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+  },
+  {
    "id": "spawn:coordination/docker.py:Docker.call",
    "kind": "spawn",
    "source": "coordination/docker.py:Docker.call",
@@ -11971,6 +12039,20 @@
    "id": "spawn:net/scanners.py:WindowsDefender.scan",
    "kind": "spawn",
    "source": "net/scanners.py:WindowsDefender.scan",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_redteam.py",
+    "tests/test_pdf_engine.py",
+    "tests/test_net_scan.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "spawn:net/uvinstall.py:_runs",
+   "kind": "spawn",
+   "source": "net/uvinstall.py:_runs",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",

@@ -204,6 +204,9 @@ class _Server(socketserver.ThreadingTCPServer):
             return {"ok": True, **self.broker.snapshot(), "runtime": self.runtime}
         if op == "stop":
             return {"ok": True, **self.broker.stop(int(body["port"]), force=bool(body.get("force")))}
+        if op == "forget":
+            self.broker.forget(int(body["port"]), body.get("server_pid"))
+            return {"ok": True}
         if op in {"claim", "unclaim"} and (self.closing.is_set() or (connected is not None and not connected())):
             raise RuntimeError("The broker request is not owned by a connected process.")
         if op == "claim":
@@ -649,6 +652,11 @@ def status(*, start: bool = False) -> dict[str, Any]:
 def stop(port: int, *, force: bool = False) -> dict[str, Any]:
     """Stop the server on ``port``; refused while it is held, unless ``force``."""
     return call("stop", start=False, port=port, force=force)
+
+
+def forget(port: int, server_pid: int | None) -> None:
+    """Have the broker drop its copy of the record of a server that has ended, so it does not write it back."""
+    call("forget", start=False, port=port, server_pid=server_pid)
 
 
 def claim(name: str, info: dict[str, Any], *, timeout: float | None = 0.0) -> dict[str, Any]:

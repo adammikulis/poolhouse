@@ -143,6 +143,25 @@ def test_a_lease_queues_when_memory_is_short_and_starts_when_it_frees(
     assert [h.status for h in holding.holds() if "second" in h.model] == ["ready"]
 
 
+def test_down_withdraws_a_queued_lease_at_once_and_a_grant_that_still_comes_is_let_go(tmp_path, machine, capsys):
+    first, second = gguf(tmp_path, "first.gguf", 900), gguf(tmp_path, "second.gguf", 900)
+    assert up(capsys, first, "--json")[0] == 0
+    machine.free = 1200 * MIB
+    assert up(capsys, second, "--no-wait")[0] == 0
+    assert [h.status for h in holding.holds() if "second" in h.model] == ["queued"]
+    began = time.monotonic()
+    assert cli.main(["down", "second"]) == 0
+    assert [h.model for h in holding.holds()] == [first] and time.monotonic() - began < 10
+    assert cli.main(["down", "first"]) == 0
+    machine.free = 65536 * MIB   # this broker runs in this process, which lives on: its grant of the withdrawn ask arrives
+    broker = ops.manager_for().broker
+    deadline = time.monotonic() + 30
+    while (seen := broker.snapshot())["queue"] or seen["servers"]:
+        assert time.monotonic() < deadline, seen
+        time.sleep(0.2)
+    assert holding.holds() == []
+
+
 def test_down_leaves_a_server_another_lease_still_holds(tmp_path, machine, capsys):
     model = gguf(tmp_path, "shared.gguf")
     held = json.loads(up(capsys, model, "--json")[1])
