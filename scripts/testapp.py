@@ -32,7 +32,7 @@ def needed(root, files, facts=None):
 
 def regular(path):
     try:
-        return (not any(item.is_symlink() for item in (path, *path.parents))
+        return (not any(item.is_symlink() or item.is_junction() for item in (path, *path.parents))
                 and stat.S_ISREG(path.lstat().st_mode) and path.lstat().st_nlink == 1)
     except FileNotFoundError:
         return False
@@ -58,15 +58,17 @@ def run(argv, work, environment):
     return stdout
 
 
-def executable(output, target):
+def executable(output, target, staged):
     for line in output.splitlines():
         row = json.loads(line)
         spec = row.get('target', {})
         if (row.get('reason') == 'compiler-artifact' and spec.get('name') == 'poolhouse-app'
                 and spec.get('kind') == ['bin'] and row.get('profile', {}).get('test') is True
-                and row.get('package_id', '').rsplit('#', 1)[-1].startswith('poolhouse-app@')):
+                and row.get('package_id', '').rsplit('#', 1)[-1].startswith('poolhouse-app@')
+                and row.get('manifest_path') == str(staged / 'src-tauri' / 'Cargo.toml')
+                and spec.get('src_path') == str(staged / 'src-tauri' / 'src' / 'main.rs')):
             path = Path(row.get('executable') or '')
-            if (path.is_absolute() and path.parent == target / 'debug' / 'deps'
+            if (path.is_absolute() and path.is_relative_to(target / 'debug') and '..' not in path.parts
                     and path.name.startswith('poolhouse_app-') and regular(path)):
                 return path
     raise testnode.BuildError('Cargo did not produce the expected native app test executable')
@@ -103,7 +105,7 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
             testnode.fetch(testnode.tool('cargo'), build.staged, environment)
             argv = [testnode.tool('cargo'), 'test', '--no-run', '--locked', '--offline',
                     '-p', 'poolhouse-app', '--bin', 'poolhouse-app', '--message-format=json']
-            made = executable(run(argv, build.staged, environment), build.target)
+            made = executable(run(argv, build.staged, environment), build.target, build.staged)
             with writing(binary) as staged, made.open('rb') as source:
                 with staged.open('wb') as destination:
                     shutil.copyfileobj(source, destination)
