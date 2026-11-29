@@ -34,18 +34,30 @@ request (the repository is public) and sets the `lead-review` commit status on t
 gh pr merge <PR> --merge --delete-branch --match-head-commit <SHA>
 ```
 
-The guard (`poolhouse.workspace.release_check`) allows an agent that exact command, alone on its line, when the pull
-request targets the development branch, its head is `<SHA>` and the `lead-review` status there passed. No agent skips a
+The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that exact command, alone on its line, when the
+pull request targets the development branch. It asks `gh` for that branch and nothing else, with the standard library, so
+it works under whatever Python runs the hook. The review and the checks are GitHub's to require: the development branch's
+rule asks for a pull request and the `gates`, `privacy`, `licenses` and `lead-review` checks (`scripts/dev-branch-rule`
+applies it, to the branch it names), and `--match-head-commit` makes GitHub refuse a head that moved. No agent skips a
 required check: `gh pr merge --admin` and a write to the merge API are refused. Any other
 `gh pr merge`, a pull request into another branch and one `gh` cannot read keep the rule for `main`: a standing
-independent `land-review` accept of the checkout's commit and a clean checkout. If `gh` reports that it could not delete
+independent `land-review` accept of the checkout's commit and a clean checkout; where `gh` could not read the pull
+request, the refusal gives its error. If `gh` reports that it could not delete
 the local branch because a worktree holds it, the merge is done: run `scripts/worktrees sweep`, then the same command again.
 
 **What the status is not.** Every agent uses the owner's GitHub sign-in, so GitHub cannot take a formal approval and
 nothing there stops an agent from setting a status by hand, which the process forbids; the authors are the names the
-description gives. `lead-review` records the process. It is
-not a security boundary. The attack pass (docs/agent-policy.md, "Attack first") stays advice, and an author still runs its
-own checks.
+description gives. The same sign-in administers the repository, and the rule lets an administrator bypass it while
+merging a pull request; the guard refuses `--admin`, the flag `gh` asks for to do that. `lead-review` records the
+process. It is not a security boundary. The attack pass (docs/agent-policy.md, "Attack first") stays advice, and an author
+still runs its own checks.
+
+## The guards' Python
+
+A hook starts under whatever `python3` its `PATH` finds. What needs the package's dependencies (the release check, and
+the push hook's search for a harness above it) runs under that interpreter when it has them, else under the installed
+runtime's (`scripts/hooks/hook_python.py`). With neither, a push of `main` or a merge that needs the release check is
+refused, and the refusal names the interpreter, the modules it lacks and where a runtime was looked for.
 
 ## The push hook
 
@@ -67,7 +79,7 @@ plan's native proof requirements remain separate.
 
 `land-review` is the `poolhouse-workspace` command for the board's `landing` entries (docs/node.md, "Landing reviews");
 `device-trust` names the devices whose `task` and `grant` entries this device counts. A merge into `main` asks for a
-standing accept on the board; a merge into development asks for the pull request's `lead-review` status. The
+standing accept on the board; for a merge into development GitHub asks for the pull request's `lead-review` status. The
 runtime deployment of a commit that is not yet on the development branch (`runtime_unmerged.py`) asks for a standing accept of
 that exact commit from a reviewer other than the lead that deploys it.
 

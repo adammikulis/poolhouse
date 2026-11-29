@@ -160,7 +160,7 @@ def unchanged(row: Proc) -> bool:
 def stop(pid: int) -> bool:
     """Send SIGTERM to the process ``pid``, and to its process group when it leads one; whether the process was signalled."""
     try:
-        if os.getpgid(pid) == pid:
+        if hasattr(os, "getpgid") and os.getpgid(pid) == pid:   # Windows has no process group to lead: there the process alone is ended
             os.killpg(pid, signal.SIGTERM)
         else:
             os.kill(pid, signal.SIGTERM)

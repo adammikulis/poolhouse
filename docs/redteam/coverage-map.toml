@@ -1311,7 +1311,7 @@ note = "Poolhouse.app is built, signed and launched with argv lists only (codesi
 match = ["spawn:worktreerules.py:*"]
 status = "covered"
 tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"]
-note = "git is run with argv only; the paths come from a tool call and are one argument each"
+note = "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
 
 [[group]]
 match = ["spawn:activity/gate.py:tree_hash", "spawn:activity/gate.py:_seed_index"]

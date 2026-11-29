@@ -418,6 +418,11 @@ def test_the_primary_still_refuses_any_other_restore_or_checkout(repo, command):
     assert worktreerules.bash_refusal(command, str(primary))
 
 
+def test_a_worktree_listing_git_cannot_give_is_refused_with_gits_own_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(worktreerules, "checkouts", lambda _: (tmp_path, tmp_path))
+    assert "not a git repository" in worktreerules.worktree_refusal(tmp_path / "task", tmp_path)
+
+
 def test_a_restore_in_the_guarded_hook_is_allowed_for_a_published_file(repo):
     primary = _published(repo)
     assert bash("git restore -- a.py", primary) == ALLOWED
