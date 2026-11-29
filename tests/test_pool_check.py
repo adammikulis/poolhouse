@@ -11,6 +11,7 @@ import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pool_check import dock, rig
@@ -35,18 +36,23 @@ def test_pool_check_uses_temporary_state_even_when_roots_are_inherited(tmp_path,
     monkeypatch.setenv("POOLHOUSE_HOME", str(account))
     monkeypatch.setenv("POOLHOUSE_CACHE", str(account / "cache"))
     monkeypatch.setenv("POOLHOUSE_JOBS_HOME", str(account / "jobs"))
+    monkeypatch.setenv("POOLHOUSE_TRAIN_HOME", str(account / "train"))
 
     def check():
         seen.update(os.environ)
         return 0
 
     monkeypatch.setattr(rig, "main", check)
-    with pytest.raises(SystemExit) as result:
+    original = dict(os.environ)
+    with patch.dict(os.environ, clear=True), pytest.raises(SystemExit) as result:
+        os.environ.update(original)
         runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert dict(os.environ) == original
     assert result.value.code == 0
     scratch = Path(seen["POOLHOUSE_HOME"])
     assert scratch != account and Path(seen["POOLHOUSE_CACHE"]).is_relative_to(scratch)
     assert "POOLHOUSE_JOBS_HOME" not in seen
+    assert "POOLHOUSE_TRAIN_HOME" not in seen
     assert not scratch.exists() and not account.exists()
 
 
