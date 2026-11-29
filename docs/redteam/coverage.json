@@ -1784,9 +1784,9 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
-   "id": "egress:fleet/launch_open.py:ticket_url",
+   "id": "egress:fleet/launch_open.py:_issue",
    "kind": "egress",
-   "source": "fleet/launch_open.py:ticket_url",
+   "source": "fleet/launch_open.py:_issue",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
@@ -11346,6 +11346,19 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:fleet/launch_open.py:_open_in_owners_browser",
+   "kind": "spawn",
+   "source": "fleet/launch_open.py:_open_in_owners_browser",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_open_for_an_agent.py::test_an_agents_open_signs_the_owners_browser_in_and_tells_the_agent_only_the_bare_address",
+    "tests/test_open_for_an_agent.py::test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket"
+   ],
+   "note": "the fixed system opener with the ticket address as its one argument; BROWSER and proxy variables do not choose where it goes, and no output or error carries it"
   },
   {
    "id": "spawn:fleet/managed_compute.py:report",

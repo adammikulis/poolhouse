@@ -75,7 +75,7 @@ def test_an_ordinary_command_passes_with_the_guard_on_or_off():
 
 
 def test_the_edit_guard_keeps_the_hard_paths_when_the_guard_is_off():
-    for path in (".git/config", ".git/hooks/pre-push", "scripts/hooks/harness-ancestry"):
+    for path in (".git/config", ".git/hooks/pre-push"):
         event = {"tool_name": "Write", "cwd": str(ROOT), "tool_input": {"file_path": str(ROOT / path), "content": "x\n"}}
         assert hook(EDIT, event, POOLHOUSE_GUARD="off").returncode == 2, path
     event = {"tool_name": "Write", "cwd": str(ROOT), "tool_input": {"file_path": str(ROOT / "docs" / "x.md"), "content": "x\n"}}

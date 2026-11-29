@@ -43,14 +43,15 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
 - **A session whose shells hold no such line** (it began before the line was added, or the harness offered no environment file)
   runs a subagent's commands as the session that started it: what they write, claim or commit is recorded under that session,
   and the hook says so beside a command that acts as a session, with the `--agent` flag that makes a `poolhouse-workspace`
-  command the subagent's own. Only a review verdict is refused. A session's shells read the line when it starts, resumes or is
-  cleared, which lifts the refusal. Compacting is not counted: a line added then counts only once a shell has run it.
+  command the subagent's own. Only a review verdict is refused, and the refusal prints the text that names the subagent's
+  shell: the command with that in front runs at once, with nothing asked of the session. A session's shells read the line when
+  it starts, resumes or is cleared. Compacting is not counted: a line added then counts only once a shell has run it.
 - **A session already running when the line arrives** is given it without a restart: the `SubagentStart` hook appends it to the
   session's environment file when no file holds it. Claude Code 2.1.332 gives that hook no `CLAUDE_ENV_FILE` and caches what it
   read, so the line cannot reach a shell at once: it reads the files again after a `SessionStart`, `Setup`, `CwdChanged` or
   `FileChanged` hook, a change of session, or a command of the session's own shell that ends in another directory (read from the
-  program's code, not tried live). No hook can cause one of these without changing a command, so the Bash hook asks the session
-  once to run `cd docs`, and the refusal tells a helper to ask for it.
+  program's code, not tried live). No hook can cause one of these without changing a command, so the Bash hook tells the session
+  once that `cd docs` names its helpers' shells from then on; no helper waits for it.
 - The file's exports of the session's name and id apply only where `POOLHOUSE_SUBAGENT` is unset, so a file that holds two
   different lines cannot hand them back to a helper's shell.
 - A review verdict is refused to a subagent there in two places. The hook reads the command's text

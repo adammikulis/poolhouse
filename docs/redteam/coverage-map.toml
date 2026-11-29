@@ -598,7 +598,15 @@ count = 2
 note = "Actual Fleet sockets give a ticket only to a request carrying the daemon's launch secret with no browser Origin, or to a credentialed session; wrong secrets back off, tickets are capped, spent once, expire, and an uncredentialed session cannot hand one out"
 
 [[group]]
-match = ["egress:fleet/launch_open.py:ticket_url"]
+match = ["spawn:fleet/launch_open.py:_open_in_owners_browser"]
+status = "covered"
+count = 1
+tests = ["tests/test_open_for_an_agent.py::test_an_agents_open_signs_the_owners_browser_in_and_tells_the_agent_only_the_bare_address",
+         "tests/test_open_for_an_agent.py::test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket"]
+note = "the fixed system opener with the ticket address as its one argument; BROWSER and proxy variables do not choose where it goes, and no output or error carries it"
+
+[[group]]
+match = ["egress:fleet/launch_open.py:_issue"]
 status = "covered"
 tests = ["tests/test_launch_secret.py::test_a_daemon_that_answers_badly_gives_the_window_the_bare_page",
          "tests/test_launch_secret.py::test_a_redirected_or_shared_secret_is_never_read_or_written"]
