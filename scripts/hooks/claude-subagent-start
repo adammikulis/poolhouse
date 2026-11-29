@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import child_watch
+import hook_python
 import rules_loader
 import subagent_records
 import tree_watch
@@ -96,6 +97,7 @@ def workspace_brief(event: dict) -> str:
 
 
 def main() -> int:
+    hook_python.ensure("SubagentStart")
     event = workspace_hook.event("SubagentStart")
     if event is None:
         return 0

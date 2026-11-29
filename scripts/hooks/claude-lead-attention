@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_python
 import hook_state
 import workspace_hook
 
@@ -129,6 +130,7 @@ def check(event: dict, session: str) -> None:
 
 
 def main(argv: list[str]) -> int:
+    hook_python.ensure("Attention")
     event = workspace_hook.event("Attention")
     if event is None or event.get("agent_id"):
         return 0

@@ -17,9 +17,11 @@ import sys
 
 import milestones
 import tool_count
+import hook_python
 
 
 def main() -> int:
+    hook_python.ensure("PostToolUse")
     try:
         event = json.load(sys.stdin)
         agent = str(event.get("agent_id") or "") if isinstance(event, dict) else ""

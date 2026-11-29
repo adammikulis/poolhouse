@@ -11,6 +11,7 @@ value a later Claude Code adds keep the registration: a registration kept in err
 from __future__ import annotations
 
 import hook_failures
+import hook_python
 import hook_state
 import workspace_hook
 
@@ -20,6 +21,7 @@ RETIRE_S = 10.0
 
 
 def main() -> int:
+    hook_python.ensure("SessionEnd")
     event = workspace_hook.event("SessionEnd")
     if event is None or event.get("agent_id") or event.get("reason") not in EXITS:
         return 0

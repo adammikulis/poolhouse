@@ -6,11 +6,20 @@ from __future__ import annotations
 import json
 import os
 
+import hook_python
 import tree_watch
 import workspace_hook
 
 
+def line_only() -> None:
+    """What the hook does without the package's dependencies: give each shell of the session the line that names its caller."""
+    event = workspace_hook.event("SessionStart")
+    if event is not None:
+        workspace_hook.persist_line(event)
+
+
 def main() -> int:
+    hook_python.ensure("SessionStart", line_only)
     event = workspace_hook.event("SessionStart")
     if event is None:
         return 0
