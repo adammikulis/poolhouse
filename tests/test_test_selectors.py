@@ -32,6 +32,15 @@ def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch)
     assert module.main() == 0
 
 
+def test_tree_hash_does_not_import_the_callers_sitecustomize(monkeypatch, tmp_path):
+    module = runner()
+    marker = tmp_path / 'executed'
+    (tmp_path / 'sitecustomize.py').write_text(f'open({str(marker)!r}, "w").write("ran")\n')
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    module.tree_hash(tmp_path)
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize('path', ['tests/no-such-file.py', 'tests/no-such-directory',
                                   'tests/no-such-file.py::test_missing'])
 def test_missing_explicit_path_is_rejected_before_broker(path):

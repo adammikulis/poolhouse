@@ -99,7 +99,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def tree_hash(root: Path) -> str:
     code = ('import sys; sys.path.insert(0, sys.argv[1]); '
             'from poolhouse.activity.gate import tree_hash; print(tree_hash(sys.argv[2]))')
-    result = testprocess.run([sys.executable, '-c', code, str(Path(__file__).resolve().parent.parent / 'src'), str(root)])
+    with tempfile.TemporaryDirectory(prefix='poolhouse-test-tree-') as directory:
+        result = testprocess.run([sys.executable, '-I', '-c', code, str(Path(__file__).resolve().parent.parent / 'src'), str(root)],
+                                 cwd=directory)
     return result.stdout.strip() if result.returncode == 0 else ''
 
 
