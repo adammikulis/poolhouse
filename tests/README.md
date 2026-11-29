@@ -23,10 +23,13 @@ checks and background suites, including the Linux run on the WSL device.
 | `fast` | every test not marked `slow` or `heavy`, and not the four that import mlx while collecting | when broader affected coverage is justified |
 | `full` | every test not marked `slow` | a person's terminal; an agent is refused (GitHub runs the suite) |
 | `slow` | only the tests marked `slow` | after touching packaging, the page or the fleet |
+| `changed` | the test files your change reaches (`scripts/affected.py`'s rules), run as `all` | what a worker runs; `--brief` for the choice alone, `--why` for the rule per file |
 | `all` | everything, `--slow` included | CI, or explicit affected selectors (an agent: 1 to 30 files) |
 
 ```sh
-scripts/test quick --explain      # which file selects which test file; runs nothing
+scripts/test changed            # a worker: the files your change reaches, chosen and run in one command
+scripts/test changed --why      # the same choice, one file a line with the rule that named it; runs nothing
+scripts/test quick --explain    # the main agent: which file selects which test file; runs nothing
 scripts/test fast -n 2            # while a bench has the GPU
 scripts/test all tests/<affected-file>.py -n 1   # brokered sequential reproduction
 scripts/test full --durations=0 --durations-min=1.8    # a person's terminal: timing of the whole suite
@@ -51,7 +54,12 @@ benchmarks; do not reserve a fixed worker pool or bypass shared admission.
 ### How `quick` chooses
 
 The main agent owns `quick`, including cold-map recording and fallbacks that can start full
-runs. Workers use explicit affected selectors for their own changes.
+runs. Workers run `scripts/test changed`, which names the files their change reaches by the same rules as the push
+hook and runs them, and may name explicit files with `scripts/test all` for a reproduction. It diffs against the
+merge-base with the development branch (`--base SIDE` for another side), places every changed path with
+`scripts/affected.py`'s import-graph rules, and runs the placed test files as the `all` tier: a clean tree runs
+nothing, and a change no rule places or that reaches more test files than a run may name takes the whole tier in a
+person's terminal and is refused to an agent, which then names its files with `scripts/test all`.
 
 It diffs the working tree against the merge-base with `0.2dev` (`--base` to change it), then
 takes the union of two selections:

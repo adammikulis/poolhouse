@@ -9,7 +9,9 @@ everything; where a rule is unsure it selects more.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
+import os
 import re
 import subprocess
 from collections.abc import Mapping
@@ -23,6 +25,10 @@ LISTERS = ("glob(", "iterdir(", "listdir(", "scandir(", "os.walk(", "ls-files")
 GENERATED = {"docs/redteam/coverage.json": "scripts/redteam_coverage.py",
              "docs/commands.md": "scripts/reference"}
 BUDGETS = "budgets.json"
+UNKNOWN = object()
+"""Means `parse` names no folder of its own and asks the repository for one."""
+_UNWRITABLE: set[str] = set()
+"""The cache folders this process could not write; it stops asking them, since a parse is cheap to do again."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,13 @@ class Source:
     consts: frozenset[str] = field(default_factory=frozenset)
     blob: str = ""
     parsed: bool = False
+    ends: frozenset[str] = field(default_factory=frozenset)
+    """The last path component of each constant that holds a path, so `refers` can answer
+    `names a path ending in x` without calling `str.endswith` once per constant and name."""
+
+    def __post_init__(self) -> None:
+        if self.parsed and not self.blob:
+            object.__setattr__(self, "blob", "\n".join(sorted(self.consts)))
 
     def in_scripts_context(self) -> bool:
         """True when a bare name in this file can be a script: it lives in scripts/, holds the
@@ -48,8 +61,43 @@ class Source:
         return self.parsed and "scripts" in self.blob and any(x in self.text for x in LISTERS)
 
 
-def parse(rel: str, text: str) -> Source:
-    """The imports and string constants of ``text`` when it is Python, else the text alone."""
+def parse(rel: str, text: str, folder: Path | None = UNKNOWN) -> Source:
+    """The imports and string constants of ``text`` when it is Python, else the text alone.
+
+    The parse is kept in one file beside the objects every worktree of the repository shares
+    (``folder``, or the repository ``text``'s tree is in), named by the source's text, so a scan of
+    an unchanged tree parses nothing again: it costs the tree's stat alone. A cache miss or a file
+    that cannot be written costs a parse, as ever.
+    """
+    digest = hashlib.blake2b(f"{MEMO_VERSION}\0{rel}\0{text}".encode(), digest_size=16).hexdigest()
+    place = (folder if folder is not UNKNOWN else memo_folder()) / digest
+    if str(place.parent) not in _UNWRITABLE:
+        try:
+            return _restored(place.read_text(encoding="utf-8"), rel, text)
+        except (OSError, ValueError):    # missing, unreadable or of an older shape: parse it again
+            pass
+    source = _parse(rel, text)
+    if str(place.parent) not in _UNWRITABLE:
+        _keep(place, source)
+    return source
+
+
+def _restored(body: str, rel: str, text: str) -> Source:
+    """A ``Source`` from one parse's saved body; anything unreadable or of another shape raises, so the parse runs again."""
+    found = json.loads(body)
+    if not (isinstance(found, list) and len(found) == 3 and isinstance(found[0], list) and isinstance(found[1], list)):
+        raise ValueError("not a stored parse")
+    segments, consts, parsed = found
+    return Source(rel, text, frozenset(segments), frozenset(consts), "\n".join(consts), bool(parsed),
+                  _ends(consts))
+
+
+def _ends(consts) -> frozenset[str]:
+    """The last path component of every constant that spells a path."""
+    return frozenset(value.rpartition("/")[2] for value in consts if "/" in value)
+
+
+def _parse(rel: str, text: str) -> Source:
     src = Source(rel, text)
     try:
         tree = ast.parse(text)
@@ -69,12 +117,73 @@ def parse(rel: str, text: str) -> Source:
             segments.update(alias.name for alias in node.names)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose:
             consts.add(node.value)
-    return Source(rel, text, frozenset(segments), frozenset(consts), "\n".join(sorted(consts)), True)
+    return Source(rel, text, frozenset(segments), frozenset(consts), "\n".join(consts), True, _ends(consts))
+
+
+def _keep(place: Path, source: Source) -> None:
+    try:
+        place.parent.mkdir(parents=True, exist_ok=True)
+        body = json.dumps([sorted(source.segments), sorted(source.consts), source.parsed])
+        scratch = place.with_name(f"{place.name}.{os.getpid()}")
+        scratch.write_text(body, encoding="utf-8")
+        scratch.replace(place)
+    except OSError:
+        _drop(place.parent)
+        return
+    _prune_when_full(place.parent)
+
+
+def _drop(folder: Path) -> None:
+    """Forget a shared cache this process cannot write, for as long as it lives: a parse is cheap to do again."""
+    _UNWRITABLE.add(str(folder))
+
+
+def _prune_when_full(folder: Path) -> None:
+    """Prune once the shared folder grows past ``MEMO_FILES`` - not on every write, which for a tree's own
+    parses (its size is under the limit) would cost the folder's listing per parse."""
+    try:
+        if sum(1 for _ in folder.iterdir()) <= MEMO_FILES:
+            return
+    except OSError:
+        return
+    _prune(folder)
+
+
+def _prune(folder: Path) -> None:
+    """Leave only the newest ``MEMO_FILES`` parses: a tree's own parses are its size, and a worktree that moved on leaves its old ones."""
+    try:
+        found = sorted(folder.iterdir(), key=lambda path: path.stat().st_mtime_ns)
+    except OSError:
+        return
+    for path in found[:-MEMO_FILES]:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
+MEMO_VERSION = "rules-parse-1"
+MEMO_FILES = 20_000
+"""Most parse files to keep in the shared folder: past it the oldest are pruned, so a cache of one tree's parses stays one tree's size."""
+_MEMO_FOLDERS: dict[str, Path] = {}
+
+
+def memo_folder(root: Path | None = None) -> Path:
+    """Where parses are kept: a directory of the repository ``root`` (the working directory's) shares; a folder of its own when it is no repository."""
+    key = str(Path(root or Path.cwd()).resolve())
+    if key not in _MEMO_FOLDERS:
+        done = subprocess.run(["git", "-C", key, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                              capture_output=True, text=True, check=False)
+        _MEMO_FOLDERS[key] = (Path(done.stdout.strip()) / "affected-rules"
+                              if done.returncode == 0 and done.stdout.strip()
+                              else Path(key) / ".affected-rules")
+    return _MEMO_FOLDERS[key]
 
 
 def corpus(root: Path) -> dict[str, Source]:
     """Every script, tests Python file and source module, scanned."""
     out: dict[str, Source] = {}
+    folder = memo_folder(root)
     for top, pattern in (("scripts", "*"), ("tests", "*.py"), ("src", "*.py")):
         for path in sorted((root / top).rglob(pattern)):
             if not path.is_file() or SKIP & set(path.parts) or path.stat().st_size > LIMIT:
@@ -84,7 +193,7 @@ def corpus(root: Path) -> dict[str, Source]:
             except (UnicodeDecodeError, OSError):
                 continue
             rel = path.relative_to(root).as_posix()
-            out[rel] = parse(rel, text)
+            out[rel] = parse(rel, text, folder)
     return out
 
 
@@ -97,6 +206,10 @@ class Target:
     shell: re.Pattern
     names: set[str]
     stem: str | None
+    suffixes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        self.suffixes = tuple("/" + name for name in self.names)
 
 
 def target(rel: str) -> Target:
@@ -121,7 +234,7 @@ def refers(src: Source, tgt: Target) -> str:
         return f"imports {tgt.stem}"
     if tgt.path.search(src.blob if src.parsed else src.text):
         return f"names {tgt.rel}"
-    if any(c.endswith("/" + n) for c in src.consts for n in tgt.names):
+    if src.ends and any(const.endswith(end) for const in src.ends for end in tgt.suffixes):
         return f"names a path ending in {Path(tgt.rel).name}"
     if src.consts & tgt.names and src.in_scripts_context():
         return f"names {sorted(src.consts & tgt.names)[0]!r} in a string"

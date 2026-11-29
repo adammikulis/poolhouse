@@ -2,6 +2,9 @@
 """Run the test suite one tier at a time.
 
     scripts/test quick     only the tests a change reaches (needs pytest-testmon)
+    scripts/test changed   the test files your change reaches (`scripts/affected.py`'s rules), run as
+                           `all` - what a worker runs; `--brief` answers with the choice alone, `--why`
+                           with the choice and the rule that named each file
     scripts/test fast      every test not marked slow, gate or heavy
     scripts/test full      every test not marked slow or gate (the whole-tree scans run in `gate`)
     scripts/test slow      only the tests marked slow
@@ -64,6 +67,7 @@ import gaterun
 import gatescope
 import queue_doctor
 import testapp
+import testchanged
 import testcommand
 import testextras
 import testhistory
@@ -687,16 +691,20 @@ def followers_note(jobs: testjobs.Jobs, job: str) -> str:
 def build_node(files: list[str] | None = None) -> int:
     """Build the node binary the tests start, before anything is stamped, and name it for pytest; 4 when it cannot be built.
 
-    A selection of named files that cannot start a node builds nothing and asks cargo nothing.
+    A selection of named files that cannot start a node builds nothing and asks cargo nothing. The
+    two checks share the walk of the run's imports (`testapp._test_texts`), which costs the run's own
+    file and its conftests, and the file's text is read once for both.
     """
     try:
-        if testapp.needed(ROOT, files, testreuse_key.import_facts(reuse_store().folder)):
+        facts = testreuse_key.import_facts(reuse_store().folder)
+        texts = testapp._test_texts(ROOT, files, facts, testreuse_key)
+        if testapp.needed(ROOT, files, facts, texts=texts):
             os.environ[testapp.ENV] = str(testapp.ensure(ROOT, admit=lambda: testslots.lease(2, 1, label="app test build"),
                                                        say=lambda text: print(text, file=sys.stderr, flush=True)))
     except (testnode.BuildError, OSError, ValueError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 4
-    if files and not testnode.needed(ROOT, files, testreuse_key.import_facts(reuse_store().folder)):
+    if files and not testnode.needed(ROOT, files, texts=texts):
         return 0
     try:
         os.environ[testnode.ENV] = str(testnode.ensure(ROOT, admit=lambda: testslots.lease(2, 1, label="node build"),
@@ -715,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
+    parser.add_argument("tier", choices=["changed", *FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
     parser.add_argument("--allow-increase", action="store_true",
                         help="ratchet --update: record a higher time (refused for an agent)")
@@ -737,6 +745,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
+    if args.tier == "changed":
+        set_session(testboard.acting(), args.task)
+        if not os.environ.get("DEV_TEST_JOB"):
+            queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
+            testreap.reap_all(say=lambda text: print(text, file=sys.stderr, flush=True))
+        return testchanged.run(argv, ROOT, follow=lambda inner: follow(inner, args))
     if args.tier == "quick" and args.explain:
         return explain(args.base)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file

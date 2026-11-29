@@ -95,6 +95,10 @@ def selected(root: Path, dev: str, base: str, tip: str) -> tuple[list[str], list
     if picked.loose:
         notes.append(f"{len(picked.loose)} more test file(s) are reached only by a bare word in a string or a directory listing, "
                      "which CI runs")
+    notes.append("`scripts/test changed` selects the tests of your change from your diff and runs them in one command, so you never run the whole suite: "
+                 "it takes about a second to choose (`--brief` answers with the file names alone) and reuse makes an unchanged file free; "
+                 "each separate run pays its ~4 to 8 seconds of fixed startup again, so name every affected file in one command. "
+                 "Name the files yourself only when you know better than the rules.")
     if held := needing_a_model(root, sorted(files)):
         notes.append(f"{', '.join(held)} hold tests marked real_model, which need a served model under a lease; this check does not "
                      "run them, the gate and CI do")

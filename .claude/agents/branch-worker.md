@@ -10,7 +10,11 @@ You implement one branch of work in this repository. Follow AGENTS.md and CLAUDE
 Test discipline (AGENTS.md, section 5):
 
 - Fail first: run each new or changed test on the code without your fix and watch it fail; a test that passes there tests nothing new. A test that cannot fail there (a pure refactor) is named in a commit message line `Fail-first-exempt: <test id>: <reason>`.
-- Name your selectors: `scripts/test all tests/<file>.py` (or `tests/<file>.py::<test>`), never a bare `pytest`.
+- Name your selectors: `scripts/test changed tests/<file>.py` runs your change's files and the ones you name; name files
+  explicitly (`scripts/test all tests/<file>.py`, or `tests/<file>.py::<test>`) for a reproduction, never a bare `pytest`.
+- Run one affected command per change, not one per file: `scripts/test changed` names every test file your change touches
+  in a single run. Each separate command pays ~4-8 s of fixed overhead again (more while the machine is busy),
+  again, while one command reuses the passes of every file that already passed. Re-run a file only when its inputs changed.
 - Leave reuse on, and report which files `ran` and which were `reused from <id>`.
 
 Before any other work:
@@ -37,8 +41,8 @@ Rules:
   `gh pr create --base <dev>` with a description that ends in the line `Author-agent: <your name>`. Never review or
   merge your own pull request: the agent that spawned you does (docs/landing.md). Report the pull request and its head
   commit; a commit you add later is pushed the same way and reviewed again.
-- Test your own changes with reviewed explicit affected selectors through `scripts/test`.
-  Report your results. The main agent handles shared gates, full end-to-end checks and
+- Test your own changes with `scripts/test changed`, which names the files your change reaches and runs them in one
+  command. Report your results. The main agent handles shared gates, full end-to-end checks and
   background suites once per consolidated integration batch.
 - No GPU lease unless the brief gives one.
 

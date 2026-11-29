@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 from pathlib import Path
 
@@ -35,6 +36,10 @@ def toy(tmp_path):
     (root / "tests/test_plugin.py").write_text('pytest_plugins = ["serve_like"]\n\n\ndef test_a():\n    assert True\n')
     (root / "tests/test_annotated.py").write_text('pytest_plugins: list[str] = ["serve_like"]\n\n\ndef test_a():\n    assert True\n')
     (root / "tests/test_augmented.py").write_text('pytest_plugins = []\npytest_plugins += ["serve_like"]\n\n\ndef test_a():\n    assert True\n')
+    # A repository, like every checkout the runner builds for: its tree hash and parse cache need git.
+    for command in (("init", "-q"), ("config", "user.email", "test@example.com"), ("config", "user.name", "Test"),
+                    ("config", "commit.gpgsign", "false"), ("add", "-A"), ("commit", "-qm", "toy")):
+        subprocess.run(("git", "-C", str(root), *command), check=True, capture_output=True)
     return root
 
 
@@ -59,26 +64,31 @@ def test_a_selection_that_names_no_file_needs_the_node(toy):
     assert testnode.needed(toy, [])
 
 
-def runner_without_app_tests(monkeypatch):
-    """The runner with the native app side asked for nothing, so a test of the node build reads the node's selection alone."""
+def runner_without_app_tests(monkeypatch, toy):
+    """The runner with the native app side asked for nothing, so a test of the node build reads the node's selection alone.
+
+    The runner walks the selection's imports before either check runs, so the walk reads the toy
+    checkout: `build_node` answers for its own checkout, which a unit test points at the toy.
+    """
     runner = load_runner()
-    monkeypatch.setattr(runner.testapp, "needed", lambda root, files, facts=None: False)
+    monkeypatch.setattr(runner, "ROOT", toy)
+    monkeypatch.setattr(runner.testapp, "needed", lambda root, files, facts=None, texts=None: False)
     monkeypatch.setattr(runner.testapp, "ensure", lambda *a, **k: pytest.fail("asked for the app tests"))
     return runner
 
 
-def test_the_runner_asks_cargo_for_nothing_when_the_selection_needs_no_node(monkeypatch):
-    runner = runner_without_app_tests(monkeypatch)
+def test_the_runner_asks_cargo_for_nothing_when_the_selection_needs_no_node(monkeypatch, toy):
+    runner = runner_without_app_tests(monkeypatch, toy)
     monkeypatch.setattr(runner.testnode, "ensure", lambda *a, **k: pytest.fail("asked for the node"))
-    monkeypatch.setattr(runner.testnode, "needed", lambda root, files, facts: False)
+    monkeypatch.setattr(runner.testnode, "needed", lambda root, files, facts=None, texts=None: False)
     assert runner.build_node(["tests/test_plain.py"]) == 0
 
 
-def test_the_runner_builds_the_node_when_the_selection_needs_it(monkeypatch, tmp_path):
-    runner = runner_without_app_tests(monkeypatch)
+def test_the_runner_builds_the_node_when_the_selection_needs_it(monkeypatch, tmp_path, toy):
+    runner = runner_without_app_tests(monkeypatch, toy)
     built = []
     monkeypatch.setattr(runner.testnode, "ensure", lambda *a, **k: built.append(1) or Path(tmp_path / "node"))
-    monkeypatch.setattr(runner.testnode, "needed", lambda root, files, facts: True)
+    monkeypatch.setattr(runner.testnode, "needed", lambda root, files, facts=None, texts=None: True)
     assert runner.build_node(["tests/test_direct.py"]) == 0 and built
 
 

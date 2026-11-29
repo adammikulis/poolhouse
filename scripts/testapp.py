@@ -20,14 +20,23 @@ from poolhouse.platform import start_process, terminate_process_group
 ENV = 'DEV_TEST_APP_TESTS'
 
 
-def needed(root, files, facts=None):
+def needed(root, files, facts=None, texts=None):
     if not files:
         return True
     import testreuse_key as keys
+    names = texts if texts is not None else _test_texts(root, files, facts, keys)
+    return names is None or any(ENV in keys.text_of(root / name) for name in names)
+
+
+def _test_texts(root, files, facts, keys):
+    """The names under ``tests/`` the run of ``files`` loads - its own file, its conftests and what they import;
+    None when no file is named, which is the whole suite. A file's text is read once, as both checks need it."""
+    if not files:
+        return None
     closures = keys.Closures(root, facts)
     names = {*closures.closure(files)[0], *(c for f in files for c in keys.conftests(root, f))}
     closures.save()
-    return any(ENV in keys.text_of(root / name) for name in names if name.startswith('tests/'))
+    return [name for name in names if name.startswith("tests/")]
 
 
 def regular(path):

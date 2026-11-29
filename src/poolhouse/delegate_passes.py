@@ -86,7 +86,9 @@ a file. Two of them reach {lead}:
 SHELL_WORK = """\
 shell runs in the folder itself, with no sandbox, as this account's other agent sessions do. A call that reads a credential, writes outside the
 folder, changes the user's global configuration, force-pushes or deletes something on a remote is refused, and you never push or merge: your lead
-lands your work. Run tests with `scripts/test` where the project has it. A command ends at its timeout ({default}s unless you give another as
+lands your work. Run tests with `scripts/test changed` where the project has it - it names the test files your change reaches and runs them in one
+command - and name explicit files (`scripts/test all FILE...`) when you know them; with the project's own test command where it has none. Name all
+affected files in one command, since each run pays its fixed startup cost again. A command ends at its timeout ({default}s unless you give another as
 `timeout`, in milliseconds, at most {most}s) and never runs in the background. What you change is changed in the folder at once: change only what
 the task asks.{committed}
 """

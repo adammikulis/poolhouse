@@ -96,21 +96,23 @@ def version(name: str, executable: str, arguments: list[str]) -> str:
     return done.stdout
 
 
-def needed(root: Path, files: list[str], facts=None) -> bool:
+def needed(root: Path, files: list[str], facts=None, texts=None) -> bool:
     """Whether a run of ``files`` can start the node binary: one of them, or what they import, names the node kit; true when no file is named.
 
     ``facts`` is the shared import-facts file: a source whose bytes it holds is not parsed again, and the facts this call
-    computed are written back to it.
+    computed are written back to it. ``texts`` is the run's test-side files as `testapp.needed` found them, so a
+    runner that asks both checks walks the imports once; without it the names are computed here.
     """
     if not files:
         return True
     import testreuse_key as keys
+    from testapp import _test_texts
 
-    closures = keys.Closures(root, facts)
-    names = {*closures.closure(files)[0], *(c for f in files for c in keys.conftests(root, f))}
-    closures.save()
+    names = _test_texts(root, files, facts, keys) if texts is None else texts
+    if names is None:
+        return True
     markers = (*NODE_MARKERS, ENV)
-    return any(marker in keys.text_of(root / name) for name in names if name.startswith("tests/") for marker in markers)
+    return any(marker in keys.text_of(root / name) for name in names for marker in markers)
 
 
 def sources(app: Path, *, existing_only: bool = True, members: tuple[str, ...] = MEMBERS) -> list[str]:

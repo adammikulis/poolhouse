@@ -210,7 +210,9 @@ integration batch before publication. The full suite runs on GitHub for pull req
 | `scripts/primary_sync.py` | fast-forward the primary checkout of a worktree layout to `origin/<dev>`; the push hook and `scripts/worktrees sweep` start it |
 
 The main agent owns `quick`; its cold-map recording and fallback can start full runs.
-Workers use explicit affected selectors: the files they changed and the files `scripts/affected.py` selects for their diff.
+Workers run `scripts/test changed`: the files `scripts/affected.py` selects for their diff, chosen and run in one command
+(`--brief` for the choice alone, `--why` for the rule per file); a worker that names files itself names them all in one
+`scripts/test all FILES` command, since each run pays its ~4-8 s of fixed startup again.
 The push hook runs that selection (`scripts/test all FILES --redteam`, reuse on) and refuses the push while a selected test is red
 (docs/landing.md, "The push hook"); `python scripts/hooks/affected_push.py` runs the same check on `HEAD` before pushing. A
 selected file whose tree already passed is `reused from <id>`, so the check costs the files not yet run; a push that has to
