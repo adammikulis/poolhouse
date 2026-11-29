@@ -63,6 +63,8 @@ class AgentTask:
     """Whether it has its project's memory: the `recall` and `remember` tools (`agent_task_memory`)."""
     recalled: str = ""
     """What its project's memory said at its start, fenced as data and part of its first message; empty when nothing matched."""
+    inherit_model: bool = True
+    """Whether a session renewed from this record may inherit its lead's model when no actual model is recorded."""
 
     def key(self) -> str:
         """The same lead asking the same thing of the same folder, in the same tier, is the same agent."""

@@ -111,7 +111,8 @@ def run(name: str) -> int:
     signal.signal(signal.SIGTERM, _end)
     node = Client(node_launch.default_state())
     lead = Session(node, rec.board, credentials.load(node.state, rec.board, rec.lead), rec.lead)
-    mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state, native=Native(*rec.native))
+    mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state,
+                          native=Native(*rec.native, inherit_model=rec.inherit_model))
     bridge = lead_bridge.Bridge(mine.session(), rec.lead, name, lambda state, detail="": store.set_status(name, state, detail))
     began, answer, why, state = time.time(), None, "", "failed"
     record = agent_task_recorder.of(name)

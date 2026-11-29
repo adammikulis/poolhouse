@@ -39,9 +39,10 @@ def take_over(session: Session) -> list[str]:
             if rec is None or rec.lead not in gone:
                 continue
             identity = agent_task_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
-            made = session.register(Native(identity["model"], identity["harness"] or "unknown", f"{rec.name}/led-by/{session.name}"))
+            native = Native(identity["model"], identity["harness"] or "unknown", f"{rec.name}/led-by/{session.name}", inherit_model=False)
+            made = session.register(native)
             files.write_json(agent_task_record.folder(rec.name) / agent_task_record.LED, {"lead": session.name, "session": made.name})
-            store.save(replace(rec, lead=session.name))
+            store.save(replace(rec, lead=session.name, native=[native.model, native.harness, native.id], inherit_model=False))
         asked = [str(e.get("text", "")) for e in agent_task_record.every(rec.name) if e.get("kind") == "unanswered"]
         state = agent_task_record.state_of(rec.name)[0]
         open_said = f"; {len(asked)} open question(s), the last: {' '.join(asked[-1].split())[:200]}" if asked else ""

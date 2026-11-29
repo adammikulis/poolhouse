@@ -174,20 +174,20 @@ def test_the_owner_sends_from_a_running_runs_page_and_sees_it_sent_then_delivere
         page = browser.new_page(viewport={"width": width, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-tasks")
         view = page.locator("agent-tasks-view")
-        view.locator("#delegate-message").fill("PLUMBING look at main.py")
-        view.locator("#delegate-send").click()
-        row = view.locator(".delegate-event[data-kind=steer]")
+        view.locator("#agent-message").fill("PLUMBING look at main.py")
+        view.locator("#agent-send").click()
+        row = view.locator(".agent-event[data-kind=steer]")
         expect(row).to_contain_text("sent, waiting for its next tool call", timeout=10000)
         expect(row).to_contain_text("PLUMBING look at main.py")
-        expect(view.locator("#delegate-message")).to_have_value("")
+        expect(view.locator("#agent-message")).to_have_value("")
         [sent] = [each for each in agent_task_record.every(name) if each["kind"] == "steer"]
         agent_task_record.append(name, "result", tool="shell", status="completed", exit=0,
                                output="PLUMBING OUTPUT\n" + agent_task_record.SENT.format(tag=sent["id"]))
         expect(row).to_contain_text("From you (owner): delivered", timeout=10000)
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll"
         store.set_status(name, "done")
-        expect(view.locator("#delegate-ended")).to_contain_text("cannot be steered", timeout=10000)
-        expect(view.locator("#delegate-message")).to_be_hidden()
+        expect(view.locator("#agent-ended")).to_contain_text("cannot be steered", timeout=10000)
+        expect(view.locator("#agent-message")).to_be_hidden()
 
 
 @pytest.mark.slow
@@ -202,18 +202,18 @@ def test_a_run_with_no_step_record_says_so_and_shows_why_it_failed_and_what_was_
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-tasks")
         view = page.locator("agent-tasks-view")
-        expect(view.locator(".delegate-run")).to_contain_text("PLUMBING the harness reported an error")
-        expect(view.locator("#delegate-why")).to_have_text(why)
-        expect(view.locator("#delegate-empty")).to_contain_text("No steps are recorded for this run")
-        expect(view.locator(".delegate-tests")).to_have_text("No test run recorded.")
-        expect(view.locator("#delegate-facts")).to_be_visible()
-        expect(view.locator("#delegate-facts")).to_contain_text(f"{CANNED} half way")
+        expect(view.locator(".agent-run")).to_contain_text("PLUMBING the harness reported an error")
+        expect(view.locator("#agent-why")).to_have_text(why)
+        expect(view.locator("#agent-empty")).to_contain_text("No steps are recorded for this run")
+        expect(view.locator(".agent-tests")).to_have_text("No test run recorded.")
+        expect(view.locator("#agent-facts")).to_be_visible()
+        expect(view.locator("#agent-facts")).to_contain_text(f"{CANNED} half way")
         view.locator("#agent-about summary").click()
         page.wait_for_timeout(2500)
-        expect(view.locator("#delegate-facts")).to_be_hidden()
+        expect(view.locator("#agent-facts")).to_be_hidden()
         agent_task_record.append(NAME, "step", turn=1)
-        expect(view.locator(".delegate-event")).to_have_count(1, timeout=10000)
-        expect(view.locator("#delegate-empty")).to_be_hidden()
+        expect(view.locator(".agent-event")).to_have_count(1, timeout=10000)
+        expect(view.locator("#agent-empty")).to_be_hidden()
 
 
 @pytest.mark.slow
@@ -226,11 +226,11 @@ def test_the_delegates_view_lists_the_runs_follows_one_live_and_shows_box_text_a
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-tasks")
         view = page.locator("agent-tasks-view")
-        row = view.locator(".delegate-run").filter(has_text=name)
+        row = view.locator(".agent-run").filter(has_text=name)
         expect(row).to_contain_text("running shell `scripts/test all tests/test_x.py` for 4m")
         expect(row).to_contain_text("12 passed, 1 failed")
-        expect(view.locator(".delegate-now")).to_contain_text("Now: running shell")
-        timeline = view.locator(".delegate-timeline")
+        expect(view.locator(".agent-now")).to_contain_text("Now: running shell")
+        timeline = view.locator(".agent-timeline")
         expect(timeline).to_contain_text("shell exit 1 after 1m 1s")
         expect(timeline).to_contain_text("PLUMBING OUTPUT <img src=x")
         expect(timeline).to_contain_text("Tests failed: 12 passed, 1 failed")
@@ -238,20 +238,20 @@ def test_the_delegates_view_lists_the_runs_follows_one_live_and_shows_box_text_a
         expect(timeline).to_contain_text("Restart: work pass, attempt 1")
         assert page.locator("agent-tasks-view img").count() == 0 and page.title() != "owned"
         view.locator("#agent-about summary").click()
-        expect(view.locator("#delegate-facts")).to_contain_text("75%")
-        shown = view.locator(".delegate-event").count()
+        expect(view.locator("#agent-facts")).to_contain_text("75%")
+        shown = view.locator(".agent-event").count()
         view.locator(".agent-event[data-kind=result] summary").first.click()
         agent_task_record.append(name, "text", text=f"{CANNED} added while the page is open")
         expect(timeline).to_contain_text("added while the page is open", timeout=10000)
-        assert view.locator(".delegate-event").count() == shown + 1, "only what is new is added"
+        assert view.locator(".agent-event").count() == shown + 1, "only what is new is added"
         assert view.locator(".agent-event[data-kind=result] details").first.get_attribute("open") is None, "what was closed stays closed"
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll"
-        expect(page.get_by_role("link", name="Delegates")).to_be_visible()
+        expect(page.get_by_role("link", name="Agent tasks")).to_be_visible()
         if kept := os.environ.get("PLUMBING_SCREENSHOTS"):
-            page.screenshot(path=f"{kept}/delegates-{width}.png", full_page=True)
+            page.screenshot(path=f"{kept}/agents-{width}.png", full_page=True)
         store.set_status(name, "failed", "the harness reported an error: provider: 429")
         agent_task_record.append(name, "end", state="failed", seconds=3300, detail="provider: 429")
-        expect(view.locator(".delegate-now")).to_contain_text("Ended", timeout=10000)
+        expect(view.locator(".agent-now")).to_contain_text("Ended", timeout=10000)
         expect(timeline).to_contain_text("Run ended failed after 55m 0s")
         assert problems == []
 
@@ -265,12 +265,12 @@ def test_a_run_that_ended_long_ago_is_in_history_and_not_in_the_list(serving, pl
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-tasks")
-        history = page.locator("#delegate-history")
+        history = page.locator("#agent-history")
         expect(history.locator("summary")).to_have_text("History (1)")
-        expect(history.locator(".delegate-run")).to_be_hidden()
+        expect(history.locator(".agent-run")).to_be_hidden()
         expect(page.locator("#agent-list > .agent-run")).to_have_count(0)
         history.locator("summary").click()
-        history.locator(".delegate-run").click()
-        expect(page.locator("#delegate-name")).to_have_text(NAME)
-        expect(history.locator(".delegate-run")).to_contain_text("Plumbing-Q4")
+        history.locator(".agent-run").click()
+        expect(page.locator("#agent-name")).to_have_text(NAME)
+        expect(history.locator(".agent-run")).to_contain_text("Plumbing-Q4")
 
