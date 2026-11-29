@@ -15,7 +15,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentProcess, GetCurrentThread, OpenThreadToken, ResetEvent, SetEvent, WaitForSingleObject};
@@ -87,6 +87,15 @@ impl Stream {
         let stream = Stream::new(Handle::checked(handle)?);
         stream.read_timeout.set(self.read_timeout.get());
         Ok(stream)
+    }
+
+    /// Disconnect a server-side pipe instance, waking pending I/O and fencing
+    /// every duplicate handle for this connection.
+    pub fn disconnect(&self) -> std::io::Result<()> {
+        // SAFETY: self owns a connected server pipe handle.
+        if unsafe { DisconnectNamedPipe(self.handle.0) } != 0 { return Ok(()); }
+        let error = std::io::Error::last_os_error();
+        if matches!(error.raw_os_error(), Some(109 | 233)) { Ok(()) } else { Err(error) }
     }
 
     /// The id of the process on the client end of this pipe, as the system says.

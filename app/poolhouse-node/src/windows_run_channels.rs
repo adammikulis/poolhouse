@@ -26,20 +26,29 @@ pub struct ChannelGate {
 }
 #[derive(Default)]
 struct GateState {
-    accepted: bool,
+    stream: Option<Stream>,
 }
 impl ChannelGate {
     /// Cancel the run. The return value says whether a channel had already
     /// been accepted, in which case its owner must close or fence it.
     pub fn cancel(&self) -> io::Result<bool> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| io::Error::other("run channel state poisoned"))?;
-        self.cancelled.store(true, Ordering::Release);
-        Ok(state.accepted)
+        let stream = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("run channel state poisoned"))?;
+            self.cancelled.store(true, Ordering::Release);
+            state.stream.take()
+        };
+        if let Some(stream) = stream {
+            stream.disconnect()?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
-    fn claim(&self) -> io::Result<()> {
+    fn claim(&self, stream: &Stream) -> io::Result<()> {
+        let duplicate = stream.try_clone()?;
         let mut state = self
             .state
             .lock()
@@ -47,13 +56,13 @@ impl ChannelGate {
         if self.cancelled.load(Ordering::Acquire) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled"));
         }
-        if state.accepted {
+        if state.stream.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "run channel already accepted",
             ));
         }
-        state.accepted = true;
+        state.stream = Some(duplicate);
         Ok(())
     }
 }
@@ -153,7 +162,7 @@ impl ChildEndpoint {
                             ));
                         }
                         if peer == Some(child.id()) && child.try_wait()?.is_none() {
-                            gate.claim()?;
+                            gate.claim(&stream)?;
                             return Ok(stream);
                         }
                         break;
@@ -173,14 +182,54 @@ mod tests {
     use super::*;
     use crate::owned_process::Launch;
     use std::io::{Read, Write};
+    fn connected() -> (tempfile::TempDir, Stream, Stream) {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let client = sys::connect(temp.path()).unwrap();
+        let server = loop {
+            match listener.accept() {
+                Ok(stream) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(error) => panic!("{error}"),
+            }
+        };
+        (temp, server, client)
+    }
     #[test]
     fn acceptance_and_cancellation_are_ordered() {
+        let (_temp, server, _client) = connected();
         let gate = ChannelGate::default();
         assert!(!gate.cancel().unwrap());
-        assert_eq!(gate.claim().unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(
+            gate.claim(&server).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
         let gate = ChannelGate::default();
-        gate.claim().unwrap();
+        gate.claim(&server).unwrap();
         assert!(gate.cancel().unwrap());
+    }
+    #[test]
+    fn cancellation_disconnects_an_accepted_pipe_and_wakes_a_blocked_read() {
+        let (_temp, mut server, mut client) = connected();
+        server
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let gate = ChannelGate::default();
+        gate.claim(&server).unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let reader = std::thread::spawn(move || {
+            let mut byte = [0];
+            let _ = tx.send(server.read(&mut byte));
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+        assert!(gate.cancel().unwrap());
+        assert!(!matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(n) if n > 0));
+        reader.join().unwrap();
+        let mut byte = [0];
+        assert!(!matches!(client.read(&mut byte), Ok(n) if n > 0));
     }
     #[test]
     fn missing_client_obeys_deadline_without_spinning() {
