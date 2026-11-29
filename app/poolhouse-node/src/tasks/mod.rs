@@ -202,7 +202,7 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
     line(map, "lease", 64)?;
     if map.contains_key("event_id") {
         if line(map, "event_id", 128)?.is_empty() || !digest(line(map, "event_hash", 64)?)
-            || !matches!(line(map, "event_status", 16)?, "applied" | "stale") {
+            || !matches!(line(map, "event_status", 16)?, "applied" | "stale" | "unverified") {
             return bad("a run event has an id, digest and disposition");
         }
         small(map, "evidence", 32)?;
@@ -261,7 +261,7 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
             line(map, "landed", 64)?;
         }
         "receipt" => {
-            if line(map, "event_status", 16)? != "stale" || !matches!(line(map, "event_operation", 16)?, "checkpoint" | "submit" | "block") {
+            if !matches!(line(map, "event_status", 16)?, "stale" | "unverified") || !matches!(line(map, "event_operation", 16)?, "checkpoint" | "submit" | "block") {
                 return bad("a receipt records a stale event");
             }
             small(map, "event_payload", 32)?;

@@ -846,5 +846,7 @@ fn run_event_refuses_a_released_model_grant() {
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
     ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id":t.model})));
     let event = json!({"task":task,"run":run,"event_id":"released-1","operation":"checkpoint","payload":{"summary":"Late"},"evidence":{}});
-    assert_eq!(code(&req(&mut n, "task_event", "demo", &t.kid.1, event)), "denied");
+    let receipt = ok(req(&mut n, "task_event", "demo", &t.kid.1, event));
+    assert_eq!(receipt["status"], "unverified");
+    assert_eq!(get(&mut n, &t.kid.1, &task)["stale_results"][0]["payload"]["summary"], "Late");
 }
