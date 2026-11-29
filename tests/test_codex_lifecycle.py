@@ -467,7 +467,7 @@ def test_session_start_of_actual_child_never_registers_it_as_root(node, monkeypa
     monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
     observer = node.session(node.member('observer'))
     before = observer.agents(True)
-    with pytest.raises(ValueError, match='recognized root'):
+    with pytest.raises(session.Denied, match='native parent'):
         lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
     assert observer.agents(True) == before
 
@@ -533,3 +533,13 @@ def test_only_an_established_authenticated_parent_can_confirm_inferred_child_par
     assert child.whoami().provisional
     parent.register(session.Native('', 'codex', IDS['child']))
     assert not child.whoami().provisional and child.whoami().parent == parent.name
+
+
+def test_optional_session_start_uses_the_same_provisional_native_path(node, monkeypatch):
+    lifecycle.handle(event('SessionStart'), node=node.client)
+    root = session.connect(client=node.client)
+    assert root.whoami().provisional
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
+    child = session.connect(client=node.client)
+    assert child.whoami().parent == root.name and child.whoami().provisional
