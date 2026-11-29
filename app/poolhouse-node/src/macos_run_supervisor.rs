@@ -37,20 +37,32 @@ pub fn helper_main() -> io::Result<()> {
     let stdout = child.stdout.try_clone()?;
     child.stdin.shutdown(std::net::Shutdown::Write)?;
     let (done, receiver) = mpsc::channel();
-    // This experimental interface discards child output and caps each stream.
-    for mut stream in [stdout, stderr] {
-        let output_done = done.clone();
-        thread::spawn(move || {
-            let result = io::copy(&mut std::io::Read::by_ref(&mut stream).take((MAX_FRAME + 1) as u64), &mut io::sink());
-            match result {
-                Ok(n) if n <= MAX_FRAME as u64 => (),
-                Ok(_) => { let _ = output_done.send(Err(io::Error::other("child output limit exceeded"))); },
-                Err(e) => { let _ = output_done.send(Err(e)); },
+    // Child output streams into a bounded queue. Backpressure affects only
+    // output producers; cancellation is read on the other socket direction.
+    let mut event_writer = control.try_clone()?;
+    let (output_tx, output_rx) = mpsc::sync_channel::<(u8, Vec<u8>)>(32);
+    let writer_done = done.clone();
+    thread::spawn(move || {
+        while let Ok((kind, bytes)) = output_rx.recv() {
+            if event_writer.write_all(&[kind]).and_then(|_| event_writer.write_all(&(bytes.len() as u32).to_be_bytes())).and_then(|_| event_writer.write_all(&bytes)).is_err() {
+                let _ = writer_done.send(Err(io::Error::other("output consumer disconnected"))); break;
             }
+        }
+    });
+    for (kind, mut stream) in [(1u8, stdout), (2u8, stderr)] {
+        let output_tx = output_tx.clone(); let output_done = done.clone();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 8192];
+            loop { match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => if output_tx.send((kind, buffer[..n].to_vec())).is_err() { break; },
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => { let _ = output_done.send(Err(e)); break; }
+            } }
         });
     }
-    // A separate full-duplex control socket is installed as fd 2. It remains
-    // readable while either frame direction is blocked on backpressure.
+    drop(output_tx);
+    // Control reads remain independent from blocked output writes.
     let cancel_done = done.clone();
     thread::spawn(move || {
         let mut byte = [0]; let _ = control.read(&mut byte);
@@ -74,8 +86,8 @@ pub fn helper_main() -> io::Result<()> {
     Ok(())
 }
 
-/// Node-held helper and run channel. Child output is explicitly discarded, up
-/// to MAX_FRAME per stream. The child identity is helper-reported and bound to
+/// Node-held helper and run channel. Child output uses a bounded streaming
+/// queue. The child identity is helper-reported and bound to
 /// this retained helper connection; it is not an independent review authority.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartState { Pending, Started, Cancelled }
@@ -85,6 +97,7 @@ pub struct Controller {
     control: std::os::unix::net::UnixStream,
     started: Option<mpsc::Receiver<io::Result<u32>>>,
     child_pid: Option<u32>,
+    events_taken: std::sync::atomic::AtomicBool,
     state: std::sync::Arc<std::sync::Mutex<StartState>>,
 }
 impl Controller {
@@ -111,7 +124,7 @@ impl Controller {
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
         // Establish cleanup ownership before the fallible thread launch.
-        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
+        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
         start(Box::new(move || {
             let result = (|| -> io::Result<u32> {
                 handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
@@ -150,20 +163,46 @@ impl Controller {
         if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
         self.channel.try_clone()
     }
+    /// Take the output stream once. Slow readers apply bounded backpressure.
+    pub fn events(&self) -> io::Result<OutputReader> {
+        if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
+        if self.events_taken.swap(true, std::sync::atomic::Ordering::AcqRel) { return Err(io::Error::other("output already taken")); }
+        match self.control.try_clone() {
+            Ok(stream) => Ok(OutputReader(stream)),
+            Err(e) => { self.events_taken.store(false, std::sync::atomic::Ordering::Release); Err(e) }
+        }
+    }
     /// Obtain a separately owned cancellation channel before waiting for startup.
     pub fn cancel_handle(&self) -> io::Result<CancelHandle> {
         Ok(CancelHandle { control: self.control.try_clone()?, channel: self.channel.try_clone()?, state: self.state.clone() })
     }
     pub fn cancel(&self) -> io::Result<()> {
         *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
-        let control = self.control.shutdown(std::net::Shutdown::Both);
+        let control = self.control.shutdown(std::net::Shutdown::Write);
         let _ = self.channel.shutdown(std::net::Shutdown::Both);
         control
     }
-    /// A nonzero helper exit is uncertain and must not be treated as cleanup proof.
+    /// A nonzero helper exit is uncertain. Success does not yet confirm that
+    /// queued output was delivered or that escaped descendants have exited.
     pub fn wait(&mut self) -> io::Result<()> {
-        let status = self.helper.as_mut().ok_or_else(|| io::Error::other("helper unavailable"))?.wait()?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = self.helper.as_mut().ok_or_else(|| io::Error::other("helper unavailable"))?.try_wait()? { break status; }
+            if std::time::Instant::now() >= deadline { return Err(io::Error::new(io::ErrorKind::TimedOut, "helper completion uncertain")); }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
         if status.success() && *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? != StartState::Cancelled { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
+    }
+}
+pub enum OutputEvent { Stdout(Vec<u8>), Stderr(Vec<u8>) }
+pub struct OutputReader(std::os::unix::net::UnixStream);
+impl OutputReader {
+    pub fn next(&mut self) -> io::Result<OutputEvent> {
+        let mut header = [0u8; 5]; self.0.read_exact(&mut header)?;
+        let size = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
+        if size > 8192 { return Err(io::Error::new(io::ErrorKind::InvalidData, "oversized output frame")); }
+        let mut bytes = vec![0; size]; self.0.read_exact(&mut bytes)?;
+        match header[0] { 1 => Ok(OutputEvent::Stdout(bytes)), 2 => Ok(OutputEvent::Stderr(bytes)), _ => Err(io::Error::new(io::ErrorKind::InvalidData, "invalid output frame")) }
     }
 }
 /// Cancellation remains available while another thread waits for startup or data.
@@ -175,7 +214,7 @@ pub struct CancelHandle {
 impl CancelHandle {
     pub fn cancel(&self) -> io::Result<()> {
         *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
-        let control = self.control.shutdown(std::net::Shutdown::Both);
+        let control = self.control.shutdown(std::net::Shutdown::Write);
         let _ = self.channel.shutdown(std::net::Shutdown::Both);
         control
     }

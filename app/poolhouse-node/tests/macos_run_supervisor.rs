@@ -68,6 +68,7 @@ fn stalled_handshake_returns_a_cancellable_controller() {
     let start = Instant::now();
     let mut controller = Controller::spawn(&helper, &request).unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(controller.channel().is_err());
     let cancel = controller.cancel_handle().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || { let result = controller.wait_started(); let _ = controller.wait(); let _ = tx.send(result); });
@@ -86,4 +87,57 @@ fn cancel_winning_before_start_prevents_child_side_effect() {
     assert!(controller.wait_started().is_err());
     assert!(controller.wait().is_err());
     assert!(!marker.exists());
+}
+
+#[test]
+fn stdout_and_stderr_are_streamed_separately() {
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "printf out; printf err >&2; exec /bin/sleep 30".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut events = controller.events().unwrap();
+    let mut stdout = Vec::new(); let mut stderr = Vec::new();
+    while stdout.is_empty() || stderr.is_empty() {
+        match events.next().unwrap() {
+            poolhouse_node::macos_run_supervisor::OutputEvent::Stdout(bytes) => stdout.extend(bytes),
+            poolhouse_node::macos_run_supervisor::OutputEvent::Stderr(bytes) => stderr.extend(bytes),
+        }
+    }
+    assert_eq!(stdout, b"out"); assert_eq!(stderr, b"err");
+    controller.cancel().unwrap(); assert!(controller.wait().is_err());
+}
+
+#[test]
+fn streaming_more_than_one_megabyte_does_not_end_run() {
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; exec /bin/sleep 30".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut output = controller.events().unwrap(); let mut count = 0;
+    while count < 1_200_000 {
+        if let poolhouse_node::macos_run_supervisor::OutputEvent::Stdout(bytes) = output.next().unwrap() { count += bytes.len(); }
+    }
+    assert_eq!(count, 1_200_000); controller.cancel().unwrap(); assert!(controller.wait().is_err());
+}
+
+#[test]
+fn cancellation_works_when_output_consumer_is_stalled() {
+    let request = Request { program: "/usr/bin/yes".into(), args: vec![], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let _output = controller.events().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let start = Instant::now(); controller.cancel().unwrap(); assert!(controller.wait().is_err());
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn unresponsive_helper_completion_times_out_as_uncertain() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
+    std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 7\n").unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(&helper, &request).unwrap();
+    controller.cancel().unwrap();
+    let error = controller.wait().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
 }
