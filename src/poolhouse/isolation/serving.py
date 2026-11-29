@@ -168,6 +168,6 @@ class Server:
             self._drop(connection)
         if self._thread is not None:
             self._thread.join(timeout=5)
-        if self.family == socket.AF_UNIX and isinstance(self.address, str):
+        if self.family == getattr(socket, "AF_UNIX", None) and isinstance(self.address, str):   # Windows has no AF_UNIX
             with contextlib.suppress(OSError):
                 Path(self.address).unlink()
