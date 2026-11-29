@@ -216,6 +216,9 @@ fn main() -> ExitCode {
     #[cfg(windows)]
     {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if args.first().is_some_and(|arg| arg == "__owned_windows_run_helper") {
+            return if poolhouse_node::windows_run_supervisor::helper_main(&args[1..]).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
         if args.first().is_some_and(|arg| arg == "__owned_review_helper") {
             let result = (|| -> std::io::Result<()> {
                 if args.len() != 4 { return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid helper arguments")); }

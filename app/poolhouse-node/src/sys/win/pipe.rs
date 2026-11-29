@@ -57,11 +57,12 @@ impl Event {
 pub struct Stream {
     handle: Handle,
     read_timeout: Cell<Option<Duration>>,
+    write_timeout: Cell<Option<Duration>>,
 }
 
 impl Stream {
     fn new(handle: Handle) -> Stream {
-        Stream { handle, read_timeout: Cell::new(None) }
+        Stream { handle, read_timeout: Cell::new(None), write_timeout: Cell::new(None) }
     }
 
     /// Duplicate this pipe handle without making it inheritable. Each stream
@@ -86,6 +87,7 @@ impl Stream {
         }
         let stream = Stream::new(Handle::checked(handle)?);
         stream.read_timeout.set(self.read_timeout.get());
+        stream.write_timeout.set(self.write_timeout.get());
         Ok(stream)
     }
 
@@ -117,6 +119,12 @@ impl Stream {
     /// Reads wait at most ``timeout`` (None: for ever) and then fail with `TimedOut`.
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.read_timeout.set(timeout);
+        Ok(())
+    }
+
+    /// Writes wait at most `timeout` before their own operation is cancelled.
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        self.write_timeout.set(timeout);
         Ok(())
     }
 
@@ -167,7 +175,7 @@ impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
         // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the write.
-        self.transfer(None, |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
+        self.transfer(self.write_timeout.get(), |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -317,6 +325,16 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
 #[cfg(test)]
 mod clone_tests {
     use super::*;
+    #[test]
+    fn stalled_pipe_write_has_a_deadline() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let _client = connect(temp.path()).unwrap();
+        let mut server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
+        server.set_write_timeout(Some(Duration::from_millis(100))).unwrap();
+        let error = server.write_all(&vec![0u8; 1024 * 1024]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    }
     #[test]
     fn duplicated_pipe_can_write_while_original_read_is_pending() {
         let temp = tempfile::tempdir().unwrap();

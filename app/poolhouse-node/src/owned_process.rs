@@ -128,6 +128,11 @@ pub fn retry_unresolved_file_transfers() {
     let pending = std::mem::take(&mut *unresolved_transfers().lock().unwrap_or_else(|e| e.into_inner()));
     for (owner, custody) in pending { schedule_transfer_cleanup(owner, custody); }
 }
+/// Schedule run-owned job cleanup and retain failures for later retry.
+#[cfg(windows)]
+pub(crate) fn schedule_owned_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
+    schedule_transfer_cleanup(owner, custody);
+}
 #[cfg(windows)]
 fn schedule_transfer_cleanup(owner: std::sync::Arc<Mutex<OwnedProcess>>, custody: TransferCustody) {
     if !custody.claim_cleanup() { return; }

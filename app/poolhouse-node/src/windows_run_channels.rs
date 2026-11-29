@@ -77,8 +77,8 @@ pub struct ChildEndpoint {
     state: PathBuf,
 }
 impl ChildEndpoint {
-    /// Create an exclusive, owner-only, local-only endpoint beneath private state.
-    /// The empty rendezvous directory is retained; deleting by name could target a replacement.
+    /// Create an exclusive, owner-only, local-only endpoint. The random state
+    /// path is a naming input only; no directory is created or later deleted.
     pub fn create(root: &Path) -> io::Result<Self> {
         if !root.is_absolute() || !sys::owner_only(root) {
             return Err(io::Error::new(
@@ -90,7 +90,6 @@ impl ChildEndpoint {
         getrandom::fill(&mut random).map_err(|e| io::Error::other(e.to_string()))?;
         let name: String = random.iter().map(|v| format!("{v:02x}")).collect();
         let state = root.join(format!("run-broker-{name}"));
-        std::fs::create_dir(&state)?;
         let listener = Listener::bind(&state).map_err(|e| io::Error::other(e.to_string()))?;
         Ok(Self { listener, state })
     }
@@ -370,6 +369,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         sys::private_dir(temp.path()).unwrap();
         let endpoint = ChildEndpoint::create(temp.path()).unwrap();
+        assert!(!endpoint.state_path().exists());
         let _impostor = sys::connect(&endpoint.state).unwrap();
         let mut launch = Launch::new(std::env::current_exe().unwrap())
             .cwd(temp.path())
