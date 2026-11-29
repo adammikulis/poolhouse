@@ -72,7 +72,7 @@ def test_swift_toolchain_trust_and_environment(tmp_path):
     helper = ROOT / 'app/src-tauri/native_service_build.rs'
     (crate / 'src/main.rs').write_text(f'''#[path={json.dumps(str(helper), ensure_ascii=False)}] mod native_service_build;
 #[cfg(test)] mod tests {{
-    use super::native_service_build::{{trusted_component, untrusted_variable, within_toolchain}};
+    use super::native_service_build::{{effective_uid, system_tool, trusted_component, trusted_path_until, untrusted_variable, within_toolchain}};
     use std::path::Path;
     #[test] fn trust_owner_and_permissions() {{
         let p=Path::new("/Applications/Xcode.app/Contents/Developer");
@@ -99,13 +99,38 @@ def test_swift_toolchain_trust_and_environment(tmp_path):
         }}
         assert!(!untrusted_variable("PATH"));
     }}
+    #[test] fn check_actual_path_ownership_and_symlinks() {{
+        use std::os::unix::fs::{{symlink,PermissionsExt}};
+        let base=std::env::temp_dir().join(format!("swift-trust-{{}}",std::process::id()));
+        let inside=base.join("inside"); let outside=base.join("outside");
+        std::fs::create_dir_all(&inside).unwrap(); std::fs::create_dir_all(&outside).unwrap();
+        std::fs::set_permissions(&inside,std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(inside.join("archive"),b"x").unwrap();
+        let uid=effective_uid();
+        assert!(trusted_path_until(&inside.join("archive"),&inside,uid).is_file());
+        std::fs::set_permissions(&inside,std::fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(std::panic::catch_unwind(|| trusted_path_until(&inside.join("archive"),&inside,uid)).is_err());
+        std::fs::set_permissions(&inside,std::fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(&outside,inside.join("escape")).unwrap();
+        assert!(std::panic::catch_unwind(|| trusted_path_until(&inside.join("escape"),&inside,uid)).is_err());
+        std::fs::remove_dir_all(base).unwrap();
+    }}
+    #[test] fn child_process_receives_no_compiler_overrides() {{
+        std::env::set_var("TOOLCHAINS","hostile"); std::env::set_var("SWIFTFLAGS","hostile");
+        std::env::set_var("CPATH","hostile"); std::env::set_var("PATH","hostile");
+        let output=system_tool("/usr/bin/env",&[]);
+        let env=String::from_utf8(output.stdout).unwrap();
+        for name in ["TOOLCHAINS=","SWIFTFLAGS=","CPATH="] {{ assert!(!env.contains(name)); }}
+        assert!(env.lines().any(|line| line=="PATH=/usr/bin:/bin:/usr/sbin:/sbin"));
+    }}
 }}
 fn main() {{}}
 ''')
     environment = {**os.environ, 'HOME': str(tmp_path), 'TMPDIR': str(tmp_path),
                    'RUSTUP_HOME': str(ACCOUNT / '.rustup'), 'CARGO_HOME': str(ACCOUNT / '.cargo'),
                    'CARGO_TARGET_DIR': str(tmp_path / 'target'), 'CARGO_BUILD_JOBS': '1'}
-    checked = subprocess.run([testnode.tool('cargo'), 'test', '--offline', '--quiet', '--manifest-path', str(crate / 'Cargo.toml')],
+    checked = subprocess.run([testnode.tool('cargo'), 'test', '--offline', '--quiet', '--manifest-path', str(crate / 'Cargo.toml'),
+                              '--', '--test-threads=1'],
                              env=environment, capture_output=True, text=True, timeout=RUN_S)
     assert checked.returncode == 0, checked.stderr
-    assert '3 passed' in checked.stdout
+    assert '5 passed' in checked.stdout

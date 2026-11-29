@@ -13,8 +13,9 @@ pub(crate) fn untrusted_variable(key: &str) -> bool {
             | "COMPILER_PATH" | "GCC_EXEC_PREFIX")
 }
 
-fn system_tool(program: &str, arguments: &[String]) -> Output {
+pub(crate) fn system_tool(program: &str, arguments: &[String]) -> Output {
     let mut command = Command::new(program);
+    command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
     for (name, _) in env::vars_os() {
         if untrusted_variable(&name.to_string_lossy()) { command.env_remove(name); }
     }
@@ -28,30 +29,33 @@ pub(crate) fn trusted_component(path: &Path, owner: u32, group: u32, mode: u32, 
     (owner == 0 || owner == effective) && mode & 0o002 == 0 && (mode & 0o020 == 0 || admin_applications)
 }
 
-fn effective_uid() -> u32 {
+pub(crate) fn effective_uid() -> u32 {
     extern "C" { fn geteuid() -> u32; }
     unsafe { geteuid() }
 }
 
-fn trusted_path(path: &Path, effective: u32) -> PathBuf {
-    assert!(path.is_absolute() && !path.components().any(|p| matches!(p, std::path::Component::ParentDir)),
-            "developer tool path must be absolute without parent traversal");
+fn trusted_components(path: &Path, boundary: &Path, effective: u32) {
+    assert!(path.starts_with(boundary), "developer tool path is outside its trust boundary");
     for component in path.ancestors() {
         let metadata = fs::symlink_metadata(component).expect("developer tool path is unavailable");
         let mode = if metadata.file_type().is_symlink() { 0 } else { metadata.mode() };
         assert!(trusted_component(component, metadata.uid(), metadata.gid(), mode, effective),
                 "developer tool path has an untrusted owner or permissions: {}", component.display());
+        if component == boundary { break; }
     }
+}
+
+pub(crate) fn trusted_path_until(path: &Path, boundary: &Path, effective: u32) -> PathBuf {
+    assert!(path.is_absolute() && !path.components().any(|p| matches!(p, std::path::Component::ParentDir)),
+            "developer tool path must be absolute without parent traversal");
+    trusted_components(path, boundary, effective);
     let canonical = path.canonicalize().expect("developer tool path is unavailable");
-    if canonical != path {
-        for component in canonical.ancestors() {
-            let metadata = fs::symlink_metadata(component).expect("developer tool path is unavailable");
-            assert!(trusted_component(component, metadata.uid(), metadata.gid(), metadata.mode(), effective),
-                    "developer tool path has an untrusted owner or permissions: {}", component.display());
-        }
-    }
+    let boundary = boundary.canonicalize().expect("developer tool trust boundary is unavailable");
+    trusted_components(&canonical, &boundary, effective);
     canonical
 }
+
+fn trusted_path(path: &Path, effective: u32) -> PathBuf { trusted_path_until(path, Path::new("/"), effective) }
 
 pub(crate) fn within_toolchain(path: &Path, toolchain: &Path) -> bool {
     path.starts_with("/usr/lib/swift") || path.starts_with(toolchain.join("lib/swift"))
@@ -69,6 +73,18 @@ fn toolchain(effective: u32) -> PathBuf {
     assert!(compiler.starts_with(&selected) && compiler.is_file(), "Swift compiler is outside the selected developer directory");
     let bin = compiler.parent().expect("Swift compiler has no bin directory");
     assert!(bin.file_name().is_some_and(|name| name == "bin"), "invalid Swift compiler directory");
+    for name in ["libtool", "clang", "swift-driver"] {
+        let helper = bin.join(name);
+        if name == "libtool" || helper.exists() {
+            let helper = trusted_path(&helper, effective);
+            assert!(helper.starts_with(&selected) && helper.is_file(), "invalid Swift toolchain helper");
+        }
+    }
+    let plugin_server = selected.join("Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server");
+    if plugin_server.exists() {
+        let helper = trusted_path(&plugin_server, effective);
+        assert!(helper.starts_with(&selected) && helper.is_file(), "invalid Swift plugin server");
+    }
     bin.parent().expect("Swift compiler has no toolchain directory").to_path_buf()
 }
 
