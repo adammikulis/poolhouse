@@ -21,8 +21,11 @@ TIMEOUT_S = 5.0
 
 
 def ticket_url(root: Path | None = None) -> str:
-    """The page URL carrying a fresh ticket from the daemon recorded under ``root``;
-    `LaunchError` when no daemon answers."""
+    """The page URL carrying a fresh ticket from the daemon recorded under ``root``.
+
+    Every launcher and command asks for its ticket here, so the refusal is here: `AgentRefused` for an
+    agent or a confined process, before the launch secret is read; `LaunchError` when no daemon answers."""
+    refuse_agent("open the poolhouse page", "the page's sign-in ticket makes the holder the owner of this device's Poolhouse")
     record = launch_secret.read(root or default_root())
     port = int(record["port"])
     if not 0 < port < 65536:
@@ -38,11 +41,11 @@ def ticket_url(root: Path | None = None) -> str:
 
 def page_url(port: int, root: Path | None = None) -> str:
     """The URL a window for the daemon on ``port`` opens: carrying a ticket when one is issued,
-    else the bare page."""
+    else (no daemon issues one, or `ticket_url` refuses this process) the bare page."""
     bare = f"http://127.0.0.1:{port}/ui/"
     try:
         url = ticket_url(root)
-    except LaunchError:
+    except (AgentRefused, LaunchError):
         return bare
     return url if url.startswith(bare + "?") else bare
 
@@ -50,7 +53,6 @@ def page_url(port: int, root: Path | None = None) -> str:
 def _open(args: argparse.Namespace) -> int:
     """Open this machine's running Poolhouse page with a one-use sign-in ticket."""
     try:
-        refuse_agent("open the poolhouse page", "the page's sign-in ticket makes the holder the owner of this device's Poolhouse")
         url = ticket_url()
     except (AgentRefused, LaunchError) as exc:
         warn(f"error: {exc}")
