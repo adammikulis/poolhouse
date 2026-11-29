@@ -46,7 +46,6 @@ GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "s
               "docs/agent-policy.md", "docs/cards/")
 """What no card may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
 that judges a card, the checks and rules, and the cards themselves. A `conftest.py` anywhere is one too (`guarded`)."""
-NODE_MARKERS = ("node_kit", "runner_binary")
 SELECTOR_TIER = ["scripts/test", "all"]
 RULES = (("AGENTS.md", "- Act as your authenticated agent"), ("AGENTS.md", "- Work lands on development by pull request"),
          ("AGENTS.md", "- Tests use isolated temporary state"), ("AGENTS.md", "- Keep real people's identifying information"),
@@ -251,12 +250,7 @@ def _selector(root: Path, card: Card, selector: str) -> str:
     name = node.split("[")[0].split("::")[-1]
     if node and not re.search(rf"^\s*(async )?def {re.escape(name)}\(", text, re.M) and selector not in card.creates:
         return f"{selector} is not defined and is not in creates"
-    listed = root / "tests" / "seatbelt-modules.txt"
-    if listed.is_file() and Path(path).name in listed.read_text(encoding="utf-8").split():
-        return f"{path} starts a sandbox of its own, which the delegate's sandbox refuses"
-    if any(marker in text for marker in NODE_MARKERS):
-        return f"{path} starts the node binary, which the delegate's sandbox cannot build"
-    return ""
+    return ""   # whatever the test needs, the delegate's launcher runs `scripts/test` outside its box (`isolation.test_run`)
 
 
 def _check_problems(root: Path, card: Card) -> list[str]:
