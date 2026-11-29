@@ -21,6 +21,7 @@ def test_neutral_name_is_independent_of_the_model_and_harness(workspace_node):
         assert re.fullmatch(r"agent-[0-9a-f]{6}", member.name), (model, harness, member.name)
         assert "codex-opaque-session" not in member.name
         known = {a.name: a for a in node.session(member).agents()}
+        assert known[member.name].family == expected
         shown = describe(known[member.name])
         assert shown["display_name"] == member.name and shown["session_kind"] == "main"
         assert (known[member.name].model, known[member.name].harness) == (model, harness)

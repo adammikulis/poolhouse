@@ -169,7 +169,7 @@ def test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_
 def test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup(team):
     lead = team.lead
     liar = team.member("liar", model="claude-opus-5-5", harness="totally-qwen")
-    assert liar.name.startswith("claude-") and not liar.parent, "it is a main session of the lead's family as far as the node can tell"
+    assert liar.name.startswith("agent-") and not liar.parent, "it is a main session of the lead's family as far as the node can tell"
     code, out, err = setup(team, lead)
     assert code == 0, (out, err)
     lead_session, liar_session = team.session(lead), team.session(liar)
