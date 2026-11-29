@@ -59,9 +59,16 @@ def run(argv, work, environment):
 
 
 def executable(output, target):
+    diagnostic = []
     for line in output.splitlines():
         row = json.loads(line)
         spec = row.get('target', {})
+        if row.get('reason') == 'compiler-artifact' and spec.get('name') == 'poolhouse-app':
+            path = Path(row.get('executable') or '')
+            diagnostic.append({'kind': spec.get('kind'), 'profile': row.get('profile'), 'package': row.get('package_id'),
+                               'executable': str(path), 'target': str(target), 'regular': regular(path),
+                               'nlink': path.stat().st_nlink if path.is_file() else None,
+                               'symlinks': [str(p) for p in (path, *path.parents) if p.is_symlink()]})
         if (row.get('reason') == 'compiler-artifact' and spec.get('name') == 'poolhouse-app'
                 and spec.get('kind') == ['bin'] and row.get('profile', {}).get('test') is True
                 and row.get('package_id', '').rsplit('#', 1)[-1].startswith('poolhouse-app@')):
@@ -69,7 +76,7 @@ def executable(output, target):
             if (path.is_absolute() and path.parent == target / 'debug' / 'deps'
                     and path.name.startswith('poolhouse_app-') and regular(path)):
                 return path
-    raise testnode.BuildError('Cargo did not produce the expected native app test executable')
+    raise testnode.BuildError('Cargo did not produce the expected native app test executable: ' + json.dumps(diagnostic))
 
 
 def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):

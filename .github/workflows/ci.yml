@@ -512,6 +512,20 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
+  cargo-app-diagnostic:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: inspect the app test artifact
+        run: |
+          export CARGO_TARGET_DIR="$HOME/.cache/test-cargo/targets/diagnostic"
+          cargo fetch --locked --manifest-path app/Cargo.toml
+          cargo test --manifest-path app/Cargo.toml --no-run --locked --offline -p poolhouse-app --bin poolhouse-app --message-format=json > "$RUNNER_TEMP/cargo-messages.jsonl"
+          /usr/bin/python3 -c 'import json,pathlib,stat,sys; rows=(json.loads(s) for s in open(sys.argv[1])); found=[r for r in rows if r.get("reason")=="compiler-artifact" and r.get("target",{}).get("name")=="poolhouse-app"]; [(print("artifact:",{k:r.get(k) for k in ("package_id","target","profile","executable")}),print("file:",pathlib.Path(r["executable"]).stat() if r.get("executable") else None),print("symlinks:",[str(p) for p in (pathlib.Path(r["executable"]),*pathlib.Path(r["executable"]).parents) if p.is_symlink()] if r.get("executable") else [])) for r in found]' "$RUNNER_TEMP/cargo-messages.jsonl"
+
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
   # held against the pull request. Informational: no rule requires it.
