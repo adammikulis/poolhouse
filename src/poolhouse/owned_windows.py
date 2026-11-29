@@ -109,11 +109,13 @@ class OwnedProcess:
         with self._lock:
             if self._handle is None:
                 return
+            completed = False
             try:
                 self.terminate()
                 self.process.wait()
+                completed = True
             finally:
-                failure = sys.exception()
+                failure = None if completed else sys.exception()
                 try:
                     self.close()
                 except OSError as cleanup_error:

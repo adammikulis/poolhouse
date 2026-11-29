@@ -404,3 +404,18 @@ def test_cancel_reports_termination_error_when_close_also_fails():
     with pytest.raises(OSError, match='termination failed') as raised:
         owner.cancel()
     assert any('close failed' in note for note in raised.value.__notes__)
+
+
+def test_cancel_reports_close_failure_inside_an_unrelated_exception_handler():
+    from poolhouse import owned_windows
+
+    def close(_handle):
+        raise OSError('close failed')
+
+    owner = owned_windows.OwnedProcess(SimpleNamespace(wait=lambda: None), 123,
+                                       terminate_job=lambda _handle: None, close_handle=close)
+    try:
+        raise ValueError('unrelated')
+    except ValueError:
+        with pytest.raises(OSError, match='close failed'):
+            owner.cancel()
