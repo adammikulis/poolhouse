@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import testjobs
 import testqueue
 import testscope
 import testslots
@@ -142,12 +143,17 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 confined.bootstrap.launched(process)
             deadline = time.monotonic() + testslots.wait_limit(environment)
             while not admission.ready.wait(.01):
+                if testjobs.CANCEL_REQUESTED.is_set():
+                    raise KeyboardInterrupt
                 if process.poll() is not None:
-                    return process.returncode
+                    return process.wait()
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
         admission.admitted.set()
+        while process.poll() is None:
+            if testjobs.CANCEL_REQUESTED.wait(.02):
+                raise KeyboardInterrupt
         return process.wait()
     finally:
         if process is not None:

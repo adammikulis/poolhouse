@@ -120,7 +120,13 @@ class OwnedProcess:
         return self.process.wait(timeout=timeout)
 
     def cancel(self):
-        self.terminate()
+        if self._handle is None:
+            return
+        try:
+            self.terminate()
+            self.process.wait()
+        finally:
+            self.close()
 
     def kill(self):
         self.terminate()

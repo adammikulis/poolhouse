@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from poolhouse import darwin_group, platform
+from poolhouse import darwin_group, owned_windows, platform
 
 GRACE_S = 10  # The test runner's grace period for a process to stop after SIGTERM.
 
@@ -75,4 +75,6 @@ class Run:
 
 def start(argv, **kwargs) -> Run:
     """Start a process in a group owned by this handle."""
+    if platform.is_windows():
+        return owned_windows.start(argv, **kwargs)
     return Run(platform.start_process(argv, **kwargs))

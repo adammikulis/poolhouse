@@ -22,6 +22,18 @@ def test_owned_job_closes_once_and_refuses_to_signal_after_close():
     assert calls == [("terminate", 123), ("close", 123)]
 
 
+def test_cancel_waits_for_the_owned_process_and_releases_the_job():
+    from poolhouse import owned_windows
+
+    calls = []
+    process = SimpleNamespace(wait=lambda: calls.append('wait'))
+    owner = owned_windows.OwnedProcess(process, 123, terminate_job=lambda handle: calls.append(('terminate', handle)),
+                                       close_handle=lambda handle: calls.append(('close', handle)))
+    owner.cancel()
+    owner.cancel()
+    assert calls == [('terminate', 123), 'wait', ('close', 123)]
+
+
 def test_bootstrap_starts_the_command_only_after_joining_the_job(monkeypatch):
     from poolhouse import owned_windows
 
