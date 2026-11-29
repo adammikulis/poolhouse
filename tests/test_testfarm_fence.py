@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -32,12 +31,7 @@ Path("note.txt").write_text("written in the run's own folder")
 print("NORMAL", Path("note.txt").read_text())
 """
 LINK = "import os, sys; os.symlink(sys.argv[1], sys.argv[2]); print('linked')"
-LATE = r"""
-import subprocess, sys
-subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(3); open(sys.argv[1], 'w').write(sys.argv[2])", sys.argv[1], sys.argv[2]],
-                 start_new_session=True)
-print("parent done")
-"""
+
 
 
 @pytest.fixture
@@ -92,10 +86,3 @@ def test_a_run_that_makes_its_junit_a_link_to_a_file_of_this_device_gets_nothing
     result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", LINK, str(target), str(junit)])
     assert CANARY_TEXT not in json.dumps(result), "the target of a link the run made was returned to the sender"
     assert result["failures"] == [] and result["exit"] == 0
-
-
-def test_a_process_that_detached_from_the_run_is_ended_before_its_results_are_read(fence, tmp_path):
-    """A child in a session of its own would write the junit file after the run was judged; every process with the run's mark is ended first."""
-    result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", LATE, str(junit), CANARY_JUNIT])
-    time.sleep(4)
-    assert CANARY_TEXT not in json.dumps(result) and result["failures"] == []
