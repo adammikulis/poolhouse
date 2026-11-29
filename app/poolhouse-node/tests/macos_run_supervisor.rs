@@ -100,7 +100,7 @@ fn stdout_and_stderr_are_streamed_separately() {
         match events.next().unwrap() {
             poolhouse_node::macos_run_supervisor::OutputEvent::Stdout(bytes) => stdout.extend(bytes),
             poolhouse_node::macos_run_supervisor::OutputEvent::Stderr(bytes) => stderr.extend(bytes),
-            poolhouse_node::macos_run_supervisor::OutputEvent::Complete { .. } => panic!("premature completion"),
+            poolhouse_node::macos_run_supervisor::OutputEvent::DirectChildComplete { .. } => panic!("premature completion"),
         }
     }
     assert_eq!(stdout, b"out"); assert_eq!(stderr, b"err");
@@ -154,7 +154,7 @@ fn immediate_exit_delivers_all_output_before_terminal_receipt() {
     loop { match reader.next().unwrap() {
         OutputEvent::Stdout(data) => stdout.extend(data),
         OutputEvent::Stderr(data) => stderr.extend(data),
-        OutputEvent::Complete { .. } => break,
+        OutputEvent::DirectChildComplete { .. } => break,
     } }
     assert_eq!(stdout.len(), 1_200_008); assert!(stdout[..1_200_000].iter().all(|&v| v == 0));
     assert_eq!(&stdout[1_200_000..], b"tail-out"); assert_eq!(stderr, b"tail-err");
@@ -170,7 +170,7 @@ fn child_can_close_control_before_later_output_and_exit_successfully() {
     let mut reader = controller.events().unwrap(); let mut stdout = Vec::new();
     loop { match reader.next().unwrap() {
         OutputEvent::Stdout(bytes) => stdout.extend(bytes), OutputEvent::Stderr(_) => (),
-        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
     }}
     assert_eq!(stdout, b"after-close"); assert!(controller.wait().is_ok());
 }
@@ -186,7 +186,7 @@ fn output_backpressure_drains_before_successful_receipt() {
     let mut stdout = Vec::new();
     loop { match reader.next().unwrap() {
         OutputEvent::Stdout(bytes) => stdout.extend(bytes), OutputEvent::Stderr(_) => (),
-        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
     }}
     assert_eq!(stdout.len(), 1_200_004); assert_eq!(&stdout[1_200_000..], b"done");
     assert!(controller.wait().is_ok());
@@ -205,7 +205,7 @@ fn node_pinned_directory_survives_replacement_before_start() {
     controller.start().unwrap(); controller.wait_started().unwrap(); let mut events = controller.events().unwrap();
     let mut stdout = Vec::new(); loop { match events.next().unwrap() {
         OutputEvent::Stdout(data) => stdout.extend(data), OutputEvent::Stderr(_) => (),
-        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
     } }
     assert_eq!(stdout, b"original"); assert!(controller.wait().is_ok());
 }
@@ -224,7 +224,7 @@ fn concurrent_unrelated_launches_do_not_inherit_node_directory_handle() {
         let request = Request { program: "/bin/cat".into(), args: vec!["secret-marker".into()], env: Default::default(), stdin: StdinMode::Closed };
         let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &cwd).unwrap();
         controller.start().unwrap(); controller.wait_started().unwrap(); let mut events = controller.events().unwrap();
-        loop { if let poolhouse_node::macos_run_supervisor::OutputEvent::Complete { confirmed, .. } = events.next().unwrap() { assert!(confirmed); break; } }
+        loop { if let poolhouse_node::macos_run_supervisor::OutputEvent::DirectChildComplete { output_complete: confirmed, .. } = events.next().unwrap() { assert!(confirmed); break; } }
         assert!(controller.wait().is_ok());
     }
     checker.join().unwrap();
@@ -273,7 +273,7 @@ fn explicit_environment_and_streaming_stdin_reach_the_owned_child() {
     let mut output = Vec::new(); let mut events = controller.events().unwrap();
     loop { match events.next().unwrap() {
         OutputEvent::Stdout(data) => output.extend(data), OutputEvent::Stderr(_) => (),
-        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
     }}
     assert_eq!(output, b"given:first\0second\n"); assert!(controller.wait().is_ok());
 }
@@ -303,7 +303,7 @@ fn child_environment_contains_only_explicit_entries() {
     let mut output = Vec::new(); let mut events = controller.events().unwrap();
     loop { match events.next().unwrap() {
         OutputEvent::Stdout(data) => output.extend(data), OutputEvent::Stderr(_) => (),
-        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
     }}
     assert_eq!(output, b"RUN_FIXTURE=only\n"); assert!(controller.wait().is_ok());
 }
@@ -321,7 +321,7 @@ fn child_closing_stdin_before_input_delivery_cannot_report_success() {
     let mut events = controller.events().unwrap();
     let successful = loop { match events.next() {
         Ok(OutputEvent::Stdout(_) | OutputEvent::Stderr(_)) => (),
-        Ok(OutputEvent::Complete { confirmed, status }) => break confirmed && status == Some(0),
+        Ok(OutputEvent::DirectChildComplete { output_complete: confirmed, status }) => break confirmed && status == Some(0),
         Err(_) => break false,
     }};
     assert!(!successful, "an incomplete stdin transfer reported success");
@@ -338,9 +338,33 @@ fn open_stdin_at_child_exit_never_yields_a_success_receipt() {
     let mut events = controller.events().unwrap();
     let successful = loop { match events.next() {
         Ok(OutputEvent::Stdout(_) | OutputEvent::Stderr(_)) => (),
-        Ok(OutputEvent::Complete { confirmed, status }) => break confirmed && status == Some(0),
+        Ok(OutputEvent::DirectChildComplete { output_complete: confirmed, status }) => break confirmed && status == Some(0),
         Err(_) => break false,
     }};
     assert!(!successful, "an unfinished stdin stream reported success");
     assert!(controller.wait().is_err());
+}
+
+#[test]
+fn cancellation_and_terminal_acceptance_have_one_parent_side_order() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    fn finished_output(controller: &mut Controller) {
+        controller.start().unwrap(); controller.wait_started().unwrap();
+        let mut events = controller.events().unwrap();
+        loop { match events.next().unwrap() {
+            OutputEvent::Stdout(_) | OutputEvent::Stderr(_) => (),
+            OutputEvent::DirectChildComplete { output_complete: confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+        }}
+    }
+    let request = Request { program: "/usr/bin/true".into(), args: vec![], env: Default::default(), stdin: StdinMode::Closed };
+    let binary = Path::new(env!("CARGO_BIN_EXE_poolhouse-node")); let cwd = std::fs::File::open("/tmp").unwrap();
+    let mut cancelled = Controller::spawn(binary, &request, &cwd).unwrap();
+    finished_output(&mut cancelled);
+    let _ = cancelled.cancel();
+    assert!(cancelled.wait().is_err(), "cancel before result acceptance must win");
+    let mut completed = Controller::spawn(binary, &request, &cwd).unwrap();
+    finished_output(&mut completed);
+    assert!(completed.wait().is_ok());
+    assert!(completed.cancel().is_err(), "a terminal result must not be replaced by cancellation");
+    assert!(completed.wait().is_ok(), "late cancellation must not revoke the accepted result");
 }

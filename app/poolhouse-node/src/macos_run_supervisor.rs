@@ -223,7 +223,7 @@ pub unsafe fn helper_main() -> io::Result<()> {
 /// resource-budget integration. The child identity is helper-reported and bound to
 /// this retained helper connection; it is not an independent review authority.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StartState { Pending, Started, Cancelled }
+enum StartState { Pending, Started, Cancelled, Completed }
 // Retain custody if an unexpectedly dead reaper cannot accept its helper.
 // Retention is not bounded until the broker provides a resource queue.
 struct FailedReaper { child: std::process::Child, cause: ReapFailure, attempts: u32 }
@@ -603,11 +603,7 @@ impl Controller {
         Ok(CancelHandle { control: self.control.try_clone()?, channel: self.channel.try_clone()?, input: self.input.try_clone()?, state: self.state.clone() })
     }
     pub fn cancel(&self) -> io::Result<()> {
-        *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
-        let control = self.control.shutdown(std::net::Shutdown::Write);
-        let _ = self.channel.shutdown(std::net::Shutdown::Both);
-        let _ = self.input.shutdown(std::net::Shutdown::Both);
-        control
+        cancel_run(&self.state, &self.control, &self.channel, &self.input)
     }
     /// Success requires the caller to consume a confirmed output receipt. It
     /// does not establish that escaped descendants have exited.
@@ -618,10 +614,19 @@ impl Controller {
             if std::time::Instant::now() >= deadline { return Err(io::Error::new(io::ErrorKind::TimedOut, "helper completion uncertain")); }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
-        if status.success() && self.output_receipt.load(std::sync::atomic::Ordering::Acquire) == 2 && *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? != StartState::Cancelled { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
+        if !status.success() || self.output_receipt.load(std::sync::atomic::Ordering::Acquire) != 2 {
+            return Err(io::Error::other("run cleanup or channel ended uncertain"));
+        }
+        let mut state = self.state.lock().map_err(|_| io::Error::other("run state poisoned"))?;
+        match *state {
+            StartState::Started => { *state = StartState::Completed; Ok(()) },
+            StartState::Completed => Ok(()),
+            StartState::Pending | StartState::Cancelled => Err(io::Error::other("run cleanup or channel ended uncertain")),
+        }
     }
 }
-pub enum OutputEvent { Stdout(Vec<u8>), Stderr(Vec<u8>), Complete { confirmed: bool, status: Option<i32> } }
+/// A direct child/output observation. It does not authorize a run result or prove tree death.
+pub enum OutputEvent { Stdout(Vec<u8>), Stderr(Vec<u8>), DirectChildComplete { output_complete: bool, status: Option<i32> } }
 pub struct OutputReader { stream: std::os::unix::net::UnixStream, receipt: std::sync::Arc<std::sync::atomic::AtomicU8> }
 impl OutputReader {
     pub fn next(&mut self) -> io::Result<OutputEvent> {
@@ -637,12 +642,25 @@ impl OutputReader {
                 let status = i32::from_be_bytes(bytes[1..].try_into().unwrap());
                 let success = confirmed && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
                 self.receipt.store(if success { 2 } else { 1 }, std::sync::atomic::Ordering::Release);
-                Ok(OutputEvent::Complete { confirmed, status: confirmed.then_some(status) })
+                Ok(OutputEvent::DirectChildComplete { output_complete: confirmed, status: confirmed.then_some(status) })
             },
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "invalid output frame")),
         }
     }
 }
+fn cancel_run(state: &std::sync::Mutex<StartState>, control: &std::os::unix::net::UnixStream,
+              channel: &std::os::unix::net::UnixStream, input: &std::os::unix::net::UnixStream) -> io::Result<()> {
+    {
+        let mut state = state.lock().map_err(|_| io::Error::other("run state poisoned"))?;
+        if *state == StartState::Completed { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "run already completed")); }
+        *state = StartState::Cancelled;
+    }
+    let result = control.shutdown(std::net::Shutdown::Write);
+    let _ = channel.shutdown(std::net::Shutdown::Both);
+    let _ = input.shutdown(std::net::Shutdown::Both);
+    result
+}
+
 /// Cancellation remains available while another thread waits for startup or data.
 pub struct CancelHandle {
     control: std::os::unix::net::UnixStream,
@@ -652,11 +670,7 @@ pub struct CancelHandle {
 }
 impl CancelHandle {
     pub fn cancel(&self) -> io::Result<()> {
-        *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
-        let control = self.control.shutdown(std::net::Shutdown::Write);
-        let _ = self.channel.shutdown(std::net::Shutdown::Both);
-        let _ = self.input.shutdown(std::net::Shutdown::Both);
-        control
+        cancel_run(&self.state, &self.control, &self.channel, &self.input)
     }
 }
 impl Drop for Controller {
