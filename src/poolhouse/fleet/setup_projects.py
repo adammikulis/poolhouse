@@ -220,6 +220,7 @@ class Projects:
         private_acl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
         descriptor = win32security.SECURITY_DESCRIPTOR()
         descriptor.SetSecurityDescriptorDacl(1, private_acl, 0)
+        descriptor.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, win32security.SE_DACL_PROTECTED)
         attributes = pywintypes.SECURITY_ATTRIBUTES()
         attributes.SECURITY_DESCRIPTOR = descriptor
         created = False

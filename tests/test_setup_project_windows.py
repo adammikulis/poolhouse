@@ -45,3 +45,21 @@ def test_new_project_receipt_refuses_junction_without_touching_target(tmp_path):
     with pytest.raises(ValueError):
         Projects(tmp_path, None)._receipt(folder, 'a' * 64, lambda: True, write=True)
     assert list(target.iterdir()) == []
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows receipt')
+def test_new_receipt_creation_requests_a_protected_acl(tmp_path, monkeypatch):
+    import win32con
+    import win32file
+    import win32security
+    from poolhouse.fleet.setup_projects import Projects
+
+    original = win32file.CreateFile
+    seen = []
+    def checked(path, access, share, attributes, disposition, flags, template):
+        if disposition == win32con.CREATE_NEW:
+            control, _ = attributes.SECURITY_DESCRIPTOR.GetSecurityDescriptorControl()
+            seen.append(bool(control & win32security.SE_DACL_PROTECTED))
+        return original(path, access, share, attributes, disposition, flags, template)
+    monkeypatch.setattr(win32file, 'CreateFile', checked)
+    Projects(tmp_path, None)._receipt(tmp_path, 'a' * 64, lambda: True, write=True)
+    assert seen == [True]
