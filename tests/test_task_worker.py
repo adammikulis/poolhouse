@@ -120,7 +120,7 @@ def test_worker_replays_pending_events_before_looking_for_new_tasks(board, monke
     stop = tmp_path / 'stop'
     calls = []
     monkeypatch.setattr(task_worker.la, 'stop_file', lambda *_: stop)
-    monkeypatch.setattr(task_worker.task_runtime, 'recover', lambda *_: calls.append('flush'))
+    monkeypatch.setattr(task_worker.task_runtime, 'recover', lambda *_: calls.append('flush') or [])
     monkeypatch.setattr(task_worker.localloop, 'lease_model', lambda *_: task_worker.localloop.Held(None, {}, lambda: None))
     monkeypatch.setattr(task_worker.localslot, 'acquire', lambda *_: slot_of(board))
     monkeypatch.setattr(task_worker, 'assigned', lambda *_: calls.append('assigned'))

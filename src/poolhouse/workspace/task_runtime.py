@@ -91,6 +91,18 @@ def _boundary_writer(outgoing: Delivery, task_id: str, run_id: str, cancel: thre
     return save
 
 
+def _fresh(tasks: Tasks, task: dict, run_id: str) -> dict[str, Any]:
+    result = {'state': 'waiting_for_expiry', 'task': task['id'], 'run': run_id}
+    if (task.get('lease') or {}).get('active'):
+        return result
+    try:
+        tasks.recover_run(task['id'], run_id, 'The interrupted run has no matching completed checkpoint')
+        result['state'] = 'fresh_attempt'
+    except Error as error:
+        result.update(state='recovery_blocked', reason=str(error))
+    return result
+
+
 def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
     """Replay saved events and prepare proposals from completed task turns."""
     outgoing = delivery(s, base)
@@ -108,12 +120,12 @@ def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
         path = scope.get('project')
         project = Path(path).resolve() if isinstance(path, str) and path else None
         if state.get('phase') != 'turn_finished' or project is None or state.get('project') != str(project):
-            results.append({'state': 'fresh_attempt', 'task': task_id, 'run': run_id})
+            results.append(_fresh(outgoing.tasks, task, run_id))
             continue
         try:
             proposal = prepare(task, project, state)
         except (OSError, RuntimeError, ValueError):
-            results.append({'state': 'fresh_attempt', 'task': task_id, 'run': run_id})
+            results.append(_fresh(outgoing.tasks, task, run_id))
             continue
         event_id = _submission(outgoing, task, run_id, proposal)
         results.append(_result(outgoing, task_id, run_id, event_id, proposal=True))

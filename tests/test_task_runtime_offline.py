@@ -90,3 +90,26 @@ def test_worker_recovers_a_completed_turn_without_running_the_harness(board):  #
     assert board.board.get(board.task['id'])['proposal']['summary'] == 'Recovered'
     task_runtime.recover(board.child, board.base, prepare)
     assert len(calls) == 1
+
+
+def test_interrupted_local_run_requests_a_fresh_attempt_after_lease_expiry(board, monkeypatch):  # noqa: F811
+    from pathlib import Path
+
+    from poolhouse.workspace import task_worktrees
+
+    tasks = Tasks(board.child)
+    run_id = tasks.claim(board.task['id'], board.allocation['allocation_id'])['id']
+    scope = task_worktrees.activate(board.child, tasks.get(board.task['id']))
+    queue = task_runtime.delivery(board.child, board.base)
+    queue.record(board.task['id'], run_id, {'operation': 'checkpoint', 'payload': {'summary': 'Started'}, 'evidence': []},
+                 boundary={'phase': 'running', 'project': str(Path(scope['project']).resolve())})
+    original = Tasks.get
+    def expired(self, ident):
+        task = original(self, ident)
+        task['lease']['active'] = False
+        return task
+    calls = []
+    monkeypatch.setattr(Tasks, 'get', expired)
+    monkeypatch.setattr(Tasks, 'recover_run', lambda _self, task, run, reason: calls.append((task, run, reason)))
+    task_runtime.recover(board.child, board.base, lambda *_: None)
+    assert calls and calls[0][:2] == (board.task['id'], run_id)

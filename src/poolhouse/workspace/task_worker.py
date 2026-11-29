@@ -41,7 +41,9 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
 
 def _synchronize(s: Session, base: Path, status: la.Status, agent: la.Agent) -> bool:
     try:
-        task_runtime.recover(s, base, lambda task, project, state: task_coding.resume(agent, task, project, state))
+        outcomes = task_runtime.recover(s, base, lambda task, project, state: task_coding.resume(agent, task, project, state))
+        if blocked := [row for row in outcomes if row.get('state') == 'recovery_blocked']:
+            status.update(recovery=blocked)
         return True
     except OSError:
         status.update(state='offline', detail='Waiting to synchronize task results')
