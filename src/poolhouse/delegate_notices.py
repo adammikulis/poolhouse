@@ -89,7 +89,7 @@ class Teller:
     def _quiet(self, now: float) -> None:
         status = store.status(self.name)
         heard = float(status.get("heard") or 0)
-        if not heard or status.get("state") not in delegate_record.LIVE:
+        if not heard or status.get("state") not in delegate_record.LIVE or status.get("state") == "queued":   # a wait in line is no silence
             return
         if heard != self._quiet_since:
             self._quiet_since, self._quiet_for = heard, QUIET_S

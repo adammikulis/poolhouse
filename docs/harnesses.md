@@ -393,6 +393,14 @@ poolhouse-delegate record NAME
 poolhouse-delegate summary [--model TEXT] [--kind WORD] [--json]
 ```
 
+### One delegate on each model slot
+
+One delegate works on each slot of a model, with its self-check and fix passes (`poolhouse.delegate_queue`): a server with one slot, or none up yet,
+runs them one after another, and one with N slots runs N. The others show `queued` and their position in `status`, first come first served, and
+start by themselves when the one ahead ends, fails, is stopped or its process dies (each holds a kernel lock on its place, so there is no time
+limit and nothing to clear). `stop` on a queued one leaves the rest. The card runner uses the same queue: it starts no card while the slots are
+taken, and a running card gives its slot up to a delegate that waits.
+
 ### The delegate's own worktree and branch
 
 `start --edit` on the root of a git project with a commit needs nothing else from the lead (`poolhouse.delegate_tree`): the launcher adds a worktree
