@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import sys
 import tempfile
 from collections.abc import Iterable
@@ -86,14 +87,26 @@ class Fence:
     writes of its own. Each run has one, made where no run writes (`isolation.test_run`), so no run writes another's."""
 
     def __init__(self, root: Path, programs: Path | None = None) -> None:
-        self.root = root
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.root = Path(os.path.realpath(root))
         self.programs = programs
         """The folder its ``sandbox-exec`` is built in (`program`), which no run writes; the launcher's temporary folder where None."""
-        self.home, self.state, self.site = root / "home", root / "state", root / "site"
+        self.home, self.state, self.site = self.root / "home", self.root / "state", self.root / "site"
         self.tag = f"{os.environ.get(test_site.TAG_ENV, '') if test_nest.outer() else ''}r{secrets.token_hex(3)}"
         """What every name this run makes in the shared temporary folder carries, which no other process's does. A fenced run inside a fenced
         run carries the outer one's too, whose rules hold what it starts."""
-        self._temp: Path | None = None
+        if sys.platform == "darwin":   # short, since a Unix socket's path has a small limit and tests make theirs in it
+            self.temp = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"pt{os.getpid()}-{self.tag}-", dir=SHARED_TMP)))
+        else:
+            self.temp = self.root / "tmp"
+            self.temp.mkdir(exist_ok=True, mode=0o700)
+        """The run's temporary folder."""
+        shared = Path(os.environ.get("DEV_TEST_SLOTS_DIR") or home.user_home() / ".cache" / "dev-test-slots")
+        shared.mkdir(parents=True, exist_ok=True, mode=0o700)   # made here, so that no run makes it, a link among what it could make
+        self.slots = Path(os.path.realpath(shared))
+        """The shared test broker's folder (`scripts/testslots.py`), whose locks a run takes as every test run of this account does."""
+        self._pinned = {each: _identity(each) for each in (self.root, self.temp, self.slots)}
+        """The folders a run writes, each as it was before any run could change it: resolved once, never again (`checked`)."""
         self.unnested = ""
         """Why the runs have no ``sandbox-exec`` of their own, so that a test applying a sandbox fails; empty while they have one."""
         self._programs: dict[str, Path] = {}
@@ -107,22 +120,12 @@ class Fence:
             if not link.exists() and not link.is_symlink():
                 link.symlink_to(real, target_is_directory=True)
 
-    @property
-    def temp(self) -> Path:
-        """The run's temporary folder: on macOS a short one in the shared temporary folder, since a Unix socket's path has a small limit and
-        tests make theirs in it; made when first asked for."""
-        if self._temp is None:
-            if sys.platform == "darwin":
-                self._temp = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"pt{os.getpid()}-{self.tag}-", dir=SHARED_TMP)))
-            else:
-                self._temp = self.root / "tmp"
-                self._temp.mkdir(exist_ok=True, mode=0o700)
-        return self._temp
-
-    @property
-    def slots(self) -> Path:
-        """The shared test broker's folder (`scripts/testslots.py`), whose locks a run takes as every test run of this account does."""
-        return Path(os.environ.get("DEV_TEST_SLOTS_DIR") or home.user_home() / ".cache" / "dev-test-slots").resolve()
+    def checked(self) -> None:
+        """Raise `OSError` unless every folder a run writes is still the plain folder it was pinned as (`_pinned`): a run that moved one and
+        put a link or another folder in its place would otherwise have the next profile allow what is there."""
+        for each, was in self._pinned.items():
+            if _identity(each) != was:
+                raise OSError(f"{each}, a folder a test run writes, was replaced since the run began")
 
     @property
     def cargo(self) -> Path:
@@ -156,7 +159,6 @@ class Fence:
         self._programs = {}
         if sys.platform == "darwin":
             remove_tagged(self.tag)
-        self._temp = None
 
 
 def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
@@ -217,10 +219,19 @@ def marked(pid: int, token: str) -> bool:
     return answer(tag(token)) == 1 and answer(tag(f"{token.partition('-')[0]}-{secrets.token_hex(8)}")) == 0
 
 
+def _identity(folder: Path) -> tuple[int, int] | None:
+    """The device and inode of ``folder`` where it is a folder itself, not through a link; None for anything else."""
+    try:
+        found = os.lstat(folder)
+    except OSError:
+        return None
+    return (found.st_dev, found.st_ino) if stat.S_ISDIR(found.st_mode) else None
+
+
 def _written(fence: Fence, writes: Iterable[str] = ()) -> list[str]:
     """The folders and files a run writes: its own, the test broker's, the devices, ``writes`` and, on macOS, its temporary folder and the
     Seatbelt log's lock files."""
-    written = [str(fence.root.resolve()), str(fence.slots), "/dev", *writes]
+    written = [str(fence.root), str(fence.slots), "/dev", *writes]
     if sys.platform == "darwin":
         written += [str(fence.temp), *LOG_LOCKS]
     return list(dict.fromkeys(written))
@@ -246,7 +257,8 @@ def _unwritten(fence: Fence, writes: Iterable[str] = ()) -> str:
     allowed = " ".join(f"(require-not (subpath {json.dumps(each)}))" for each in _written(fence, writes))
     tagged = " ".join(f'(require-not (regex #"^{re.escape(each)}/[^/]*{fence.tag}"))' for each in _tagged_folders())
     shaders = f'(require-not (regex #"{caches}"))' if (caches := _shader_caches()) else ""
-    return f"(require-all {allowed} {tagged} {shaders})"
+    entries = " ".join(f"(literal {json.dumps(str(each))})" for each in (fence.root, fence.temp, fence.slots))   # never moved or replaced
+    return f"(require-any (require-all {allowed} {tagged} {shaders}) {entries})"
 
 
 def _sockets(fence: Fence, writes: Iterable[str] = ()) -> str:
@@ -262,6 +274,7 @@ def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
     these. ``writes`` are folders a run writes besides its own."""
     if not TOKEN.fullmatch(token):
         raise ValueError("that is no token of a test run")
+    fence.checked()
     services = " ".join(f"(global-name {json.dumps(each)})" for each in (*KEYCHAIN, *SERVICES, tag(token)))
     probes = tag(f"{token.partition('-')[0]}-").replace(".", "[.]")
     return [f"(deny file-write* {_unwritten(fence, writes)})",

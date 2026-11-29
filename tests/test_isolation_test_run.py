@@ -670,3 +670,52 @@ def test_a_run_signals_its_own_processes_and_a_sandboxed_child_never_another_of_
         outsider.kill()
         outsider.wait()
     assert said == {"outsider": "1", "child": "143", "nested": "143"} and alive, said
+
+
+def test_a_folder_a_run_writes_that_was_replaced_by_a_link_is_never_allowed_by_a_later_profile(tmp_path, monkeypatch):
+    """Each profile resolved the run's folders afresh, a job's `wait` among them: a run that moved one aside and linked its name to another
+    folder had the next profile allow writes and sockets there. The folders are pinned before any run, and a changed one refuses the profile.
+    The other folder is a canary of this test's own."""
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
+    fence = test_fence.Fence(tmp_path / "run")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    token = a_token()
+    assert str(outside) not in test_fence.profile(fence, token)
+    for folder in (fence.root, fence.temp, fence.slots):
+        aside = folder.with_name(folder.name + "-aside")
+        folder.rename(aside)
+        folder.symlink_to(outside, target_is_directory=True)
+        try:
+            with pytest.raises(OSError, match="was replaced"):
+                test_fence.profile(fence, token)
+            folder.unlink()
+            folder.mkdir()
+            with pytest.raises(OSError, match="was replaced"):   # another plain folder in its place
+                test_fence.profile(fence, token)
+        finally:
+            if folder.is_symlink():
+                folder.unlink()
+            elif folder.is_dir():
+                folder.rmdir()
+            aside.rename(folder)
+    assert str(outside) not in test_fence.profile(fence, token)
+    fence.close()
+
+
+def test_a_run_cannot_move_or_replace_the_folders_it_writes(tmp_path, monkeypatch):
+    """What a run writes is in its folders; the folders themselves stay where the launcher made them. The broker's folder here is this
+    test's own."""
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
+    (tmp_path / "slots").mkdir()
+    runner = ('run=$(dirname "$PWD"); cd /; echo x > "$TMPDIR/f"; echo "inside $?"\n'   # each moved into another folder it writes
+              'mv "$TMPDIR" "$run/temp-moved" 2>/dev/null; echo "temp $?"\n'
+              'mv "$DEV_TEST_SLOTS_DIR" "$run/slots-moved" 2>/dev/null; echo "slots $?"\n'
+              'mv "$run" "$DEV_TEST_SLOTS_DIR/run-moved" 2>/dev/null; echo "root $?"\n')
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        said = dict(line.split() for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
+    finally:
+        runs.stop()
+    assert said == {"inside": "0", "temp": "1", "slots": "1", "root": "1"}, said
+    assert (tmp_path / "slots").is_dir() and not list((tmp_path / "slots").glob("run-moved"))
