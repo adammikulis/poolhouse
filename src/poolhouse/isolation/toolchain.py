@@ -192,7 +192,8 @@ def _names(folder: Path) -> list[str]:
 def tool_credentials(person: Path | None = None) -> tuple[str, ...]:
     """What of `TOOL_CREDENTIALS` the home folder ``person`` (the account's by default) has, as the paths they resolve to."""
     found = ((person or home.user_home()) / each for each in TOOL_CREDENTIALS)
-    return tuple(dict.fromkeys(os.path.realpath(each) for each in found if each.exists()))
+    # one this process may not even look at, as inside a fenced test run, is not listed: what refuses that already holds here
+    return tuple(dict.fromkeys(os.path.realpath(each) for each in found if os.path.exists(each)))  # noqa: PTH110 - Path.exists raises there
 
 
 PREFIXES = ("/opt/homebrew", "/usr/local")

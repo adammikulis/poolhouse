@@ -234,10 +234,12 @@ def _needed(fence: Fence, writes: Iterable[str] = ()) -> list[str]:
 def _private(fence: Fence, writes: Iterable[str] = ()) -> str:
     """The filter of what a run reads nothing in: every private tree (`toolchain.private_trees`: the homes, other volumes, other programs'
     temporary and cache files, the keychains, Poolhouse's state) but what it needs (`_needed`), the system's settings its programs end
-    without, the names it makes in the shared temporary folders and the shaders Metal compiled."""
+    without, the names it makes in the shared temporary folders, the shaders Metal compiled and the list of those folders' names, by which a
+    run finds its own to remove."""
     hidden = _paths([*toolchain.private_trees(), *(str(each) for each in _homes())])
     settings, _ = toolchain.system_settings()
-    shown = [_paths(_needed(fence, writes)), *(f"(literal {json.dumps(each)})" for each in settings), *_own_names(fence)]
+    listed = (*settings, *_tagged_folders())
+    shown = [_paths(_needed(fence, writes)), *(f"(literal {json.dumps(each)})" for each in listed), *_own_names(fence)]
     return f"(require-all (require-any {hidden}) (require-not (require-any {' '.join(shown)})))"
 
 
