@@ -12,6 +12,10 @@ use super::keys::{AdminKey, Alg, Role};
 impl Node {
     fn claim_person(&mut self, token: &str) -> Result<crate::identity::Holder> {
         let holder = self.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("A registered person session is needed.".into()))?;
+        if self.asking.token != crate::identity::Tokens::key(token)
+            || (crate::lineage::ENFORCED && !self.tokens.lineage_of(token).is_some_and(|bound| crate::lineage::shares(bound, &self.asking.peer.lineage()))) {
+            return Err(Error::Denied("The person session token is not bound to this requesting process.".into()));
+        }
         if !crate::presence::person_session(self, &holder) || !self.host(&holder.board).ok().and_then(|host| host.names.get(&holder.name).map(|ident| !ident.retired)).unwrap_or(false) {
             return Err(Error::Denied("Only the authenticated local person session may claim this pool.".into()));
         }
