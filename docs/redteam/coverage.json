@@ -1,7 +1,7 @@
 {
- "surfaces": 923,
+ "surfaces": 925,
  "by_status": {
-  "covered": 601,
+  "covered": 603,
   "partial": 178,
   "uncovered": 51,
   "n/a": 93,
@@ -79,7 +79,7 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 89,
+   "covered": 90,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 112,
+   "covered": 113,
    "partial": 71,
    "uncovered": 0,
    "n/a": 3,
@@ -7806,6 +7806,18 @@
    "note": ""
   },
   {
+   "id": "parser:workspace/hook_event.py",
+   "kind": "parser",
+   "source": "workspace/hook_event.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_rules.py"
+   ],
+   "note": ""
+  },
+  {
    "id": "parser:workspace/inbound.py",
    "kind": "parser",
    "source": "workspace/inbound.py",
@@ -13092,7 +13104,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:_branch",
@@ -13104,7 +13116,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:_holds_only_published",
@@ -13116,7 +13128,31 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
+  },
+  {
+   "id": "spawn:worktreerules.py:_into_development",
+   "kind": "spawn",
+   "source": "worktreerules.py:_into_development",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
+  },
+  {
+   "id": "spawn:worktreerules.py:_release_check",
+   "kind": "spawn",
+   "source": "worktreerules.py:_release_check",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:checkouts",
@@ -13128,19 +13164,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
-  },
-  {
-   "id": "spawn:worktreerules.py:release_refusal",
-   "kind": "spawn",
-   "source": "worktreerules.py:release_refusal",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
-   ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:worktree_refusal",
@@ -13152,7 +13176,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   }
  ]
 }

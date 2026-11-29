@@ -193,7 +193,7 @@ def subagent_naming_another(event: dict, command: str, rules) -> str:
 def unidentified(why: Exception) -> int:
     """Refuse a subagent's command that could not be judged or given its identity: a hook that crashes lets the command run, as the
     session that started the subagent."""
-    print(f"blocked: this subagent's command could not be judged as its own ({type(why).__name__}), so it does not run.\n\n"
+    print(f"blocked: this subagent's command could not be judged as its own ({type(why).__name__}: {why}), so it does not run.\n\n"
           "(poolhouse scripts/hooks/claude-bash-guard. No switch opens this rule.)", file=sys.stderr)
     return 2
 
@@ -274,13 +274,22 @@ def name_caller(event: dict) -> str:
     return UNNAMED + own + UNNAMED_END
 
 
+def merges_reviewed(event: dict, rules) -> bool:
+    """Whether the command of ``event`` is exactly the merge a review prints (`worktreerules.reviewed_merge`). It names and runs
+    as no workspace session, so nothing about who a subagent is refuses it."""
+    given = event.get("tool_input")
+    command = given.get("command") if isinstance(given, dict) else None
+    return bool(rules and isinstance(command, str) and rules.reviewed_merge(command))
+
+
 def judge(event: dict, switched: bool, rules) -> str:
     """The text that refuses the shell command of ``event``, or an empty string when it may run."""
     raw = (event.get("tool_input") or {}).get("command") or ""
     why = ""
     if rules:
         check = rules.hard_bash_refusal if switched else rules.bash_refusal
-        why = check(raw, event.get("cwd") or "") or subagent_naming_another(event, raw, rules)
+        why = check(raw, event.get("cwd") or "")
+        why = why or ("" if merges_reviewed(event, rules) else subagent_naming_another(event, raw, rules))
     if why:
         return (f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-bash-guard. Set "
                 f"POOLHOUSE_GUARD=off switches off the soft rules only.)")
@@ -290,7 +299,8 @@ def judge(event: dict, switched: bool, rules) -> str:
             continue
         if re.search(pattern, command, re.M):
             if pattern is PUSH_MAIN and not re.search(PUSH_FLAGS, command):
-                missing = rules.release_refusal(event.get("cwd") or "") if rules else "the release rules could not be loaded"
+                missing = (rules.release_refusal(event.get("cwd") or "") if rules else
+                           "the release rules could not be loaded: src/poolhouse/worktreerules.py is missing beside this guard")
                 if not missing:
                     continue
                 instead = f"{instead} Right now: {missing}."
@@ -316,13 +326,19 @@ def main() -> int:
     if rules and rules.protected().too_deep(event):
         print(rules_loader.NESTED, file=sys.stderr)
         return 2
+    judged, note = False, ""
     try:
-        refused = judge(event, switched, rules) or unnamed_verdict(event, rules)
+        refused = judge(event, switched, rules)
+        judged = not refused
+        refused = refused or unnamed_verdict(event, rules)
         note = "" if refused else name_caller(event)
     except Exception as why:
         if not event.get("agent_id"):
             raise
-        return unidentified(why)
+        if not (judged and merges_reviewed(event, rules)):
+            return unidentified(why)
+        refused = ""
+        print(f"note: who issued this merge could not be recorded ({type(why).__name__}: {why})", file=sys.stderr)
     if refused:
         print(refused, file=sys.stderr)
         return 2

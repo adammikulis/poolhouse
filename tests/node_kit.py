@@ -7,16 +7,13 @@ a pytest `tmp_path` can exceed. The node binary is the one the runner built befo
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -199,7 +196,13 @@ class WorkspaceNode:
         """Run ``poolhouse-workspace`` with a pseudo-terminal on stdin and stdout that is also its controlling terminal, as a
         person at a screen would: the exit status, what it printed there and what it wrote to stderr. ``typed`` maps a piece
         of text to what the person types each time it appears (`TYPED` is the passphrase and yes). ``program`` runs in place of
-        the workspace command: a shell is the leader of the terminal session, as a person's shell is."""
+        the workspace command: a shell is the leader of the terminal session, as a person's shell is. Windows has no pseudo-terminal
+        (`pty`, `fcntl` and `termios` are POSIX modules), so a test that needs one is skipped there, with that reason."""
+        if sys.platform == "win32":
+            pytest.skip("needs a POSIX pseudo-terminal as the controlling terminal: Windows has no pty, fcntl or termios")
+        import fcntl
+        import pty
+        import termios
         leader, follower = pty.openpty()
         with tempfile.TemporaryFile("w+") as errors:
             proc = subprocess.Popen(program or [sys.executable, "-m", "poolhouse.workspace.cli", *argv], env=self.env(who, env), stdin=follower,

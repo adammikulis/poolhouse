@@ -498,8 +498,9 @@ def _gh(args: list[str], shell: Shell) -> str:
     head, rest = (verbs[0] if verbs else ""), verbs[1:2]
     skips = any(a.startswith("--admin") for a in args) and "`--admin` merges past the required checks, which no agent does"
     if head == "pr" and rest == ["merge"] and (why := skips or shell.released(str(shell.here))):
-        return ("`gh pr merge` is refused to an agent: into the development branch it needs a passed lead-review status on the head it names, elsewhere a "
-                f"standing independent land-review accept (`poolhouse-workspace land-review`) and a clean checkout; {why}.")
+        return ("`gh pr merge` is refused to an agent: a merge into the development branch is the whole command `gh pr merge N --merge "
+                "--match-head-commit SHA` (GitHub requires its review and checks); any other needs a standing independent land-review "
+                f"accept (`poolhouse-workspace land-review`) and a clean checkout; {why}.")
     if head == "workflow" and rest == ["run"] and not (verbs[2:] and verbs[2] in CHECK_WORKFLOWS):
         return ("`gh workflow run` of anything but a workflow that checks is refused to an agent, since another can publish; name one "
                 f"before any flag ({', '.join(sorted(CHECK_WORKFLOWS))}).")

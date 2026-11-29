@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import psutil
+import pytest
 import queue_doctor
 import queue_notice
 import testjobs
@@ -167,6 +168,7 @@ def test_the_pass_survives_a_broken_jobs_folder(monkeypatch, tmp_path):
     assert queue_doctor.mend(tmp_path, said.append) == [] and said
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in node is an executable shell script, which Windows cannot run, and a test node is a POSIX process group leader")
 def test_a_test_node_older_than_its_limit_is_ended_and_a_young_one_is_not(tmp_path):
     program = tmp_path / "pytest-of-someone" / "run" / "poolhouse-node"
     program.parent.mkdir(parents=True)
@@ -196,6 +198,7 @@ def only_these(monkeypatch, pids: set[int]) -> None:
     monkeypatch.setattr(queue_doctor.psutil, "process_iter", lambda attrs=None: (p for p in original(attrs) if p.pid in pids))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in node is an executable shell script, which Windows cannot run, and a test node is a POSIX process group leader")
 def test_only_a_node_whose_pytest_run_is_gone_is_ended_by_the_doctor(monkeypatch, tmp_path):
     program = node_program(tmp_path)
     argv = [str(program), "run", "--state", str(tmp_path / "state")]
@@ -218,6 +221,7 @@ def test_only_a_node_whose_pytest_run_is_gone_is_ended_by_the_doctor(monkeypatch
             psutil.Process(orphan).kill()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in node is an executable shell script, which Windows cannot run, and a test node is a POSIX process group leader")
 def test_the_pass_spares_an_old_node_whose_run_is_alive(monkeypatch, tmp_path):
     program = node_program(tmp_path)
     live = subprocess.Popen([str(program), "run", "--state", str(tmp_path / "state")], start_new_session=True)
@@ -241,6 +245,7 @@ class Unreadable:
         raise SystemError("error return without exception set")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in node is an executable shell script, which Windows cannot run, and a test node is a POSIX process group leader")
 def test_an_unreadable_process_does_not_stop_the_pass_that_ends_old_nodes(monkeypatch, tmp_path):
     program = node_program(tmp_path)
     process = subprocess.Popen([str(program), "run", "--state", str(tmp_path / "state")], start_new_session=True)
