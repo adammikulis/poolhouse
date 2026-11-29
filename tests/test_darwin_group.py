@@ -2,11 +2,30 @@
 
 import ctypes
 import os
+import subprocess
+import sys
 import types
 
 import pytest
 
 from poolhouse import darwin_group as group
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Darwin waitid ABI')
+def test_waitid_retains_child_ownership_until_reaped():
+    child = subprocess.Popen([sys.executable, '-c', 'raise SystemExit(7)'])
+    try:
+        import time
+        deadline = time.monotonic() + 20
+        while (status := group.wait_child(child.pid)) is None:
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert (status.si_pid, status.si_code, status.si_status) == (child.pid, 1, 7)
+        assert group.wait_child(child.pid) == status
+    finally:
+        child.wait()
+    with pytest.raises(ChildProcessError):
+        group.wait_child(child.pid)
 
 
 class Library:
@@ -49,7 +68,7 @@ class Library:
 ])
 def test_incomplete_or_unverified_inventory_never_confirms_cleanup(monkeypatch, case):
     monkeypatch.setattr(group, '_library', lambda: Library(case))
-    monkeypatch.setattr(group.os, 'waitid', lambda *args: types.SimpleNamespace(si_pid=12345))
+    monkeypatch.setattr(group, 'wait_child', lambda *args: types.SimpleNamespace(si_pid=12345))
     with pytest.raises(OSError):
         group.quiescent(types.SimpleNamespace(pid=12345))
 
@@ -58,13 +77,13 @@ def test_incomplete_or_unverified_inventory_never_confirms_cleanup(monkeypatch, 
 def test_only_stable_positive_zombie_inventory_confirms_cleanup(monkeypatch, case, expected):
     library = Library(case)
     monkeypatch.setattr(group, '_library', lambda: library)
-    monkeypatch.setattr(group.os, 'waitid', lambda *args: types.SimpleNamespace(si_pid=12345))
+    monkeypatch.setattr(group, 'wait_child', lambda *args: types.SimpleNamespace(si_pid=12345))
     assert group.quiescent(types.SimpleNamespace(pid=12345)) is expected
     assert library.calls == 2
 
 
 def test_live_leader_does_not_confirm_cleanup_or_query_inventory(monkeypatch):
-    monkeypatch.setattr(group.os, 'waitid', lambda *args: None)
+    monkeypatch.setattr(group, 'wait_child', lambda *args: None)
     monkeypatch.setattr(group, '_library', lambda: pytest.fail('unexpected inventory'))
     assert not group.quiescent(types.SimpleNamespace(pid=12345))
 
@@ -72,7 +91,7 @@ def test_live_leader_does_not_confirm_cleanup_or_query_inventory(monkeypatch):
 def test_lost_child_custody_never_confirms_cleanup(monkeypatch):
     monkeypatch.setattr(group, '_library', Library)
     answers = iter([types.SimpleNamespace(si_pid=12345), None])
-    monkeypatch.setattr(group.os, 'waitid', lambda *args: next(answers))
+    monkeypatch.setattr(group, 'wait_child', lambda *args: next(answers))
     with pytest.raises(OSError):
         group.quiescent(types.SimpleNamespace(pid=12345))
 

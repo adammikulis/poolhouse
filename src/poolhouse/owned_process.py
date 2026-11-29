@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+from poolhouse import darwin_group, platform
+
 GRACE_S = 10  # The test runner's grace period for a process to stop after SIGTERM.
 
 
@@ -31,7 +33,8 @@ class Run:
     def poll(self) -> int | None:
         if self._closed:
             return self.process.returncode
-        result = os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        result = (darwin_group.wait_child(self.process.pid) if sys.platform == 'darwin' else
+                  os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT))
         if result is None:
             return None
         return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
@@ -42,7 +45,6 @@ class Run:
         except ProcessLookupError:
             pass
         except PermissionError:
-            from poolhouse import darwin_group
             if sys.platform != 'darwin' or not darwin_group.quiescent(self.process):
                 raise
 
@@ -73,4 +75,4 @@ class Run:
 
 def start(argv, **kwargs) -> Run:
     """Start a process in a group owned by this handle."""
-    return Run(subprocess.Popen(argv, start_new_session=True, **kwargs))
+    return Run(platform.start_process(argv, **kwargs))

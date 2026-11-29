@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+from types import SimpleNamespace
 from typing import ClassVar
 
 
@@ -16,6 +17,28 @@ class _BSDInfo(ctypes.Structure):
         *[(name, ctypes.c_uint32) for name in ('nfiles', 'pgid', 'jobc', 'tdev', 'tpgid')],
         ('nice', ctypes.c_int32), ('start_sec', ctypes.c_uint64), ('start_usec', ctypes.c_uint64),
     ]
+
+
+class _SignalInfo(ctypes.Structure):
+    _fields_: ClassVar = [('signo', ctypes.c_int), ('error', ctypes.c_int), ('code', ctypes.c_int),
+                          ('pid', ctypes.c_int), ('uid', ctypes.c_uint), ('status', ctypes.c_int),
+                          ('address', ctypes.c_void_p), ('value', ctypes.c_void_p), ('band', ctypes.c_long),
+                          ('padding', ctypes.c_ulong * 7)]
+
+
+def wait_child(pid: int):
+    """Read an exited child without reaping it."""
+    library = ctypes.CDLL(None, use_errno=True)
+    waitid = library.waitid
+    waitid.argtypes = [ctypes.c_int, ctypes.c_uint, ctypes.POINTER(_SignalInfo), ctypes.c_int]
+    waitid.restype = ctypes.c_int
+    result = _SignalInfo()
+    if waitid(1, pid, ctypes.byref(result), 0x25) < 0:  # P_PID; WEXITED | WNOHANG | WNOWAIT
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    if result.pid not in (0, pid):
+        raise OSError('the owned child could not be verified')
+    return SimpleNamespace(si_pid=result.pid, si_code=result.code, si_status=result.status) if result.pid else None
 
 
 def _library():
@@ -55,8 +78,7 @@ def _snapshot(library, leader: int) -> tuple[tuple[int, ...], ...]:
 
 def quiescent(process) -> bool:
     """Verify that an owned exited leader's complete group contains only zombies."""
-    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
-    ended = os.waitid(os.P_PID, process.pid, flags)
+    ended = wait_child(process.pid)
     if ended is None:
         return False
     if ended.si_pid != process.pid:
@@ -64,7 +86,7 @@ def quiescent(process) -> bool:
     library = _library()
     first = _snapshot(library, process.pid)
     second = _snapshot(library, process.pid)
-    held = os.waitid(os.P_PID, process.pid, flags)
+    held = wait_child(process.pid)
     if held != ended or first != second:
         raise OSError('the owned transport group changed during verification')
     return all(row[3] == 5 for row in second)

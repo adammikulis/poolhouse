@@ -1,7 +1,6 @@
 """Supervise bounded pytest collection and release idle worker CPU permits."""
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import json
 import os
