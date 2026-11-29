@@ -462,6 +462,7 @@ class WslHostedDevice(Device):
     _pending_home: str = field(init=False, default="", repr=False)
     _node_may_exist: bool = field(init=False, default=False, repr=False)
     _home_lock: threading.Lock = field(init=False, default_factory=threading.Lock, repr=False)
+    _lifecycle: threading.RLock = field(init=False, default_factory=threading.RLock, repr=False)
 
     def _ensure_home(self) -> None:
         with self._home_lock:
@@ -484,16 +485,17 @@ class WslHostedDevice(Device):
             self.state_text = f"{home}/node"
 
     def stop_node(self) -> bool:
-        self._ensure_home()
-        done = self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "stop", self.home, self._home_identity,
-                         "expected" if self._node_may_exist else "absent"])
-        lines = done.stdout.strip().splitlines()
-        if not lines or lines[-1] not in ("0", "1"):
-            raise RuntimeError("WSL node stop returned no result")
-        stopped = lines[-1] == "1"
-        if stopped:
-            self._node_may_exist = False
-        return stopped
+        with self._lifecycle:
+            self._ensure_home()
+            done = self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "stop", self.home, self._home_identity,
+                             "expected" if self._node_may_exist else "absent"])
+            lines = done.stdout.strip().splitlines()
+            if not lines or lines[-1] not in ("0", "1"):
+                raise RuntimeError("WSL node stop returned no result")
+            stopped = lines[-1] == "1"
+            if stopped:
+                self._node_may_exist = False
+            return stopped
 
     def driver_argv(self):
         return wsl_argv(self.distro, self.checkout, [*self.interpreter(), f"{self.checkout}/tests/pool_check/driver.py"], {"PYTHONPATH": f"{self.checkout}/src"})
@@ -528,28 +530,33 @@ class WslHostedDevice(Device):
         return f"{ALL_INTERFACES}:{self.port}"
 
     def start_node(self, *more):
-        self._ensure_home()
-        args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
-        self._node_may_exist = True
-        return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
+        with self._lifecycle:
+            self._ensure_home()
+            args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
+            self._node_may_exist = True
+            return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
 
     def kill_node(self):
-        pid = int(self.hello()["pid"])
-        self.run(["kill", "-9", str(pid)])
-        return pid
+        with self._lifecycle:
+            pid = int(self.hello()["pid"])
+            self.run(["kill", "-9", str(pid)])
+            return pid
 
     def wipe_state(self):
-        if not self.stop_node():
-            raise RuntimeError("WSL test node did not stop; its state was preserved")
-        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "clean", self.home, self._home_identity])
+        with self._lifecycle:
+            if not self.stop_node():
+                raise RuntimeError("WSL test node did not stop; its state was preserved")
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "clean", self.home, self._home_identity])
 
     def delete_files(self, *names):
-        self._ensure_home()
-        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "files", self.home, self._home_identity, *names])
+        with self._lifecycle:
+            self._ensure_home()
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "files", self.home, self._home_identity, *names])
 
     def delete_tree(self, name):
-        self._ensure_home()
-        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "tree", self.home, self._home_identity, name])
+        with self._lifecycle:
+            self._ensure_home()
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "tree", self.home, self._home_identity, name])
 
     def prepare_checkout(self):
         self.run(["sh", "-c", "git rev-parse --git-dir >/dev/null 2>&1 || git init -q ."])

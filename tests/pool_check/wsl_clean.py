@@ -8,7 +8,7 @@ import stat
 import sys
 from pathlib import Path
 
-from poolhouse.node_launch import stop_node
+from poolhouse.node_launch import node_health, stop_node, supervised
 
 
 def mount_id(fd: int) -> int:
@@ -57,10 +57,13 @@ def open_node(root: int) -> int | None:
         node = os.open("node", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
     except FileNotFoundError:
         return None
-    if mount_id(node) != mount_id(root):
+    try:
+        if mount_id(node) != mount_id(root):
+            raise RuntimeError("WSL test node is on a different mount")
+        return node
+    except BaseException:
         os.close(node)
-        raise RuntimeError("WSL test node is on a different mount")
-    return node
+        raise
 
 
 def node_action(path: str, identity: str, action: str, names: list[str]) -> bool:
@@ -76,7 +79,10 @@ def node_action(path: str, identity: str, action: str, names: list[str]) -> bool
             return True
         try:
             if action == "stop":
-                return stop_node(Path(f"/proc/self/fd/{node}"))
+                state = Path(f"/proc/self/fd/{node}")
+                stopped = stop_node(state) and node_health(state) is None and not supervised(state)
+                # The rig has no retained launch handle to prove a started node exited.
+                return bool(stopped and names != ["expected"])
             if any(not name or "/" in name or name in (".", "..") for name in names):
                 raise ValueError("invalid WSL test file name")
             if action == "files":

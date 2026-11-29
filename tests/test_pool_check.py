@@ -310,6 +310,8 @@ def test_wsl_stop_keeps_directory_handle_when_path_changes(tmp_path, monkeypatch
 
     monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
     monkeypatch.setattr(wsl_clean, "stop_node", pinned_stop)
+    monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+    monkeypatch.setattr(wsl_clean, "supervised", lambda _state: False)
     assert wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", [])
     assert (root / "node" / "marker").read_text() == "unrelated"
 
@@ -359,3 +361,74 @@ def test_wsl_stop_preserves_missing_started_node_as_unconfirmed(tmp_path):
     assert wsl_clean.node_action(str(root), identity, "stop", ["absent"])
     with pytest.raises(RuntimeError, match="stop is unconfirmed"):
         wsl_clean.node_action(str(root), identity, "stop", ["expected"])
+
+
+def test_wsl_stop_refuses_live_supervisor(tmp_path, monkeypatch):
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    (root / "node").mkdir(parents=True)
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+    monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: True)
+    monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+    monkeypatch.setattr(wsl_clean, "supervised", lambda _state: True)
+    assert not wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", ["expected"])
+
+
+def test_wsl_start_waits_for_stop_to_finish(monkeypatch):
+    import subprocess
+    import threading
+
+    from pool_check.device import WslHostedDevice
+
+    device = WslHostedDevice(name="wsl", port=1)
+    device.home, device._home_identity = "/tmp/owned", "1:2"
+    device.state_text = "/tmp/owned/node"
+    entered = threading.Event()
+    release = threading.Event()
+    started = threading.Event()
+
+    def run(_argv, **_kwargs):
+        entered.set()
+        assert release.wait(5)
+        return subprocess.CompletedProcess([], 0, "1\n", "")
+
+    def wire(*_argv, **_kwargs):
+        started.set()
+        return {"result": {}}
+
+    monkeypatch.setattr(device, "run", run)
+    monkeypatch.setattr(device, "wire", wire)
+    stopper = threading.Thread(target=device.stop_node)
+    starter = threading.Thread(target=device.start_node)
+    stopper.start()
+    assert entered.wait(5)
+    starter.start()
+    assert not started.wait(.1)
+    release.set()
+    stopper.join(5)
+    starter.join(5)
+    assert not stopper.is_alive() and not starter.is_alive()
+    assert started.is_set() and device._node_may_exist
+
+
+def test_wsl_stop_does_not_claim_exit_of_live_unresponsive_node(tmp_path, monkeypatch):
+    import subprocess
+
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    (root / "node").mkdir(parents=True)
+    info = root.stat()
+    process = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+        monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: True)
+        monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+        monkeypatch.setattr(wsl_clean, "supervised", lambda _state: False)
+        assert process.poll() is None
+        assert not wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", ["expected"])
+    finally:
+        process.kill()
+        process.wait()
