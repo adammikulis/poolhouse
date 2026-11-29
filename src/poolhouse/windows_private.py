@@ -96,21 +96,26 @@ _SYSTEM_SIDS = ("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-18310
 _OWNER_RIGHTS = "S-1-3-4"
 """OWNER RIGHTS stands for the owner of the object. A folder made with mode 0o700 in Python 3.12 and later holds it, and only the
 storage check accepts it, after the owner it stands for has been judged."""
+_CREATOR_OWNER = "S-1-3-0"
 _DENIED = (1, 6, 10, 12)
 """The ACE types that take rights away (denied, object denied, denied callback, object denied callback). Every other type is a grant."""
 
 
-def _unsafe(acl, mask: int, trusted: list, *, effective_only: bool = False) -> str:
+def _unsafe(acl, mask: int, trusted: list, *, effective_only: bool = False, creator_owner: bool = False) -> str:
     """Why ``acl`` lets a SID outside ``trusted`` hold any right of ``mask``, or "". Every ACE that is not a denial is a grant, whatever its
-    type, and one that cannot be read is a refusal. ``effective_only`` leaves out the grants that apply to what the folder holds and not
-    to the folder itself (inherit-only)."""
+    type. pywin32 reads the plain, object and audit types only (callback and compound entries raise NotImplementedError), and an entry it
+    cannot read is a refusal. ``effective_only`` leaves out the grants that apply to what the folder holds and not to the folder itself
+    (inherit-only). ``creator_owner`` leaves out an inherit-only CREATOR OWNER entry, which is only a pattern for the owner of what is made
+    in the folder, never a grant on the folder."""
+    placeholder = win32security.ConvertStringSidToSid(_CREATOR_OWNER)
     for index in range(acl.GetAceCount()):
         try:
             ace = acl.GetAce(index)
             (kind, flags), rights, who = ace[0], ace[1], ace[-1]
-        except (pywintypes.error, TypeError, ValueError, IndexError):
+        except (pywintypes.error, NotImplementedError, TypeError, ValueError, IndexError):
             return "has a Windows permission entry that could not be read"
-        if kind in _DENIED or (effective_only and flags & win32security.INHERIT_ONLY_ACE):
+        inherit_only = flags & win32security.INHERIT_ONLY_ACE
+        if kind in _DENIED or (inherit_only and (effective_only or (creator_owner and who == placeholder))):
             continue
         if rights & mask and who not in trusted:
             return "Windows permissions let another account change it"
@@ -140,7 +145,7 @@ def storage_problem(path: Path, *, base: bool = False) -> str:
             return _unsafe(acl, _SWAP & ~ntsecuritycon.DELETE if volume_root else _SWAP, trusted, effective_only=True)
         if owner != user and owner not in system:
             return "belongs to another user"
-        return _unsafe(acl, _WRITE, trusted)
+        return _unsafe(acl, _WRITE, trusted, creator_owner=True)
     except pywintypes.error:
         return "Windows ownership or permissions could not be verified"
 
