@@ -11,6 +11,7 @@ import threading
 import time
 
 from poolhouse import (
+    delegate,
     delegate_passes,
     delegate_record,
     delegate_steer,
@@ -56,6 +57,13 @@ def test_the_owners_message_reaches_a_run_whose_lead_has_ended(lead_node):
     heard = bridge.news()
     assert f"{lead_bridge.FROM_OWNER}\nPLUMBING stop after the tests\n{delegate_record.SENT.format(tag=tag)}" in heard, heard
     assert "PLUMBING stop" not in bridge.news()
+
+
+def test_the_steer_command_sends_the_owners_message_to_a_running_delegate(lead_node):
+    node, lead, _project = lead_node
+    child, bridge = orphaned(node, lead)
+    assert delegate.main(["steer", child.name, "PLUMBING from the command line"]) == 0
+    assert "PLUMBING from the command line" in bridge.news()
 
 
 def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(lead_node, monkeypatch):

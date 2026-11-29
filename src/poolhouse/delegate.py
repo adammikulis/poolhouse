@@ -34,6 +34,7 @@ from poolhouse import (
     delegate_record,
     delegate_review,
     delegate_run,
+    delegate_steer,
     delegate_store as store,
     delegate_timeline,
     delegate_tree,
@@ -378,6 +379,14 @@ def result(args: argparse.Namespace) -> int:
         say(f"facts it proposed for the project's memory (digest {digest}; a checked correct grade of its lead saves them with --facts {digest}):")
         say(listing)
     return 0 if row["state"] == "done" else 1
+
+
+@COMMANDS.command("steer", help="send a running delegate the owner's message, as the app's Delegates view does", options=[flag("name"), flag("text")])
+def steer(args: argparse.Namespace) -> int:
+    if not delegate_record.view(args.name).get("live"):
+        raise ValueError(f"{args.name} is not running; `poolhouse-delegate status` lists the runs")
+    say(f"sent to {args.name}: {delegate_steer.steer(args.name, args.text)}")
+    return 0
 
 
 @COMMANDS.command("stop", help="end the agent and the processes of its run; what it changed is kept on its branch", options=[
