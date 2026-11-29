@@ -81,9 +81,8 @@ impl ReviewHelper {
         let writer_thread = std::thread::Builder::new().name("review-helper-request".into()).spawn(move || {
             if write_frame(&mut writer, &request).is_err() { return; }
             if start_receiver.recv_timeout(Duration::from_secs(10)).is_err() { return; }
-            if let Ok(state) = writer_control.0.lock() {
-                if !state.cancelled { let _ = writer.write_all(b"S"); }
-            }
+            let allowed = writer_control.0.lock().map(|state| !state.cancelled).unwrap_or(false);
+            if allowed { let _ = writer.write_all(b"S"); }
         })?;
         let helper = match owned_process::spawn_node(&mut command) {
             Ok(helper) => helper,
@@ -93,6 +92,8 @@ impl ReviewHelper {
     }
 
     /// Authorize launch. A cancel recorded before this operation prevents launch.
+    /// Once this returns, cancellation stops an authorized run; it does not imply
+    /// that the helper has already executed the program.
     pub fn start(&mut self) -> io::Result<()> {
         let state = self.control.0.lock().map_err(|_| io::Error::other("review control lock poisoned"))?;
         if state.cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "review cancelled")); }
