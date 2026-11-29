@@ -95,7 +95,7 @@ impl LaunchTicket {
                 Err(Error::Denied("worker launch state needs recovery".into()))
             } else {
                 process.attempted=true;
-                match command.spawn() {
+                match crate::owned_process::spawn_node(command) {
                     Ok(child) => { process.child=Some(child); Ok(()) },
                     Err(error) => {
                         handle.slot.unknown.store(true,Ordering::SeqCst);

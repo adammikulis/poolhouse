@@ -28,7 +28,7 @@ pub fn terminate(pid: u32) {
 
 #[cfg(windows)]
 pub fn terminate(pid: u32) {
-    let _ = Command::new("taskkill").args(["/PID", &pid.to_string()]).output();
+    let _ = crate::owned_process::output_node(Command::new("taskkill").args(["/PID", &pid.to_string()]));
 }
 
 /// End the executor, its runner and everything they started.
@@ -40,5 +40,5 @@ pub fn kill_group(pid: u32) {
 
 #[cfg(windows)]
 pub fn kill_group(pid: u32) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output();
+    let _ = crate::owned_process::output_node(Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]));
 }

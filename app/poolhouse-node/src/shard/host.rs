@@ -434,7 +434,7 @@ fn launch(consent: &Consent, spec: &Spec, dir: &Path) -> Result<std::process::Ch
         cmd.env_remove(name);
     }
     proc::group_command(&mut cmd);
-    cmd.spawn().map_err(|e| Error::Invalid(format!("python {} did not start: {e}", consent.python)))
+    crate::owned_process::spawn_node(&mut cmd).map_err(|e| Error::Invalid(format!("python {} did not start: {e}", consent.python)))
 }
 
 /// A `Map` of the fields of ``req`` that a local caller may pass on (everything but `op` and `by`).

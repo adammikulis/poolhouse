@@ -54,10 +54,6 @@ class DeviceProfile:
                else f"{self.name}|{self.cpu_model}")
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
-    def budget_gb(self, *, fraction: float = 0.7, reserve_gb: float = 2.0) -> float:
-        """How much memory a single job may claim."""
-        return max(0.0, self.total_memory_gb * fraction - reserve_gb)
-
     def free_gb(self) -> float:
         """Memory a model could take right now, measured."""
         if self.vendor is Vendor.NVIDIA:

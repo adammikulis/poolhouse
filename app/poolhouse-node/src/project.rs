@@ -60,7 +60,7 @@ pub fn board_of(dir: &Path) -> Result<String> {
 /// An id to propose for the repository at ``dir``: `p-` and the first 12 characters of its root
 /// commit. Only a proposal; `init_project` writes what the owner or setup confirms.
 pub fn propose_id(dir: &Path) -> Result<String> {
-    let out = Command::new("git").arg("-C").arg(dir).args(["rev-list", "--max-parents=0", "HEAD"]).output()?;
+    let out = crate::owned_process::output_node(Command::new("git").arg("-C").arg(dir).args(["rev-list", "--max-parents=0", "HEAD"]))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let root = text.lines().next().unwrap_or("").trim();
     if !out.status.success() || root.len() < 12 {
