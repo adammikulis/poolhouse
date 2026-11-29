@@ -41,6 +41,9 @@ def test_task_view_separates_the_leased_model_from_its_harness(tmp_path, monkeyp
     assert seen["model"] == "Qwen3.8-Flash-Next"
     assert seen["harness"] == "opencode"
     assert seen["requested_model"] == "requested-alias"
+    record = agent_task_store.load("agent-abcdef")
+    assert record is not None
+    assert "Qwen3.8-Flash-Next  harness:opencode" in agent_tasks._row(record)
 
 
 def test_task_view_does_not_invent_a_harness_for_old_command_labels(tmp_path, monkeypatch):
@@ -51,5 +54,8 @@ def test_task_view_does_not_invent_a_harness_for_old_command_labels(tmp_path, mo
     seen = agent_task_record.view("agent-abcdef")
     assert seen["model"] == seen["harness"] == ""
     assert seen["requested_model"] == "Qwen3.8.gguf"
+    record = agent_task_store.load("agent-abcdef")
+    assert record is not None
+    assert "requested:Qwen3.8.gguf  harness:unknown" in agent_tasks._row(record)
     agent_task_store.keep("agent-abcdef", run={"harness": "opencode"})
     assert agent_task_record.view("agent-abcdef")["harness"] == "opencode"

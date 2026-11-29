@@ -285,7 +285,9 @@ def _row(rec: store.AgentTask) -> str:
     now, row = time.time(), store.status(rec.name)
     turns = f"turn {row['turns']}" if row.get("turns") else ""
     seen = "; ".join(each for each in (agent_task_record.doing(state, row, now), turns, agent_task_record.tested(row.get("tests"), now)) if each)
-    line = (f"{rec.name}  {state}  {round(now - rec.started)}s  {Path(rec.model).name}  {rec.lead}  {rec.task[:60]!r}{_phase(rec, state, row)}  "
+    identity = agent_task_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
+    model = identity["model"] or f"requested:{identity['requested_model']}"
+    line = (f"{rec.name}  {state}  {round(now - rec.started)}s  {model}  harness:{identity['harness'] or 'unknown'}  {rec.lead}  {rec.task[:60]!r}{_phase(rec, state, row)}  "
             f"{seen}" + (f"  {detail}" if detail else ""))
     return nudge_fence.clean(line).replace("\n", " ")
 
