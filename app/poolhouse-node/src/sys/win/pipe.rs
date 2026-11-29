@@ -2,13 +2,13 @@
 //! listener can poll like a non-blocking socket, a DACL that admits the current user alone,
 //! remote clients refused, and the first instance created exclusively.
 
-use std::cell::Cell;
+use std::cell::{Cell, UnsafeCell};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::Security::{RevertToSelf, TOKEN_QUERY};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
@@ -28,6 +28,10 @@ use crate::sys::Principal;
 const ERROR_BROKEN_PIPE: u32 = 109;
 const ERROR_PIPE_BUSY: u32 = 231;
 const ERROR_IO_PENDING: u32 = 997;
+const ERROR_IO_INCOMPLETE: u32 = 996;
+const ERROR_OPERATION_ABORTED: u32 = 995;
+const ERROR_NO_DATA: u32 = 232;
+const ERROR_PIPE_NOT_CONNECTED: u32 = 233;
 const ERROR_PIPE_CONNECTED: u32 = 535;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const BUFFER: u32 = 64 * 1024;
@@ -53,16 +57,107 @@ impl Event {
     }
 }
 
+#[derive(Default)]
+struct IoState { poisoned: AtomicBool, pending: AtomicUsize, retained: AtomicUsize, gate: Mutex<()> }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PipeIoStatus { pub poisoned: bool, pub pending: usize, pub retained: usize }
+impl IoState {
+    fn status(&self) -> PipeIoStatus { PipeIoStatus { poisoned: self.poisoned.load(Ordering::Acquire), pending: self.pending.load(Ordering::Acquire), retained: self.retained.load(Ordering::Acquire) } }
+}
+struct OwnedIo { handle: Handle, event: Event, at: UnsafeCell<OVERLAPPED>, bytes: Vec<UnsafeCell<u8>>, state: Arc<IoState> }
+// SAFETY: the operation and its buffers are pinned in a Box and accessed by one
+// watcher at a time; UnsafeCell permits kernel mutation until completion. Neither
+// the OVERLAPPED nor the backing allocation is freed while I/O is unconfirmed.
+unsafe impl Send for OwnedIo {}
+impl OwnedIo {
+    fn poll(&self) -> std::io::Result<Option<usize>> {
+        let mut count = 0u32;
+        // SAFETY: handle and OVERLAPPED remain owned and valid; this never waits.
+        if unsafe { GetOverlappedResult(self.handle.0, self.at.get(), &mut count, 0) } != 0 { return Ok(Some(count as usize)); }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_IO_INCOMPLETE as i32) { Ok(None) } else { Err(error) }
+    }
+    fn complete(self: Box<Self>, count: usize) -> std::io::Result<(Vec<u8>, usize)> {
+        let _gate = self.state.gate.lock().unwrap_or_else(|e| e.into_inner());
+        if self.state.poisoned.load(Ordering::Acquire) { return Err(std::io::Error::other("pipe has unconfirmed I/O")); }
+        if count > self.bytes.len() { return Err(std::io::Error::other("invalid pipe completion size")); }
+        Ok((self.bytes.into_iter().map(UnsafeCell::into_inner).collect(), count))
+    }
+}
+fn terminal_io_error(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(code) if [ERROR_OPERATION_ABORTED, ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED].contains(&(code as u32)))
+}
+type RetainedIo = Arc<Mutex<Option<Box<OwnedIo>>>>;
+fn unconfirmed_io() -> &'static Mutex<Vec<RetainedIo>> {
+    static IO: OnceLock<Mutex<Vec<RetainedIo>>> = OnceLock::new();
+    IO.get_or_init(|| Mutex::new(Vec::new()))
+}
+fn retain_io(operation: RetainedIo) {
+    let state = operation.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| v.state.clone());
+    if let Some(state) = state {
+        state.retained.fetch_add(1, Ordering::AcqRel);
+        unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()).push(operation);
+    }
+}
+fn watch_io(operation: RetainedIo) {
+    watch_io_with(operation, |job| std::thread::Builder::new().name("windows-pipe-io".into()).spawn(job).map(|_| ()));
+}
+fn watch_io_with(operation: RetainedIo, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) {
+    let worker = operation.clone();
+    if spawn(Box::new(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let event = worker.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| (v.event.0).0);
+            match event {
+                Some(event) if (unsafe { WaitForSingleObject(event, u32::MAX) }) == WAIT_OBJECT_0 => {
+                    let held = worker.lock().unwrap_or_else(|e| e.into_inner());
+                    match held.as_ref().map(|operation| operation.poll()) {
+                        Some(Ok(Some(_))) | None => true,
+                        Some(Err(error)) => terminal_io_error(&error),
+                        Some(Ok(None)) => false,
+                    }
+                },
+                None => true,
+                _ => false,
+            }
+        })).unwrap_or(false);
+        if result {
+            let owned = worker.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(owned) = owned { let state = owned.state.clone(); drop(owned); state.pending.fetch_sub(1, Ordering::AcqRel); }
+        } else { retain_io(worker); }
+    })).is_err() { retain_io(operation); }
+}
+/// Retry watcher creation or failed waits without dropping any kernel-owned memory.
+pub fn retry_unconfirmed_pipe_io() {
+    let pending = std::mem::take(&mut *unconfirmed_io().lock().unwrap_or_else(|e| e.into_inner()));
+    for operation in pending {
+        if let Some(owned) = operation.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { owned.state.retained.fetch_sub(1, Ordering::AcqRel); }
+        watch_io(operation);
+    }
+}
+fn quarantine(operation: Box<OwnedIo>) { quarantine_with(operation, |job| std::thread::Builder::new().name("windows-pipe-io".into()).spawn(job).map(|_| ())); }
+fn quarantine_with(operation: Box<OwnedIo>, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>) {
+    {
+        // This gate is the timeout/poison linearization point: another already
+        // started operation may finish before it, but cannot start or publish
+        // successful bytes after poisoning has acquired it.
+        let _gate = operation.state.gate.lock().unwrap_or_else(|e| e.into_inner());
+        operation.state.pending.fetch_add(1, Ordering::AcqRel);
+        operation.state.poisoned.store(true, Ordering::Release);
+    }
+    watch_io_with(Arc::new(Mutex::new(Some(operation))), spawn);
+}
+
 /// One end of a connected pipe.
 pub struct Stream {
     handle: Handle,
     read_timeout: Cell<Option<Duration>>,
     write_timeout: Cell<Option<Duration>>,
+    io: Arc<IoState>,
 }
 
 impl Stream {
     fn new(handle: Handle) -> Stream {
-        Stream { handle, read_timeout: Cell::new(None), write_timeout: Cell::new(None) }
+        Stream { handle, read_timeout: Cell::new(None), write_timeout: Cell::new(None), io: Arc::new(IoState::default()) }
     }
 
     /// Duplicate this pipe handle without making it inheritable. Each stream
@@ -88,6 +183,8 @@ impl Stream {
         let stream = Stream::new(Handle::checked(handle)?);
         stream.read_timeout.set(self.read_timeout.get());
         stream.write_timeout.set(self.write_timeout.get());
+        let mut stream = stream;
+        stream.io = self.io.clone();
         Ok(stream)
     }
 
@@ -116,71 +213,85 @@ impl Stream {
         (found != 0 && pid > 0).then_some(pid)
     }
 
-    /// Reads wait at most ``timeout`` (None: for ever) and then fail with `TimedOut`.
+    /// Request read cancellation after `timeout` (None: forever). A racing
+    /// completed read can still return its bytes; uncertain cancellation
+    /// poisons all clones and retains the operation until it completes.
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.read_timeout.set(timeout);
         Ok(())
     }
 
-    /// Writes wait at most `timeout` before their own operation is cancelled.
+    /// Request write cancellation after `timeout`. A racing completion may
+    /// return successfully; uncertain cancellation poisons all clones.
     pub fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.write_timeout.set(timeout);
         Ok(())
     }
 
-    /// One overlapped transfer: start it with ``start``, wait up to ``timeout``, cancel it if that passes.
-    fn transfer(&self, timeout: Option<Duration>, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> std::io::Result<usize> {
+    /// Counts include running watchers and retained failures. Fields are
+    /// sampled independently; zeros alone do not prove external quiescence.
+    pub fn io_status(&self) -> PipeIoStatus { self.io.status() }
+
+    /// Operate only on memory owned until the kernel confirms completion.
+    fn transfer(&self, timeout: Option<Duration>, bytes: Vec<u8>, writing: bool) -> std::io::Result<(Vec<u8>, usize)> {
+        if self.io.poisoned.load(Ordering::Acquire) { return Err(std::io::Error::other("pipe has unconfirmed I/O")); }
+        if bytes.is_empty() { return Ok((bytes, 0)); }
+        let duplicate = self.try_clone()?;
         let event = Event::new()?;
-        // SAFETY: an all-zero OVERLAPPED is the documented starting state.
-        let mut at: OVERLAPPED = unsafe { std::mem::zeroed() };
-        at.hEvent = (event.0).0;
-        let mut done = 0u32;
-        if start(&mut at) == 0 {
-            if last() != ERROR_IO_PENDING {
-                return Err(std::io::Error::last_os_error());
-            }
-            let ms = timeout.map_or(u32::MAX, |t| t.as_millis().min(u32::MAX as u128 - 1) as u32);
-            // SAFETY: the event belongs to this call.
-            if unsafe { WaitForSingleObject((event.0).0, ms) } != WAIT_OBJECT_0 {
-                // SAFETY: cancels this call's own transfer, then waits until the system is done with `at`.
-                unsafe {
-                    CancelIoEx(self.handle.0, &at);
-                    GetOverlappedResult(self.handle.0, &at, &mut done, 1);
-                }
-                return Err(std::io::ErrorKind::TimedOut.into());
+        let operation = Box::new(OwnedIo { handle: duplicate.handle, event, at: UnsafeCell::new(unsafe { std::mem::zeroed() }), bytes: bytes.into_iter().map(UnsafeCell::new).collect(), state: self.io.clone() });
+        // SAFETY: no I/O has started and this boxed OVERLAPPED is exclusively owned.
+        unsafe { (*operation.at.get()).hEvent = (operation.event.0).0; }
+        let length = operation.bytes.len() as u32;
+        // Serialize the kernel launch against poisoning another operation on this pipe.
+        let gate = self.io.gate.lock().unwrap_or_else(|e| e.into_inner());
+        if self.io.poisoned.load(Ordering::Acquire) { return Err(std::io::Error::other("pipe has unconfirmed I/O")); }
+        // SAFETY: operation and its owned buffer remain at stable addresses until completion.
+        let started = unsafe {
+            if writing { WriteFile(operation.handle.0, operation.bytes.as_ptr().cast(), length, std::ptr::null_mut(), operation.at.get()) }
+            else { ReadFile(operation.handle.0, operation.bytes.as_ptr().cast::<u8>().cast_mut(), length, std::ptr::null_mut(), operation.at.get()) }
+        };
+        if started == 0 && last() != ERROR_IO_PENDING { return Err(std::io::Error::last_os_error()); }
+        drop(gate);
+        let ms = timeout.map_or(u32::MAX, |t| t.as_millis().min(u32::MAX as u128 - 1) as u32);
+        // SAFETY: the event belongs exclusively to this operation.
+        let waited = unsafe { WaitForSingleObject((operation.event.0).0, ms) };
+        if waited != WAIT_OBJECT_0 {
+            let wait_error = if waited == WAIT_TIMEOUT { std::io::ErrorKind::TimedOut.into() } else { std::io::Error::last_os_error() };
+            // SAFETY: targets only this retained handle and OVERLAPPED.
+            unsafe { CancelIoEx(operation.handle.0, operation.at.get()); }
+            match operation.poll() {
+                Ok(Some(done)) => return operation.complete(done),
+                Err(error) if error.raw_os_error() == Some(ERROR_OPERATION_ABORTED as i32) => return Err(wait_error),
+                Err(error) if terminal_io_error(&error) => return Err(error),
+                Err(_) => { quarantine(operation); return Err(wait_error); },
+                Ok(None) => { quarantine(operation); return Err(wait_error); }
             }
         }
-        // SAFETY: the transfer has completed, so this only collects its size.
-        if unsafe { GetOverlappedResult(self.handle.0, &at, &mut done, 1) } == 0 {
-            return Err(std::io::Error::last_os_error());
+        match operation.poll() {
+            Ok(Some(done)) => operation.complete(done),
+            Err(error) if terminal_io_error(&error) => Err(error),
+            Err(_) => { quarantine(operation); Err(std::io::Error::other("pipe completion was not confirmed")) },
+            Ok(None) => { quarantine(operation); Err(std::io::Error::other("pipe completion was not confirmed")) }
         }
-        Ok(done as usize)
     }
 }
 
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
-        // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the read.
-        let read = self.transfer(self.read_timeout.get(), |at| unsafe { ReadFile(handle, buf.as_mut_ptr().cast(), len, std::ptr::null_mut(), at) });
-        // A pipe whose other end closed is at its end for a reader, and a failure for a writer.
-        match read {
+        let length = buf.len().min(BUFFER as usize);
+        match self.transfer(self.read_timeout.get(), vec![0; length], false) {
+            Ok((data, done)) => { buf[..done].copy_from_slice(&data[..done]); Ok(done) },
             Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) => Ok(0),
-            other => other,
+            Err(e) => Err(e),
         }
     }
 }
-
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
-        // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the write.
-        self.transfer(self.write_timeout.get(), |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
+        let length = buf.len().min(BUFFER as usize);
+        self.transfer(self.write_timeout.get(), buf[..length].to_vec(), true).map(|(_, done)| done)
     }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
 /// The user on the other end of a pipe the node serves.
@@ -325,6 +436,67 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
 #[cfg(test)]
 mod clone_tests {
     use super::*;
+    #[test]
+    fn late_completion_memory_survives_watcher_spawn_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let mut client = connect(temp.path()).unwrap();
+        let server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
+        let mut clone = server.try_clone().unwrap();
+        let handle = server.try_clone().unwrap().handle;
+        let event = Event::new().unwrap();
+        let operation = Box::new(OwnedIo { handle, event, at: UnsafeCell::new(unsafe { std::mem::zeroed() }), bytes: (0..32).map(|_| UnsafeCell::new(0)).collect(), state: server.io.clone() });
+        unsafe { (*operation.at.get()).hEvent = (operation.event.0).0; }
+        // Start a real overlapped read; the client has not sent data yet.
+        let started = unsafe { ReadFile(operation.handle.0, operation.bytes.as_ptr().cast::<u8>().cast_mut(), 32, std::ptr::null_mut(), operation.at.get()) };
+        let error = last();
+        assert_eq!(started, 0); assert_eq!(error, ERROR_IO_PENDING);
+        quarantine_with(operation, |_| Err(std::io::Error::other("injected worker failure")));
+        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 1, retained: 1 });
+        assert!(clone.read(&mut [0]).is_err());
+        // The kernel completes the actual read after the failed watcher launch.
+        client.write_all(b"x").unwrap();
+        retry_unconfirmed_pipe_io();
+        let until = Instant::now() + Duration::from_secs(2);
+        while server.io_status().pending != 0 && Instant::now() < until { std::thread::sleep(Duration::from_millis(10)); }
+        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 0, retained: 0 });
+    }
+    #[test]
+    fn signalled_event_without_completed_io_remains_retained() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let mut client = connect(temp.path()).unwrap();
+        let server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
+        let handle = server.try_clone().unwrap().handle;
+        let event = Event::new().unwrap();
+        let operation = Box::new(OwnedIo { handle, event, at: UnsafeCell::new(unsafe { std::mem::zeroed() }), bytes: (0..32).map(|_| UnsafeCell::new(0)).collect(), state: server.io.clone() });
+        unsafe { (*operation.at.get()).hEvent = (operation.event.0).0; }
+        let started = unsafe { ReadFile(operation.handle.0, operation.bytes.as_ptr().cast::<u8>().cast_mut(), 32, std::ptr::null_mut(), operation.at.get()) };
+        let error = last(); assert_eq!(started, 0); assert_eq!(error, ERROR_IO_PENDING);
+        // A signalled event alone is insufficient: the operation is still pending.
+        assert_ne!(unsafe { SetEvent((operation.event.0).0) }, 0);
+        quarantine_with(operation, |job| { job(); Ok(()) });
+        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 1, retained: 1 });
+        client.write_all(b"x").unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while server.io_status().pending != 0 && Instant::now() < until {
+            retry_unconfirmed_pipe_io();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(server.io_status(), PipeIoStatus { poisoned: true, pending: 0, retained: 0 });
+    }
+    #[test]
+    fn completed_read_timeout_does_not_consume_the_next_message() {
+        let temp = tempfile::tempdir().unwrap();
+        let listener = Listener::bind(temp.path()).unwrap();
+        let mut client = connect(temp.path()).unwrap();
+        let mut server = loop { match listener.accept() { Ok(stream) => break stream, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue, Err(e) => panic!("{e}") } };
+        server.set_read_timeout(Some(Duration::from_millis(25))).unwrap();
+        let mut byte = [0];
+        assert_eq!(server.read(&mut byte).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        if !server.io_status().poisoned { client.write_all(b"x").unwrap(); server.read_exact(&mut byte).unwrap(); assert_eq!(&byte, b"x"); }
+        else { assert!(server.read(&mut byte).is_err()); }
+    }
     #[test]
     fn stalled_pipe_write_has_a_deadline() {
         let temp = tempfile::tempdir().unwrap();
