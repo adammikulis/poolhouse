@@ -76,3 +76,56 @@ def test_a_supervisor_is_tracked_and_stopped_by_its_process_handle(tmp_path, mon
                 ran.process.terminate()
                 ran.process.wait()
     assert not psutil.pid_exists(ran.pid)
+
+
+def live_process(process):
+    try:
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def check_job_descendant(tmp_path, monkeypatch, *, stop):
+    fake = tmp_path / 'fake'
+    (fake / 'poolhouse' / 'cli').mkdir(parents=True)
+    (fake / 'poolhouse' / '__init__.py').write_text('')
+    (fake / 'poolhouse' / 'cli' / '__init__.py').write_text('')
+    (fake / 'poolhouse' / 'cli' / 'daemon.py').write_text(
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n"
+        + ("time.sleep(120)\n" if stop else ""))
+    monkeypatch.setenv('PYTHONPATH', str(fake))
+    monkeypatch.setattr(jobs.runtime, 'available', lambda: None)
+    monkeypatch.setattr(jobs.runtime, 'python', lambda: sys.executable)
+    marker = tmp_path / 'child'
+    descendant = None
+    try:
+        with daemon_guard.watching():
+            ran = jobs.detach('poolhouse.cli.daemon', [str(marker)], log=tmp_path / 'daemon.log', kind='daemon', home=tmp_path)
+            deadline = time.monotonic() + 20
+            while not marker.exists() or not marker.read_text():
+                assert time.monotonic() < deadline
+                time.sleep(.01)
+            descendant = psutil.Process(int(marker.read_text()))
+            if stop:
+                assert jobs.stop('daemon', home=tmp_path, wait=5) == 0
+            else:
+                while not jobs.ended(ran.pid):
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
+        deadline = time.monotonic() + 5
+        while live_process(descendant) and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert not live_process(descendant)
+    finally:
+        if descendant is not None and live_process(descendant):
+            descendant.kill()
+
+
+def test_checking_a_finished_job_keeps_ownership_of_its_descendant(tmp_path, monkeypatch):
+    check_job_descendant(tmp_path, monkeypatch, stop=False)
+
+
+def test_stopping_a_recorded_job_keeps_ownership_of_its_descendant(tmp_path, monkeypatch):
+    check_job_descendant(tmp_path, monkeypatch, stop=True)

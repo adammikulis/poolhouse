@@ -66,11 +66,21 @@ def watching() -> Iterator[list[Started]]:
 
     started: list[Started] = []
     real = jobs.subprocess
+    real_ended = jobs.ended
+
+    def ended(pid: int) -> bool:
+        for child in started:
+            if child.pid == pid:
+                return not child.running()
+        return real_ended(pid)
+
     jobs.subprocess = _Spawns(started)  # type: ignore[assignment]
+    jobs.ended = ended
     try:
         yield started
     finally:
         jobs.subprocess = real
+        jobs.ended = real_ended
         for child in started:
             with contextlib.suppress(ChildProcessError):
                 child.owner.cancel()
