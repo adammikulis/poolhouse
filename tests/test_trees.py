@@ -161,6 +161,22 @@ def test_listing_never_runs_a_configured_merge_driver(main):
     assert not row["landed"] and row["unlanded"] > 0 and path.exists()
 
 
+@pytest.mark.parametrize("override", ["replace", "graft"])
+def test_history_overrides_cannot_make_unlanded_work_look_landed(main, override):
+    path = tree(main, "hidden-work")
+    commit(path, "unique")
+    commit(main, "development")
+    dev, work = git(main, "rev-parse", "dev"), git(main, "rev-parse", "hidden-work")
+    if override == "replace":
+        git(main, "replace", "--graft", dev, work)
+    else:
+        (main / ".git" / "info" / "grafts").write_text(f"{dev} {work}\n")
+    assert git(main, "rev-list", "--count", "dev..hidden-work") == "0"
+    row = standing(main)["hidden-work"]
+    assert row["unlanded"] > 0 and not row["landed"]
+    assert sweep(main) == [] and path.exists()
+
+
 def test_a_reverted_patch_does_not_make_the_original_tree_landed(main):
     path = tree(main, "reverted")
     commit(path, "f1")

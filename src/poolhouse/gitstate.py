@@ -18,7 +18,8 @@ def run(root: Path | str, *args: str) -> str:
     """Standard output of ``git -C root args``; a failure or a stall is a RuntimeError."""
     try:
         done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False,
-                              timeout=20, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                              timeout=20, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_REPLACE_OBJECTS": "1",
+                                               "GIT_GRAFT_FILE": os.devnull})
     except subprocess.TimeoutExpired as error:
         raise RuntimeError(f"git {args[0]} did not answer in 20 seconds") from error
     if done.returncode:
