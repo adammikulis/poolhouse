@@ -29,6 +29,9 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "board_share" => &["device", "board", "shared", "ticket"],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
+        "owner_claim_draft" => &["public", "person", "key_label"],
+        "owner_claim_act" => &["entry"],
+        "owner_claim" => &["act"],
         "pool_propose" => &["kind", "body"],
         "pool_cosign" => &["act"],
         "pool_submit" => &["act"],
@@ -147,6 +150,9 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
                 node.pool_create_device(name, policy, text(p, "project")?)
             }
         }
+        "owner_claim_draft" => node.owner_claim_draft(token, text(p, "public")?, text(p, "person")?, text(p, "key_label")?),
+        "owner_claim_act" => node.owner_claim_act(token, p.get("entry").cloned().unwrap_or(Value::Null)),
+        "owner_claim" => node.owner_claim(token, p.get("act").unwrap_or(&Value::Null)),
         "pool_leave" => {
             authorize(node, token, method, "*")?;
             node.pool_leave()
