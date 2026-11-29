@@ -231,11 +231,8 @@ impl ReviewHelper {
                     Err(error) => {
                         if let Ok(mut state) = worker_control.0.lock() {
                             state.bootstrap_done = true;
-                            if state.cancelled {
-                                state.cancel_result = Some(Err(
-                                    "helper startup ended without confirmed cleanup".into(),
-                                ));
-                            }
+                            state.cancel_result =
+                                Some(Err("helper startup ended without confirmed cleanup".into()));
                         }
                         let _ = reader_tx.send(Err(error));
                         return;
