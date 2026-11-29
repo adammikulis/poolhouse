@@ -197,11 +197,12 @@ fn remote_run_capability_is_bound_to_the_agent_and_live_run() {
     let task = execution.ok("task_create", "demo", &lead, json!({"title":"Work", "acceptance":["Done"]}));
     let assigned = execution.ok("task_assign", "demo", &lead, json!({"task":task["id"], "worker":worker, "lease":model["id"], "capabilities":[]}));
     let run = execution.ok("task_claim", "demo", token, json!({"task":task["id"], "assign":assigned["allocation_id"]}));
-    let cap = execution.ok("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":target["fingerprint"]}));
+    let cap = execution.ok("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":target["fingerprint"], "model":"model", "context":4096}));
     let args = json!({"capability":cap, "requester":source["fingerprint"]});
     let claims = serving.ok("run_authorize", "", "", args.clone());
     assert_eq!(claims["agent"], worker);
     assert_eq!(claims["run"], run["id"]);
+    assert_eq!((claims["model"].clone(), claims["context"].clone(), claims["action"].clone()), (json!("model"), json!(4096), json!("inference")));
     let mut forged = args.clone(); forged["capability"]["body"]["agent"] = json!("other");
     assert_eq!(serving.call("run_authorize", "", "", forged)["ok"], false);
     let mut wrong = args.clone(); wrong["requester"] = target["fingerprint"].clone();

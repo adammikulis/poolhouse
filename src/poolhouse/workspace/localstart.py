@@ -16,6 +16,7 @@ from poolhouse import agent_dependency, isolation, jobs, roles
 from poolhouse.board import place
 from poolhouse.board.client import NodeError
 from poolhouse.board.session import Native, Registration, Session
+from poolhouse.files import write_text
 from poolhouse.lock import held
 from poolhouse.serve import broker_wire
 from poolhouse.serve.process import pid_exists, started_at
@@ -31,7 +32,7 @@ from poolhouse.workspace import (
     localprofile as lp,
 )
 
-__all__ = ["Ask", "Started", "Stopped", "Unavailable", "listing", "pause", "start", "stop"]
+__all__ = ["Ask", "Started", "Stopped", "Unavailable", "drain", "listing", "pause", "start", "stop"]
 
 LOOP = "poolhouse.workspace.localloop"
 STOP_WAIT_S = 20.0
@@ -185,6 +186,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
         else:
             registered = _register(s, name, chosen, harness).name
         la.stop_file(base, name).unlink(missing_ok=True)
+        la.drain_file(base, name).unlink(missing_ok=True)
         agent = la.Agent(name=name, identity=registered, board=s.board, model=chosen.ref, model_name=chosen.name,
                          size_bytes=chosen.size_bytes, role=role, profile=prof.name, harness=harness, ctx=ctx,
                          effort=effort, max_effort=ceiling, project=folder_, orders_from=orders, started=time.time(),
@@ -255,6 +257,15 @@ def _owns_lease(agent: la.Agent, lease: str) -> bool:
 
 def _release(lease: str) -> bool:
     return bool(broker_wire.release(lease))
+
+
+def drain(base: Path, name: str) -> dict[str, str]:
+    """Request an agent to finish its current task and exit."""
+    name = la.check_name(name)
+    if la.load(base, name) is None:
+        raise ValueError(f'no local agent called {name}')
+    write_text(la.drain_file(base, name), 'drain\n')
+    return {'name': name, 'state': 'draining'}
 
 
 def pause(base: Path, name: str, paused: bool) -> dict[str, Any]:
