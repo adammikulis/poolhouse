@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -76,13 +77,22 @@ class Turn:
             kill_process_tree(process.pid, grace_s=2)
 
 
+def checked_project(resolve: Callable[[str, int], Path], ident: str, revision: int) -> tuple[Path, tuple[int, int]]:
+    """Return the selected project path and its filesystem identity."""
+    folder = resolve(ident, revision).resolve(strict=True)
+    info = folder.stat()
+    if not folder.is_dir():
+        raise ValueError("Choose an existing project directory")
+    return folder, (info.st_dev, info.st_ino)
+
+
 class Manager:
     def __init__(self, conversations) -> None:
         self.store = conversations
         self.turns: dict[str, Turn] = {}
         self.lock = threading.Lock()
 
-    def start(self, cid: str, prompt: str) -> Turn:
+    def start(self, cid: str, prompt: str, project: Callable[[str, int], Path]) -> Turn:
         if not safe(cid) or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200000:
             raise ValueError("a turn needs an existing conversation and a nonempty message under 200000 characters")
         isolation.require_capable()
@@ -99,9 +109,7 @@ class Manager:
             raise ValueError(f"the selected tool runtime could not be installed: {why}") from why
         if not found:
             raise ValueError(f"the selected tool runtime ({settings['harness']}) is not on this device, and Poolhouse cannot install it")
-        folder = Path(settings["project"]).expanduser().resolve()
-        if not settings["project"] or not folder.is_dir():
-            raise ValueError("choose an existing project directory")
+        folder, identity = checked_project(project, settings["project_id"], conversation.policy_revision)
         root = self.store.root.resolve()
         if folder == root or folder in root.parents or root in folder.parents:
             raise ValueError("the project and saved conversation directory must not overlap")
@@ -117,13 +125,16 @@ class Manager:
                         del self.turns[key]
                         break
             turn = Turn(cid)
-            self.turns[cid] = turn
-            self.store.append(cid, "user", prompt)
             context = multiprocessing.get_context("spawn")
             messages = context.Queue(maxsize=128)
             turn.cancellation = context.Event()
-            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation)), daemon=True)
+            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation, str(folder), identity)), daemon=True)
             turn.process = process
+            latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
+            if latest != folder or latest_identity != identity:
+                raise ValueError("The selected project changed. Choose it again.")
+            self.turns[cid] = turn
+            self.store.append(cid, "user", prompt)
             process.start()
             threading.Thread(target=self._collect, args=(turn, messages), daemon=True).start()
         return turn
@@ -165,7 +176,7 @@ class Manager:
             threading.Thread(target=turn.cancel, daemon=True).start()
         return self.status(cid)
 
-    def _run(self, turn: Turn, conversation, prompt: str) -> None:
+    def _run(self, turn: Turn, conversation, prompt: str, project: str) -> None:
         settings = conversation.settings
         fingerprint = hashlib.sha256(json.dumps({"model": conversation.model, **settings}, sort_keys=True).encode()).hexdigest()[:24]
         home = self.store.root / "harness" / conversation.id / fingerprint
@@ -204,10 +215,10 @@ class Manager:
                 launch_options["effort"] = (localeffort.pick_for(prompt, settings["max_effort"])
                     if settings["effort"] == "auto" else localeffort.clamp(settings["effort"], settings["max_effort"]))
             result = coding.launch_coding_agent(conversation.model, coding_policy.Policy(settings["permissions"], settings["execution_mode"]),
-                settings["project"], harness=harness, context=settings["context"], draft=settings.get("draft", "auto"), name=f"chat-{conversation.id}",
-                parent=self._parent(settings["project"]),
+                project, harness=harness, context=settings["context"], draft=settings.get("draft", "auto"), name=f"chat-{conversation.id}",
+                parent=self._parent(project),
                 harness_args=args, say=lambda text: turn.emit({"status": text}),
-                **{f"run_{harness}": lambda confinement: self._process(turn, confinement, (home, harness, prompt, settings["project"]))},
+                **{f"run_{harness}": lambda confinement: self._process(turn, confinement, (home, harness, prompt, project))},
                 **launch_options)
             if result and not turn.cancelled.is_set():
                 raise RuntimeError(turn.error or f"{harness} exited with status {result}")
@@ -323,8 +334,8 @@ class Manager:
             shutil.copytree(earlier, here, dirs_exist_ok=True)
 
 
-def worker(root, cid, conversation, prompt, communication) -> None:
-    output, cancellation = communication
+def worker(root, cid, conversation, prompt, execution) -> None:
+    output, cancellation, project, identity = execution
     turn = Turn(cid, output=output)
     finished = threading.Event()
     def watch():
@@ -338,6 +349,10 @@ def worker(root, cid, conversation, prompt, communication) -> None:
         raise InterruptedError("The coding turn was cancelled")
     signal.signal(signal.SIGTERM, stop)
     try:
-        Manager(Conversations(root))._run(turn, conversation, prompt)
+        folder = Path(project)
+        info = folder.stat()
+        if folder.resolve(strict=True) != folder or (info.st_dev, info.st_ino) != identity:
+            raise ValueError("The selected project changed. Choose it again.")
+        Manager(Conversations(root))._run(turn, conversation, prompt, project)
     finally:
         finished.set()

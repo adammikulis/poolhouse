@@ -10,6 +10,8 @@ from test_fleet_ui import Serving
 
 from poolhouse.fleet.conversation_settings import DEFAULTS
 from poolhouse.fleet.conversations import Conversations
+from poolhouse.fleet.projects import ProjectRegistry, identity
+from poolhouse.net import git
 from poolhouse.workspace import coding_turns
 from tests.isolation_kit import without_a_sandbox
 from tests.sandbox_kit import AbsentBackend
@@ -30,6 +32,9 @@ def coding_browser(tmp_path, monkeypatch, browser_owner, workspace_node, one_nod
         served.ui.root = served.ui.conversations.root.parent  # creating a conversation binds it to the daemon's root
         project = tmp_path / "project"
         project.mkdir()
+        git.run(["init", "-q"], cwd=project)
+        git.run(["remote", "add", "origin", "https://code.example.invalid/team/repo.git"], cwd=project)
+        served.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device", (project,))
         with browser_owner.pages() as page:
             name, value = sign_in(served).split("=", 1)
             page.context.add_cookies([{"name": name, "value": value, "url": f"http://127.0.0.1:{served.port}/ui",
@@ -71,8 +76,7 @@ def test_coding_settings_persist_without_recording_a_refused_turn(coding_browser
     page.get_by_label("Tools", exact=True).check()
     page.get_by_label("Tool runtime", exact=True).select_option("codex")
     page.get_by_label("Tool permissions", exact=True).select_option("read-only")
-    page.get_by_label("Project directory", exact=True).fill(str(project))
-    page.get_by_label("Project directory", exact=True).press("Tab")
+    page.get_by_label("Project", exact=True).select_option(identity(project))
     expect(page.locator("chat-view #model")).to_have_value("test-model")
     page.get_by_role("button", name="Options", exact=True).click()
     output_tokens = page.get_by_role("slider", name="Maximum output tokens", exact=True)
@@ -86,7 +90,7 @@ def test_coding_settings_persist_without_recording_a_refused_turn(coding_browser
     refused(page, composer, "inspect the brakes")
     cid = page.locator("chat-view").evaluate("chat => chat.open")
     saved = served.ui.conversations.get(cid)
-    assert saved.settings["project"] == str(project)
+    assert saved.settings["project_id"] == identity(project)
     assert saved.settings["harness"] == "codex"
     assert saved.settings["role"] == "read-only"
     assert saved.settings["max_output_tokens"] == 512
@@ -95,7 +99,7 @@ def test_coding_settings_persist_without_recording_a_refused_turn(coding_browser
     assert served.ui.coding_turns.turns == {}
     page.reload()
     expect(page.get_by_label("Tools", exact=True)).to_be_checked()
-    expect(page.get_by_label("Project directory", exact=True)).to_have_value(str(project))
+    expect(page.get_by_label("Project", exact=True)).to_have_value(identity(project))
     expect(page.get_by_label("Tool runtime", exact=True)).to_have_value("codex")
     expect(page.get_by_label("Tool permissions", exact=True)).to_have_value("read-only")
     page.get_by_role("button", name="Options", exact=True).click()
@@ -111,7 +115,7 @@ def test_reload_of_refused_turn_preserves_existing_conversation(coding_browser):
 
     served, page, project = coding_browser
     saved = served.ui.conversations.start(model="test-model", title="Coding history", settings={
-        "project": str(project), "role": "read-only", "harness": "codex"})
+        "project_id": identity(project), "role": "read-only", "harness": "codex"})
     served.ui.conversations.append(saved.id, "user", "Existing request")
     served.ui.conversations.append(saved.id, "assistant", "Existing response")
     before = served.ui.conversations.get(saved.id).messages
@@ -142,8 +146,7 @@ def test_enter_preserves_draft_until_project_and_isolated_runtime_are_ready(codi
     composer.press("Enter")
     expect(composer).to_have_value("inspect project")
     assert not served.ui.conversations.all()
-    page.get_by_label("Project directory", exact=True).fill(str(project))
-    page.get_by_label("Project directory", exact=True).press("Tab")
+    page.get_by_label("Project", exact=True).select_option(identity(project))
     expect(page.locator("chat-view #chat-send")).to_be_enabled()
     refused(page, composer, "inspect project")
     assert all(conversation.messages == [] for conversation in served.ui.conversations.all())
@@ -160,8 +163,7 @@ def test_missing_chat_runtime_does_not_bypass_coding_isolation(coding_browser):
     page.get_by_label("Tools", exact=True).check()
     page.get_by_label("Tool runtime", exact=True).select_option("codex")
     page.get_by_label("Tool permissions", exact=True).select_option("read-only")
-    page.get_by_label("Project directory", exact=True).fill(str(project))
-    page.get_by_label("Project directory", exact=True).press("Tab")
+    page.get_by_label("Project", exact=True).select_option(identity(project))
     expect(page.locator("chat-view #chat-send")).to_be_enabled()
     refused(page, page.get_by_role("textbox", name="Message", exact=True), "inspect without chat runtime")
     assert all(conversation.messages == [] for conversation in served.ui.conversations.all())

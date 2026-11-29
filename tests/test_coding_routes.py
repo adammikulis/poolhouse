@@ -13,6 +13,8 @@ from test_fleet_ui import Serving
 from poolhouse import coding_policy
 from poolhouse.board import person
 from poolhouse.fleet.conversations import Conversations
+from poolhouse.fleet.projects import ProjectRegistry, identity
+from poolhouse.net import git
 from poolhouse.workspace import coding_turns
 
 
@@ -23,13 +25,16 @@ def coding_api(tmp_path, monkeypatch, workspace_node):  # noqa: F811
     monkeypatch.setattr(coding_turns.harnessing, "binary_for", lambda name: "fixture-cli" if name == "codex" else "")
     server = signed(Serving(tmp_path))
     server.ui.settings.setup_done = True
+    server.ui.root = tmp_path
     server.ui.conversations = Conversations(tmp_path / "chats")
     folder = tmp_path / "project"
     repository(folder)
+    git.run(["remote", "add", "origin", "https://code.example.invalid/team/repo.git"], cwd=folder)
     owner = workspace_node.member("project-owner")
     workspace_node.allow(owner, "source_add")
     workspace_node.client.call("project_add", "", owner.token, id=workspace_node.board, kind="folder", path=str(folder))
-    made =server.ui.conversations.start(model="test-model", settings={"project": str(folder), "permissions": "read-only", "execution_mode": "execute", "harness": "codex"})
+    server.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device", (folder,))
+    made =server.ui.conversations.start(model="test-model", settings={"project_id": identity(folder), "permissions": "read-only", "execution_mode": "execute", "harness": "codex"})
     try:
         yield server, made, workspace_node
     finally:

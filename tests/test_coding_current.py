@@ -108,7 +108,7 @@ def test_turn_receipt_preserves_durable_workspace_and_tool_results(coding, monke
     monkeypatch.setattr(coding_turns.coding, "launch_coding_agent", lambda *args, **kwargs: 0)
     manager = coding_turns.Manager(store)
     monkeypatch.setattr(manager, "_parent", lambda project: "test-parent")
-    manager._run(coding_turns.Turn(conversation.id), conversation, "inspect the code")
+    manager._run(coding_turns.Turn(conversation.id), conversation, "inspect the code", conversation.settings["project"])
     with graph.opened(store.root) as transaction:
         saved = transaction.get_doc(f"coding:{conversation.id}")
     assert {key: saved[key] for key in retained} == retained

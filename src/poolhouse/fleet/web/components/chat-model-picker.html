@@ -336,6 +336,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
     }
     selectProject() {
       const id = this.project.value, selection = this.projectSelection = (this.projectSelection || 0) + 1;
+      this.chat.box.dispatchEvent(new CustomEvent('conversation-project-selected', {detail:{id}}));
       this.board?.remove();
       this.team.replaceChildren(); this.teamHeading = null;
       this.board = null;

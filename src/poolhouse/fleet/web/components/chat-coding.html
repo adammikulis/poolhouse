@@ -7,6 +7,7 @@
       this.chat = chat;
       this.tools = chat.querySelector("#chat-tools");
       this.project = chat.querySelector("#chat-project");
+      chat.querySelector("#chat-project-browse").onclick = () => this.chooseProject();
       this.harness = chat.querySelector("#chat-harness");
       this.role = chat.querySelector("#chat-role");
       this.context = chat.querySelector("#chat-context");
@@ -29,7 +30,7 @@
     get active() { return this.tools.checked; }
     settings() {
       const defaults = this.chat.defaultSettings;
-      return { project: this.project.value,
+      return { project_id: this.project.value,
         harness: this.active ? this.harness.value : "", role: this.role.value,
         context: Number(this.context.value || defaults.context), draft: this.draft.value.trim() || defaults.draft };
     }
@@ -44,6 +45,10 @@
         return;
       }
       this.data = data; this.dataSession = session;
+      const projects = await M.api('/ui/projects');
+      if (session !== M.sessionContext() || !current() || epoch !== this.chat.loadEpoch || open !== this.chat.open || capability !== this.capability) return;
+      this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+      this.projects();
       this.harness.replaceChildren(el("option", {value:""}, "Choose a tool runtime"), ...data.harnesses.map((one) => el("option", { value: one.name,
         ...(one.available ? {} : { disabled: "" }) }, one.name === "claude" ? "Claude Code" : one.name === "pi" ? "Pi" : "Codex")));
       this.role.replaceChildren(el("option", {value:""}, "Choose permissions"), ...data.roles.map((one) => el("option", { value: one.name, title: one.summary },
@@ -55,7 +60,7 @@
       this.tools.checked = !!settings.harness;
       if (this.active) await this.catalogue(current);
       if (session !== M.sessionContext() || epoch !== this.chat.loadEpoch || open !== this.chat.open || capability !== this.capability || !current()) return;
-      this.project.value = settings.project || "";
+      this.projects(settings.project_id || '');
       this.harness.value = settings.harness || "";
       if (settings.harness && this.harness.value !== settings.harness) {
         this.harness.append(el("option", {value:settings.harness, disabled:""}, settings.harness + " — unavailable"));
@@ -65,6 +70,30 @@
       this.context.value = settings.context ?? defaults.context;
       this.draft.value = settings.draft || defaults.draft;
       this.render(model);
+    }
+    projects(selected = this.project.value) {
+      this.project.replaceChildren(el('option', {value:''}, 'Choose a project'), ...(this.projectRows || []).map(row => el('option', {value:row.id}, row.name)));
+      this.project.value = selected;
+    }
+    async chooseProject() {
+      const note = this.chat.querySelector('#chat-project-note');
+      try {
+        if (!window.__TAURI__?.core?.invoke) throw Error('Choose a folder from the installed Poolhouse window.');
+        const session = M.sessionContext(), challenge = await M.api('/ui/setup/projects/pick', {method:'POST', body:'{}'});
+        if (!challenge.ok) throw Error(challenge.error || 'Could not open folder selection.');
+        const result = await window.__TAURI__.core.invoke('choose_coding_project', {requestId:challenge.request_id, nonce:challenge.nonce});
+        if (session !== M.sessionContext()) return;
+        if (result?.status === 'cancelled') { note.textContent = 'Folder selection cancelled.'; return; }
+        if (result?.status === 'needs-project') throw Error('Choose a folder containing a Git repository.');
+        if (result?.purpose !== 'coding-project' || result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
+        const projects = await M.api('/ui/projects');
+        if (session !== M.sessionContext()) return;
+        this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+        this.projects(result.project.id);
+        if (!this.project.value) throw Error('The chosen project is unavailable. Choose it again.');
+        note.textContent = `Selected ${result.project.title}.`;
+        this.readiness(); this.chat.saveSettings();
+      } catch (error) { note.textContent = error.message; }
     }
     render(model) {
       const chat = this.chat;
@@ -95,10 +124,10 @@
       const chat = this.chat;
       const available = !!this.data?.harnesses.find((one) => one.name === this.harness.value)?.available;
       chat.send.disabled = !!chat.loadingConversation || !chat.picker.value || chat.picker.selectedOptions[0]?.disabled || !this.project.value.trim() || !this.role.value || !available || !this.context.checkValidity();
-      chat.send.title = !this.project.value.trim() ? "Enter a project directory to start Coding." : !available ? "Choose an installed coding agent." : "";
+      chat.send.title = !this.project.value.trim() ? "Choose a project to start Coding." : !available ? "Choose an installed coding agent." : "";
     }
     busy(value) {
-      for (const field of [this.tools, this.project, this.harness, this.role, this.context, this.draft]) field.disabled = value;
+      for (const field of [this.tools, this.project, this.chat.querySelector("#chat-project-browse"), this.harness, this.role, this.context, this.draft]) field.disabled = value;
       this.chat.modelPicker?.render();
     }
     async stop() {
