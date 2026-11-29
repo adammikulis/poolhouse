@@ -81,6 +81,8 @@ import testtime
 from poolhouse import sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
+from poolhouse.lock import pid_alive
+from poolhouse.platform import process_group_kwargs, quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run, tree_hash
 from poolhouse.board.tasks import Tasks
 from poolhouse.workspace import testboard, testruns
@@ -411,15 +413,15 @@ def start_recording() -> None:
     lock = ROOT / f"{DATAFILE}.building"
     try:
         pid = int(lock.read_text(encoding="utf-8").split()[0])
-        os.kill(pid, 0)
-        print(f"quick: the map is already being built (pid {pid})")
-        return
+        if pid_alive(pid):
+            print(f"quick: the map is already being built (pid {pid})")
+            return
     except (OSError, ValueError, IndexError):
         pass
     log = ROOT / f"{DATAFILE}.log"
     child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "record"], cwd=ROOT,
                              stdin=subprocess.DEVNULL, stdout=log.open("ab"), stderr=subprocess.STDOUT,
-                             start_new_session=True)
+                             **process_group_kwargs())
     lock.write_text(f"{child.pid}\n", encoding="utf-8")
     print(f"quick: building the map in pid {child.pid}, log {log.name}")
 
@@ -600,7 +602,8 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
         return 4
     jobs.mark_running(job, me)
     jobs.record_tree(job, tree_hash(ROOT))
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
+        signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     jobs.watch_follower(job)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []

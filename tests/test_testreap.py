@@ -111,6 +111,7 @@ def test_a_listing_that_cannot_be_read_reaps_nothing():
     assert testreap.reap(listing=refused) == 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a process that has exited and is not waited for (a zombie) is a POSIX state: Windows frees the process at once")
 def test_an_owner_has_gone_when_it_exited_whether_or_not_it_was_waited_for_or_its_number_was_taken():
     owner = sleeper()
     try:
@@ -130,6 +131,7 @@ def test_an_owner_has_gone_when_it_exited_whether_or_not_it_was_waited_for_or_it
         zombie.wait()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a process that has exited and is not waited for (a zombie) is a POSIX state: Windows frees the process at once")
 def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
     zombie = exited_unreaped()
     try:
@@ -153,6 +155,7 @@ def test_a_listed_process_is_unchanged_only_while_its_start_and_command_line_are
     assert testreap.unchanged(listed) is False
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a test node keeps its state under /tmp/ml (a short path for its Unix socket), which Windows has not")
 def test_a_pid_that_now_belongs_to_another_process_is_not_stopped():
     mine = Path(tempfile.mkdtemp(prefix="mlreap", dir="/tmp"))
     bystander = sleeper()
@@ -175,6 +178,7 @@ def supervisor_of(state: Path, owner: int, fake: Path) -> subprocess.Popen:
                              "--parent-pid", str(owner)], env={**os.environ, "PYTHONPATH": str(fake)})
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a test node keeps its state under /tmp/ml (a short path for its Unix socket), which Windows has not")
 def test_a_supervisor_whose_owner_has_exited_is_stopped_and_one_whose_owner_runs_is_not(tmp_path):
     mine = Path(tempfile.mkdtemp(prefix="mlreap", dir="/tmp"))
     owner = sleeper()

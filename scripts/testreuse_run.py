@@ -211,7 +211,7 @@ class Session:
     def __init__(self, root: Path, command: list[str], files: list[str] | None, store: storage.Store,
                  events: Events | None = None) -> None:
         self.root, self.store = root, store
-        self.command = testselectors.relative(command, root)
+        self.command = [*command[:1], *testselectors.relative(command[1:], root)]   # the program is no test path: spelled from the root, a venv in the checkout fails to start on Windows
         self.files = None if files is None else testselectors.relative(files, root)
         self.events = events or Events()
         self.narrow = narrowed(command)

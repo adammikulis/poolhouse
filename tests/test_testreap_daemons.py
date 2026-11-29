@@ -12,6 +12,7 @@ from pathlib import Path
 
 import daemon_guard
 import psutil
+import pytest
 import testreap
 from testreap import Proc
 
@@ -71,6 +72,7 @@ def stand_in_daemon(root: Path, owner: int, fake: Path) -> subprocess.Popen:
     return child
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a venv's python.exe on Windows is a launcher that runs the daemon as its child, so one daemon is listed as two processes and the count is two")
 def test_a_daemon_whose_run_is_gone_is_stopped_and_one_whose_run_is_alive_is_left_alone(tmp_path):
     mine = Path(tempfile.mkdtemp(prefix="pytest-of-reap", dir=tempfile.gettempdir())).resolve()
     owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
