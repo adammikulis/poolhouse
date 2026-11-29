@@ -282,3 +282,12 @@ def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
     monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
     with pytest.raises(ValueError, match="reparse"):
         source_snapshot.private_namespace({}, "test-")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows Git")
+def test_snapshot_finds_system_git_without_searching_path(monkeypatch):
+    from poolhouse.activity import source_snapshot
+
+    monkeypatch.setattr(source_snapshot.shutil, "which", lambda *a, **kw: pytest.fail("searched PATH"))
+    git = source_snapshot.actual_git()
+    assert git.is_file() and git.name.lower() == "git.exe"

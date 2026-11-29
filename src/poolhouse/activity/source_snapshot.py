@@ -249,6 +249,32 @@ def _apple_git(image: Path) -> Path:
 
 def actual_git() -> Path:
     """Resolve fixed owned Git assets; macOS runs a Homebrew git or the one of Apple's command-line developer tools, never the Apple selector shim."""
+    if sys.platform == "win32":
+        import winreg
+
+        roots = []
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\GitForWindows") as key:
+                    named, _ = winreg.QueryValueEx(key, "InstallPath")
+                if isinstance(named, str) and Path(named).is_absolute():
+                    roots.append(Path(named))
+            except OSError:
+                continue
+        for root in roots:
+            image = root / "cmd" / "git.exe"
+            try:
+                for path in (image, *image.parents):
+                    entry = path.lstat()
+                    if stat.S_ISLNK(entry.st_mode) or entry.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        raise RuntimeError("source snapshot: Git path is redirected")
+                    if windows_private.storage_problem(path, base=path == image):
+                        raise RuntimeError("source snapshot: Git path is writable by another account")
+                if image.is_file():
+                    return image
+            except FileNotFoundError:
+                continue
+        raise RuntimeError("source snapshot: Git unavailable")
     if sys.platform != "darwin":
         program = shutil.which("git", path=os.defpath)
         if program is None:
