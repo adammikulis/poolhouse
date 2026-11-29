@@ -472,5 +472,5 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     made = test_fence.environment(fence, tmp_path / "copy", "m")
     assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
                          "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
-                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", test_run.MARKER}, sorted(made)
+                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made

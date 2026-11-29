@@ -27,7 +27,7 @@ from pathlib import Path
 
 from poolhouse import home, secretpaths
 from poolhouse.isolation import test_nest, test_site, toolchain
-from poolhouse.sandbox import seatbelt
+from poolhouse.sandbox import denial_log, seatbelt
 from poolhouse.sandbox.confinement import NAME_FILTER
 
 __all__ = ["KEYCHAIN", "PASSED", "WAYS_OUT", "Fence", "environment", "marked", "profile", "refusals", "tag", "wrapped"]
@@ -58,15 +58,23 @@ PORTS = ("(deny mach-task-exception-port-set)", "(deny mach-task-special-port-se
          "task_swap_exception_ports thread_swap_exception_ports task_set_special_port))")
 """No port is left on a process for what it starts: the program that starts outside the fence (`test_nest`) would send its task port to an
 exception port its caller left on it."""
+TAG = re.compile(r"(?:r[0-9a-f]{6}){1,4}")
+"""A run's tag, or those of the runs around it and its own."""
 TOKEN = re.compile(r"[0-9A-Za-z-]{1,128}")
 """A token of a session's runs (its launcher's process id and random digits): nothing a rule or a regular expression of one reads."""
 
 
+def _tagged_folders() -> tuple[str, ...]:
+    """The folders in which a run writes names carrying its tag: the shared temporary folder and the account's own."""
+    account = toolchain.user_temporary()
+    return (SHARED_TMP, *((account,) if account else ()))
+
+
 def remove_tagged(tag: str) -> None:
     """Remove every name in the shared temporary folder that carries ``tag``, which a run's names alone do."""
-    if not re.fullmatch(r"r[0-9a-f]{8}", tag):
+    if not TAG.fullmatch(tag):
         raise ValueError("that is no tag of a test run")
-    for each in Path(SHARED_TMP).glob(f"*{tag}*"):
+    for each in (found for folder in _tagged_folders() for found in Path(folder).glob(f"*{tag}*")):
         if each.is_dir() and not each.is_symlink():
             shutil.rmtree(each, ignore_errors=True)
         else:
@@ -79,8 +87,9 @@ class Fence:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.home, self.state, self.site = root / "home", root / "state", root / "site"
-        self.tag = f"r{secrets.token_hex(4)}"
-        """What every name this run makes in the shared temporary folder carries, which no other process's does."""
+        self.tag = f"{os.environ.get(test_site.TAG_ENV, '') if test_nest.outer() else ''}r{secrets.token_hex(3)}"
+        """What every name this run makes in the shared temporary folder carries, which no other process's does. A fenced run inside a fenced
+        run carries the outer one's too, whose rules hold what it starts."""
         self._temp: Path | None = None
         self.unnested = ""
         """Why the runs have no ``sandbox-exec`` of their own, so that a test applying a sandbox fails; empty while they have one."""
@@ -129,7 +138,7 @@ class Fence:
             try:
                 if any(folder.is_relative_to(each) for each in _written(self)):
                     raise OSError(f"{folder} is in a folder a run writes")
-                rules = test_nest.Rules("\n".join(refusals(self, token)), _unread(), _unwritten(self))
+                rules = test_nest.Rules("\n".join(refusals(self, token)), _unread(), _unwritten(self), denial_log.PREDICATE)
                 self._programs[token] = test_nest.build(folder, (self.root, self.temp), rules)
             except OSError as why:
                 shutil.rmtree(folder, ignore_errors=True)
@@ -164,6 +173,7 @@ def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
                 "PYTHONPATH": os.pathsep.join((str(fence.site), str(copy / "src"))), "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_TEST_RUN": marker,
                 test_site.TAG_ENV: fence.tag,
                 "CFFIXED_USER_HOME": str(fence.home),   # the home Apple's frameworks and a browser take, whatever the account's is
+                "MAC_CHROMIUM_TMPDIR": str(fence.temp),   # else a Chromium browser makes its socket folder in the account's temporary folder
                 "xcrun_nocache": "1"})   # Apple's compiler shims keep a cache in the account's temporary folder, which a run does not write
     if program := fence.program(marker):
         out[test_nest.ENV] = str(program)
@@ -221,7 +231,8 @@ def _unread() -> str:
 def _unwritten(fence: Fence, writes: Iterable[str] = ()) -> str:
     """The filter of what a fenced run may not write."""
     allowed = " ".join(f"(require-not (subpath {json.dumps(each)}))" for each in _written(fence, writes))
-    return f'(require-all {allowed} (require-not (regex #"^{SHARED_TMP}/[^/]*{fence.tag}")))'
+    tagged = " ".join(f'(require-not (regex #"^{re.escape(each)}/[^/]*{fence.tag}"))' for each in _tagged_folders())
+    return f"(require-all {allowed} {tagged})"
 
 
 def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:

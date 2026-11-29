@@ -26,11 +26,12 @@ BUILD_SECONDS = 300.0
 
 class Rules(NamedTuple):
     """The fence as the program writes it: ``after`` every profile it is asked for, and the filters of what it refuses to ``reads`` and to
-    ``writes``, for the file operations a profile names."""
+    ``writes``, for the file operations a profile names. ``predicate`` is the one the program reads the system log by, outside the fence."""
 
     after: str
     reads: str
     writes: str
+    predicate: str
 
 
 def outer() -> Path | None:
@@ -58,7 +59,8 @@ def build(folder: Path, readable: tuple[Path, Path], rules: Rules, *, flags: tup
     root, temporary = (os.path.realpath(each) for each in readable)
     header.write_text("".join(_array(name, value) for name, value in (("SELF", str(program)), ("ROOT", root), ("TEMP", temporary),
                                                                      ("FOLDER", str(folder)), ("FENCE", rules.after),
-                                                                     ("READS", rules.reads), ("WRITES", rules.writes))), encoding="ascii")
+                                                                     ("READS", rules.reads), ("WRITES", rules.writes),
+                                                                     ("PREDICATE", rules.predicate))), encoding="ascii")
     for argv in ([COMPILER, "-O1", "-Wall", "-Wextra", *flags, "-include", str(header), "-o", str(program), str(SOURCE)],
                  [SIGNER, "--force", "--sign", "-", "--options", "runtime", str(program)]):
         try:

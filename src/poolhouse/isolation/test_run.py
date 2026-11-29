@@ -69,7 +69,7 @@ MARKER = "POOLHOUSE_TEST_RUN"
 LIVE = "live"
 """The suffix of the file, named for a session's runs' token, that says the session is live and holds when its runs began (`sweep`)."""
 UNNESTED = "\npoolhouse: a test that applies a sandbox of its own fails in this run: {why}\n"
-SHORT = re.compile(r"pt(\d+)-(r[0-9a-f]{8})-")
+SHORT = re.compile(r"pt(\d+)-((?:r[0-9a-f]{6})+)-")
 """The name of a run's temporary folder in the shared one: its launcher's process id and its tag (`test_fence.Fence.temp`)."""
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")

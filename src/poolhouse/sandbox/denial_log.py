@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from poolhouse.platform import start_grouped
 from poolhouse.sandbox import process_tree
 from poolhouse.sandbox.backend import CUT_REFUSAL_LOG, CUT_UNTRACED_LOG, UNPARSED_REFUSAL_LOG
-from poolhouse.sandbox.confinement import sandbox_exec
+from poolhouse.sandbox.confinement import SYSTEM_SANDBOX_EXEC, sandbox_exec
 
 __all__ = ["DenialLog", "parse", "shared"]
 
@@ -50,6 +50,14 @@ LONG_PAD = "x" * 300
 PREDICATE = (f'eventMessage CONTAINS "{PREFIX}" OR '
              f'(senderImagePath ENDSWITH "/Sandbox" AND eventMessage MATCHES "(?s).{{{CUT_CHARS},}}")')
 KERNEL = "/kernel"
+
+
+def stream_command() -> list[str]:
+    """The command that streams the refusals. In a fenced test run ``log``, which refuses to run in any sandbox, is started outside it by the
+    run's ``sandbox-exec`` (`isolation.test_nest`), by this same predicate."""
+    if SANDBOX_EXEC != SYSTEM_SANDBOX_EXEC:
+        return [SANDBOX_EXEC, "--system-log"]
+    return [LOG, "stream", "--style", "ndjson", "--predicate", PREDICATE]
 SANDBOX_KEXT = "/Sandbox.kext/Contents/MacOS/Sandbox"
 NOT_STREAMED = -1
 
@@ -324,7 +332,7 @@ class DenialLog:
         self.close()
         self._generation += 1
         self._proc = start_grouped(
-            [LOG, "stream", "--style", "ndjson", "--predicate", PREDICATE],
+            stream_command(),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1)
         self._owner = os.getpid()

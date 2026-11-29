@@ -40,7 +40,7 @@ from poolhouse.isolation import (
 )
 from poolhouse.sandbox import run
 from tests.confined_kit import repository
-from tests.isolation_kit import MODEL, Canned
+from tests.isolation_kit import MODEL, Canned, short_root
 from tests.isolation_world import git
 from tests.sandbox_kit import policy
 
@@ -77,7 +77,7 @@ class Room:
         handlers = Handlers(hook=self.decide, workspace=telling(node, self.lead, self.confined),
                             log=lambda kind, **fields: self.logged.append((kind, fields)), events=lambda name, fields: self.heard.append((name, fields)))
         kw.setdefault("unadmitted", "a test of the bridge's own frames, which every process of this test may send")
-        self.bridge = SessionBridge(handlers, Terms(4096), root="/tmp", idle=kw.pop("idle", 2.0), **kw)
+        self.bridge = SessionBridge(handlers, Terms(4096), root=short_root(), idle=kw.pop("idle", 2.0), **kw)
         self.bridge.start()
         self.path = self.bridge.path
 

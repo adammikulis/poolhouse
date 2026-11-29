@@ -14,8 +14,11 @@
  * the system installs to run as root and starts in no sandbox. The paths and the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
  *
  * Compiled with `-include rules.h`, which defines SELF (this program's path), ROOT and TEMP (the folders a profile file may be read from,
- * the run's own and its temporary one), FOLDER (its own folder), FENCE (the rules written after every profile), and READS and WRITES (the filters of its refusals to read and to write), each a
+ * the run's own and its temporary one), PREDICATE (below), FOLDER (its own folder), FENCE (the rules written after every profile), and READS and WRITES (the filters of its refusals to read and to write), each a
  * char array ending in NUL.
+ *
+ * `--system-log` is the one other thing it does: `log stream` refuses to run in any sandbox, so it is started outside the fence, with no
+ * word and no variable of the caller's, reading the refusals PREDICATE names, which tests of a sandbox read.
  *
  * Outside the sandbox this program holds what its caller left it. A caller that left it an exception port would be sent its task port when it
  * faulted, a hardened program too (checked on 26.6), so the fence refuses every way of leaving one (`mach-task-exception-port-set` and the
@@ -438,6 +441,13 @@ int main(int argc, char **argv) {
     task_set_exception_ports(mach_task_self(), EXC_MASK_ALL, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
     thread_set_exception_ports(mach_thread_self(), EXC_MASK_ALL, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
     if (traced()) refuse("a traced process is given nothing");
+    if (argc == 2 && strcmp(argv[1], "--system-log") == 0) {
+        char *log[] = {(char *)"/usr/bin/log", (char *)"stream", (char *)"--style", (char *)"ndjson", (char *)"--predicate",
+                       (char *)PREDICATE, NULL};
+        char *none[] = {NULL};
+        execve(log[0], log, none);
+        fail("log could not be started");
+    }
     const char *text = NULL, *file = NULL;
     int at = 1;
     while (at < argc && argv[at][0] == '-') {
