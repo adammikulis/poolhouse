@@ -18,6 +18,7 @@ from pathlib import Path
 
 from poolhouse.sandbox import denial_log, seatbelt_open
 from poolhouse.sandbox.backend import LOST_REFUSAL_LOG, Availability, Exposure, Wrapped, program_of
+from poolhouse.sandbox.confinement import NESTED_ENV, SYSTEM_SANDBOX_EXEC, sandbox_exec
 from poolhouse.sandbox.path_language import expressions
 from poolhouse.sandbox.policy import NetMode, Policy, PolicyError, checked_path
 from poolhouse.sandbox.seatbelt_text import (
@@ -31,11 +32,14 @@ from poolhouse.sandbox.seatbelt_text import (
     quote,
 )
 
-__all__ = ["BINARY", "DEPRECATION", "EXPOSURES", "MACHINE_CLASS", "PROCESS_LIST", "ProfileError", "Seatbelt", "profile", "quote"]
+__all__ = ["BINARY", "DEPRECATION", "EXPOSURES", "MACHINE_CLASS", "NESTED_ENV", "PROCESS_LIST", "SYSTEM_BINARY", "ProfileError", "Seatbelt",
+           "profile", "quote"]
 
 logger = logging.getLogger("poolhouse.sandbox")
 
-BINARY = "/usr/bin/sandbox-exec"
+SYSTEM_BINARY = SYSTEM_SANDBOX_EXEC
+BINARY = sandbox_exec()
+"""The program that applies a profile: ``sandbox-exec``, or the one a fenced test run puts in its place (`confinement.sandbox_exec`)."""
 DEPRECATION = ("sandbox-exec is deprecated by Apple and has no command-line replacement on "
                "macOS; poolhouse uses it for confinement until a container backend can "
                "replace it (docs/sandbox.md)")

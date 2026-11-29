@@ -7,7 +7,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-__all__ = ["read", "runs"]
+__all__ = ["job", "polling", "read", "runs"]
 
 COMMAND = re.compile(
     r"(?:\A|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)*(?:(?:timeout|nice|env|time)\s+(?:-?\w+\s+)*?)?"
@@ -29,6 +29,11 @@ SETUP = re.compile(r"Operation not permitted|Permission denied|Read-only file sy
                    r"fixture '[^']+' not found|Connection refused|Could not resolve host|Network is unreachable|[Aa]ddress already in use|"
                    r"not a git repository|dubious ownership|index\.lock|\bsandbox|\b(?:EPERM|EACCES|EROFS|ECONNREFUSED)\b")
 """What a line says when the box, not the work, is what failed."""
+JOB_ID = r"\d{8}-\d{6}-[0-9a-f]{4}"
+JOB_COMMAND = re.compile(rf"(?:\A|[;&|(\n])[ \t]*(?:\S*/)?scripts/test[ \t]+(submit|wait|result|status)\b(?:[ \t]+[\"']?({JOB_ID}))?")
+"""A `scripts/test` line about a background job: its verb, and the job it names (a submit names none: it prints one)."""
+RUNNING = re.compile(rf"^{JOB_ID}[ \t]+(?:queued|running)\b", re.MULTILINE)
+"""How `scripts/test wait` and `status` say that a job has not ended."""
 WORDS = {"passed": "passed", "failed": "failed", "error": "errors", "errors": "errors", "skipped": "skipped"}
 SAID = 200
 LINE, OUTPUT = 4000, 32_000
@@ -94,6 +99,23 @@ def _setup(output: str, status: int | None, counts: dict[str, int]) -> str:
 def runs(words: Sequence[str]) -> bool:
     """Whether one command, as its words after the shell's quotes are read, runs a test program."""
     return bool(COMMAND.match(" ".join(re.sub(r"\s", "_", word) for word in words)[:LINE]))
+
+
+def job(command: str, output: str = "") -> tuple[str, str]:
+    """The background test job the shell line ``command`` is about, with ``output`` what it printed: ``(verb, id)``, the id of a submit read from
+    what it printed; ``("", "")`` for a line about no job."""
+    found = JOB_COMMAND.search(command[:LINE])
+    if not found:
+        return "", ""
+    if found[1] == "submit":
+        printed = re.findall(rf"^({JOB_ID})[ \t]*$", output, re.MULTILINE)
+        return "submit", printed[-1] if printed else ""
+    return found[1], found[2] or ""
+
+
+def polling(command: str, output: str) -> bool:
+    """Whether ``command`` asked after a background test job that has not ended, as ``output`` says: a look that tells nothing new until it ends."""
+    return job(command)[0] in ("wait", "status") and bool(RUNNING.search(output))
 
 
 def read(command: str, output: str, status: int | None) -> dict[str, Any] | None:

@@ -314,10 +314,14 @@ def _run(row: dict[str, Any], output: str, files: str) -> str:
 def tested(name: str, files: str) -> str:
     """The test runs of the work and its fixes as the launcher saw them, the last of each command and the newest `TESTS_SHOWN`: how each ended,
     the end of what it printed and, against ``files`` (the changed files now, `delegate_candidate.stamp`), whether they are still as it found
-    them. Empty when there was none; a review's own runs are not the work's."""
+    them. Empty when there was none; a review's own runs are not the work's. They are read from what this process recorded, never from the
+    record's file, which code the work runs outside its box can write; a process that recorded none of the run (a later one) reads the file."""
     runs: dict[str, tuple[dict[str, Any], str]] = {}
     phase, output = "", ""
-    for row in delegate_record.every(name):
+    recorder = delegate_recorder.of(name)
+    with recorder.lock:
+        seen = list(recorder.witnessed)
+    for row in seen or delegate_record.every(name):
         kind = row.get("kind")
         if kind == "attempt":
             phase = str(row.get("phase") or "")
@@ -326,7 +330,7 @@ def tested(name: str, files: str) -> str:
         elif kind == "test" and row.get("phase") != "review":
             command = str(row.get("command") or "")
             runs.pop(command, None)
-            runs[command] = (row, output)
+            runs[command] = (row, str(row["output"]) if "output" in row else output)   # the launcher's own run's output, where it made one
     return "\n\n".join(_run(*each, files) for each in list(runs.values())[-TESTS_SHOWN:])
 
 

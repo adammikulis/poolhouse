@@ -27,7 +27,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
-from poolhouse import claude, client, delegate_review, delegate_store as store
+from poolhouse import claude, client, delegate_review, delegate_store as store, delegate_testrun
 from poolhouse.errors import Denied
 from poolhouse.log import say as log
 from poolhouse.workspace import nudge_fence
@@ -106,6 +106,9 @@ class Circles:
         if isinstance(asked, dict):   # a shell call's own description of itself differs where the call does not
             asked = {key: value for key, value in asked.items() if key != "description"}
         told = [state.get(key) for key in ("status", "output", "error")]
+        if part.get("tool") in ("shell", "bash") and isinstance(asked, dict) and \
+                delegate_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
+            return   # a look at a test job that has not ended tells nothing new until it ends: no circle, and no end of a stretch
         if part.get("tool") in ("shell", "bash"):
             told = [TIMED.sub("#", each) if isinstance(each, str) else each for each in told]
         row = json.dumps([part.get("tool"), asked, *told], sort_keys=True, default=str)
@@ -144,11 +147,37 @@ def hold(held: Path, data: Path, ran: delegate_review.Ran, say: Callable[[str], 
     shutil.rmtree(held, ignore_errors=True)
     try:
         carry_conversation(data, held)
+        _HELD[str(held)] = _digest(held)
     except OSError as why:
         say(f"the conversation could not be held: {why}")
         answer = dataclasses.replace(ran.answer, spent=dataclasses.replace(ran.answer.spent, session_id=""))
         return delegate_review.Ran(answer, ran.calls, ran.broke)
     return ran
+
+
+_HELD: dict[str, str] = {}
+"""The digest of each conversation `hold` kept, by its folder: a test the work runs outside its box can write that folder, so a conversation is
+taken up only as it was held (`intact`)."""
+
+
+def _digest(folder: Path) -> str:
+    """A digest of every file under ``folder``, by its path in it and its bytes; links and other kinds of file are named, never followed."""
+    made = hashlib.sha256()
+    for path in sorted(folder.rglob("*")) if folder.is_dir() and not folder.is_symlink() else ():
+        made.update(os.fsencode(path.relative_to(folder)) + b"\0")
+        found = path.lstat()
+        made.update(path.read_bytes() if stat.S_ISREG(found.st_mode) else f"kind {stat.S_IFMT(found.st_mode)}".encode())
+        made.update(b"\0")
+    return made.hexdigest()
+
+
+def intact(held: Path) -> bool:
+    """Whether the conversation in ``held`` is as `hold` kept it in this process: one changed since is never taken up."""
+    kept = _HELD.get(str(held))
+    try:
+        return kept is not None and _digest(held) == kept
+    except OSError:
+        return False
 
 
 class Model:

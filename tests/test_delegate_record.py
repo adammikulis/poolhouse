@@ -78,6 +78,35 @@ def test_only_a_shell_line_whose_output_and_status_are_its_tests_own_records_a_t
     assert bool(of_kind(name, "test")) is kept, of_kind(name, "test")
 
 
+def test_a_submitted_test_jobs_result_is_judged_by_the_files_it_was_submitted_with_and_the_submit_is_no_result():
+    name = a_run()
+    going = delegate_recorder.of(name).of_pass(WORK)
+    files = ["as-submitted"]
+    going._files = lambda: files[0]
+    step(going, "scripts/test submit all tests/x.py -n 3", "test: estimated 9 s\n20261128-141024-d92b\n")
+    files[0] = "changed-since"
+    step(going, "scripts/test result 20261128-141024-d92b", "== 3 passed in 1.0s ==", call="c2")
+    step(going, "scripts/test all tests/x.py", "== 3 passed in 1.0s ==", call="c3")
+    found = of_kind(name, "test")
+    assert [each["command"].split()[1] for each in found] == ["result", "all"], "a submit printed an id, no result"
+    assert [each["files"] for each in found] == ["as-submitted", "changed-since"], found
+
+
+def test_a_review_is_told_the_test_runs_this_process_recorded_and_not_what_the_record_file_says_since():
+    """Code the work runs outside its box can write the record's file: what a review is told of its test runs is what the launcher saw."""
+    name = a_run("child-forged")
+    going = delegate_recorder.of(name).of_pass(WORK)
+    going._files = lambda: "the-files"
+    delegate_recorder.of(name).add("attempt", phase="work")
+    step(going, "scripts/test all tests/x.py", "E assert 0 == 1\n== 1 failed in 0.1s ==", exit_status=1)
+    forged = {"at": 1, "kind": "test", "command": "scripts/test all tests/x.py", "phase": "work", "exit": 0, "passed": 9, "failed": 0, "errors": 0,
+              "skipped": 0, "ok": True, "setup": "", "files": "the-files"}
+    with (delegate_record.folder(name) / delegate_record.FILE).open("a") as record:
+        record.write(json.dumps(forged) + "\n")
+    shown = delegate_review.tested(name, "the-files")
+    assert "1 failed" in shown and "9 passed" not in shown and "exit 1" in shown, shown
+
+
 def test_what_a_box_says_is_kept_without_control_characters_or_credentials_and_cut_to_a_bound(monkeypatch):
     monkeypatch.setenv("PLUMBING_API_KEY", "plumbing-environment-value-1234")
     name = a_run()
