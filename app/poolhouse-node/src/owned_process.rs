@@ -1,0 +1,312 @@
+//! Process ownership for a node-launched run.
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::process::ExitStatus;
+
+/// Complete inputs for one run; its three standard streams are private pipes.
+#[derive(Default)]
+pub struct Launch {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(OsString, Option<OsString>)>,
+    pub clear_env: bool,
+    pub windows_flags: u32,
+}
+
+impl Launch {
+    pub fn new(program: impl Into<OsString>) -> Self { Self { program: program.into(), ..Self::default() } }
+    pub fn args<I, S>(mut self, args: I) -> Self where I: IntoIterator<Item=S>, S: Into<OsString> {
+        self.args.extend(args.into_iter().map(Into::into)); self
+    }
+}
+
+/// A child held until its owned process group or job has been stopped.
+pub struct OwnedProcess { inner: platform::Platform, finished: Option<ExitStatus> }
+
+impl OwnedProcess {
+    pub fn spawn(spec: Launch) -> io::Result<Self> { Ok(Self { inner: platform::spawn(spec)?, finished: None }) }
+    pub fn id(&self) -> u32 { platform::id(&self.inner) }
+    pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
+    pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
+    pub fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>> { platform::stderr(&mut self.inner) }
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        if let Some(status) = self.finished { return Ok(Some(status)); }
+        platform::observe(&mut self.inner)
+    }
+    pub fn cancel(&mut self) -> io::Result<ExitStatus> {
+        if let Some(status) = self.finished { return Ok(status); }
+        platform::stop(&mut self.inner)?;
+        let status = platform::collect(&mut self.inner)?;
+        self.finished = Some(status); Ok(status)
+    }
+    pub fn wait(&mut self) -> io::Result<ExitStatus> {
+        while self.try_wait()?.is_none() { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        self.cancel()
+    }
+}
+impl Drop for OwnedProcess { fn drop(&mut self) { let _ = self.cancel(); } }
+
+#[cfg(unix)]
+mod platform {
+    use super::*;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::process::{Child, Command, Stdio};
+
+    pub(super) struct Platform { pub(super) child: Child }
+
+    pub(super) fn spawn(spec: Launch) -> io::Result<Platform> {
+        let mut command = Command::new(spec.program);
+        command.args(spec.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if let Some(cwd) = spec.cwd { command.current_dir(cwd); }
+        if spec.clear_env { command.env_clear(); }
+        for (key, value) in spec.env { if let Some(value) = value { command.env(key, value); } else { command.env_remove(key); } }
+        Ok(Platform { child: command.process_group(0).spawn()? })
+    }
+    pub(super) fn id(p: &Platform) -> u32 { p.child.id() }
+    pub(super) fn stdin(p: &mut Platform) -> Option<Box<dyn Write + Send>> { p.child.stdin.take().map(|v| Box::new(v) as _) }
+    pub(super) fn stdout(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.child.stdout.take().map(|v| Box::new(v) as _) }
+    pub(super) fn stderr(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.child.stderr.take().map(|v| Box::new(v) as _) }
+
+    fn observe_child(child: &mut Child) -> io::Result<Option<ExitStatus>> {
+        // SAFETY: info is valid for waitid, which leaves this owned child unreaped.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::waitid(libc::P_PID, child.id(), &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+        if rc != 0 { return Err(io::Error::last_os_error()); }
+        // SAFETY: waitid initialized info; a zero PID denotes no exited child.
+        let pid = unsafe { info.si_pid() };
+        if pid == 0 { return Ok(None); }
+        if pid != child.id() as i32 { return Err(io::Error::other("owned process identity changed")); }
+        let status = unsafe { info.si_status() };
+        let raw = if info.si_code == libc::CLD_EXITED { status << 8 }
+                  else if info.si_code == libc::CLD_DUMPED { status | 0x80 }
+                  else { status };
+        Ok(Some(ExitStatus::from_raw(raw)))
+    }
+
+    pub(super) fn observe(p: &mut Platform) -> io::Result<Option<ExitStatus>> { observe_child(&mut p.child) }
+    pub(super) fn collect(p: &mut Platform) -> io::Result<ExitStatus> { p.child.wait() }
+    pub(super) fn stop(p: &mut Platform) -> io::Result<()> {
+        observe_child(&mut p.child)?;
+        // SAFETY: the unreaped direct child is the leader of the group started above.
+        let result = unsafe { libc::kill(-(p.child.id() as i32), libc::SIGKILL) };
+        if result == 0 { return Ok(()); }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(());
+        }
+        #[cfg(target_os = "macos")]
+        if error.raw_os_error() == Some(libc::EPERM) && quiescent(p.child.id())? { return Ok(()); }
+        Err(error)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn quiescent(leader: u32) -> io::Result<bool> {
+        fn snapshot(leader: u32) -> io::Result<Vec<(u32, u32, u32, u64, u64)>> {
+            let mut capacity = 16usize;
+            let pids = loop {
+                let mut pids = vec![0i32; capacity];
+                // SAFETY: buffer has capacity entries and the query names the held group.
+                let size = unsafe { libc::proc_listpids(2, leader, pids.as_mut_ptr().cast(), (capacity * 4) as i32) };
+                if size <= 0 || size as usize > capacity * 4 || size % 4 != 0 {
+                    return Err(io::Error::other("owned group inventory incomplete"));
+                }
+                if (size as usize) < capacity * 4 {
+                    pids.truncate(size as usize / 4);
+                    break pids;
+                }
+                if capacity >= 262_144 { return Err(io::Error::other("owned group inventory incomplete")); }
+                capacity *= 2;
+            };
+            if !pids.contains(&(leader as i32)) { return Err(io::Error::other("owned group leader missing")); }
+            let mut rows = Vec::new();
+            for pid in pids {
+                // SAFETY: info is plain data and proc_pidinfo receives its exact size.
+                let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+                let size = std::mem::size_of_val(&info);
+                let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 1, (&mut info as *mut libc::proc_bsdinfo).cast(), size as i32) };
+                if got != size as i32 || info.pbi_pid != pid as u32 || info.pbi_pgid != leader || info.pbi_uid != unsafe { libc::getuid() }
+                    || (info.pbi_pid == leader && info.pbi_ppid != std::process::id()) || info.pbi_start_tvsec == 0 {
+                    return Err(io::Error::other("owned group member could not be verified"));
+                }
+                rows.push((info.pbi_pid, info.pbi_status, info.pbi_uid, info.pbi_start_tvsec, info.pbi_start_tvusec));
+            }
+            rows.sort_unstable();
+            Ok(rows)
+        }
+        let first = snapshot(leader)?;
+        let second = snapshot(leader)?;
+        if first != second { return Err(io::Error::other("owned group changed during verification")); }
+        Ok(first.iter().all(|row| row.1 == libc::SZOMB))
+    }
+}
+
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+    use std::ffi::{c_void, OsStr};
+    use std::fs::File;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::process::ExitStatusExt;
+    use std::ptr;
+    use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, SetInformationJobObject, TerminateJobObject,
+        JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
+    use windows_sys::Win32::System::Pipes::CreatePipe;
+    use windows_sys::Win32::System::Threading::{CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+        InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
+        EXTENDED_STARTUPINFO_PRESENT, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW};
+
+    pub(super) struct Platform {
+        process: OwnedHandle, job: OwnedHandle, pid: u32,
+        stdin: Option<File>, stdout: Option<File>, stderr: Option<File>,
+    }
+
+    fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
+        let result: Vec<_> = value.encode_wide().collect();
+        if result.contains(&0) { return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in process input")); }
+        Ok(result)
+    }
+
+    fn quote(value: &OsStr, out: &mut Vec<u16>) -> io::Result<()> {
+        out.push(b'"' as u16);
+        let mut slashes = 0;
+        for c in wide(value)? {
+            if c == b'\\' as u16 { slashes += 1; continue; }
+            if c == b'"' as u16 {
+                out.extend(std::iter::repeat(b'\\' as u16).take(slashes * 2 + 1));
+            } else {
+                out.extend(std::iter::repeat(b'\\' as u16).take(slashes));
+            }
+            slashes = 0;
+            out.push(c);
+        }
+        out.extend(std::iter::repeat(b'\\' as u16).take(slashes * 2));
+        out.push(b'"' as u16);
+        Ok(())
+    }
+
+    fn environment(spec: &Launch) -> io::Result<Vec<u16>> {
+        let mut entries = std::collections::BTreeMap::<String, (OsString, OsString)>::new();
+        if !spec.clear_env {
+            for (k, v) in std::env::vars_os() { entries.insert(k.to_string_lossy().to_uppercase(), (k, v)); }
+        }
+        for (key, value) in &spec.env {
+            let key_wide = wide(key)?;
+            if key_wide.is_empty() || key_wide.iter().skip(1).any(|c| *c == b'=' as u16) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid environment name"));
+            }
+            let normalized = key.to_string_lossy().to_uppercase();
+            if let Some(value) = value { entries.insert(normalized, (key.clone(), value.clone())); }
+            else { entries.remove(&normalized); }
+        }
+        let mut result = Vec::new();
+        for (_, (key, value)) in entries {
+            result.extend(wide(&key)?); result.push(b'=' as u16); result.extend(wide(&value)?); result.push(0);
+        }
+        if result.is_empty() { result.push(0); }
+        result.push(0);
+        Ok(result)
+    }
+
+    fn make_pipe(parent_reads: bool) -> io::Result<(OwnedHandle, OwnedHandle)> {
+        let attributes = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: ptr::null_mut(), bInheritHandle: 1 };
+        let (mut read, mut write): (HANDLE, HANDLE) = (ptr::null_mut(), ptr::null_mut());
+        // SAFETY: both output pointers and security attributes are valid.
+        if unsafe { CreatePipe(&mut read, &mut write, &attributes, 0) } == 0 { return Err(io::Error::last_os_error()); }
+        // SAFETY: CreatePipe returned two distinct owned handles.
+        let (read, write) = unsafe { (OwnedHandle::from_raw_handle(read), OwnedHandle::from_raw_handle(write)) };
+        let (parent, child) = if parent_reads { (read, write) } else { (write, read) };
+        // SAFETY: parent is a valid pipe handle.
+        if unsafe { SetHandleInformation(parent.as_raw_handle(), HANDLE_FLAG_INHERIT, 0) } == 0 { return Err(io::Error::last_os_error()); }
+        Ok((parent, child))
+    }
+
+    struct Attributes(*mut c_void);
+    impl Drop for Attributes {
+        fn drop(&mut self) { unsafe { DeleteProcThreadAttributeList(self.0); } }
+    }
+
+    pub(super) fn spawn(spec: Launch) -> io::Result<Platform> {
+        let mut program = wide(&spec.program)?; program.push(0);
+        let mut command = Vec::new(); quote(&spec.program, &mut command)?;
+        for arg in &spec.args { command.push(b' ' as u16); quote(arg, &mut command)?; }
+        command.push(0);
+        let cwd = spec.cwd.as_ref().map(|p| wide(p.as_os_str()).map(|mut s| { s.push(0); s })).transpose()?;
+        let environment = environment(&spec)?;
+        // SAFETY: null attributes and name create an unnamed, non-inheritable job.
+        let raw_job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
+        if raw_job.is_null() { return Err(io::Error::last_os_error()); }
+        // SAFETY: CreateJobObjectW returned an owned handle.
+        let job = unsafe { OwnedHandle::from_raw_handle(raw_job) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if unsafe { SetInformationJobObject(raw_job, JobObjectExtendedLimitInformation, (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), std::mem::size_of_val(&limits) as u32) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let (stdin, child_stdin) = make_pipe(false)?;
+        let (stdout, child_stdout) = make_pipe(true)?;
+        let (stderr, child_stderr) = make_pipe(true)?;
+        let handles = [child_stdin.as_raw_handle(), child_stdout.as_raw_handle(), child_stderr.as_raw_handle()];
+        let jobs = [job.as_raw_handle()];
+        let mut size = 0usize;
+        // SAFETY: the first call obtains required storage size.
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut size); }
+        if size == 0 { return Err(io::Error::last_os_error()); }
+        let mut buffer = vec![0usize; (size + std::mem::size_of::<usize>() - 1) / std::mem::size_of::<usize>()];
+        let raw = buffer.as_mut_ptr().cast();
+        // SAFETY: the buffer is pointer-aligned and has at least size bytes.
+        if unsafe { InitializeProcThreadAttributeList(raw, 2, 0, &mut size) } == 0 { return Err(io::Error::last_os_error()); }
+        let attributes = Attributes(raw);
+        // SAFETY: arrays and list remain alive through CreateProcessW.
+        if unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST as usize, jobs.as_ptr().cast(), std::mem::size_of_val(&jobs), ptr::null_mut(), ptr::null()) } == 0
+            || unsafe { UpdateProcThreadAttribute(raw, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, handles.as_ptr().cast(), std::mem::size_of_val(&handles), ptr::null_mut(), ptr::null()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = handles[0]; startup.StartupInfo.hStdOutput = handles[1]; startup.StartupInfo.hStdError = handles[2];
+        startup.lpAttributeList = raw;
+        let mut info = PROCESS_INFORMATION::default();
+        // SAFETY: buffers and initialized attribute list remain valid for the call.
+        let ok = unsafe { CreateProcessW(program.as_ptr(), command.as_mut_ptr(), ptr::null(), ptr::null(), 1,
+            spec.windows_flags | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.as_ptr().cast(),
+            cwd.as_ref().map_or(ptr::null(), |s| s.as_ptr()), &startup.StartupInfo, &mut info) };
+        let failure = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
+        drop(attributes);
+        if let Some(error) = failure { return Err(error); }
+        // SAFETY: successful CreateProcessW returned two owned handles.
+        let process = unsafe { OwnedHandle::from_raw_handle(info.hProcess) };
+        let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread) };
+        drop(thread);
+        Ok(Platform { process, job, pid: info.dwProcessId, stdin: Some(File::from(stdin)), stdout: Some(File::from(stdout)), stderr: Some(File::from(stderr)) })
+    }
+
+    pub(super) fn id(p: &Platform) -> u32 { p.pid }
+    pub(super) fn stdin(p: &mut Platform) -> Option<Box<dyn Write + Send>> { p.stdin.take().map(|v| Box::new(v) as _) }
+    pub(super) fn stdout(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.stdout.take().map(|v| Box::new(v) as _) }
+    pub(super) fn stderr(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.stderr.take().map(|v| Box::new(v) as _) }
+    pub(super) fn observe(p: &mut Platform) -> io::Result<Option<ExitStatus>> {
+        match unsafe { WaitForSingleObject(p.process.as_raw_handle(), 0) } {
+            WAIT_TIMEOUT => Ok(None),
+            WAIT_OBJECT_0 => { let mut code = 0; if unsafe { GetExitCodeProcess(p.process.as_raw_handle(), &mut code) } == 0 { Err(io::Error::last_os_error()) } else { Ok(Some(ExitStatus::from_raw(code))) } },
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+    pub(super) fn stop(p: &mut Platform) -> io::Result<()> {
+        if unsafe { TerminateJobObject(p.job.as_raw_handle(), 1) } == 0 { return Err(io::Error::last_os_error()); }
+        Ok(())
+    }
+    pub(super) fn collect(p: &mut Platform) -> io::Result<ExitStatus> {
+        if unsafe { WaitForSingleObject(p.process.as_raw_handle(), u32::MAX) } != WAIT_OBJECT_0 { return Err(io::Error::last_os_error()); }
+        observe(p)?.ok_or_else(|| io::Error::other("owned process did not exit"))
+    }
+}

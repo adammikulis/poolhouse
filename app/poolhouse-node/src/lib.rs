@@ -49,6 +49,7 @@ pub mod netsync;
 pub mod nearby;
 pub mod node;
 pub mod notes;
+pub mod owned_process;
 pub mod notice;
 pub mod join_code;
 pub mod peer;
