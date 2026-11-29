@@ -989,8 +989,7 @@ pool, through admin keys; a device never does, and the one thing a member device
   signature is taken only on the device's own `leave` (and alone) and on an `admit` from such a device; when an act is relayed with
   a signature its signer may not give, that signature is refused, and the roster credits an admit to the first of its signers that
   qualifies, so a relay voids nothing by adding its own. The order of a device's admits and leaves, and of `delegate` and
-  `delegate_end`, is the order this device first saw them, not the time a signer wrote on them. A device that does not hold its key in a keystore (`Node::key_binding`; no keystore yet) signs no admission signer admit, so a copy of its state
-  directory signs none, and every admission signer admit is written to the pool board as `delegate_admit`. A device that joins is handed the
+  `delegate_end`, is the order this device first saw them, not the time a signer wrote on them. Person-founded admission signers require a keystore-bound device key. A device-founded signer may sign join-code admits with a file-backed key; a copy of that key can also sign those admits. Each admission signer admit is written to the pool board as `admission_signer_admit`. A device that joins is handed the
   founding act, the admin-set acts in effect (their holds were over before it came), the live admission signers' acts and the acts that
   stand (the first three must fit 256 KiB or the join is refused whole, before the device is admitted); it takes the admin-set acts and the rest as settled, so the rates of an admission signer do not refuse admits that were made before
   it came. A device that has left, or was removed, signs no admit. `remove` is sticky; `leave` is the
