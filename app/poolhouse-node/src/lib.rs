@@ -114,3 +114,5 @@ pub mod macos_run_spawn;
 pub mod macos_run_relay;
 #[cfg(target_os = "macos")]
 pub mod macos_run_supervisor;
+#[cfg(target_os = "macos")]
+mod macos_fd_transfer;

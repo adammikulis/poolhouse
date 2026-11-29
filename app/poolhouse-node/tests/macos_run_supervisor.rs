@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 #[test]
 fn controller_helper_child_exchange_cancel_and_bystander() {
     let mut bystander = Command::new("/bin/sleep").arg("30").spawn().unwrap();
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "dd bs=1 count=7 <&3 >/dev/null 2>/dev/null; printf '\\000\\000\\000\\002ok' >&3; exec /bin/sleep 30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "dd bs=1 count=7 <&3 >/dev/null 2>/dev/null; printf '\\000\\000\\000\\002ok' >&3; exec /bin/sleep 30".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap();
     let child_pid = controller.wait_started().unwrap();
     assert!(child_pid > 0); assert_ne!(child_pid, controller.helper_pid());
@@ -25,8 +25,8 @@ fn controller_helper_child_exchange_cancel_and_bystander() {
 
 #[test]
 fn cancellation_interrupts_a_saturated_frame_writer() {
-    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap();
     controller.wait_started().unwrap();
     let mut channel = controller.channel().unwrap();
@@ -45,8 +45,8 @@ fn cancellation_interrupts_a_saturated_frame_writer() {
 
 #[test]
 fn cancellation_unblocks_a_waiting_receiver() {
-    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap();
     controller.wait_started().unwrap();
     let mut channel = controller.channel().unwrap();
@@ -64,9 +64,9 @@ fn stalled_handshake_returns_a_cancellable_controller() {
     let helper = dir.path().join("stalled");
     std::fs::write(&helper, "#!/bin/sh\n/bin/dd bs=1 count=1 <&2 >/dev/null 2>&1\n").unwrap();
     std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()], cwd: "/tmp".into() };
+    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()] };
     let start = Instant::now();
-    let mut controller = Controller::spawn(&helper, &request).unwrap();
+    let mut controller = Controller::spawn(&helper, &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(controller.channel().is_err());
     let cancel = controller.cancel_handle().unwrap();
@@ -80,8 +80,8 @@ fn stalled_handshake_returns_a_cancellable_controller() {
 fn cancel_winning_before_start_prevents_child_side_effect() {
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join("launched");
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), format!(": > '{}'", marker.display())], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), format!(": > '{}'", marker.display())] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.cancel_handle().unwrap().cancel().unwrap();
     assert!(controller.start().is_err());
     assert!(controller.wait_started().is_err());
@@ -91,8 +91,8 @@ fn cancel_winning_before_start_prevents_child_side_effect() {
 
 #[test]
 fn stdout_and_stderr_are_streamed_separately() {
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "printf out; printf err >&2; exec /bin/sleep 30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "printf out; printf err >&2; exec /bin/sleep 30".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let mut events = controller.events().unwrap();
     let mut stdout = Vec::new(); let mut stderr = Vec::new();
@@ -109,8 +109,8 @@ fn stdout_and_stderr_are_streamed_separately() {
 
 #[test]
 fn streaming_more_than_one_megabyte_does_not_end_run() {
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; exec /bin/sleep 30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; exec /bin/sleep 30".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let mut output = controller.events().unwrap(); let mut count = 0;
     while count < 1_200_000 {
@@ -121,8 +121,8 @@ fn streaming_more_than_one_megabyte_does_not_end_run() {
 
 #[test]
 fn cancellation_works_when_output_consumer_is_stalled() {
-    let request = Request { program: "/usr/bin/yes".into(), args: vec![], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/usr/bin/yes".into(), args: vec![] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let _output = controller.events().unwrap();
     std::thread::sleep(Duration::from_millis(200));
@@ -136,8 +136,8 @@ fn unresponsive_helper_completion_times_out_as_uncertain() {
     let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
     std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 7\n").unwrap();
     std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(&helper, &request).unwrap();
+    let request = Request { program: "/bin/sleep".into(), args: vec!["30".into()] };
+    let mut controller = Controller::spawn(&helper, &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.cancel().unwrap();
     let error = controller.wait().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
@@ -146,8 +146,8 @@ fn unresponsive_helper_completion_times_out_as_uncertain() {
 #[test]
 fn immediate_exit_delivers_all_output_before_terminal_receipt() {
     use poolhouse_node::macos_run_supervisor::OutputEvent;
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; printf tail-out; printf tail-err >&2".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; printf tail-out; printf tail-err >&2".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let mut reader = controller.events().unwrap();
     let mut stdout = Vec::new(); let mut stderr = Vec::new();
@@ -164,8 +164,8 @@ fn immediate_exit_delivers_all_output_before_terminal_receipt() {
 #[test]
 fn child_can_close_control_before_later_output_and_exit_successfully() {
     use poolhouse_node::macos_run_supervisor::OutputEvent;
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /bin/sleep 0.2; printf after-close".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /bin/sleep 0.2; printf after-close".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let mut reader = controller.events().unwrap(); let mut stdout = Vec::new();
     loop { match reader.next().unwrap() {
@@ -178,8 +178,8 @@ fn child_can_close_control_before_later_output_and_exit_successfully() {
 #[test]
 fn output_backpressure_drains_before_successful_receipt() {
     use poolhouse_node::macos_run_supervisor::OutputEvent;
-    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /usr/bin/head -c 1200000 /dev/zero; printf done".into()], cwd: "/tmp".into() };
-    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /usr/bin/head -c 1200000 /dev/zero; printf done".into()] };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &std::fs::File::open("/tmp").unwrap()).unwrap();
     controller.start().unwrap(); controller.wait_started().unwrap();
     let mut reader = controller.events().unwrap();
     std::thread::sleep(Duration::from_millis(250));
@@ -190,4 +190,42 @@ fn output_backpressure_drains_before_successful_receipt() {
     }}
     assert_eq!(stdout.len(), 1_200_004); assert_eq!(&stdout[1_200_000..], b"done");
     assert!(controller.wait().is_ok());
+}
+
+#[test]
+fn node_pinned_directory_survives_replacement_before_start() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let root = tempfile::tempdir().unwrap(); let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap(); std::fs::write(work.join("token"), b"original").unwrap();
+    let pinned = std::fs::File::open(&work).unwrap();
+    let request = Request { program: "/bin/cat".into(), args: vec!["token".into()] };
+    std::fs::rename(&work, root.path().join("saved")).unwrap(); std::fs::create_dir(&work).unwrap();
+    std::fs::write(work.join("token"), b"replacement").unwrap();
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &pinned).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap(); let mut events = controller.events().unwrap();
+    let mut stdout = Vec::new(); loop { match events.next().unwrap() {
+        OutputEvent::Stdout(data) => stdout.extend(data), OutputEvent::Stderr(_) => (),
+        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+    } }
+    assert_eq!(stdout, b"original"); assert!(controller.wait().is_ok());
+}
+
+#[test]
+fn concurrent_unrelated_launches_do_not_inherit_node_directory_handle() {
+    use std::os::fd::AsRawFd;
+    let root = tempfile::tempdir().unwrap(); std::fs::write(root.path().join("secret-marker"), b"marker").unwrap();
+    let cwd = std::fs::File::open(root.path()).unwrap();
+    let fd = cwd.as_raw_fd();
+    let checker = std::thread::spawn(move || {
+        let script = format!("if test -e /dev/fd/{fd}/secret-marker; then exit 19; fi");
+        for _ in 0..20 { assert!(Command::new("/bin/sh").args(["-c", &script]).status().unwrap().success()); }
+    });
+    for _ in 0..4 {
+        let request = Request { program: "/bin/cat".into(), args: vec!["secret-marker".into()] };
+        let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request, &cwd).unwrap();
+        controller.start().unwrap(); controller.wait_started().unwrap(); let mut events = controller.events().unwrap();
+        loop { if let poolhouse_node::macos_run_supervisor::OutputEvent::Complete { confirmed, .. } = events.next().unwrap() { assert!(confirmed); break; } }
+        assert!(controller.wait().is_ok());
+    }
+    checker.join().unwrap();
 }

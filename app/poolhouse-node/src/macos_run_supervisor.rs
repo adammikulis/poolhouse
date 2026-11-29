@@ -8,7 +8,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
-pub struct Request { pub program: String, pub args: Vec<String>, pub cwd: String }
+pub struct Request { pub program: String, pub args: Vec<String> }
 
 fn enqueue_completion(tx: &mpsc::SyncSender<(u8, Vec<u8>)>, mut event: (u8, Vec<u8>), deadline: std::time::Instant) -> io::Result<()> {
     loop {
@@ -27,15 +27,14 @@ fn enqueue_completion(tx: &mpsc::SyncSender<(u8, Vec<u8>)>, mut event: (u8, Vec<
 /// EOF, a malformed frame, or a broken receiver cancels the run.
 pub fn helper_main() -> io::Result<()> {
     unsafe { initialize_sole_waiter()?; }
+    // Receive the capability before starting helper threads or subprocesses.
+    let cwd = crate::macos_fd_transfer::receive_directory(0)?;
     let mut input = io::stdin();
     let mut header = [0u8; 4]; input.read_exact(&mut header)?;
     let size = u32::from_be_bytes(header) as usize;
     if size > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidData, "launch request too large")); }
     let mut data = vec![0; size]; input.read_exact(&mut data)?;
     let request: Request = serde_json::from_slice(&data)?;
-    // This pins the helper-selected directory only; node scope binding remains open.
-    if !Path::new(&request.cwd).is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute working directory required")); }
-    let cwd = std::fs::File::open(&request.cwd)?;
     // No child is started until the node sends the explicit authorization.
     use std::os::fd::FromRawFd;
     let mut control = unsafe { std::os::unix::net::UnixStream::from_raw_fd(2) };
@@ -182,14 +181,16 @@ pub struct Controller {
     state: std::sync::Arc<std::sync::Mutex<StartState>>,
 }
 impl Controller {
-    pub fn spawn(binary: &Path, request: &Request) -> io::Result<Self> {
-        Self::spawn_inner(binary, request, |stream| stream.try_clone(), |job| { std::thread::Builder::new().name("run-helper-start".into()).spawn(job).map(|_| ()) }, spawn_reaper)
+    pub fn spawn(binary: &Path, request: &Request, cwd: &std::fs::File) -> io::Result<Self> {
+        Self::spawn_inner(binary, request, cwd, |stream| stream.try_clone(), |job| { std::thread::Builder::new().name("run-helper-start".into()).spawn(job).map(|_| ()) }, spawn_reaper)
     }
-    fn spawn_inner(binary: &Path, request: &Request, clone: impl Fn(&std::os::unix::net::UnixStream) -> io::Result<std::os::unix::net::UnixStream>, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>, reaper: impl FnOnce() -> io::Result<mpsc::Sender<std::process::Child>>) -> io::Result<Self> {
+    fn spawn_inner(binary: &Path, request: &Request, cwd: &std::fs::File, clone: impl Fn(&std::os::unix::net::UnixStream) -> io::Result<std::os::unix::net::UnixStream>, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>, reaper: impl FnOnce() -> io::Result<mpsc::Sender<std::process::Child>>) -> io::Result<Self> {
         use std::os::fd::OwnedFd;
         use std::process::{Command, Stdio};
         use std::time::Duration;
         if !binary.is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute helper path required")); }
+        if !cwd.metadata()?.is_dir() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "working directory handle required")); }
+        let cwd = cwd.try_clone()?;
         let payload = serde_json::to_vec(request)?;
         if payload.len() > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch request too large")); }
         let (channel, child_channel) = std::os::unix::net::UnixStream::pair()?;
@@ -210,6 +211,7 @@ impl Controller {
         let controller = Self { helper: Some(helper), reaper, channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
         start(Box::new(move || {
             let result = (|| -> io::Result<u32> {
+                crate::macos_fd_transfer::send_directory(&handshake, &cwd)?;
                 handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
                 let mut ack = [0; 8]; handshake.read_exact(&mut ack)?;
                 if &ack[..4] != 4u32.to_be_bytes().as_slice() { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child launch receipt")); }
@@ -336,9 +338,9 @@ mod tests {
         let marker = dir.path().join("ran");
         std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
         let count = Cell::new(0);
-        let result = Controller::spawn_inner(&binary, &request, |stream| {
+        let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |stream| {
             let n = count.get() + 1; count.set(n);
             if n == 2 { Err(io::Error::other("injected duplication failure")) } else { stream.try_clone() }
         }, |_| Ok(()), spawn_reaper);
@@ -351,8 +353,8 @@ mod tests {
         let marker = dir.path().join("exited");
         std::fs::write(&binary, format!("#!/bin/sh\n/bin/dd bs=1 count=1 <&2 >/dev/null 2>&1\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
-        let result = Controller::spawn_inner(&binary, &request, |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")), spawn_reaper);
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")), spawn_reaper);
         assert!(result.is_err());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
@@ -392,16 +394,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap(); let binary = dir.path().join("helper"); let marker = dir.path().join("ran");
         std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
-        let result = Controller::spawn_inner(&binary, &request, |s| s.try_clone(), |_| Ok(()), || Err(io::Error::other("injected reaper creation failure")));
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(&binary, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Ok(()), || Err(io::Error::other("injected reaper creation failure")));
         assert!(result.is_err()); assert!(!marker.exists());
     }
 
     #[test]
     fn dead_reaper_retains_helper_for_nonblocking_retry() {
         let baseline = unreaped_helpers();
-        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
-        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
         assert!(result.is_err()); assert_eq!(unreaped_helpers(), baseline + 1);
