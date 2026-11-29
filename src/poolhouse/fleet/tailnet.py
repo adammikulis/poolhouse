@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poolhouse import owned_process
 from poolhouse.credentials.environment import child_environment
 from poolhouse.markup import clean
-from poolhouse import owned_process
 
 from .onboard.lan import in_tailnet
 
