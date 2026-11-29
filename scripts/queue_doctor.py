@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import signal
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -106,15 +105,14 @@ def end(pid: int, started: float, sleep: Callable[[float], None] = time.sleep) -
     """Stop the process group of ``pid`` when it still is the process that started at ``started``; True when it is gone."""
     if not storage.alive(pid, started):
         return True
-    leader = os.getpgid(pid) == pid
-    for sig, wait in ((signal.SIGTERM, GRACE_S), (signal.SIGKILL, GRACE_S)):
+    for force in (False, True):
         if not storage.alive(pid, started):
             break
         try:
-            os.killpg(pid, sig) if leader else os.kill(pid, sig)
+            testjobs.end_group(pid, force=force, started=started)
         except ProcessLookupError:
             break
-        sleep(wait)
+        sleep(GRACE_S)
     return not storage.alive(pid, started)
 
 
