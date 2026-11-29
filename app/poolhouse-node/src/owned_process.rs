@@ -53,13 +53,13 @@ impl OwnedProcess {
         Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None })
     }
     pub fn id(&self) -> u32 { platform::id(&self.inner) }
-    /// Duplicate an already-open file into this exact owned process. The returned
-    /// handle value is meaningful only inside that process, and must travel over
-    /// its authenticated control channel. It is never inheritable.
+    /// Begin a file-capability transfer into this exact child. Callers must
+    /// authenticate its acknowledgement before committing the transfer.
     #[cfg(windows)]
-    pub fn duplicate_file_to_child(&mut self, file: &std::fs::File) -> io::Result<usize> {
+    pub fn duplicate_file_to_child<'a>(&'a mut self, file: &std::fs::File, access: u32) -> io::Result<PendingFileTransfer<'a>> {
         if self.try_wait()?.is_some() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "owned helper exited")); }
-        platform::duplicate_file_to_child(&self.inner, file)
+        let remote = platform::duplicate_file_to_child(&self.inner, file, access)?;
+        Ok(PendingFileTransfer { owner: self, remote, resolved: false })
     }
     pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
     pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
@@ -80,6 +80,27 @@ impl OwnedProcess {
     }
 }
 impl Drop for OwnedProcess { fn drop(&mut self) { let _ = self.cancel(); } }
+
+/// Until acknowledged, the capability stays coupled to its owned helper.
+#[cfg(windows)]
+pub struct PendingFileTransfer<'a> { owner: &'a mut OwnedProcess, remote: usize, resolved: bool }
+#[cfg(windows)]
+impl PendingFileTransfer<'_> {
+    pub fn remote_handle(&self) -> usize { self.remote }
+    /// Commit only after an authenticated acknowledgement from the helper.
+    pub fn acknowledge(mut self) { self.resolved = true; }
+    /// On failed or uncertain delivery, stop the entire owned job instead of
+    /// reopening or closing a potentially reused remote handle value.
+    pub fn abort(mut self) -> io::Result<ExitStatus> {
+        let result = self.owner.cancel();
+        self.resolved = true;
+        result
+    }
+}
+#[cfg(windows)]
+impl Drop for PendingFileTransfer<'_> {
+    fn drop(&mut self) { if !self.resolved { let _ = self.owner.cancel(); } }
+}
 
 #[cfg(unix)]
 mod platform {
@@ -187,7 +208,7 @@ mod platform {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::os::windows::process::ExitStatusExt;
     use std::ptr;
-    use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
     use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, SetInformationJobObject, TerminateJobObject,
         JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
@@ -332,11 +353,11 @@ mod platform {
         Ok(Platform { process, job, pid: info.dwProcessId, stdin, stdout, stderr })
     }
 
-    pub(super) fn duplicate_file_to_child(p: &Platform, file: &File) -> io::Result<usize> {
+    pub(super) fn duplicate_file_to_child(p: &Platform, file: &File, access: u32) -> io::Result<usize> {
         let mut target = ptr::null_mut();
         // SAFETY: both process handles and the input file are retained; output
         // is installed in this exact child and explicitly made non-inheritable.
-        if unsafe { DuplicateHandle(GetCurrentProcess(), file.as_raw_handle(), p.process.as_raw_handle(), &mut target, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+        if unsafe { DuplicateHandle(GetCurrentProcess(), file.as_raw_handle(), p.process.as_raw_handle(), &mut target, access, 0, 0) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(target as usize)
@@ -377,6 +398,24 @@ mod capability_tests {
         std::io::stdout().write_all(&bytes).unwrap();
     }
     #[test]
+    fn failed_capability_delivery_stops_only_the_owned_helper() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input");
+        std::fs::write(&path, b"capability").unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let make = || {
+            let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
+            launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
+            OwnedProcess::spawn(launch).unwrap()
+        };
+        let mut bystander = make();
+        let mut helper = make();
+        let transfer = helper.duplicate_file_to_child(&file, 0x8000_0000 | 0x0010_0000).unwrap();
+        transfer.abort().unwrap();
+        assert!(bystander.try_wait().unwrap().is_none());
+        bystander.cancel().unwrap();
+    }
+    #[test]
     fn transfers_only_the_open_file_into_the_owned_child() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("input");
@@ -385,10 +424,12 @@ mod capability_tests {
         let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
         launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
         let mut child = OwnedProcess::spawn(launch).unwrap();
-        let handle = child.duplicate_file_to_child(&file).unwrap();
         let mut stdin = child.take_stdin().unwrap();
-        stdin.write_all(handle.to_string().as_bytes()).unwrap(); drop(stdin);
-        let mut output = Vec::new(); child.take_stdout().unwrap().read_to_end(&mut output).unwrap();
+        let mut stdout = child.take_stdout().unwrap();
+        let pending = child.duplicate_file_to_child(&file, 0x8000_0000 | 0x0010_0000).unwrap();
+        stdin.write_all(pending.remote_handle().to_string().as_bytes()).unwrap(); drop(stdin);
+        let mut output = Vec::new(); stdout.read_to_end(&mut output).unwrap();
+        pending.acknowledge();
         assert!(child.wait().unwrap().success());
         assert!(output.windows(b"capability".len()).any(|part| part == b"capability"));
     }

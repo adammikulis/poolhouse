@@ -4,6 +4,7 @@ use crate::{
     owned_process::OwnedProcess,
     sys::{self, Listener, Stream},
 };
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -14,8 +15,11 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::FILETIME,
-    System::Threading::{GetCurrentProcess, GetProcessTimes},
+    Foundation::{FILETIME, WAIT_TIMEOUT},
+    System::Threading::{
+        GetCurrentProcess, GetProcessTimes, OpenProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    },
 };
 
 /// Orders channel acceptance against cancellation for one run.
@@ -89,6 +93,10 @@ impl ChildEndpoint {
         std::fs::create_dir(&state)?;
         let listener = Listener::bind(&state).map_err(|e| io::Error::other(e.to_string()))?;
         Ok(Self { listener, state })
+    }
+    /// Nonsecret state path used by a node-owned helper to derive the endpoint.
+    pub fn state_path(&self) -> &Path {
+        &self.state
     }
     /// Nonsecret OS pipe name for the child's explicit environment.
     pub fn pipe_name(&self) -> PathBuf {
@@ -176,6 +184,65 @@ impl ChildEndpoint {
             }
         }
     }
+}
+
+/// Connect from the node-owned helper and retain the exact server process
+/// object. The endpoint and PID are rendezvous metadata, not credentials.
+pub fn connect_parent(
+    state: &Path,
+    server_pid: u32,
+    created_at: u64,
+) -> io::Result<(Stream, OwnedHandle)> {
+    // SAFETY: requests only synchronization and limited query rights.
+    let raw = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            server_pid,
+        )
+    };
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: OpenProcess returned a new owned handle.
+    let parent = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let (mut created, mut exited, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: process handle and outputs are valid.
+    if unsafe {
+        GetProcessTimes(
+            parent.as_raw_handle(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let found = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    if found != created_at {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "run server identity changed",
+        ));
+    }
+    let stream = sys::connect(state)?;
+    // SAFETY: retained parent handle is valid; WAIT_TIMEOUT means it is alive.
+    if stream.server_pid() != Some(server_pid)
+        || unsafe { WaitForSingleObject(parent.as_raw_handle(), 0) } != WAIT_TIMEOUT
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "unexpected run server",
+        ));
+    }
+    Ok((stream, parent))
 }
 
 #[cfg(test)]
