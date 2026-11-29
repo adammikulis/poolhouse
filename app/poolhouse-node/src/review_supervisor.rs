@@ -1,7 +1,9 @@
 //! Custody and result framing for a node-launched review worker.
 
 use std::io::{Read, Write};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use serde_json::Value;
 
@@ -10,12 +12,18 @@ use crate::error::{Error, Result};
 const MAX_RESULT: u64 = 1_048_576;
 
 pub(crate) struct ReviewRun {
-    child: Child,
+    child: Arc<OwnedChild>,
     output: ChildStdout,
+    input: Option<JoinHandle<std::io::Result<()>>>,
     base: String,
     commit: String,
-    reaped: bool,
 }
+
+struct OwnedChild(Mutex<Process>);
+struct Process { child: Child, status: Option<ExitStatus> }
+
+#[derive(Clone)]
+pub(crate) struct ReviewCancel(Arc<OwnedChild>);
 
 impl ReviewRun {
     pub(crate) fn launch(command: &mut Command, request: &Value, base: &str, commit: &str) -> Result<Self> {
@@ -28,25 +36,25 @@ impl ReviewRun {
         }
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
         let output = child.stdout.take().expect("stdout was piped");
-        if let Err(error) = child.stdin.take().expect("stdin was piped").write_all(&data) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error.into());
-        }
-        Ok(Self { child, output, base: base.into(), commit: commit.into(), reaped: false })
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        let child = Arc::new(OwnedChild(Mutex::new(Process { child, status: None })));
+        let input = std::thread::spawn(move || stdin.write_all(&data));
+        Ok(Self { child, output, input: Some(input), base: base.into(), commit: commit.into() })
     }
 
+    pub(crate) fn cancel_handle(&self) -> ReviewCancel { ReviewCancel(self.child.clone()) }
+
     pub(crate) fn result(&mut self) -> Result<Value> {
+        let input = self.input.take().ok_or_else(|| Error::Invalid("review result was already read".into()))?;
         let mut raw = Vec::new();
         (&mut self.output).take(MAX_RESULT + 1).read_to_end(&mut raw)?;
         if raw.len() as u64 > MAX_RESULT {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            self.reaped = true;
+            self.cancel_handle().cancel()?;
             return Err(Error::Invalid("review worker result is too large".into()));
         }
         let status = self.child.wait()?;
-        self.reaped = true;
+        input.join()
+            .map_err(|_| Error::Damaged("review request writer failed".into()))??;
         if !status.success() {
             return Err(Error::Denied("review worker did not complete successfully".into()));
         }
@@ -67,11 +75,57 @@ impl ReviewRun {
     }
 }
 
+impl OwnedChild {
+    fn wait(&self) -> Result<ExitStatus> {
+        loop {
+            let mut process = self.0.lock().map_err(|_| Error::Damaged("review process custody was poisoned".into()))?;
+            if let Some(status) = process.status { return Ok(status); }
+            if let Some(status) = process.child.try_wait()? {
+                process.status = Some(status);
+                return Ok(status);
+            }
+            drop(process);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+impl ReviewCancel {
+    pub(crate) fn running(&self) -> Result<bool> {
+        let mut process = self.0.0.lock().map_err(|_| Error::Damaged("review process custody was poisoned".into()))?;
+        if process.status.is_some() { return Ok(false); }
+        if let Some(status) = process.child.try_wait()? { process.status = Some(status); return Ok(false); }
+        Ok(true)
+    }
+
+    pub(crate) fn cancel(&self) -> Result<()> {
+        let mut process = self.0.0.lock().map_err(|_| Error::Damaged("review process custody was poisoned".into()))?;
+        if process.status.is_none() {
+            if let Some(status) = process.child.try_wait()? { process.status = Some(status); }
+            else {
+                if let Err(error) = process.child.kill() {
+                    if let Some(status) = process.child.try_wait()? { process.status = Some(status); return Ok(()); }
+                    return Err(error.into());
+                }
+                process.status = Some(process.child.wait()?);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Drop for ReviewRun {
     fn drop(&mut self) {
-        if !self.reaped {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        let _ = self.cancel_handle().cancel();
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let process = self.0.get_mut().unwrap_or_else(|poison| poison.into_inner());
+        if process.status.is_none() {
+            let _ = process.child.kill();
+            let _ = process.child.wait();
         }
     }
 }

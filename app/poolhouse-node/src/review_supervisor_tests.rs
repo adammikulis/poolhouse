@@ -31,3 +31,48 @@ fn request_cannot_change_the_bound_commits() {
     let request = json!({"base": base, "commit": "c".repeat(40)});
     assert!(ReviewRun::launch(&mut command(&base, &head), &request, &base, &head).is_err());
 }
+
+#[test]
+fn cancel_handle_stops_its_owned_child_while_result_is_waiting() {
+    let base = "a".repeat(40);
+    let head = "b".repeat(40);
+    let request = json!({"base": base, "commit": head});
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "cat >/dev/null; exec sleep 30"]);
+    let mut run = ReviewRun::launch(&mut command, &request, &base, &head).unwrap();
+    let cancel = run.cancel_handle();
+    let waiting = std::thread::spawn(move || run.result());
+    cancel.cancel().unwrap();
+    assert!(waiting.join().unwrap().is_err());
+}
+
+#[test]
+fn dropping_the_owner_stops_its_child_even_if_a_cancel_handle_survives() {
+    let base = "a".repeat(40);
+    let head = "b".repeat(40);
+    let request = json!({"base": base, "commit": head});
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "cat >/dev/null; exec sleep 30"]);
+    let run = ReviewRun::launch(&mut command, &request, &base, &head).unwrap();
+    let cancel = run.cancel_handle();
+    drop(run);
+    let still_running = cancel.running().unwrap();
+    cancel.cancel().unwrap();
+    assert!(!still_running);
+}
+
+#[test]
+fn cancel_does_not_signal_an_unrelated_process() {
+    let base = "a".repeat(40);
+    let head = "b".repeat(40);
+    let request = json!({"base": base, "commit": head});
+    let mut bystander = Command::new("sleep").arg("30").spawn().unwrap();
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "cat >/dev/null; exec sleep 30"]);
+    let run = ReviewRun::launch(&mut command, &request, &base, &head).unwrap();
+    run.cancel_handle().cancel().unwrap();
+    let still_running = bystander.try_wait().unwrap().is_none();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(still_running);
+}
