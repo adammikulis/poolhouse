@@ -140,11 +140,13 @@ def test_a_board_that_cannot_be_read_and_a_directory_that_is_no_repository_are_r
     assert refused.split("could be read (", 1)[1].partition(": ")[2], refused
 
 
-def guard(merge, command, cwd=None, marked=True, python=sys.executable, event=None, **more):
-    """The Bash guard as a child process of the agent, run by ``python``, in the environment of the lead on this node (with its
-    harness marker, or without every marker: the guard runs only for an agent's calls and judges them as an agent's)."""
-    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or merge.root, **(event or {})}
-    env = {**merge.node.env(merge.lead), **(AGENT if marked else {}), **more}
+def guard(merge, command, cwd=None, marked=True, **how):
+    """The Bash guard as a child process of the agent, in the environment of the lead on this node (with its harness marker, or
+    without every marker: the guard runs only for an agent's calls and judges them as an agent's). ``how`` may name the ``python``
+    that runs it, more fields of the ``event`` and more of the environment."""
+    python = how.pop("python", sys.executable)
+    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or merge.root, **how.pop("event", {})}
+    env = {**merge.node.env(merge.lead), **(AGENT if marked else {}), **how}
     dropped = ["PYTHONPATH"] if python != sys.executable else []
     for name in ("POOLHOUSE_GUARD", *dropped, *([] if marked else caller.AGENT_MARKERS)):
         env.pop(name, None)
@@ -415,7 +417,7 @@ def test_the_push_hook_sees_the_harness_above_an_unmarked_push_from_a_python_wit
 
 
 def test_a_subagents_merge_is_not_refused_when_who_issued_it_cannot_be_recorded(merge, pulls, tmp_path):
-    pulls(12, merge.head, DEV)
+    pulls(12, merge.head, DEV, review="SUCCESS")
     blocked = tmp_path / "a-file-where-the-hook-state-belongs"
     blocked.write_text("not a folder\n")
     state = {"POOLHOUSE_HOOK_STATE": str(blocked)}
