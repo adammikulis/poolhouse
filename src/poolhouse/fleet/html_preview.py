@@ -27,7 +27,7 @@ def allowed(name: str) -> tuple[str, ...]:
     return parts
 
 
-def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
+def _read(root: Path, name: str, pinned: int | None = None, *, check_only: bool = False) -> bytes:
     parts = allowed(name)
     if os.name == 'nt':
         # Verify the final opened handle, rather than trusting a path that can change between checks.
@@ -49,7 +49,7 @@ def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
             details = os.fstat(f.fileno())
             if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
                 raise ValueError('preview file must be a regular file with one link')
-            raw = f.read(MAX_FILE + 1)
+            raw = b'' if check_only else f.read(MAX_FILE + 1)
     else:
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
         directory = os.dup(pinned) if pinned is not None else os.open(root, flags | os.O_DIRECTORY)
@@ -63,7 +63,7 @@ def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
                 details = os.fstat(f.fileno())
                 if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
                     raise ValueError('preview file must be a regular file with one link')
-                raw = f.read(MAX_FILE + 1)
+                raw = b'' if check_only else f.read(MAX_FILE + 1)
         finally:
             os.close(directory)
     if len(raw) > MAX_FILE:
@@ -180,7 +180,7 @@ def discover(root: Path, pinned: int | None) -> list[str]:
                 pending.append(path)
             elif name == 'index.html' and relative:
                 try:
-                    _read(root, path, pinned)
+                    _read(root, path, pinned, check_only=True)
                 except (OSError, ValueError):
                     continue
                 found.append('root/' if relative == 'root' else relative)

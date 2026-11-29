@@ -128,3 +128,20 @@ def test_folder_named_root_can_be_selected_separately(tmp_path):
     (tmp_path / 'root' / 'index.html').write_text('nested', encoding='utf-8')
     assert snapshot(tmp_path)['folders'] == ['root', 'root/']
     assert snapshot(tmp_path, output='root/')['html'] == 'nested'
+
+
+def test_folder_discovery_checks_metadata_without_reading_index_bytes(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    nested = tmp_path / 'demo'
+    nested.mkdir()
+    (nested / 'index.html').write_text('not loaded during discovery', encoding='utf-8')
+    (tmp_path / 'index.html').write_text('shown', encoding='utf-8')
+    original = html_preview._read
+    seen = []
+    def checked(root, name, pinned=None, *, check_only=False):
+        seen.append((name, check_only))
+        return original(root, name, pinned, check_only=check_only)
+    monkeypatch.setattr(html_preview, '_read', checked)
+    assert 'demo' in snapshot(tmp_path)['folders']
+    assert ('demo/index.html', True) in seen
+    assert ('demo/index.html', False) not in seen
