@@ -10,8 +10,6 @@ import pytest
 
 from poolhouse import owned_process
 
-posix = pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
-
 
 def alive(pid):
     try:
@@ -20,7 +18,7 @@ def alive(pid):
         return False
 
 
-@posix
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
 def test_cancel_stops_the_owned_group_and_preserves_an_unrelated_process(tmp_path):
     child_file = tmp_path / 'child'
     program = ("import pathlib,subprocess,sys,time; "
@@ -47,7 +45,7 @@ def test_cancel_stops_the_owned_group_and_preserves_an_unrelated_process(tmp_pat
         bystander.wait()
 
 
-@posix
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
 def test_successful_run_reaps_its_lingering_children(tmp_path):
     child_file = tmp_path / 'child'
     program = ("import pathlib,subprocess,sys; "
@@ -65,14 +63,14 @@ def test_successful_run_reaps_its_lingering_children(tmp_path):
         run.close()
 
 
-@posix
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
 def test_the_owned_run_preserves_the_exit_status():
     run = owned_process.start([sys.executable, '-c', 'raise SystemExit(7)'])
     assert run.wait() == 7
     assert run.returncode == 7
 
 
-@posix
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
 def test_a_reaped_leader_cannot_authorize_a_group_signal(monkeypatch):
     run = owned_process.start([sys.executable, '-c', 'pass'])
     run.process.wait()
