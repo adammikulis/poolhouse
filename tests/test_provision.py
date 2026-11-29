@@ -190,6 +190,18 @@ def test_the_installer_takes_no_destination_or_module_path_from_the_environment(
         assert not {"PIP_TARGET", "PIP_PREFIX", "PIP_USER", "PYTHONPATH", "PYTHONHOME"} & set(environment)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="pyenv's POSIX layout")
+def test_a_pyenv_shim_gives_way_to_an_installed_uv_because_it_runs_none_from_an_empty_directory(tmp_path):
+    shim, own = tmp_path / ".pyenv" / "shims" / "uv", tmp_path / ".pyenv" / "versions" / "3.13.5" / "bin" / "uv"
+    for made, body in ((shim, "echo 'pyenv: uv: command not found' >&2\nexit 127\n"), (own, "exit 0\n")):
+        made.parent.mkdir(parents=True)
+        made.write_text("#!/bin/sh\n" + body)
+        made.chmod(0o755)
+    assert uvinstall.program({"PATH": str(shim.parent)}) == str(own)
+    own.unlink()
+    assert uvinstall.program({"PATH": str(shim.parent)}) is None, "with no installed uv the install goes to pip"
+
+
 def test_uv_is_asked_for_every_requirement_and_for_the_cache_alone_when_told(monkeypatch, tmp_path):
     ran = []
     monkeypatch.setattr(uvinstall, "program", lambda path=None: "/opt/uv")

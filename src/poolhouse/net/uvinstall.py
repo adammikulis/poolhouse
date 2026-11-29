@@ -20,12 +20,15 @@ PROBE_S = 30.0
 
 def program(environment: Mapping[str, str] | None = None) -> str | None:
     """The first uv that runs, under ``environment`` and from an empty folder as an install starts it: on the search path, in the
-    pyenv shims, then in a pyenv version itself; never one in the current directory. None when none runs: a pyenv shim with no
-    version chosen for the folder is on the path and exits 127."""
+    pyenv shims, then in an installed pyenv version itself, newest first; never one in the current directory. None when none runs:
+    a pyenv shim runs the uv of the Python version its starting directory selects, so in that empty folder it may exit 127."""
     environment = dict(os.environ if environment is None else environment)
-    pyenv = user_home() / ".pyenv"
-    folders = [*environment.get("PATH", os.defpath).split(os.pathsep), str(pyenv / "shims"),
-               *(str(found) for found in sorted(pyenv.glob("versions/*/bin"), reverse=True))]
+    own = user_home() / ".pyenv"
+    path = environment.get("PATH", os.defpath).split(os.pathsep)
+    roots = [*(Path(folder).parent for folder in path if folder and Path(folder).name == "shims"), own]
+    installed = [uv for root in dict.fromkeys(roots) for uv in root.glob("versions/*/bin/uv")]
+    folders = [*path, str(own / "shims"), *(str(uv.parent) for uv in sorted(installed, key=lambda uv: uv.stat().st_mtime,
+                                                                           reverse=True))]
     found = (safelaunch.which("uv", folder) for folder in dict.fromkeys(folders) if folder)
     return next((tool for tool in found if tool and _runs(tool, environment)), None)
 
