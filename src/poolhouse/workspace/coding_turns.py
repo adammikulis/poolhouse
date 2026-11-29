@@ -156,7 +156,8 @@ class Manager:
                 allowed = False
                 try:
                     latest, latest_identity = checked_project(resolve, project_id, revision)
-                    allowed = latest == folder and latest_identity == identity and not turn.cancelled.is_set()
+                    allowed = (latest == folder and latest_identity == identity and turn.state != "cancelling"
+                               and not turn.cancelled.is_set())
                 except (OSError, ValueError, RuntimeError, errors.Error):
                     pass
                 finally:
@@ -185,6 +186,9 @@ class Manager:
         turn = self.turns.get(cid)
         if turn and turn.state in ("starting", "running"):
             turn.state = "cancelling"
+            turn.cancelled.set()
+            if turn.cancellation is not None:
+                turn.cancellation.set()
             threading.Thread(target=turn.cancel, daemon=True).start()
         return self.status(cid)
 
@@ -195,6 +199,8 @@ class Manager:
             if turn and turn.state in ("starting", "running", "cancelling"):
                 turn.state = "cancelling"
                 turn.cancel()
+                if turn.process is not None and turn.process.is_alive():
+                    raise RuntimeError("The coding worker is still running; the conversation was kept.")
             return self.store.remove(cid)
 
     def _run(self, turn: Turn, conversation, prompt: str, project: str, identity: tuple[int, int] | None = None) -> None:

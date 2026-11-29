@@ -155,6 +155,45 @@ def test_parent_refuses_launch_after_session_revocation(coding, tmp_path):
     assert authority.responses == [False]
 
 
+def test_cancelling_turn_cannot_authorize_launch(coding, tmp_path):
+    import queue
+    store, conversation, _ = coding
+    messages = queue.Queue()
+    messages.put({"authorize_launch": True})
+    messages.close = lambda: None
+    class Process:
+        def is_alive(self):
+            return False
+        def join(self, timeout):
+            pass
+    class Authority:
+        responses = []
+        def send(self, value):
+            self.responses.append(value)
+        def close(self):
+            pass
+    info = tmp_path.stat()
+    turn = coding_turns.Turn(conversation.id, state="cancelling", process=Process())
+    authority = Authority()
+    coding_turns.Manager(store)._collect(turn, messages, authority, lambda *_: tmp_path, "a" * 32, 0,
+                                         tmp_path, (info.st_dev, info.st_ino))
+    assert authority.responses == [False]
+
+
+def test_deletion_keeps_chat_if_worker_does_not_stop(coding):
+    store, conversation, _ = coding
+    class Alive:
+        def is_alive(self):
+            return True
+    manager = coding_turns.Manager(store)
+    turn = coding_turns.Turn(conversation.id, state="running", process=Alive())
+    turn.cancel = lambda: None
+    manager.turns[conversation.id] = turn
+    with pytest.raises(RuntimeError, match="still running"):
+        manager.remove(conversation.id)
+    assert store.get(conversation.id) is not None
+
+
 def test_concurrent_policy_change_cannot_cross_publication_guard(coding):
     store, conversation, expected = coding
     attempted, finished = threading.Event(), threading.Event()
