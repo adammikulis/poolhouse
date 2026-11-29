@@ -65,7 +65,7 @@ def _scraped(source: str) -> dict[str, Any]:
         with open_stream(source, options=Options(timeout=SCRAPE_TIMEOUT_S)) as got:
             raw = got.read(1_000_000)
         return {"serving": True, "metrics": json.loads(raw or b"{}")}
-    except (ServerError, OSError, ValueError) as exc:
+    except (ServerError, OSError, ValueError, RecursionError) as exc:
         return {"serving": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
 
