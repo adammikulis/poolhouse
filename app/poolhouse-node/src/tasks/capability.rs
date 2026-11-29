@@ -18,6 +18,12 @@ fn signed(body: &Value) -> Vec<u8> {
     bytes.extend(crate::row::canonical(body).as_bytes());
     bytes
 }
+fn agent_key(text: &str) -> Result<VerifyingKey> {
+    let bytes: [u8; 32] = unhex(text).and_then(|v| v.try_into().ok()).ok_or_else(denied)?;
+    let key = VerifyingKey::from_bytes(&bytes).map_err(|_| denied())?;
+    if hex(&bytes) != text || key.is_weak() { return Err(denied()); }
+    Ok(key)
+}
 
 pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = super::calls::member(node, token, board)?;
@@ -28,8 +34,7 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let model = p.get("model").and_then(Value::as_str).filter(|m| *m == allocation.model).ok_or_else(denied)?;
     let context = p.get("context").and_then(Value::as_u64).filter(|n| *n <= 16_777_216).ok_or_else(denied)?;
     let agent_public = p.get("agent_public").and_then(Value::as_str).ok_or_else(denied)?;
-    let key: [u8; 32] = unhex(agent_public).and_then(|v| v.try_into().ok()).ok_or_else(denied)?;
-    if hex(&key) != agent_public || VerifyingKey::from_bytes(&key).is_err() { return Err(denied()); }
+    agent_key(agent_public)?;
     let requester = node.service_authorize(p.get("requester").and_then(Value::as_str).unwrap_or(""))?;
     let serving = node.service_authorize(p.get("serving").and_then(Value::as_str).unwrap_or(""))?;
     if requester["device"] != node.cert.fingerprint() || !node.shares(board, serving["device"].as_str().unwrap_or("")) { return Err(denied()); }
@@ -44,6 +49,7 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
 
 pub fn verify(node: &mut Node, cap: &Value) -> Result<Value> {
     let body = cap.get("body").filter(|v| v.is_object()).ok_or_else(denied)?;
+    agent_key(field(body, "agent_public")?)?;
     if cap.as_object().is_none_or(|m| m.len() != 2) || body["version"] != 1 || body["pool"] != node.members.id
         || body["expires"].as_u64().is_none_or(|until| until <= node.now_ms() || until > node.now_ms().saturating_add(60_000)) { return Err(denied()); }
     let device = field(body, "execution_device")?;
