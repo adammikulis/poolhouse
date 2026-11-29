@@ -96,7 +96,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | File | Project | Version | Licence |
 |---|---|---|---|
 | `src/poolhouse/ui/assets/marked.umd.js` | marked | 18.0.14 | MIT |
-| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.16 | MPL-2.0 OR Apache-2.0 |
+| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.18 | MPL-2.0 OR Apache-2.0 |
 | `src/poolhouse/ui/assets/three.module.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/three.core.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/OrbitControls.js` | three | 0.186.1 | MIT |
@@ -155,7 +155,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `chrono` | 0.4.45 | MIT OR Apache-2.0 |
 | `combine` | 4.6.8 | MIT |
 | `const-oid` | 0.9.6 | Apache-2.0 OR MIT |
-| `cookie` | 0.18.2 | MIT OR Apache-2.0 |
+| `cookie` | 0.18.3 | MIT OR Apache-2.0 |
 | `core-foundation` | 0.10.1 | MIT OR Apache-2.0 |
 | `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `core-graphics` | 0.25.0 | MIT OR Apache-2.0 |
@@ -218,7 +218,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `foreign-types` | 0.5.0 | MIT/Apache-2.0 |
 | `foreign-types-macros` | 0.2.4 | MIT/Apache-2.0 |
 | `foreign-types-shared` | 0.3.1 | MIT/Apache-2.0 |
-| `form_urlencoded` | 1.2.2 | MIT OR Apache-2.0 |
+| `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 |
 | `futures-channel` | 0.3.34 | MIT OR Apache-2.0 |
 | `futures-core` | 0.3.34 | MIT OR Apache-2.0 |
 | `futures-executor` | 0.3.34 | MIT OR Apache-2.0 |
@@ -399,14 +399,15 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `regex-automata` | 0.4.18 | MIT OR Apache-2.0 |
 | `regex-syntax` | 0.8.11 | MIT OR Apache-2.0 |
 | `reqwest` | 0.13.4 | MIT OR Apache-2.0 |
+| `rfd` | 0.16.0 | MIT |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
 | `rusticata-macros` | 4.1.0 | MIT/Apache-2.0 |
 | `rustix` | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| `rustls` | 0.23.45 | Apache-2.0 OR ISC OR MIT |
+| `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 |
-| `rustls-webpki` | 0.103.15 | ISC |
+| `rustls-webpki` | 0.103.17 | ISC |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 |
 | `rusty-fork` | 0.3.1 | MIT/Apache-2.0 |
 | `same-file` | 1.0.6 | Unlicense/MIT |
@@ -468,6 +469,8 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `tauri-codegen` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-macros` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-plugin` | 2.6.3 | Apache-2.0 OR MIT |
+| `tauri-plugin-dialog` | 2.7.1 | Apache-2.0 OR MIT |
+| `tauri-plugin-fs` | 2.5.2 | Apache-2.0 OR MIT |
 | `tauri-plugin-shell` | 2.3.6 | Apache-2.0 OR MIT |
 | `tauri-plugin-window-state` | 2.4.1 | Apache-2.0 OR MIT |
 | `tauri-runtime` | 2.11.3 | Apache-2.0 OR MIT |
@@ -518,7 +521,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `unicode-ident` | 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `unicode-segmentation` | 1.13.3 | MIT OR Apache-2.0 |
 | `untrusted` | 0.9.0 | ISC |
-| `url` | 2.5.8 | MIT OR Apache-2.0 |
+| `url` | 2.5.9 | MIT OR Apache-2.0 |
 | `urlpattern` | 0.3.0 | MIT |
 | `utf8_iter` | 1.0.4 | Apache-2.0 OR MIT |
 | `uuid` | 1.26.0 | Apache-2.0 OR MIT |
@@ -541,7 +544,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `web_atoms` | 0.2.6 | MIT OR Apache-2.0 |
 | `webkit2gtk` | 2.0.2 | MIT |
 | `webkit2gtk-sys` | 2.0.2 | MIT |
-| `webpki-roots` | 1.0.9 | CDLA-Permissive-2.0 |
+| `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 |
 | `webview2-com` | 0.38.2 | MIT |
 | `webview2-com-macros` | 0.8.1 | MIT |
 | `webview2-com-sys` | 0.38.2 | MIT |
@@ -567,26 +570,36 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `windows-sys` | 0.45.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |
+| `windows-sys` | 0.60.2 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows-targets` | 0.53.5 | MIT OR Apache-2.0 |
 | `windows-threading` | 0.1.0 | MIT OR Apache-2.0 |
 | `windows-version` | 0.1.7 | MIT OR Apache-2.0 |
 | `windows_aarch64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_aarch64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_aarch64_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_aarch64_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_aarch64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_aarch64_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_gnu` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_i686_gnu` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_gnu` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_i686_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_i686_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_i686_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnu` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnu` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_gnu` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_gnullvm` | 0.53.1 | MIT OR Apache-2.0 |
 | `windows_x86_64_msvc` | 0.42.2 | MIT OR Apache-2.0 |
 | `windows_x86_64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
+| `windows_x86_64_msvc` | 0.53.1 | MIT OR Apache-2.0 |
 | `winnow` | 0.5.40 | MIT |
 | `winnow` | 0.7.15 | MIT |
 | `winnow` | 1.0.4 | MIT |
