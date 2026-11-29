@@ -115,4 +115,4 @@ def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch
     given: dict = {}
     monkeypatch.setattr(daemon_cli.runtime, "forward", lambda *_a: False)
     monkeypatch.setattr(daemon_cli.daemon, "run", lambda argv, **more: given.update(more) or 0)
-    assert daemon_cli.main([]) == 0 and given["keepers"] == (cards_keep.keep,)
+    assert daemon_cli.main([]) == 0 and given["handed"].keepers == (cards_keep.keep,)

@@ -135,11 +135,13 @@ def test_addon_route_refuses_untrusted_requests_before_component_lookup(method):
     from unittest.mock import patch
 
     from poolhouse.fleet import routes
+    from poolhouse.fleet.ui import UI
 
     handler = Mock(path="/ui/models/addons?name=../../outside&source=file:///outside",
                    command=method, client_address=("192.0.2.1", 1000))
     handler.headers = {}
     ui = Mock()
+    ui.unsigned = UI.unsigned.__get__(ui)   # the window's own sign-in rule, over what this stand-in answers
     ui.authed.return_value = False
     ui.founded.return_value = False
     ui.may_setup.return_value = "remote setup refused"
