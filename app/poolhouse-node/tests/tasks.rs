@@ -731,3 +731,64 @@ fn task_admission_does_not_follow_a_task_reassigned_to_another_worker() {
     assert_eq!(admitted["lease"]["allocation_id"], allocated["allocation_id"]);
     assert_ne!(admitted["lease"]["allocation_id"], allocation);
 }
+
+#[test]
+fn run_event_replay_is_idempotent_and_conflicting_payload_is_refused() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let mut p = json!({"task": task, "run": run, "event_id": "event-1", "operation": "checkpoint", "payload": {"summary": "Saved"}, "evidence": {}});
+    let first = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
+    assert_eq!(first["status"], "applied");
+    let second = ok(req(&mut n, "task_event", "demo", &t.kid.1, p.clone()));
+    assert_eq!(second["status"], "duplicate");
+    assert_eq!(first["receipt_id"], second["receipt_id"]);
+    p["payload"]["summary"] = json!("Changed");
+    assert_eq!(code(&req(&mut n, "task_event", "demo", &t.kid.1, p)), "invalid");
+}
+
+#[test]
+fn stale_run_receipt_survives_restart_and_does_not_change_new_run() {
+    let dir = tempdir().unwrap();
+    let (kid, task, request, receipt) = {
+        let mut n = node(dir.path());
+        let clock = clocked(&mut n);
+        let t = team(&mut n);
+        let task = id_of(make(&mut n, &t.lead.1, json!({})));
+        let a = assign(&mut n, &t, &task);
+        let old = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+        advance(&clock, 121);
+        ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task":task,"expired":true,"reason":"Expired"})));
+        let current = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+        assert_ne!(old, current);
+        let request = json!({"task":task,"run":old,"event_id":"late-1","operation":"checkpoint","payload":{"summary":"Late"},"evidence":{}});
+        let receipt = ok(req(&mut n, "task_event", "demo", &t.kid.1, request.clone()));
+        assert_eq!(receipt["status"], "stale");
+        assert_eq!(get(&mut n, &t.lead.1, &task)["lease"]["id"], current);
+        (t.kid.1, task, request, receipt)
+    };
+    let mut n = node(dir.path());
+    let duplicate = ok(req(&mut n, "task_event", "demo", &kid, request));
+    assert_eq!(duplicate["status"], "duplicate");
+    assert_eq!(duplicate["disposition"], "stale");
+    assert_eq!(duplicate["receipt_id"], receipt["receipt_id"]);
+    assert_eq!(get(&mut n, &kid, &task)["state"], "working");
+}
+
+#[test]
+fn expired_but_unsuperseded_run_can_deliver_its_outcome() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let clock = clocked(&mut n);
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    advance(&clock, 121);
+    let event = json!({"task":task,"run":run,"event_id":"outcome-1","operation":"submit","payload":proposal(),"evidence":{}});
+    assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "applied");
+    assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
+}

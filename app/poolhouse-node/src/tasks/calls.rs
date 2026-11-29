@@ -350,6 +350,64 @@ fn checkpoint(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>)
     Ok(find(&b, &t.id)?.checkpoints.iter().find(|c| c["id"] == made["id"]).cloned().unwrap_or(Value::Null))
 }
 
+fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
+    let actor = member(node, token, board)?;
+    let event_id = super::text(p, "event_id", 128)?;
+    let run = super::text(p, "run", 64)?;
+    let operation = super::text(p, "operation", 16)?;
+    if event_id.is_empty() || run.is_empty() || !matches!(operation, "checkpoint" | "submit" | "block") {
+        return invalid("a run event names its run, event and supported operation");
+    }
+    let payload = p.get("payload").and_then(Value::as_object).ok_or_else(|| Error::Invalid("payload is an object".into()))?;
+    let evidence = p.get("evidence").and_then(Value::as_object).ok_or_else(|| Error::Invalid("evidence is an object".into()))?;
+    if evidence.len() > 32 || serde_json::to_vec(evidence)?.len() > 16384 {
+        return invalid("event evidence is too large");
+    }
+    let b = fold(node, board)?;
+    let t = find(&b, text(p, "task"))?.clone();
+    let envelope = json!({"actor": actor, "board": board, "task": t.id, "run": run, "operation": operation, "payload": payload, "evidence": evidence});
+    let hash = crate::fsutil::sha256_hex(crate::row::canonical(&envelope).as_bytes());
+    for entry in node.view(board)?.iter().filter(|e| e.kind == Kind::Task && e.sender == actor && e.fields.get("event_id").and_then(Value::as_str) == Some(event_id)) {
+        if entry.fields.get("event_hash").and_then(Value::as_str) != Some(hash.as_str()) {
+            return invalid("event id was used for a different event");
+        }
+        return Ok(json!({"status": "duplicate", "disposition": entry.fields.get("event_status"), "event_id": event_id, "receipt_id": entry.id}));
+    }
+    let current = t.state == WORKING && t.worker == actor && t.lease.as_ref().is_some_and(|l| l.active && l.id == run);
+    let mut body = step(if current { operation } else { "receipt" }, &t);
+    if current {
+        let allocation = t.lease.as_ref().and_then(|l| assignment(&b, &t, &l.assign)).cloned()
+            .ok_or_else(|| Error::Denied("the run has no assignment".into()))?;
+        let allowed: &[&str] = match operation {
+            "checkpoint" => &["summary", "progress", "commit", "environment"],
+            "submit" => &["artifacts", "checks", "usage", "summary", "provenance"],
+            _ => &["reason", "kind"],
+        };
+        if payload.keys().any(|k| !allowed.contains(&k.as_str())) {
+            return invalid("unsupported run event payload field");
+        }
+        body.extend(payload.clone());
+        if operation == "block" && !body.contains_key("kind") { body.insert("kind".into(), json!("infrastructure")); }
+        if operation == "submit" {
+            let ident = node.host(board)?.names.get(&actor).cloned().ok_or_else(|| Error::Denied("no such session".into()))?;
+            let device: String = node.fingerprint().chars().take(16).collect();
+            body.insert("observed".into(), json!({"actor": actor, "actor_source": "authenticated-task-worker", "model": allocation.model,
+                "model_source": "verified-serving-resource", "alias": actor, "alias_source": "registered-session",
+                "allocation_id": allocation.id, "runtime": ident.harness, "runtime_source": "registered-session-harness",
+                "claimed_model": ident.model, "device_id": device}));
+        }
+    }
+    body.insert("lease".into(), json!(run));
+    body.insert("event_id".into(), json!(event_id));
+    body.insert("event_hash".into(), json!(hash));
+    body.insert("event_status".into(), json!(if current { "applied" } else { "stale" }));
+    body.insert("evidence".into(), json!(evidence));
+    let made = write(node, board, &actor, body)?;
+    if current && matches!(operation, "submit" | "block") { drop_lease(node, board, run)?; }
+    if current { announce(node, board, &actor, &t.id, &t.state)?; }
+    Ok(json!({"status": if current { "applied" } else { "stale" }, "event_id": event_id, "receipt_id": made["id"]}))
+}
+
 fn submit(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let (t, a) = working(node, board, &actor, text(p, "task"))?;
@@ -592,6 +650,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_claim" => claim(node, board, token, p),
         "task_beat" => beat(node, board, token, p),
         "task_checkpoint" => checkpoint(node, board, token, p),
+        "task_event" => run_event(node, board, token, p),
         "task_submit" => submit(node, board, token, p),
         "task_review" => review(node, board, token, p),
         "task_block" => block(node, board, token, p),
