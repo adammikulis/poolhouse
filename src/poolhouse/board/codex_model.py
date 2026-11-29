@@ -7,6 +7,7 @@ import queue
 import subprocess
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import psutil
@@ -66,7 +67,8 @@ def _query(command: list[str], identifier: str) -> str:
         model = thread.get("model")
         return modelid.safe(model) if isinstance(model, str) else ""
     finally:
-        process.stdin.close()
+        with suppress(OSError):
+            process.stdin.close()
         owner.close()  # retain custody until the whole owned group/job is ended, even after its leader exits
         process.wait()
         reader.join(timeout=max(0, deadline - time.monotonic()))

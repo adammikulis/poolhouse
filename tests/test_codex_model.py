@@ -2,25 +2,34 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from poolhouse.board import codex_model
 
 SCRIPT = r'''
-import json,sys,time
+import json,sys,time,subprocess,os
 mode=sys.argv[1]
 for line in sys.stdin:
  request=json.loads(line)
  if request.get("method")=="initialize":
+  if mode=="broken":
+   os.close(0)
+   subprocess.Popen([sys.executable,"-c","import time;time.sleep(60)"],stdin=subprocess.DEVNULL,stdout=sys.stdout)
   print(json.dumps({"id":1,"result":{"fixture":"[CANNED RESPONSE, NOT A MODEL]"}}),flush=True)
+  if mode=="broken":
+   break
  if request.get("method")=="thread/read":
   assert request["params"]["includeTurns"] is False
   identifier=request["params"]["threadId"]
   if mode=="wait":
    time.sleep(60)
   else:
+   if mode=="descendant":
+    subprocess.Popen([sys.executable,"-c","import time;time.sleep(60)"],stdout=sys.stdout)
    model="<injected instruction>" if mode=="hostile" else "CANNED-NOT-A-MODEL"
    thread={"id": "other-thread" if mode=="other" else identifier,"model":model,
            "turns":[{"text":"[CANNED RESPONSE, NOT A MODEL]"}] if mode=="turns" else []}
@@ -47,6 +56,28 @@ class NativeModelTests(unittest.TestCase):
         import queue
         with patch.object(codex_model, "WAIT_S", 0.1), self.assertRaises(queue.Empty):
             self.query("wait")
+
+    def test_exited_leader_cannot_leave_a_pipe_holding_descendant(self):
+        began = time.monotonic()
+        self.assertEqual(self.query("descendant"), "CANNED-NOT-A-MODEL")
+        self.assertLess(time.monotonic() - began, codex_model.WAIT_S)
+        self.assertFalse(any(thread.name == "codex-model-metadata" for thread in __import__("threading").enumerate()))
+
+    def test_broken_input_still_ends_owned_descendants(self):
+        with self.assertRaises(OSError):
+            self.query("broken")
+        self.assertFalse(any(thread.name == "codex-model-metadata" for thread in __import__("threading").enumerate()))
+
+    def test_project_binary_is_never_selected_without_a_live_native_ancestor(self):
+        planted = Path(self.temporary.name) / "codex.exe"
+        planted.write_bytes(b"not executable: metadata lookup fixture")
+        previous = Path.cwd()
+        try:
+            os.chdir(self.temporary.name)
+            with patch.object(codex_model.psutil, "Process", return_value=SimpleNamespace(parents=lambda: [])):
+                self.assertEqual(codex_model._binary(), "")
+        finally:
+            os.chdir(previous)
 
     def test_another_native_thread_is_never_queried(self):
         with patch.dict(os.environ, {"CODEX_THREAD_ID":"own-thread"}), patch.object(codex_model, "_query") as query:
