@@ -248,7 +248,7 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `pool_cosign` | token with the grant `admin_manage` | `act` | adds this device's signer's signatures to an act the pool holds |
 | `pool_submit` | | `act` | takes an act a person's key signed elsewhere (the typed-yes path, a phone, another device); the signatures are the authority, so no grant |
 | `pool_draft` | | `kind`, `body` | `{act, sign_bytes, summary}`: the act this pool would take next, unsigned, the bytes a key signs and what a person is shown, for a key that signs outside the node |
-| `pool_draft_found` | | `title`, `policy`, `project`, `keys` (each `{key, person, label}`; `key` is an Ed25519 key of 64 hex digits or a phone's P-256 point of 130, and the charter says which as `alg`; a key that names its level is refused) | `{charter, anchor, accept, summary, counting, card, card_why}`: the charter with this device as its `first` device (a delegate for thirty days) and blank acceptances, each key with the `claim` this device recorded for it when the key was enrolled (`phone-keystore` when a phone enrolled it, `keystore-prompt` through the computer's prompt, `keystore-typed` for a typed yes; for a key not enrolled yet, the claim the node's way of asking would record), `counting` (whether any key counts), and for each key its `alg` and the bytes it signs to accept it; `card` names the draft the person may answer at the computer's prompt (null, with `card_why`, when the one sentence it shows would be cut or changed); the rig or person signs them (a P-256 key in strict DER with `s` in the lower half of the group) and hands the charter back to `pool_found` |
+| `pool_draft_found` | | `title`, `policy`, `project`, `keys` (each `{key, person, label}`; `key` is an Ed25519 key of 64 hex digits or a phone's P-256 point of 130, and the charter says which as `alg`; a key that names its level is refused) | `{charter, anchor, accept, summary, counting, card, card_why}`: the charter with this device as its `first` device (an admission signer for thirty days) and blank acceptances, each key with the `claim` this device recorded for it when the key was enrolled (`phone-keystore` when a phone enrolled it, `keystore-prompt` through the computer's prompt, `keystore-typed` for a typed yes; for a key not enrolled yet, the claim the node's way of asking would record), `counting` (whether any key counts), and for each key its `alg` and the bytes it signs to accept it; `card` names the draft the person may answer at the computer's prompt (null, with `card_why`, when the one sentence it shows would be cut or changed); the rig or person signs them (a P-256 key in strict DER with `s` in the lower half of the group) and hands the charter back to `pool_found` |
 | `pool_found` | token with the grant `pool_create` | `act` (a founding act whose keys accepted it), or `charter` (the drafted one with the acceptances filled; the node makes the act) | `{pool, name, policy, epoch}`: founds the pool of an act signed elsewhere; the charter must name this device as its `first`, which is then the pool's first member with no admit |
 | `add_device` | token with the grant `add_device`, or the person's own session with the `ticket` of its yes (and `window`, the act this computer's key signed under it) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
 | `join_pool` | token with the grant `join_pool`, or the person's own session with the `ticket` of its yes | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
@@ -286,7 +286,7 @@ encryption and not privacy between devices. A sender shown as
 
 **Sharing a board with a device.** The device that serves a board decides who gets it (`sharing.rs`). `hello` and `boards` list to a
 member only the boards shared with it; `pull`, `vector` and `push` of any other board are denied as a board this device does not hold;
-this device's own sync, whichever side dialed, keeps to the same answer. A member that a person or a delegate let in is shared every
+this device's own sync, whichever side dialed, keeps to the same answer. A member that a person or an admission signer let in is shared every
 board unless told otherwise, and stays one whatever is signed for its certificate later. A member admitted without a code and no other
 way (`by: open`: every admit that stands for it is one a member signed for a device on its segment) is shared none until `board_share {device, shared, board?}` shares one or all (grant `board_share` on the device, or the
 ticket the node makes for the person's own session). The choice is kept in `<state>/sharing.json`, never replicated, per pool; one for
@@ -511,7 +511,7 @@ Opening a join window (`add_device`) and joining a pool (`join_pool`) by the per
 received and spends the ticket on them, so one yes opens one window or makes one join; a session with a grant needs none. The yes for a window is also what lets this computer's key sign a **`window` act**
 (`add_device` takes it as `window`; `op_draft` returns its bytes): a `Sensitive` act with no hold that lets this device admit **one** new device that proves the code, for the length the person was shown
 (`ttl_s`, from a second to ten minutes, in the act as `secs` and in the prompt in words), signed under the same ticket, so a pool
-approved by a typed yes, or a Mac whose thirty days as a delegate have lapsed, still adds a device with the person's yes alone. The first admit a window lets in spends it (a second yes inside the first's
+approved by a typed yes, or a Mac whose thirty days as an admission signer have lapsed, still adds a device with the person's yes alone. The first admit a window lets in spends it (a second yes inside the first's
 length opens the next window); the device signs that admit with its own key only for the code window the ticket opened, never for a session that merely holds the grant, and only where the key is the
 keystore's or the pool is one a typed yes approves. A pool takes a window act in only while it is no older than its length plus the five minutes of clock skew when it first sees it, so a copy kept back and
 delivered later opens nothing (a member that was offline for longer than that does not honour the admit: the device is a member for the devices that saw the window, and the person admits it again for the others).
@@ -943,14 +943,14 @@ pool, through admin keys; a device never does, and the one thing a member device
   because no member can verify a phone's attestation or a helper's identity. The device that lists a key derives its claim from how the key was
   enrolled on it (a phone's enrolment, the operating system's prompt, a typed yes) and a caller never names one; a charter lists a key with
   no better claim than the founding device recorded. The charter's **floors** name the lowest level that counts for each class of act (`routine`:
-  cancel, end a delegate; `sensitive`: admit a device, remove a member; `governance`: admins, thresholds, holds, floors, delegate, recovery key) and
+  cancel, end an admission signer; `sensitive`: admit a device, remove a member; `governance`: admins, thresholds, holds, floors, admission signer, recovery key) and
   are all `computer`. A key counts toward a class only at or above its floor; a key below it is listed and counts for nothing, and a `weak`
-  key may end a delegate and nothing else. Every key that counts is a `computer` key, so every governance act waits seven days and a dispute
+  key may end an admission signer and nothing else. Every key that counts is a `computer` key, so every governance act waits seven days and a dispute
   lasts from the end of that wait. A grant of `file_delete` starts when it was signed: a delete goes to a trash for seven days, so nothing waits for a key to revoke it. A key that signs `grant_issue` directly meets the same floor in a pool for a sensitive grant of a device-local act. A floor is
-  `weak` only in a pool founded where no key above `weak` can exist (R2 of docs/design-phone-free-pools.md: the pool is approved by a typed yes, lists no key above `weak`, gives its first computer no delegate and keeps every hold) and is never lowered to `weak` later, and a floor above `computer` is void because no listed key can hold it. The `recovery` role states no claim and counts toward no
-  immediate act. The founding computer is a delegate for thirty days by the charter itself (`first.delegate`), with no hold.
-  Thresholds count distinct people (`unit: person`) or keys: `routine` (cancel, end a delegate) 1 by default, `sensitive`
-  (remove, admit, and for governance acts the admin changes, thresholds, holds, floors, a delegate) 1 while one person holds a key
+  `weak` only in a pool founded where no key above `weak` can exist (R2 of docs/design-phone-free-pools.md: the pool is approved by a typed yes, lists no key above `weak`, gives its first computer no admission signer and keeps every hold) and is never lowered to `weak` later, and a floor above `computer` is void because no listed key can hold it. The `recovery` role states no claim and counts toward no
+  immediate act. In a person-founded pool, the founding computer is an admission signer for thirty days by the charter itself (`first.delegate`), with no hold. In a device-founded pool, the signer remains active until an authorized end or removal.
+  Thresholds count distinct people (`unit: person`) or keys: `routine` (cancel, end an admission signer) 1 by default, `sensitive`
+  (remove, admit, and for governance acts the admin changes, thresholds, holds, floors, an admission signer) 1 while one person holds a key
   at the floor and 2 once two do.
 - **Acts** (`gov/act.rs`, `gov/body.rs`): `{v, pool, epoch, kind, body, at_ms, not_after, nonce, prev, signatures}` (version 2) signed over
   `poolhouse/pool-act/v2`, a line break and the canonical JSON without the signatures; the id of an act is the hash of those bytes,
@@ -984,15 +984,15 @@ pool, through admin keys; a device never does, and the one thing a member device
   A key that is removed loses every signature of its that is not in the cut its removal carried. An act that is complete on this
   device only after the first act of its step has run its hold is too late to join or contest the step.
 - **The roster** (`gov/roster.rs`): built from scratch from the acts and the chain, never from a row a member sent. `admit` and `remove` by
-  a key at the sensitive floor; a `delegate` act is a governance act, so a delegate that only `computer` keys granted starts seven days later; by a live delegate (a device an admin act lets sign `admit` for 30 days, at most 3 an hour and 10 a day by the order
+  a key at the sensitive floor; a `delegate` act is a governance act, so an admission signer that only `computer` keys granted starts seven days later; by a live admission signer (a device an admin act lets sign `admit` for 30 days, at most 3 an hour and 10 a day by the order
   this device first saw the admits); in an open pool by any member's own device key with `via: segment`, at most 5 an hour. A device
   signature is taken only on the device's own `leave` (and alone) and on an `admit` from such a device; when an act is relayed with
   a signature its signer may not give, that signature is refused, and the roster credits an admit to the first of its signers that
   qualifies, so a relay voids nothing by adding its own. The order of a device's admits and leaves, and of `delegate` and
-  `delegate_end`, is the order this device first saw them, not the time a signer wrote on them. A device that does not hold its key in a keystore (`Node::key_binding`; no keystore yet) signs no delegate admit, so a copy of its state
-  directory signs none, and every delegate admit is written to the pool board as `delegate_admit`. A device that joins is handed the
-  founding act, the admin-set acts in effect (their holds were over before it came), the live delegates' acts and the acts that
-  stand (the first three must fit 256 KiB or the join is refused whole, before the device is admitted); it takes the admin-set acts and the rest as settled, so the rates of a delegate do not refuse admits that were made before
+  `delegate_end`, is the order this device first saw them, not the time a signer wrote on them. A device that does not hold its key in a keystore (`Node::key_binding`; no keystore yet) signs no admission signer admit, so a copy of its state
+  directory signs none, and every admission signer admit is written to the pool board as `delegate_admit`. A device that joins is handed the
+  founding act, the admin-set acts in effect (their holds were over before it came), the live admission signers' acts and the acts that
+  stand (the first three must fit 256 KiB or the join is refused whole, before the device is admitted); it takes the admin-set acts and the rest as settled, so the rates of an admission signer do not refuse admits that were made before
   it came. A device that has left, or was removed, signs no admit. `remove` is sticky; `leave` is the
   device's own signature and a later `admit` undoes it.
 - **Keeping it** (`gov/pool.rs`, `gov/room.rs`): `pools/<id>/` holds `charter.json`, `acts.json`, `seen.json` and `refused.json`, each
@@ -1001,7 +1001,7 @@ pool, through admin keys; a device never does, and the one thing a member device
   stands nowhere (past a rate, or by a device that may not admit): 32 of one device's and 1,024 in all are held, a device's own
   oldest go first, and they go before anything else when the pool is full; a device holds at most eight of its own leaves, and signs
   one only while it is a member. A push is folded when an act that follows needs what an earlier one changed (the admin set, a
-  device that was just admitted), a tick when a hold, a delegate or a dispute ends. An act a joiner took as settled can still be
+  device that was just admitted), a tick when a hold, an admission signer or a dispute ends. An act a joiner took as settled can still be
   cancelled until its hold has run from the join.
 - **Removing a device and its logs** (`gov/logs.rs`, `Board::cut`): a `remove` carries, for each log of boards that the removed device
   wrote and the removing admin's device holds (`{board, origin, seq, hash}`, at most 256), how many entries of it stand and the
