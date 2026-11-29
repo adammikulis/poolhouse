@@ -9,6 +9,7 @@ again, unpacks the tree into a scratch checkout, runs the test runner there and 
 from __future__ import annotations
 
 import json
+import os
 import signal
 import sys
 import threading
@@ -31,7 +32,7 @@ def refuse(folder: Path, job: object, why: str) -> int:
 def watch_control(stream, cancel: threading.Event) -> None:
     """Set cancellation when the executor receives a control byte."""
     try:
-        if stream.read(1):
+        if os.read(stream.fileno(), 1):
             cancel.set()
     except (OSError, ValueError):
         pass

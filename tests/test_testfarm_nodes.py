@@ -169,7 +169,7 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
     assert not list(b.root.rglob("escape.py")) and not (b.root.parent / "escape.py").exists()
 
 
-def test_cancel_ends_the_runner_and_the_child_it_started(pool):
+def test_cancel_preserves_unconfirmed_custody_and_its_lease(pool):
     a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     shard = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
@@ -179,10 +179,10 @@ def test_cancel_ends_the_runner_and_the_child_it_started(pool):
     runner, child = (int(p) for p in pids.read_text().split())
     assert not gone(runner) and not gone(child)
     shards.cancel(fp, shard)
-    with pytest.raises(ShardError, match="cancelled"):
+    with pytest.raises(ShardError, match="unresolved"):
         shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
-    until("the runner and its child to be gone", 30, lambda: gone(runner) and gone(child))
-    assert shards.capability(fp)["free"] == 2
+    until("the fixture runner and its child to be gone", 30, lambda: gone(runner) and gone(child))
+    assert shards.capability(fp)["free"] == 1
 
 
 def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
@@ -194,7 +194,10 @@ def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
         shards.send(fp, tree, "all", ["tests/test_a.py"], 60)
     for shard in held:
         shards.cancel(fp, shard)
-    until("the slots to come back", 30, lambda: shards.capability(fp)["free"] == 2)
+    for shard in held:
+        with pytest.raises(ShardError, match="unresolved"):
+            shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
+    assert shards.capability(fp)["free"] == 0
 
 
 def test_a_requester_cannot_name_who_asks_and_only_the_node_ops_exist(pool):

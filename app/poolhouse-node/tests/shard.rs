@@ -1,5 +1,5 @@
 //! Test shards between two real devices of one pool (TLS on loopback, no multicast): who may send,
-//! what is refused, the lease, the kill of the whole process group. The interpreter is a shell stub
+//! what is refused, the lease, and cancellation. The interpreter is a shell stub
 //! that answers the version probe and plays the executor, so no Python is needed.
 
 #![cfg(unix)]
@@ -25,8 +25,8 @@ dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
   all) printf '{"state":"done","exit":0,"seen":"%s%s","files":{}}' "${CLAUDECODE-unset}" "${PYTHONPATH-unset}" > "$dir/result.json" ;;
-  slow) sleep 300 & echo $! > "$dir/grandchild.pid"; echo $$ > "$dir/executor.pid"; wait ;;
-  gate) printf '{"state":"done","exit":0,"files":{}}' > "$dir/result.json.part"; echo $$ > "$dir/executor.pid"; sleep 300 ;;
+  slow) sleep 300 & kid=$!; echo "$kid" > "$dir/grandchild.pid"; echo $$ > "$dir/executor.pid"; read -r _; kill "$kid" 2>/dev/null; wait "$kid" 2>/dev/null; exit 130 ;;
+  gate) printf '{"state":"done","exit":0,"files":{}}' > "$dir/result.json.part"; echo $$ > "$dir/executor.pid"; sleep 300 & kid=$!; read -r _; kill "$kid" 2>/dev/null; wait "$kid" 2>/dev/null; exit 130 ;;
   *) echo "the executor stub stops here" ;;
 esac
 "#;
@@ -376,12 +376,12 @@ fn at_most_two_shards_run_at_once() {
     assert_eq!(rig.ok("shard_caps", json!({}))["free"], 0);
     for n in [20, 21] {
         rig.ok("shard_cancel", json!({"id": id(n)}));
-        rig.wait_for(&id(n), "cancelled");
+        rig.wait_for(&id(n), "unresolved");
     }
 }
 
 #[test]
-fn cancel_ends_the_executor_and_everything_it_started() {
+fn cancel_retains_the_lease_until_descendant_custody_is_resolved() {
     let rig = rig();
     let tree = b"w".repeat(64);
     let i = id(30);
@@ -390,10 +390,10 @@ fn cancel_ends_the_executor_and_everything_it_started() {
     let (executor, grandchild) = (pid_in(&dir, "executor.pid"), pid_in(&dir, "grandchild.pid"));
     assert!(!dead(executor) && !dead(grandchild));
     assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "cancelling");
-    rig.wait_for(&i, "cancelled");
-    eventually("the executor and its child are gone", 30, || dead(executor) && dead(grandchild));
+    rig.wait_for(&i, "unresolved");
+    eventually("the fixture executor and its own child are gone", 30, || dead(executor) && dead(grandchild));
     let leases = rig.b.ok("lease_list", "demo", &rig.b.token, json!({}));
-    assert!(leases["leases"].as_array().unwrap().is_empty(), "the lease went with it: {leases}");
+    assert!(!leases["leases"].as_array().unwrap().is_empty(), "the lease remains while custody is unconfirmed: {leases}");
 }
 
 #[test]
@@ -404,8 +404,8 @@ fn pool_status_counts_the_shards_run_here_for_another_device_while_they_run() {
     assert_eq!(rig.b.status()["leases"]["shards"], 1);
     assert_eq!(rig.a.status()["leases"]["shards"], 0, "the device that sent it runs none");
     rig.ok("shard_cancel", json!({"id": i}));
-    rig.wait_for(&i, "cancelled");
-    eventually("the shard's lease is given back", 30, || rig.b.status()["leases"]["shards"] == 0);
+    rig.wait_for(&i, "unresolved");
+    assert_eq!(rig.b.status()["leases"]["shards"], 1, "unconfirmed custody retains the lease");
 }
 
 fn kit_identity(seed: u8) -> Identity {
