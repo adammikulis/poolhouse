@@ -56,10 +56,17 @@ def _library():
 
 
 def _snapshot(library, leader: int) -> tuple[tuple[int, ...], ...]:
-    members = (ctypes.c_int * 16)()
-    size = library.proc_listpids(2, leader, members, ctypes.sizeof(members))
-    if size <= 0 or size >= ctypes.sizeof(members) or size % ctypes.sizeof(ctypes.c_int):
-        raise OSError('the owned transport group inventory is incomplete')
+    capacity = 16
+    while True:
+        members = (ctypes.c_int * capacity)()
+        size = library.proc_listpids(2, leader, members, ctypes.sizeof(members))
+        if size <= 0 or size > ctypes.sizeof(members) or size % ctypes.sizeof(ctypes.c_int):
+            raise OSError('the owned transport group inventory is incomplete')
+        if size < ctypes.sizeof(members):
+            break
+        if capacity >= 262144:  # Bound an untrusted kernel reply to a 1 MiB PID buffer.
+            raise OSError('the owned transport group inventory is incomplete')
+        capacity *= 2
     pids = list(members)[:size // ctypes.sizeof(ctypes.c_int)]
     if leader not in pids or len(set(pids)) != len(pids) or any(pid <= 0 for pid in pids):
         raise OSError('the owned transport group inventory is invalid')

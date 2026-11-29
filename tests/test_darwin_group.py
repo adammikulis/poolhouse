@@ -34,7 +34,7 @@ class Library:
         self.calls = 0
 
     def proc_listpids(self, kind, leader, buffer, size):
-        assert kind == 2 and leader == 12345 and size == 64
+        assert kind == 2 and leader == 12345 and size >= 64
         buffer[0] = leader
         if self.case == 'duplicate':
             buffer[1] = leader
@@ -60,6 +60,23 @@ class Library:
         if self.case == 'churn':
             row.start_sec += self.calls
         return size
+
+
+def test_inventory_grows_for_a_group_larger_than_sixteen():
+    class Many(Library):
+        def proc_listpids(self, kind, leader, buffer, size):
+            pids = [leader, *range(100, 120)]
+            for index, pid in enumerate(pids[:size // ctypes.sizeof(ctypes.c_int)]):
+                buffer[index] = pid
+            return min(size, len(pids) * ctypes.sizeof(ctypes.c_int))
+
+        def proc_pidinfo(self, pid, flavor, arg, pointer, size):
+            row = ctypes.cast(pointer, ctypes.POINTER(group._BSDInfo)).contents
+            row.pid, row.pgid, row.ppid = pid, 12345, os.getpid()
+            row.uid, row.status, row.start_sec = os.getuid(), 5, 100
+            return size
+
+    assert len(group._snapshot(Many(), 12345)) == 21
 
 
 @pytest.mark.parametrize('case', [
