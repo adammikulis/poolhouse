@@ -352,3 +352,9 @@ On the shared broker no permit was free during 85 percent of the sampled waiting
 the grant latency of the head of the queue after a release was 17 ms with no other request waiting and 80 ms with 60 waiting, so the
 wait is the machine's. What a run controls is how many leases it takes: a worker holds one for its bootstrap and collection, and every
 test takes one. A built wheel is stamped with the commit and the checkout it was built from, so it is not shared between checkouts.
+
+`scripts/test changed --base BRANCH` selects every test reached by the working tree, index,
+committed changes since the merge base, and untracked files. It runs those files through the
+normal owned test job; `--explain` lists the selection without running it. If a changed path
+cannot be mapped, the command stops with the path so the selection can be reviewed. It does
+not trust a shared parse cache. Without `--base`, it uses the development branch.

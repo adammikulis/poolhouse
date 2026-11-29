@@ -431,7 +431,7 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
 
 
 def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
-           depth: int = DEPTH, base: str = "HEAD") -> Selection:
+           depth: int = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:
     """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
@@ -440,7 +440,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     out = Selection()
     known = index(root)
     tests = test_files(root)
-    reverse, raws = reverse_graph(root, known, memo_path(root))
+    reverse, raws = reverse_graph(root, known, memo_path(root) if use_memo else None)
     scripts = None
     for rel in changed:
         name = Path(rel).name

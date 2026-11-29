@@ -1,0 +1,77 @@
+"""Changed-test selection must account for the complete diff."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import testchanged
+
+
+def git(root, *args):
+    return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    root = tmp_path / 'repo'
+    root.mkdir()
+    git(root, 'init', '-q')
+    git(root, 'config', 'user.name', 'Test agent')
+    git(root, 'config', 'user.email', 'test@agents.invalid')
+    (root / 'old').mkdir()
+    (root / 'old' / 'source.py').write_text('old')
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', 'base')
+    git(root, 'branch', 'development')
+    return root
+
+
+def test_deleted_top_level_directory_is_selected(repo):
+    git(repo, 'rm', '-qr', 'old')
+    names, deleted, _ = testchanged.changes(repo, 'development')
+    assert names == ['old/source.py']
+    assert deleted == frozenset({'old/source.py'})
+
+
+def test_explicit_invalid_base_fails(repo):
+    with pytest.raises(RuntimeError):
+        testchanged.changes(repo, 'missing-branch')
+
+
+def test_unmapped_change_never_returns_partial_selection(repo, monkeypatch):
+    class Choice:
+        files = {'tests/test_one.py'}
+        unmapped = {'unknown.data'}
+        reasons = {'unknown.data': 'unknown'}
+        why = {}
+    monkeypatch.setattr(testchanged.affected, 'select', lambda *a, **k: Choice())
+    (repo / 'unknown.data').write_text('new')
+    with pytest.raises(ValueError, match='unknown.data'):
+        testchanged.choice(repo, 'development')
+
+
+def test_selection_keeps_loose_matches(repo, monkeypatch):
+    class Choice:
+        files = {'tests/test_one.py', 'tests/test_two.py'}
+        loose = {'tests/test_two.py'}
+        unmapped = set()
+        why = {}
+    seen = []
+    def select(*args, **kwargs):
+        seen.append(kwargs)
+        return Choice()
+    monkeypatch.setattr(testchanged.affected, 'select', select)
+    (repo / 'new.py').write_text('new')
+    files, _ = testchanged.choice(repo, 'development')
+    assert set(files) == Choice.files
+    assert seen[0]["use_memo"] is False
+
+
+def test_filenames_with_newlines_are_not_split(repo):
+    name = "odd\nname.py"
+    (repo / name).write_text("new")
+    names, _, _ = testchanged.changes(repo, 'development')
+    assert names == [name]

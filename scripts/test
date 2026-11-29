@@ -2,6 +2,7 @@
 """Run the test suite one tier at a time.
 
     scripts/test quick     only the tests a change reaches (needs pytest-testmon)
+    scripts/test changed   all test files reached by the change against --base
     scripts/test fast      every test not marked slow, gate or heavy
     scripts/test full      every test not marked slow or gate (the whole-tree scans run in `gate`)
     scripts/test slow      only the tests marked slow
@@ -64,6 +65,7 @@ import gaterun
 import gatescope
 import queue_doctor
 import testapp
+import testchanged
 import testcommand
 import testextras
 import testhistory
@@ -732,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
+    parser.add_argument("tier", choices=["changed", *FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
     parser.add_argument("--allow-increase", action="store_true",
                         help="ratchet --update: record a higher time (refused for an agent)")
@@ -754,6 +756,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
+    if args.tier == "changed":
+        try:
+            files, reasons = testchanged.choice(ROOT, args.base)
+        except (RuntimeError, ValueError, OSError, IndexError) as error:
+            print(f"test changed: {error}", file=sys.stderr)
+            return 4
+        if args.explain:
+            for file in files:
+                print(f"{file}: {', '.join(reasons.get(file, []))}")
+            return 0
+        if not files:
+            print("test changed: no tests selected")
+            return 0
+        # Re-enter the normal runner, so its job ownership, reuse and cancellation remain in force.
+        return main(["all", *argv[1:], *files])
     if args.tier == "quick" and args.explain:
         return explain(args.base)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
