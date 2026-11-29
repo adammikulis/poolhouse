@@ -74,6 +74,14 @@ def test_the_job_table_and_the_reuse_store_let_one_process_in_at_a_time(tmp_path
     assert inside.is_set()
 
 
+def ended(pid: int) -> bool:
+    """Whether the process is gone (a process that has exited and is not waited for counts as gone)."""
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 def test_ending_a_runner_ends_what_it_started(tmp_path):
     made = tmp_path / "child.pid"
     program = ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); "
@@ -88,9 +96,9 @@ def test_ending_a_runner_ends_what_it_started(tmp_path):
         testjobs.end_tree(runner.pid)
         runner.wait(timeout=30)
         deadline = time.monotonic() + 10
-        while psutil.pid_exists(child) and psutil.Process(child).status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+        while not ended(child) and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE
+        assert ended(child)
     finally:
         runner.kill()
         runner.wait()
