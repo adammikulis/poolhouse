@@ -117,7 +117,7 @@ def perform(s: Session, base: Path, agent, task, run: Run):
     permissions = (coding_policy.READ_ONLY if not governance.acts else coding_policy.GUARDED)
     conversation = store.start(model=agent.model, title=task['title'], settings={
         'harness': agent.harness, 'role': agent.role, 'permissions': permissions, 'execution_mode': coding_policy.EXECUTE,
-        'project': str(project), 'context': agent.ctx, 'draft': 'auto',
+        'context': agent.ctx, 'draft': 'auto',
         'effort': agent.effort, 'max_effort': agent.max_effort, 'max_output_tokens': agent.max_output_tokens})
     turn, done = Turn(conversation.id), threading.Event()
     root = Path(__file__).resolve().parents[3]
@@ -149,7 +149,7 @@ def perform(s: Session, base: Path, agent, task, run: Run):
     try:
         manager = TaskManager(store, s, base, agent)
         manager.checkpoint = checkpoint
-        manager._run(turn, conversation, prompt)
+        manager._run(turn, conversation, prompt, str(project))
     finally:
         done.set()
         watcher.join(timeout=3)

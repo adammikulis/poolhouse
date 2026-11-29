@@ -10,7 +10,7 @@ from .project_source import project_id
 from .settings import Settings
 
 LEVELS = ("off", "low", "medium", "high")
-DEFAULTS: dict[str, Any] = {"temperature": None, "project": "", "project_id": "", "role": "",
+DEFAULTS: dict[str, Any] = {"temperature": None, "project_id": "", "role": "",
                             "permissions": coding_policy.READ_ONLY, "execution_mode": coding_policy.EXECUTE,
                             "effort": "off", "max_effort": LEVELS[-1], "harness": "", "context": 0, "draft": "auto", "max_output_tokens": None}
 
@@ -23,7 +23,7 @@ def checked(settings: dict | None = None) -> dict[str, Any]:
     if set(supplied) - set(DEFAULTS):
         raise ValueError("unknown conversation setting")
     result = {**DEFAULTS, **supplied}
-    for key in ("project", "project_id", "role", "effort", "max_effort", "harness", "draft"):
+    for key in ("project_id", "role", "effort", "max_effort", "harness", "draft"):
         if not isinstance(result[key], str):
             raise ValueError(f"{key} must be text")
     if (isinstance(result["context"], bool) or not isinstance(result["context"], int)
@@ -41,8 +41,6 @@ def checked(settings: dict | None = None) -> dict[str, Any]:
         raise ValueError("invalid effort level")
     if len(result["draft"]) > 4096:
         raise ValueError("draft model path is too long")
-    if len(result["project"]) > 4096:
-        raise ValueError("project path is too long")
     if result["project_id"]:
         project_id(result["project_id"])
     temperature = result["temperature"]

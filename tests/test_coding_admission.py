@@ -89,7 +89,7 @@ def test_a_turn_the_browser_starts_is_launched_in_the_sandbox(harness, tmp_path,
     chat = chats.start("local-model")
     project = tmp_path / "repository"
     project.mkdir()
-    saved = chats.update(chat.id, expected_revision=chat.policy_revision, settings={"harness": harness, "project": str(project)})
+    saved = chats.update(chat.id, expected_revision=chat.policy_revision, settings={"harness": harness, "project_id": "a" * 32})
     turn = coding_turns.Turn(chat.id)
     coding_turns.Manager(chats)._run(turn, saved, "inspect the selected repository", str(project))
     [argv] = asked
