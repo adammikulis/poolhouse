@@ -111,15 +111,106 @@ pub(crate) fn paired(node: &Path) -> io::Result<PathBuf> {
     } else {
         "bin/python"
     });
+    // A verification marker can outlive an incomplete runtime tree.
+    let package_present = if cfg!(windows) {
+        prefix
+            .join("Lib/site-packages/poolhouse/__init__.py")
+            .is_file()
+    } else {
+        fs::read_dir(prefix.join("lib"))?
+            .filter_map(Result::ok)
+            .any(|entry| {
+                entry.file_name().to_string_lossy().starts_with("python")
+                    && entry
+                        .path()
+                        .join("site-packages/poolhouse/__init__.py")
+                        .is_file()
+            })
+    };
+    if !package_present {
+        return Err(invalid("runtime package is missing"));
+    }
     if !python.is_file() {
         return Err(invalid("runtime interpreter is missing"));
     }
     Ok(python)
 }
 
+// LAN-enabled macOS nodes run from a signed copy in Poolhouse.app. Its source
+// record names the original node digest; find that exact original under the same
+// owned state root and apply the normal runtime checks to it.
+pub(crate) fn bundled(node: &Path) -> io::Result<PathBuf> {
+    let macos = node.parent().ok_or_else(|| invalid("invalid bundle"))?;
+    let contents = macos.parent().ok_or_else(|| invalid("invalid bundle"))?;
+    let bundle = contents.parent().ok_or_else(|| invalid("invalid bundle"))?;
+    let apps = bundle.parent().ok_or_else(|| invalid("invalid bundle"))?;
+    if node.file_name().and_then(|x| x.to_str()) != Some("poolhouse-node")
+        || macos.file_name().and_then(|x| x.to_str()) != Some("MacOS")
+        || contents.file_name().and_then(|x| x.to_str()) != Some("Contents")
+        || bundle.file_name().and_then(|x| x.to_str()) != Some("Poolhouse.app")
+        || apps.file_name().and_then(|x| x.to_str()) != Some("apps")
+    {
+        return Err(invalid("node is not in the Poolhouse app"));
+    }
+    let source = record(&contents.join("Resources/source.json"))?;
+    let sha = source["sha256"]
+        .as_str()
+        .filter(|s| hex(s, 64))
+        .ok_or_else(|| invalid("missing bundle source checksum"))?;
+    let root = apps
+        .parent()
+        .ok_or_else(|| invalid("missing runtime root"))?
+        .join("runtimes");
+    for identity in fs::read_dir(root)?.flatten() {
+        if !identity.file_type().map(|f| f.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let families = match fs::read_dir(identity.path()) {
+            Ok(x) => x,
+            Err(_) => continue,
+        };
+        for family in families.flatten() {
+            if !family.file_type().map(|f| f.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let prefixes = match fs::read_dir(family.path()) {
+                Ok(x) => x,
+                Err(_) => continue,
+            };
+            for prefix in prefixes.flatten() {
+                if !prefix.file_type().map(|f| f.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                let node_dir = prefix.path().join("node");
+                let metadata = match record(&node_dir.join("node.json")) {
+                    Ok(x) => x,
+                    Err(_) => continue,
+                };
+                if metadata["sha256"].as_str() == Some(sha) {
+                    if let Ok(python) = paired(&node_dir.join("poolhouse-node")) {
+                        return Ok(python);
+                    }
+                }
+            }
+        }
+    }
+    Err(invalid("bundle source runtime is unavailable"))
+}
+
 /// Return the interpreter installed beside this running node. The caller must launch it
 /// with isolated Python mode and a clean environment, and must separately bind the result
 /// to the owned reviewer run and exact review scope.
 pub fn for_current_node() -> io::Result<PathBuf> {
-    paired(&std::env::current_exe()?)
+    let node = std::env::current_exe()?;
+    if cfg!(target_os = "macos")
+        && node
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|x| x.to_str())
+            == Some("MacOS")
+    {
+        bundled(&node)
+    } else {
+        paired(&node)
+    }
 }
