@@ -8,6 +8,7 @@ import os
 import posixpath
 import re
 from html.parser import HTMLParser
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 import stat
 from pathlib import Path
@@ -26,7 +27,7 @@ def allowed(name: str) -> tuple[str, ...]:
     return parts
 
 
-def _read(root: Path, name: str) -> bytes:
+def _read(root: Path, name: str, pinned: int | None = None) -> bytes:
     parts = allowed(name)
     if os.name == 'nt':
         # Verify the final opened handle, rather than trusting a path that can change between checks.
@@ -50,7 +51,7 @@ def _read(root: Path, name: str) -> bytes:
             raw = f.read(MAX_FILE + 1)
     else:
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
-        directory = os.open(root, flags | os.O_DIRECTORY)
+        directory = os.dup(pinned) if pinned is not None else os.open(root, flags | os.O_DIRECTORY)
         try:
             for part in parts[:-1]:
                 child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
@@ -97,14 +98,12 @@ def _relative(base: str, value: str) -> str | None:
     return path
 
 
-def snapshot(root: Path) -> dict:
-    """Return the HTML and its statically referenced assets to the authenticated UI."""
-    root = root.resolve(strict=True)
+def _snapshot(root: Path, pinned: int | None) -> dict:
     info = root.stat()
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError('workspace is unavailable')
     try:
-        html = _read(root, 'index.html').decode('utf-8')
+        html = _read(root, 'index.html', pinned).decode('utf-8')
     except FileNotFoundError:
         return {'html': '', 'assets': [], 'revision': '', 'error': 'Waiting for index.html'}
     parser = _References()
@@ -124,7 +123,7 @@ def snapshot(root: Path) -> dict:
         if len(seen) > MAX_ASSETS:
             raise ValueError('The preview has too many assets')
         try:
-            data = _read(root, relative)
+            data = _read(root, relative, pinned)
         except (OSError, ValueError):
             continue
         size += len(data)
@@ -145,3 +144,38 @@ def snapshot(root: Path) -> dict:
     if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino):
         raise ValueError('workspace changed while previewing')
     return {'html': html, 'assets': assets, 'revision': digest.hexdigest(), 'error': ''}
+
+
+@contextmanager
+def _root_handle(root: Path):
+    """Hold the workspace directory while the snapshot is read."""
+    if os.name != 'nt':
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    # No FILE_SHARE_DELETE: the open workspace cannot be renamed or replaced during the snapshot.
+    handle = create(str(root), 0x80000000, 3, None, 3, 0x02000000 | 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield None
+    finally:
+        close(handle)
+
+
+def snapshot(root: Path) -> dict:
+    """Return referenced web files while holding the workspace identity."""
+    root = root.resolve(strict=True)
+    with _root_handle(root) as handle:
+        return _snapshot(root, handle)

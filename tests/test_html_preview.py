@@ -66,3 +66,18 @@ def test_referenced_junction_never_reads_outside_workspace(tmp_path):
         assert snapshot(root)['assets'] == []
     finally:
         os.rmdir(root / 'assets')
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows directory handle')
+def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('hello', encoding='utf-8')
+    read = html_preview._read
+    def attempt(path, name, pinned=None):
+        with pytest.raises(OSError):
+            root.rename(tmp_path / 'moved')
+        return read(path, name, pinned)
+    monkeypatch.setattr(html_preview, '_read', attempt)
+    assert html_preview.snapshot(root)['html'] == 'hello'
