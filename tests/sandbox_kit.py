@@ -423,11 +423,19 @@ def processes():
 
 
 def running(pid: int) -> bool:
-    """Whether ``pid`` is a process that has not ended (one that has ended and not been waited for has)."""
-    try:
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-    except psutil.NoSuchProcess:
-        return False
+    """Whether ``pid`` is a process that has not ended (one that has ended and not been waited for has). Asked of the system, which a fenced
+    test run may do of its own processes and `ps` may not. One that was just killed is listed as running while it goes, so it is looked at
+    for a quarter of a second."""
+    until = time.monotonic() + 0.25
+    while True:
+        try:
+            if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+                return False
+        except psutil.NoSuchProcess:
+            return False
+        if time.monotonic() >= until:
+            return True
+        time.sleep(0.005)
 
 
 def gone_pid() -> int:
