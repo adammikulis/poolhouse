@@ -67,11 +67,14 @@ def test_referenced_junction_never_reads_outside_workspace(tmp_path):
     outside = tmp_path / 'outside'
     outside.mkdir()
     (outside / 'public.js').write_text('private bytes', encoding='utf-8')
+    (outside / 'index.html').write_text('private page', encoding='utf-8')
     (public / 'index.html').write_text('<script src="assets/public.js"></script>', encoding='utf-8')
     made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(public / 'assets'), str(outside)], capture_output=True)
     assert made.returncode == 0, made.stderr
     try:
-        assert snapshot(root)['assets'] == []
+        result = snapshot(root)
+        assert result['assets'] == []
+        assert 'assets' not in result['folders']
     finally:
         os.rmdir(public / 'assets')
 
@@ -85,10 +88,10 @@ def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
     public.mkdir()
     (public / 'index.html').write_text('hello', encoding='utf-8')
     read = html_preview._read
-    def attempt(path, name, pinned=None, public=False):
+    def attempt(path, name, pinned=None, public=False, metadata_only=False):
         with pytest.raises(OSError):
             root.rename(tmp_path / 'moved')
-        return read(path, name, pinned, public)
+        return read(path, name, pinned, public, metadata_only)
     monkeypatch.setattr(html_preview, '_read', attempt)
     assert html_preview.snapshot(root)['html'] == 'hello'
 
@@ -150,5 +153,27 @@ def test_output_folder_is_explicit_and_confined(tmp_path):
     assert snapshot(tmp_path)['html'] == ''
     assert snapshot(tmp_path, output='dist')['html'] == 'built site'
     assert snapshot(tmp_path, output='root')['html'] == 'project root'
-    with pytest.raises(ValueError, match='output folder'):
+    with pytest.raises(ValueError, match='preview asset'):
         snapshot(tmp_path, output='../outside')
+
+
+def test_discovers_and_reads_explicit_output_folder(tmp_path):
+    (tmp_path / 'examples' / 'game').mkdir(parents=True)
+    (tmp_path / 'examples' / 'game' / 'index.html').write_text('<script src="play.js"></script>', encoding='utf-8')
+    (tmp_path / 'examples' / 'game' / 'play.js').write_text('game', encoding='utf-8')
+    (tmp_path / '.private').mkdir()
+    (tmp_path / '.private' / 'index.html').write_text('secret', encoding='utf-8')
+    found = snapshot(tmp_path)
+    assert found['folders'] == ['examples/game', 'root']
+    result = snapshot(tmp_path, output='examples/game')
+    assert result['html'].startswith('<script')
+    assert [asset['path'] for asset in result['assets']] == ['play.js']
+    with pytest.raises(ValueError):
+        snapshot(tmp_path, output='../outside')
+
+
+def test_folder_named_root_can_be_selected_separately(tmp_path):
+    (tmp_path / 'root').mkdir()
+    (tmp_path / 'root' / 'index.html').write_text('nested', encoding='utf-8')
+    assert snapshot(tmp_path, output='root')['folders'] == ['root', 'root/']
+    assert snapshot(tmp_path, output='root/')['html'] == 'nested'
