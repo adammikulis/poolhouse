@@ -86,6 +86,11 @@ fn snapshot_derives_the_base_from_the_registered_checkout() {
     let snapshot = ReviewSnapshot::for_head(&state, &repo, &head).unwrap();
     assert_eq!(snapshot.base(), base);
     assert!(ReviewSnapshot::for_head(&state, &repo, &base).is_err());
+    let reviewed = ReviewSnapshot::for_branch(&state, &repo, "feature", &head).unwrap();
+    assert!(ReviewSnapshot::for_branch(&state, &repo, "feature", &base).is_err());
+    std::fs::write(feature.join("one"), "new head").unwrap();
+    git(&feature, &["commit", "-am", "new head"]);
+    assert!(reviewed.verify().is_err());
 }
 
 #[cfg(unix)]

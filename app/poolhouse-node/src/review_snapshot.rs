@@ -11,9 +11,25 @@ pub(crate) struct ReviewSnapshot {
     tree: PathBuf,
     base: String,
     head: String,
+    branch: Option<(PathBuf, String)>,
 }
 
 impl ReviewSnapshot {
+    pub(crate) fn for_branch(state: &Path, source: &Path, branch: &str, head: &str) -> Result<Self> {
+        if branch.is_empty() || branch.starts_with('-') || branch.len() > 128 || !full_sha(head) {
+            return Err(Error::Invalid("review needs a branch and full head commit".into()));
+        }
+        let source = source.canonicalize()?;
+        let reference = format!("refs/heads/{branch}");
+        git(state, &source, &["check-ref-format".as_ref(), reference.as_ref()])?;
+        let resolved = git(state, &source, &["rev-parse".as_ref(), "--verify".as_ref(), reference.as_ref()])?;
+        if resolved.trim() != head { return Err(Error::Denied("the branch head changed before review".into())); }
+        let mut snapshot = Self::for_head(state, &source, head)?;
+        snapshot.branch = Some((source, reference));
+        snapshot.verify()?;
+        Ok(snapshot)
+    }
+
     pub(crate) fn for_head(state: &Path, source: &Path, head: &str) -> Result<Self> {
         if !full_sha(head) { return Err(Error::Invalid("review needs a full head commit".into())); }
         let source = source.canonicalize()?;
@@ -44,7 +60,7 @@ impl ReviewSnapshot {
         crate::sys::private_dir(&parent)?;
         let root = parent.join(crate::fsutil::random_hex(16)?);
         std::fs::create_dir(&root)?;
-        let snapshot = Self { tree: root.join("tree"), root, base: base.into(), head: head.into() };
+        let snapshot = Self { tree: root.join("tree"), root, base: base.into(), head: head.into(), branch: None };
         crate::sys::private_dir(&snapshot.root)?;
         git(&snapshot.root, &snapshot.root, &["clone".as_ref(), "--local".as_ref(), "--no-hardlinks".as_ref(),
             "--no-checkout".as_ref(), "--".as_ref(), source.as_os_str(), snapshot.tree.as_os_str()])?;
@@ -63,6 +79,10 @@ impl ReviewSnapshot {
     pub(crate) fn base(&self) -> &str { &self.base }
 
     pub(crate) fn verify(&self) -> Result<()> {
+        if let Some((source, reference)) = &self.branch {
+            let current = git(&self.root, source, &["rev-parse".as_ref(), "--verify".as_ref(), reference.as_ref()])?;
+            if current.trim() != self.head { return Err(Error::Denied("the branch head changed during review".into())); }
+        }
         let head = git(&self.root, &self.tree, &["rev-parse".as_ref(), "HEAD".as_ref()])?;
         if head.trim() != self.head {
             return Err(Error::Denied("the review checkout changed its head".into()));
