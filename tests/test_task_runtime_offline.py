@@ -134,3 +134,27 @@ def test_unverified_completed_run_requests_a_fresh_attempt_after_expiry(board, m
     monkeypatch.setattr(Tasks, 'recover_run', lambda _self, task, run, reason: calls.append((task, run, reason)))
     task_runtime.recover(board.child, board.base, lambda *_: None)
     assert calls and calls[0][0] == board.task['id']
+
+
+def test_claim_without_checkpoint_recovers_only_on_its_execution_device(board, monkeypatch):  # noqa: F811
+    tasks = Tasks(board.child)
+    run_id = tasks.claim(board.task['id'], board.allocation['allocation_id'])['id']
+    original = Tasks.list
+    def expired(self):
+        result = original(self)
+        task = next(item for item in result['tasks'] if item['id'] == board.task['id'])
+        task['lease']['active'] = False
+        return result
+    calls = []
+    monkeypatch.setattr(Tasks, 'list', expired)
+    monkeypatch.setattr(Tasks, 'recover_run', lambda _self, task, run, reason: calls.append((task, run, reason)))
+    task_runtime.recover(board.child, board.base, lambda *_: None)
+    assert calls and calls[0][:2] == (board.task['id'], run_id)
+    calls.clear()
+    def foreign(self):
+        result = expired(self)
+        result['local_device'] = 'other-device'
+        return result
+    monkeypatch.setattr(Tasks, 'list', foreign)
+    task_runtime.recover(board.child, board.base, lambda *_: None)
+    assert not calls
