@@ -26,7 +26,7 @@ at most 4 KB. Bodies are never stored: a metadata name such as `body`, `text`, `
 | `model.lease` | the broker grants, shares or refuses a lease | model, quant, who asked, purpose, port, context, parallel, MTP and draft flags, weight |
 | `model.stop` | a model server is stopped or replaced | port, process id, who asked and from which process, why |
 | `net.download` | a download is kept or held | host, size, SHA-256, kind, scan result |
-| `runtime.deploy` | `poolhouse runtime ensure`, `rollback` or `restart-host` finishes or is refused | commit, command, result, agent, whether a person ran it, and `delegated` when an agent passed the `runtime.deploy` authority gate |
+| `runtime.deploy` | `poolhouse runtime ensure`, `rollback` or `restart-host` finishes or is refused | commit, command, result, agent, whether a person ran it, and the caller: `person`, `agent` or `unattended` |
 | `bench.run` | a bench run is kept | label, command, model, build, rows, store and key |
 | `test.result` | `scripts/test` finishes a pytest run | git tree hash, tier, command hash, passed/failed/skipped, seconds |
 | `activity.off`, `activity.off_refused`, `activity.gap`, `activity.export` | the log itself changed | cause, count |
