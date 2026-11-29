@@ -12,7 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.fleet import app_identity, launch_health, producer_bootstrap, producer_control as control, studio_epoch, studio_transfer, tls
+from poolhouse.fleet import (
+    app_identity,
+    launch_health,
+    producer_bootstrap,
+    producer_control as control,
+    studio_epoch,
+    studio_transfer,
+    tls,
+)
 
 NONCE = "1" * 64
 
@@ -30,7 +38,7 @@ def test_private_directories_can_be_reached_through_search_only_ancestor():
     ancestor.chmod(0o100)
     try:
         with pytest.raises(PermissionError):
-            os.listdir(ancestor)
+            list(ancestor.iterdir())
         control._Location(root).close()
         assert producer_bootstrap.read_existing(root) == launch_health._read_existing(root) == bytes.fromhex("ab" * 32)
         with studio_epoch.directory(root) as fd:
