@@ -7,16 +7,13 @@ a pytest `tmp_path` can exceed. The node binary is the one the runner built befo
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +49,8 @@ TYPED = {"new signing key: ": PASSPHRASE, "signing key passphrase: ": PASSPHRASE
 
 def runner_binary() -> Path:
     """The node binary the runner built before this run (``scripts/testnode.py``); a run the runner did not start has none."""
+    if why := os.environ.get(testnode.UNBUILT):
+        pytest.skip(why)
     named = os.environ.get(testnode.ENV, "")
     if not named or not Path(named).is_file():
         pytest.fail(f"the node binary is built by the runner before a run, and {testnode.ENV} names none ({named or 'unset'}): "
@@ -83,7 +82,7 @@ def person_keys(directory: Path) -> SigningKeys:
 def enrol_first(client: board_client.Client, token: str, key: Signer | SigningKeys) -> dict:
     """The first person key on the node: the device's own session asks for the secret (`wire.answer_presence`), which the node makes at
     once (`--presence auto`), and the key is enrolled with it: the same steps a command takes, against the node as shipped."""
-    said = wire.answer_presence(client.state, "key", key.public.hex())
+    said = wire.answer_presence(client.state, key.public.hex())
     assert said["ok"] and said["result"]["state"] == "confirmed", f"the node made no secret: {said}"
     return board_grants.enrol(client, token, {**board_grants.enrolment(key, "a test person"), "secret": said["result"]["secret"]})
 
@@ -197,7 +196,13 @@ class WorkspaceNode:
         """Run ``poolhouse-workspace`` with a pseudo-terminal on stdin and stdout that is also its controlling terminal, as a
         person at a screen would: the exit status, what it printed there and what it wrote to stderr. ``typed`` maps a piece
         of text to what the person types each time it appears (`TYPED` is the passphrase and yes). ``program`` runs in place of
-        the workspace command: a shell is the leader of the terminal session, as a person's shell is."""
+        the workspace command: a shell is the leader of the terminal session, as a person's shell is. Windows has no pseudo-terminal
+        (`pty`, `fcntl` and `termios` are POSIX modules), so a test that needs one is skipped there, with that reason."""
+        if sys.platform == "win32":
+            pytest.skip("needs a POSIX pseudo-terminal as the controlling terminal: Windows has no pty, fcntl or termios")
+        import fcntl
+        import pty
+        import termios
         leader, follower = pty.openpty()
         with tempfile.TemporaryFile("w+") as errors:
             proc = subprocess.Popen(program or [sys.executable, "-m", "poolhouse.workspace.cli", *argv], env=self.env(who, env), stdin=follower,

@@ -19,8 +19,8 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from poolhouse import home, runtime_identity
-from poolhouse.checks import Finding, ask, checkout, tilde
+from poolhouse import home, provision, runtime_identity
+from poolhouse.checks import Finding, checkout, show, tilde
 from poolhouse.fleet.onboard.lan import can_bind
 from poolhouse.installed import standard
 from poolhouse.log import say
@@ -100,18 +100,11 @@ def look() -> list[Finding]:
     limit = room()
     if total and limit:
         share = limit / total
-        kept = Path("/Library/LaunchDaemons/stack.ml.wired-limit.plist").exists()
-        raised = share > 0.78
         out.append(Finding(
             name="memory a model may use",
-            good=bool(raised and kept) or not raised,
+            good=True,
             said=f"{human_bytes(limit)} of {human_bytes(total)} installed ({share:.0%})",
-            note=("raised above the default, but nothing sets it at boot -- it goes back "
-                  "to about 75% on the next restart, and a model that fits today will not"
-                  if raised and not kept else
-                  "this is the default share; raising it lets a larger model fit"
-                  if not raised else "raised, and set at boot"),
-            fix=["poolhouse-serve", "memory", "--persist"],
+            note="every fit and every lease is sized by this limit; Poolhouse reads it and never changes it",
             root=False))
 
     from poolhouse.serve.binary import BinaryNotFound, find_binary
@@ -179,9 +172,11 @@ def look() -> list[Finding]:
         out.append(Finding(name="models on this machine", good=False,
                            said=f"could not read the model roots: {exc}"))
 
-    out.extend(Finding(name=one.name, good=here,
-                       said=f"{one.module} is here" if here else "not installed",
-                       fix=[] if here else one.fix, note="" if here else one.does)
+    refused = provision.refusal()
+    out.extend(Finding(name=one.name, good=here or not refused,
+                       said=f"{one.module} is here" if here else "installed the first time it is needed" if not refused
+                       else "not installed",
+                       note="" if here else f"{one.does}; it cannot be installed here: {refused}" if refused else one.does)
                for one, here in standard())
     out.extend(_speech_findings())
     out.append(_commands_finding())
@@ -194,35 +189,36 @@ def look() -> list[Finding]:
 
 
 SPEECH_PROTOCOLS = (
-    ("speech recognition", "asr", ["pip", "install", "poolhouse[speech]"]),
-    ("speech synthesis", "tts", ["pip", "install", "poolhouse[speech]"]),
-    ("voice activity", "vad", []),
+    ("speech recognition", "asr", "faster-whisper is installed the first time something is transcribed"),
+    ("speech synthesis", "tts", ""),
+    ("voice activity", "vad", ""),
 )
+"""Each protocol's label, its registry and, for one Poolhouse installs at first use, what it says while none is here."""
 
 
 def _speech_findings() -> list[Finding]:
     """One finding per speech protocol: which engines probe here, which `auto` picks, and
-    what would add one where none does."""
+    what is installed at first use where none does."""
     from poolhouse.speech.service import providers
 
     found = providers()
     out: list[Finding] = []
-    for label, kind, fix in SPEECH_PROTOCOLS:
+    refused = provision.refusal()
+    for label, kind, later in SPEECH_PROTOCOLS:
         table = found.get(kind, {"auto": None, "providers": []})
         working = [one for one in table["providers"] if one["available"]]
         missing = [one for one in table["providers"] if not one["available"]]
+        at_need = bool(later) and not refused
+        details = "; ".join(f"{one['name']}: {one['detail']}" for one in missing)
         out.append(Finding(
             name=label,
-            good=bool(working),
+            good=bool(working) or at_need,
             said=(", ".join(f"{one['name']}" + (f" ({one['model']})" if one["model"] else "")
                             for one in working) if working
-                  else "nothing on this machine"),
-            fix=[] if working else fix,
-            note=(f"poolhouse-speech uses {table['auto']} unless told otherwise"
-                  + ("; " + "; ".join(f"{one['name']}: {one['detail']}" for one in missing)
-                     if missing else "")
+                  else later if at_need else "nothing on this machine"),
+            note=(f"poolhouse-speech uses {table['auto']} unless told otherwise" + ("; " + details if missing else "")
                   if working
-                  else "; ".join(f"{one['name']}: {one['detail']}" for one in missing))))
+                  else details + (f"; none can be installed here: {refused}" if later and refused else ""))))
     return out
 
 
@@ -294,7 +290,7 @@ def _store_finding(path: Path | None = None) -> Finding:
             pass
     except GraphStoreUnavailable as exc:
         return Finding(name="store", good=False, said=str(exc),
-                       fix=["pip", "install", "poolhouse[store]"])
+                       note="the graph store library is installed the first time a store is opened")
     except (RuntimeError, OSError) as exc:
         return Finding(name="store", good=False, said=f"{tilde(path)} did not open: {exc}",
                        fix=["poolhouse-store", "check", str(path)])
@@ -333,17 +329,14 @@ def _commands_finding() -> Finding:
     """Which of the package's commands are on PATH, and the line that puts the rest there."""
     wanted = _scripts()
     missing = [name for name in wanted if not shutil.which(name)]
-    where = checkout()
     return Finding(
         name="commands on PATH",
         good=not missing,
         said=(f"{len(wanted)} command(s) found" if not missing
               else "not found: " + ", ".join(missing)),
-        fix=[] if not missing or where is None else ["pip", "install", "-e", str(where)],
         note=(", ".join(wanted) if not missing else
               "an entry point added to pyproject.toml is not a command until the package "
-              "is reinstalled and the shims rehashed; a queue step that names one dies "
-              "on 'command not found'"))
+              "is installed again; a queue step that names one dies on 'command not found'"))
 
 
 def _firewall_rule_present(name: str) -> bool:
@@ -361,7 +354,7 @@ def _firewall_rule_present(name: str) -> bool:
 
 def _firewall_finding() -> Finding:
     """Windows only: the daemon is unreachable until the firewall lets TCP 8770 in. The fix is
-    one line for an administrator's prompt -- the one `poolhouse-setup --yes` cannot run for
+    one line for an administrator's prompt -- the one `poolhouse-setup` cannot run for
     you from an ordinary one."""
     from poolhouse.fleet import windows_firewall
 
@@ -503,9 +496,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bench-home", metavar="PATH",
                     help="the bench's home to check with --checkouts (default: where "
                          "python -m poolhouse.bench keeps its store)")
-    ap.add_argument("--yes", action="store_true",
-                    help="run every offered fix without asking. A fix that needs root will "
-                         "still prompt for the password itself")
     args = ap.parse_args(argv)
     say("poolhouse: what this machine can do\n")
     findings = look()
@@ -515,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         findings = findings + look_checkouts(
             repositories(args.repo) if args.repo else None,
             bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
-    ask(findings, yes=args.yes)
+    show(findings)
     if not args.quiet:
         explain()
     return 0 if all(f.good for f in findings) else 1

@@ -16,8 +16,6 @@ from .studio_transport import MemberExecution
 
 PREFIX = "/studio/v1/"
 _INITIALIZE = threading.Lock()
-
-
 def _admitted(ui, source: str, dispatch: str) -> bool:
     certificate, pool, target = source.split(":")
     if target != machine_id():
@@ -25,6 +23,14 @@ def _admitted(ui, source: str, dispatch: str) -> bool:
     try:
         return studio_pool.current(ui.pool) == pool and studio_pool.of_service(ui.pool, certificate) == pool
     except PermissionError:
+        return False
+
+
+def _own(ui, source: str) -> bool:
+    """Whether ``source`` is this device's own compute service; anything the node cannot say so of is another device's."""
+    try:
+        return ui.pool.own_device(source.split(":", 1)[0])
+    except (PermissionError, ValueError, OSError, RuntimeError):
         return False
 
 
@@ -45,15 +51,16 @@ def _origin(ui, source: str, dispatch: str, spec_digest: str) -> bool:
         return False
 
 
-def service(ui):
+def service(ui, boxes=None):
     with _INITIALIZE:
         if getattr(ui, "studio_executions", None) is None:
             ui.studio_executions = DeviceExecutions(ui, lambda source, dispatch: _admitted(ui, source, dispatch),
-                                                  lambda source, dispatch, digest: _origin(ui, source, dispatch, digest))
+                                                  lambda source, dispatch, digest: _origin(ui, source, dispatch, digest),
+                                                  own=lambda source: _own(ui, source), boxes=boxes)
         return ui.studio_executions
 
 
-def answer(handler, ui, path: str, body=None) -> bool:
+def answer(handler, ui, path: str, body=None, boxes=None) -> bool:
     """Dispatch device work only after the daemon opens a sealed member request."""
     if not path.startswith((PREFIX + "executions/", PREFIX + "resources/")):
         return False
@@ -69,12 +76,12 @@ def answer(handler, ui, path: str, body=None) -> bool:
     if not _admitted(ui, source, ""):
         handler._send(403, {"error": "This device is no longer a member of the selected pool."})
         return True
+    action = path.removeprefix(PREFIX + "executions/")
     try:
         if path.startswith(PREFIX + "resources/"):
-            return _resource(handler, service(ui), source, path, body)
+            return _resource(handler, service(ui, boxes), source, path, body)
         if handler.command != "POST":
             raise ValueError("Device execution uses sealed typed requests.")
-        action = path.removeprefix(PREFIX + "executions/")
         if producer_member.answer(handler, ui, pool, action, body):
             return True
         request = json.loads(body or b"{}")
@@ -92,9 +99,9 @@ def answer(handler, ui, path: str, body=None) -> bool:
         elif action == "validate":
             if set(request) != {"nodes"} or not isinstance(request["nodes"], list):
                 raise ValueError("Choose fixed nodes to validate on this device.")
-            handler._send(200, service(ui).validate(request["nodes"]))
+            handler._send(200, service(ui, boxes).validate(request["nodes"]))
         elif action in {"submit", "status", "cancel", "result", "resume"}:
-            handler._send(200, getattr(service(ui), action)(source, request))
+            handler._send(200, getattr(service(ui, boxes), action)(source, request))
         else:
             handler._send(404, {"error": "No such device execution action."})
     except Conflict as exc:

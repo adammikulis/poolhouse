@@ -3,6 +3,7 @@ GET asks for, and the `Fetcher` that pulls one from a member."""
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 import re
@@ -12,7 +13,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from poolhouse.files import sha256_file
 
@@ -42,6 +43,15 @@ def file_digest(path: Path) -> str:
             _DIGESTS.pop(next(iter(_DIGESTS)))
         _DIGESTS[key] = digest
     return digest
+
+
+def stream_digest(stream: BinaryIO) -> str:
+    """sha256 of an open file, read in fixed pieces from its start."""
+    stream.seek(0)
+    digest = hashlib.sha256()
+    while chunk := stream.read(FILE_CHUNK):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def remember_digest(path: Path, digest: str) -> None:
@@ -82,17 +92,6 @@ def safe_relpath(root: Path, relpath: str) -> Path:
     return target
 
 
-def byte_range(header: str) -> tuple[int, int | None]:
-    """Start and end from a Range header, or (0, None)."""
-    if not header.startswith("bytes="):
-        return 0, None
-    head, _, tail = header.split("=", 1)[1].split(",")[0].strip().partition("-")
-    try:
-        return int(head or 0), (int(tail) if tail else None)
-    except ValueError:
-        return 0, None
-
-
 @dataclass
 class Fetch:
     """One device-to-device transfer in flight."""
@@ -107,6 +106,8 @@ class Fetch:
     error: str = ""
     started_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
+    by: str = ""
+    """The member that asked for it, "" for the daemon's owner; only they are shown it."""
 
     def public(self) -> dict[str, Any]:
         return {"id": self.id, "source": self.source, "relpath": self.relpath,
@@ -135,11 +136,11 @@ class Fetcher:
         raise DaemonError(f"no pool member named {name!r} has a current compute service")
 
     def start(self, *, source: str, relpath: str, to: str,
-              sha256: str = "") -> Fetch:
+              sha256: str = "", by: str = "") -> Fetch:
         target = safe_relpath(self.files_root, to)
         safe_relpath(self.files_root, relpath)
         fetch = Fetch(id=f"{int(time.time())}-{secrets.token_hex(3)}",
-                      source=source, relpath=relpath, to=to)
+                      source=source, relpath=relpath, to=to, by=by)
         with self._lock:
             self.fetches[fetch.id] = fetch
         threading.Thread(target=self._run, args=(fetch, target, sha256),

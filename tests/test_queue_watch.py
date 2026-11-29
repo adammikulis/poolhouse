@@ -64,8 +64,8 @@ def test_an_agent_job_estimated_at_two_hours_keeps_running_and_its_owner_is_told
     jobs, process = testjobs.Jobs(tmp_path), sleeper()
     try:
         name = make_job(tmp_path, "j1", {"id": owner.name, **AGENT}, estimate=7200.0 * 1.4, process=process)
-        assert queue_doctor.sweep(jobs, sleep=lambda s: None) == []
-        assert queue_doctor.sweep(jobs, sleep=lambda s: None) == []
+        assert queue_doctor.sweep(jobs) == []
+        assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None and jobs.read(name)["state"] == "running"
         inbox = words(node.session(owner).read_all(inbox=True))
         assert name in inbox and "estimated 2.8 h on 15 workers" in inbox and "ESTIMATE_ALERT_S = 1200 s" in inbox
@@ -80,7 +80,7 @@ def test_a_persons_run_is_never_ended(tmp_path, board):
     jobs, process = testjobs.Jobs(tmp_path), sleeper()
     try:
         make_job(tmp_path, "j1", PERSON, estimate=9000.0, quiet=queue_doctor.QUIET_ALERT_S + 600, ran=99999.0, process=process)
-        assert queue_doctor.sweep(jobs, sleep=lambda s: None) == []
+        assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None
         assert queue_doctor.hung(jobs, "j1", time.time()) == ""
     finally:
@@ -93,7 +93,7 @@ def test_an_agent_job_twenty_minutes_past_its_estimate_keeps_running_and_its_own
     try:
         name = make_job(tmp_path, "j1", {"id": board[1].name, **AGENT}, estimate=600.0, ran=600.0 + queue_doctor.OVERRUN_ALERT_S + 60,
                         argv=("all", "tests/test_x.py"), process=process)
-        assert queue_doctor.sweep(jobs, sleep=lambda s: None) == []
+        assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None and jobs.read(name)["state"] == "running"
         inbox = words(board[0].session(board[1]).read_all(inbox=True))
         assert "past its estimate of 10 min" in inbox and "OVERRUN_ALERT_S = 1200 s" in inbox
@@ -106,7 +106,7 @@ def test_a_job_inside_its_estimate_is_left_running(tmp_path, board):
     jobs, process = testjobs.Jobs(tmp_path), sleeper()
     try:
         make_job(tmp_path, "j1", {"id": board[1].name, **AGENT}, estimate=900.0, ran=1000.0, process=process)
-        assert queue_doctor.sweep(jobs, sleep=lambda s: None) == []
+        assert queue_doctor.sweep(jobs) == []
     finally:
         process.kill()
         process.wait(timeout=5)

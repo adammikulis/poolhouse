@@ -6,17 +6,19 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home
+from poolhouse import home, shellcalls
 from poolhouse.board import credentials, place
-from poolhouse.board.client import Client, Conflict, Denied
+from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
+from poolhouse.scopedflag import ScopedFlag
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
-           "Sent", "Session", "connect", "find", "register", "revive"]
+           "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "revive"]
 
 AGENT_ENV = "POOLHOUSE_WORKSPACE_AGENT"
 SUBAGENT_ENV = "POOLHOUSE_SUBAGENT"
@@ -26,6 +28,12 @@ PAGE = 1000
 CHUNK = 256 * 1024
 TOKEN_ENV = "POOLHOUSE_WORKSPACE_TOKEN"  # noqa: S105 - the name of a variable, not a credential
 UNKNOWN_TOKEN = "the token is not known"  # noqa: S105 - the start of the node's sentence for a token it does not hold (`UNKNOWN_TOKEN` in node.rs)
+VERDICTS = frozenset({"land_review", "task_review"})
+"""The node methods that record a review verdict under the session's name."""
+UNNAMED_HELPER = ("this is a helper's command in a shell that was not told it is the helper's, so the verdict would be recorded as the "
+                  "session that started it, which could then accept its own work. Restart, resume or clear the session (compacting is "
+                  "not enough) so its shells name helpers, or hand the review to the session that started you. If you are no helper, a "
+                  "helper's call with this same command is unfinished: change the command's text, such as its note, and run it again")
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +169,15 @@ def _note(raw: dict[str, Any]) -> Note:
     return Note(*(raw[n] for n in names))
 
 
+def refuse_unnamed_helper(client: Client | None = None) -> None:
+    """Raise `Denied` when this process runs a subagent's command in a shell that was not told it is the subagent's
+    (`shellcalls.helper_above`), whatever form the command takes and whatever its environment says of the hooks' folder: what it
+    records on the node of ``client`` (default this device's) would carry the name of the session that started the subagent."""
+    helper = shellcalls.helper_above((client or Client(autostart=False)).state)
+    if helper and helper != os.environ.get(SUBAGENT_ENV, "").strip():
+        raise Denied("denied", UNNAMED_HELPER)
+
+
 @dataclass(slots=True)
 class Session:
     """The caller's token on one board of one node."""
@@ -186,7 +203,10 @@ class Session:
             return send(self.token)
 
     def call(self, method: str, **params: Any) -> Any:
-        """One node method as this session; a token the node does not know is replaced once by `renew` and the call sent again."""
+        """One node method as this session; a token the node does not know is replaced once by `renew` and the call sent again. A
+        review verdict is recorded only where the caller is known (`refuse_unnamed_helper`)."""
+        if method in VERDICTS:
+            refuse_unnamed_helper(self.client)
         return self._healed(lambda token: self.client.call(method, self.board, token, **params))
 
     @property
@@ -472,7 +492,7 @@ def _named(node: Client, where: str, agent: str) -> Session:
     try:
         return Session(node, where, credentials.load(node.state, where, agent or own), agent or own, renew=_renewer(node, where, agent or own))
     except Denied:
-        if (revived := revive(node, where)) is not None and revived.name == (agent or own):
+        if (revived := revive(node, where, named=agent or own)) is not None and revived.name == (agent or own):
             return revived
         if not (agent and own and agent != own):
             raise
@@ -512,23 +532,45 @@ def _renewer(node: Client, where: str, name: str = "") -> Callable[[], str]:
     return renew
 
 
-def revive(node: Client, where: str, *, strict: bool = False) -> Session | None:
+def _kept_model(node: Client, name: str) -> str:
+    """The model the node recorded for the session ``name`` on a board where this client keeps its token, or an empty string: a board that has
+    not seen the session names it after the model it claims, so it is registered there with the model it has everywhere else."""
+    for board in credentials.boards(node.state, name):
+        try:
+            return Session(node, board, credentials.load(node.state, board, name), name).whoami().model
+        except (Denied, NodeError, OSError):
+            continue
+    return ""
+
+
+_ONLY_EXISTING = ScopedFlag("poolhouse_only_existing_sessions")
+
+
+def only_existing() -> AbstractContextManager[None]:
+    """In this block `revive` registers nothing, so connecting finds a session and its kept token or none at all."""
+    return _ONLY_EXISTING.held()
+
+
+def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -> Session | None:
     """The main session this process runs in, registered on ``where`` again from the native session id its harness set, or None when it runs in
     none (a subagent, a Codex thread and a process of no harness have no native main session to register).
 
     The node registers a main session from any process: a live session keeps its name and gets a token, one that ended or was retired idle comes
     back under its name, one whose process tree ended moves to this one and a live sibling gets a token of its own. What it refuses is a
-    block placed on purpose (a session its parent ended for cause); ``strict`` raises that refusal, otherwise it is None here.
+    block placed on purpose (a session its parent ended for cause); ``strict`` raises that refusal, otherwise it is None here. On a board that
+    has never seen the session the node names it after the model it claims: ``named`` is the name the caller expects, and the session is then
+    registered with the model the node recorded for that name on another board, so it comes back under that name.
     """
-    if os.environ.get(SUBAGENT_ENV, "").strip() or os.environ.get("CODEX_THREAD_ID", "").strip():
+    if _ONLY_EXISTING.is_set() or os.environ.get(SUBAGENT_ENV, "").strip() or os.environ.get("CODEX_THREAD_ID", "").strip():
         return None
     refused: Denied | None = None
+    model = _kept_model(node, named) if named else ""
     for harness_env, id_env in NATIVE_SESSIONS:
         native = os.environ.get(id_env, "").strip()
         if not native:
             continue
         try:
-            made = register(node, where, Native("", os.environ.get(harness_env, "") or SUBAGENT_HARNESS, native))
+            made = register(node, where, Native(model, os.environ.get(harness_env, "") or SUBAGENT_HARNESS, native))
         except Denied as err:
             refused = err
             continue
@@ -569,6 +611,18 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
     return actor
+
+
+def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
+    """The session for what belongs to this device and to no project (the tests it takes or sends, its pool): the caller's session on the project
+    its directory is in, else its own session on the device's board (`place.DEVICE`), which the harness's native session id registers by itself the
+    first time. No project is added and no directory needs to be one."""
+    node = client or Client()
+    try:
+        place.at_path(node, cwd or Path.cwd())
+    except Denied:
+        return connect(board=place.DEVICE, client=node)
+    return connect(cwd=cwd, client=node)
 
 
 def connect(*, token_file: str = "", agent: str = "", board: str = "", cwd: Path | None = None,

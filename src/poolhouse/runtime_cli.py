@@ -1,8 +1,18 @@
-"""poolhouse-runtime: ensure, status and rollback for the installed runtime."""
+"""poolhouse-runtime: ensure, status and rollback for the installed runtime.
+
+This module is the boundary of the deploy. It attributes each command to its caller and writes the activity record, tells
+the board on a best-effort basis, moves the node onto a new runtime and builds the review an unmerged deploy needs. The
+deploy itself (`runtime_deploy`) is local and takes no part in any of it. A published `ensure` and a `restart-host` are refused
+for no lack of a person, a lead agent or a session. A process an agent started needs the node to authenticate its session (revived
+from its native session id first) for a `rollback` and for `ensure --allow-unmerged`, and `pin` and `unpin` keep the
+`runtime.deploy` gate; a process no agent started needs none of them.
+"""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import dataclasses
 import json
 import os
 import time
@@ -17,8 +27,9 @@ from poolhouse import (
     node_launch,
     node_pool,
     runtime,
-    runtime_await,
+    runtime_age,
     runtime_board,
+    runtime_checkout_env,
     runtime_coalesce,
     runtime_deploy,
     runtime_git,
@@ -33,14 +44,19 @@ from poolhouse import (
     session_identity,
     worktreerules,
 )
+from poolhouse.board import session as board_session
+from poolhouse.board.client import Client, NodeError
 from poolhouse.command import Group, flag
 from poolhouse.coordination import cli as coordination_cli
 from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.launch import HTTP_PORT
 from poolhouse.fleet.runtime_paths import default_root
 from poolhouse.home import expand
-from poolhouse.lock import Busy, held_by, only_one
+from poolhouse.lock import held_by
 from poolhouse.log import say, warn
+from poolhouse.serve import broker_wire
+
+PIN_GATE = "runtime.deploy"
 
 
 def _source(path: Path) -> Path:
@@ -64,8 +80,7 @@ def _launchers(named: str) -> Path:
 
 def _lead(primary: Path) -> str:
     """The name of the authenticated lead agent running this command, or "" when the node has no session for it: a published commit needs
-    no identity (the delegated gate of a foreground deploy and an unmerged commit's approval each ask for the session themselves). An
-    authenticated helper starts no deploy."""
+    no identity (an unmerged commit's approval asks for the session itself). An authenticated helper starts no deploy."""
     if session_identity.is_live_child(cwd=primary):
         raise runtime_deploy.DeployError("a subagent starts no runtime deploy")
     try:
@@ -78,8 +93,7 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
     """The deploy plan an ensure, status or rollback command names, built from the recorded primary checkout."""
     if deploying and caller.marked() and session_identity.is_live_child(cwd=_checkout(args.checkout)):
         raise runtime_deploy.DeployError("a subagent starts no runtime deploy")
-    primary = runtime_trust.primary_for(_checkout(args.checkout), deploying=deploying,
-                                        delegated=getattr(args, "via", "") == authority.DELEGATED)
+    primary = args._primary = runtime_trust.primary_for(_checkout(args.checkout), deploying=deploying)
     exception = getattr(args, "allow_unmerged", False)
     commit = runtime_deploy.resolve_commit(primary, getattr(args, "ref", "HEAD"))
     if deploying and caller.marked():
@@ -99,8 +113,7 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
     if baseline is not None and (not isinstance(baseline, list) or len(baseline) not in (0, 5)
                                  or any(not isinstance(value, str) for value in baseline)):
         raise runtime_deploy.DeployError("invalid automatic runtime selection snapshot")
-    return runtime_deploy.Plan(primary, commit, _launchers(args.launchers),
-                               runtime_trust.floor(primary), args.timeout, args.wait, args.agent,
+    return runtime_deploy.Plan(primary, commit, _launchers(args.launchers), runtime_trust.floor(primary), args.timeout, args.agent,
                                allow_unmerged=exception, automatic_from=tuple(baseline) if baseline is not None else None,
                                boundary_wait_s=getattr(args, "boundary_wait", 0.0))
 
@@ -110,7 +123,7 @@ def _start_background(argv: list[str]) -> None:
     log = root / "ensure.log"
     runtime_coalesce.rotate(log)
     os.close(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600))
-    kept = {name: os.environ.pop(name) for name in runtime_trust.IDENTITY if name in os.environ}
+    kept = {name: os.environ.pop(name) for name in IDENTITY if name in os.environ}
     try:
         jobs.detach("poolhouse.runtime_cli", argv, log=log)
     finally:
@@ -118,45 +131,93 @@ def _start_background(argv: list[str]) -> None:
 
 
 def _building() -> str:
-    for name in ("deploy.lock", SETTLE):
-        lock = runtime.directory() / name
-        if lock.exists() and (holder := held_by(lock)):
-            return holder
-    return ""
-
-
-SETTLE = "settle.lock"
+    lock = runtime.directory() / "deploy.lock"
+    return held_by(lock) if lock.exists() else ""
 
 
 def _again(args: argparse.Namespace) -> list[str]:
-    """The ensure command line that repeats this one without --background, for a process that carries no agent identity (`_start_background`)."""
-    words = ["ensure", "--ref", args.ref, "--timeout", str(args.timeout), "--wait", str(args.wait),
+    """The ensure command line that repeats this one without --background, as a refresh that follows the tip, for a process that
+    carries no agent identity (`_start_background`)."""
+    words = ["ensure", "--ref", args.ref, "--timeout", str(args.timeout),
              "--automatic-from", json.dumps(runtime_deploy.automatic_selection())]
     for name in ("checkout", "launchers"):
         if getattr(args, name):
             words += [f"--{name}", getattr(args, name)]
-    return words + [f"--{name.replace('_', '-')}" for name in ("force", "force_build") if getattr(args, name)] \
-        + ([] if args.now else ["--settle"])
+    return words + (["--force"] if args.force else [])
 
 
-def _audited(args: argparse.Namespace, command: str, plan: runtime_deploy.Plan, result: str, detail: str = "") -> None:
-    verb = f"{command} --force-build" if getattr(args, "force_build", False) else command
-    runtime_trust.audit(verb, plan.commit, result, agent=args.agent, detail=detail,
-                        via=getattr(args, "via", ""), source=str(plan.checkout))
+IDENTITY = (*caller.AGENT_MARKERS, authority.AGENT_ENV, authority.SUBAGENT_ENV, board_session.TOKEN_ENV, "POOLHOUSE_BOARD",
+            "POOLHOUSE_SESSION_HARNESS", "CLAUDE_ENV_FILE")
+"""The variables that name an agent to a process: a build started in the background carries none of them and is audited as `system:runtime`."""
+
+
+def _agent_context(label: str = "") -> bool:
+    """Whether an agent started this process or names itself: an agent marker, a workspace agent, token or subagent variable, or a name."""
+    return bool(caller.marked() or label or any(os.environ.get(name) for name in (authority.AGENT_ENV, board_session.TOKEN_ENV, authority.SUBAGENT_ENV)))
+
+
+def _audited(args: argparse.Namespace, command: str, commit: str, result: str, detail: str = "") -> None:
+    """Record one deploy command. The caller is the live main agent the node authenticates for this process, never the name `--agent` supplies:
+    an agent whose session cannot be authenticated is recorded as unavailable, and a command with no agent behind it needs no session at all."""
+    who = "" if _agent_context(args.agent) else None
+    if who is not None:
+        with contextlib.suppress(OSError, ValueError):
+            who = authority.current_agent(cwd=getattr(args, "_primary", None) or runtime_trust.recorded_primary()).name
+    runtime_trust.audit(command, commit, result, agent=who, detail=detail)
+
+
+def _node_on_selection() -> None:
+    """Start the node again when it advertises another build than the selected runtime's: a node keeps the build it was started
+    with, and a selection that needs no build would otherwise leave it behind its pool."""
+    if node_launch.behind():
+        moved = node_launch.swap()
+        say(f"node {moved['action']}: {moved['detail']}")
 
 
 def _ensure(args: argparse.Namespace) -> int:
     if getattr(args, "hook_refresh", False) and session_identity.is_live_child(
             cwd=_checkout(args.checkout), asserted_name=args.agent):
         return 0
-    if args.settle and not args.now and not getattr(args, "automatic_from", ""):
-        args.automatic_from = json.dumps(runtime_deploy.automatic_selection())
-    if args.background:
-        runtime_trust.refresh()
+    follow_up = bool(args.automatic_from)   # the build a background ensure started: that command answers for its caller
+    code = _updated(args)   # a refusal raises, so nothing below runs after one
+    if not follow_up:   # last, so a command run from the copy this replaces has already imported what it needs
+        _repair_checkout_environments(args)
+    return code
+
+
+def _repair_checkout_environments(args: argparse.Namespace) -> None:
+    """Replace each stale copy of Poolhouse in the checkout's own environments (`runtime_checkout_env`) while the checkout's
+    HEAD is admitted as published and the `runtime.deploy` gate passes the caller. Each copy replaced or left is one line and
+    one activity record; neither changes the command's result."""
+    primary = getattr(args, "_primary", None) or runtime_trust.recorded_primary()
+    found = runtime_checkout_env.stale(primary) if primary else []
+    if not found:
+        return
+    commit = ""
+    try:
+        commit = runtime_deploy.resolve_commit(primary)
+        runtime_deploy.admit(primary, commit)
+        authority.require(PIN_GATE, "runtime ensure: replace the checkout's stale copy", scope=authority.Scope(cwd=primary))
+    except (runtime_deploy.DeployError, PermissionError) as exc:
+        where = ", ".join(str(each) for each in found)
+        done = [runtime_checkout_env.Repair(False, f"the stale copy of Poolhouse in {where} was left: {exc}")]
     else:
-        args.via = runtime_trust.authorize("ensure", cwd=_checkout(args.checkout))
+        done = runtime_checkout_env.repair(primary, commit, found)
+    for each in done:
+        (say if each.ok else warn)(f"poolhouse runtime: {each.line}")
+        _audited(args, "ensure", commit, "checkout-copy-replaced" if each.ok else "checkout-copy-left", each.line)
+
+
+def _updated(args: argparse.Namespace) -> int:
+    """The runtime half of an ensure: bring the selection to the checkout's commit, here or in a detached process."""
+    if args.background and os.environ.get(authority.SUBAGENT_ENV):
+        raise runtime_deploy.DeployError("a subagent starts no runtime build")
     if args.allow_unmerged and args.background:
         raise runtime_deploy.DeployError("--allow-unmerged builds in the foreground")
+    if args.allow_unmerged:
+        _revived(args)
+    else:
+        _node_on_selection()
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
         _caught_up(args)
     plan = _planned(args)
@@ -164,11 +225,11 @@ def _ensure(args: argparse.Namespace) -> int:
         return 0
     if args.background:
         settled = runtime_deploy.settled(plan)
-        if (not settled and getattr(args, "hook_refresh", False) and not args.force and not args.force_build
+        if (not settled and getattr(args, "hook_refresh", False) and not args.force
                 and (same := _documentation_refresh(plan)) is not None):
             detail = f"automatic documentation-only refresh omitted; built from {same.commit[:7]}"
             say(f"source {plan.commit[:7]}: {detail}")
-            _audited(args, "ensure --background", plan, "documentation-refresh-omitted", detail)
+            _audited(args, "ensure --background", plan.commit, "documentation-refresh-omitted", detail)
             return 0
         if settled:
             say(f"runtime {plan.commit[:7]} is {settled}")
@@ -179,11 +240,11 @@ def _ensure(args: argparse.Namespace) -> int:
             settled = "started"
             _start_background(_again(args))
             say(f"runtime {plan.commit[:7]} is building in the background; log: {runtime.directory() / 'ensure.log'}")
-        _audited(args, "ensure --background", plan, settled)
+        _audited(args, "ensure --background", plan.commit, settled)
         return 0
-    if args.settle and not args.now:
-        return _settled(args)
-    return 0 if _run(args, plan).ok else 1
+    if args.automatic_from:
+        return 0 if runtime_coalesce.following(plan, lambda: _retarget(args), lambda planned: _run(args, planned)).ok else 1
+    return 0 if _run(args, dataclasses.replace(plan, queue_s=args.timeout)).ok else 1
 
 
 def _documentation_refresh(plan: runtime_deploy.Plan) -> runtime.Runtime | None:
@@ -204,44 +265,32 @@ def _documentation_refresh(plan: runtime_deploy.Plan) -> runtime.Runtime | None:
 
 
 def _planned(args: argparse.Namespace) -> runtime_deploy.Plan | None:
-    """The plan for the checkout's tip; none when the tip is not on the remote yet and a waiter for its push builds it."""
+    """The plan for the checkout's tip; none, for a background refresh, when origin does not hold the tip yet: the push that publishes it starts the build."""
     try:
         return plan_from(args)
     except runtime_source.Unpublished as exc:
-        if args.background:
-            if getattr(args, "hook_refresh", False) and not args.force and not args.force_build:
-                prospective = plan_from(args, deploying=False)
-                if (prospective.checkout == exc.checkout and prospective.commit == exc.commit
-                        and (same := _documentation_refresh(prospective)) is not None):
-                    detail = ("unpublished source; no deployment: automatic documentation-only refresh omitted; "
-                              f"built from {same.commit[:7]}")
-                    say(f"source {prospective.commit[:7]}: {detail}")
-                    _audited(args, "ensure --background", prospective, "unpublished-documentation-refresh-omitted", detail)
-                    return None
-            _awaiting(args, exc)
-            return None
-        if not args.await_published:
+        if not args.background:
             raise
-    return _awaited(args)
+        if getattr(args, "hook_refresh", False) and not args.force:
+            prospective = plan_from(args, deploying=False)
+            if (prospective.checkout == exc.checkout and prospective.commit == exc.commit
+                    and (same := _documentation_refresh(prospective)) is not None):
+                detail = ("unpublished source; no deployment: automatic documentation-only refresh omitted; "
+                          f"built from {same.commit[:7]}")
+                say(f"source {prospective.commit[:7]}: {detail}")
+                _audited(args, "ensure --background", prospective.commit, "unpublished-documentation-refresh-omitted", detail)
+                return None
+        say(f"{exc}; the refresh that follows its push builds it")
+        return None
 
 
-def _awaited(args: argparse.Namespace) -> runtime_deploy.Plan:
-    """The plan for the tip once origin holds it, following the branch while it moves; the authority is checked again after the wait."""
+def _retarget(args: argparse.Namespace) -> runtime_deploy.Plan | None:
+    """The plan for the tip as it is now, against the selection as it is now; none when origin does not hold the tip."""
+    args.automatic_from = json.dumps(runtime_deploy.automatic_selection())
     try:
-        plan = runtime_await.following(lambda: plan_from(args), args.await_published)
-    except Busy:
-        raise runtime_deploy.DeployError("not built: another runtime build is already waiting for a push") from None
-    args.via = runtime_trust.authorize("ensure", cwd=plan.checkout)
-    return plan
-
-
-def _awaiting(args: argparse.Namespace, why: Exception) -> None:
-    """A background refresh for a commit the remote does not hold yet: one detached process waits for the push, then builds."""
-    if runtime_await.waiting():
-        say("runtime build already waiting for a push")
-    else:
-        _start_background([*_again(args), "--await-published", str(runtime_await.AWAIT_S)])
-        say(f"{why}; a background build starts when the push arrives; log: {runtime.directory() / 'ensure.log'}")
+        return plan_from(args)
+    except runtime_source.Unpublished:
+        return None
 
 
 def _caught_up(args: argparse.Namespace) -> None:
@@ -257,25 +306,51 @@ def _update(args: argparse.Namespace) -> int:
     return 1 if result.action == "failed" else 0
 
 
+def _own_session(cwd: Path | None) -> None:
+    """A lead agent whose token is gone, or that the node no longer knows, is registered again from the native session id its harness set
+    (`board.session.revive`) before its authority is read, so a pin never asks a person for a session the harness still runs. A session
+    that cannot be (a subagent, one retired for cause) is left to `authority.require`, which says so."""
+    try:
+        board_session.connect(cwd=cwd, client=Client(node_launch.default_state(), autostart=False)).whoami()
+    except (NodeError, OSError, ValueError):
+        return
+
+
+def _revived(args: argparse.Namespace) -> None:
+    """Register again, from its native session id, the lead agent of this process whose token is gone or unknown to the node, before a
+    command that asks the node who it is (a rollback, a reviewed deploy); a published `ensure` asks nobody and never reaches the board."""
+    if _agent_context(args.agent):
+        _own_session(runtime_trust.recorded_primary() or _checkout(args.checkout))
+
+
+def _gated(command: str) -> str:
+    """The `runtime.deploy` gate of a pin: "person" for a process no agent started, else what `authority.require` answers for the agent."""
+    if not (caller.marked() or os.environ.get(authority.SUBAGENT_ENV)):
+        return authority.PERSON
+    primary = runtime_trust.recorded_primary()
+    _own_session(primary)
+    return authority.require(PIN_GATE, f"runtime {command}", scope=authority.Scope(cwd=primary))
+
+
 def _pin(args: argparse.Namespace) -> int:
     on = args.cmd == "pin"
-    runtime_trust.authorize(args.cmd)
+    _gated(args.cmd)
     build_update.pin(on)
-    runtime_trust.audit(args.cmd, "", "pinned" if on else "unpinned", agent=args.agent)
+    _audited(args, args.cmd, "", "pinned" if on else "unpinned")
     say("this device's build is pinned: it will not update itself" if on else "this device follows its pool's newest build again")
     return 0
 
 
 def _run(args: argparse.Namespace, plan: runtime_deploy.Plan) -> runtime_deploy.Outcome:
     previous = str(runtime_store.selection().get("commit", ""))
-    outcome = runtime_deploy.ensure(plan, force=args.force, force_build=args.force_build,
-                                    after_wait=lambda: runtime_trust.authorize("ensure", cwd=plan.checkout))
+    outcome = runtime_deploy.ensure(plan, force=args.force)
     if outcome.action in ("switched", "recovered"):
         allowed = (plan.allow_unmerged if isinstance(plan.allow_unmerged, runtime_unmerged.Approval) else plan.commit) \
             if plan.allow_unmerged and outcome.commit == plan.commit else ""
         outcome = _with_node(outcome, allowed, plan.boundary_wait_s)
-    _audited(args, "ensure", plan, outcome.action, outcome.detail)
-    runtime_board.announce(outcome, previous, runtime_deploy.acting(plan), verb="ensure")
+        outcome = _with_broker(outcome)
+    _audited(args, "ensure", plan.commit, outcome.action, outcome.detail)
+    runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="ensure")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
     return outcome
 
@@ -288,32 +363,37 @@ def _with_node(outcome: runtime_deploy.Outcome, allow_unmerged_commit: str | run
     return runtime_deploy.Outcome("failed" if moved["action"] == "failed" else outcome.action, outcome.commit, detail)
 
 
-def _settled(args: argparse.Namespace) -> int:
-    """Wait until the tip has stopped moving, build only that tip, and build again only if it moved meanwhile."""
+def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
+    """Have the machine's broker, which still runs the code it started with, hand over to one on the new runtime. Its servers and
+    their holders are taken in by the next one, which the next call starts; a broker with work it cannot hand over goes by itself
+    when that work ends."""
     try:
-        with only_one(runtime_deploy.prepare_root() / SETTLE, wait=False, note="ensure waiting"):
-            return 0 if runtime_coalesce.coalesced(lambda: plan_from(args), lambda plan: _run(args, plan)).ok else 1
-    except Busy as exc:
-        say(f"runtime build already waiting or running: {exc}")
-        return 0
+        said = {"gone": "broker replaced: the next call starts one on this runtime",
+                "busy": "broker runs older code and has work it cannot hand over yet; it is replaced when that work ends"
+                }.get(broker_wire.replace_stale(), "")
+    except (OSError, ValueError, broker_wire.BrokerError) as exc:
+        said = f"broker not asked to hand over: {exc}"
+    return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, said) if part))
 
 
 def _rollback(args: argparse.Namespace) -> int:
-    args.via = runtime_trust.authorize("rollback", cwd=_checkout(args.checkout))
     previous = str(runtime_store.selection().get("commit", ""))
+    _revived(args)
     plan = plan_from(args)
+    # A rollback selects an older build, so a process an agent started proves who it is first; a first install never needs one.
+    if _agent_context(plan.agent) and runtime_board.acting(plan.checkout, plan.agent) is None:
+        raise runtime_deploy.DeployError("rollback requires an authenticated agent")
     outcome = runtime_deploy.rollback(plan, args.to)
-    _audited(args, "rollback", plan, outcome.action, outcome.detail)
-    runtime_board.announce(outcome, previous, runtime_deploy.acting(plan), verb="rollback to")
+    _audited(args, "rollback", plan.commit, outcome.action, outcome.detail)
+    runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="rollback to")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
     return 0 if outcome.ok else 1
 
 
 def _restart_host(args: argparse.Namespace) -> int:
-    args.via = runtime_trust.authorize("restart-host")
     outcome = runtime_host.restart(args.port, expand(args.root) if args.root else default_root(),
                                    wait_s=args.within, force=args.force)
-    runtime_trust.audit("restart-host", outcome.commit, outcome.action, agent=args.agent, detail=outcome.detail, via=args.via)
+    _audited(args, "restart-host", outcome.commit, outcome.action, outcome.detail)
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
     return 0 if outcome.ok else 1
 
@@ -335,7 +415,7 @@ def _reported(run: Callable[[argparse.Namespace], int]) -> Callable[[argparse.Na
         except (runtime_deploy.DeployError, OSError, ValueError) as exc:
             warn(f"poolhouse runtime: {exc}")
             if args.cmd != "status":
-                runtime_trust.audit(args.cmd, getattr(args, "ref", ""), "refused", agent=args.agent, detail=str(exc))
+                _audited(args, args.cmd, getattr(args, "ref", ""), "refused", str(exc))
             return 1
     return wrapped
 
@@ -361,7 +441,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
              f"launchers    {plan.launchers or 'none recorded'}"]
     for candidate in runtime_store.candidates(root):
         mark = "*" if str(candidate.prefix) == row.get("prefix") else " "
-        when = time.strftime("%F %T", time.localtime(runtime_store.verified_at(candidate.prefix)))
+        when = time.strftime("%F %T", time.localtime(runtime_age.verified_at(candidate.prefix)))
         lines.append(f"  {mark} {candidate.commit[:7]}  verified {when}  {candidate.prefix}")
     if record.get("held"):
         lines.append(f"held         {record['held'].get('commit', '')[:7]}: {record['held'].get('reason', '')}")
@@ -374,7 +454,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
     if _building():
         lines.append(f"building     {_building()}")
     if row.get("prefix"):
-        lines += runtime_stale.stale_lines(Path(row["prefix"]), runtime_store.verified_at(Path(row["prefix"])))
+        lines += runtime_stale.stale_lines(Path(row["prefix"]), runtime_age.verified_at(Path(row["prefix"])))
     foreign = runtime_store.unmanaged(root)
     for tree in foreign:
         lines.append(f"unmanaged    {tree['path']}  {tree['bytes']} bytes  {'process inside' if tree['in_use'] else 'idle'}")
@@ -388,7 +468,7 @@ def _older_pids(row: dict) -> list[int]:
     if not row.get("prefix"):
         return []
     prefix = Path(row["prefix"])
-    return [p.pid for p in runtime_stale.older_than(runtime_stale.running(), prefix, runtime_store.verified_at(prefix))]
+    return [p.pid for p in runtime_stale.older_than(runtime_stale.running(), prefix, runtime_age.verified_at(prefix))]
 
 
 def node_line() -> str:
@@ -406,7 +486,7 @@ def status_record(plan: runtime_deploy.Plan) -> dict:
     row = runtime_store.selection()
     return {"selected": row.get("commit", ""), "wanted": plan.commit, "current": runtime_deploy.current(plan), "settled": runtime_deploy.settled(plan),
             "healthy": runtime_deploy.healthy(plan) is not None, "floor": plan.floor,
-            "kept": [{"commit": c.commit, "prefix": str(c.prefix), "verified_at": runtime_store.verified_at(c.prefix)}
+            "kept": [{"commit": c.commit, "prefix": str(c.prefix), "verified_at": runtime_age.verified_at(c.prefix)}
                      for c in runtime_store.candidates()],
             "state": runtime_store.read_state(), "node": node_launch.status(), "building": _building(),
             "older_processes": _older_pids(row),
@@ -417,8 +497,7 @@ COMMON = [
     flag("--checkout", default="", help="source checkout (default: the one recorded)"),
     flag("--launchers", default="", help="console launcher directory (default: Poolhouse state bin)"),
     flag("--timeout", type=float, default=runtime_deploy.BUILD_TIMEOUT),
-    flag("--wait", type=float, default=runtime_deploy.CLAIM_WAIT_S, help="seconds to wait for another owner's install claim"),
-    flag("--agent", default="", help="workspace agent that holds the claims and posts the outcome (default: the environment's)"),
+    flag("--agent", default="", help="workspace agent the command is attributed to and the outcome is posted as (default: the environment's)"),
 ]
 
 GROUP = Group("poolhouse runtime", "Build, verify and select the installed runtime from the source checkout; status; rollback.")
@@ -428,14 +507,10 @@ GROUP.add("ensure", _reported(_ensure), help="make the checkout's commit the sel
     flag("--automatic-from", default="", help=argparse.SUPPRESS),
     flag("--boundary-wait", type=float, default=runtime_git.BOUNDARY_WAIT_S,
          help="seconds to wait for another cutover to finish; the refusal names who holds the boundary"),
-    flag("--await-published", type=float, default=0.0, help=argparse.SUPPRESS),
     flag("--force", action="store_true", help="rebuild even when held or current"),
     flag("--allow-unmerged", action="store_true", help="deploy the exact source commit using its standing independent approval"),
     flag("--review-branch", default="", help="the reviewed branch (default: find a standing review of the exact commit)"),
-    flag("--force-build", action="store_true", help="build again at once after a failed build (needs an agent)"),
-    flag("--now", action="store_true", help="skip the stability delay before a background build"),
-    flag("--settle", action="store_true", help="wait until the tip has been unchanged for a few minutes, then build only the newest tip"),
-    flag("--background", action="store_true", help="return at once; build in a detached process"),
+    flag("--background", action="store_true", help="return at once; build in a detached process that follows the tip"),
     flag("--no-update", action="store_true", help="do not first bring a device that is behind its pool onto the pool's build")])
 GROUP.add("update", _reported(_update), help="bring this device onto the newest build its pool runs, when it is behind and nothing is in the way",
           options=[flag("--agent", default=""), flag("--json", action="store_true")])
@@ -444,7 +519,7 @@ for _word, _about in (("pin", "keep this device on its current build: it stops u
     GROUP.add(_word, _reported(_pin), help=_about, options=[flag("--agent", default="")])
 GROUP.add("status", _reported(_status), help="show the selected runtime, the fallbacks kept and unmanaged trees",
           options=[*COMMON, flag("--json", action="store_true")])
-GROUP.add("rollback", _reported(_rollback), help="select the newest earlier verified runtime (needs an agent)",
+GROUP.add("rollback", _reported(_rollback), help="select the newest earlier verified runtime",
           options=[*COMMON, flag("--to", default="", help="commit prefix to select")])
 
 GROUP.add("restart-host", _reported(_restart_host), help="restart the running host (the app's daemon) onto the selected runtime, keeping its port and root",

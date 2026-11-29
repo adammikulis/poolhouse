@@ -24,6 +24,7 @@ EXTERNAL: dict[str, str] = {
     "POOLHOUSE_ACCEPTANCE_DECISION_DEVICE": "accelerator selection for native gym acceptance tests",
     "POOLHOUSE_ACCEPTANCE_VISION": "opt-in native vision gym acceptance test",
     "POOLHOUSE_TEST_GGUF": "opt-in input of the real-model tests, read by tests/ only",
+    "POOLHOUSE_TEST_OPENCODE": "folder holding the pinned OpenCode release its real-binary test runs, read by tests/ only",
     "POOLHOUSE_TEST_SSHD": "opt-in switch of the localhost-sshd onboarding test, read by tests/ only",
     "POOLHOUSE_PUSH_MAIN": "documented as inert: the Bash guard no longer reads it; release-main approval replaces it",
     "POOLHOUSE_FLEET_TLS": "documented as removed: the pool has no TLS-off switch (docs/pool-encryption.md); tests/ sets it to prove it is ignored",

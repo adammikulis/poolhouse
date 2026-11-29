@@ -1,7 +1,7 @@
 """The Claude Agent SDK on a model this machine serves -- the harness, inside poolhouse.
 
 Adam: "do we just include the harness library itself? ... in poolhouse I mean, integrate
-it." The SDK (`claude-agent-sdk`, the ``claude`` extra) drives the same Claude Code binary
+it." The SDK (`claude-agent-sdk`, in every full install through the ``claude`` extra) drives the same Claude Code binary
 `poolhouse.claude` launches, and reads the same environment, so this is the same lease and
 the same wiring with a Python face: :func:`session` leases the model in the settings it scored best with
 and yields a :class:`Harness` whose :meth:`Harness.ask` runs one agentic task and returns
@@ -28,14 +28,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import harnessing, hub
+from poolhouse import harnessing, hub, provision
 from poolhouse.claude import DEFAULT_PORT, DEFAULT_SLOTS, alias_of, environment
 from poolhouse.guard import start
 from poolhouse.guard.hooks import sdk_guard, sdk_hooks
 from poolhouse.log import say
 from poolhouse.workspace.localprofile import parse_ctx
 
-__all__ = ["Answer", "Harness", "Usage", "main", "session"]
+__all__ = ["Answer", "Harness", "Usage", "environment", "main", "session"]
 
 
 def confined_bash() -> dict[str, Any]:
@@ -46,14 +46,13 @@ def confined_bash() -> dict[str, Any]:
 
 
 def sdk() -> Any:
-    """The SDK module, or a plain sentence about the extra that installs it."""
+    """The SDK module. Every full install carries it; one that lacks it installs it the first time it is used."""
     try:
-        import claude_agent_sdk
-    except ImportError as why:  # pragma: no cover - depends on the extra
+        return provision.module("claude_agent_sdk", "claude")
+    except ImportError as why:
         raise ImportError(
-            "the Claude Agent SDK is not installed: `pip install \"poolhouse[claude]\"` "
-            "(claude-agent-sdk, which bundles the Claude Code binary)") from why
-    return claude_agent_sdk
+            "this poolhouse install is defective: it lacks the Claude Agent SDK (claude-agent-sdk, which bundles the "
+            f"Claude Code binary) that every full install carries, and it could not be installed: {why}") from why
 
 
 @dataclass
@@ -81,6 +80,19 @@ class Answer:
     spent: Usage
     messages: list[Any] = field(default_factory=list)
     is_error: bool = False
+    why: str = ""
+    """Why a run that is an error ended, when the harness said."""
+    tried: bool = False
+    """Whether the run called a tool that changes files."""
+    refused_writes: tuple[Any, ...] = ()
+    """For a delegate that edits, the writes it was refused (`delegate_refusals.Refused`)."""
+    wrote: bool = False
+    """For a delegate, whether any writing call went through."""
+    review: Any = None
+    """For a delegate whose work was self-checked, what that came to (`delegate_review.Outcome`); None for one that was not."""
+    ended: str = ""
+    """Why a delegate's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
+    may be unfinished."""
 
 
 class Harness:
@@ -105,7 +117,7 @@ class Harness:
         return sdk().ClaudeAgentOptions(model=self.alias, **{
             **merged, "hooks": hooks,
             "sandbox": merged.get("sandbox") or confined_bash(),
-            "env": {**self.env, **dict(over.get("env") or {})}})
+            "env": {**self.env, **dict(merged.get("env") or {})}})
 
     async def stream(self, prompt: str, **over: Any) -> AsyncIterator[Any]:
         """The SDK's messages for ``prompt``, as they arrive."""
@@ -117,21 +129,25 @@ class Harness:
         texts: list[str] = []
         kept: list[Any] = []
         usage = Usage()
-        async for message in self.stream(prompt, **over):
-            kept.append(message)
-            name = type(message).__name__
-            if name == "AssistantMessage":
-                for block in getattr(message, "content", []) or []:
-                    text = getattr(block, "text", None)
-                    if isinstance(text, str):
-                        texts.append(text)
-            elif name == "ResultMessage":
-                usage = _usage_of(message)
-                if getattr(message, "result", None) and not texts:
-                    texts.append(str(message.result))
+        why = ""
+        try:
+            async for message in self.stream(prompt, **over):
+                kept.append(message)
+                name = type(message).__name__
+                if name == "AssistantMessage":
+                    for block in getattr(message, "content", []) or []:
+                        text = getattr(block, "text", None)
+                        if isinstance(text, str):
+                            texts.append(text)
+                elif name == "ResultMessage":
+                    usage = _usage_of(message)
+                    if getattr(message, "result", None) and not texts:
+                        texts.append(str(message.result))
+        except sdk().ResultError as ended:   # the run ended with an error result (a turn limit, say): what had arrived is the answer's
+            why = f"{type(ended).__name__}: {ended.subtype or ''} {ended}".strip()
         usage.seconds = round(time.time() - began, 2)
-        return Answer(text="\n".join(texts).strip(), spent=usage, messages=kept,
-                      is_error=bool(getattr(kept[-1], "is_error", False)) if kept else False)
+        return Answer(text="\n".join(texts).strip(), spent=usage, messages=kept, why=why,
+                      is_error=bool(why) or (bool(getattr(kept[-1], "is_error", False)) if kept else False))
 
     def ask(self, prompt: str, **over: Any) -> Answer:
         """One agentic task, start to finish, and what it spent."""
@@ -167,21 +183,28 @@ def session(model: str, *, want: harnessing.Want | None = None, offline: bool = 
     want = want or harnessing.Want()
     found = str(hub.located(model, loose=True) or model)
     note(found, by="agent")
-    leasing = say if leases.already_up(found, want.port) is None else (lambda _line: None)
-    config = harnessing.config_for(found, want, leasing)
-    if not harnessing.admitted(found, config.serving.context, say, kv=config.serving.cache_type):
-        raise ValueError("the model configuration exceeds this device's wired-memory limit")
     patched = chat_template.written_beside(found)
-    if patched is not None:
-        leasing("this model's template refuses a system message after the first; serving "
-                f"with one that renders it instead ({patched.name})")
+    config = harnessing.adopted(found, want, patched, say)
+    taking = config is not None  # the server up is the one asked for; a second copy beside it is never started for the session
+    if config is None:
+        leasing = say if leases.already_up(found, want.port) is None else (lambda _line: None)
+        config = harnessing.config_for(found, want, leasing)
+        if not config.serving.engine and not harnessing.admitted(found, config.serving.context, say,
+                                                                 kv=config.serving.cache_type):
+            raise ValueError("the model configuration exceeds this device's wired-memory limit")
+        if patched is not None:
+            leasing("this model's template refuses a system message after the first; serving "
+                    f"with one that renders it instead ({patched.name})")
     with served(config, say=say, timeout=900.0, cache_reuse=256, warmup=False,
-                        chat_template_file=patched,
+                        chat_template_file=patched, roam=not taking, keep=want.keep,
                         reason=f"the harness on {Path(found).name}") as base_url:
         alias = alias_of(base_url, found)
         say(f"the harness on {base_url} as {alias!r}")
         guard = options.pop("guard", None)
-        yield Harness(base_url, alias, offline=offline, options=options, guard=guard)
+        agent = Harness(base_url, alias, offline=offline, options=options, guard=guard)
+        agent.env = environment(base_url, alias, offline=offline, base={},
+                                context=harnessing.window_of(base_url))  # the window the server gives, not Claude Code's guess
+        yield agent
 
 
 def parser() -> argparse.ArgumentParser:

@@ -1,7 +1,6 @@
 """Supervise bounded pytest collection and release idle worker CPU permits."""
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import json
 import os
@@ -13,12 +12,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import testjobs
 import testqueue
 import testscope
 import testslots
 import testslots_policy as policy
 import testslots_rpc
 import testwritedeny
+
+from poolhouse import owned_process
 
 ROOT = Path(__file__).resolve().parent.parent
 ARTIFACT_CONTEXT = contextvars.ContextVar("test_artifact_context", default=None)
@@ -77,6 +79,7 @@ def open_admission(environment: dict[str, str], label: str, want: int, unix: boo
     return run_class, admission, record
 
 
+@testslots.aging()
 def run_pytest(command: list[str], want: int = 0, label: str = "pytest", env: dict[str, str] | None = None,
                *, container: bool = False) -> int:
     """Run pytest admitted by the broker; on a host that can, the tests that do not run
@@ -99,6 +102,8 @@ def run_pytest(command: list[str], want: int = 0, label: str = "pytest", env: di
             extra.append(Path(name))
             shown = testwritedeny.with_junit(shown, Path(name))
         statuses.append(run_once(shown, want, label, {**environment, **({testwritedeny.WRAP_ENV: "1"} if one.denied else {})}))
+        if statuses[-1] == testslots.NOT_STARTED_STATUS:
+            break
     try:
         for path in extra:
             if given is not None:
@@ -130,32 +135,31 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             confined = prepared.confined
             record.update(state=testqueue.RUNNING, granted=int(environment["DEV_TEST_WORKERS"]), started=time.time(),
                           queued_s=note_queued(leased.waited))
-            process = subprocess.Popen(policy.lower_priority(command, run_class), env=environment, cwd=Path(__file__).resolve().parent.parent,
-                                       close_fds=True, pass_fds=confined.bootstrap.pass_fds if confined is not None else (),
-                                       stdin=subprocess.DEVNULL, start_new_session=True,
-                                       stdout=subprocess.PIPE if confined is not None else None,
-                                       stderr=subprocess.STDOUT if confined is not None else None)
+            process = owned_process.start(policy.lower_priority(command, run_class), env=environment, cwd=Path(__file__).resolve().parent.parent,
+                                          close_fds=True, pass_fds=confined.bootstrap.pass_fds if confined is not None else (),
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if confined is not None else None,
+                                          stderr=subprocess.STDOUT if confined is not None else None)
             if confined is not None:
                 output = threading.Thread(target=relay, args=(process, confined), daemon=True)
                 output.start()
                 confined.bootstrap.launched(process)
             deadline = time.monotonic() + testslots.wait_limit(environment)
             while not admission.ready.wait(.01):
+                testjobs.check_cancelled()
                 if process.poll() is not None:
-                    return process.returncode
+                    return process.wait()
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
         admission.admitted.set()
+        while process.poll() is None:
+            testjobs.CANCEL_REQUESTED.wait(.02)
+            testjobs.check_cancelled()
+        testjobs.check_cancelled()
         return process.wait()
     finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+        if process is not None:
+            process.cancel()
         record.close()
         try:
             if launch is not None:

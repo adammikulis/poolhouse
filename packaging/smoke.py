@@ -3,29 +3,22 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
+
+from poolhouse.fleet.launch_open import ticket_url
 
 SCREENS = ["chat", "pool", "fit", "models", "settings"]
 
 
-def launch_url(page: Page, base: str) -> str:
+def launch_url(base: str) -> str:
     """The page URL carrying a one-use sign-in ticket.
 
-    A page opened by hand is refused ("Open from its own window"); the daemon's own window and
-    the owner's terminal ask for a ticket with the secret the daemon wrote under its root.
+    A page opened by hand is refused ("Open from its own window"), so the walk asks as every
+    launcher does (`poolhouse.fleet.launch_open.ticket_url`), which refuses an agent.
     """
-    record = json.loads((Path.home() / ".poolhouse" / "traind" / "launch" / "secret.json")
-                        .read_text(encoding="utf-8"))
-    answer = page.request.post(
-        f"{base}/ui/launch/ticket", data="{}",
-        headers={"X-Poolhouse-UI": "1", "X-Poolhouse-Launch": record["secret"],
-                 "Content-Type": "application/json"})
-    ticket = answer.json()["ticket"]
-    return f"{base}/ui/?launch_ticket={ticket}"
+    return f"{base}/ui/?{ticket_url().partition('?')[2]}"
 
 
 def press(page: Page, label: str) -> None:
@@ -57,6 +50,7 @@ def main() -> int:
     ap.add_argument("base", help="the daemon, e.g. http://127.0.0.1:8899")
     ap.add_argument("--screenshot", help="where to save the last screen")
     args = ap.parse_args()
+    url = launch_url(args.base)
 
     errors: list[str] = []
     with sync_playwright() as pw:
@@ -70,7 +64,7 @@ def main() -> int:
         page.on("response", lambda r: errors.append(f"{r.status} {r.url}")
                 if r.status >= 400 and r.status != 501 else None)
         try:
-            page.goto(launch_url(page, args.base))
+            page.goto(url)
             first_run(page, "ci-runner")
             every_screen(page)
         finally:

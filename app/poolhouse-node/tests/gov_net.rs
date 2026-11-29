@@ -28,21 +28,6 @@ fn status_of(dev: &Dev, id: &str) -> String {
     format!("{:?}", dev.node.lock().unwrap().members.gov().unwrap().status(id))
 }
 
-/// Stop the listener and wait for its node ownership to be released before reopening its state.
-fn stop_device(dev: Dev) -> tempfile::TempDir {
-    let Dev { dir, node, net, .. } = dev;
-    let weak = std::sync::Arc::downgrade(&node);
-    net.shutdown();
-    drop(net);
-    drop(node);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(35);
-    while weak.upgrade().is_some() {
-        assert!(std::time::Instant::now() < deadline, "node did not shut down");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    dir
-}
-
 
 // -- founding and joining ------------------------------------------------------------------------------------------------
 
@@ -89,8 +74,8 @@ fn a_device_that_cannot_sign_does_not_open_a_window_and_says_so_in_one_sentence(
     let reply = b.call("add_device", "", &b.token, json!({}));
     assert_eq!(reply["ok"], false);
     let say = reply["error"]["say"].as_str().unwrap();
-    assert!(say.len() <= 160 && say.contains("OK"), "{say}");
-    assert_eq!((reply["error"]["needs"].as_str(), reply["error"]["then"].as_str()), (Some("approval"), Some("ask-owner")));
+    assert!(say.len() <= 160 && say.contains("the computer that made it") && say.contains("Add a device"), "{say}");
+    assert_eq!((reply["error"]["needs"].as_str(), reply["error"]["then"].as_str()), (Some("device"), Some("ask-owner")));
 }
 
 #[test]
@@ -115,7 +100,7 @@ fn a_fresh_node_is_the_unfounded_pool_of_one_and_needs_no_signer_to_exist() {
     assert_eq!(admit["error"]["say"], "This device is not in a pool yet; make one, or join one.", "it admits nobody");
     let propose = a.call("pool_propose", "", &a.token, json!({"kind": "remove", "body": {"fingerprint": "ab".repeat(32)}}));
     assert_eq!(propose["error"]["say"], "This device is not in a pool yet; make one, or join one.");
-    let dir = stop_device(a);
+    let dir = a.stop();
     let reopened = Node::open(dir.path());
     assert!(reopened.is_ok(), "a fresh state directory opens again as it was");
 }
@@ -146,7 +131,7 @@ fn a_removal_signed_on_one_node_is_the_acts_of_a_pool_and_survives_a_restart() {
     a.node.lock().unwrap().enrol_device(&victim.der, "ghost", "join-code", false).unwrap();
     a.ok("member_remove", "", &a.token, json!({"fingerprint": victim.fingerprint()}));
     sync(&b);
-    let dir = stop_device(a);
+    let dir = a.stop();
     let reopened = poolhouse_node::node::Node::open(dir.path()).unwrap();
     assert_eq!(reopened.members.get(&victim.fingerprint()).map(|d| d.status), Some(poolhouse_node::membership::Status::Revoked));
     assert!(reopened.members.gov().is_some());
@@ -306,11 +291,11 @@ fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signe
 }
 
 fn beacon_config(beacon_cfg: poolhouse_node::beacon::BeaconConfig, project: Option<&str>) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key) }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true }
 }
 
 #[test]
-fn a_device_in_no_pool_that_hears_the_beacon_of_an_open_governed_pool_of_its_project_joins_it() {
+fn a_device_in_no_pool_lists_the_open_governed_pool_of_its_project_and_joins_the_one_chosen() {
     let (pa, pb) = (udp_port(), udp_port());
     let a = device_with(beacon_config(beacon(pa, &[pb]), None));
     let id = found_for(&a, person(ANN, "ann"), "open", &project_key("poolhouse"));
@@ -319,7 +304,10 @@ fn a_device_in_no_pool_that_hears_the_beacon_of_an_open_governed_pool_of_its_pro
     let net = Net::start(node.clone(), beacon_config(beacon(pb, &[pa]), Some("poolhouse"))).unwrap();
     let mut b = Dev { dir, node, net, token: String::new() };
     b.token = b.session("demo", "main").1;
-    eventually("b to join the open governed pool it hears", 15, || a.is_member(&b.fp()) && b.is_member(&a.fp()));
+    eventually("b to list the open governed pool it hears", 15, || b.status()["nearby"].as_array().is_some_and(|n| n.iter().any(|p| p["pool"] == id.as_str())));
+    assert!(!a.is_member(&b.fp()), "hearing the pool joins nothing");
+    b.net.join_pool(a.addr(), "", &a.fp()).unwrap();
+    assert!(a.is_member(&b.fp()) && b.is_member(&a.fp()));
     assert_eq!(b.pool(), id);
     assert_eq!(a.member(&b.fp()).unwrap()["by"], "open", "admitted by the member's own device signature");
     assert!(b.node.lock().unwrap().members.gov().is_some());
@@ -424,17 +412,25 @@ fn a_cloned_state_directory_has_no_keystore_bound_key_and_signs_no_delegate_admi
     let (a, b, _) = pool_of_three();
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
+    for d in [&a, &b] {
+        pass(d, HELD);
+    }
+    b.node.lock().unwrap().rig_bind_device_key();
+    assert!(b.node.lock().unwrap().can_admit(false).is_ok(), "the delegate itself, its key the keystore's, signs an admit");
     let copy = tempfile::tempdir().unwrap();
     copy_dir(b.dir.path(), copy.path());
     let clone = poolhouse_node::node::Node::open(copy.path()).unwrap();
+    assert!(clone.members.gov().unwrap().state().roster.delegates.contains_key(&b.fp()), "the copy holds the delegation");
     assert!(clone.can_admit(false).is_err(), "the copy holds the files, not a keystore");
 }
 
+/// A copy that keeps permissions, as ``cp -a`` does: a node refuses a credential directory that others can enter.
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     for entry in std::fs::read_dir(from).unwrap().flatten() {
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             std::fs::create_dir_all(&target).unwrap();
+            std::fs::set_permissions(&target, entry.metadata().unwrap().permissions()).unwrap();
             copy_dir(&entry.path(), &target);
         } else if entry.file_name() != "node.sock" {
             let _ = std::fs::copy(entry.path(), &target);

@@ -25,7 +25,7 @@ from poolhouse import home, leasetable
 from poolhouse.node_health import Refused
 
 __all__ = ["DEFAULT_WAIT_S", "ENV_PARALLEL", "ENV_WAIT", "QueueTimeout", "device_of", "is_generation",
-           "parallel", "snapshot", "turn"]
+           "own_check", "parallel", "snapshot", "turn"]
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ RENEW_S = 60.0
 """A turn's lease ends with its process, or `LEASE_S` after it was last renewed, which the turn does every `RENEW_S` while it runs."""
 _held = threading.local()
 _parallel: contextvars.ContextVar[str] = contextvars.ContextVar("poolhouse_parallel", default="")
+_checking: contextvars.ContextVar[bool] = contextvars.ContextVar("poolhouse_own_check", default=False)
 _told: set[str] = set()
 
 
@@ -114,6 +115,16 @@ def parallel(reason: str) -> Iterator[None]:
         yield
     finally:
         _parallel.reset(token)
+
+
+@contextmanager
+def own_check() -> Iterator[None]:
+    """Mark the requests sent inside the block, in the line they wait in, as Poolhouse's own check of a served model: nobody's use of it."""
+    token = _checking.set(True)
+    try:
+        yield
+    finally:
+        _checking.reset(token)
 
 
 def _resource(device: str) -> dict[str, Any]:
@@ -193,7 +204,8 @@ def turn(url: str, *, wait_s: float | None = None, cancelled=None) -> Iterator[s
         return
 
     table = leasetable.default()
-    lease = _await(table, device, f"turn.{os.getpid()}.{uuid.uuid4().hex[:8]}", wait_s, cancelled)
+    tag = f"turn.{os.getpid()}.{uuid.uuid4().hex[:8]}.{urllib.parse.urlsplit(url).port}" + (".check" if _checking.get() else "")
+    lease = _await(table, device, tag, wait_s, cancelled)
     mine.add(device)
     done = threading.Event()
     threading.Thread(target=_kept, args=(table, lease, done), daemon=True).start()
@@ -226,16 +238,19 @@ def _given_back(table: leasetable.Table, lease: str, device: str) -> None:
 
 
 def _rows(leases: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """The turns in a lease listing by device, the one that holds the device first and the rest in line order."""
+    """The turns in a lease listing by device, the one that holds the device first and the rest in line order, each with the port it asks and
+    whether it is Poolhouse's own check (`own_check`), as its tag says: ``turn.PID.ID.PORT``, then ``.check``."""
     out: dict[str, list[dict[str, Any]]] = {}
     for one in leases:
         if not (one.get("quiet") and str(one.get("tag", "")).startswith("turn.")):
             continue
         named = one["resources"][0] if one.get("resources") else {}
         device = "gpu" if named.get("type") == "gpu" else str(named.get("name", "")).removeprefix("line:")
+        said = str(one["tag"]).split(".")
+        port = int(said[3]) if len(said) > 3 and said[3].isdigit() else 0
         out.setdefault(device, []).append({"pid": one.get("pid", 0), "ticket": one["id"], "running": one["state"] == "held",
                                            "since": (one.get("granted_ms") or one.get("since_ms") or 0) / 1000,
-                                           "position": one.get("position", 0)})
+                                           "position": one.get("position", 0), "port": port, "check": said[4:] == ["check"]})
     for rows in out.values():
         rows.sort(key=lambda row: (not row["running"], row["position"]))
     return out

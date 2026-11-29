@@ -33,7 +33,8 @@ step that passes may print what it measured. The exit status is 1 when any step 
 
 Every node runs under the real supervisor (`node_launch`), is asked through its real local socket, and joins through the real join path
 (`add_device` and `join_pool`, which `poolhouse pool add-device` and `poolhouse pool join` call) with an explicit address: Docker Desktop cannot carry
-multicast to the machine it runs on, so discovery by beacon is not exercised.
+multicast to the machine it runs on, so discovery by beacon is not exercised. Each node is started as a device starts its own, with `--listen`
+in place of `--lan` and no sync interval, so it syncs at the node's own 20 seconds and the steps wait for that (`world.SETTLE_S`).
 
 ### The rig is the person of its pool
 
@@ -45,8 +46,7 @@ now does what a person does, through the node's real paths and nothing else (`te
   there is no switch in the node or in any production path for it, and nothing in the node knows a rig is running.
 * For each device the rig's person asks the node for the one-time secret of the first key: the node started as shipped (`--presence auto`, which asks
   nobody) makes it at once for the device's own session (`wire.py presence`, run on the device, `answer_presence`), the secret comes back to the session
-  that asked, and the rig enrols the key through the node's `person_enroll` with it. Nothing is typed and no terminal is needed, on any device; only a node
-  somebody starts by hand with `--presence os` or `terminal` asks a user first, and the launcher never starts one.
+  that asked, and the rig enrols the key through the node's `person_enroll` with it. Nothing is typed and no terminal is needed, on any device.
 * It signs each grant through `grant_issue`, for the rig's named sessions on that device only (the device's own fingerprint), for six hours:
   `add_device`, `join_pool`, `member_remove`, `sync_now` and `pool_create` to the session on the `pool` board that the steps join and
   remove through, and `shard_call` and `shard_consent` to the session of the `demo` board that sends and receives test runs. Nothing else is
@@ -94,7 +94,7 @@ asks the account's Keychain for a key (the updater step's activity log did, and 
 | `direct-message` | a message to a session on another device reaches only that session |
 | `claim-pool-wide` | a branch claimed on one device is refused to every other device naming the holder, and can be taken once released |
 | `lease-queues` | an area held on one device queues the same request from another, and grants it when the holder lets go |
-| `build-stale` | one device on an older build shows `catching up` and takes no work; every other device shows it `older`, and nobody else is flagged |
+| `build-stale` | one device on an older build shows `catching up` and still grants its own sessions' leases; every other device shows it `older`, and nobody else is flagged |
 | `build-wire` | a device on another wire version is shown as needing an update with the command that fixes it |
 | `build-update` | the real updater on a stale device fetches a newer build from a local git origin (git is real; only the compile is replaced), moves the node onto it, and the pool then shows it current |
 | `join-order` | a chain forwards, a chain backwards and a star on the last device all end as one pool with one board |
@@ -102,7 +102,6 @@ asks the account's Keychain for a key (the updater step's activity log did, and 
 | `cert-swap` | a device that comes back at a member's address with a different certificate is refused by every member and by the pin of the members that dial it |
 | `grants-gate` | in a governed pool a session no person has granted is refused `add_device`, `member_remove` and `pool_propose` with the missing grant named, and no grant moves the join policy; under a person-signed grant of one use it opens a window once and is then refused; a standing grant works until it is revoked; a `member_remove` grant scoped to one fingerprint still leaves the removal to the person's signature, and the signed removal takes effect |
 | `grants-key-removed` | a second person key, approved by the first for this node and this terminal, signs a grant that works; once the first key removes it, that grant stops, the first key's grants and the rig's session keep working, the removed key signs nothing new and cannot be enrolled again. Skipped where no node device reads which process asks (Windows) |
-| `phone-approval` | on each device a phone made of keys (a P-256 key made in the run, the HTTPS requests a phone makes sent by the device itself to its own node over TLS 1.3 pinned to that node's certificate) is added, waiting for the person's key to approve it; a session's request reads in full (flags, pool line, risk, who, ask, scope, what it cannot do, why, what a deny does, when it ends); a signature over text the node did not write is refused; the phone approves it once and the grant is live, a second decision is refused, a second request is denied, the session that asked cannot carry an answer or a stranger's token read anything, and a session that asks again and again gets one item for twenty-one identical asks, a wrong number chosen is a decline that makes it wait, what was declined is asked on its own and a block ends it. Not exercised: the phone's key custody and fingerprint, the push (docs/phone-approval.md, "Checks on a real phone") |
 | `partition-heal` | a device cut off from the network (`docker network disconnect`) writes and claims a branch, so does the rest; after healing every entry is everywhere and exactly one device holds the branch |
 | `crash-mid-sync` | the node of a device is killed with SIGKILL while 1500 entries are arriving; the supervisor restarts it and it ends with all of them and no damaged log |
 | `tests-on-device` | `scripts/test --on` (the real `testkit.on_device` code) sends a tiny tree to a Linux device: refused until its person enables the feature and names the sender, then a test file that asserts it is Linux passes there; a device not named is refused |

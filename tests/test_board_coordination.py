@@ -29,6 +29,9 @@ def board(workspace_node, monkeypatch, tmp_path):
     node = workspace_node
     node.lead = node.member('sess1')
     node.alice, node.bob, node.carol = (node.member(n) for n in ('alice', 'bob', 'carol'))
+    owner = node.member('notification-project-owner')  # a notification hook says nothing outside a registered project
+    node.allow(owner, 'source_add')
+    node.client.call('project_add', '', owner.token, id=node.board, kind='folder', path=str(tmp_path))
     binary = tmp_path / 'bin'
     binary.mkdir()
     wrapper = binary / 'poolhouse-workspace'
@@ -39,6 +42,7 @@ def board(workspace_node, monkeypatch, tmp_path):
     monkeypatch.setenv('PATH', f'{binary}{os.pathsep}{os.environ["PATH"]}')
     monkeypatch.setenv('PYTHONPATH', SRC)
     monkeypatch.setenv('POOLHOUSE_HOOK_STATE', str(tmp_path / 'hookstate'))
+    monkeypatch.setenv('POOLHOUSE_ATTENTION_WAIT_S', '80')  # the attention check ends within the hook call that starts it
     monkeypatch.setenv('POOLHOUSE_NONINTERACTIVE', '1')
     monkeypatch.setenv('POOLHOUSE_RUNTIME_ENSURE', 'off')
     return node
@@ -352,17 +356,15 @@ def done_posts(node):
     return [(e.sender, e.text) for e in entries if e.fields.get('subject') == 'done']
 
 
-def test_a_nested_subagent_is_a_child_of_its_spawner_and_stop_speaks_as_itself(board, tmp_path):
+def test_a_nested_subagent_is_a_child_of_its_spawner_and_its_turn_end_says_nothing(board, tmp_path):
     events = spawn_events(tmp_path, nested=True)
     first, second = start(board, events['child']), start(board, events['grandchild'])
     parents = {a.name: a.parent for a in board.session(board.lead).agents()}
     assert len({board.lead.name, first.name, second.name}) == 3
     assert parents[first.name] == board.lead.name and parents[second.name] == first.name
     assert hook('claude-subagent-stop', {**events['grandchild'], 'agent_transcript_path': ''}).returncode == 0
-    assert announcements(board) == []
-    posts = done_posts(board)
-    assert [name for name, _ in posts] == [second.name]
-    assert posts[0][1].startswith('done: finished')
+    assert announcements(board) == [] and done_posts(board) == []
+    assert {first.name, second.name} <= {a.name for a in board.session(board.lead).agents()}
 
 
 def test_subagents_and_their_children_are_listed_as_subagents(board, tmp_path):
@@ -379,7 +381,7 @@ def test_subagents_and_their_children_are_listed_as_subagents(board, tmp_path):
     assert {row['id']: row['session_kind'] for row in listed}[names[0]] == 'subagent'
 
 
-def test_a_subagent_that_stops_is_marked_done_with_its_branch_and_its_identity_ends(board, tmp_path):
+def test_a_turn_end_marks_a_subagent_neither_done_nor_ended(board, tmp_path):
     repository = tmp_path / 'repo'
     subprocess.run(['git', 'init', '-q', '-b', 'worker/topic', str(repository)], check=True)
     event = {'agent_type': 'branch-worker', 'agent_id': 'cccccc333', 'session_id': 'sess1', 'cwd': str(repository)}
@@ -387,15 +389,12 @@ def test_a_subagent_that_stops_is_marked_done_with_its_branch_and_its_identity_e
     for number in range(4):
         board.session(child).post('#announcements', 'milestone', f'noise {number}', subject='milestone')
     assert hook('claude-subagent-stop', event).returncode == 0
-    last = done_posts(board)[-1]
-    assert last[0] == child.name and 'on worker/topic in repo' in last[1]
-    assert child.name not in [a.name for a in board.session(board.lead).agents()]
-    assert child.name in [a.name for a in board.session(board.lead).agents(retired=True)]
-    with pytest.raises(board_session.Denied, match='token is not known'):
-        board.client.call('whoami', board.board, child.token)
+    assert done_posts(board) == []
+    assert child.name in [a.name for a in board.session(board.lead).agents()]
+    assert board.client.call('whoami', board.board, child.token)['name'] == child.name
 
 
-def test_a_handoff_the_subagent_posted_is_closed_when_it_stops_if_it_was_acked_or_answered(board, tmp_path):
+def test_a_handoff_a_subagent_posted_stays_owed_after_its_turn_ends_until_it_is_answered(board, tmp_path):
     repository = tmp_path / 'repo'
     subprocess.run(['git', 'init', '-q', '-b', 'worker/topic', str(repository)], check=True)
     event = {'agent_type': 'branch-worker', 'agent_id': 'cccccc333', 'session_id': 'sess1', 'cwd': str(repository)}
@@ -414,9 +413,9 @@ def test_a_handoff_the_subagent_posted_is_closed_when_it_stops_if_it_was_acked_o
     mail_cli.ack(argparse.Namespace(ref=acked), later(board, board.lead, HOUR))
     assert owed(board) == [acked, unseen], 'while the subagent lives, a read handoff is still owed and an answered one is not'
     assert hook('claude-subagent-stop', event).returncode == 0
-    assert owed(board) == [unseen], 'stopping closes the handoff that was acked and keeps the unread one'
+    assert owed(board) == [acked, unseen], 'a turn end closes no handoff'
     shown = run(board.lead.name, 'attention').stdout
-    assert f'[{unseen}] handoff from {child.name}' in shown and f'[{acked}]' not in shown and f'[{answered}]' not in shown
+    assert all(f'[{seq}] handoff from {child.name}' in shown for seq in (acked, unseen)) and f'[{answered}]' not in shown
 
 
 def test_lead_attention_hook_injects_once_per_interval_and_skips_subagents(board, monkeypatch):
@@ -443,3 +442,66 @@ def test_lead_attention_hook_is_silent_when_nothing_is_owed_or_the_node_cannot_s
     monkeypatch.setenv('POOLHOUSE_ATTENTION_EVERY_S', '0')
     failed = hook('claude-lead-attention', event)
     assert failed.returncode == 0 and failed.stdout == ''
+
+
+def stand_in(board, tmp_path, monkeypatch, body):
+    """Replace `poolhouse-workspace` with a script that gives a CANNED reply: it notes each call, then runs ``body``."""
+    notes = tmp_path / 'standin'
+    notes.mkdir()
+    (tmp_path / 'bin' / 'poolhouse-workspace').write_text(
+        f'#!{sys.executable}\n# CANNED reply: a stand-in for `poolhouse-workspace attention`.\n'
+        'import os, sys, time\nfrom pathlib import Path\n'
+        f'notes = Path({str(notes)!r})\n'
+        "checked = Path(os.environ['POOLHOUSE_HOOK_STATE'], 'attention', 'sess1').exists()\n"
+        "with (notes / 'asked').open('a') as log:\n    log.write(f'checked={checked}\\n')\n"
+        f'{body}\n')
+    return notes
+
+
+WAITS_FOR_GO = """end = time.monotonic() + 25
+while not (notes / 'go').exists() and time.monotonic() < end:
+    time.sleep(0.05)
+print('CANNED attention reply')"""
+
+
+def test_a_slow_attention_check_never_holds_the_prompt_and_is_shown_at_the_next_event(board, tmp_path, monkeypatch):
+    notes = stand_in(board, tmp_path, monkeypatch, WAITS_FOR_GO)
+    settings = json.loads((HOOKS.parents[1] / '.claude/settings.json').read_text())
+    limit = next(h['timeout'] for h in settings['hooks']['UserPromptSubmit'][0]['hooks']
+                 if h['command'].endswith('claude-lead-attention'))
+    monkeypatch.setenv('POOLHOUSE_ATTENTION_WAIT_S', '0.2')
+    event = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'sess1', 'prompt': 'hi'}
+    began = time.monotonic()
+    first = hook('claude-lead-attention', event)
+    assert first.returncode == 0 and first.stdout == '' and first.stderr == '', first.stdout + first.stderr
+    assert time.monotonic() - began < limit
+    assert hook('claude-lead-attention', event).stdout == '', 'the check is still running'
+    (notes / 'go').touch()
+    held = tmp_path / 'hookstate' / 'attention' / 'sess1.text'
+    end = time.monotonic() + 60
+    while not held.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    shown = json.loads(hook('claude-lead-attention', {**event, 'hook_event_name': 'PostToolUse'}).stdout)
+    assert shown['hookSpecificOutput'] == {'hookEventName': 'PostToolUse', 'additionalContext': 'CANNED attention reply'}
+    assert hook('claude-lead-attention', event).stdout == '', 'shown once'
+    assert (notes / 'asked').read_text() == 'checked=False\n', 'one check, recorded only once it has finished'
+
+
+def test_an_attention_check_that_was_ended_runs_again_once_its_mark_is_old(board, tmp_path, monkeypatch):
+    notes = stand_in(board, tmp_path, monkeypatch, "print('CANNED attention reply')")
+    event = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'sess1', 'prompt': 'hi'}
+    mark = tmp_path / 'hookstate' / 'attention' / 'sess1.running'
+    mark.parent.mkdir(parents=True)
+    mark.touch()
+    assert hook('claude-lead-attention', event).stdout == '' and not (notes / 'asked').exists(), 'one is running'
+    os.utime(mark, (time.time() - HOUR, time.time() - HOUR))
+    assert 'CANNED attention reply' in hook('claude-lead-attention', event).stdout
+
+
+def test_an_attention_check_the_board_did_not_answer_runs_again_soon(board, tmp_path, monkeypatch):
+    stand_in(board, tmp_path, monkeypatch, 'raise SystemExit(1)')
+    event = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'sess1', 'prompt': 'hi'}
+    done = hook('claude-lead-attention', event)
+    assert done.returncode == 0 and done.stdout == ''
+    checked = float((tmp_path / 'hookstate' / 'attention' / 'sess1').read_text())
+    assert time.time() - checked > 500, 'due again after a minute, not after the whole ten-minute interval'

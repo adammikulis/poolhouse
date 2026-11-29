@@ -8,6 +8,16 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(5);
 const RESPONSE_BYTES: u64 = 64 * 1024;
 const RECORD_VERSION: u64 = 1;
+/// Environment variables whose presence means an agent started this process: `poolhouse.caller.AGENT_MARKERS`,
+/// under each of which tests/test_native_launch_ticket.py runs the window.
+const AGENT_MARKERS: [&str; 6] = [
+    "CLAUDECODE",
+    "POOLHOUSE_AGENT",
+    "POOLHOUSE_NONINTERACTIVE",
+    "CODEX_THREAD_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "POOLHOUSE_SESSION_ID",
+];
 
 #[cfg(test)]
 #[path = "launch_tests.rs"]
@@ -23,7 +33,13 @@ pub fn page_url(root: &Path, port: u16) -> String {
     }
 }
 
+/// A ticket for a page session, which makes its holder the owner of this device's Poolhouse: the app asks
+/// for one only here, and never when an agent started it.
 pub(crate) fn session_ticket(root: &Path, port: u16) -> Option<String> {
+    if let Some(marker) = AGENT_MARKERS.iter().find(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) {
+        eprintln!("poolhouse: no sign-in ticket for a window an agent started ({marker} is set)");
+        return None;
+    }
     ticket_from(&exchange(port, &native_secret(root, port)?)?)
 }
 

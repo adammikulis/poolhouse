@@ -6,14 +6,24 @@ from __future__ import annotations
 import json
 import os
 
+import hook_python
 import tree_watch
 import workspace_hook
 
 
+def line_only() -> None:
+    """What the hook does without the package's dependencies: give each shell of the session the line that names its caller."""
+    event = workspace_hook.event("SessionStart")
+    if event is not None:
+        workspace_hook.persist_line(event)
+
+
 def main() -> int:
+    hook_python.ensure("SessionStart", line_only)
     event = workspace_hook.event("SessionStart")
     if event is None:
         return 0
+    workspace_hook.persist_line(event)   # before anything imports the package, which an older Python cannot
     workspace_hook.bind_harness(event, "SessionStart")
     environment = workspace_hook.session_environment(event, "SessionStart")
     if environment is None:
@@ -24,7 +34,7 @@ def main() -> int:
     if not event.get("agent_id") and not workspace_hook.name_session(
             environment, model if isinstance(model, str) else "", event):
         return 0
-    workspace_hook.persist_session(environment)
+    workspace_hook.persist_session(environment, event)
     command = ["poolhouse-workspace", "whoami"]
     if isinstance(model, str) and model and len(model) <= 256 and model.isprintable():
         command.extend(["--model", model])

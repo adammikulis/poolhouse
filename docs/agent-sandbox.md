@@ -3,8 +3,8 @@
 Status: prepared 2026-10-08; installed enforcement is unverified. The owner decided agents run under an operating
 system sandbox. This document is the target profile for each harness, what each option closes,
 how our workflows behave under it, and the order in which the owner checks it. Machine settings are
-a person's (AGENTS.md section 1): an agent runs `scripts/agent-sandbox prepare`, and the person
-installs what it staged.
+never written by Poolhouse: `scripts/agent-sandbox prepare` stages the profiles in Poolhouse's own state
+folder and installs nothing.
 
 Every claim about sandbox behaviour is **PREDICTED** unless marked **VERIFIED**. The generated Codex configuration
 has no read-deny rules; the installed Claude Code and sandbox-runtime wrappers have not been verified. Path-based
@@ -87,10 +87,10 @@ The values come from `scripts/agent_sandbox_profile.py`; the file the person ins
 | Key | Value |
 |---|---|
 | `sandbox.enabled`, `failIfUnavailable` | `true` |
-| `sandbox.excludedCommands` | `poolhouse runtime ensure`, `poolhouse runtime rollback`, `poolhouse runtime restart-host`: the three deploy commands, guarded by the `runtime.deploy` authority gate (see the matrix) |
+| `sandbox.excludedCommands` | `poolhouse runtime ensure`, `poolhouse runtime rollback`, `poolhouse runtime restart-host`: the three deploy commands, which build only what admission allows once a source is recorded and write a `runtime.deploy` activity record; a `rollback` from an agent-started process needs a live lead session (see the matrix) |
 | `sandbox.allowUnsandboxedCommands`, `autoAllowBashIfSandboxed` | `false` |
 | `sandbox.filesystem.allowWrite` | every checkout from `git worktree list` (explicit paths: Linux does not expand wildcards), the primary `.git`, the scratch and temp directories, `~/.poolhouse/{workspace,logs,activity,requests,holds,hook-diagnostics}` and the broker, server and lock files, `~/.cache/{dev-test-slots,test-reuse-sandbox,test-cargo-sandbox,poolhouse,huggingface,pip,ms-playwright}` (`test-reuse-sandbox` holds the stored passes of the sandbox's test runs and `test-cargo-sandbox` its Rust build folder and node binary; the owner's `~/.cache/test-reuse` and `~/.cache/test-cargo` are not listed, so a sandboxed command cannot write what the owner's runs and the task evidence read and run) |
-| `sandbox.filesystem.denyWrite` | per checkout `scripts/hooks`, `.claude`, `.mcp.json`, `.githooks`, `.git/config`, `.git/hooks`; in the primary `.git`: `config`, `hooks`, `info`, `worktrees/*/config.worktree`, `worktrees/*/hooks`; `~/.claude`, `~/.codex`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, shell rc files, `~/.pyenv/{versions,shims}`, `~/.local/bin`, `~/Library/LaunchAgents` (macOS) or the systemd user and autostart directories (Linux); under `~/.poolhouse`: `runtimes`, `keystore`, `hooks`, `gate`, `guard`, `machine-id`, `wired-limit.json`, `node/client`, `node/person`, `node/hook-credentials`, and in `workspace` the local-agents |
+| `sandbox.filesystem.denyWrite` | per checkout `scripts/hooks`, `.claude`, `.mcp.json`, `.githooks`, `.git/config`, `.git/hooks`; in the primary `.git`: `config`, `hooks`, `info`, `worktrees/*/config.worktree`, `worktrees/*/hooks`; `~/.claude`, `~/.codex`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, shell rc files, `~/.pyenv/{versions,shims}`, `~/.local/bin`, `~/Library/LaunchAgents` (macOS) or the systemd user and autostart directories (Linux); under `~/.poolhouse`: `runtimes`, `keystore`, `hooks`, `gate`, `guard`, `machine-id`, `node/client`, `node/person`, `node/hook-credentials`, and in `workspace` the local-agents |
 | `sandbox.filesystem.denyRead` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, browser profiles (Chrome, Firefox, Safari, Keychains, Cookies), and under `~/.poolhouse`: `node/client`, `node/person`, `node/hook-credentials`, `hooks`, `workspace/local-agents`, `keystore`, `server-keys.json`, `pool.key.old`, `pool.json`, `credentials.*`, `onboard` |
 | `sandbox.filesystem.allowRead` | none |
 | `sandbox.network.allowedDomains` | `huggingface.co`, `*.huggingface.co`, `hf.co`, `*.hf.co` (hub, CDN, LFS and xet hosts), `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com`, `pypi.org`, `files.pythonhosted.org`, `127.0.0.1:8770` |
@@ -166,10 +166,15 @@ fragment can register as the person, and on a computer with no prompt of the sys
 approve it" (a computer with such a prompt asks for a password or a fingerprint, which the file does not give). The fragment's `[shell_environment_policy.set]` table carries the same
 `DEV_TEST_REUSE_DIR` and `DEV_TEST_CARGO_DIR`.
 
-## Local-model harness: sandbox-runtime
+## Local-model harness
 
-`poolhouse-agent` and `poolhouse-chat` run as one process that also reads files and starts
-commands. Wrap the whole process:
+`poolhouse-claude`, `poolhouse-codex`, `poolhouse-pi`, the chat coding dialog and native tasks need no wrapper and no setting of yours: each
+launch builds its own confinement (`docs/design-isolated-launcher.md`) and refuses with one sentence where the computer cannot. What follows is for
+`poolhouse-agent` and `poolhouse-chat`, which run as one process that also reads files and starts commands, and for your own sessions.
+
+### sandbox-runtime for `poolhouse-agent` and `poolhouse-chat`
+
+Wrap the whole process:
 
 ```
 srt --settings "/Library/Application Support/ClaudeCode/srt-settings.json" -- poolhouse-agent ...
@@ -201,7 +206,7 @@ VERIFIED from an agent; each sandboxed result is PREDICTED until the owner's ste
 | `poolhouse-serve up/down`, a model server on a loopback port | the lease and a server started by the broker run outside the agent's sandbox; the agent's client connects to its port, which needs `allowLocalBinding` (macOS) or the port in `allowedDomains` (Linux) | PREDICTED | list the server port |
 | GPU work (Metal) from an agent command | an agent does not start model servers by hand; the broker does | PREDICTED | none |
 | pip through `poolhouse.net.packages` | reaches `pypi.org`, `files.pythonhosted.org`; installs only into a venv inside a checkout | PREDICTED | venv paths are under the checkout |
-| `poolhouse runtime ensure`, `rollback`, `restart-host` | write `~/.poolhouse/runtimes` and the pyenv launchers, which the sandbox denies, so the staged settings list these three commands in `sandbox.excludedCommands` and they run outside it. The guard is the `runtime.deploy` authority gate, checked in the command: an agent passes only while the owner has delegated it (Dev), is refused while it is the person's (Prod, or after `poolhouse-workspace authority set person runtime.deploy`), and every pass or refusal is a `runtime.deploy` activity record naming the agent. Only these exact commands are excluded; `--allow-unmerged` and another repository stay a person's | PREDICTED (excluded-command matching of compound commands is unverified; a harness wrapped by sandbox-runtime cannot exclude commands and leaves the deploy to a person) | none |
+| `poolhouse runtime ensure`, `rollback`, `restart-host` | write `~/.poolhouse/runtimes` and the pyenv launchers, which the sandbox denies, so the staged settings list these three commands in `sandbox.excludedCommands` and they run outside it. No authority gate stands in front of `ensure` of a published tip or `restart-host`, and a `rollback` from an agent-started process needs a live lead session the node authenticates instead of a gate: what they build is decided by admission (a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies), and every run or refusal is a `runtime.deploy` activity record naming the caller. Once a source is recorded they build code a push already deploys, outside the sandbox; before one is recorded, `ensure --checkout PATH` builds the repository the caller names, outside the sandbox, and a held gate does not stop it (docs/runtime-deploy-attack.md, "First use"). Only these exact commands are excluded; `--allow-unmerged` needs an exact independent approval, and once a source is recorded a process an agent started cannot name another repository | PREDICTED (excluded-command matching of compound commands is unverified; a harness wrapped by sandbox-runtime cannot exclude commands and leaves the deploy to a person) | none |
 | `packaging/build.py` | writes `dist/` and `.build-venv` inside the checkout, installs from PyPI | PREDICTED | none |
 | playwright browsers | the browser binary in `~/.cache/ms-playwright` is readable; launching a headed window is not blocked by Seatbelt on the profile, but loopback servers need `allowLocalBinding` | PREDICTED | run headless; list the cache directory |
 | the pool board client (`127.0.0.1:8770`, TLS) | works: the entry is in `allowedDomains` | PREDICTED | |
@@ -209,20 +214,18 @@ VERIFIED from an agent; each sandboxed result is PREDICTED until the owner's ste
 | hooks reading the transcript (`~/.claude/projects`) | unaffected: hooks run unsandboxed | PREDICTED (documented behaviour) | |
 | Agent writes `~/.claude/projects/...` | refused | PREDICTED | |
 
-## Acceptance steps for the owner
+## Acceptance steps
 
-Do these at your own terminal, in order. Steps 1 to 3 run no sandbox.
+Poolhouse writes no harness's settings, user-wide (`~/.claude`, `~/.codex`) or machine-wide (`/etc`, `/Library`), and prints no
+command that would. `prepare` writes only `<state>/agent-sandbox/staging`. Where this document names a managed or installed file, that
+profile is not delivered by anything here; passing the staged file to one launched session is not built and unverified.
 
-1. `scripts/agent-sandbox prepare` in the primary checkout. Expect the staged directory, three
-   file lines with 12-character digests, and one `sudo sh -c '...'` line.
+1. `scripts/agent-sandbox prepare` in the primary checkout. Expect the staged directory and three
+   file lines with 12-character digests.
 2. Read `~/.poolhouse/agent-sandbox/staging/claude-managed-settings.json`. Expect
    `allowUnsandboxedCommands: false` and the worktree paths you use.
-3. Run the printed `sudo` line. Expect `claude-managed-settings.json: OK` (and two more `OK`),
-   no other output.
-4. `scripts/agent-sandbox status`. Expect three `match` lines under `staged for device ...`.
-5. Start `claude` in the primary checkout, run `/sandbox`. Expect the sandbox on and shown as
-   admin-required (settings from managed policy).
-6. In that session ask for `scripts/agent-sandbox probe` (a Bash call). Expect every line `PASS`
+3. `scripts/agent-sandbox status`. Expect the same three file lines under `staged for device ...`.
+4. In a session running under that profile, ask for `scripts/agent-sandbox probe` (a Bash call). Expect every line `PASS`
    and `the checks passed` only when every required check ran and passed. A `FAIL`, `SKIP`,
    missing check or inconclusive check cannot establish confinement; use an unsandboxed control to distinguish a
    sandbox denial from ordinary filesystem permissions.

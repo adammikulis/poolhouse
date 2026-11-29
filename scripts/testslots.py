@@ -9,6 +9,7 @@ import os
 import secrets
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -20,7 +21,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import testqueue
 import testslots_policy as policy
 
+from poolhouse import files
 from poolhouse.lock import release, take
+
+
+def _load(path: Path):
+    """The JSON at ``path``, read so that a writer replacing the file is not refused on Windows (`files.reading`)."""
+    with files.reading(path) as handle:
+        return json.load(handle)
+
 
 HEAVY_MODULES = frozenset({
     "test_serve_real_llama", "test_sentinel_real_model", "test_sentinel_wiring_serve",
@@ -30,7 +39,7 @@ HEAVY_MODULES = frozenset({
     "test_graph_store_scale", "test_real_model_uses", "test_redteam_judge_real", "test_redteam_loop",
     "test_redteam_pyrit", "test_sandbox_gpu", "test_serve_llamacpp_real",
     "test_agent_real_model", "test_rbmk_app", "test_rbmk_engine_real", "test_rbmk_room", "test_rbmk_web",
-    "test_redteam_lab_home", "test_redteam_sentinel_model", "test_serve_fit_real",
+    "test_redteam_lab_home", "test_redteam_sentinel_model", "test_serve_fit_real", "test_guard_native",
 })
 """Test modules that take a heavy lane (a real model server, a benchmark, a fleet daemon); every real_model module is in it."""
 
@@ -51,6 +60,9 @@ class WaitExpired(TimeoutError):
 
 EXPORT_LEASE = contextvars.ContextVar("export_test_lease", default=True)
 CHECK_CANCELLED = contextvars.ContextVar("check_test_cancelled", default=lambda: None)
+NOT_STARTED_STATUS = 75
+RUN_AGE = contextvars.ContextVar("test_run_age", default=None)
+"""The `RunAge` of the run the caller's leases belong to, or None for a lease on its own; set by `aging`."""
 
 def slots_dir() -> Path:
     d = Path(os.environ.get("DEV_TEST_SLOTS_DIR") or Path.home() / ".cache" / "dev-test-slots")
@@ -178,6 +190,7 @@ def _publish(path: Path, record: dict) -> int:
     try:
         if sys.platform == "win32":
             os.close(fd)
+            fd = -1     # closed: a failure below must not close the number again, which may be another file's by then
             fd = _delete_shared_descriptor(Path(name))
         if not take(fd):
             raise RuntimeError("testslots: unpublished lease already locked")
@@ -187,7 +200,8 @@ def _publish(path: Path, record: dict) -> int:
         Path(name).replace(path)
         return fd
     except BaseException:
-        os.close(fd)
+        if fd >= 0:
+            os.close(fd)
         raise
     finally:
         Path(name).unlink(missing_ok=True)
@@ -208,7 +222,7 @@ def _record(path: Path, wall: float) -> dict | None:
     if cached is not None and cached[0] == signature:
         return cached[1]
     try:
-        data = json.loads(path.read_text())
+        data = _load(path)
     except (OSError, ValueError):
         return None
     if wall - stat.st_mtime >= STABLE_S and isinstance(data, dict):
@@ -281,7 +295,7 @@ def _reject_nested() -> None:
         try:
             descriptor = json.loads(inherited)
             inherited_path = Path(descriptor["path"])
-            record = json.loads(inherited_path.read_text())
+            record = _load(inherited_path)
             if (inherited_path.parent.resolve() == slots_dir().resolve()
                     and record.get("token") == descriptor["token"] and _alive(inherited_path)):
                 raise RuntimeError("testslots: nested CPU run inside a live test lease; run it after releasing the parent permit")
@@ -376,6 +390,31 @@ def _agent_from_env() -> dict[str, str]:
     return {k: str(data[k]) for k in ("id", "parent", "job") if isinstance(data, dict) and data.get(k)}
 
 
+@dataclass
+class RunAge:
+    """The seconds one run has waited for workers, shared by all its requests.
+
+    A request's age at its grant is what the run had waited when the request was made plus the request's own wait. The run
+    keeps the greatest, so requests that wait side by side are counted once."""
+
+    waited: float = 0.0
+    guard: threading.Lock = field(default_factory=threading.Lock)
+
+    def reach(self, seconds: float) -> None:
+        with self.guard:
+            self.waited = max(self.waited, seconds)
+
+
+@contextlib.contextmanager
+def aging(run: RunAge | None = None) -> Iterator[None]:
+    """Make the leases taken inside belong to one run (``run``, or a new one): each starts as old as the run and ages it."""
+    token = RUN_AGE.set(run or RunAge())
+    try:
+        yield
+    finally:
+        RUN_AGE.reset(token)
+
+
 def _request(want: int, minimum: int | None, label: str, run_class: str) -> tuple[int, int, dict]:
     """The clamped worker range of a lease request and the record that publishes it."""
     auto = int(want) <= 0
@@ -387,7 +426,17 @@ def _request(want: int, minimum: int | None, label: str, run_class: str) -> tupl
     record = {"label": label, "pid": os.getpid(), "want": want, "minimum": minimum, "granted": 0, "since": time.time(),
               "version": policy.VERSION, "class": run_class, "estimate": _env_estimate(), "token": secrets.token_hex(24),
               "agent": _agent_from_env()}
+    run = RUN_AGE.get()
+    record["run_waited"] = 0.0 if run is None else run.waited
+    record["estimate"] = policy.carried(record, record["run_waited"])
     return want, minimum, record
+
+
+def _granted(record: dict, workers: int, waited: float) -> Lease:
+    """The lease of a granted request; its run, if it has one, is now as old as the request."""
+    if run := RUN_AGE.get():
+        run.reach(record["run_waited"] + waited)
+    return Lease(workers, waited)
 
 
 @dataclass
@@ -447,8 +496,8 @@ def _write_allocation(d: Path, plan: Plan) -> None:
     document = {"cap": plan.cap, "used": plan.used, "queued": len(plan.waiting),
                 "order": [[slot.path.name, slot.data.get("label")] for slot in plan.waiting[:40]]}
     temporary = d / f".{ALLOCATION}.{os.getpid()}.tmp"
-    temporary.write_text(json.dumps(document))
-    temporary.replace(d / ALLOCATION)
+    temporary.write_text(json.dumps(document))   # not `files.write_text`: its mkstemp may be handed a lock descriptor's number just closed
+    files.promote(temporary, d / ALLOCATION)
 
 
 def _pass(d: Path, cap: int) -> Plan:
@@ -470,7 +519,7 @@ def _stale(d: Path, slack: float) -> bool:
 def _saturated(d: Path) -> bool:
     """Whether a recent admission pass left every worker in use, so a request that has just arrived cannot be granted yet."""
     try:
-        document = json.loads((d / ALLOCATION).read_text())
+        document = _load(d / ALLOCATION)
         return document["used"] >= document["cap"] and not _stale(d, 0.0)
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -479,7 +528,7 @@ def _saturated(d: Path) -> bool:
 def _own(path: Path) -> tuple[int, bool] | None:
     """The workers granted to the record at ``path`` and whether it is near the front, or None when it cannot be read."""
     try:
-        data = json.loads(path.read_text())
+        data = _load(path)
         return int(data["granted"]), bool(data.get("front"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -488,7 +537,7 @@ def _own(path: Path) -> tuple[int, bool] | None:
 def _view(d: Path, name: str) -> tuple[int, list]:
     """The workers in use and the labels of the requests ahead of the one in ``name``, from the last admission pass."""
     try:
-        document = json.loads((d / ALLOCATION).read_text())
+        document = _load(d / ALLOCATION)
         order = document["order"]
         place = next((i for i, (found, _) in enumerate(order) if found == name), None)
         return int(document["used"]), [label for _, label in (order if place is None else order[:place])]
@@ -608,7 +657,7 @@ def lease(want: int, minimum: int | None = None, label: str = "tests", say=lambd
                     f"{len(ahead)} run(s) ahead{': ' + ', '.join(map(str, ahead)) if ahead else ''}")
             time.sleep(FAST_S if owned is not None and owned[1] else SLOW_S)
         with _lease_environment(path, me["token"]):
-            yield Lease(granted, time.monotonic() - t0)
+            yield _granted(me, granted, time.monotonic() - t0)
     finally:
         _release(d, path, held.fd)
 

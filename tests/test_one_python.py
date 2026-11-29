@@ -48,9 +48,10 @@ def test_ruff_targets_the_oldest_supported_release():
 
 
 def test_the_shell_installer_looks_for_that_python_and_no_other():
-    assert re.search(rf'^PYTHON="{re.escape(PYTHON)}"$', SH, re.M)
-    assert 'python$PYTHON' in SH
-    assert not re.search(r"python3\.\d+", SH), "a version spelled out beside $PYTHON"
+    assert re.search(rf'^PYTHON_VERSION="{re.escape(PYTHON)}"$', SH, re.M)
+    assert 'python$PYTHON_VERSION' in SH
+    assert not re.search(r"^PYTHON=", SH, re.M), "a shell variable named PYTHON is read by the hooks the install triggers"
+    assert not re.search(r"python3\.\d+", SH), "a version spelled out beside $PYTHON_VERSION"
 
 
 def test_the_windows_installer_looks_for_that_python_and_no_other():

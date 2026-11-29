@@ -1238,6 +1238,36 @@ screen has the stop button without a grant. Removing a member ends its calls at 
 * Hard floors hold: one thing on the GPU at a time (the `gpu` lease), agents are never people, no `act_as_person`, no second GPU
   grant, and a model call cannot reach a person's credential.
 
+### 7.6.1 What another member can do on this device's daemon, as built
+
+* The daemon keeps its compute service bound to its node (`board.service_binding.Keeper`) while it listens beyond loopback, so the
+  other devices reach it at the certificate the node vouches for. A device in no pool binds nothing.
+* A member sees only its own jobs, transfers and files, and the `shared` folder the owner fills; `/slots` is cut to capacity numbers.
+* Nothing waits for an approval or an allow list: an invited member runs jobs, benchmarks and Studio nodes, pauses and reserves the
+  device, names a Hugging Face download source, a speech provider and a decision backend, and links public pictures into a model call.
+  A member admitted as `open` (no code, nobody's approval) is given no compute binding and no authorization. A remote binding carries
+  the compute key's own proof of possession.
+* Keys stay out of reach by a box, never by an approval. Everything another device runs (`POST /jobs`, `/bench`, a Studio node) starts in
+  the deny-by-default box of `isolation.member_jobs`: it reads the system's libraries, the interpreter, Poolhouse's code and what that
+  work was given (a job: the member's folder and `shared`; a node: its staged resources and the runtime), writes its own output folder
+  alone, uses the GPU, and has no network, no shared memory made outside it, no keychain service and no agent socket. It starts with
+  `-P`, in that output folder, which no upload writes. Where no box can be made (Windows today) no such work runs. Every process it
+  started ends with it. A queued member job is not started again after a restart.
+* A download another device asks for carries no Hugging Face token of this computer's.
+* Another device is listed and sent only files that begin as weights by their own header, held inside the model folder they are in, and
+  nothing under the daemon's files root. A request names a model by a name the device holds, never by a path.
+* A member's model call carries its media inside itself: a public web link is fetched here into the request (private, loopback and
+  link-local addresses are refused, and no credential is sent); a path is refused. A member is given no proof that a process is this
+  device's own daemon.
+* The daemon, which is not boxed, opens a member's files and a worker's result without following a link and writes nothing into `out`
+  but a new job's own folders. An upload or a fetch into `out` is refused however the folder is spelled (`./out`, `Out`).
+* The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no
+  other program here acts through it. First-run setup from another machine still needs the setup token (`--setup-from-lan`).
+* Not closed: a boxed benchmark or node has no network, so it reaches no model server or other device (`poolhouse.fleet.calibration`
+  finds no member); a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
+  per-member erase is not built); a member can pause the device, fill the disk with files or the processor with its jobs; a process forked
+  twice faster than the kernel reports it, or one of a job that runs across a daemon restart, can outlive its job, still boxed.
+
 ### 7.7 Routing goes only to devices that were really admitted
 
 A fake device (a Sybil enrolled through a member's rows, a cloned identity, an unreviewed open joiner, a removed device still

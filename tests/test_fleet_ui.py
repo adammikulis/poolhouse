@@ -82,14 +82,15 @@ class Serving:
         self.files.mkdir(parents=True)
         token = load_or_create_token(root)
         self.runner = JobRunner(root, self.files)
-        self.ui = UI(name=name, setup_token=setup_token, gated=False, pool=pool)
+        self.port = _free_port()
+        # its own port: the default is the installed daemon's, which a page here would otherwise ask
+        self.ui = UI(name=name, setup_token=setup_token, gated=False, pool=pool, member_port=self.port)
         self.ui.runner = self.runner
         self.ui.pool_actions = pool_actions  # what `poolhouse-traind` hands the daemon
         self.ui.settings = self.initial_settings()
         self.ui.settings_path = tmp_path / "settings.json"
         self.ui.settings.save(self.ui.settings_path)
         self.ui.report = lambda: {"cpus": 8, "accelerator": False}
-        self.port = _free_port()
         self.rows = arm(self)
         identity = tls.identity(tmp_path / "tls", name) if secure else None
         context = tls.server_context(identity) if identity else None
@@ -105,7 +106,7 @@ class Serving:
     def initial_settings():
         """Ordinary UI journeys start from an installation whose notice was acknowledged."""
         from poolhouse.fleet.settings import Settings
-        return Settings(experimental_notice_accepted=True)
+        return Settings()
 
     def ticket_session(self, **options):
         """Sign in the way the Poolhouse window does: spend a launch ticket this daemon minted."""

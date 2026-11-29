@@ -1,0 +1,22 @@
+title = "The node's start request takes a serving engine, such as strata"
+row = "Strata engine choice in the app"
+task = """
+The app starts a model through the node's `POST /serve` (src/poolhouse/fleet/api.py, `_post_serve`) and `Hosting.start` / `start_model`
+(src/poolhouse/fleet/serving.py), which always serve llama.cpp; `poolhouse-serve up --engine strata` is the only way to start Strata there. Let both
+take an engine. `ServeSettings` gains `engine: str = ""`. With an engine, `start_model` leases `ServerSpec(model=..., port=...,
+context=context * parallel, parallel=parallel, engine=engine)` and nothing of llama.cpp's: no `ensure_server`, draft head, projector, KV cache types
+or `estimate` / `verdict` check (the engine estimates and fits itself at the lease; a context of 0 stays 0), with `escalate=False`; `Hosting.start`
+skips `fitted_settings` and `fits_in` for it. The check that the selected model is unchanged and the release of an unused lease stay. A later
+llama.cpp start on the same `Hosting` must still get a manager made with `ensure_server(root)`. Without an engine, behaviour is unchanged. The
+request reads `engine` (a string, default empty) and answers 400 naming the engines there are (`poolhouse.serve.engines.ENGINES`) for another word.
+Change nothing else in api.py: not authentication, not other routes. The app's screens are not part of this card.
+
+Write tests/test_fleet_serve_engine.py first and watch it fail. It is plumbing only, say so in its docstring: a manager object that records the spec
+it is asked to lease and returns a lease with a port, no server, no Strata install and no network. Cover `start_model` and `Hosting.start`, with and
+without a context.
+"""
+read = ["src/poolhouse/fleet/serving.py:160-360", "src/poolhouse/fleet/api.py:60-90", "src/poolhouse/fleet/api.py:728-775", "src/poolhouse/serve/engines.py"]
+write = ["src/poolhouse/fleet/serving.py", "src/poolhouse/fleet/api.py", "tests/test_fleet_serve_engine.py"]
+creates = ["tests/test_fleet_serve_engine.py"]
+check = "scripts/test all tests/test_fleet_serve_engine.py tests/test_fleet_serve_context.py"
+memory = false

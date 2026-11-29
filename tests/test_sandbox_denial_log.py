@@ -90,7 +90,7 @@ def test_the_start_up_probes_of_a_shell_are_not_reported_beside_its_refusal(tmp_
 
 
 def test_a_stream_that_cannot_start_says_it_cannot_report(monkeypatch, caplog):
-    monkeypatch.setattr(denial_log, "LOG", "/nonexistent/log")
+    monkeypatch.setattr(denial_log, "stream_command", lambda: ["/nonexistent/log"])   # in a fenced run it is not `LOG` that starts
     stream = DenialLog()
     stream.watch("abc123")
     with caplog.at_level(logging.WARNING, logger="poolhouse.sandbox"):

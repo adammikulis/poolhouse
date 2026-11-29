@@ -1,11 +1,14 @@
 """The paths an agent's shell may not write (the guards, the hook settings, git's hooks and config, the harness record's
 code, the authority registry) or touch at all (the person folder and the session tokens), and the shell forms that
 reach them. Every refusal is automatic and immediate: it says why and what to do instead, and nothing waits for anyone.
+The person folder, the session tokens and the authority registry are protected everywhere; a caller that passes ``owns``
+(whether a path lies in Poolhouse's own repository) limits every other rule to that repository.
 Standard library only: the hook scripts load it by file through `worktreerules`."""
 
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import itertools
 import os
 import re
@@ -17,26 +20,20 @@ __all__ = ["TooComplex", "command_texts", "guarded", "holds_secret", "other_agen
            "tool_refusal", "without_heredocs"]
 
 GUARD_PATHS = (
-    r"src/poolhouse/workspace/harness_ancestry\.py",
-    r"scripts/hooks/(claude-harness-bind|harness-ancestry)",
-    r"scripts/(release-key|github-protection-apply|github-protection|agent-identity)", r"src/poolhouse/credentials/.*",
     r"\.git/(refs/remotes/.*|packed-refs)",
     r"\.git/(hooks(/.*)?|config(\.worktree)?|worktrees/[^/]+/config\.worktree)",
     r"\.gitconfig", r"\.config/git/(config|hooks(/.*)?)", r"\.poolhouse/(authority\.json|authority-audit\.jsonl)")
 GUARDS = re.compile(r"(^|/)(" + "|".join(GUARD_PATHS) + ")$", re.I)
+REGISTRY = re.compile(r"(^|/)" + GUARD_PATHS[-1] + "$", re.I)
 SECRETS = re.compile(r"(^|/)\.poolhouse/(person|node/client|node/person)(/|$)", re.I)
-HELD = tuple(tuple(path.split("/")) for path in (
-    "src/poolhouse/workspace/harness_ancestry.py", "scripts/hooks/harness-ancestry",
-    "scripts/hooks/claude-harness-bind", "scripts/release-key", "src/poolhouse/credentials/__init__.py",
-    ".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
-MENTION = re.compile(
-    r"claude-harness-bind|harness-ancestry|\.git/(hooks|config)"
-    r"|workspace/harness_ancestry|core\.hooksPath|\.gitconfig"
-    r"|\.poolhouse/(person|node/client|node/person|authority)", re.I)
+HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
+_spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
+mentions = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mentions)
 
 NATIVE_SESSION = frozenset({"POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"})
-"""The variables by which a harness names the main session a shell belongs to. The stamp takes them out of a subagent's shell, so
-a subagent that drops its own marker has no identity; a command that sets one would put the lead's back."""
+"""The variables by which a harness names the main session a shell belongs to. `scripts/hooks/shell_identity.py` takes them out of a
+subagent's shell, so a subagent that drops its own marker has no identity; a command that sets one would put the lead's back."""
 
 WRAPPERS = frozenset({"sudo", "doas", "command", "exec", "nohup", "time", "nice", "ionice", "env", "setsid", "caffeinate",
                       "stdbuf", "unbuffer", "builtin", "timeout", "xargs"})
@@ -66,7 +63,9 @@ READ_ONLY = frozenset({"wc", "grep", "egrep", "fgrep", "cat", "head", "tail", "l
 FETCHERS = {"curl": ("-o", "--output"), "wget": ("-O", "--output-document")}
 GIT_CONFIG = re.compile(r"^(core\.(hookspath|fsmonitor|sshcommand|askpass)|credential\..*helper|include(if\..*)?\.path)$", re.I)
 GIT_ENV = re.compile(r"^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|PARAMETERS)$")
-GIT_PATHS = frozenset({"checkout", "restore", "rm", "mv", "update-index", "clean"})
+GIT_PATHS = frozenset({"rm", "mv", "update-index", "clean"})
+"""The git commands that remove or redirect a guard. `checkout` and `restore` put a committed copy back, in a worktree whose hooks are not the
+ones that run; the primary checkout refuses them by its own rule (`worktreerules`)."""
 GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 WRITES_TO_A_FILE = re.compile(r"^(&?>>?|>\||&>>?)$")
 READS_A_FILE = re.compile(r"^(\d*<>?)$")
@@ -77,18 +76,19 @@ API_VALUES = frozenset({"-X", "--method", "-H", "--header", "-f", "-F", "--field
                         "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 API_BODY = ("-f", "-F", "--field", "--raw-field", "--input")
 ADMIN = re.compile(r"rulesets?|protection|secrets|variables|environments|collaborators|hooks|keys|invitations|merges"
-                   r"|git/refs|releases|actions|dispatches|workflows|teams|memberships|transfer|rename|branches|rules")
+                   r"|git/refs|releases|actions|dispatches|workflows|teams|memberships|transfer|rename|branches|rules|pulls/[^/]+/merge")
 GRAPHQL = re.compile(r"BranchProtectionRule|Ruleset|mergePullRequest|enablePullRequestAutoMerge|updateRepository"
                      r"|deleteRepository|updateRef|createRef|deleteRef|Secret", re.I)
 GH_BLOCKED: dict[str, frozenset[str] | None] = {
     "secret": None, "variable": None, "ruleset": None, "extension": None,
     "repo": frozenset({"edit", "delete", "rename", "archive", "transfer"}),
-    "workflow": frozenset({"run", "enable", "disable"}), "release": frozenset({"create", "delete", "edit", "upload"}),
+    "workflow": frozenset({"enable", "disable"}), "release": frozenset({"create", "delete", "edit", "upload"}),
     "auth": frozenset({"login", "logout", "refresh", "setup-git", "token", "switch"}),
     "alias": frozenset({"set", "import"}), "config": frozenset({"set"})}
+CHECK_WORKFLOWS = frozenset({"ci.yml", "redteam.yml", "audit.yml", "pool-check.yml", "release-dry-run.yml"})
+"""The workflows an agent may start by name: they only check. Any other can publish."""
 READERS = re.compile(r"read|get|list|search|view|find|stat|head|tail|cat|show|describe|query|fetch")
 DEPTH = 3
-SCRIPT_BYTES = 65536
 MOST_PATH = 4096
 MOST_COMMAND = 200_000
 MOST_EXPANSIONS = 256
@@ -132,32 +132,23 @@ def _holds_a_guard(path: str) -> bool:
     return False
 
 
-def file_guarded(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` is itself protected: a guard, a hook setting, git's hooks or config, the authority registry."""
-    if GUARDS.search(path):
+def file_guarded(path: str, environ: Mapping[str, str] | None = None, owns: Callable[[str], bool] | None = None) -> bool:
+    """Whether ``path`` is itself protected: the authority registry, or (where ``owns`` reaches) a guard, a hook setting,
+    git's hooks or config."""
+    if REGISTRY.search(path) or any(path.casefold() in (f"{root}/authority.json", f"{root}/authority-audit.jsonl")
+                                    for root in _roots(environ or os.environ)):
         return True
-    return any(path.casefold() in (f"{root}/authority.json", f"{root}/authority-audit.jsonl")
-               for root in _roots(environ or os.environ))
+    return bool(GUARDS.search(path)) and (owns is None or owns(path))
 
 
-def guarded(path: str, environ: Mapping[str, str] | None = None) -> bool:
+def guarded(path: str, environ: Mapping[str, str] | None = None, owns: Callable[[str], bool] | None = None) -> bool:
     """Whether a write to ``path`` (a file, or a folder holding one) is refused to an agent: the guards, settings, git's hooks."""
-    return file_guarded(path, environ) or _holds_a_guard(path)
+    return file_guarded(path, environ, owns) or (_holds_a_guard(path) and (owns is None or owns(path)))
 
 
 def _flatten(command: str) -> str:
-    """The command with each newline outside quotes turned into a `;`."""
-    out: list[str] = []
-    quote = ""
-    for char in command:
-        if char == "\n" and not quote:
-            char = ";"
-        elif quote and char == quote:
-            quote = ""
-        elif not quote and char in "'\"":
-            quote = char
-        out.append(char)
-    return "".join(out)
+    """The command without its comments and with each newline outside quotes turned into a `;`."""
+    return mentions.flatten(command)
 
 
 def _subshell(text: str, start: int) -> int:
@@ -191,7 +182,7 @@ def _heredocs(command: str) -> tuple[str, list[str]]:
     i = 0
     while i < len(lines):
         kept.append(lines[i])
-        opened = re.search(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", lines[i])
+        opened = re.search(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", mentions.flatten(lines[i]))
         if opened:
             body: list[str] = []
             i += 1
@@ -206,6 +197,7 @@ def _heredocs(command: str) -> tuple[str, list[str]]:
 def _words(text: str) -> list[str]:
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # `_flatten` took the comments out; a `#` left here is part of a word
     try:
         return list(lexer)
     except ValueError:
@@ -266,19 +258,29 @@ def _braces(word: str) -> list[str]:
             raise TooComplex(f"a word with more than {MOST_EXPANSIONS} brace expansions")
 
 
-def _script_text(path: Path) -> str:
+def _fits(name: str, pattern: str) -> bool:
+    """Whether the glob ``pattern`` matches ``name``, whatever the case of either."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")[:SCRIPT_BYTES] if path.is_file() else ""
-    except OSError:
-        return ""
+        return fnmatch.fnmatchcase(name.casefold(), pattern.casefold())
+    except re.error:  # before Python 3.10 a range that runs backwards (`[t-3]`) raises; later ones match no name with it
+        return False
+
+
+def native(path: str, windows: bool = os.name == "nt") -> str:
+    """``path`` with a POSIX-style drive (`/c/Users`) spelled as Windows spells it, since no Windows process can start in the other."""
+    found = re.match(r"/([a-zA-Z])(?=/|$)", path) if windows else None
+    return f"{found[1].upper()}:{path[2:] or '/'}" if found else path
 
 
 class Shell:
     """What the command line being read knows: the working folder, the variables set so far and what it may do."""
 
-    def __init__(self, here: Path, environ: Mapping[str, str], released: Callable[[str], str]) -> None:
-        self.here, self.environ, self.released = here, environ, released
-        self.variables: dict[str, str] = {}
+    def __init__(self, here: Path, environ: Mapping[str, str], released: Callable[[str], str], owns: Callable[[str], bool] | None) -> None:
+        self.here, self.environ, self.released, self.owns, self.variables = here, environ, released, owns, dict[str, str]()
+
+    def repository(self, moved: str = "") -> bool:
+        """Whether the repository's rules apply to a command run in the working folder (or in ``moved`` from it)."""
+        return self.owns is None or self.owns(str(self.here / self.home(moved)))
 
     def move(self, folder: str, physical: bool = False) -> None:
         """Change the working folder as `cd` does: a step up (`..`) is taken in the name by default and, with ``physical``
@@ -290,7 +292,7 @@ class Shell:
         """``word`` with a leading `~` and the variables set so far expanded."""
         known = {**self.environ, **self.variables}
         word = re.sub(r"\$\{?(\w+)\}?", lambda m: known.get(m.group(1), m.group(0)), word)
-        return known.get("HOME", "~") + word[1:] if word == "~" or word.startswith("~/") else word
+        return native(known.get("HOME", "~") + word[1:] if word == "~" or word.startswith("~/") else word)
 
     def paths(self, word: str) -> list[str]:
         """The absolute paths ``word`` names: variables, `~`, braces and globs expanded, links resolved through the deepest
@@ -309,11 +311,13 @@ class Shell:
         """The existing paths a glob ``pattern`` matches with their links resolved, and the guard files it would match if
         they existed."""
         anchor = Path(pattern).anchor
-        found = [str(p) for p in Path(anchor).glob(pattern[len(anchor):])] if anchor else []
+        try:
+            found = [str(p) for p in Path(anchor).glob(pattern[len(anchor):])] if anchor else []
+        except (ValueError, OSError, re.error):  # a pattern the matcher cannot take (`a**b`, `a[t-3]`) names no existing file
+            found = []
         roots = [self.here, *self.here.parents]
         guards = [os.path.normpath(root / "/".join(held)) for root in roots for held in HELD]
-        folded = pattern.casefold()
-        return [*found, *map(os.path.realpath, found), *(g for g in guards if fnmatch.fnmatchcase(g.casefold(), folded))]
+        return [*found, *map(os.path.realpath, found), *(g for g in guards if _fits(g, pattern))]
 
     def hits(self, words: list[str], test: Callable[[str], bool]) -> str:
         """The first of ``words`` that names a path for which ``test`` holds, else an empty string."""
@@ -322,19 +326,20 @@ class Shell:
     def guarded(self, words: list[str], deep: bool = False) -> str:
         """The first of ``words`` that names a guard (with ``deep``, also a folder holding one)."""
         test = guarded if deep else file_guarded
-        return self.hits(words, lambda p: test(p, self.environ))
+        return self.hits(words, lambda p: test(p, self.environ, self.owns))
 
     def landing(self, sources: list[str], dest: str) -> list[str]:
         """The files a copy of ``sources`` to ``dest`` writes: ``dest`` itself, or a file of each name inside a folder."""
         out: list[str] = []
         for place in self.paths(dest):
-            out += [f"{place}/{Path(s).name}" for s in sources] if Path(place).is_dir() else [place]
+            inside = os.path.lexists(place) and Path(place).is_dir()  # `lexists` is False for a name too long, which `is_dir` raises on
+            out += [f"{place}/{Path(s).name}" for s in sources] if inside else [place]
         return out
 
     def lands_on(self, sources: list[str], dests: list[str]) -> str:
         """The first guard file that a copy or move of ``sources`` to ``dests`` writes, else an empty string."""
         written = [p for dest in dests for p in self.landing(sources, dest)]
-        return next((p for p in written if file_guarded(p, self.environ)), "")
+        return next((p for p in written if file_guarded(p, self.environ, self.owns)), "")
 
 
 def _transfer(args: list[str]) -> tuple[list[str], list[str]]:
@@ -349,7 +354,7 @@ def _copy_hit(verb: str, args: list[str], shell: Shell) -> str:
     """The first file a cp, install, ln, mv or dd writes that is a guard, else an empty string."""
     if verb == "dd":
         written = [p for a in args if a.startswith("of=") for p in shell.paths(a[3:])]
-        return next((p for p in written if file_guarded(p, shell.environ)), "")
+        return next((p for p in written if file_guarded(p, shell.environ, shell.owns)), "")
     return shell.lands_on(*_transfer(args))
 
 
@@ -417,8 +422,7 @@ def _find_hit(args: list[str], shell: Shell) -> str:
     patterns = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-name", "-iname", "-path", "-ipath", "-wholename")]
     names = [Path("/".join(held)) for held in HELD]
     limited = bool(patterns) and not FIND_LOGIC.intersection(args)
-    could = not limited or any(fnmatch.fnmatchcase(text.casefold(), p.casefold())
-                               for p in patterns for n in names for text in (n.name, str(n), "./" + str(n)))
+    could = not limited or any(_fits(text, p) for p in patterns for n in names for text in (n.name, str(n), "./" + str(n)))
     return shell.guarded(_find_starts(args), deep=True) if could else ""
 
 
@@ -474,20 +478,6 @@ def _shell_code(args: list[str]) -> str:
     return ""
 
 
-def _code(verb: str, args: list[str], bodies: list[str], shell: Shell) -> str:
-    """Why interpreted code (inline, a heredoc or a script file) is refused: it names a guard, a secret or git's hooks."""
-    if verb not in INLINE and verb not in SHELLS and verb not in ("source", "."):
-        return ""
-    flag = INLINE.get(verb, "")
-    given = args[args.index(flag) + 1:][:1] if flag in args else []
-    texts = [*given, *bodies]
-    scripts = [a for a in args if not a.startswith("-")]
-    if scripts and not shell.guarded(scripts[:1]):
-        texts.append(_script_text(shell.here / scripts[0]))
-    found = next((m.group(0) for t in texts for m in [MENTION.search(t)] if m), "")
-    return f"code run from a shell names {found}: {REFUSED}; use the file tools for anything else." if found else ""
-
-
 def _first_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
     """``words`` without leading wrappers, their flags and assignments, and those assignments."""
     assigned: dict[str, str] = {}
@@ -504,11 +494,16 @@ def _first_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
 
 
 def _gh(args: list[str], shell: Shell) -> str:
-    verbs = [a for a in args if not a.startswith("-")]
+    verbs = [a for i, a in enumerate(args) if not a.startswith("-") and args[i - 1:i] not in (["-R"], ["--repo"])]
     head, rest = (verbs[0] if verbs else ""), verbs[1:2]
-    if head == "pr" and rest == ["merge"] and (why := shell.released(str(shell.here))):
-        return ("`gh pr merge` merges into a protected branch: refused to an agent until the commit has a standing independent "
-                f"land-review accept (`poolhouse-workspace land-review`) and the checkout is clean; {why}.")
+    skips = any(a.startswith("--admin") for a in args) and "`--admin` merges past the required checks, which no agent does"
+    if head == "pr" and rest == ["merge"] and (why := skips or shell.released(str(shell.here))):
+        return ("`gh pr merge` is refused to an agent: into the development branch run `gh pr merge N --merge --delete-branch "
+                "--match-head-commit SHA` (a leading `cd PATH &&` and redirects are fine); any other merge needs a `poolhouse-workspace "
+                f"land-review` accept and a clean checkout; {why}.")
+    if head == "workflow" and rest == ["run"] and not (verbs[2:] and verbs[2] in CHECK_WORKFLOWS):
+        return ("`gh workflow run` of anything but a workflow that checks is refused to an agent, since another can publish; name one "
+                f"before any flag ({', '.join(sorted(CHECK_WORKFLOWS))}).")
     blocked = GH_BLOCKED.get(head, frozenset({"-"}))
     if blocked is None or (rest and rest[0] in blocked):
         return (f"`gh {head}` changes how the repository is protected or who may act on it: refused to an agent; "
@@ -537,7 +532,7 @@ def _gh_api(args: list[str]) -> str:
                 "what should change.") if GRAPHQL.search(" ".join(args)) else ""
     writes = method in MUTATING or (body and not method)
     if writes and (ADMIN.search(endpoint) or re.fullmatch(r"repos/[^/]+/[^/]+/?", endpoint)):
-        return ("`gh api` writing to protection, secrets, releases or settings is refused to an agent; leave them as they are "
+        return ("`gh api` writing to protection, secrets, releases, settings or a merge is refused to an agent; leave them as they are "
                 "and say in the report what should change.")
     return ""
 
@@ -576,10 +571,7 @@ def _git_paths(args: list[str], shell: Shell) -> str:
     if sub not in GIT_PATHS:
         return ""
     plain = [a for a in rest if not a.startswith("-")]
-    before = rest[:rest.index("--")] if "--" in rest else plain
-    named = rest[rest.index("--") + 1:] if "--" in rest else (plain if sub in ("rm", "mv", "restore") else [])
-    from_a_commit = (sub == "checkout" and any(not a.startswith("-") for a in before)) or any(
-        a in ("-s", "--source") or a.startswith("--source=") for a in rest)
+    named = rest[rest.index("--") + 1:] if "--" in rest else (plain if sub in ("rm", "mv") else [])
     here = shell.here
     if moved:
         shell.move(moved)
@@ -587,7 +579,7 @@ def _git_paths(args: list[str], shell: Shell) -> str:
         if sub == "mv":
             found = shell.guarded(named[:-1], deep=True) or shell.lands_on(named[:-1], named[-1:])
         else:
-            found = shell.guarded(named, deep=sub == "rm" or from_a_commit)
+            found = shell.guarded(named, deep=sub == "rm")
     finally:
         shell.here = here
     return f"`git {sub}` would change {found}: {REFUSED}." if found else ""
@@ -595,7 +587,7 @@ def _git_paths(args: list[str], shell: Shell) -> str:
 
 def _fetch(words: list[str], shell: Shell) -> str:
     text = " ".join(words)
-    if "api.github.com" in text and re.search(r"-X\s*(PUT|POST|PATCH|DELETE)|--request\s+(PUT|POST|PATCH|DELETE)|\s-d\b|--data", text):
+    if shell.repository() and "api.github.com" in text and re.search(r"-X\s*(PUT|POST|PATCH|DELETE)|--request\s+(PUT|POST|PATCH|DELETE)|\s-d\b|--data", text):
         return ("writing to the GitHub API by hand skips the low-right identity the agents hold: refused to an agent; "
                 "push and publish through `scripts/agent-identity`.")
     return _writes(words[0].rsplit("/", 1)[-1], words[1:], shell)
@@ -620,34 +612,38 @@ class Reader:
 
     def __init__(self, shell: Shell) -> None:
         self.shell = shell
-        self.fed = False
+        self.fed = self.sent = self.clear = False
 
     def command(self, text: str, depth: int = 0, fed: bool = False) -> str:
         """Why ``text``, a command line, may not run; an empty string when it may. ``fed``: the names it prints go to another
-        command (it is the body of a substitution)."""
+        command (it is the body of a substitution). Where a line sends on what it prints, so does the code it runs (`sent`)."""
         text, bodies = _heredocs(text)
         if len(text) > MOST_COMMAND:
             raise TooComplex(f"a command of {len(text)} characters")
-        flat, subs = _substitutions(_flatten(text))
+        line = _flatten(text)
+        flat, subs = _substitutions(line)
         for inner in subs:
             if depth < DEPTH and (why := self.command(inner, depth + 1, fed=True)):
                 return why
-        commands = _commands(_words(flat))
-        before = self.fed
+        words = _words(flat)
+        commands = _commands(words)
+        before = self.fed, self.sent, self.clear
         self.fed = fed or any(word.rsplit("/", 1)[-1] == "xargs" for one in commands for word in one)
+        self.sent = self.sent or fed or mentions.diverts(line, words)
+        self.clear = mentions.clear(flat)
         try:
-            for words in commands:
-                if why := self.simple(words, bodies, depth):
+            for one in commands:
+                if why := self.simple(one, bodies, depth):
                     return why
         finally:
-            self.fed = before
+            self.fed, self.sent, self.clear = before
         return ""
 
     def simple(self, words: list[str], bodies: list[str], depth: int) -> str:
         """Why one command may not run: a redirection into a guard, a secret named, or a verb that writes one."""
         shell = self.shell
         words, written, read = _split_redirects(words)
-        if blocked := shell.hits(written, lambda p: guarded(p, shell.environ) or secret(p, shell.environ)):
+        if blocked := shell.hits(written, lambda p: guarded(p, shell.environ, shell.owns) or secret(p, shell.environ)):
             return f"a redirection would write {blocked}: {REFUSED}."
         if blocked := shell.hits(read, lambda p: secret(p, shell.environ)):
             return f"a redirection would read {blocked}, in the person folder or a session token: {NOT_READ}."
@@ -655,10 +651,11 @@ class Reader:
         if not rest:
             shell.variables.update(assigned)
             return ""
-        if any(GIT_ENV.match(name) for name in assigned):
+        if shell.repository() and any(GIT_ENV.match(name) for name in assigned):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
-        mentioned = shell.hits([a for a in rest if "=" not in a or "/" in a], lambda p: secret(p, shell.environ))
-        if mentioned and not self._message(rest, mentioned):
+        shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
+        opened = mentions.operands(rest, not self.sent, shells)
+        if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:]):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
@@ -680,9 +677,15 @@ class Reader:
         finally:
             shell.here = here
 
-    @staticmethod
-    def _message(rest: list[str], word: str) -> bool:
-        return any(a in ("-m", "--message") and rest[i + 1:i + 2] == [word] for i, a in enumerate(rest))
+    def inside(self, text: str, depth: int) -> str:
+        """Why shell code that a command hands a shell may not run; the folder it moves to and the variables it sets are its own."""
+        if depth >= DEPTH:
+            return f"shell code nested this deep names a protected path: {REFUSED}."
+        here, variables = self.shell.here, dict(self.shell.variables)
+        try:
+            return self.command(text, depth + 1)
+        finally:
+            self.shell.here, self.shell.variables = here, variables
 
     def verb(self, verb: str, rest: list[str], bodies: list[str], depth: int) -> str:
         """Why the command ``rest`` (its first word is ``verb``'s path) may not run."""
@@ -692,26 +695,29 @@ class Reader:
             if folder:
                 shell.move(folder, physical)
             return ""
-        if verb in SHELLS and (inner := _shell_code(args)) and depth < DEPTH:
-            return self.command(inner, depth + 1) or _code(verb, args, bodies, shell)
+        if verb in SHELLS and (inner := _shell_code(args)) and depth < DEPTH and (why := self.command(inner, depth + 1)):
+            return why
         if verb == "eval" and depth < DEPTH:
             return self.command(" ".join(args), depth + 1)
         if verb == "gh":
-            return _gh(args, shell)
+            return _gh(args, shell) if shell.repository() else ""
         if verb == "git":
-            return _git_config(args) or _git_paths(args, shell)
+            return (_git_config(args) if shell.repository(_git_sub(args)[2]) else "") or _git_paths(args, shell)
         if verb in FETCHERS or verb in ("http", "https", "xh"):
             return _fetch(rest, shell)
-        script = _script_text(shell.here / rest[0]) if "/" in rest[0] and not shell.guarded(rest[:1]) else ""
-        return _writes(verb, args, shell) or _code(verb, args, bodies, shell) or (
-            f"the script {rest[0]} names {m.group(0)}: {REFUSED}." if (m := MENTION.search(script)) else "")
+        if why := _writes(verb, args, shell):
+            return why
+        interpreters = {**INLINE, **dict.fromkeys((*SHELLS, "source", "."), "-c")}
+        why, named = mentions.reached(self, rest, bodies, interpreters, depth)
+        return why or (f"code run from a shell reaches {named}: {REFUSED}; use the file tools for anything else." if named else "")
 
 
-def refusal(command: str, cwd: str, released: Callable[[str], str], environ: Mapping[str, str] | None = None) -> str:
+def refusal(command: str, cwd: str, released: Callable[[str], str], environ: Mapping[str, str] | None = None,
+            owns: Callable[[str], bool] | None = None) -> str:
     """Why the shell ``command``, run from ``cwd``, may not run; an empty string when it may. A command past the bounds of
-    `MOST_COMMAND`, `MOST_EXPANSIONS` and `DEPTH` is refused, not read in part."""
+    `MOST_COMMAND`, `MOST_EXPANSIONS` and `DEPTH` is refused, not read in part. ``owns`` limits the repository's rules."""
     try:
-        return Reader(Shell(Path(cwd or Path.cwd()), environ or os.environ, released)).command(command)
+        return Reader(Shell(Path(cwd or Path.cwd()), environ or os.environ, released, owns)).command(command)
     except (TooComplex, RecursionError) as error:
         return f"the command {TOO_COMPLEX} ({error})."
 
@@ -853,9 +859,9 @@ def _reaches_secrets(text: str, here: Path, environ: Mapping[str, str]) -> bool:
 def tool_refusal(name: str, given: Mapping[str, object], *, cwd: str = "", environ: Mapping[str, str] | None = None,
                  subagent: bool = False) -> str:
     """Why the tool call ``name`` with input ``given`` is refused: it drives the owner's browser, runs code outside the shell
-    rules, stops a task from a subagent, or reaches the person folder or a guard; an empty string when it may run. A tool
-    nobody has listed is read by the shape of its input: a string under a key that names a path is a path it reaches. An
-    input nested past `MOST_DEPTH` is refused, not read in part."""
+    rules, or reaches the person folder or a guard; an empty string when it may run. A tool nobody has listed is read by the
+    shape of its input: a string under a key that names a path is a path it reaches. An input nested past `MOST_DEPTH` is
+    refused, not read in part."""
     try:
         return _tool_refusal(name, given, Path(cwd or Path.cwd()), environ or os.environ, subagent)
     except (TooComplex, RecursionError) as error:
@@ -869,8 +875,6 @@ def _tool_refusal(name: str, given: Mapping[str, object], here: Path, found: Map
         return "the owner's own browser is not driven by an agent: use a headless browser of your own."
     if name == "mcp__ide__executeCode":
         return "code run in the editor's kernel skips the shell rules: use Bash."
-    if name == "TaskStop":
-        return "only the main session stops a task." if subagent else ""
     keys = {"Read": ("file_path", "notebook_path"), "Glob": ("pattern", "path"), "Grep": ("path", "glob")}.get(name)
     writes = name.startswith("mcp__") and not READERS.search(name.rsplit("__", 1)[-1])
     if keys is not None:
