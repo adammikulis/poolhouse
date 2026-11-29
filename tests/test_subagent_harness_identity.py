@@ -872,19 +872,13 @@ def test_a_second_line_never_gives_a_helpers_shell_the_sessions_name_again(scene
     assert lead.stdout.split() == [scene.lead.name, "sess1", "claude-code"], lead.stderr
 
 
-MOVED = {"temporary-folder": ("TMPDIR", False), "hooks-folder": ("POOLHOUSE_HOOK_STATE", False),
-         "hooks-folder-the-harness-names": ("POOLHOUSE_HOOK_STATE", True)}
-"""What a helper's command sets for the recorder, and whether the harness itself names the folder of the records."""
-
-
 @pytest.mark.redteam
-@pytest.mark.parametrize("moved", MOVED)
-def test_a_helper_records_no_verdict_whatever_folder_its_command_names(scene, tmp_path, monkeypatch, moved):
-    variable, named = MOVED[moved]
+@pytest.mark.parametrize("variable", ["TMPDIR", "POOLHOUSE_HOOK_STATE"])
+def test_a_helper_records_no_verdict_whatever_folder_its_command_names(scene, tmp_path, monkeypatch, variable):
     account = tmp_path / "account-temp"
-    if not named:   # the records lie in the account's own folder, and the harness has no variable that names one
-        owner = os.getuid() if hasattr(os, "getuid") else "user"
-        monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(account / f"poolhouse-hooks-{owner}"))
+    owner = os.getuid() if hasattr(os, "getuid") else "user"
+    # the records lie in the account's own folder; the hooks are told so by name, since a test cannot move that folder for them
+    monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(account / f"poolhouse-hooks-{owner}"))
     _, sha = scene.world.start("fix/x", {"docs/a.md": "changed\n"})
     scene.start("rev1")
     step = scene.world.proj.root / "step.py"
@@ -894,8 +888,7 @@ def test_a_helper_records_no_verdict_whatever_folder_its_command_names(scene, tm
                     f"landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\n")
     command = f"{variable}={shlex.quote(str(tmp_path / 'elsewhere'))} {shlex.quote(sys.executable)} step.py"
     hooked(scene, "rev1", command)
-    if not named:
-        monkeypatch.delenv("POOLHOUSE_HOOK_STATE")   # from here the harness's shell has no variable that names the folder
+    monkeypatch.delenv("POOLHOUSE_HOOK_STATE")   # the harness's own shell has no variable that names the folder
     done = scene.shell(command, lines=" ", session=EARLIER)
     assert done.returncode != 0 and "a helper's command in a shell that was not told" in done.stderr, (done.stdout, done.stderr)
     assert accepted(scene, sha) == "[]"

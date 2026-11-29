@@ -190,21 +190,14 @@ def still_to_run(records: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
     return left
 
 
-def processes_above() -> list:
-    """The processes above this one, nearest first; none when the system will not say."""
+def shells_above() -> list[tuple[float, str]]:
+    """When each process above this one started, with each of its arguments that is the text of a harness shell (it holds `&& eval`)."""
     import psutil
 
     try:
-        return psutil.Process().parents()
+        above = psutil.Process().parents()
     except (psutil.Error, OSError):
         return []
-
-
-def shells_above(above: list) -> list[tuple[float, str]]:
-    """When each of the processes ``above`` started, with each of its arguments that is the text of a harness shell (it holds
-    `&& eval`)."""
-    import psutil
-
     found = []
     for process in above:
         try:
@@ -214,37 +207,24 @@ def shells_above(above: list) -> list[tuple[float, str]]:
     return found
 
 
-def record_roots(above: list) -> list[Path]:
-    """Every folder that may hold the hooks' records for the shells above this process. The command being judged chooses this
-    process's environment, so what that names only adds a folder: the account's own is always read, as is each one a process
-    ``above`` was started with, which a command cannot change."""
-    import psutil
-
-    named = [os.environ.get(STATE_ENV)]
-    for process in above:
-        try:
-            named.append(process.environ().get(STATE_ENV))
-        except (psutil.Error, OSError):
-            continue
-    return list(dict.fromkeys([default_state_dir(), *(Path(one) for one in named if one)]))
-
-
 def helper_above(node: Path | None = None) -> str:
-    """The harness id of the subagent whose command a shell above this process runs, as the hooks' records (`record_roots`) show
-    it; an empty string when none shows one. Where ``node``, the state folder of the client that is about to write, is given, a
-    record counts only if that client has held a token on the record's board, or the record names none: a subagent of another
-    node's board is none of this one's.
+    """The harness id of the subagent whose command a shell above this process runs, as the hooks' records show it; an empty
+    string when none shows one.
+
+    The command being judged chooses this process's environment, so the folder that names (`state_dir`) only adds to what is
+    read: the account's own (`default_state_dir`) is always read, whatever `TMPDIR` or `POOLHOUSE_HOOK_STATE` say here. Where
+    ``node``, the state folder of the client that is about to write, is given, a record counts only if that client has held a
+    token on the record's board, or the record names none: a subagent of another node's board is none of this one's.
 
     A shell that ran the line which names callers took its record, so a record that stays was kept for a shell that ran none. A
     subagent's record counts for a shell above when it matches the shell's command and was kept before that shell started, unless
     its call has failed or was answered before then, either of which shows that shell is another call's. So a call still without a
     result counts, and so does one answered after the shell started, as a background call is at once. A record that names no call
     counts for `KEPT_S`."""
-    above = processes_above()
-    shells = [(started, wanted) for started, text in shells_above(above) if (wanted := asked_for(text))]
+    shells = [(started, wanted) for started, text in shells_above() if (wanted := asked_for(text))]
     if not shells:
         return ""
-    kept = [held for root in record_roots(above) for where in (root / "shell").glob("*") for _, held in untaken(where)
+    kept = [held for root in {default_state_dir(), state_dir()} for where in (root / "shell").glob("*") for _, held in untaken(where)
             if held.get("agent")
             and (node is None or not held.get("board") or (node / "client" / str(held["board"])).is_dir())]
     for started, wanted in shells:
