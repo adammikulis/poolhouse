@@ -64,12 +64,29 @@ pub struct NetConfig {
     /// where the devices of a pool are processes of one machine (a test). Whatever forwards a connection to this listener calls from
     /// loopback, so it is false otherwise.
     pub loopback_is_segment: bool,
+    /// The ports tried in turn when another program holds ``listen``'s: a second node on one computer (Windows beside WSL, whose mirrored
+    /// networking shares the ports). The beacon advertises the port that was taken.
+    pub spare_ports: Vec<u16>,
+}
+
+/// A listener on ``listen``, else on the first of ``spare`` ports that is free when another program holds it.
+fn listen_on(listen: SocketAddr, spare: &[u16]) -> std::io::Result<TcpListener> {
+    let mut found = TcpListener::bind(listen);
+    for port in spare {
+        match &found {
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied) => {
+                found = TcpListener::bind(SocketAddr::new(listen.ip(), *port));
+            }
+            _ => break,
+        }
+    }
+    found
 }
 
 impl NetConfig {
     /// Listen on every interface on ``port`` with the default beacon on ``beacon_port``.
     pub fn standard(port: u16, beacon_port: u16) -> NetConfig {
-        NetConfig { listen: SocketAddr::from(([0, 0, 0, 0], port)), beacon: Some(BeaconConfig::multicast(beacon_port)), sync_every: Some(SYNC_EVERY), project: None, loopback_is_segment: false }
+        NetConfig { listen: SocketAddr::from(([0, 0, 0, 0], port)), beacon: Some(BeaconConfig::multicast(beacon_port)), sync_every: Some(SYNC_EVERY), project: None, loopback_is_segment: false, spare_ports: Vec::new() }
     }
 }
 
@@ -194,7 +211,7 @@ impl Net {
         let standing_of = node.clone();
         // Asked during a handshake, whose deadline is the peer's: the wait for the node's lock is not counted in it.
         let standing: StandingFn = Arc::new(move |fp| unhurried(|| tracked_node(&standing_of, Source::Peer)).map_or(Standing::Revoked, |n| n.members.standing(fp)));
-        let listener = TcpListener::bind(cfg.listen)?;
+        let listener = listen_on(cfg.listen, &cfg.spare_ports)?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let net = Arc::new(Net {
@@ -321,7 +338,7 @@ impl Net {
         json!({
             "beacon_sent": count(|s| &s.sent), "beacon_send_errors": count(|s| &s.send_errors), "beacon_heard": count(|s| &s.heard),
             "beacon_own": count(|s| &s.own), "beacon_rejected": count(|s| &s.rejected),
-            "beacon_last_send_error": text(|s| &s.last_send_error), "beacon_last_reject": text(|s| &s.last_reject),
+            "beacon_last_send_error": text(|s| &s.last_send_error), "beacon_last_reject": text(|s| &s.last_reject), "beacon_listen_error": text(|s| &s.listen_error),
             "nearby": if alone { self.nearby.list() } else { json!([]) },
         })
     }
@@ -948,7 +965,7 @@ mod activity_tests {
         let directory=tempfile::tempdir().unwrap();
         let node=Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
         let net=Net::start(node,NetConfig { listen:"127.0.0.1:0".parse().unwrap(),
-            beacon:None,sync_every:None,project:None,loopback_is_segment:false }).unwrap();
+            beacon:None,sync_every:None,project:None,loopback_is_segment:false,spare_ports:Vec::new() }).unwrap();
         Running { net, _directory:directory }
     }
     #[test]
