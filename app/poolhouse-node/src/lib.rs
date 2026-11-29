@@ -50,6 +50,8 @@ pub mod nearby;
 pub mod node;
 pub mod notes;
 pub mod owned_process;
+#[cfg(unix)]
+pub mod review_helper;
 pub mod notice;
 pub mod join_code;
 pub mod peer;

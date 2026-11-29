@@ -7,7 +7,7 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{Mutex, OnceLock};
 
 /// Complete inputs for one run; its three standard streams are private pipes.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Launch {
     pub program: OsString,
     pub args: Vec<OsString>,
