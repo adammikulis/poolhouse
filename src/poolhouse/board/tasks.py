@@ -72,6 +72,10 @@ class Tasks:
         """Take a queued task on an allocation made to this session; the task lease."""
         return dict(self._call("task_claim", task=ident, assign=allocation_id))
 
+    def event(self, envelope: dict[str, Any]) -> dict[str, Any]:
+        """Deliver a durable run event and return its receipt."""
+        return dict(self._call("task_event", **envelope))
+
     def heartbeat(self, ident: str) -> dict[str, Any]:
         """Renew the lease of the task this session is working."""
         return dict(self._call("task_beat", task=ident))

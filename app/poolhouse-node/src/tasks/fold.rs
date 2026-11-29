@@ -188,7 +188,7 @@ impl Board {
     fn submit(&mut self, e: &Entry) {
         let when = at(e);
         let Some(t) = self.get(e) else { return };
-        if t.state != WORKING || t.worker != e.sender {
+        if t.state != WORKING || t.worker != e.sender || !t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) {
             return;
         }
         let lease = t.lease.as_mut().map(|l| {
@@ -244,7 +244,7 @@ impl Board {
     fn block(&mut self, e: &Entry) {
         let when = at(e);
         let Some(t) = self.get(e) else { return };
-        if !matches!(t.state.as_str(), WORKING | REVIEW) {
+        if !matches!(t.state.as_str(), WORKING | REVIEW) || !t.lease.as_ref().is_some_and(|l| l.id == field(e, "lease")) {
             return;
         }
         (t.state, t.blocked_reason, t.blocked_kind, t.blocked_at, t.changed_at) = (BLOCKED.into(), field(e, "reason").into(), field(e, "kind").into(), Some(when), when);
@@ -258,7 +258,7 @@ impl Board {
         let when = at(e);
         let expired = e.fields.get("expired").and_then(Value::as_bool).unwrap_or(false);
         let Some(t) = self.get(e) else { return };
-        if t.state != if expired { WORKING } else { BLOCKED } {
+        if t.state != if expired { WORKING } else { BLOCKED } || !t.lease.as_ref().is_some_and(|l| l.id == field(e, "lease")) {
             return;
         }
         t.failures += u64::from(expired);
@@ -295,7 +295,7 @@ impl Board {
                         id: e.id.clone(), by: e.sender.clone(), at: when, worker: field(e, "worker").into(), lease: field(e, "lease").into(),
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
-                    "checkpoint" if t.state == WORKING && t.worker == e.sender => {
+                    "checkpoint" if t.state == WORKING && t.worker == e.sender && t.lease.as_ref().is_some_and(|l| l.active && l.id == field(e, "lease")) => {
                         let mut doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "lease_id": t.lease.as_ref().map(|l| l.id.clone())});
                         for key in ["summary", "progress", "commit", "environment"] {
                             if !field(e, key).is_empty() {
@@ -348,4 +348,35 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
         out.deadlines.insert(l.id.clone(), l.expires_ms);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod run_fencing_tests {
+    use super::*;
+
+    fn entry(id: &str, op: &str, fields: Value) -> Entry {
+        let mut fields = fields.as_object().unwrap().clone();
+        fields.insert("op".into(), json!(op));
+        Entry { id: id.into(), origin: "device".into(), seq: 1, hlc: (1, 0), kind: Kind::Task,
+                sender: "worker".into(), actor: "worker".into(), foreign: false, channel: "#tasks".into(), fields }
+    }
+
+    #[test]
+    fn old_attempt_cannot_checkpoint_or_submit_after_reassignment_to_same_worker() {
+        let mut board = Board { own: "device".into(), ..Board::default() };
+        board.apply(&entry("task", "create", json!({"title":"Work"})));
+        board.apply(&entry("assign-a", "assign", json!({"task":"task", "worker":"worker", "lease":"model", "model":"model"})));
+        board.apply(&entry("claim-a", "claim", json!({"task":"task", "assign":"assign-a", "lease":"old"})));
+        board.apply(&entry("recover", "ready", json!({"task":"task", "lease":"old", "expired":true, "reason":"expired"})));
+        board.apply(&entry("assign-b", "assign", json!({"task":"task", "worker":"worker", "lease":"model", "model":"model"})));
+        board.apply(&entry("claim-b", "claim", json!({"task":"task", "assign":"assign-b", "lease":"current"})));
+        board.apply(&entry("stale-checkpoint", "checkpoint", json!({"task":"task", "lease":"old", "summary":"stale"})));
+        board.apply(&entry("stale-block", "block", json!({"task":"task", "lease":"old", "reason":"stale", "kind":"failure"})));
+        board.apply(&entry("stale-ready", "ready", json!({"task":"task", "lease":"old", "expired":true, "reason":"stale"})));
+        board.apply(&entry("stale-submit", "submit", json!({"task":"task", "lease":"old", "artifacts":{}, "checks":[]})));
+        let task = board.find("task").unwrap();
+        assert_eq!(task.state, WORKING);
+        assert!(task.proposals.is_empty());
+        assert!(task.checkpoints.iter().all(|row| row["summary"] != "stale"));
+    }
 }
