@@ -18,12 +18,15 @@ def source(directory: Path, commit: str, base: str) -> str:
     """Return the change since base at a clean checkout of the requested commit."""
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, base)):
         raise ValueError("a review requires full base and head commits")
-    if git.run(['rev-parse', 'HEAD'], cwd=directory).stdout.strip() != commit:
+    if git.run(['--no-replace-objects', 'rev-parse', 'HEAD'], cwd=directory).stdout.strip() != commit:
         raise ValueError("the checkout does not hold the requested commit")
-    if git.run(['status', '--porcelain', '--untracked-files=all'], cwd=directory).stdout:
+    entries = git.run(['--no-replace-objects', 'ls-files', '-v', '-z'], cwd=directory).stdout.split('\0')
+    if any(row and (row[0].islower() or row[0] == 'S') for row in entries):
+        raise ValueError('the review checkout index hides tracked changes')
+    if git.run(['--no-replace-objects', 'status', '--porcelain', '--untracked-files=all', '--ignored=matching'], cwd=directory).stdout:
         raise ValueError("the review checkout must be clean")
-    git.run(['merge-base', '--is-ancestor', base, commit], cwd=directory)
-    return git.run(['diff', '--no-ext-diff', '--no-textconv', base, commit, '--'], cwd=directory).stdout
+    git.run(['--no-replace-objects', 'merge-base', '--is-ancestor', base, commit], cwd=directory)
+    return git.run(['--no-replace-objects', 'diff', '--no-ext-diff', '--no-textconv', base, commit, '--'], cwd=directory).stdout
 
 
 def run(request: dict) -> dict:

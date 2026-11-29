@@ -63,3 +63,19 @@ fn snapshot_materializes_borrowed_git_objects() {
     std::fs::rename(&origin, tmp.path().join("origin-moved")).unwrap();
     snapshot.verify().unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn snapshot_does_not_follow_a_replaced_storage_directory() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(&outside, state.join("review-snapshots")).unwrap();
+    let _ = ReviewSnapshot::create(&state, tmp.path(), &"a".repeat(40), &"b".repeat(40));
+    assert_eq!(std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+}

@@ -20,6 +20,11 @@ impl ReviewSnapshot {
         }
         let source = source.canonicalize()?;
         let parent = state.join("review-snapshots");
+        if let Ok(metadata) = std::fs::symlink_metadata(&parent) {
+            if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
+                return Err(Error::Denied("review snapshot storage is not a directory".into()));
+            }
+        }
         crate::sys::private_dir(&parent)?;
         let root = parent.join(crate::fsutil::random_hex(16)?);
         std::fs::create_dir(&root)?;
@@ -45,8 +50,13 @@ impl ReviewSnapshot {
         if head.trim() != self.head {
             return Err(Error::Denied("the review checkout changed its head".into()));
         }
+        let index = git(&self.root, &self.tree, &["ls-files".as_ref(), "-v".as_ref(), "-z".as_ref()])?;
+        if index.split('\0').any(|row| row.as_bytes().first().is_some_and(|flag| flag.is_ascii_lowercase() || *flag == b'S')) {
+            return Err(Error::Denied("the review checkout index hides tracked changes".into()));
+        }
         git(&self.root, &self.tree, &["merge-base".as_ref(), "--is-ancestor".as_ref(), self.base.as_ref(), self.head.as_ref()])?;
-        let status = git(&self.root, &self.tree, &["status".as_ref(), "--porcelain".as_ref(), "--untracked-files=all".as_ref()])?;
+        let status = git(&self.root, &self.tree, &["status".as_ref(), "--porcelain".as_ref(),
+            "--untracked-files=all".as_ref(), "--ignored=matching".as_ref()])?;
         if !status.is_empty() { return Err(Error::Denied("the review checkout changed".into())); }
         Ok(())
     }
@@ -63,7 +73,8 @@ fn git(home: &Path, at: &Path, args: &[&OsStr]) -> Result<String> {
         if key.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") { command.env_remove(key); }
     }
     command.env("HOME", home).env("USERPROFILE", home).env("XDG_CONFIG_HOME", home)
-        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "file");
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_ATTR_NOSYSTEM", "1").env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "file");
     let output = command.output()?;
     if !output.status.success() {
         return Err(Error::Invalid(format!("review snapshot git failed: {}", String::from_utf8_lossy(&output.stderr).trim())));
