@@ -15,8 +15,8 @@ is not restated here except where the detail adds to it; where the two meet, AGE
 - Every subagent prompt carries: "You are the subagent NAME, spawned by PARENT. Run workspace commands with
   `--agent NAME`." `poolhouse-workspace brief --agent NAME` prints the long form.
 - A main session's name is `agent-` plus the six-character suffix of its native session identity hash (for example
-  `agent-6e1a2f`). The SessionStart hook assigns it, registers the session on the node and exports it to its
-  commands, so a main session runs workspace commands as itself, with no `--agent`. A shared harness name is refused
+  `agent-6e1a2f`). The launcher or an authenticated workspace command registers the session on the node,
+  so a main session runs workspace commands as itself, with no hook or `--agent`. A shared harness name is refused
   with a message naming the session's own id. The lead is joined to the Poolhouse workspace under its own name
   (docs/workspace.md, "Session names").
 - Commands: `announce KIND TEXT`, `inbox`, `send TO KIND TEXT`, `thread SEQ`, `claim KIND KEY`, `who KIND KEY`.
