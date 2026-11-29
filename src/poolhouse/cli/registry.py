@@ -32,12 +32,13 @@ ROUTED: dict[str, str] = {
     "features": "poolhouse.features_cli:main",
     "test": "poolhouse.testfarm.cli:command",
     "test-devices": "poolhouse.testfarm.devices:command",
+    "review-worker": "poolhouse.review_worker:worker",
 }
 """``word`` -> ``module:attr`` for the commands that run as ``poolhouse <word>`` and have no ``poolhouse-<word>``.
 
 A console script of the same word is refused: a command is declared in one place."""
 
-INTERNAL = frozenset({"traind"})
+INTERNAL = frozenset({"traind", "review-worker"})
 """Commands ``poolhouse --list`` leaves out unless given ``--all``: a daemon, not something a person types."""
 
 

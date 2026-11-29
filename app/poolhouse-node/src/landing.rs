@@ -63,14 +63,14 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
     }
     match map.get("standing") {
         None => Ok(()),
-        Some(Value::Object(st)) if st.len() <= 3 && standing_fits(st) => Ok(()),
+        Some(Value::Object(st)) if st.len() <= 4 && standing_fits(st) => Ok(()),
         _ => bad("a stamped standing is the sender's name, model and model state"),
     }
 }
 
 /// Whether a stamped standing holds only short lines.
 fn standing_fits(st: &Map<String, Value>) -> bool {
-    st.iter().all(|(k, v)| matches!(k.as_str(), "name" | "model" | "model_state") && v.as_str().is_some_and(|t| t.len() <= 256 && is_line(t)))
+    st.iter().all(|(k, v)| matches!(k.as_str(), "name" | "model" | "model_state" | "relationship_epoch") && v.as_str().is_some_and(|t| t.len() <= 256 && is_line(t)))
 }
 
 fn field(e: &Entry, key: &str) -> String {
@@ -84,7 +84,7 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> &'a str {
 /// What the node knows of ``name`` now, stamped on the entry it writes: the name, the model and how far it is believed.
 fn stamp(node: &mut Node, board: &str, name: &str) -> Result<Value> {
     let ident = node.host(board)?.names.get(name).ok_or_else(|| Error::Denied("no such session".into()))?;
-    Ok(json!({"name": name, "model": ident.model, "model_state": ident.model_state}))
+    Ok(json!({"name": name, "model": ident.model, "model_state": ident.model_state, "relationship_epoch": ident.relationship_epoch}))
 }
 
 fn write(node: &mut Node, board: &str, actor: &str, body: Value) -> Result<Value> {
@@ -135,6 +135,9 @@ fn on_creator_side(node: &mut Node, board: &str, creators: &[String], name: &str
 
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
+    if node.host(board)?.names.get(&actor).is_none_or(|i| i.relationship_unknown) {
+        return Err(Error::Denied("independent review requires an established session relationship".into()));
+    }
     let (branch, sha, verdict) = (text(p, "branch"), text(p, "sha"), text(p, "verdict"));
     let body = json!({"ev": "review", "branch": branch, "sha": sha, "verdict": verdict, "standing": stamp(node, board, &actor)?});
     let creators = creators(node, board, branch, "")?;
@@ -165,8 +168,11 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
         }
     }
     let mut barred = Vec::new();
-    for by in last.keys() {
-        if on_creator_side(node, board, &creators, by)? {
+    for (by, entry) in &last {
+        let stamped = entry.fields.get("standing").and_then(|s| s.get("relationship_epoch")).and_then(Value::as_str);
+        if on_creator_side(node, board, &creators, by)? || node.host(board)?.names.get(by)
+            .is_none_or(|i| i.relationship_unknown || matches!(i.retired_reason.as_str(), "revoked" | "forged")
+                || stamped != Some(i.relationship_epoch.as_str())) {
             barred.push(by.clone());
         }
     }
@@ -182,7 +188,7 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
 fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("the token is not known".into()))?;
-    let top = node.host(board)?.names.get(&actor).is_some_and(|i| i.parent.is_empty());
+    let top = node.host(board)?.names.get(&actor).is_some_and(|i| i.parent.is_empty() && !i.relationship_unknown);
     let message = "only a session with no parent that holds the grant device_trust names the devices whose entries count";
     let fingerprint = text(p, "device");
     if !top || !crate::grants::holds(node, &holder, TRUST, &Scope::on(fingerprint))? {

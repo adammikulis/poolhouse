@@ -42,13 +42,13 @@ fn parent_of(node: &mut Node, board: &str, name: &str) -> Result<String> {
 
 /// Whether ``name`` stands in for the person: a session with no parent that holds the task authority grant. Nothing is spent.
 fn person(node: &mut Node, board: &str, name: &str) -> Result<bool> {
-    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired);
+    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired && !i.relationship_unknown);
     Ok(top && crate::grants::holds(node, &Holder { board: board.into(), name: name.into() }, super::AUTHORITY, &Scope::on(board))?)
 }
 
 /// Like `person`, for where the person's authority is what lets ``name`` through: the use of the grant on ``what`` is written to the board.
 fn exercised(node: &mut Node, board: &str, name: &str, what: &str) -> Result<bool> {
-    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired);
+    let top = node.host(board)?.names.get(name).is_some_and(|i| i.parent.is_empty() && !i.retired && !i.relationship_unknown);
     Ok(top && crate::grants::check(node, &Holder { board: board.into(), name: name.into() }, super::AUTHORITY, &Scope::on(what))?)
 }
 
@@ -119,6 +119,9 @@ fn eligible(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Re
 /// Whether ``who`` may judge the work of ``t`` under ``mode``: never its worker; the person, or any member in open
 /// mode, or a designated reviewer or the maker who is the worker's parent in strict mode.
 fn qualifies(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> Result<bool> {
+    if node.host(board)?.names.get(who).is_none_or(|i| i.relationship_unknown) {
+        return Ok(false);
+    }
     if node.host(board)?.names.line_of(who).contains(&t.worker) {
         return Ok(false);
     }

@@ -3,17 +3,9 @@ from __future__ import annotations
 
 import json
 from threading import RLock
-from typing import Protocol
 
 from poolhouse.graph import GraphStore
 from poolhouse.studio.packages import import_package
-
-
-class LibraryProvider(Protocol):
-    """Storage and discovery operations for inert workflow packages."""
-    def publish(self, package: dict) -> dict: ...
-    def get(self, package_id: str, version: str) -> dict | None: ...
-    def search(self, query: str = "", tags: list[str] | None = None) -> list[dict]: ...
 
 
 class LocalLibrary:

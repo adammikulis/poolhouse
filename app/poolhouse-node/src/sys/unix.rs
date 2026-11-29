@@ -257,7 +257,7 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
 
 /// Start ``command`` so that it outlives this process and its terminal.
 pub fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child> {
-    command.process_group(0).spawn()
+    crate::owned_process::spawn_node(command.process_group(0))
 }
 
 /// Nothing on Unix: a stop is the `shutdown` request or a signal.

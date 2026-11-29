@@ -165,7 +165,7 @@ pub(crate) fn may_ask(node: &mut Node, holder: &crate::identity::Holder) -> bool
     if person_session(node, holder) {
         return true;
     }
-    matches!(node.firsts.kind(), "os" | "auto") && node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired)).unwrap_or(false)
+    matches!(node.firsts.kind(), "os" | "auto") && node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired && !i.relationship_unknown)).unwrap_or(false)
 }
 
 /// Whether ``holder`` is the person's own session: registered with the secret the node keeps for the person (`Node::register_person`), which

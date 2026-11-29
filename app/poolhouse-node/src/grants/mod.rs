@@ -72,7 +72,7 @@ pub fn names(registry: &Registry, name: &str, to: &Grantee) -> bool {
     let Some(who) = registry.get(name) else { return false };
     match to {
         Grantee::Session { name: n, subagents } => n == name || (*subagents && under(registry, name, n)),
-        Grantee::Class { family, main, verified } => who.family == *family && (!main || who.parent.is_empty()) && (!verified || who.model_state == ModelState::Verified),
+        Grantee::Class { family, main, verified } => who.family == *family && (!main || who.parent.is_empty() && !who.relationship_unknown) && (!verified || who.model_state == ModelState::Verified),
         Grantee::Account { model } => who.model == *model && who.model_state == ModelState::Verified,
     }
 }

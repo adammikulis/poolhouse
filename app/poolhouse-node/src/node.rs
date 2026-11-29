@@ -464,9 +464,10 @@ impl Node {
         self.make_room_for_a_token()?;
         let inherited = model.trim().is_empty().then(|| self.boards.get(board).and_then(|h| h.names.get(&parent)).map(|p| p.model.clone())).flatten().unwrap_or_default();
         let (model, state) = if inherited.is_empty() { (model, ModelState::Claimed) } else { (inherited, ModelState::Inherited) };
+        let relationship_unknown = !person;
         let hosted = self.host(board)?;
         let now = hosted.board.now_ms();
-        let Assigned { name, created, moved } = hosted.names.assign(Who { harness: &harness, session, parent: &parent }, &model, state, now, &lineage)?;
+        let Assigned { name, created, moved } = hosted.names.assign(Who { harness: &harness, session, parent: &parent, relationship_unknown }, &model, state, now, &lineage)?;
         hosted.board.group(&name, &hosted.names.tree(&name));
         if person {
             hosted.names.mark_person(&name)?;

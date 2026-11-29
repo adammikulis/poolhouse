@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import agent_hooks
-from poolhouse.board import client, credentials, session
+from poolhouse.board import client, session
 from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import (
@@ -36,23 +36,10 @@ def native_id(value: object) -> str:
 
 
 def own(node: client.Client, board: str, identifier: str, expected: str = '', parent: str = '') -> session.Session:
-    name = str(node.call("session_lookup", board, harness="codex", session=identifier)["name"])
-    if not name:
-        raise ValueError('native session has no authenticated workspace registration')
-    if expected and name != expected:
-        raise ValueError('assigned session does not own this Codex registration')
-
-    def renew() -> str:
-        """The native session registered again (a subagent by its parent) when the node no longer knows its token."""
-        native = session.Native('', 'codex', identifier)
-        if parent:
-            return own(node, board, parent).register(native).token
-        return session.register(node, board, native).token
-    found = session.Session(node, board, credentials.load(node.state, board, name), name, renew=renew)
-    identity = found.whoami()
-    if identity.name != name or identity.harness != 'codex' or identity.retired:
-        raise ValueError('native workspace registration belongs to another harness')
-    return found
+    def verify(name: str) -> None:
+        if expected and name != expected:
+            raise ValueError('assigned session does not own this Codex registration')
+    return session.codex_session(node, board, identifier, parent=parent, verify=verify)
 
 
 def assigned_session(node: client.Client, board: str, name: str, identifier: str) -> session.Session:

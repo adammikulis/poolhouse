@@ -59,8 +59,8 @@ from poolhouse.isolation.environment import OPENCODE_OFFLINE, SHELL, SHELL_DEFAU
 from poolhouse.log import say as log
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["KEPT", "PERSON", "brief_of", "converse", "default_tier", "environment", "leased", "shell_environment", "tier", "tools_of", "warning",
-           "work_pass"]
+__all__ = ["KEPT", "PERSON", "brief_of", "converse", "default_tier", "environment", "leased", "review_once", "shell_environment", "tier",
+           "tools_of", "warning", "work_pass"]
 
 READ_TOOLS = ("read", "glob", "grep")
 EDIT_TOOLS = ("edit", "write", "shell")
@@ -254,6 +254,16 @@ def _heard(path: Path, hooks: delegate_stream.Hooks, record: delegate_recorder.P
             hooks.heard(row["event"], row["payload"], row["said"])
 
     return drain
+
+
+def review_once(rec: store.Delegate, ask: delegate_review.Pass, say: Callable[[str], None] = log) -> delegate_review.Ran:
+    """Run one read-only review pass on a broker-leased model."""
+    if ask.phase != "review" or not ask.tools or not set(ask.tools).issubset(READ_TOOLS) or ask.tier != coding_policy.READ_ONLY:
+        raise ValueError("a reviewer pass requires a read-only review with only read tools")
+    binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
+    taken = delegate_resume.Model(lambda: leased(rec.model, say), lambda _model: None)
+    with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-review-check-") as scratch:
+        return _Passes(rec, binary, model, say, Path(scratch).resolve()).run_pass(ask)
 
 
 def converse(rec: store.Delegate, bridge: Any, mine: Any, say: Callable[[str], None] = log) -> harness.Answer:

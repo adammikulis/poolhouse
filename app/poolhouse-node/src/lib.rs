@@ -31,6 +31,15 @@ pub mod gate;
 pub mod gov;
 pub mod grants;
 pub mod identity;
+mod review_supervisor;
+mod review_snapshot;
+mod review_manager;
+#[cfg(all(test, unix))]
+mod review_supervisor_tests;
+#[cfg(test)]
+mod review_snapshot_tests;
+#[cfg(test)]
+mod review_manager_tests;
 pub mod idle;
 pub mod landing;
 pub mod lease;
@@ -49,6 +58,7 @@ pub mod netsync;
 pub mod nearby;
 pub mod node;
 pub mod notes;
+pub mod owned_process;
 pub mod notice;
 pub mod join_code;
 pub mod peer;
@@ -63,6 +73,7 @@ pub mod quarantine;
 pub mod reach;
 pub mod reap;
 pub mod registry;
+pub mod review_runtime;
 pub mod row;
 pub mod root_auth;
 pub mod rooms;

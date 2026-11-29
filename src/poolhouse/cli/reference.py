@@ -69,6 +69,7 @@ HELP: dict[str, str] = {
     "speech": "Speech recognition, synthesis and voice activity on this machine.",
     "store": "What a graph store holds, read by key and by scan, and whether they agree.",
     "test-devices": "The pool devices that take tests, their platform, free slots and last result.",
+    "review-worker": "Run an internal review worker.",
     "traind": "A training daemon: one GPU box, one job at a time, reachable over the LAN.",
     "workspace": "Agents coordinate: messages, shared notes, scratch folders and who owns what.",
 }

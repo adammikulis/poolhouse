@@ -37,8 +37,10 @@ const FRESH: Duration = Duration::from_secs(60);
 static VERIFIED: OnceLock<Mutex<BTreeMap<String, Instant>>> = OnceLock::new();
 
 fn probe(python: &str) -> std::io::Result<String> {
-    let mut child = Command::new(python).args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let mut command = Command::new(python);
+    command.args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = crate::owned_process::spawn_node(&mut command)?;
     let end = Instant::now() + PROBE_LIMIT;
     while child.try_wait()?.is_none() {
         if Instant::now() > end {

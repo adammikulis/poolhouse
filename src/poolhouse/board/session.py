@@ -580,37 +580,52 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
     return None
 
 
-def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
-    """Resolve an already registered Codex session; other selectors must corroborate it.
+def codex_session(node: Client, where: str, native: str, *, parent: str = "",
+                  verify: Callable[[str], None] | None = None) -> Session:
+    """Resolve a registered native Codex session and renew its own token."""
+    try:
+        name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    except Denied as error:
+        if os.environ.get("CODEX_THREAD_ID") != native or _ONLY_EXISTING.is_set() or "no session of that harness and id" not in str(error):
+            raise
+        if verify is not None:
+            verify("")
+        name = register(node, where, Native("", "codex", native)).name
+    if verify is not None:
+        verify(name)
 
-    The native environment selects credentials, not authority. Node grants and process-lineage
-    checks remain responsible for privileged operations; this lookup registers no session of its own: a session the node already
-    registered, whose token it no longer knows, registers again under its name.
-    """
-    name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
     def renew() -> str:
+        if parent:
+            return codex_session(node, where, parent).register(Native("", "codex", native)).token
         return register(node, where, Native("", "codex", native)).token
+
     actor = Session(node, where, credentials.load(node.state, where, name), name, renew=renew)
     identity = actor.whoami()
     if identity.name != name or identity.harness != "codex" or identity.retired:
         raise Denied("denied", "native Codex session has no matching live registration")
-    if any(named and named != name for named in (agent, os.environ.get(AGENT_ENV, ""))):
-        raise Denied("denied", "workspace name conflicts with the native Codex session")
-    if os.environ.get(SUBAGENT_ENV, "").strip():
-        raise Denied("denied", "another harness's subagent context conflicts with the native Codex session")
-    for harness_env, id_env in NATIVE_SESSIONS:
-        if other := os.environ.get(id_env, "").strip():
-            harness = os.environ.get(harness_env, "") or SUBAGENT_HARNESS
-            if harness != "codex" or other != native:
-                raise Denied("denied", "native session selectors conflict with the native Codex session")
-    tokens = [os.environ.get(TOKEN_ENV, "").strip()]
-    if token_file:
-        tokens.append(home.expand(token_file).read_text(encoding="utf-8").strip())
-    for token in filter(None, tokens):
-        supplied = Session(node, where, token).whoami()
-        if supplied.name != name or supplied.harness != "codex" or supplied.retired:
-            raise Denied("denied", "provided credentials conflict with the native Codex session")
     return actor
+
+
+def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
+    """Resolve a Codex session and require all other selectors to corroborate it."""
+    def verify(name: str) -> None:
+        if any(named and named != name for named in (agent, os.environ.get(AGENT_ENV, ""))):
+            raise Denied("denied", "workspace name conflicts with the native Codex session")
+        if os.environ.get(SUBAGENT_ENV, "").strip():
+            raise Denied("denied", "another harness's subagent context conflicts with the native Codex session")
+        for harness_env, id_env in NATIVE_SESSIONS:
+            if other := os.environ.get(id_env, "").strip():
+                harness = os.environ.get(harness_env, "") or SUBAGENT_HARNESS
+                if harness != "codex" or other != native:
+                    raise Denied("denied", "native session selectors conflict with the native Codex session")
+        tokens = [os.environ.get(TOKEN_ENV, "").strip()]
+        if token_file:
+            tokens.append(home.expand(token_file).read_text(encoding="utf-8").strip())
+        for token in filter(None, tokens):
+            supplied = Session(node, where, token).whoami()
+            if supplied.name != name or supplied.harness != "codex" or supplied.retired:
+                raise Denied("denied", "provided credentials conflict with the native Codex session")
+    return codex_session(node, where, native, verify=verify)
 
 
 def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
