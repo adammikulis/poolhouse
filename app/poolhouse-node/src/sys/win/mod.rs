@@ -165,7 +165,7 @@ pub fn lock(path: &Path) -> Result<Lock> {
 
 /// Start ``command`` with no console and in a group of its own, so it outlives this process and a Ctrl+C here.
 pub fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child> {
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS).spawn()
+    crate::owned_process::spawn_node(command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS))
 }
 
 /// The key of the absolute path of ``state`` (see `key_of`).

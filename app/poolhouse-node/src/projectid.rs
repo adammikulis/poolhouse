@@ -40,7 +40,7 @@ pub fn project_key(name: &str) -> String {
 /// `local/<name of the main working tree>` (the same from every linked worktree).
 pub fn project_name(dir: &Path) -> Result<String> {
     let top = top(dir)?;
-    let out = Command::new("git").arg("-C").arg(&top).args(["remote", "get-url", "origin"]).output();
+    let out = crate::owned_process::output_node(Command::new("git").arg("-C").arg(&top).args(["remote", "get-url", "origin"]));
     if let Some(out) = out.ok().filter(|o| o.status.success()) {
         let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if !url.is_empty() {

@@ -3,7 +3,8 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::process::ExitStatus;
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 /// Complete inputs for one run; its three standard streams are private pipes.
 #[derive(Default)]
@@ -12,7 +13,6 @@ pub struct Launch {
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
     pub env: Vec<(OsString, Option<OsString>)>,
-    pub clear_env: bool,
     pub windows_flags: u32,
 }
 
@@ -21,13 +21,35 @@ impl Launch {
     pub fn args<I, S>(mut self, args: I) -> Self where I: IntoIterator<Item=S>, S: Into<OsString> {
         self.args.extend(args.into_iter().map(Into::into)); self
     }
+    pub fn cwd(mut self, cwd: impl Into<PathBuf>) -> Self { self.cwd = Some(cwd.into()); self }
+}
+
+/// Serialize child creation while Windows pipe handles are inheritable.
+pub fn with_spawn_lock<T>(f: impl FnOnce() -> T) -> T {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|poison| poison.into_inner());
+    f()
+}
+
+/// Start a node child without inheriting another run's temporary pipe handles.
+pub fn spawn_node(command: &mut Command) -> io::Result<Child> { with_spawn_lock(|| command.spawn()) }
+
+/// Collect a node command without holding the spawn lock during execution.
+pub fn output_node(command: &mut Command) -> io::Result<Output> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    spawn_node(command)?.wait_with_output()
 }
 
 /// A child held until its owned process group or job has been stopped.
 pub struct OwnedProcess { inner: platform::Platform, finished: Option<ExitStatus> }
 
 impl OwnedProcess {
-    pub fn spawn(spec: Launch) -> io::Result<Self> { Ok(Self { inner: platform::spawn(spec)?, finished: None }) }
+    pub fn spawn(spec: Launch) -> io::Result<Self> {
+        if !std::path::Path::new(&spec.program).is_absolute() || !spec.cwd.as_ref().is_some_and(|path| path.is_absolute()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "an absolute executable and working directory are required"));
+        }
+        Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None })
+    }
     pub fn id(&self) -> u32 { platform::id(&self.inner) }
     pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
     pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
@@ -61,9 +83,11 @@ mod platform {
         let mut command = Command::new(spec.program);
         command.args(spec.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(cwd) = spec.cwd { command.current_dir(cwd); }
-        if spec.clear_env { command.env_clear(); }
+        command.env_clear();
         for (key, value) in spec.env { if let Some(value) = value { command.env(key, value); } else { command.env_remove(key); } }
-        Ok(Platform { child: command.process_group(0).spawn()? })
+        // SAFETY: setsid is async-signal-safe and runs in the child before exec.
+        unsafe { command.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }); }
+        Ok(Platform { child: command.spawn()? })
     }
     pub(super) fn id(p: &Platform) -> u32 { p.child.id() }
     pub(super) fn stdin(p: &mut Platform) -> Option<Box<dyn Write + Send>> { p.child.stdin.take().map(|v| Box::new(v) as _) }
@@ -194,9 +218,6 @@ mod platform {
 
     fn environment(spec: &Launch) -> io::Result<Vec<u16>> {
         let mut entries = std::collections::BTreeMap::<String, (OsString, OsString)>::new();
-        if !spec.clear_env {
-            for (k, v) in std::env::vars_os() { entries.insert(k.to_string_lossy().to_uppercase(), (k, v)); }
-        }
         for (key, value) in &spec.env {
             let key_wide = wide(key)?;
             if key_wide.is_empty() || key_wide.iter().skip(1).any(|c| *c == b'=' as u16) {
