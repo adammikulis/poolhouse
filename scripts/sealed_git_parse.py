@@ -27,5 +27,3 @@ def unparseable(root: Path, base: str, tip: str) -> list[str]:
         except ValueError as exc:
             bad.append(f"  {name}: {exc}")
     return bad
-
-
