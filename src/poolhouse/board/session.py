@@ -140,6 +140,10 @@ class Native:
     inherit_model: bool = True
     """False keeps a missing model unknown instead of borrowing the parent's model."""
 
+    def __post_init__(self) -> None:
+        if type(self.inherit_model) is not bool:
+            raise ValueError("inherit_model is a boolean")
+
 
 @dataclass(frozen=True, slots=True)
 class Registration:
