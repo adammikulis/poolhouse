@@ -81,3 +81,15 @@ def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
         return read(path, name, pinned)
     monkeypatch.setattr(html_preview, '_read', attempt)
     assert html_preview.snapshot(root)['html'] == 'hello'
+
+
+def test_a_replaced_workspace_is_refused_before_reading(tmp_path):
+    root = tmp_path / 'project'
+    root.mkdir()
+    (root / 'index.html').write_text('first', encoding='utf-8')
+    stamp = root.stat()
+    root.rename(tmp_path / 'old')
+    root.mkdir()
+    (root / 'index.html').write_text('replacement', encoding='utf-8')
+    with pytest.raises(ValueError, match='workspace changed'):
+        snapshot(root, (stamp.st_dev, stamp.st_ino))

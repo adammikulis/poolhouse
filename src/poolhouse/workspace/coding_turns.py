@@ -44,6 +44,7 @@ class Turn:
     output: Any = None
     cancellation: Any = None
     preview_root: str = ""
+    preview_identity: tuple[int, int] | None = None
 
     def emit(self, payload: dict) -> None:
         if self.output is not None:
@@ -142,7 +143,9 @@ class Manager:
                     turn.emit({"state": turn.state, "error": turn.error, "done": True})
                 break
             if "_preview_root" in payload:
-                turn.preview_root = payload.pop("_preview_root")
+                preview = payload.pop("_preview_root")
+                turn.preview_root = preview["path"]
+                turn.preview_identity = tuple(preview["identity"])
                 if not payload:
                     continue
             if "state" in payload:
@@ -270,7 +273,8 @@ class Manager:
         """Start the harness in ``confinement`` for one turn: the conversation's saved history is copied into the harness's config folder in the
         agent home before it starts, and what it wrote comes back after, so a native session resumes. The harness gets pipes, never a terminal."""
         home, harness, prompt, _folder = context
-        turn.emit({"_preview_root": str(confinement.cwd)})
+        stamp = Path(confinement.cwd).stat()
+        turn.emit({"_preview_root": {"path": str(confinement.cwd), "identity": (stamp.st_dev, stamp.st_ino)}})
         config = confinement.config
         if harness in ("codex", "claude"):
             for path in home.iterdir():

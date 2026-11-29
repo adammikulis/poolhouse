@@ -152,13 +152,16 @@ def _preview(request, manager, cid) -> None:
     if registry is None or not identifier:
         request.send(200, {"html": "", "assets": [], "revision": "", "error": "Choose a project to preview."})
         return
+    selected = registry.get(identifier)
+    stamp = Path(selected.root).stat()
     project = registry.resolve_coding_project(identifier, current=context.current)
     turn = manager.turns.get(cid)
     root = (turn.preview_root if turn and turn.state in ("starting", "running", "cancelling")
             and turn.preview_root and Path(turn.preview_root).is_dir() else project.root)
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
-    result = snapshot(Path(root))
+    expected = turn.preview_identity if turn and root == turn.preview_root else (stamp.st_dev, stamp.st_ino)
+    result = snapshot(Path(root), expected)
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     request.send(200, result, {"Cache-Control": "no-store"})
