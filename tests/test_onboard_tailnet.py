@@ -1,8 +1,11 @@
 """Tailscale detection through a real executable on PATH, and how a member is reached
 over a tailnet. No Tailscale is needed: the executable is a script that prints canned output."""
 
+import contextlib
 import hashlib
 import json
+import os
+import signal
 import socket
 import ssl
 import stat
@@ -140,18 +143,39 @@ def test_a_slow_client_times_out(fake):
     assert not net.up and net.state == "unavailable"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptor polling")
+def test_detection_with_high_numbered_output_fd(fake):
+    fake.say(status())
+    held = []
+    try:
+        while not held or held[-1] < 1100:
+            held.append(os.open(os.devnull, os.O_RDONLY))
+        assert tailnet.detect().up
+    finally:
+        for fd in held:
+            os.close(fd)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX detached descendants")
 def test_detached_writer_does_not_keep_a_reader_thread(tmp_path):
     script = tmp_path / "tailscale"
+    pidfile = tmp_path / "child.pid"
     script.write_text(
         f"#!{sys.executable}\n"
-        "import subprocess, sys, time\n"
-        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1)'], start_new_session=True)\n"
-        "time.sleep(1)\n"
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True)\n"
+        f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
+        "time.sleep(30)\n"
     )
     script.chmod(0o700)
-    assert tailnet.detect(cli=str(script), timeout_s=0.1).state == "unavailable"
-    assert not any(t.name == "tailscale-status" for t in threading.enumerate())
+    try:
+        assert tailnet.detect(cli=str(script), timeout_s=1).state == "unavailable"
+        assert pidfile.exists()
+        assert not any(t.name == "tailscale-status" for t in threading.enumerate())
+    finally:
+        if pidfile.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pidfile.read_text()), signal.SIGKILL)
 
 
 def test_many_members_and_addresses_are_bounded(fake):

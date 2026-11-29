@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import re
-import select
+import selectors
 import shutil
 import subprocess
 import threading
@@ -139,20 +139,27 @@ def find_cli(which: Callable[[str], str | None] = shutil.which,
 
 def _collect(stream: Any, got: bytearray, most: int, errors: list[Exception], stop: threading.Event) -> None:
     """Read at most one byte beyond the limit, so oversized output is detected."""
+    selector = None
     try:
+        if os.name != "nt":
+            selector = selectors.DefaultSelector()
+            selector.register(stream, selectors.EVENT_READ)
         while len(got) <= most and not stop.is_set():
-            if os.name != "nt" and not select.select([stream], [], [], 0.05)[0]:
+            if selector is not None and not selector.select(0.05):
                 continue
             block = stream.read(min(CHUNK, most + 1 - len(got)))
             if not block:
                 return
             got.extend(block)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         errors.append(exc)
+    finally:
+        if selector is not None:
+            selector.close()
 
 
 def _run(cli: str, args: tuple[str, ...], *, timeout_s: float, most: int) -> bytes | None:
-    """Read bounded status output and stop the owned process tree on every exit."""
+    """Read bounded status output and close the owned process group or job on every exit."""
     if args not in READ_ONLY:
         raise ValueError(f"tailscale {' '.join(args)} is not a read-only command")
     try:
