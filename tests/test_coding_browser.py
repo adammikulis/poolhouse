@@ -1,4 +1,4 @@
-"""Coding controls preserve conversations when native isolation is unavailable."""
+"""Coding controls preserve conversations when the selected runtime is unavailable."""
 from __future__ import annotations
 
 import pytest
@@ -22,9 +22,10 @@ pytestmark = pytest.mark.slow
 @pytest.fixture
 def coding_browser(tmp_path, monkeypatch, browser_owner, workspace_node, one_node):  # noqa: F811
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_HOME", str(tmp_path / "workspace"))
-    without_a_sandbox(monkeypatch, AbsentBackend)  # a computer that cannot confine: the real capability check refuses every turn at once
+    without_a_sandbox(monkeypatch, AbsentBackend)
     monkeypatch.setattr(coding_turns, "worker", fixture_worker)
     monkeypatch.setattr(coding_turns.harnessing, "binary_for", lambda name: "fixture-cli" if name == "codex" else "")
+    monkeypatch.setattr(coding_turns.harnessing, "installed_binary", lambda name: "")
     served = Serving(tmp_path)
     try:
         served.ui.settings.setup_done = True
@@ -63,7 +64,7 @@ def refused(page, composer, prompt):
 
     composer.fill(prompt)
     composer.press("Enter")
-    expect(page.locator("#chat-note")).to_contain_text("This Mac cannot confine coding agents: its built-in sandbox tool is missing.")
+    expect(page.locator("#chat-note")).to_contain_text("the selected tool runtime")
     expect(composer).to_have_value(prompt)
     expect(page.get_by_role("button", name="Stop", exact=True)).to_be_hidden()
 
@@ -134,7 +135,7 @@ def test_reload_of_refused_turn_preserves_existing_conversation(coding_browser):
     assert served.ui.conversations.get(saved.id).messages == before
 
 
-def test_enter_preserves_draft_until_project_and_isolated_runtime_are_ready(coding_browser):
+def test_enter_preserves_draft_until_project_and_runtime_are_ready(coding_browser):
     from playwright.sync_api import expect
 
     served, page, project = coding_browser
@@ -155,7 +156,7 @@ def test_enter_preserves_draft_until_project_and_isolated_runtime_are_ready(codi
     assert served.ui.coding_turns.turns == {}
 
 
-def test_missing_chat_runtime_does_not_bypass_coding_isolation(coding_browser):
+def test_missing_chat_runtime_does_not_bypass_missing_coding_runtime(coding_browser):
     from playwright.sync_api import expect
 
     served, page, project = coding_browser
