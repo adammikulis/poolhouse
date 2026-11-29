@@ -21,6 +21,11 @@ pub fn helper_main() -> io::Result<()> {
     if size > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidData, "launch request too large")); }
     let mut data = vec![0; size]; input.read_exact(&mut data)?;
     let request: Request = serde_json::from_slice(&data)?;
+    // No child is started until the node sends the explicit authorization.
+    use std::os::fd::FromRawFd;
+    let mut control = unsafe { std::os::unix::net::UnixStream::from_raw_fd(2) };
+    let mut authorization = [0]; control.read_exact(&mut authorization)?;
+    if authorization != *b"S" { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid start authorization")); }
     let args: Vec<&str> = request.args.iter().map(String::as_str).collect();
     let mut child = Run::spawn(Path::new(&request.program), &args, Path::new(&request.cwd))?;
     let pid = child.id();
@@ -48,8 +53,6 @@ pub fn helper_main() -> io::Result<()> {
     // readable while either frame direction is blocked on backpressure.
     let cancel_done = done.clone();
     thread::spawn(move || {
-        use std::os::fd::FromRawFd;
-        let mut control = unsafe { std::os::unix::net::UnixStream::from_raw_fd(2) };
         let mut byte = [0]; let _ = control.read(&mut byte);
         let _ = cancel_done.send(Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")));
     });
@@ -74,44 +77,107 @@ pub fn helper_main() -> io::Result<()> {
 /// Node-held helper and run channel. Child output is explicitly discarded, up
 /// to MAX_FRAME per stream. The child identity is helper-reported and bound to
 /// this retained helper connection; it is not an independent review authority.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartState { Pending, Started, Cancelled }
 pub struct Controller {
     helper: Option<std::process::Child>,
     channel: std::os::unix::net::UnixStream,
     control: std::os::unix::net::UnixStream,
-    pub child_pid: u32,
+    started: Option<mpsc::Receiver<io::Result<u32>>>,
+    child_pid: Option<u32>,
+    state: std::sync::Arc<std::sync::Mutex<StartState>>,
 }
 impl Controller {
     pub fn spawn(binary: &Path, request: &Request) -> io::Result<Self> {
+        Self::spawn_inner(binary, request, |stream| stream.try_clone(), |job| { std::thread::Builder::new().name("run-helper-start".into()).spawn(job).map(|_| ()) })
+    }
+    fn spawn_inner(binary: &Path, request: &Request, clone: impl Fn(&std::os::unix::net::UnixStream) -> io::Result<std::os::unix::net::UnixStream>, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>) -> io::Result<Self> {
         use std::os::fd::OwnedFd;
         use std::process::{Command, Stdio};
         use std::time::Duration;
         if !binary.is_absolute() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "absolute helper path required")); }
         let payload = serde_json::to_vec(request)?;
         if payload.len() > MAX_FRAME { return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch request too large")); }
-        let (mut channel, child_channel) = std::os::unix::net::UnixStream::pair()?;
+        let (channel, child_channel) = std::os::unix::net::UnixStream::pair()?;
         let (control, child_control) = std::os::unix::net::UnixStream::pair()?;
-        let child_input: OwnedFd = child_channel.try_clone()?.into();
+        // All fallible duplication and timeout setup happens before launch.
+        let mut handshake = clone(&channel)?;
+        let child_input: OwnedFd = clone(&child_channel)?.into();
         let child_output: OwnedFd = child_channel.into();
         let child_control: OwnedFd = child_control.into();
+        handshake.set_read_timeout(Some(Duration::from_secs(10)))?;
+        handshake.set_write_timeout(Some(Duration::from_secs(10)))?;
+        let (started_tx, started_rx) = mpsc::channel();
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
-        let mut controller = Self { helper: Some(helper), channel: channel.try_clone()?, control, child_pid: 0 };
-        channel.set_read_timeout(Some(Duration::from_secs(10)))?;
-        channel.set_write_timeout(Some(Duration::from_secs(10)))?;
-        channel.write_all(&(payload.len() as u32).to_be_bytes())?; channel.write_all(&payload)?;
-        let mut ack = [0; 8]; channel.read_exact(&mut ack)?;
-        if &ack[..4] != 4u32.to_be_bytes().as_slice() { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child launch receipt")); }
-        controller.child_pid = u32::from_be_bytes(ack[4..].try_into().unwrap());
-        if controller.child_pid == 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child identity")); }
+        // Establish cleanup ownership before the fallible thread launch.
+        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
+        start(Box::new(move || {
+            let result = (|| -> io::Result<u32> {
+                handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
+                let mut ack = [0; 8]; handshake.read_exact(&mut ack)?;
+                if &ack[..4] != 4u32.to_be_bytes().as_slice() { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child launch receipt")); }
+                let pid = u32::from_be_bytes(ack[4..].try_into().unwrap());
+                if pid == 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid child identity")); }
+                handshake.set_read_timeout(None)?; handshake.set_write_timeout(None)?;
+                Ok(pid)
+            })();
+            let _ = started_tx.send(result);
+        }))?;
         Ok(controller)
     }
+    /// Authorize launch once. Cancellation winning the state lock prevents it.
+    pub fn start(&self) -> io::Result<()> {
+        {
+            let mut state = self.state.lock().map_err(|_| io::Error::other("run state poisoned"))?;
+            if *state != StartState::Pending { return Err(io::Error::new(io::ErrorKind::Interrupted, "run no longer pending")); }
+            *state = StartState::Started;
+        }
+        (&self.control).write_all(b"S")
+    }
+    /// Wait for the launch receipt; the returned PID is diagnostic, not authority.
+    pub fn wait_started(&mut self) -> io::Result<u32> {
+        if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
+        if let Some(pid) = self.child_pid { return Ok(pid); }
+        let receiver = self.started.take().ok_or_else(|| io::Error::other("startup already failed"))?;
+        let pid = receiver.recv().map_err(|_| io::Error::other("startup worker failed"))??;
+        if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
+        self.child_pid = Some(pid); Ok(pid)
+    }
     pub fn helper_pid(&self) -> u32 { self.helper.as_ref().unwrap().id() }
-    pub fn channel(&self) -> io::Result<std::os::unix::net::UnixStream> { self.channel.try_clone() }
-    pub fn cancel(&self) -> io::Result<()> { self.control.shutdown(std::net::Shutdown::Both) }
+    pub fn channel(&self) -> io::Result<std::os::unix::net::UnixStream> {
+        if *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? == StartState::Cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "run cancelled")); }
+        if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
+        self.channel.try_clone()
+    }
+    /// Obtain a separately owned cancellation channel before waiting for startup.
+    pub fn cancel_handle(&self) -> io::Result<CancelHandle> {
+        Ok(CancelHandle { control: self.control.try_clone()?, channel: self.channel.try_clone()?, state: self.state.clone() })
+    }
+    pub fn cancel(&self) -> io::Result<()> {
+        *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
+        let control = self.control.shutdown(std::net::Shutdown::Both);
+        let _ = self.channel.shutdown(std::net::Shutdown::Both);
+        control
+    }
     /// A nonzero helper exit is uncertain and must not be treated as cleanup proof.
     pub fn wait(&mut self) -> io::Result<()> {
         let status = self.helper.as_mut().ok_or_else(|| io::Error::other("helper unavailable"))?.wait()?;
-        if status.success() { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
+        if status.success() && *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? != StartState::Cancelled { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
+    }
+}
+/// Cancellation remains available while another thread waits for startup or data.
+pub struct CancelHandle {
+    control: std::os::unix::net::UnixStream,
+    channel: std::os::unix::net::UnixStream,
+    state: std::sync::Arc<std::sync::Mutex<StartState>>,
+}
+impl CancelHandle {
+    pub fn cancel(&self) -> io::Result<()> {
+        *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? = StartState::Cancelled;
+        let control = self.control.shutdown(std::net::Shutdown::Both);
+        let _ = self.channel.shutdown(std::net::Shutdown::Both);
+        control
     }
 }
 impl Drop for Controller {
@@ -121,4 +187,40 @@ impl Drop for Controller {
             let _ = std::thread::Builder::new().name("run-helper-reap".into()).spawn(move || { let _ = helper.wait(); });
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::os::unix::fs::PermissionsExt;
+    #[test]
+    fn clone_failure_before_launch_never_starts_helper() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("helper");
+        let marker = dir.path().join("ran");
+        std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
+        let count = Cell::new(0);
+        let result = Controller::spawn_inner(&binary, &request, |stream| {
+            let n = count.get() + 1; count.set(n);
+            if n == 2 { Err(io::Error::other("injected duplication failure")) } else { stream.try_clone() }
+        }, |_| Ok(()));
+        assert!(result.is_err()); assert_eq!(count.get(), 2); assert!(!marker.exists());
+    }
+    #[test]
+    fn thread_launch_failure_closes_control_of_spawned_helper() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("helper");
+        let marker = dir.path().join("exited");
+        std::fs::write(&binary, format!("#!/bin/sh\n/bin/dd bs=1 count=1 <&2 >/dev/null 2>&1\n: > '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
+        let result = Controller::spawn_inner(&binary, &request, |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")));
+        assert!(result.is_err());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !marker.exists() { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
+    }
+
 }
