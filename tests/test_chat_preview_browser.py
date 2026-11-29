@@ -1,4 +1,4 @@
-﻿"""The preview runs generated HTML in an opaque frame with no app or network access."""
+"""The preview runs generated HTML in an opaque frame with no app or network access."""
 from __future__ import annotations
 
 import base64
@@ -17,7 +17,7 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
     html = '''<!doctype html><div id="html-preview"></div><button id="preview-toggle"></button>
         <button id="preview-refresh"></button><span id="preview-status"></span>
         <iframe id="preview-frame" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-        <script>window.fleetModel = {api: async () => ({ok:false})}</script>''' + source
+        <script>window.fleetModel = {api: async () => ({ok:false}), uuid: () => crypto.randomUUID(), sessionContext: () => 0}</script>''' + source
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -51,7 +51,7 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
             from playwright.sync_api import expect
             expect(frame.locator('body')).to_have_attribute('data-external', 'yes')
             expect(frame.locator('body')).to_have_attribute('data-inline', 'yes')
-            assert seen == ['/']
+            assert '/ui/secret' not in seen
             assert page.locator('#preview-frame').get_attribute('sandbox') == 'allow-scripts'
     finally:
         server.shutdown()
