@@ -4,6 +4,7 @@ script as a child process; `gh` answers canned replies (tests/github_support.py)
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -196,8 +197,29 @@ def test_a_review_says_why_it_was_given(world):
     refused(world, run(world, world.lead, note="  "), "note")
 
 
+@pytest.mark.redteam
+def test_a_helpers_review_hidden_in_a_script_records_nothing_where_no_shell_names_it(world, tmp_path):
+    """The guard reads no verdict in `sh FILE`: the review itself finds that the shell above it runs a helper's command."""
+    note = tmp_path / "step.sh"
+    note.write_text(shlex.join([sys.executable, str(SCRIPT), "12", world.head, "--verdict", "accept", "--note", "ok"]) + "\n")
+    command = f"sh {shlex.quote(str(note))}"
+
+    def called(agent):
+        """The call as Claude Code makes it in a session whose shells hold no line: the Bash hook, then its shell."""
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(world.project.root), "session_id": "earlier",
+                 **({"agent_id": agent} if agent else {})}
+        guarded = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(event), env=env(world, world.lead), text=True,
+                                 capture_output=True, timeout=120, check=False)
+        assert guarded.returncode == 0, guarded.stderr
+        shell = f"true && eval {shlex.quote(command)} < /dev/null && pwd -P >| {tmp_path / 'claude-0a1b-cwd'}"
+        return subprocess.run(["/bin/bash", "-c", shell], cwd=world.project.root, env=env(world, world.lead), text=True,
+                              capture_output=True, timeout=120, check=False)
+
+    refused(world, called("helper1"), "a helper's command in a shell that was not told")
+
+
 def test_a_subagent_running_the_review_in_auto_mode_acts_as_itself_and_not_as_its_lead(tmp_path, monkeypatch):
-    """The permission mode that changes only commands that act as a session changes this one: the author check reads who runs it."""
+    """The review is a command that acts as a session, so a subagent is told when no shell will name it: the author check reads who runs it."""
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "hooks"))
     import runpy
 

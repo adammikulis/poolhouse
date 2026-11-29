@@ -231,10 +231,12 @@ def test_the_status_report_lists_hook_failures(session, monkeypatch):
 
 
 def test_a_reader_that_cannot_run_says_so_once(session, tmp_path):
-    copy = tmp_path / "hooks"
-    copy.mkdir()
-    for name in ("claude-hook-failures", "hook_state.py"):
+    copy, package = tmp_path / "checkout" / "scripts" / "hooks", tmp_path / "checkout" / "src" / "poolhouse"
+    copy.mkdir(parents=True)
+    package.mkdir(parents=True)
+    for name in ("claude-hook-failures", "hook_state.py", "shell_identity.py"):
         shutil.copy(HOOKS / name, copy / name)
+    shutil.copy(ROOT / "src" / "poolhouse" / "shellcalls.py", package / "shellcalls.py")
     (copy / "hook_failures.py").write_text("def deliver(event, state, say):\n    raise KeyError('tool content that stays private')\n")
     text = told(session, script=copy / "claude-hook-failures")
     assert "did not do its work (KeyError at hook_failures.py:2)" in text and "private" not in text, text

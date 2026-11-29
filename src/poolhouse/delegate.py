@@ -451,6 +451,7 @@ def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor on its model. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
     isolation.require_attended("grading a delegate's work")
+    sessions.refuse_unnamed_helper()
     held = delegate_grade.record(args.name)
     if store.load(args.name) and delegate_record.state_of(args.name)[0] in LIVE:
         raise ValueError(f"{args.name} is still running; grade it when it has ended")
