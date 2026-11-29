@@ -177,7 +177,7 @@ def test_runner_reappearing_during_sweep_is_not_signalled(tmp_path, monkeypatch)
     name = job(tmp_path, "race", created=time.time(), log_age=1, process=None)
     status = jobs.read(name)
     jobs.write(name, "status.json", {**status, "pid": 42, "started": 1})
-    checks = iter([False, True])
+    checks = iter([False, True, True])
     monkeypatch.setattr(storage, "alive", lambda *args: next(checks))
     monkeypatch.setattr(testjobs, "end_group", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("signalled unowned process")))
     assert queue_doctor.sweep(jobs) == []

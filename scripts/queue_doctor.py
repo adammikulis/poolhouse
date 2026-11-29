@@ -97,7 +97,7 @@ def hung(jobs: testjobs.Jobs, job: str, now: float) -> str:
 
 def sweep(jobs: testjobs.Jobs, now: float | None = None, say: Callable[[str], None] = print,
           tell: Callable[..., bool] = queue_notice.post) -> list[str]:
-    """End every hung job, record it as failed with the reason and tell its owner and the board; tell the owner of a quiet, old or long job once. Returns the ids ended."""
+    """Record jobs whose runners have exited and notify owners of quiet, old or long jobs."""
     now = time.time() if now is None else now
     ended = []
     for job in jobs.ids():

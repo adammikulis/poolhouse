@@ -47,7 +47,7 @@ def test_a_followed_run_leaves_an_unrelated_supervisor_running(tmp_path):
     with tempfile.TemporaryDirectory(prefix="ml", dir="/tmp") as state:
         env = {**os.environ, "PYTHONPATH": str(fake)}
         child = subprocess.Popen([sys.executable, "-m", "poolhouse.node_launch", "supervise", "--state", state,
-                                  "--parent-pid", "99999999"], cwd=tmp_path, env=env)
+                                  "--parent-pid", str(os.getpid())], cwd=tmp_path, env=env)
         try:
             time.sleep(0.2)
             assert child.poll() is None
