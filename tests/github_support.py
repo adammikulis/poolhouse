@@ -142,7 +142,7 @@ def pull(tmp_path, number, head, base, **found):
     body = "A change.\n" + (f"\nAuthor-agent: {author_agent}\n" if author_agent else "")
     reply = {"number": number, "state": found.get("state", "OPEN"), "baseRefName": base, "headRefName": "work/change",
              "headRefOid": head, "body": body, "author": {"login": "someone", "is_bot": found.get("bot", False)},
-             "statusCheckRollup": rollup}
+             "statusCheckRollup": rollup, "reviewDecision": found.get("review_decision", "")}
     (tmp_path / "replies" / f"pr_{number}.json").write_text(json.dumps(reply))
 
 

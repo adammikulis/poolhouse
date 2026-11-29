@@ -131,8 +131,7 @@ capabilities, not only the feature.
 
 **Every change to the development branch is reviewed on its pull request.** The agent that spawned the author reviews it,
 comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4, "Landing"); a
-new commit needs a new review. A main agent's own pull request is reviewed by an agent that did not write it. No agent
-accepts its own work, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
+new commit needs a new review. When no independent reviewer is available, an author may review and merge its own development pull request using `scripts/lead-review --solo`. A solo review records concrete adversarial probes, tests, mutation or fail-first evidence, findings and the actual reviewer; it never supplies an independent accept for main or a release. The owner is never required for development. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 
 Any other review is advice: an agent may post `poolhouse-workspace land-review BRANCH SHA --verdict accept` or
@@ -619,10 +618,9 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 1. **Prepare.** In your own worktree beside the primary checkout: fetch, merge `origin/<dev>`, run the change's own
    tests with `scripts/test all <files>`, commit by named files.
 2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>` with an
-   `Author-agent: <your name>` line in the description. Never merge your own. The pre-push hook guards refs only.
+   `Author-agent: <your name>` line in the description. The pre-push hook guards refs only.
 3. **Review.** The agent that spawned the author reads the diff and records its verdict on that commit:
-   `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
-   reviewed again.
+   `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). When no independent reviewer is available, the author reviews its own work with `--solo`, naming its probes, tests, mutation or fail-first and findings. A later commit is reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`
    printed, `gh pr merge <PR> --merge --delete-branch --match-head-commit <SHA>`, as the whole command. GitHub CI is
    otherwise a signal: the `affected` job and the workflows of a pull request into `main` hold nothing here.

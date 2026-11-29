@@ -58,6 +58,7 @@ def run(world, who, verdict="accept", **given):
     """The script as ``who`` over pull request 12; ``given`` may hold the commit it names (``sha``) and its ``note``."""
     note = given.get("note", "Read the diff; the tests it names pass.")
     argv = [sys.executable, str(SCRIPT), "12", given.get("sha", world.head), "--verdict", verdict, "--note", note]
+    argv.extend(given.get("extra", []))
     return subprocess.run(argv, cwd=world.project.root, env=env(world, who), capture_output=True, text=True, timeout=120, check=False)
 
 
@@ -104,6 +105,39 @@ def refused(world, done, why):
 
 def test_the_authors_accept_of_its_own_pull_request_is_refused(world):
     refused(world, run(world, world.author), "its own work")
+
+
+def test_solo_self_review_records_evidence_without_creating_an_independent_accept(world):
+    extra = ["--solo", "--probe", "forged input rejected", "--tests", "focused tests passed",
+             "--mutation", "changed boundary fails", "--findings", "none remaining"]
+    done = run(world, world.author, extra=extra)
+    assert done.returncode == 0, done.stderr
+    assert reviews(world) == []
+    comment, status = world.writes()
+    assert "solo self-review" in comment[2] and "forged input rejected" in comment[2]
+    assert "harness" in comment[2] and "model" in comment[2]
+    assert "solo" in json.loads(status[2])["description"]
+
+
+def test_solo_accept_requires_evidence_and_cannot_be_used_to_review_someone_else(world):
+    refused(world, run(world, world.author, extra=["--solo"]), "concrete review evidence")
+    extra = ["--solo", "--probe", "input", "--tests", "passed", "--mutation", "failed", "--findings", "none"]
+    refused(world, run(world, world.lead, extra=extra), "author reviewing its own")
+
+
+def test_solo_accept_cannot_overrule_an_independent_reject(world):
+    landing.review(world.node.session(world.lead), BRANCH, world.head, "reject")
+    extra = ["--solo", "--probe", "input", "--tests", "passed", "--mutation", "failed", "--findings", "none"]
+    done = run(world, world.author, extra=extra)
+    assert done.returncode == 1 and "independent reviewer rejected" in done.stderr
+    assert world.writes() == []
+
+
+@pytest.mark.parametrize("found", [{"review": "FAILURE"}, {"review_decision": "CHANGES_REQUESTED"}])
+def test_solo_accept_respects_github_rejections(world, found):
+    world.answers(author_agent=world.author.name, **found)
+    extra = ["--solo", "--probe", "input", "--tests", "passed", "--mutation", "failed", "--findings", "none"]
+    refused(world, run(world, world.author, extra=extra), "stands")
 
 
 def test_an_agent_the_subagent_author_started_does_not_accept_for_it(world):
