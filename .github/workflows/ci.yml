@@ -519,7 +519,9 @@ jobs:
       - name: diagnose Swift runtime paths
         run: |
           /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/swiftc -target arm64-apple-macosx13.0 -print-target-info > "$RUNNER_TEMP/swift-target.json"
-          /usr/bin/python3 -c 'import json,os,stat,sys; paths=json.load(open(sys.argv[1]))["paths"]["runtimeLibraryPaths"]; [(print("reported:",p,"canonical:",os.path.realpath(p)),[(print("component:",q,"uid:",os.stat(q).st_uid,"mode:",oct(stat.S_IMODE(os.stat(q).st_mode)),"link:",os.path.islink(q))) for q in [os.path.realpath(p),p]]) for p in paths]' "$RUNNER_TEMP/swift-target.json"
+          /usr/bin/python3 -c 'import json,os,stat,sys,pathlib; paths=json.load(open(sys.argv[1]))["paths"]["runtimeLibraryPaths"]; [(print("reported:",p,"canonical:",os.path.realpath(p)),[(print("component:",q,"uid:",q.stat().st_uid,"gid:",q.stat().st_gid,"mode:",oct(stat.S_IMODE(q.stat().st_mode)),"link:",q.is_symlink())) for q in [pathlib.Path(p),*pathlib.Path(p).parents]]) for p in paths]' "$RUNNER_TEMP/swift-target.json"
+          /usr/bin/xcode-select -p
+          /usr/bin/xcrun --find swiftc
 
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
