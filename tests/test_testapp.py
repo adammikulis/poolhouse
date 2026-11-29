@@ -122,6 +122,19 @@ def test_cargo_artifact_directory_junction_is_not_accepted(preparation, monkeypa
         testapp.executable(output, build.target, build.staged)
 
 
+def test_cargo_artifact_symlinked_ancestor_is_not_accepted(preparation):
+    root, build, _ = preparation
+    parent = build.target / 'debug' / 'artifacts'
+    parent.mkdir(parents=True)
+    outside = root / 'outside'
+    outside.mkdir()
+    (outside / 'poolhouse_app-candidate').write_bytes(b'outside')
+    (parent / 'redirect').symlink_to(outside, target_is_directory=True)
+    output = json.dumps(artifact(build, parent / 'redirect' / 'poolhouse_app-candidate'))
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(output, build.target, build.staged)
+
+
 @pytest.mark.parametrize('field', ['manifest_path', 'src_path'])
 def test_cargo_artifact_must_belong_to_the_staged_workspace(preparation, field):
     root, build, _ = preparation
