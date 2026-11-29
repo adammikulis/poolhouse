@@ -34,8 +34,8 @@ signal.signal(signal.SIGTERM, lambda *_: testjobs.CANCEL_REQUESTED.set())
 control = jobs.watch_control(job)
 print("working", flush=True)
 cancelled = testjobs.CANCEL_REQUESTED.wait(float(spec["argv"][1]))
-control.set()
-jobs.write(job, "status.json", {{"state": "cancelled" if cancelled else "done", "exit": 130 if cancelled else int(spec["argv"][2]),
+control.close()
+jobs.finish(job, {{"state": "cancelled" if cancelled else "done", "exit": 130 if cancelled else int(spec["argv"][2]),
     "finished": time.time(), "summary": {{"ran": 1, "reused": 2}}, **me}})
 '''
 

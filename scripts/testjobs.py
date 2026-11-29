@@ -98,6 +98,27 @@ def follower() -> dict:
     return {"pid": os.getpid(), "started": storage.process_start(os.getpid())}
 
 
+class JobControl:
+    """Watch the cancellation record for one running job."""
+
+    def __init__(self, jobs: Jobs, job: str) -> None:
+        self.done = threading.Event()
+
+        def watch() -> None:
+            while not self.done.wait(0.1):
+                if jobs.read(job).get("state") == "cancelling" and not self.done.is_set():
+                    CANCEL_REQUESTED.set()
+                    return
+
+        self.thread = threading.Thread(target=watch, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        """Stop the watcher and wait for its exit."""
+        self.done.set()
+        self.thread.join()
+
+
 class Jobs:
     """The jobs of one project, under ``folder``."""
 
@@ -297,22 +318,15 @@ class Jobs:
             return 4
         return int(status.get("exit", 1))
 
-    def watch_control(self, job: str) -> threading.Event:
-        """Watch this job's cancellation request and wake its owner."""
+    def watch_control(self, job: str) -> JobControl:
+        """Watch this job's cancellation request."""
         CANCEL_REQUESTED.clear()
-        done = threading.Event()
+        return JobControl(self, job)
 
-        def watch() -> None:
-            while not done.wait(0.1):
-                if self.read(job).get("state") != "cancelling":
-                    continue
-                CANCEL_REQUESTED.set()
-                if os.name != "nt":
-                    os.kill(os.getpid(), signal.SIGTERM)
-                return
-
-        threading.Thread(target=watch, daemon=True).start()
-        return done
+    def finish(self, job: str, status: dict) -> None:
+        """Record the owner's terminal result under the cancellation lock."""
+        with self.locked():
+            self.write(job, "status.json", status)
 
     def watch_follower(self, job: str) -> None:
         """Request cancellation when the last follower leaves."""

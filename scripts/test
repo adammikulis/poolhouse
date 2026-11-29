@@ -603,7 +603,7 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     me = {"pid": os.getpid(), "started": testreuse_store.process_start(os.getpid())}
     if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
-        jobs.write(job, "status.json", {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
+        jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
         return 4
     jobs.mark_running(job, me)
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
@@ -627,14 +627,14 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     finally:
         testslots.CHECK_CANCELLED.reset(cancellation)
         if control is not None:
-            control.set()
+            control.close()
         report = REUSE.get("report")
         status = {"state": state, "exit": code, "finished": time.time(), **me,
                   **({"tree": tree_hash(ROOT)} if state == "done" and code == 0 else {}),
                   "queued_s": round(testslots_runner.QUEUED["seconds"], 1),
                   **(testphases.record(REUSE["phases"]) if REUSE.get("phases") else {}),
                   "summary": report.summary() if report else {}, **({"notes": REUSE["notes"]} if REUSE.get("notes") else {})}
-        jobs.write(job, "status.json", status)
+        jobs.finish(job, status)
         REUSE["events"].job_done(job, spec, status)
     return code
 

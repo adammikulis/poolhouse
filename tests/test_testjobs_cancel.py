@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,59 @@ def test_a_cancellation_request_interrupts_a_queued_lease_check():
     finally:
         testslots.CHECK_CANCELLED.reset(token)
         testjobs.CANCEL_REQUESTED.clear()
+
+
+def test_completion_cannot_be_overwritten_by_a_concurrent_cancel(table, monkeypatch):
+    jobs, _, root = table
+    job = '20261016-000000-aaaa'
+    jobs.write(job, 'spec.json', {'id': job, 'argv': ARGV, 'owner': {'id': 'alice'}, 'root': str(root)})
+    jobs.write(job, 'status.json', {'state': 'running', 'at': time.time()})
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    write = jobs.write
+
+    def paused(job, name, value):
+        if name == 'status.json' and value.get('state') == 'cancelling':
+            entered.set()
+            assert release.wait(5)
+        write(job, name, value)
+
+    monkeypatch.setattr(jobs, 'write', paused)
+    monkeypatch.setattr(jobs, 'wait_cancelled', lambda job: jobs.wait(job, 5))
+    cancel = threading.Thread(target=jobs.cancel, args=(job, 'alice'))
+    cancel.start()
+    try:
+        assert entered.wait(5)
+        finish = threading.Thread(target=lambda: (jobs.finish(job, {'state': 'done', 'exit': 0}), finished.set()))
+        finish.start()
+        assert not finished.wait(.2)
+        release.set()
+        finish.join(5)
+        cancel.join(5)
+        assert finished.is_set() and jobs.read(job)['state'] == 'done'
+    finally:
+        release.set()
+        cancel.join(5)
+
+
+def test_closing_control_waits_for_watcher_without_a_late_signal(tmp_path, monkeypatch):
+    jobs = testjobs.Jobs(tmp_path)
+    entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+
+    def read(*args):
+        entered.set()
+        assert release.wait(5)
+        return {'state': 'cancelling'}
+
+    monkeypatch.setattr(jobs, 'read', read)
+    monkeypatch.setattr(testjobs.os, 'kill', lambda *args: (_ for _ in ()).throw(AssertionError('late signal')))
+    control = jobs.watch_control('job')
+    assert entered.wait(5)
+    closer = threading.Thread(target=lambda: (control.close(), closed.set()))
+    closer.start()
+    assert not closed.wait(.2)
+    release.set()
+    closer.join(5)
+    assert closed.is_set()
 
 
 def test_cancel_requests_the_owner_without_signalling_the_recorded_pid(table, monkeypatch):
