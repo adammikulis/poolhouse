@@ -321,6 +321,41 @@ def clean(status: int) -> int:
     return 0 if status == 5 else status
 
 
+def full_tier_reasons(picked: affected.Selection) -> list[str]:
+    """Why ``quick`` cannot tell what the change reaches and runs the full tier; empty when it can."""
+    why = [f"{p}: {picked.reasons.get(p, 'nothing says which tests it affects')}" for p in picked.unmapped]
+    if testmon_missing():
+        return ["pytest-testmon is not installed (pip install -e '.[test]')", *why]
+    if not (ROOT / DATAFILE).exists() and picked.unmapped:
+        return [f"no {DATAFILE} in this checkout yet and a changed path maps to nothing", *why]
+    return why
+
+
+def explain(base: str) -> int:
+    """Print what ``quick`` would select against ``base`` and why. Nothing is run, built or queued."""
+    try:
+        changed, deleted = affected.changed_since(ROOT, base)
+    except (RuntimeError, IndexError) as exc:
+        print(f"quick: cannot diff against {base} ({exc}); quick would run the full tier; nothing was run")
+        return 0
+    if not changed:
+        print(f"quick: nothing differs from {base}; nothing was run")
+        return 0
+    picked = affected.select(ROOT, changed, deleted, base=base)
+    why = full_tier_reasons(picked)
+    for line in why:
+        print(f"quick: {line}")
+    for test, reasons in sorted(picked.why.items()):
+        print(f"quick: {test}  <- {'; '.join(sorted(set(reasons))[:3])}")
+    if why:
+        print("quick: quick would run the full tier; nothing was run")
+    else:
+        mapped = "and every other test whose recorded execution touches a changed line" if (ROOT / DATAFILE).exists() else \
+            f"and build {DATAFILE} in the background"
+        print(f"quick: quick would run the {len(picked.files)} test file(s) importing or naming a changed module, {mapped}; nothing was run")
+    return 0
+
+
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
     """Run the tests a change reaches: testmon's recorded map, plus the import graph.
 
@@ -337,22 +372,15 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         print(f"quick: nothing differs from {args.base}; running nothing")
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
-    why = [f"{p}: {picked.reasons.get(p, 'nothing says which tests it affects')}" for p in picked.unmapped]
-    if testmon_missing():
-        why = ["pytest-testmon is not installed (pip install -e '.[test]')", *why]
-    elif not (ROOT / DATAFILE).exists() and not picked.unmapped:
+    if not (testmon_missing() or (ROOT / DATAFILE).exists() or picked.unmapped):
         return first_quick(args, picked, tier, rest)
-    elif not (ROOT / DATAFILE).exists():
-        why = [f"no {DATAFILE} in this checkout yet and a changed path maps to nothing", *why]
+    why = full_tier_reasons(picked)
     if why:
         for line in why[:8]:
             print(f"quick: {line}")
         print("quick: running the full tier")
         record = [] if testmon_missing() else ["--testmon-noselect"]
         return run(pytest_command(args.workers, *record, *tier, *rest), testmon_env(), "quick")
-    if args.explain:
-        for test, reasons in sorted(picked.why.items()):
-            print(f"quick: {test}  <- {'; '.join(sorted(set(reasons))[:3])}")
     direct = sorted(picked.files)
     status = 0
     if direct:
@@ -694,12 +722,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default=BASE, help="branch quick diffs against")
     parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
     parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    parser.add_argument("--explain", action="store_true", help="quick: say what selected what")
+    parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
     parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
     parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
+    if args.tier == "quick" and args.explain:
+        return explain(args.base)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_JOB"):

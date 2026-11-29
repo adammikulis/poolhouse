@@ -579,7 +579,7 @@ class Client:
         """Token ids the SERVER assigns to ``text``, via llama.cpp's /tokenize."""
         payload = request_json(f"{self.base_url}/tokenize", payload={"content": text, "with_pieces": with_pieces}, options=Options(timeout=self.transport.timeout, headers=self._headers(), retry=Retry(tries=self.transport.tries)))
         tokens = payload.get("tokens") if isinstance(payload, dict) else None
-        return list(tokens) if tokens is not None else []
+        return list(tokens) if isinstance(tokens, list) else []
 
     def detokenize(self, tokens: Sequence[int]) -> str:
         """The round trip. A tokenizer can encode consistently and still fail to"""
