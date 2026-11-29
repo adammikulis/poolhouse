@@ -114,13 +114,14 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
 | `node_key.migrate` passphrase branch | Reported unreachable (the `elif passphrase` arm), not proved. Delete it with its test once confirmed | `src/poolhouse/node_key.py` |
 | `bench` builds a `telemetry.Call` itself | `Call.from_reply(reply, 0.0)` in the backend instead of the client's own record | `src/poolhouse/bench/backends.py` |
-| Installing at first use works where the `uv` on PATH cannot run | A pyenv shim with no version for the folder exits 127 and the install fails: try that the program runs, else install with Poolhouse's own means, with a test | `src/poolhouse/net/uvinstall.py` |
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
 | A delegate's sandbox cannot run a test that opens a graph store (its full-text extension is downloaded at first use and the box has no network), nor the node contract tests (the box leaves out `contracts/node/domains/credentials.toml`) | Give the box the installed extension and that source file, then card the `absorb` and `tidy` splits | `src/poolhouse/graph/store.py`, `src/poolhouse/isolation` |
 | `contracts/node/retained-features.json` | Mostly paths of deleted code; no script, source or test reads it, but other files in `contracts/` cite it with a sha256, so deleting it means rewriting those pins | `contracts/node/` |
 | `scripts/sync-dev` | Its own shell fast-forward beside `scripts/primary_sync.py`; merging them changes messages `tests/test_sync_dev.py` asserts and adds a Python dependency to a script for a plain clone | `scripts/sync-dev` |
+| Launcher recovery runs no working-tree source | With no usable runtime the launcher starts `runtime ensure` with the recorded checkout's `src` on `PYTHONPATH`, so whatever branch is checked out there runs unattended; run the published commit or a verified tree instead | `src/poolhouse/runtime.py` |
+| The checkout environment repair holds its folders on Windows | There it checks each folder and then writes by path, so a folder swapped for a junction in between is followed; hold the folders open without delete sharing, and prove it and the repair on a Windows device | `src/poolhouse/runtime_checkout_env.py` |
 
 ## Not in the first release
 

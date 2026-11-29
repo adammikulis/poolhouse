@@ -29,6 +29,7 @@ from poolhouse import (
     runtime,
     runtime_age,
     runtime_board,
+    runtime_checkout_env,
     runtime_coalesce,
     runtime_deploy,
     runtime_git,
@@ -169,6 +170,38 @@ def _ensure(args: argparse.Namespace) -> int:
     if getattr(args, "hook_refresh", False) and session_identity.is_live_child(
             cwd=_checkout(args.checkout), asserted_name=args.agent):
         return 0
+    follow_up = bool(args.automatic_from)   # the build a background ensure started: that command answers for its caller
+    code = _updated(args)   # a refusal raises, so nothing below runs after one
+    if not follow_up:   # last, so a command run from the copy this replaces has already imported what it needs
+        _repair_checkout_environments(args)
+    return code
+
+
+def _repair_checkout_environments(args: argparse.Namespace) -> None:
+    """Replace each stale copy of Poolhouse in the checkout's own environments (`runtime_checkout_env`) while the checkout's
+    HEAD is admitted as published and the `runtime.deploy` gate passes the caller. Each copy replaced or left is one line and
+    one activity record; neither changes the command's result."""
+    primary = getattr(args, "_primary", None) or runtime_trust.recorded_primary()
+    found = runtime_checkout_env.stale(primary) if primary else []
+    if not found:
+        return
+    commit = ""
+    try:
+        commit = runtime_deploy.resolve_commit(primary)
+        runtime_deploy.admit(primary, commit)
+        authority.require(PIN_GATE, "runtime ensure: replace the checkout's stale copy", scope=authority.Scope(cwd=primary))
+    except (runtime_deploy.DeployError, PermissionError) as exc:
+        where = ", ".join(str(each) for each in found)
+        done = [runtime_checkout_env.Repair(False, f"the stale copy of Poolhouse in {where} was left: {exc}")]
+    else:
+        done = runtime_checkout_env.repair(primary, commit, found)
+    for each in done:
+        (say if each.ok else warn)(f"poolhouse runtime: {each.line}")
+        _audited(args, "ensure", commit, "checkout-copy-replaced" if each.ok else "checkout-copy-left", each.line)
+
+
+def _updated(args: argparse.Namespace) -> int:
+    """The runtime half of an ensure: bring the selection to the checkout's commit, here or in a detached process."""
     if args.background and os.environ.get(authority.SUBAGENT_ENV):
         raise runtime_deploy.DeployError("a subagent starts no runtime build")
     if args.allow_unmerged and args.background:
