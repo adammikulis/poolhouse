@@ -154,7 +154,8 @@ def _preview(request, manager, cid) -> None:
         return
     project = registry.resolve_coding_project(identifier, current=context.current)
     turn = manager.turns.get(cid)
-    root = turn.preview_root if turn and turn.preview_root else project.root
+    root = (turn.preview_root if turn and turn.state in ("starting", "running", "cancelling")
+            and turn.preview_root and Path(turn.preview_root).is_dir() else project.root)
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     result = snapshot(Path(root))
