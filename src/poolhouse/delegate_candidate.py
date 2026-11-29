@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import difflib
 import contextlib
+import difflib
 import hashlib
 import os
 import re
@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import safelaunch, secretpaths
+from poolhouse import files, safelaunch, secretpaths
 from poolhouse.activity import source_snapshot
 from poolhouse.guard import harnesses
 from poolhouse.isolation import publication
@@ -196,7 +196,7 @@ def _nested_unread(folder: str | Path, prefix: Sequence[str], env: Mapping[str, 
                 stream.write(private.read_bytes())
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(lock, index)
+            files.promote(lock, index)
             published = True
         finally:
             if not published:

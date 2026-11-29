@@ -189,13 +189,13 @@ def test_add_never_removes_a_successors_index_lock(tmp_path, monkeypatch):
     root = repository(tmp_path / "project")
     (root / "a.txt").write_text("changed\n")
     lock = root / ".git" / "index.lock"
-    replace = os.replace
+    promote = delegate_candidate.files.promote
 
     def replacement(source, target):
-        replace(source, target)
+        promote(source, target)
         lock.write_text("another git owns this")
 
-    monkeypatch.setattr(delegate_candidate.os, "replace", replacement)
+    monkeypatch.setattr(delegate_candidate.files, "promote", replacement)
     delegate_candidate.git(root, "add", "--", "a.txt")
     assert lock.read_text() == "another git owns this"
 
