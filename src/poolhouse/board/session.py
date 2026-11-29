@@ -580,21 +580,17 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
     return None
 
 
-def codex_session(node: Client, where: str, native: str, *, parent: str = "", expected: str = "",
-                  verify: Callable[[str], None] | None = None, admit: bool = False) -> Session:
+def codex_session(node: Client, where: str, native: str, *, parent: str = "",
+                  verify: Callable[[str], None] | None = None) -> Session:
     """Resolve a registered native Codex session and renew its own token."""
     try:
         name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
     except Denied as error:
-        if not admit or _ONLY_EXISTING.is_set() or "no session of that harness and id" not in str(error):
+        if os.environ.get("CODEX_THREAD_ID") != native or _ONLY_EXISTING.is_set() or "no session of that harness and id" not in str(error):
             raise
         if verify is not None:
             verify("")
-        if expected:
-            raise Denied("denied", "workspace name conflicts with the native Codex session") from error
         name = register(node, where, Native("", "codex", native)).name
-    if expected and name != expected:
-        raise ValueError("assigned session does not own this Codex registration")
     if verify is not None:
         verify(name)
 
@@ -629,7 +625,7 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
             supplied = Session(node, where, token).whoami()
             if supplied.name != name or supplied.harness != "codex" or supplied.retired:
                 raise Denied("denied", "provided credentials conflict with the native Codex session")
-    return codex_session(node, where, native, verify=verify, admit=True)
+    return codex_session(node, where, native, verify=verify)
 
 
 def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:

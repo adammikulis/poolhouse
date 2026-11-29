@@ -36,8 +36,10 @@ def native_id(value: object) -> str:
 
 
 def own(node: client.Client, board: str, identifier: str, expected: str = '', parent: str = '') -> session.Session:
-    return session.codex_session(node, board, identifier, parent=parent, expected=expected,
-                                 admit=os.environ.get('CODEX_THREAD_ID') == identifier)
+    def verify(name: str) -> None:
+        if expected and name != expected:
+            raise ValueError('assigned session does not own this Codex registration')
+    return session.codex_session(node, board, identifier, parent=parent, verify=verify)
 
 
 def assigned_session(node: client.Client, board: str, name: str, identifier: str) -> session.Session:
