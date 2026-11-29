@@ -50,3 +50,16 @@ fn node_founder_uses_an_enrolled_public_key_and_never_replaces_a_pool() {
     assert!(node.pool_create_device("other", Policy::Secure, "").is_err());
     assert_eq!(node.members.gov().unwrap().id, made["pool"].as_str().unwrap());
 }
+
+#[test]
+fn a_device_cannot_name_itself_as_owner_or_forge_its_signature() {
+    let mut charter = genesis();
+    charter.device_founder.as_mut().unwrap().owner_public = public(FIRST);
+    let sig = RigSigner::sign_as(FIRST, &charter.device_founder_message());
+    charter.device_founder.as_mut().unwrap().signature = sig;
+    assert!(founding(&charter.found_act()).is_err());
+    charter = genesis();
+    let sig = RigSigner::sign_as(2, &charter.device_founder_message());
+    charter.device_founder.as_mut().unwrap().signature = sig;
+    assert!(founding(&charter.found_act()).is_err());
+}

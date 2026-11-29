@@ -346,7 +346,8 @@ impl Node {
         if !self.members.is_unfounded() {
             return Err(declined("This device already runs a pool; leave it before making another."));
         }
-        let owner_public = self.persons.all().values().find(|key| key.claim.counted() > Level::Weak)
+        let device_public = hex(self.key.verifying_key().as_bytes());
+        let owner_public = self.persons.all().values().find(|key| key.claim.counted() > Level::Weak && key.public != device_public)
             .map(|key| key.public.clone()).ok_or_else(|| declined("An enrolled owner key is needed to recover governance of a device-founded pool."))?;
         let mut charter = Charter::new(name, policy, project, Vec::new(), self.first_device().delegating(), wall_ms());
         charter.device_founder = Some(super::charter::DeviceFounder { owner_public, nonce: crate::fsutil::random_hex(16)?, signature: String::new() });

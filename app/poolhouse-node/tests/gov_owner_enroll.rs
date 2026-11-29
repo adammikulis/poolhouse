@@ -34,7 +34,8 @@ fn only_the_committed_owner_can_establish_governance_and_the_transition_survives
     assert!(matches!(take(&mut g, wrong_signer), Ingest::Refused(_)));
     let valid = make(&g, "owner_enroll", json!({"entry": owner}), &[OWNER]);
     let replay = valid.clone();
-    assert!(!matches!(take(&mut g, valid), Ingest::Refused(_)));
+    let result = take(&mut g, valid);
+    assert!(!matches!(result, Ingest::Refused(_)), "{result:?}");
     advance(&mut g, HELD);
     assert_eq!(admins(&g), vec![public(OWNER)]);
     g.save().unwrap();
@@ -55,6 +56,29 @@ fn owner_acceptance_is_bound_to_the_exact_pool_and_charter() {
     other.device_founder.as_mut().unwrap().signature = sig;
     let foreign = entry_on(computer_admin(OWNER, "owner"), 2, &other.pool_id(), &other.hash());
     let act = make(&pool, "owner_enroll", json!({"entry": foreign}), &[OWNER]);
-    assert!(matches!(take(&mut pool, act), Ingest::Refused(_)));
+    let id = act.id();
+    let outcome = take(&mut pool, act);
+    assert!(matches!(outcome, Ingest::Refused(_)) || matches!(pool.status(&id), poolhouse_node::gov::pool::ActStatus::Void(_)));
     assert!(admins(&pool).is_empty());
+}
+
+#[test]
+fn competing_owner_enrollments_converge_without_extra_admins() {
+    let genesis = genesis();
+    let (_one, mut a) = pool_of(&genesis);
+    let (_two, mut b) = pool_of(&genesis);
+    let entry = entry_after(computer_admin(OWNER, "owner"), 2, &a);
+    let mut other = entry.clone();
+    other.person = "second".into();
+    other.acceptance = poolhouse_node::gov::signer::RigSigner::sign_as(OWNER, &other.acceptance_message(&a.id, &a.context().1));
+    let one = make(&a, "owner_enroll", json!({"entry": entry}), &[OWNER]);
+    let two = make(&a, "owner_enroll", json!({"entry": other}), &[OWNER]);
+    take(&mut a, one.clone());
+    take(&mut a, two.clone());
+    take(&mut b, two);
+    take(&mut b, one);
+    advance(&mut a, HELD);
+    advance(&mut b, HELD);
+    assert_eq!(admins(&a), admins(&b));
+    assert!(admins(&a).iter().all(|key| key == &public(OWNER)));
 }

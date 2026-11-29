@@ -463,7 +463,7 @@ impl GovPool {
     fn verify_signatures(&self, act: &Act) -> std::result::Result<(), Ingest> {
         for sig in &act.signatures {
             let der = match sig.kind {
-                SigKind::Admin if !self.listed(&sig.key) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
+                SigKind::Admin if !self.listed(&sig.key) && !(act.kind == "owner_enroll" && self.state.chain.state_for(act).is_some_and(|e| e.n == 1 && e.charter.admins.is_empty() && e.charter.device_founder.as_ref().is_some_and(|f| f.owner_public == sig.key))) => return Err(Ingest::Refused("that key is not an admin of this pool".into())),
                 SigKind::Admin => None,
                 SigKind::Device => match self.cert_of(&sig.key) {
                     Some(d) => Some(d),
