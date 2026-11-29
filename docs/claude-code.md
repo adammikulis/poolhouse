@@ -15,8 +15,7 @@ runs `poolhouse-workspace inbox` before any other work.
 the first two their tools and reads the rest by the shape of their input (a path is checked as the Read tool's is, a `command` as
 Bash's is, and a subagent's command in a tool other than Bash and Monitor is refused); and `claude-session-start`,
 `claude-subagent-start` and `claude-subagent-stop` around sessions and subagents. `POOLHOUSE_GUARD=off` turns the soft rules of
-the Bash and edit guards off; the hard rules and the tool guard stay. The `PostToolUse` hook `claude-tool-milestones` posts a notice to the lead for each subagent's tool-call count; it informs
-and never limits (docs/claude-subagents.md, "Tool-call milestones").
+the Bash and edit guards off; the hard rules and the tool guard stay.
 
 - The Bash guard refuses the command-line forms of the rules in AGENTS.md: `git add -A`, `.` and `-u`, `git commit -a`, `llama-server`
   by hand, `poolhouse-serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
