@@ -56,6 +56,18 @@ pub fn asker_by(node: &mut Node, token: &str) -> Option<String> {
     crate::presence::may_ask(node, &holder).then(|| format!("{}/{}", holder.board, holder.name))
 }
 
+/// A live local session on a founding device or a vouched pool member.
+fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
+    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+        return Err(Error::Denied("a live session is needed".into()));
+    }
+    if !node.members.id.is_empty() && node.members.get(&node.cert.fingerprint()).is_none_or(|member| member.status != crate::membership::Status::Active || member.by == "open") {
+        return Err(Error::Denied("an invited pool member is needed".into()));
+    }
+    Ok(holder)
+}
+
 /// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; nothing is spent. For what can still fail
 /// once it is allowed: `spend` the use after it was done.
 pub fn require(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
@@ -150,16 +162,23 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             Ok(made)
         }
         "pool_draft_found" => {
-            let by = asker_by(node, token);
-            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let keys = p.get("keys").unwrap_or(&Value::Null);
+            if keys.as_array().is_some_and(|keys| keys.iter().any(|key| key["computer"] == true)) && !crate::presence::person_session(node, &holder) {
+                return Err(Error::Denied("only the person's own session may create a person credential".into()));
+            }
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, keys)
         }
         "pool_draft" => {
-            let by = asker_by(node, token);
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
             node.pool_draft(by.as_deref(), text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "op_draft" => {
-            let by = asker_by(node, token).ok_or_else(|| Error::Denied("Only the person's own session asks for a change to be answered at this computer's prompt, unless the computer shows the system's own dialog for the person's password or fingerprint; here the person runs the command in a terminal of their own.".into()))?;
-            node.op_draft(&by, text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.op_draft(by.as_deref(), text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
         }
         "pool_propose" => {
             let kind = text(p, "kind")?;
