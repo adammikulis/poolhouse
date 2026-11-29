@@ -197,6 +197,23 @@ def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of
     assert f"nothing is serving on port {port}" in capsys.readouterr().out
 
 
+def test_an_agents_down_stops_a_server_whose_only_recorded_holder_is_the_broker_that_owns_it(of_the_broker, monkeypatch, sleeper, another,
+                                                                                          capsys):
+    # The broker that owns a server's record started it and manages it: it is not a user of it. An agent's `down` counted it as one
+    # ("held by lease ... of pid <broker> (recorded owner)") and refused for as long as the broker lived.
+    port = free_port()
+    entry = record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid, **written_for(sleeper))
+    broker = a_broker()
+    broker.manager._mine[str(port)] = dict(entry)
+    of_the_broker(broker, another.pid)
+    monkeypatch.setattr(caller, "marked", lambda env=None: "claude")
+
+    assert cli.main(["down", "--port", str(port)]) == 0
+
+    assert not pid_exists(sleeper.pid)
+    assert "is left running" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("case", [(owner, wrong) for owner in ("broker", "gone") for wrong in ("started", "cmdline")],
                          ids="-".join)
 def test_down_never_signals_a_process_the_record_was_not_written_for(of_the_broker, sleeper, another, capsys, case):
