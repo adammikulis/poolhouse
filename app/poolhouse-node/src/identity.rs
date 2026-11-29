@@ -327,28 +327,6 @@ impl Registry {
         self.names.is_empty()
     }
 
-    pub fn relate(&mut self, name: &str, parent: &str, relationship_unknown: bool) -> Result<bool> {
-        let current = self.names.get(name).ok_or_else(|| Error::Denied("no such session".into()))?;
-        if !current.relationship_unknown || current.retired || (!current.parent.is_empty() && current.parent != parent) {
-            return Ok(false);
-        }
-        if !parent.is_empty() && (self.names.get(parent).is_none_or(|i| i.retired || i.relationship_unknown) || self.line_of(parent).iter().any(|n| n == name)) {
-            return Err(Error::Denied("the session relationship is invalid".into()));
-        }
-        if current.parent == parent && current.relationship_unknown == relationship_unknown {
-            return Ok(false);
-        }
-        let incarnation = random_hex(16)?;
-        let relationship_epoch = random_hex(16)?;
-        let current = self.names.get_mut(name).expect("checked above");
-        current.parent = parent.into();
-        current.relationship_unknown = relationship_unknown;
-        current.relationship_epoch = relationship_epoch;
-        current.incarnation = incarnation;
-        self.save()?;
-        Ok(true)
-    }
-
     /// The unique name of this session, recorded so no later session takes the same one. The same session always gets the same name back
     /// (`Assigned::created` is true when it is new), from whichever process registers it (`admit`); a session whose short suffix collides
     /// with another's gets a longer one.

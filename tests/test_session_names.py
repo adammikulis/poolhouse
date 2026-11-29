@@ -141,7 +141,7 @@ def test_claiming_a_harness_does_not_establish_independent_review(workspace_node
         actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')
 
 
-def test_parent_can_attach_a_provisional_child_without_changing_its_identity(workspace_node):
+def test_writable_native_metadata_cannot_establish_review_standing(workspace_node):
     node = workspace_node
     parent_id, child_id = str(uuid.uuid4()), str(uuid.uuid4())
     today = datetime.datetime.now(datetime.UTC).date()
@@ -151,15 +151,15 @@ def test_parent_can_attach_a_provisional_child_without_changing_its_identity(wor
         (folder / f'rollout-test-{ident}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {'id': ident, 'source': source}}) + '\n')
     parent = node.member(parent_id, harness='codex')
     child = node.member(child_id, harness='codex')
-    made = node.session(parent).register(board_session.Native('', 'codex', child.session))
-    assert made.name == child.name and made.parent == parent.name
+    with pytest.raises(Denied):
+        node.session(parent).register(board_session.Native('', 'codex', child.session))
     actor = node.session(node.adopt(child.name))
-    assert actor.whoami().parent == parent.name
     actor.post('#general', 'note', 'ordinary child work')
-    assert actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')['verdict'] == 'accept'
+    with pytest.raises(Denied, match='relationship'):
+        actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')
 
 
-def test_native_parent_evidence_refuses_a_different_parent(workspace_node):
+def test_native_parent_claim_does_not_establish_review_standing(workspace_node):
     node = workspace_node
     parent_id, wrong_id, child_id = (str(uuid.uuid4()) for _ in range(3))
     today = datetime.datetime.now(datetime.UTC).date()
@@ -171,8 +171,10 @@ def test_native_parent_evidence_refuses_a_different_parent(workspace_node):
     (folder / f'rollout-test-{child_id}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {'id': child_id, 'source': source}}) + '\n')
     node.member(parent_id, harness='codex')
     wrong = node.member(wrong_id, harness='codex')
-    with pytest.raises(Denied, match='conflicts'):
-        node.session(wrong).register(board_session.Native('', 'codex', child_id))
+    made = node.session(wrong).register(board_session.Native('', 'codex', child_id))
+    actor = node.session(node.adopt(made.name))
+    with pytest.raises(Denied, match='relationship'):
+        actor.call('land_review', branch='work', sha='a' * 40, verdict='accept')
 
 
 @pytest.mark.parametrize('child', [False, True])

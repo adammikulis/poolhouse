@@ -464,52 +464,15 @@ impl Node {
         self.make_room_for_a_token()?;
         let inherited = model.trim().is_empty().then(|| self.boards.get(board).and_then(|h| h.names.get(&parent)).map(|p| p.model.clone())).flatten().unwrap_or_default();
         let (model, state) = if inherited.is_empty() { (model, ModelState::Claimed) } else { (inherited, ModelState::Inherited) };
-        let evidence = if harness == "codex" {
-            crate::codex_provenance::inspect(&crate::sys::home_dir().join(".codex").join("sessions"), session)
-        } else { crate::codex_provenance::Relationship::Unknown };
-        let proven = match evidence {
-            crate::codex_provenance::Relationship::Root if !parent.is_empty() => {
-                return Err(Error::Denied("native session evidence conflicts with the proposed parent".into()));
-            }
-            crate::codex_provenance::Relationship::Root => parent.is_empty(),
-            crate::codex_provenance::Relationship::Child(native_parent) => {
-                let recorded = self.boards.get(board).and_then(|h| h.names.find("codex", &native_parent));
-                if !parent.is_empty() && recorded != Some(parent.as_str()) {
-                    return Err(Error::Denied("native session evidence conflicts with the proposed parent".into()));
-                }
-                !parent.is_empty()
-            }
-            crate::codex_provenance::Relationship::Unknown => false,
-        };
-        let relationship_unknown = !person && (!proven || (!parent.is_empty()
-            && self.boards.get(board).and_then(|h| h.names.get(&parent)).is_none_or(|i| i.relationship_unknown)));
+        let relationship_unknown = !person;
         let hosted = self.host(board)?;
         let now = hosted.board.now_ms();
-        let related = if !relationship_unknown {
-            if let Some((name, _)) = &before { hosted.names.relate(name, &parent, false)? } else { false }
-        } else { false };
-        let assigned = hosted.names.assign(Who { harness: &harness, session, parent: &parent, relationship_unknown }, &model, state, now, &lineage);
-        let Assigned { name, created, moved } = match assigned {
-            Ok(assigned) => assigned,
-            Err(error) => {
-                if related {
-                    if let Some((name, ident)) = before.clone() { hosted.names.restore(&name, Some(ident))?; }
-                }
-                return Err(error);
-            }
-        };
+        let Assigned { name, created, moved } = hosted.names.assign(Who { harness: &harness, session, parent: &parent, relationship_unknown }, &model, state, now, &lineage)?;
         hosted.board.group(&name, &hosted.names.tree(&name));
         if person {
             hosted.names.mark_person(&name)?;
         }
-        if related {
-            let prepared = self.tokens.revoke_name(board, &name).and_then(|_| self.regroup(board));
-            if let Err(error) = prepared {
-                if let Some((old_name, ident)) = before.clone() { self.host(board)?.names.restore(&old_name, Some(ident))?; }
-                return Err(error);
-            }
-        }
-        if created || revived || related {
+        if created || revived {
             let written = if person { self.write_person_identity(board, &name) } else { self.write_identity(board, &name) };
             if let Err(refused) = written {
                 self.host(board)?.names.restore(&name, before.map(|(_, i)| i))?;
