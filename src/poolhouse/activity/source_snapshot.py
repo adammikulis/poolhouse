@@ -112,7 +112,9 @@ def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
 def private_namespace(environment: dict[str, str], prefix: str) -> Path:
     protected = protected_roots(environment)
     if os.name == "nt":
-        parent = validate_storage(Path(tempfile.gettempdir()).resolve().parent, protected)
+        parent = Path(tempfile.gettempdir()).parent
+        windows_private.validate(parent)
+        parent = validate_storage(parent, protected)
         base = parent / "PoolhouseWorkspaces"
         try:
             base.mkdir(mode=0o700)
@@ -120,6 +122,7 @@ def private_namespace(environment: dict[str, str], prefix: str) -> Path:
             pass
         else:
             windows_private.restrict(base)
+        windows_private.validate(base)
         base = validate_storage(base, protected)
     else:
         base = validate_storage(Path(tempfile.gettempdir()), protected)

@@ -240,3 +240,38 @@ def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tm
     monkeypatch.setattr(windows_private, "storage_problem", lambda path, base=False: "Windows permissions let another account change it")
     with pytest.raises(RuntimeError, match="foreign, writable or protected"):
         source_snapshot.validate_storage(project, ())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypatch):
+    from poolhouse import windows_private
+    from poolhouse.activity import source_snapshot
+
+    temp = tmp_path / "Temp"
+    temp.mkdir()
+    monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
+    # The isolated pytest temp root is itself beneath Windows Temp; exercise the
+    # real ACL of our new namespace while avoiding that unrelated ancestor.
+    monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
+    first = source_snapshot.private_namespace({}, "first-")
+    second = source_snapshot.private_namespace({}, "second-")
+    assert first != second and first.parent == second.parent == tmp_path / "PoolhouseWorkspaces"
+    assert not windows_private.storage_problem(first.parent, base=True)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+def test_workspace_namespace_refuses_existing_link(tmp_path, monkeypatch):
+    from poolhouse.activity import source_snapshot
+
+    temp = tmp_path / "Temp"
+    temp.mkdir()
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    try:
+        (tmp_path / "PoolhouseWorkspaces").symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("Windows account cannot create symlinks")
+    monkeypatch.setattr(source_snapshot.tempfile, "gettempdir", lambda: str(temp))
+    monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
+    with pytest.raises(ValueError, match="reparse"):
+        source_snapshot.private_namespace({}, "test-")
