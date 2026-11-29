@@ -70,3 +70,66 @@ fn only_local_person_can_ask_device_to_cosign() {
     assert!(node.owner_claim(&person, &doc).is_ok());
     assert!(node.owner_claim(&person, &doc).is_err());
 }
+
+#[test]
+fn concurrent_owner_claims_persist_one_winner_across_restart() {
+    use std::sync::{Arc, Barrier};
+    let device = kit::netkit::device();
+    kit::govnode::enrol_phone_key(&device, 7);
+    kit::govnode::enrol_phone_key(&device, 8);
+    let proof = kit::proof_in(device.dir.path());
+    let person = device.ok("register_person", "demo", "", json!({"session": "person", "proof": proof}))["token"].as_str().unwrap().to_owned();
+    let mut node = device.node.lock().unwrap();
+    let mut c = Charter::new("home", Policy::Secure, "", vec![], first_of(&node.cert.der), wall_ms());
+    c.device_founder = Some(DeviceFounder { owner_public: String::new(), nonce: "03".repeat(16), signature: String::new() });
+    let sig = hex(&node.key.sign(&c.device_founder_message()).to_bytes());
+    c.device_founder.as_mut().unwrap().signature = sig;
+    let pool = poolhouse_node::gov::pool::GovPool::create(&node.dir, c.found_act()).unwrap();
+    node.members = poolhouse_node::membership::Pool::governed(pool);
+    // A fully signed but invalid prior entry is retained as void and must not
+    // prevent the person from correcting their claim.
+    let pool = node.members.gov().unwrap();
+    let mut bad = entry_after(phone_admin(7, "owner_a"), 2, pool);
+    bad.acceptance = poolhouse_node::gov::signer::RigSigner::sign_as(8, b"not the accepted listing");
+    let mut void_act = make(pool, "owner_enroll", json!({"entry": bad}), &[7]);
+    let sig = hex(&node.key.sign(&void_act.sign_bytes()).to_bytes());
+    void_act.add_signature(poolhouse_node::gov::act::ActSig { kind: poolhouse_node::gov::act::SigKind::Device, key: node.cert.fingerprint(), sig });
+    let result = node.pool_submit(&serde_json::to_value(&void_act).unwrap()).unwrap();
+    assert_eq!(result["status"], "void");
+    let mut claims = Vec::new();
+    for seed in [7, 8] {
+        let pool = node.members.gov().unwrap();
+        let entry = entry_after(phone_admin(seed, if seed == 7 { "owner_a" } else { "owner_b" }), 2, pool);
+        let act = make(pool, "owner_enroll", json!({"entry": entry}), &[seed]);
+        claims.push(serde_json::to_value(act).unwrap());
+    }
+    let pool_id = node.members.gov().unwrap().id.clone();
+    drop(node);
+    let barrier = Arc::new(Barrier::new(3));
+    let mut threads = Vec::new();
+    for claim in claims {
+        let node = device.node.clone();
+        let person = person.clone();
+        let barrier = barrier.clone();
+        threads.push(std::thread::spawn(move || {
+            barrier.wait();
+            node.lock().unwrap().owner_claim(&person, &claim)
+        }));
+    }
+    barrier.wait();
+    let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1, "one concurrent claim wins");
+    let accepted = results.into_iter().find_map(Result::ok).unwrap();
+    let accepted_act: poolhouse_node::gov::act::Act = serde_json::from_value(accepted["act"].clone()).unwrap();
+    let path = device.dir.path().join("pools").join(pool_id);
+    let mut reopened = poolhouse_node::gov::pool::GovPool::load(&path).unwrap();
+    assert!(matches!(reopened.status(&accepted_act.id()), poolhouse_node::gov::pool::ActStatus::Pending));
+    assert!(matches!(take(&mut reopened, accepted_act.clone()), Ingest::Known));
+    advance(&mut reopened, HELD);
+    assert_eq!(admins(&reopened), accepted_act.admin_keys().iter().map(|key| key.to_string()).collect::<Vec<_>>());
+    reopened.save().unwrap();
+    drop(reopened);
+    let mut reopened = poolhouse_node::gov::pool::GovPool::load(&path).unwrap();
+    assert_eq!(admins(&reopened), accepted_act.admin_keys().iter().map(|key| key.to_string()).collect::<Vec<_>>());
+    assert!(matches!(take(&mut reopened, accepted_act), Ingest::Known));
+}
