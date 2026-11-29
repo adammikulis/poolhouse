@@ -55,7 +55,7 @@ def test_a_process_under_a_profile_that_allows_by_default_is_not_taken_for_a_con
     """The test suite itself runs under such a profile (it denies writes under the real state root and nothing else): a profile that
     names what to refuse is not the engine's, whose every profile starts by refusing everything (seatbelt.py)."""
     profile = f'(version 1)(allow default)(deny file-write* (subpath "{tmp_path / "denied"}"))'
-    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, os.path.realpath(sys.executable), "-I", "-c",
+    done = subprocess.run([profiles.BINARY, "-p", profile, os.path.realpath(sys.executable), "-I", "-c",
                            "import sys; sys.path.insert(0, " + repr(SOURCE) + ")\nfrom poolhouse import sandbox\n"
                            "print(sandbox.confined())\n" + REFUSED], capture_output=True, text=True, check=False,
                           env={"PYTHONDONTWRITEBYTECODE": "1", "HOME": str(tmp_path), "POOLHOUSE_HOME": str(tmp_path / "state")})

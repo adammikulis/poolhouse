@@ -803,6 +803,20 @@ tests = ["tests/test_gym_drone.py::test_manual_forest_rejects_invalid_shapes"]
 note = "manual forest JSON rejects unsupported versions, nonfinite dimensions, invalid shapes and excessive actor counts"
 
 [[group]]
+match = ["spawn:isolation/test_run.py:*"]
+status = "covered"
+count = 3
+tests = ["tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted", "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them", "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through", "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy", "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher", "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"]
+note = "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+
+[[group]]
+match = ["spawn:isolation/test_nest.py:build"]
+status = "covered"
+count = 1
+tests = ["tests/test_isolation_test_nest.py"]
+note = "The compiler and the signer run with fixed argument lists on the launcher's own source file, into a folder no run writes. What a fenced run then hands the built program is read strictly, and the real kernel is asked from inside a run for each refusal of the fence: profiles that would undo it, a profile file outside the run, ports and libraries left for the program, and rules on single file operations."
+
+[[group]]
 match = ["spawn:sandbox/bubblewrap.py:_probe"]
 status = "covered"
 count = 1

@@ -20,6 +20,7 @@ import pytest
 import testreuse_key as keys
 import testselectors
 
+from poolhouse import home
 from poolhouse.serve import ServerSpec
 from tests import real_model
 from tests.real_model import USES, Real, gpu_problem, locate, stop
@@ -88,6 +89,13 @@ def test_a_partial_download_fails_instead_of_loading_half_a_model(tmp_path):
     assert chat.fetch in raised.message
 
 
+def test_the_models_are_the_accounts_though_the_runs_home_and_state_are_its_own(tmp_path, monkeypatch):
+    """A delegate's fenced run has a home and Poolhouse state of its own, and reads the account's models where the account keeps them."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
+    assert real_model.account() == home.account_roots()[0].parent and not real_model.account().is_relative_to(tmp_path)
+
+
 def test_the_pinned_file_is_found_in_the_hub_layout(tmp_path):
     chat = USES["chat"].pin
     made = hub_with(tmp_path / "hub", chat.file, chat.repo, chat.size)
@@ -149,20 +157,20 @@ def test_a_named_llama_server_outranks_the_managed_one(tmp_path, monkeypatch):
 
 def test_another_server_on_the_compute_fails_the_test_naming_it(tmp_path, monkeypatch):
     running = {"pid": 4242, "port": 54543, "model": "/hub/snapshots/abc/SmolVLM-256M-Instruct-Q8_0.gguf"}
-    monkeypatch.setattr(real_model, "every_server", lambda: [running])
+    monkeypatch.setattr(real_model, "machine_servers", lambda: [running])
     with fails("COMPUTE BUSY") as raised:
         harness(tmp_path).idle(wait=0)
     assert "pid 4242 on port 54543 serving SmolVLM-256M-Instruct-Q8_0.gguf" in raised.message
-    monkeypatch.setattr(real_model, "every_server", list)
+    monkeypatch.setattr(real_model, "machine_servers", list)
     harness(tmp_path).idle(wait=0)
 
 
 def test_a_defunct_server_computes_nothing_and_does_not_hold_the_test_back(tmp_path, monkeypatch):
     dead = {"pid": 4243, "port": 8080, "model": "", "defunct": True}
-    monkeypatch.setattr(real_model, "every_server", lambda: [dead])
+    monkeypatch.setattr(real_model, "machine_servers", lambda: [dead])
     harness(tmp_path).idle(wait=0)
     live = {"pid": 4244, "port": 54544, "model": "/hub/m.gguf"}
-    monkeypatch.setattr(real_model, "every_server", lambda: [dead, live])
+    monkeypatch.setattr(real_model, "machine_servers", lambda: [dead, live])
     with fails("COMPUTE BUSY") as raised:
         harness(tmp_path).idle(wait=0)
     assert "pid 4244" in raised.message and "pid 4243" not in raised.message
@@ -170,7 +178,7 @@ def test_a_defunct_server_computes_nothing_and_does_not_hold_the_test_back(tmp_p
 
 def test_a_server_that_finishes_while_the_test_waits_lets_it_go_on(tmp_path, monkeypatch):
     left = iter([[{"pid": 1, "port": 2, "model": "m.gguf"}], []])
-    monkeypatch.setattr(real_model, "every_server", lambda: next(left, []))
+    monkeypatch.setattr(real_model, "machine_servers", lambda: next(left, []))
     monkeypatch.setattr(real_model.time, "sleep", lambda _s: None)
     harness(tmp_path).idle(wait=30)
 
@@ -194,7 +202,7 @@ def test_asking_for_a_server_without_the_model_fails_before_anything_starts(how,
     binary = tmp_path / "llama-server"
     binary.write_text("#!/bin/sh\n")
     monkeypatch.setenv("POOLHOUSE_TEST_LLAMA_SERVER", str(binary))
-    monkeypatch.setattr(real_model, "every_server", lambda: [{"pid": 1, "port": 2, "model": "m.gguf"}])
+    monkeypatch.setattr(real_model, "machine_servers", lambda: [{"pid": 1, "port": 2, "model": "m.gguf"}])
     with fails("REAL MODEL MISSING"), getattr(harness(tmp_path), how)("chat"):
         pytest.fail("a server started without a model", pytrace=False)
 
@@ -206,7 +214,7 @@ def test_asking_for_a_server_beside_another_one_fails_before_anything_starts(how
     binary = tmp_path / "llama-server"
     binary.write_text("#!/bin/sh\n")
     monkeypatch.setenv("POOLHOUSE_TEST_LLAMA_SERVER", str(binary))
-    monkeypatch.setattr(real_model, "every_server", lambda: [{"pid": 1, "port": 2, "model": "m.gguf"}])
+    monkeypatch.setattr(real_model, "machine_servers", lambda: [{"pid": 1, "port": 2, "model": "m.gguf"}])
     waiting = Real(tmp_path, None, None, roots=[tmp_path / "hub"], busy_wait=0)
     with fails("COMPUTE BUSY"), getattr(waiting, how)("chat"):
         pytest.fail("a server started beside another", pytrace=False)
