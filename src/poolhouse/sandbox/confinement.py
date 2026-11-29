@@ -91,6 +91,13 @@ def _windows() -> bool:
     from ctypes import wintypes
 
     kernel, advapi = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("advapi32", use_last_error=True)
+    # Without these types ctypes passes the process pseudo-handle (-1) as a 32-bit int, OpenProcessToken fails with an invalid handle, and
+    # every Windows process was answered "confined" because the question could not be told.
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     me = kernel.GetCurrentProcess()
     token, in_container, size, in_job = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD(), wintypes.BOOL()
     if not advapi.OpenProcessToken(me, TOKEN_QUERY, ctypes.byref(token)):
@@ -103,4 +110,4 @@ def _windows() -> bool:
         kernel.CloseHandle(token)
     if not kernel.IsProcessInJob(me, None, ctypes.byref(in_job)):
         return True
-    return bool(in_container.value) and bool(in_job.value)
+    return bool(in_container.value)   # an AppContainer is a confinement with or without a job: a missing job must not read as unconfined

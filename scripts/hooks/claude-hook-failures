@@ -65,11 +65,9 @@ def main() -> int:
     timer.daemon = True
     timer.start()
     try:
-        read = json.loads(sys.stdin.buffer.read())
-        if not isinstance(read, dict):
-            raise ValueError("the hook event is not an object")
-        event.update(read)
         sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import hook_input
+        event.update(hook_input.read(sys.stdin.buffer))
         import hook_failures
         import hook_state
         name = str(event.get("hook_event_name") or "PostToolUse")
