@@ -44,6 +44,7 @@ class Turn:
     error: str = ""
     output: Any = None
     cancellation: Any = None
+    launch_authority: Any = None
 
     def emit(self, payload: dict) -> None:
         if self.output is not None:
@@ -126,8 +127,9 @@ class Manager:
             turn = Turn(cid)
             context = multiprocessing.get_context("spawn")
             messages = context.Queue(maxsize=128)
+            parent_authority, child_authority = context.Pipe()
             turn.cancellation = context.Event()
-            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation, str(folder), identity)), daemon=True)
+            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation, str(folder), identity, child_authority)), daemon=True)
             turn.process = process
             latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
             if latest != folder or latest_identity != identity:
@@ -135,10 +137,10 @@ class Manager:
             self.turns[cid] = turn
             self.store.append(cid, "user", prompt)
             process.start()
-            threading.Thread(target=self._collect, args=(turn, messages), daemon=True).start()
+            threading.Thread(target=self._collect, args=(turn, messages, parent_authority, project, settings["project_id"], conversation.policy_revision, folder, identity), daemon=True).start()
         return turn
 
-    def _collect(self, turn, messages) -> None:
+    def _collect(self, turn, messages, authority, resolve, project_id, revision, folder, identity) -> None:
         while True:
             try:
                 payload = messages.get(timeout=.2)
@@ -150,6 +152,14 @@ class Manager:
                     turn.error = "" if turn.cancelled.is_set() else "The coding worker ended before completing the turn"
                     turn.emit({"state": turn.state, "error": turn.error, "done": True})
                 break
+            if payload.get("authorize_launch") is True:
+                try:
+                    latest, latest_identity = checked_project(resolve, project_id, revision)
+                    allowed = latest == folder and latest_identity == identity and not turn.cancelled.is_set()
+                except Exception:  # a failed authority lookup must never launch the worker
+                    allowed = False
+                authority.send(allowed)
+                continue
             if "state" in payload:
                 turn.state = payload["state"]
             if "session" in payload:
@@ -159,6 +169,7 @@ class Manager:
             turn.emit(payload)
         turn.process.join(timeout=1)
         messages.close()
+        authority.close()
 
     def status(self, cid: str) -> dict:
         turn = self.turns.get(cid)
@@ -296,6 +307,13 @@ class Manager:
             self._relocate(config / "projects", confinement.cwd)
         if turn.cancelled.is_set():
             return 0
+        if turn.launch_authority is not None:
+            turn.emit({"authorize_launch": True})
+            while not turn.launch_authority.poll(.2):
+                if turn.cancelled.is_set():
+                    return 0
+            if turn.launch_authority.recv() is not True:
+                raise ValueError("The coding session or selected project changed. Choose it again.")
         if identity is not None:
             selected = Path(folder)
             info = selected.stat()
@@ -348,8 +366,8 @@ class Manager:
 
 
 def worker(root, cid, conversation, prompt, execution) -> None:
-    output, cancellation, project, identity = execution
-    turn = Turn(cid, output=output)
+    output, cancellation, project, identity, authority = execution
+    turn = Turn(cid, output=output, launch_authority=authority)
     finished = threading.Event()
     def watch():
         while not finished.is_set():
@@ -369,3 +387,4 @@ def worker(root, cid, conversation, prompt, execution) -> None:
         Manager(Conversations(root))._run(turn, conversation, prompt, project, identity)
     finally:
         finished.set()
+        authority.close()

@@ -109,6 +109,52 @@ def test_deleting_chat_stops_its_turn_before_removing_history(coding):
     assert store.get(conversation.id) is None
 
 
+def test_worker_asks_parent_to_recheck_authority_before_launch(coding, tmp_path):
+    store, conversation, _ = coding
+    events = []
+    class Output:
+        def put(self, payload):
+            events.append(payload)
+    class Refused:
+        def poll(self, timeout):
+            return True
+        def recv(self):
+            return False
+    class Direct:
+        config = None
+        def popen(self, **kwargs):
+            pytest.fail("a revoked session launched a harness")
+    turn = coding_turns.Turn(conversation.id, output=Output(), launch_authority=Refused())
+    with pytest.raises(ValueError, match="session or selected project changed"):
+        coding_turns.Manager(store)._process(turn, Direct(), (tmp_path, "pi", "inspect", str(tmp_path), None))
+    assert events == [{"authorize_launch": True}]
+
+
+def test_parent_refuses_launch_after_session_revocation(coding, tmp_path):
+    import queue
+    store, conversation, _ = coding
+    messages = queue.Queue()
+    messages.put({"authorize_launch": True})
+    messages.close = lambda: None
+    class Process:
+        def is_alive(self):
+            return False
+        def join(self, timeout):
+            pass
+    class Authority:
+        responses = []
+        def send(self, value):
+            self.responses.append(value)
+        def close(self):
+            pass
+    turn = coding_turns.Turn(conversation.id, process=Process())
+    def revoked(_project, _revision):
+        raise PermissionError("session revoked")
+    authority = Authority()
+    coding_turns.Manager(store)._collect(turn, messages, authority, revoked, "a" * 32, 0, tmp_path, (0, 0))
+    assert authority.responses == [False]
+
+
 def test_concurrent_policy_change_cannot_cross_publication_guard(coding):
     store, conversation, expected = coding
     attempted, finished = threading.Event(), threading.Event()
