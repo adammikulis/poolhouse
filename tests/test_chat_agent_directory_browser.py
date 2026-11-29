@@ -109,6 +109,7 @@ def test_ended_agents_go_to_history_unless_they_left_an_unread_result(activity_w
     expect(directory.locator(row)).to_contain_text('1 unread')
     expect(history).to_be_hidden()
     directory.locator(row).click()
+    expect(page.locator('chat-view poolhouse-board').get_by_text('PLUMBING result')).to_be_visible()
     page.locator('chat-view poolhouse-board').evaluate('board => board.markRead()')
     expect(history.locator('summary')).to_have_text('History (1)')
     expect(directory.locator(row)).to_have_count(0)
