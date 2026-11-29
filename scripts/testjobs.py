@@ -36,6 +36,11 @@ LIVE = ("queued", "running", "cancelling")
 TERMINAL = ("done", "failed", "cancelled")
 
 
+def check_cancelled() -> None:
+    if CANCEL_REQUESTED.is_set():
+        raise KeyboardInterrupt
+
+
 def valid_owner(owner: object) -> bool:
     """Whether a job has a workspace session or a local process record."""
     if not isinstance(owner, dict):

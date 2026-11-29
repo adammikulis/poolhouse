@@ -22,6 +22,19 @@ pytestmark = pytest.mark.slow
 ARGV = ["tests/x.py", "60", "0"]
 
 
+def test_a_cancellation_request_interrupts_a_queued_lease_check():
+    import testslots
+
+    token = testslots.CHECK_CANCELLED.set(testjobs.check_cancelled)
+    try:
+        testjobs.CANCEL_REQUESTED.set()
+        with pytest.raises(KeyboardInterrupt):
+            testslots.CHECK_CANCELLED.get()()
+    finally:
+        testslots.CHECK_CANCELLED.reset(token)
+        testjobs.CANCEL_REQUESTED.clear()
+
+
 def test_cancel_requests_the_owner_without_signalling_the_recorded_pid(table, monkeypatch):
     jobs, _, root = table
     process, = sleepers(1)

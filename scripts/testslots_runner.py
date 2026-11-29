@@ -102,6 +102,8 @@ def run_pytest(command: list[str], want: int = 0, label: str = "pytest", env: di
             extra.append(Path(name))
             shown = testwritedeny.with_junit(shown, Path(name))
         statuses.append(run_once(shown, want, label, {**environment, **({testwritedeny.WRAP_ENV: "1"} if one.denied else {})}))
+        if statuses[-1] == testslots.NOT_STARTED_STATUS:
+            break
     try:
         for path in extra:
             if given is not None:
@@ -143,8 +145,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 confined.bootstrap.launched(process)
             deadline = time.monotonic() + testslots.wait_limit(environment)
             while not admission.ready.wait(.01):
-                if testjobs.CANCEL_REQUESTED.is_set():
-                    raise KeyboardInterrupt
+                testjobs.check_cancelled()
                 if process.poll() is not None:
                     return process.wait()
                 if time.monotonic() > deadline:
@@ -152,8 +153,9 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
         admission.admitted.set()
         while process.poll() is None:
-            if testjobs.CANCEL_REQUESTED.wait(.02):
-                raise KeyboardInterrupt
+            testjobs.CANCEL_REQUESTED.wait(.02)
+            testjobs.check_cancelled()
+        testjobs.check_cancelled()
         return process.wait()
     finally:
         if process is not None:
