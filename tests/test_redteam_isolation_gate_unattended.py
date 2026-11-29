@@ -187,4 +187,4 @@ def test_a_child_of_the_runner_with_the_runners_own_arguments_is_still_one_it_st
 
 
 def test_the_runners_that_are_nobodys_are_the_modules_that_start_a_delegate_and_a_local_agent():
-    assert set(ancestry.UNATTENDED) == {agent_task_run.__name__, localharness.RUNNER, localstart.LOOP}
+    assert set(ancestry.UNATTENDED) == {agent_task_run.__name__, "poolhouse.delegate_run", localharness.RUNNER, localstart.LOOP}

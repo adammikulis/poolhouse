@@ -3,7 +3,7 @@ every shell command of it runs under.
 
 A run that shows no progress for `NO_PROGRESS_S` while neither the model server, the lead nor a shell command within its timeout has the turn, or
 that its caller says must end, raises; `poolhouse.agent_task_resume` then asks its session where it is. Only processes the run started are ever
-ended: the harness's own tree while it runs, and each shell command's process group (`BOUNDED`).
+ended: the harness's own tree while it runs, and each shell command's process group.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from poolhouse.isolation import prompt_watch
 from poolhouse.isolation.environment import SHELL_DEFAULT_S, SHELL_MAX_S
 from poolhouse.isolation.serving import IDLE_SECONDS
 
-__all__ = ["BOUNDED", "NO_PROGRESS_S", "Hooks", "Stopped", "Stream", "allowed_seconds", "follow"]
+__all__ = ["NO_PROGRESS_S", "Hooks", "Stopped", "Stream", "allowed_seconds", "follow"]
 
 EDITING = frozenset({"Edit", "Write"})
 """The tools, as the classifier names them, that always change files: a run that called one, or a shell line that writes
@@ -39,50 +39,6 @@ SHELL_TOOL = "Bash"
 NO_PROGRESS_S = IDLE_SECONDS
 """Seconds a run may print nothing while neither the model server nor the lead has the turn and no shell command is within its timeout, before it
 is ended: the project's one request timeout."""
-BOUNDED = '''"""Run one shell command of an agent to its timeout and no further: ``bounded.py [ENVIRONMENT] SECONDS SHELL COMMAND``, ENVIRONMENT a
-JSON file of every variable the command is given (default: this program's own). What the command left running is ended with it, so nothing runs in
-the background; no process the command did not start is signalled."""
-import json
-import os
-import signal
-import subprocess
-import sys
-
-*given, seconds, shell, command = sys.argv[1:]
-seconds = float(seconds)
-environment = None
-if given:
-    with open(given[0], encoding="utf-8") as held:
-        environment = json.load(held)
-# zsh as a model writes shell: a word that begins with = is text, and a pattern that matches nothing is passed on as it is
-loose = ["-o", "NO_EQUALS", "-o", "NO_NOMATCH"] if os.path.basename(shell) == "zsh" else []
-child = subprocess.Popen([shell, *loose, "-c", command], start_new_session=True, env=environment)
-
-
-def end():
-    try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def stopped(number, _frame):
-    end()
-    sys.exit(128 + number)
-
-
-for each in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-    signal.signal(each, stopped)
-try:
-    status = child.wait(timeout=seconds)
-except subprocess.TimeoutExpired:
-    end()
-    child.wait()
-    print(f"poolhouse: the command was ended at its timeout of {seconds:g}s", flush=True)
-    sys.exit(124)
-end()
-sys.exit(status if status >= 0 else 128 - status)
-'''
 
 
 def allowed_seconds(asked: object) -> float:

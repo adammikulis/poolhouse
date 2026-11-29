@@ -32,6 +32,15 @@ def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch)
     assert module.main() == 0
 
 
+def test_tree_hash_does_not_import_the_callers_sitecustomize(monkeypatch, tmp_path):
+    module = runner()
+    marker = tmp_path / 'executed'
+    (tmp_path / 'sitecustomize.py').write_text(f'open({str(marker)!r}, "w").write("ran")\n')
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    module.tree_hash(tmp_path)
+    assert not marker.exists()
+
+
 def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch):
     import os
 

@@ -20,7 +20,6 @@ import os
 import secrets
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -35,6 +34,7 @@ from poolhouse import (
     agent_task_refusals,
     agent_task_resume,
     agent_task_review,
+    agent_task_shell,
     agent_task_store as store,
     agent_task_stream,
     agent_task_tree,
@@ -144,7 +144,7 @@ def leased(model: str, say: Callable[[str], None], adopt_only: bool = False) -> 
     hold the model refuses with the reason, and a stop (`SystemExit` with the stop signal set) passes through. With ``adopt_only`` (a session
     card's agent) no server is ever started: ValueError where none up can be taken."""
     try:
-        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "agent") as served:
+        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "delegate") as served:
             yield served
     except SystemExit as ended:
         if ended.code == 2:   # `serving` ends with 2 when the device cannot hold the model; the stop signal ends with 143
@@ -225,9 +225,8 @@ def _written(rec: store.AgentTask, own: Path, bridged: tuple[tuple[str, str, int
     settings: dict[str, Any] = {"hook": hook, "root": str(folder), "tools": list(ask.tools), "fixed": [*here, *earlier]}
     earlier.extend(here)
     if "shell" in ask.tools and os.name != "nt":   # the program that ends a command with all it started ends a process group, which Windows has not
-        (config / "bounded.py").write_text(agent_task_stream.BOUNDED, encoding="utf-8")
         (config / "shell-env.json").write_text(json.dumps(shell_environment(rec.name, binary)), encoding="utf-8")
-        settings["shell"] = {"argv": [sys.executable, "-I", str(config / "bounded.py"), str(config / "shell-env.json")], "program": SHELL,
+        settings["shell"] = {"argv": runtime.module_argv(agent_task_shell.__name__, folder, str(config / "shell-env.json")), "program": SHELL,
                              "default": SHELL_DEFAULT_S, "most": SHELL_MAX_S}
     agent = {"mode": "primary", "system": ask.brief, "permissions": permissions(ask.tools)}
     setup = opencode.Setup(served, token, str(config / opencode.PLUGIN), lead, families.for_model_id(served[1]).think_kwargs(False), agent=agent)
@@ -263,9 +262,9 @@ def converse(rec: store.AgentTask, bridge: Any, mine: Any, say: Callable[[str], 
     what the run had come to. ``mine`` is the agent's own session."""
     binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
     store.set_status(rec.name, "loading", rec.model)
-    only_up = {"adopt_only": True} if rec.card else {}   # a card's agent never starts a server, at its start or when it is broken off
+    only_up = {"adopt_only": True} if rec.card else {}   # a card's delegate never starts a server, at its start or when it is broken off
     taken = agent_task_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))
-    with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-agent-check-") as scratch:
+    with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-delegate-check-") as scratch:
         return _Passes(rec, binary, model, say, Path(scratch).resolve()).run()
 
 
@@ -348,7 +347,7 @@ class _Passes:
         """One session of the model, in a home of its own that is removed with it, and behind a bridge to the server serving it now. A pass that
         cannot be started failed."""
         reviewing, first = ask.phase == "review", ask.phase == "work" and not ask.attempt
-        own = Path(tempfile.mkdtemp(prefix="poolhouse-agent-home-")).resolve()
+        own = Path(tempfile.mkdtemp(prefix="poolhouse-delegate-home-")).resolve()
         began, hooks = time.time(), agent_task_stream.Hooks()
         url, alias, window = self.model.url, self.model.alias, self.model.window
         bridge = isolation.ModelBridge(url, isolation.Lease.of(alias, window, 1), key=serverkeys.for_url(url))
@@ -432,7 +431,7 @@ class _Passes:
             return stream.circles.why
 
         taken_up = ("--session", ask.session) if ask.session else ()
-        argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "agent")
+        argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "delegate")
         running = inplace.Direct(argv, environment(own, self.binary), str(folder), bridge.busy, bridge.look)
         store.set_phase(rec.name, ask.phase, ask.round)
         store.set_status(rec.name, "working", alias)

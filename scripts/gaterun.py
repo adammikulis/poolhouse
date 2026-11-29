@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 
 
@@ -61,6 +62,6 @@ class Gate:
         if len(lanes) < 2:
             return [o for lane in lanes for o in self.chain(lane)]
         with ThreadPoolExecutor(max_workers=len(lanes) - 1) as pool:
-            side = [pool.submit(self.chain, lane) for lane in lanes[1:]]
+            side = [pool.submit(copy_context().run, self.chain, lane) for lane in lanes[1:]]
             first = self.chain(lanes[0])
             return [*first, *(o for future in side for o in future.result())]

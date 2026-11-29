@@ -1,9 +1,22 @@
 """Agent command and recorded identity plumbing; no model is called."""
 
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from poolhouse import agent_task_record, agent_task_store, agent_tasks
 from poolhouse.cli.registry import registry
+from poolhouse.isolation import ancestry
+
+
+@pytest.mark.parametrize("module", ["poolhouse.agent_task_run", "poolhouse.delegate_run"])
+def test_running_jobs_keep_their_unattended_protection_across_the_public_rename(monkeypatch, module):
+    # Process-table plumbing only; no agent or model is launched.
+    parent = SimpleNamespace(pid=2, cmdline=lambda: ["python", "-m", module, "agent-abcdef"], parent=lambda: None)
+    command = SimpleNamespace(pid=3, cmdline=lambda: ["python", "-c", "plumbing"], parent=lambda: parent)
+    monkeypatch.setattr(ancestry.psutil, "Process", lambda: command)
+    assert ancestry.unattended()
 
 
 def test_one_agent_command_exposes_foreground_and_background_tasks():
