@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextvars
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -126,11 +127,16 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
     process = None
     confined = None
     output = None
+    temporary = None
+    status = None
     prepared = Preparation(want=want)
     try:
         with testslots.lease(1, 1, label=f"{label}: coordinator", run_class=run_class) as leased:
             if launch is not None:
                 launch.prepare()
+            elif not confining(environment):
+                temporary = Path(tempfile.mkdtemp(prefix="poolhouse-pytest-"))
+                environment["PYTEST_DEBUG_TEMPROOT"] = str(temporary)
             command, environment = prepare_pytest(command, environment, admission, launch, prepared)
             confined = prepared.confined
             record.update(state=testqueue.RUNNING, granted=int(environment["DEV_TEST_WORKERS"]), started=time.time(),
@@ -147,7 +153,8 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             while not admission.ready.wait(.01):
                 testjobs.check_cancelled()
                 if process.poll() is not None:
-                    return process.wait()
+                    status = process.wait()
+                    return status
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
@@ -156,7 +163,8 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             testjobs.CANCEL_REQUESTED.wait(.02)
             testjobs.check_cancelled()
         testjobs.check_cancelled()
-        return process.wait()
+        status = process.wait()
+        return status
     finally:
         if process is not None:
             process.cancel()
@@ -170,6 +178,11 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             finally:
                 if prepared.browser is not None:
                     prepared.browser.close()
+                if temporary is not None:
+                    if status == 0:
+                        shutil.rmtree(temporary)
+                    else:
+                        print(f"pytest temporary files retained at {temporary}", file=sys.stderr)
 
 
 def relay(process, confined):
