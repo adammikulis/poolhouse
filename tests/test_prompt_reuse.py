@@ -17,6 +17,7 @@ import pytest
 
 from poolhouse import (
     delegate_notices,
+    delegate_passes,
     delegate_record,
     delegate_recorder,
     delegate_resume,
@@ -355,7 +356,7 @@ KV = 26_000 * 262_144
 
 @pytest.mark.parametrize("total_gib,left_gib,kv,expected", [
     (128, 100, KV, 4 * KV // 2**20),   # two conversations
-    (128, 30, KV, 15 * 1024),          # half of what the model leaves of the memory servers are admitted against
+    (128, 30, KV, 22 * 1024),          # what the model leaves, less a sixteenth of the machine for later servers
     (64, 60, KV, 16 * 1024),           # a quarter of the machine
     (128, 16, KV, None),               # llama-server's own 8192 MiB holds as much
     (128, -5, KV, None),
@@ -394,13 +395,32 @@ def sizing(monkeypatch, tmp_path, serve_leases):
 
 
 def test_a_coding_session_asks_for_that_prompt_cache_when_it_starts_the_server(sizing):
-    got = sizing(62)
-    assert got.serving.cache_ram_mb == 14 * 1024 and got.lease()["cache_ram_mb"] == 14 * 1024
+    got = sizing(55)   # leaves 35 GiB: room for both conversations of `KV` bytes, twice each
+    assert got.serving.cache_ram_mb == 4 * KV // 2**20 == got.lease()["cache_ram_mb"]
+
+
+@pytest.mark.parametrize("flags,env", [(("--cache-ram", "4096"), None), (("-cram", "0"), None), ((), "4096")])
+def test_a_prompt_cache_the_person_set_is_left_as_set(sizing, monkeypatch, flags, env):
+    config = harnessing.Config(serving=harnessing.Serving(model="/PLUMBING/m.gguf", slot_context=262_144, extra_args=flags))
+    monkeypatch.setattr(harnessing.profile, "profile_for", lambda *_a, **_k: SimpleNamespace(config=lambda **_k: config))
+    monkeypatch.setattr(harnessing.profile, "said", lambda _measured: "PLUMBING")
+    if env:
+        monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", env)
+    assert sizing(40).serving.cache_ram_mb is None
+
+
+def test_a_delegate_and_its_reviewer_are_told_to_batch_reads_and_run_only_affected_tests():
+    for brief in (delegate_passes.BRIEF, delegate_review.BRIEF, delegate_review.FIX):
+        said = " ".join(brief.split())
+        assert "in one step" in said and "never read again what the conversation already holds" in said
+    assert "not shell commands" in " ".join(delegate_passes.BRIEF.split())
+    work = " ".join(delegate_passes.SHELL_WORK.split())
+    assert "`scripts/test quick`" in work and "only to reproduce a failure" in work and "never a whole tier" in work
 
 
 @pytest.mark.parametrize("need_gib,other_gib,cache_gib", [
-    (40, 30, 10),     # half of the 20 GiB the two servers leave
-    (40, 40, None),   # half of what is left is under llama-server's own 8192 MiB
+    (40, 30, 12),     # the 20 GiB the two servers leave, less the 8 GiB kept for later ones
+    (40, 40, None),   # what is left after that is under llama-server's own 8192 MiB
     (55, 20, None),
     (30, 55, None),
     (55, 40, None),   # does not fit with or without a cache
@@ -418,7 +438,7 @@ def test_the_prompt_cache_is_sized_from_what_the_live_servers_leave(sizing, need
 def test_the_prompt_cache_leaves_the_memory_a_lease_that_is_no_server_holds(sizing, serve_leases):
     serve_leases.budget(90 * 1024)
     assert serve_leases.acquire([leasetable.memory(30 * 1024)], leasetable.Terms(pid=os.getpid()))["state"] == "held"
-    assert sizing(40).serving.cache_ram_mb == 10 * 1024
+    assert sizing(40).serving.cache_ram_mb == 12 * 1024
 
 
 def test_a_build_without_the_prompt_cache_flag_is_asked_for_no_prompt_cache(sizing, monkeypatch, tmp_path):

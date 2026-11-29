@@ -347,11 +347,11 @@ def _same_file(recorded: object, patched: Path) -> bool:
 def prompt_cache_mb(kv_bytes: int, total: int, left: int) -> int | None:
     """The prompt cache (``--cache-ram``, in MiB) of a coding session's server, whose conversations may fill a KV cache of ``kv_bytes`` on a machine
     of ``total`` bytes with ``left`` bytes of the memory servers are admitted against once this one and those already up are counted: room for two
-    conversations, at most a quarter of the machine and half of what is left, the rest being for later servers; None where llama-server's default
-    holds as much. A conversation another request pushes off its slot is put there, and one that does not fit is read again from its start. Its
+    conversations, at most a quarter of the machine and what is left less a sixteenth of the machine, kept for later servers; None where
+    llama-server's default holds as much. A conversation another request pushes off its slot is put there, and one that does not fit is read again from its start. Its
     saved state is about twice its KV cache (the draft head's copy beside it): 45 KiB a token were measured where the estimate of the KV cache
     alone was 25."""
-    held = min(4 * kv_bytes, total // 4, max(left, 0) // 2) // wired.MIB
+    held = min(4 * kv_bytes, total // 4, max(left - total // 16, 0)) // wired.MIB
     return held if held > wired.CACHE_RAM_MB else None
 
 
@@ -433,7 +433,8 @@ def config_for(found: str, want: Want, say: Callable[[str], None]):
                         extra_args=("-ub", str(fit.batch)))
     say(f"  {each:,} tokens a slot, {settings['cache_type']} KV cache")
     made = dataclasses.replace(config.serving, **settings)
-    if made.cache_ram_mb is None and (held := conversation_cache_mb(found, made)):
+    said = "LLAMA_ARG_CACHE_RAM" in os.environ or any(flag in made.extra_args for flag in ("--cache-ram", "-cram"))
+    if made.cache_ram_mb is None and not said and (held := conversation_cache_mb(found, made)):
         made = dataclasses.replace(made, cache_ram_mb=held)
         say(f"  a prompt cache of up to {held:,} MiB, so another request does not push this conversation out of it")
     return dataclasses.replace(config, serving=made)
