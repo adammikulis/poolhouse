@@ -180,3 +180,32 @@ fn failed_authoritative_marker_append_leaves_no_live_binding() {
     assert!(dev.node.lock().unwrap().own_service_binding().is_null());
     assert_eq!(dev.ok("service_members","","",json!({}))["services"],json!([]));
 }
+
+#[test]
+fn remote_run_capability_is_bound_to_the_agent_and_live_run() {
+    let (execution, serving) = (device(), device());
+    execution.know(&serving);
+    let source = bind(&execution, &certificate(), "execution-service");
+    let target = bind(&serving, &certificate(), "serving-service");
+    kit::govnode::sync(&execution);
+    kit::govnode::sync(&serving);
+    let (_, lead) = execution.session("demo", "run-lead");
+    let child = execution.ok("register", "demo", &lead, json!({"model":"model", "harness":"pi", "session":"worker"}));
+    let worker = child["name"].as_str().unwrap();
+    let token = child["token"].as_str().unwrap();
+    let model = execution.ok("lease_acquire", "demo", token, json!({"resources":[{"type":"model_slot", "model":"model"}],"ttl_s":5000}));
+    let task = execution.ok("task_create", "demo", &lead, json!({"title":"Work", "acceptance":["Done"]}));
+    let assigned = execution.ok("task_assign", "demo", &lead, json!({"task":task["id"], "worker":worker, "lease":model["id"], "capabilities":[]}));
+    let run = execution.ok("task_claim", "demo", token, json!({"task":task["id"], "assign":assigned["allocation_id"]}));
+    let cap = execution.ok("task_capability", "demo", token, json!({"task":task["id"], "run":run["id"], "requester":source["fingerprint"], "serving":target["fingerprint"]}));
+    let args = json!({"capability":cap, "requester":source["fingerprint"]});
+    let claims = serving.ok("run_authorize", "", "", args.clone());
+    assert_eq!(claims["agent"], worker);
+    assert_eq!(claims["run"], run["id"]);
+    let mut forged = args.clone(); forged["capability"]["body"]["agent"] = json!("other");
+    assert_eq!(serving.call("run_authorize", "", "", forged)["ok"], false);
+    let mut wrong = args.clone(); wrong["requester"] = target["fingerprint"].clone();
+    assert_eq!(serving.call("run_authorize", "", "", wrong)["ok"], false);
+    execution.ok("task_block", "demo", token, json!({"task":task["id"], "reason":"Stopped"}));
+    assert_eq!(serving.call("run_authorize", "", "", args)["ok"], false);
+}

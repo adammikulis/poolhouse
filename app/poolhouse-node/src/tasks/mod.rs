@@ -8,6 +8,7 @@
 //! it and one that is not renewed ends like any lease, which is how a lost worker is noticed.
 
 pub mod calls;
+pub mod capability;
 pub mod fold;
 pub mod show;
 
@@ -16,9 +17,9 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 use crate::row::{is_line, valid_actor, valid_name};
 
-pub const METHODS: [&str; 19] = [
+pub const METHODS: [&str; 20] = [
     "task_create", "task_list", "task_get", "task_watch", "task_assign", "task_claim", "task_beat", "task_checkpoint", "task_submit",
-    "task_review", "task_block", "task_ready", "task_mode", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit", "task_event",
+    "task_review", "task_block", "task_ready", "task_mode", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit", "task_event", "task_capability",
 ];
 /// How long one heartbeat extends a task's lease.
 pub const HEARTBEAT_S: u64 = 120;
@@ -26,11 +27,11 @@ pub const MAX_TASKS: usize = 5000;
 /// The grant that lets a session with no parent act as the person for task authority.
 pub const AUTHORITY: &str = "task_authority";
 const OPS: [&str; 14] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "enforce", "scope", "record", "complete", "receipt"];
-pub const KEYS: [&str; 47] = [
+pub const KEYS: [&str; 49] = [
     "op", "task", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
     "worker", "lease", "assign", "model", "at", "summary", "progress", "commit", "environment", "artifacts", "checks", "usage", "provenance",
     "observed", "proposal", "proposal_hash", "accepted", "outcome", "reason", "verified_usage", "quality", "review", "kind", "expired",
-    "transition", "mode", "scope", "rid", "record", "landed", "event_id", "event_hash", "event_status", "evidence",
+    "transition", "mode", "scope", "rid", "record", "landed", "event_id", "event_hash", "event_status", "evidence", "event_operation", "event_payload",
 ];
 
 pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
@@ -43,6 +44,7 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "task_assign" => &["task", "worker", "lease", "capabilities"],
         "task_claim" => &["task", "assign"],
         "task_event" => &["task", "run", "event_id", "operation", "payload", "evidence"],
+        "task_capability" => &["task", "run", "requester", "serving"],
         "task_checkpoint" => &["task", "summary", "progress", "commit", "environment"],
         "task_submit" => &["task", "artifacts", "checks", "usage", "summary", "provenance"],
         "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
@@ -258,7 +260,12 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
         "complete" => {
             line(map, "landed", 64)?;
         }
-        "receipt" if line(map, "event_status", 16)? != "stale" => return bad("a receipt records a stale event"),
+        "receipt" => {
+            if line(map, "event_status", 16)? != "stale" || !matches!(line(map, "event_operation", 16)?, "checkpoint" | "submit" | "block") {
+                return bad("a receipt records a stale event");
+            }
+            small(map, "event_payload", 32)?;
+        }
         _ => {}
     }
     Ok(())

@@ -76,6 +76,10 @@ class Tasks:
         """Deliver a durable run event and return its receipt."""
         return dict(self._call("task_event", **envelope))
 
+    def capability(self, request: dict[str, str]) -> dict[str, Any]:
+        """Issue a service-bound capability for a working run."""
+        return dict(self._call("task_capability", **request))
+
     def heartbeat(self, ident: str, run: str) -> dict[str, Any]:
         """Renew the lease of the task this session is working."""
         return dict(self._call("task_beat", task=ident, run=run))

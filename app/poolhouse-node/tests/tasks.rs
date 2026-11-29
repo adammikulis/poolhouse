@@ -381,8 +381,7 @@ fn a_missing_capability_or_model_refuses_the_claim_and_a_lease_not_renewed_expir
     ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run})));
     advance(&clock, 121);
     let late = req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run}));
-    assert_eq!(code(&late), "denied");
-    assert!(late["error"]["message"].as_str().unwrap().contains("lease expired"));
+    assert_eq!(ok(late)["status"], "expired");
     let held = get(&mut n, &t.lead.1, &task);
     assert_eq!((held["lease"]["active"].clone(), held["lease"]["deadline"].as_u64().unwrap() < T0 + 181_000), (json!(false), true));
 }
@@ -771,6 +770,7 @@ fn stale_run_receipt_survives_restart_and_does_not_change_new_run() {
         assert_eq!(receipt["status"], "stale");
         assert_eq!(get(&mut n, &t.lead.1, &task)["lease"]["id"], current);
         assert_eq!(get(&mut n, &t.lead.1, &task)["activity"]["updated_at"], updated);
+        assert_eq!(get(&mut n, &t.lead.1, &task)["stale_results"][0]["payload"]["summary"], "Late");
         (t.kid.1, task, request, receipt)
     };
     let mut n = node(dir.path());
@@ -807,4 +807,16 @@ fn heartbeat_requires_the_current_run() {
     assert_eq!(code(&req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task}))), "denied");
     assert_eq!(code(&req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run":"old"}))), "denied");
     ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run":run})));
+}
+
+#[test]
+fn run_capability_refuses_a_service_not_admitted_by_the_node() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    assert_eq!(code(&req(&mut n, "task_capability", "demo", &t.kid.1,
+        json!({"task":task, "run":run, "requester":"0".repeat(64), "serving":"0".repeat(64)}))), "denied");
 }

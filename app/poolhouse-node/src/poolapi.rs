@@ -15,7 +15,7 @@ use crate::membership::Policy;
 use crate::node::Node;
 
 /// The methods that act on the network and so run without the node lock held.
-pub const NETWORK: [&str; 5] = ["add_device", "join_pool", "sync_now", "shard_call", "service_authorize"];
+pub const NETWORK: [&str; 6] = ["add_device", "join_pool", "sync_now", "shard_call", "service_authorize", "run_authorize"];
 
 /// The params each pool method accepts; None for any other method.
 pub fn params(method: &str) -> Option<&'static [&'static str]> {
@@ -23,6 +23,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "pool_status" | "sync_now" => &[],
         "service_members" => &[],
         "service_authorize" => &["fingerprint"],
+        "run_authorize" => &["capability", "requester"],
         "service_draft" => &["cert", "endpoint"],
         "service_bind" => &["cert", "endpoint", "challenge", "proof"],
         "member_remove" => &["fingerprint"],

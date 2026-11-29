@@ -283,7 +283,12 @@ impl Board {
             "review" => self.review(e),
             "block" => self.block(e),
             "ready" => self.ready(e),
-            "receipt" => {},
+            "receipt" => {
+                let Some(t) = self.get(e) else { return };
+                t.records.push(json!({"kind":"stale_run", "rid":e.id, "record":{
+                    "run":field(e,"lease"), "event_id":field(e,"event_id"), "operation":field(e,"event_operation"),
+                    "payload":e.fields.get("event_payload"), "evidence":e.fields.get("evidence"), "actor":e.sender, "at":at(e)}}));
+            },
             op => {
                 let when = at(e);
                 let Some(t) = self.get(e) else { return };
