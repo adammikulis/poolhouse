@@ -203,6 +203,8 @@ def test_ordinary_work_that_only_resembles_a_protected_one_runs(tmp_path, comman
 
 @pytest.mark.parametrize("command", [
     "git push origin main", "git push origin HEAD:main", "git push origin HEAD:refs/heads/main",
+    "git push origin HEAD:{main,}", "git push origin HEAD:refs/heads/{main,x}", "git push origin HEAD:{x,main}",
+    "git push origin {refs/heads/main,x}", "git push origin HEAD:main\\\n", "git push origin HEAD:main\\\n --quiet",
     "git fetch origin x:main", "git fetch origin x:refs/heads/main", "git fetch origin x:refs/remotes/origin/main",
     "git fetch origin x:refs/tags/v9", "git fetch . HEAD:refs/heads/promote/2026-10-09", "git pull origin x:release-please",
     "git update-ref refs/remotes/origin/0.9dev HEAD"])

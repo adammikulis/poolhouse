@@ -44,8 +44,9 @@ MOVE_REMOTE_REFS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(update-ref|symbo
                     r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*push\b[^;&|\n]*:\+?(refs/)?remotes/"
                     r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(fetch|pull)\b[^;&|\n]*:\+?(refs/)?"
                     r"(tags/|(heads/|remotes/[^/\s]+/)?((main|master)(?=$|[\s;&|)\"'])|release|promote/))")
-# A push whose destination is main: the word itself, or after a colon, as `main` or `refs/heads/main`; `fix/main-menu` is not it.
-PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*(?<=[\s:+\"'])(refs/heads/|heads/)?main(?=$|[\s;&|<>()\"'`])"
+# A push whose destination is main: the word itself, or after a colon, as `main` or `refs/heads/main`, in braces or before a line
+# continuation too; `fix/main-menu` is not it.
+PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*(?<=[\s:+\"'{},])(refs/heads/|heads/)?main(?=$|[\s;&|<>()\"'`,}\\])"
 PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--delete\b"
               r"|--force|\s-f\b|\s-d\b)")
 MINT = RUN + r"(\S*/)?poolhouse-workspace\s+(-\S+\s+)*(mint|delegate)\b"
