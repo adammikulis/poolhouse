@@ -580,20 +580,28 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
     return None
 
 
-def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
-    """Resolve an already registered Codex session; other selectors must corroborate it.
-
-    The native environment selects credentials, not authority. Node grants and process-lineage
-    checks remain responsible for privileged operations; this lookup registers no session of its own: a session the node already
-    registered, whose token it no longer knows, registers again under its name.
-    """
+def codex_session(node: Client, where: str, native: str, *, parent: str = "", expected: str = "") -> Session:
+    """Resolve a registered native Codex session and renew its own token."""
     name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    if expected and name != expected:
+        raise ValueError("assigned session does not own this Codex registration")
+
     def renew() -> str:
+        if parent:
+            return codex_session(node, where, parent).register(Native("", "codex", native)).token
         return register(node, where, Native("", "codex", native)).token
+
     actor = Session(node, where, credentials.load(node.state, where, name), name, renew=renew)
     identity = actor.whoami()
     if identity.name != name or identity.harness != "codex" or identity.retired:
         raise Denied("denied", "native Codex session has no matching live registration")
+    return actor
+
+
+def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
+    """Resolve a Codex session and require all other selectors to corroborate it."""
+    actor = codex_session(node, where, native)
+    name = actor.name
     if any(named and named != name for named in (agent, os.environ.get(AGENT_ENV, ""))):
         raise Denied("denied", "workspace name conflicts with the native Codex session")
     if os.environ.get(SUBAGENT_ENV, "").strip():
