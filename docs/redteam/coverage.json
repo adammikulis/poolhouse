@@ -1,7 +1,7 @@
 {
- "surfaces": 923,
+ "surfaces": 924,
  "by_status": {
-  "covered": 601,
+  "covered": 602,
   "partial": 178,
   "uncovered": 51,
   "n/a": 93,
@@ -79,7 +79,7 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 89,
+   "covered": 90,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
@@ -7797,6 +7797,18 @@
    "id": "parser:workspace/github_release.py",
    "kind": "parser",
    "source": "workspace/github_release.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_rules.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "parser:workspace/hook_event.py",
+   "kind": "parser",
+   "source": "workspace/hook_event.py",
    "trust": "files, pages and archives from outside",
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
