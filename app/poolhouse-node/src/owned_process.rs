@@ -53,6 +53,14 @@ impl OwnedProcess {
         Ok(Self { inner: with_spawn_lock(|| platform::spawn(spec))?, finished: None })
     }
     pub fn id(&self) -> u32 { platform::id(&self.inner) }
+    /// Duplicate an already-open file into this exact owned process. The returned
+    /// handle value is meaningful only inside that process, and must travel over
+    /// its authenticated control channel. It is never inheritable.
+    #[cfg(windows)]
+    pub fn duplicate_file_to_child(&mut self, file: &std::fs::File) -> io::Result<usize> {
+        if self.try_wait()?.is_some() { return Err(io::Error::new(io::ErrorKind::BrokenPipe, "owned helper exited")); }
+        platform::duplicate_file_to_child(&self.inner, file)
+    }
     pub fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> { platform::stdin(&mut self.inner) }
     pub fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> { platform::stdout(&mut self.inner) }
     pub fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>> { platform::stderr(&mut self.inner) }
@@ -179,13 +187,13 @@ mod platform {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::os::windows::process::ExitStatusExt;
     use std::ptr;
-    use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
     use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, SetInformationJobObject, TerminateJobObject,
         JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-        InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
+        GetCurrentProcess, InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
         EXTENDED_STARTUPINFO_PRESENT, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
         PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW};
 
@@ -324,6 +332,15 @@ mod platform {
         Ok(Platform { process, job, pid: info.dwProcessId, stdin, stdout, stderr })
     }
 
+    pub(super) fn duplicate_file_to_child(p: &Platform, file: &File) -> io::Result<usize> {
+        let mut target = ptr::null_mut();
+        // SAFETY: both process handles and the input file are retained; output
+        // is installed in this exact child and explicitly made non-inheritable.
+        if unsafe { DuplicateHandle(GetCurrentProcess(), file.as_raw_handle(), p.process.as_raw_handle(), &mut target, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(target as usize)
+    }
     pub(super) fn id(p: &Platform) -> u32 { p.pid }
     pub(super) fn stdin(p: &mut Platform) -> Option<Box<dyn Write + Send>> { p.stdin.take().map(|v| Box::new(v) as _) }
     pub(super) fn stdout(p: &mut Platform) -> Option<Box<dyn Read + Send>> { p.stdout.take().map(|v| Box::new(v) as _) }
@@ -342,5 +359,37 @@ mod platform {
     pub(super) fn collect(p: &mut Platform) -> io::Result<ExitStatus> {
         if unsafe { WaitForSingleObject(p.process.as_raw_handle(), u32::MAX) } != WAIT_OBJECT_0 { return Err(io::Error::last_os_error()); }
         observe(p)?.ok_or_else(|| io::Error::other("owned process did not exit"))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod capability_tests {
+    use super::*;
+    use std::os::windows::io::FromRawHandle;
+    #[test]
+    fn receive_file_handle() {
+        if std::env::var_os("POOLHOUSE_TEST_FILE_HANDLE").is_none() { return; }
+        let mut input = String::new(); std::io::stdin().read_to_string(&mut input).unwrap();
+        let raw = input.parse::<usize>().unwrap();
+        // SAFETY: the parent duplicated this handle into this test child.
+        let mut file = unsafe { std::fs::File::from_raw_handle(raw as _) };
+        let mut bytes = Vec::new(); file.read_to_end(&mut bytes).unwrap();
+        std::io::stdout().write_all(&bytes).unwrap();
+    }
+    #[test]
+    fn transfers_only_the_open_file_into_the_owned_child() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input");
+        std::fs::write(&path, b"capability").unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let mut launch = Launch::new(std::env::current_exe().unwrap()).cwd(temp.path()).args(["--exact", "owned_process::capability_tests::receive_file_handle", "--nocapture"]);
+        launch.env.push(("POOLHOUSE_TEST_FILE_HANDLE".into(), Some("1".into())));
+        let mut child = OwnedProcess::spawn(launch).unwrap();
+        let handle = child.duplicate_file_to_child(&file).unwrap();
+        let mut stdin = child.take_stdin().unwrap();
+        stdin.write_all(handle.to_string().as_bytes()).unwrap(); drop(stdin);
+        let mut output = Vec::new(); child.take_stdout().unwrap().read_to_end(&mut output).unwrap();
+        assert!(child.wait().unwrap().success());
+        assert!(output.windows(b"capability".len()).any(|part| part == b"capability"));
     }
 }
