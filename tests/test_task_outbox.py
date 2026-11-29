@@ -78,3 +78,16 @@ def test_unacknowledged_delivery_survives_worker_process_exit(tmp_path):
     seen = []
     Outbox(folder).replay(lambda item: (seen.append(item), receipt(item))[1])
     assert seen == [event('one')]
+
+
+def test_completed_turn_checkpoint_and_event_commit_together(tmp_path):
+    box = Outbox(tmp_path / 'outbox')
+    boundary = {'conversation': 'chat-1', 'messages': [{'role': 'user', 'content': 'Build a queue'},
+                {'role': 'assistant', 'content': 'Queue built'}], 'commit': 'abc', 'resumable': True}
+    box.checkpoint(event('one'), boundary)
+    reopened = Outbox(tmp_path / 'outbox')
+    assert reopened.pending() == [event('one')]
+    assert reopened.boundary('board', 'agent', 'task', 'run') == boundary
+    box.checkpoint(event('one'), boundary)
+    with pytest.raises(ValueError, match='event id'):
+        box.checkpoint(event('one'), {**boundary, 'commit': 'changed'})
