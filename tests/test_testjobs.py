@@ -29,13 +29,14 @@ jobs = testjobs.Jobs(Path(os.environ["JOBS_HOME"]))
 job = sys.argv[2]
 spec = jobs.read(job, "spec.json")
 me = {{"pid": os.getpid(), "started": storage.process_start(os.getpid())}}
-jobs.write(job, "status.json", {{"state": "running", "at": time.time(), **me}})
-signal.signal(signal.SIGTERM, lambda *_: (jobs.write(job, "status.json", {{"state": "cancelled", "exit": 130,
-    "finished": time.time(), **me}}), os._exit(130)))
+jobs.mark_running(job, me)
+signal.signal(signal.SIGTERM, lambda *_: testjobs.CANCEL_REQUESTED.set())
+control = jobs.watch_control(job)
 print("working", flush=True)
-time.sleep(float(spec["argv"][1]))
-jobs.write(job, "status.json", {{"state": "done", "exit": int(spec["argv"][2]), "finished": time.time(),
-    "summary": {{"ran": 1, "reused": 2}}, **me}})
+cancelled = testjobs.CANCEL_REQUESTED.wait(float(spec["argv"][1]))
+control.set()
+jobs.write(job, "status.json", {{"state": "cancelled" if cancelled else "done", "exit": 130 if cancelled else int(spec["argv"][2]),
+    "finished": time.time(), "summary": {{"ran": 1, "reused": 2}}, **me}})
 '''
 
 ALICE = {"id": "alice"}

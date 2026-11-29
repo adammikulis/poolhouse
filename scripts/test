@@ -606,13 +606,17 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
         jobs.write(job, "status.json", {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
         return 4
     jobs.mark_running(job, me)
-    jobs.record_tree(job, tree_hash(ROOT))
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
         signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    jobs.watch_follower(job)
+    control = None
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:
+        if jobs.read(job).get("state") == "cancelling":
+            raise KeyboardInterrupt
+        control = jobs.watch_control(job)
+        jobs.watch_follower(job)
+        jobs.record_tree(job, tree_hash(ROOT))
         code = main([*spec["argv"], *flags])
         state = "done"
     except KeyboardInterrupt:
@@ -620,6 +624,8 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     except SystemExit as stop:
         state, code = "done", stop.code if isinstance(stop.code, int) else 1
     finally:
+        if control is not None:
+            control.set()
         report = REUSE.get("report")
         status = {"state": state, "exit": code, "finished": time.time(), **me,
                   **({"tree": tree_hash(ROOT)} if state == "done" and code == 0 else {}),
