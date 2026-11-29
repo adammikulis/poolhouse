@@ -205,7 +205,11 @@ fn retry_batch<T>(pending: &mut std::collections::VecDeque<T>, limit: usize, mut
     let count = pending.len().min(limit);
     for _ in 0..count {
         let mut value = pending.pop_front().expect("count bounded by queue length");
-        if !done(&mut value) { pending.push_back(value); }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| done(&mut value))) {
+            Ok(true) => (),
+            Ok(false) => pending.push_back(value),
+            Err(panic) => { pending.push_back(value); std::panic::resume_unwind(panic); },
+        }
     }
     count
 }
@@ -227,22 +231,65 @@ pub fn retry_unreaped_helpers() -> usize {
 /// its descendants exited or mark its run complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetrySchedulerHealth { pub active: bool, pub last_error: Option<String> }
-struct RetryScheduler { wake: Option<mpsc::SyncSender<()>>, last_error: Option<String> }
+struct RetryScheduler { wake: Option<mpsc::SyncSender<()>>, last_error: Option<String>, generation: u64 }
 fn retry_scheduler() -> &'static std::sync::Mutex<RetryScheduler> {
     static SCHEDULER: std::sync::OnceLock<std::sync::Mutex<RetryScheduler>> = std::sync::OnceLock::new();
-    SCHEDULER.get_or_init(|| std::sync::Mutex::new(RetryScheduler { wake: None, last_error: None }))
+    SCHEDULER.get_or_init(|| std::sync::Mutex::new(RetryScheduler { wake: None, last_error: None, generation: 0 }))
 }
 pub fn retry_scheduler_health() -> RetrySchedulerHealth {
     let state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
     RetrySchedulerHealth { active: state.wake.is_some(), last_error: state.last_error.clone() }
 }
-fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>) -> io::Result<()> {
+#[cfg(test)]
+static PANIC_RETRY_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(test)]
+static PANIC_RETRY_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static EXIT_RETRY_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(test)]
+static EXIT_RETRY_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+fn inject_scheduler_panic_once() {
+    PANIC_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
+    PANIC_RETRY_ONCE.store(true, std::sync::atomic::Ordering::Release);
+}
+#[cfg(test)]
+fn scheduler_panic_count() -> usize { PANIC_RETRY_COUNT.load(std::sync::atomic::Ordering::Acquire) }
+struct WorkerExit(Option<Box<dyn FnOnce() + Send>>);
+impl Drop for WorkerExit { fn drop(&mut self) { if let Some(callback) = self.0.take() { callback(); } } }
+fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>, on_exit: impl FnOnce(u64) + Send + 'static) -> io::Result<()> {
     if state.wake.is_some() { return Ok(()); }
+    state.generation = match state.generation.checked_add(1) {
+        Some(next) => next,
+        None => { state.last_error = Some("reaper scheduler generation exhausted".into()); return Err(io::Error::other("reaper scheduler generation exhausted")); }
+    };
+    let generation = state.generation;
     let (tx, rx) = mpsc::sync_channel::<()>(1);
     let job = Box::new(move || {
+        let _guard = WorkerExit(Some(Box::new(move || on_exit(generation))));
         while rx.recv().is_ok() {
             loop {
-                if retry_unreaped_helpers() == 0 { break; }
+                #[cfg(test)]
+                if EXIT_RETRY_ONCE.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    EXIT_RETRY_COUNT.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                    return;
+                }
+                let result = std::panic::catch_unwind(|| {
+                    #[cfg(test)]
+                    if PANIC_RETRY_ONCE.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                        PANIC_RETRY_COUNT.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                        panic!("injected retry panic");
+                    }
+                    retry_unreaped_helpers()
+                });
+                match result {
+                    Ok(0) => break,
+                    Ok(_) => (),
+                    Err(_) => {
+                        let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
+                        if state.generation == generation { state.last_error = Some("reaper retry worker panicked; retrying".into()); }
+                    },
+                }
                 match rx.recv_timeout(std::time::Duration::from_secs(1)) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => (),
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -251,14 +298,23 @@ fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dy
         }
     });
     match start(job) {
-        Ok(()) => { state.wake = Some(tx); state.last_error = None; Ok(()) },
+        Ok(()) => { state.wake = Some(tx); Ok(()) },
         Err(error) => { state.last_error = Some(error.to_string()); Err(error) },
     }
+}
+fn scheduler_worker_exit(generation: u64) {
+    {
+        let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
+        if state.generation != generation { return; }
+        state.wake = None;
+        state.last_error = Some("reaper retry worker exited".into());
+    }
+    if unreaped_helpers() != 0 { schedule_reap_retry(); }
 }
 /// Start or restart the scheduler; later calls can recover after thread failure.
 fn ensure_retry_scheduler() -> io::Result<()> {
     let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
-    install_retry_scheduler(&mut state, |job| std::thread::Builder::new().name("run-reap-retry".into()).spawn(job).map(|_| ()))
+    install_retry_scheduler(&mut state, |job| std::thread::Builder::new().name("run-reap-retry".into()).spawn(job).map(|_| ()), scheduler_worker_exit)
 }
 
 fn schedule_reap_retry() {
@@ -621,11 +677,65 @@ mod tests {
 
     #[test]
     fn scheduler_start_failure_is_visible_and_retryable() {
-        let mut state = RetryScheduler { wake: None, last_error: None };
-        assert!(install_retry_scheduler(&mut state, |_| Err(io::Error::other("injected scheduler failure"))).is_err());
+        let mut state = RetryScheduler { wake: None, last_error: None, generation: 0 };
+        assert!(install_retry_scheduler(&mut state, |_| Err(io::Error::other("injected scheduler failure")), |_| {}).is_err());
         assert!(state.wake.is_none()); assert!(state.last_error.as_deref().unwrap().contains("injected scheduler failure"));
-        install_retry_scheduler(&mut state, |job| std::thread::Builder::new().spawn(job).map(|_| ())).unwrap();
-        assert!(state.wake.is_some()); assert!(state.last_error.is_none());
+        install_retry_scheduler(&mut state, |job| std::thread::Builder::new().spawn(job).map(|_| ()), |_| {}).unwrap();
+        assert!(state.wake.is_some()); assert!(state.last_error.as_deref().unwrap().contains("injected scheduler failure"));
+    }
+
+    #[test]
+    fn scheduler_panic_recovers_queued_handle_without_another_submission() {
+        let _guard = reaper_test_lock();
+        let baseline = unreaped_helpers();
+        inject_scheduler_panic_once();
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while scheduler_panic_count() == 0 || unreaped_helpers() > baseline {
+            assert!(std::time::Instant::now() < deadline, "scheduler failed to recover after panic");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(retry_scheduler_health().active);
+        assert!(retry_scheduler_health().last_error.as_deref().unwrap().contains("panicked"));
+    }
+
+    #[test]
+    fn retry_panic_preserves_the_removed_entry() {
+        let mut pending = std::collections::VecDeque::from([11, 22]);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            retry_batch(&mut pending, 2, |_| panic!("injected per-entry panic"));
+        }));
+        assert!(result.is_err()); assert_eq!(pending, std::collections::VecDeque::from([22, 11]));
+    }
+
+    #[test]
+    fn scheduler_exit_restarts_with_queued_handle_without_another_submission() {
+        let _guard = reaper_test_lock(); let baseline = unreaped_helpers();
+        EXIT_RETRY_COUNT.store(0, std::sync::atomic::Ordering::Release);
+        EXIT_RETRY_ONCE.store(true, std::sync::atomic::Ordering::Release);
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while EXIT_RETRY_COUNT.load(std::sync::atomic::Ordering::Acquire) == 0 || unreaped_helpers() > baseline {
+            assert!(std::time::Instant::now() < deadline, "scheduler failed to restart");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(retry_scheduler_health().active);
+        assert!(retry_scheduler_health().last_error.as_deref().unwrap().contains("exited"));
+    }
+
+    #[test]
+    fn scheduler_generation_does_not_wrap() {
+        let mut state = RetryScheduler { wake: None, last_error: None, generation: u64::MAX };
+        assert!(install_retry_scheduler(&mut state, |_| panic!("must not spawn"), |_| {}).is_err());
+        assert!(state.last_error.as_deref().unwrap().contains("generation exhausted"));
     }
 
 }
