@@ -112,3 +112,5 @@ pub mod review_runs;
 pub mod macos_run_spawn;
 #[cfg(target_os = "macos")]
 pub mod macos_run_relay;
+#[cfg(target_os = "macos")]
+pub mod macos_run_supervisor;

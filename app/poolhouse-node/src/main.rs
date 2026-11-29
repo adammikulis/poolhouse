@@ -229,6 +229,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let state = state_dir(&args);
     let result = match args.first().map(String::as_str) {
+        #[cfg(target_os = "macos")]
+        Some("__owned_run_helper") => poolhouse_node::macos_run_supervisor::helper_main().map(|_| String::new()).map_err(|e| e.to_string()),
         #[cfg(unix)]
         Some("__owned_review_helper") => poolhouse_node::review_helper::helper_main().map(|_| String::new()).map_err(|e| e.to_string()),
         Some("run") => run(&state, &args).map(|_| String::new()),
