@@ -20,9 +20,11 @@ while [ -L "$self" ]; do
     esac
 done
 here=$(cd "$(dirname "$self")" && pwd)
-if [ -z "${CLAUDECODE-}${POOLHOUSE_AGENT-}${POOLHOUSE_WORKSPACE_AGENT-}${CODEX_THREAD_ID-}${CODEX_SESSION_ID-}" ] &&
-   ! "${PYTHON:-python3}" "$here/harness-ancestry" </dev/null 2>/dev/null; then
-    exit 0
+if [ -z "${CLAUDECODE-}${POOLHOUSE_AGENT-}${POOLHOUSE_WORKSPACE_AGENT-}${CODEX_THREAD_ID-}${CODEX_SESSION_ID-}" ]; then
+    # The ancestry check imports the package, so it runs under a Python that has its dependencies (hook_python.py) when there is one.
+    capable=$("${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_python
+sys.stdout.write(str(hook_python.capable() or ""))' "$here" </dev/null) || capable=
+    "${capable:-${PYTHON:-python3}}" "$here/harness-ancestry" </dev/null || exit 0
 fi
 primary=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 dev=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$primary" branch --show-current)
@@ -36,12 +38,16 @@ refuse() {
 
 # Why the agent may not publish $1 to main, empty when it may: the commit has a standing independent land-review accept and the checkout is clean.
 release_refusal() {
-    src="$here/../../src"
-    PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" "${PYTHON:-python3}" -c '
+    "${PYTHON:-python3}" -c '
 import sys
-from poolhouse.workspace import release_check
-sys.stdout.write(release_check.refusal(".", {"CLAUDECODE": "1"}, sys.argv[1]))' "$1" </dev/null 2>/dev/null ||
-        echo "the release check could not run"
+try:
+    sys.path.insert(0, sys.argv[1])
+    import rules_loader
+    why = rules_loader.load().release_refusal(".", commit=sys.argv[2])
+except Exception as error:
+    why = "the release check could not run (%s: %s)" % (type(error).__name__, error)
+sys.stdout.write(why)' "$here" "$1" </dev/null ||
+        echo "the release check could not run: ${PYTHON:-python3} ended with status $?, with its error above"
 }
 
 while read -r local_ref local_sha remote_ref remote_sha extra ||

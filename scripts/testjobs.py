@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import math
 import os
@@ -18,15 +17,22 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 
+import psutil
 import testreuse_store as storage
 import testscope
+
+from poolhouse import files, lock
+from poolhouse.platform import process_group_kwargs
 
 KEEP_S = 3 * 86400.0
 POLL_S = 0.4
 WATCH_S = 1.0
 ENDS_S = 60.0
 KILLED_S = 10.0
-STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+START_SLACK_S = 1.0
+"""How far two readings of a process's start time may differ and still be one process (`testreuse_store.alive`)."""
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name))
+"""The signals that end a run: SIGTERM and SIGHUP on POSIX; SIGTERM and SIGBREAK (Ctrl+Break, a closing console) on Windows."""
 RESEND_S = 10.0
 """How long a job recorded ``cancelling`` is left to its cancel before another cancel stops its runner again."""
 LIVE = ("queued", "running", "cancelling")
@@ -85,6 +91,64 @@ def stop_as_interrupt() -> Iterator[None]:
             signal.signal(number, handler)
 
 
+def tree_below(root) -> list:
+    """``root`` and every process started below it, found one level at a time, each by its own parent's start.
+
+    A process counts as a child only when it began after its parent did. Windows keeps a dead parent's pid as the ppid of its children,
+    so a pid that has been reused makes the old process's orphans look like the new process's own; `children(recursive=True)` compares
+    every descendant with the root alone, which lets those orphans in, and an unrelated process would be ended with the tree.
+    """
+    found, level, seen = [root], [root], {root.pid}
+    while level:
+        below = []
+        for parent in level:
+            try:
+                began = parent.create_time()
+                children = parent.children()
+                below += [child for child in children if child.pid not in seen and child.create_time() >= began]
+            except psutil.Error:
+                continue
+        seen.update(child.pid for child in below)
+        found += below
+        level = below
+    return found
+
+
+def end_tree(pid: int, started: float | None = None) -> None:
+    """End the process ``pid`` and everything it started; `ProcessLookupError` when it is gone, or is not the process that began at ``started``.
+
+    What Windows has instead of a process group to signal: a signal reaches a process there only when it shares a console and its pid
+    names its process group, which a runner started through the venv's launcher does not (its own pid is not the launcher's, and a
+    Ctrl+Break aimed at it lands on whoever shares the console). The start time is checked on the process object that is then walked and
+    ended, so a pid reused between the check and the kill is never the one ended.
+    """
+    try:
+        runner = psutil.Process(pid)
+        if started is not None and abs(runner.create_time() - started) >= START_SLACK_S:
+            raise ProcessLookupError(pid)
+        victims = tree_below(runner)
+    except psutil.NoSuchProcess:
+        raise ProcessLookupError(pid) from None
+    for victim in reversed(victims):
+        with contextlib.suppress(psutil.Error):
+            victim.kill()
+
+
+def stop(pid: int, started: float | None = None) -> None:
+    """Ask the runner ``pid`` to end: SIGTERM, which it turns into a cancel; on Windows, which has no such signal, `end_tree` (``started``
+    is the start time it must have, when it is not this process)."""
+    end_tree(pid, started) if os.name == "nt" else os.kill(pid, signal.SIGTERM)
+
+
+def end_group(pid: int, *, force: bool, started: float | None = None) -> None:
+    """SIGTERM, or with ``force`` SIGKILL, to the process group ``pid`` leads, else to ``pid`` alone; on Windows `end_tree`."""
+    if os.name == "nt":
+        end_tree(pid, started)
+        return
+    number = signal.SIGKILL if force else signal.SIGTERM
+    os.killpg(pid, number) if os.getpgid(pid) == pid else os.kill(pid, number)
+
+
 def follower() -> dict:
     """This process as the follower of a foreground job."""
     return {"pid": os.getpid(), "started": storage.process_start(os.getpid())}
@@ -99,13 +163,8 @@ class Jobs:
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
         """Hold the job table's lock."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        with (self.folder / "lock").open("a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+        with lock.held(self.folder / "lock"):
+            yield
 
     def path(self, job: str) -> Path:
         """The directory of ``job``."""
@@ -116,7 +175,8 @@ class Jobs:
     def read(self, job: str, name: str = "status.json") -> dict:
         """A job's status or spec; ``{}`` when absent, and ``{}`` with a line on stderr when the file is there and unreadable."""
         try:
-            return json.loads((self.path(job) / name).read_text(encoding="utf-8"))
+            with files.reading(self.path(job) / name) as handle:
+                return json.load(handle)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
@@ -206,7 +266,7 @@ class Jobs:
         log = (self.path(job) / "log").open("ab")
         child = subprocess.Popen([sys.executable, str(script), "_job", job, *self.passthrough(extra)], cwd=root,
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                 start_new_session=True, env={**os.environ, "DEV_TEST_JOB": job})
+                                 **process_group_kwargs(), env={**os.environ, "DEV_TEST_JOB": job})
         with self.locked():
             current = self.read(job)
             if not current.get("pid"):
@@ -303,7 +363,7 @@ class Jobs:
                 time.sleep(WATCH_S)
             with contextlib.suppress(OSError), (self.path(job) / "log").open("a", encoding="utf-8") as log:
                 log.write("test: cancelled because the run that was following it ended\n")
-            os.kill(os.getpid(), signal.SIGTERM)
+            stop(os.getpid())
 
         threading.Thread(target=watch, daemon=True).start()
 
@@ -335,7 +395,7 @@ class Jobs:
             if storage.alive(with_pid, float(status.get("started", 0))):
                 with (self.path(job) / "log").open("a", encoding="utf-8") as log:
                     log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
-                os.kill(with_pid, signal.SIGTERM)
+                stop(with_pid, float(status.get("started", 0)))
                 self.reap(job, with_pid, float(status.get("started", 0)))
         except OSError:
             self.undo(job, status)
@@ -354,7 +414,7 @@ class Jobs:
         for limit, kill in ((ENDS_S, False), (KILLED_S, True)):
             if kill:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(pid, signal.SIGKILL)
+                    end_group(pid, force=True, started=started)
             deadline = time.monotonic() + limit
             while storage.alive(pid, started):
                 if time.monotonic() >= deadline:
