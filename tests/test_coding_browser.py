@@ -170,3 +170,40 @@ def test_missing_chat_runtime_does_not_bypass_coding_isolation(coding_browser):
     refused(page, page.get_by_role("textbox", name="Message", exact=True), "inspect without chat runtime")
     assert all(conversation.messages == [] for conversation in served.ui.conversations.all())
     assert served.ui.coding_turns.turns == {}
+
+
+def test_project_picker_selects_a_registered_project_without_a_path(coding_browser, tmp_path):
+    from playwright.sync_api import expect
+
+    served, page, project = coding_browser
+    selected = identity(project)
+    page.add_init_script(f'''window.__TAURI__ = {{core: {{invoke: async () => ({{
+      purpose: 'coding-project', status: 'complete', project: {{id: '{selected}', title: 'project'}}
+    }})}}}};''')
+    page.route('**/ui/setup/projects/pick', lambda route: route.fulfill(json={'ok': True, 'request_id': 'r', 'nonce': 'n'}))
+    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.get_by_label('Tools', exact=True).check()
+    page.get_by_role('button', name='Choose a folder…').click()
+    expect(page.get_by_label('Coding project', exact=True)).to_have_value(selected)
+    expect(page.locator('#chat-project-note')).to_contain_text('Selected project')
+    page.screenshot(path=str(tmp_path / 'coding-project-picked.png'))
+    settings = page.locator('chat-view').evaluate('chat => chat.coding.settings()')
+    assert settings['project_id'] == selected and 'project' not in settings
+
+
+def test_opening_local_project_workspace_does_not_require_sharing(coding_browser, tmp_path):
+    from playwright.sync_api import expect
+
+    served, page, project = coding_browser
+    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    expect(page.get_by_label('Workspace', exact=True)).to_have_value(identity(project))
+    expect(page.locator('#conversation-channels')).to_contain_text('#general')
+    expect(page.locator('.task-panel [role=status]')).to_have_text('No tasks yet.')
+    page.locator('.chat-task-create summary').click()
+    page.locator('.chat-task-form [name=title]').fill('Inspect the project')
+    page.locator('.chat-task-form [name=acceptance]').fill('Inspection is recorded')
+    page.locator('.chat-task-form button').click()
+    expect(page.locator('.chat-task-list')).to_contain_text('Inspect the project')
+    expect(page.locator('#chat-note')).to_be_empty()
+    page.screenshot(path=str(tmp_path / 'local-project-created-task.png'))
+    assert served.ui.projects.get(identity(project)).shared is False

@@ -77,24 +77,26 @@
       this.project.value = selected;
     }
     async chooseProject() {
-      const note = this.chat.querySelector('#chat-project-note');
+      const note = this.chat.querySelector('#chat-project-note'), session = M.sessionContext(), epoch = this.chat.loadEpoch, open = this.chat.open;
+      const current = () => session === M.sessionContext() && epoch === this.chat.loadEpoch && open === this.chat.open;
       try {
         if (!window.__TAURI__?.core?.invoke) throw Error('Choose a folder from the installed Poolhouse window.');
-        const session = M.sessionContext(), challenge = await M.api('/ui/setup/projects/pick', {method:'POST', body:'{}'});
+        const challenge = await M.api('/ui/setup/projects/pick', {method:'POST', body:'{}'});
+        if (!current()) return;
         if (!challenge.ok) throw Error(challenge.error || 'Could not open folder selection.');
         const result = await window.__TAURI__.core.invoke('choose_coding_project', {requestId:challenge.request_id, nonce:challenge.nonce});
-        if (session !== M.sessionContext()) return;
+        if (!current()) return;
         if (result?.status === 'cancelled') { note.textContent = 'Folder selection cancelled.'; return; }
         if (result?.status === 'needs-project') throw Error('Choose a folder containing a Git repository.');
         if (result?.purpose !== 'coding-project' || result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
         const projects = await M.api('/ui/projects');
-        if (session !== M.sessionContext()) return;
+        if (!current()) return;
         this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
         this.projects(result.project.id);
         if (!this.project.value) throw Error('The chosen project is unavailable. Choose it again.');
         note.textContent = `Selected ${result.project.title}.`;
         this.readiness(); this.chat.saveSettings();
-      } catch (error) { note.textContent = error.message; }
+      } catch (error) { if (current()) note.textContent = error.message; }
     }
     render(model) {
       const chat = this.chat;

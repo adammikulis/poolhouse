@@ -41,7 +41,7 @@ chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:blo
    const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
    this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
    this.toggle(controls,'conversation-tasks-toggle','Tasks','tasks',saved().tasks!==false&&!PHONE.matches);
-   this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});
+   this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
    this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;
     const spec={title:form.elements.namedItem('title').value.trim(),description:form.elements.namedItem('description').value.trim(),acceptance:form.elements.namedItem('acceptance').value.split('\n').map(line=>line.trim()).filter(Boolean)};
     if(!spec.title||!spec.acceptance.length){this.note.textContent='Enter a title and at least one acceptance criterion.';return;}
@@ -58,8 +58,8 @@ chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:blo
   endpoint(){const id=this.project.value;return /^[a-f0-9]{32}$/.test(id)?`/ui/projects/${encodeURIComponent(id)}/tasks`:'';}
   async load(){if(this.loading){this.pendingLoad=true;return;}const path=this.endpoint();this.form.closest('details').hidden=!path;
    if(!path){this.rows=[];this.selected='';this.note.textContent='Choose a project workspace to see its tasks.';this.paint();return;}
-   this.loading=true;try{const result=await W.api(path);if(path!==this.endpoint())return;this.rows=result.tasks||[];this.note.textContent=this.rows.length?'':'No tasks yet.';this.paint();}
-   catch(error){if(path===this.endpoint())W.status(this.note,error);}finally{this.loading=false;if(this.pendingLoad){this.pendingLoad=false;this.load();}}}
+   this.loading=true;try{const result=await W.api(path);if(path!==this.endpoint())return;this.form.closest('details').hidden=false;this.rows=result.tasks||[];this.note.textContent=this.rows.length?'':'No tasks yet.';this.paint();}
+   catch(error){if(path===this.endpoint()){this.form.closest('details').hidden=true;this.rows=[];this.selected='';this.paint();W.status(this.note,error);}}finally{this.loading=false;if(this.pendingLoad){this.pendingLoad=false;this.load();}}}
   async action(body){const path=this.endpoint();if(!path||this.busy)return;this.busy=true;
    try{await W.post(path,body);if(path===this.endpoint()){this.detail.dataset.task='';await this.load();}}catch(error){if(path===this.endpoint())W.status(this.note,error);}finally{this.busy=false;}}
   paint(){this.list.replaceChildren(...this.rows.map(row=>E('button',{type:'button','aria-pressed':String(row.id===this.selected),onclick:()=>{this.selected=row.id;this.paint();}},row.title,E('small',{},`${row.state}${row.worker?' · '+row.worker:''}`))));

@@ -262,8 +262,6 @@ class ProjectRegistry:
         (`own_worktree`), with git's identity from when it was chosen, in storage only this account writes."""
         with self.lock:
             project = self.get(identifier)
-            if not (project.chosen or project.shared):
-                raise source.ProjectError("Share this project in Projects before joining its workspace.")
             root = Path(project.root)
             main = own_worktree(root)
             try:

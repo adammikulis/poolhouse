@@ -334,7 +334,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       else if (saved) { this.project.value = saved; this.selectProject(); }
       else { this.project.value = ''; this.selectProject(); this.channels.replaceChildren(M.el('p', {class:'hint'}, result.error || 'Choose an available workspace to open its channels. Device-local messages are not shared with your pool.')); }
     }
-    selectProject() {
+    async selectProject() {
       const id = this.project.value, selection = this.projectSelection = (this.projectSelection || 0) + 1;
       this.chat.box.dispatchEvent(new CustomEvent('conversation-project-selected', {detail:{id}}));
       this.board?.remove();
@@ -351,6 +351,17 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
         return;
       }
       this.channels.textContent = 'Connecting to workspace…';
+      if (id !== 'local') {
+        try {
+          const connected = await M.api(`/ui/projects/${id}/board/connect`, {method:'POST', body:'{}'});
+          if (id !== this.project.value || selection !== this.projectSelection) return;
+          if (!connected.ok) { this.channels.textContent = connected.error || 'Could not connect to this workspace.'; return; }
+          this.chat.box.dispatchEvent(new CustomEvent('conversation-project-connected', {detail:{id}}));
+        } catch (error) {
+          if (id === this.project.value && selection === this.projectSelection) this.channels.textContent = error.message;
+          return;
+        }
+      }
       const board = this.board = M.el('poolhouse-board', {endpoint:id === 'local' ? '/ui/board' : `/ui/projects/${id}/board`,
         'channel-feed':'', integrated:''});
       const current = () => board === this.board && selection === this.projectSelection && id === this.project.value;
@@ -422,7 +433,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       const name = local ? 'Device-local board' : row?.name || 'Choose a workspace';
       const status = !id ? 'Workspace activity' : !local && row?.available !== true ? 'Workspace unavailable' :
         data?.personSetupRequired ? 'Workspace access needed' : data?.error ? 'Connection unavailable' :
-        data?.me ? (local ? 'Only on this device' : 'Shared workspace') : 'Connecting to workspace…';
+        data?.me ? (local ? 'Only on this device' : 'Workspace') : 'Connecting to workspace…';
       this.chat.querySelector('#conversation-workspace-name').textContent = name;
       this.chat.querySelector('#conversation-workspace-status').textContent = status;
       this.chat.querySelector('#conversation-directory-label').textContent = local ? 'Device agents' : 'Workspace agents';
