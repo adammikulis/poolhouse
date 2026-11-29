@@ -101,7 +101,7 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
         delegate_candidate.git(folder, "read-tree", head, env=index)
         for path in paths:
             try:
-                delegate_candidate.git(folder, "--literal-pathspecs", "add", "--force", "--", path, env=index)
+                delegate_candidate.stage(folder, path, Path(index["GIT_INDEX_FILE"]))
             except ValueError:
                 if os.path.lexists(Path(folder) / path):   # a name that is neither there nor in the commit holds nothing to keep
                     left.append(path)
@@ -110,7 +110,7 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
         return head, left
     subject = " ".join(rec.task.split())[:60]
     message = f"delegate {rec.name}: {subject}\n\nWork of a local coding agent for {rec.lead}, not yet reviewed by it."
-    commit = delegate_candidate.git(folder, "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", head, "-m", message, env=identity(rec.name))
+    commit = delegate_candidate.git(folder, "commit-tree", tree, "-p", head, "-m", message, env=identity(rec.name))
     return commit.decode().strip(), left
 
 

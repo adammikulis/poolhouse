@@ -1,4 +1,4 @@
-"""Git candidate operations treat nested repository configuration as untrusted data."""
+"""Candidate Git reads and snapshot staging do not execute nested repository programs."""
 
 import os
 import subprocess
@@ -75,7 +75,7 @@ def ran(traps: dict[str, Trap]) -> set[str]:
 
 @untried_on_windows
 @pytest.mark.parametrize("key", ["core.fsmonitor", "filter.x.clean", "filter.x.process"])
-@pytest.mark.parametrize("words", [("status", "--porcelain=v1", "-z"), ("--literal-pathspecs", "diff", "--binary", "HEAD")],
+@pytest.mark.parametrize("words", [("status", "--porcelain=v1", "-z"), ("diff", "--binary", "HEAD")],
                          ids=["status", "diff"])
 def test_a_delegates_reader_runs_nothing_a_nested_repository_configures(tmp_path, key, words):
     root = repository(tmp_path / "project")
@@ -102,169 +102,9 @@ def test_a_delegates_diff_of_a_moved_nested_repository_opens_nothing_in_it(tmp_p
     (inner / "a.txt").write_text("moved\n")
     git(inner, "commit", "-q", "-am", "feat: moved")
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "diff.external", "diff.x.textconv", "diff.x.command")
-    patch = delegate_candidate.git(root, "--literal-pathspecs", "diff", "--binary", "HEAD", "--", "nested")
+    patch = delegate_candidate.git(root, "diff", "--binary", "HEAD", "--", "nested")
     assert ran(traps) == set()
     assert f"+Subproject commit {git(inner, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')}".encode() in patch
-
-
-@untried_on_windows
-@pytest.mark.parametrize("how", [(), ("--intent-to-add",)], ids=["add", "intent"])
-def test_a_delegates_add_naming_a_nested_repository_opens_nothing_in_it(tmp_path, how):
-    root = repository(tmp_path / "project")
-    inner = linked(root)
-    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "filter.x.process")
-    (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", *how, "--", "nested/", "a.txt")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", *how, "--", "nested")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", *how, "--", "./nested", str(root / "nested"))
-    assert ran(traps) == set()
-    assert delegate_candidate.git(root, "diff", "--cached", "--name-only") == (b"" if how else b"a.txt\n")
-    for key in traps:
-        git(inner, "config", "--unset", key)
-    git(inner, "commit", "-q", "-am", "feat: moved")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", "--", "nested")
-    assert git(root, "ls-files", "-s", "nested").split()[1] == git(inner, "rev-parse", "HEAD"), "a nested repository at a new commit is added"
-
-
-@posix_files
-@pytest.mark.parametrize("folder,added", [("deep", b"deep/held.txt\n"), (".", b"a.txt\ndeep/held.txt\n")], ids=["folder", "all"])
-def test_a_delegates_add_of_a_folder_holding_a_nested_repository_opens_nothing_in_it(tmp_path, folder, added):
-    root = repository(tmp_path / "project")
-    (root / "deep").mkdir()
-    inners = [linked(root, name) for name in ("deep/nested", "deep/[a]*")]
-    (root / "deep" / "held.txt").write_text("held\n")
-    traps = [armed(inner, tmp_path / f"trap{at}", "core.fsmonitor", "filter.x.process") for at, inner in enumerate(inners)]
-    if folder == ".":
-        (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", "--", folder)
-    assert [ran(each) for each in traps] == [set(), set()]
-    assert delegate_candidate.git(root, "diff", "--cached", "--name-only") == added
-
-
-@untried_on_windows
-@pytest.mark.parametrize("pattern", ["deep/", "deep/nested", "nested", "*"])
-def test_a_delegates_add_over_an_ignored_nested_repository_adds_the_rest(tmp_path, pattern):
-    root = repository(tmp_path / "project")
-    (root / "deep").mkdir()
-    inner = linked(root, "deep/nested")
-    (root / ".gitignore").write_text(pattern + "\n")
-    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.process")
-    (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", "--", ".")
-    assert ran(traps) == set()
-    assert b"a.txt\n" in delegate_candidate.git(root, "diff", "--cached", "--name-only")
-
-
-@pytest.mark.parametrize("marked", [False, True])
-def test_a_delegates_add_leaves_the_index_marks_as_it_found_them(tmp_path, marked):
-    root = repository(tmp_path / "project")
-    linked(root)
-    if marked:
-        git(root, "update-index", "--assume-unchanged", "nested")
-    before = git(root, "ls-files", "-v")
-    (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", "--", "a.txt")
-    assert git(root, "ls-files", "-v") == before
-    with pytest.raises(ValueError, match="git failed"):
-        delegate_candidate.git(root, "--literal-pathspecs", "add", "--", "missing.txt")
-    assert git(root, "ls-files", "-v") == before, "an add that fails takes its marks off too"
-
-
-@untried_on_windows
-def test_adding_a_moved_nested_repository_never_runs_its_config(tmp_path):
-    root = repository(tmp_path / "project")
-    inner = linked(root)
-    (inner / "a.txt").write_text("moved\n")
-    git(inner, "commit", "-q", "-am", "feat: moved")
-    wanted = git(inner, "rev-parse", "HEAD")
-    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
-    time.sleep(1.1)
-    (inner / "a.txt").write_text("dirty\n")
-    delegate_candidate.git(root, "--literal-pathspecs", "add", "--", "nested")
-    assert not ran(traps)
-    assert git(root, "ls-files", "-s", "nested").split()[1] == wanted
-
-
-def test_add_never_removes_a_successors_index_lock(tmp_path, monkeypatch):
-    root = repository(tmp_path / "project")
-    (root / "a.txt").write_text("changed\n")
-    lock = root / ".git" / "index.lock"
-    promote = delegate_candidate.files.promote
-
-    def replacement(source, target):
-        promote(source, target)
-        lock.write_text("another git owns this")
-
-    monkeypatch.setattr(delegate_candidate.files, "promote", replacement)
-    delegate_candidate.git(root, "add", "--", "a.txt")
-    assert lock.read_text() == "another git owns this"
-
-
-def test_add_does_not_overwrite_a_concurrent_index_update(tmp_path, monkeypatch):
-    root = repository(tmp_path / "project")
-    (root / "a.txt").write_text("changed\n")
-    (root / "other.txt").write_text("other\n")
-    run = delegate_candidate.subprocess.run
-    changed = False
-
-    def concurrent(argv, *args, **kwargs):
-        nonlocal changed
-        result = run(argv, *args, **kwargs)
-        if not changed and "add" in argv:
-            changed = True
-            git(root, "add", "other.txt")
-        return result
-
-    monkeypatch.setattr(delegate_candidate.subprocess, "run", concurrent)
-    with pytest.raises(ValueError, match="index changed"):
-        delegate_candidate.git(root, "add", "--", "a.txt")
-    assert git(root, "diff", "--cached", "--name-only") == "other.txt"
-    assert not (root / ".git" / "index.lock").exists()
-
-
-def test_interrupted_add_never_marks_the_real_index(tmp_path, monkeypatch):
-    root = repository(tmp_path / "project")
-    linked(root)
-    index = root / ".git" / "index"
-    before = index.read_bytes()
-    run = delegate_candidate.subprocess.run
-
-    def interrupted(argv, *args, **kwargs):
-        if "add" in argv:
-            raise KeyboardInterrupt
-        return run(argv, *args, **kwargs)
-
-    monkeypatch.setattr(delegate_candidate.subprocess, "run", interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        delegate_candidate.git(root, "add", "--", "a.txt")
-    assert index.read_bytes() == before
-    assert not (root / ".git" / "index.lock").exists()
-
-
-@untried_on_windows
-def test_global_directory_option_does_not_bypass_diff_protection(tmp_path):
-    root = repository(tmp_path / "project")
-    inner = linked(root)
-    git(root, "config", "diff.submodule", "diff")
-    (inner / "a.txt").write_text("moved\n")
-    git(inner, "commit", "-q", "-am", "feat: moved")
-    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "diff.external")
-    result = delegate_candidate.git(tmp_path, "-C", str(root), "diff", "HEAD", "--", "nested")
-    assert b"+Subproject commit" in result
-    assert not ran(traps)
-
-
-def test_add_with_explicit_git_dir_and_worktree_uses_that_index(tmp_path):
-    root = repository(tmp_path / "project")
-    gitdir = tmp_path / "metadata"
-    (root / ".git").rename(gitdir)
-    (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(tmp_path, "--git-dir", str(gitdir), "--work-tree", str(root), "add", "--", "a.txt")
-    result = subprocess.run(["git", "--git-dir", str(gitdir), "--work-tree", str(root), "diff", "--cached", "--name-only"],
-                            check=True, capture_output=True, text=True)
-    assert result.stdout == "a.txt\n"
-
-
 
 
 @untried_on_windows
@@ -282,35 +122,65 @@ def test_diff_options_cannot_enable_external_programs(tmp_path):
     assert not trap.ran.exists()
 
 
-@pytest.mark.parametrize("existing", [False, True], ids=["new-repository", "existing-index"])
-@pytest.mark.parametrize("option", ["--dry-run", "-n"])
-def test_add_dry_run_leaves_the_index_as_it_was(tmp_path, existing, option):
-    if existing:
-        root = repository(tmp_path / "project")
-    else:
-        root = tmp_path / "project"
-        root.mkdir()
-        git(root, "init", "-q", "-b", "main")
-    (root / "new.txt").write_text("new\n")
-    index = root / ".git" / "index"
-    before = index.read_bytes() if index.exists() else None
-    assert b"new.txt" in delegate_candidate.git(root, "add", option, "--", "new.txt")
-    assert (index.read_bytes() if index.exists() else None) == before
-    assert not (root / ".git" / "index.lock").exists()
 
 
-def test_add_unrelated_file_with_an_unborn_nested_checkout(tmp_path):
+def private_index(root: Path, tmp_path: Path) -> Path:
+    index = tmp_path / "snapshot-index"
+    delegate_candidate.git(root, "read-tree", "HEAD", env={"GIT_INDEX_FILE": str(index)})
+    return index
+
+
+def private_staged(root: Path, index: Path) -> str:
+    return delegate_candidate.git(root, "diff", "--cached", "--name-only", env={"GIT_INDEX_FILE": str(index)}).decode().strip()
+
+
+@untried_on_windows
+def test_snapshot_stages_an_unrelated_file_without_reading_nested_config(tmp_path):
     root = repository(tmp_path / "project")
     inner = linked(root)
+    index = private_index(root, tmp_path)
+    real = (root / ".git" / "index").read_bytes()
+    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "filter.x.process")
+    (root / "a.txt").write_text("changed\n")
+    delegate_candidate.stage(root, "a.txt", index)
+    assert private_staged(root, index) == "a.txt"
+    assert (root / ".git" / "index").read_bytes() == real
+    assert not ran(traps)
+
+
+def test_snapshot_stages_unrelated_file_with_unborn_nested_checkout(tmp_path):
+    root = repository(tmp_path / "project")
+    inner = linked(root)
+    index = private_index(root, tmp_path)
     (inner / ".git" / "HEAD").write_text("ref: refs/heads/unborn\n")
     (root / "a.txt").write_text("changed\n")
-    delegate_candidate.git(root, "add", "--", "a.txt")
-    assert git(root, "diff", "--cached", "--name-only") == "a.txt"
+    delegate_candidate.stage(root, "a.txt", index)
+    assert private_staged(root, index) == "a.txt"
 
 
-def test_add_pathspec_file_named_like_dry_run_is_not_a_dry_run(tmp_path):
+@untried_on_windows
+def test_snapshot_stages_changed_nested_commit_without_running_nested_config(tmp_path):
     root = repository(tmp_path / "project")
-    (root / "new.txt").write_text("new\n")
-    (root / "-n").write_text("new.txt\n")
-    delegate_candidate.git(root, "add", "--pathspec-from-file", "-n")
-    assert git(root, "diff", "--cached", "--name-only") == "new.txt"
+    inner = linked(root)
+    index = private_index(root, tmp_path)
+    (inner / "a.txt").write_text("moved\n")
+    git(inner, "commit", "-q", "-am", "feat: moved")
+    expected = git(inner, "rev-parse", "HEAD")
+    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
+    delegate_candidate.stage(root, "nested", index)
+    row = delegate_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
+    assert row.split()[1] == expected
+    assert not ran(traps)
+
+
+@untried_on_windows
+def test_snapshot_stages_new_nested_repository_without_running_its_config(tmp_path):
+    root = repository(tmp_path / "project")
+    inner = repository(root / "nested")
+    index = private_index(root, tmp_path)
+    expected = git(inner, "rev-parse", "HEAD")
+    traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
+    delegate_candidate.stage(root, "nested", index)
+    row = delegate_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
+    assert row.split()[1] == expected
+    assert not ran(traps)
