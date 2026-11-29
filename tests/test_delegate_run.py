@@ -1,7 +1,7 @@
-"""A delegate, on every computer: it runs on the folder itself as this account's other agent sessions do, with no sandbox, under the tier the lead
+"""An agent_tasks, on every computer: it runs on the folder itself as this account's other agent sessions do, with no sandbox, under the tier the lead
 chose and the hook asked before every call. It starts read-only; a higher tier is the lead's own argument and says one warning.
 
-PLUMBING ONLY: no model is served and no OpenCode runs. A marked script stands in OpenCode's place; it reads the config and the plugin the delegate
+PLUMBING ONLY: no model is served and no OpenCode runs. A marked script stands in OpenCode's place; it reads the config and the plugin the agent_tasks
 wrote, asks the hook the plugin names, runs a shell line through the program the plugin names and starts the MCP server the config names, as
 OpenCode would.
 """
@@ -21,22 +21,22 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from delegate_kit import agent_names, said, started
+from agent_task_kit import agent_names, said, started
 
 from poolhouse import (
-    delegate,
-    delegate_guard,
-    delegate_memory,
-    delegate_passes,
-    delegate_resume,
-    delegate_run,
-    delegate_store as store,
-    delegate_stream,
+    agent_task_guard,
+    agent_task_memory,
+    agent_task_passes,
+    agent_task_resume,
+    agent_task_run,
+    agent_task_store as store,
+    agent_task_stream,
+    agent_tasks,
     lead_bridge,
 )
 from tests import isolation_kit as kit
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 LEASED: list[dict] = []
 FACT = "the PLUMBING module stands at the top of the project"
 
@@ -66,7 +66,7 @@ def asked(name, **given):
 
 
 line("step_start")
-if "mode:shell" in task:   # a program the delegate runs, and a shell line through the program the plugin names
+if "mode:shell" in task:   # a program the agent runs, and a shell line through the program the plugin names
     hook("post", {{"loaded": True}})
     open({outside!r}, "w").write("by a program\n")
     command = 'printf "%s|%s|%s|%s" "$HOME" "$GITHUB_TOKEN$ANTHROPIC_API_KEY$OPENCODE_PASSWORD" "$GIT_AUTHOR_NAME" "$POOLHOUSE_AGENT"'
@@ -154,9 +154,9 @@ def delegating(lead_node, detached, tmp_path, monkeypatch):
         LEASED.append(how)
         yield "http://127.0.0.1:9", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
-    monkeypatch.setattr(delegate_passes, "leased", leased)
-    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: str(script))
-    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
+    monkeypatch.setattr(agent_task_passes, "leased", leased)
+    monkeypatch.setattr(agent_task_passes.harnessing, "binary_for", lambda _name, **_: str(script))
+    monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-hosted-key")
@@ -170,7 +170,7 @@ def delegating(lead_node, detached, tmp_path, monkeypatch):
 def ran(node, lead, *words, state="done"):
     assert started(*words) == 0
     [name] = agent_names(node, lead)
-    code = delegate_run.run(name)
+    code = agent_task_run.run(name)
     row = store.result(name)
     assert (row["state"], code) == (state, 0 if state == "done" else 1), (row, store.log_file(name).read_text())
     return name, row
@@ -180,10 +180,10 @@ def answered_in(row):
     return json.loads(row["text"].split("\n\n")[0])   # one line of the script's, and then what the launcher says of the run
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+@pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
 def test_a_delegate_and_its_shell_run_as_this_accounts_other_sessions_do_with_no_key_and_under_its_own_name(delegating):
     """On a computer that has a sandbox too: no stage, no box. A program it runs writes where the account may; its shell has the account's home,
-    no key or login, and the delegate's own name for git."""
+    no key or login, and the agent_tasks's own name for git."""
     node, lead, project, outside = delegating
     name, row = ran(node, lead, "--task", "mode:shell", "--project", str(project), "--edit")
     found = answered_in(row)
@@ -214,7 +214,7 @@ def test_an_edit_delegate_warns_edits_the_folder_is_blocked_outside_it_and_reach
     notice = "\n".join(e.text for e in node.session(lead).read(limit=100).entries if e.sender == name)
     assert "not every change was made in the folder" in row["detail"] and "2 writes refused by Poolhouse's tool rules" in row["detail"], row
     [ended] = [e.text.split("\n", 1)[1] for e in node.session(lead).read(limit=100).entries
-               if e.sender == name and e.fields.get("subject", "").startswith("delegate ")]
+               if e.sender == name and e.fields.get("subject", "").startswith("agent_tasks ")]
     assert ended.startswith("partial: ") and "2 writes refused by Poolhouse's tool rules" in ended, notice
     told = said(capsys)
     assert told.count("warning:") == 1 and "not a boundary" in told and "as this account" in told
@@ -234,7 +234,7 @@ def test_what_the_lead_sends_reaches_the_delegate_after_a_tool_call_once(delegat
     [name] = agent_names(node, lead)
     node.session(lead).post(name, "status", "PLUMBING word from the lead")
     node.session(node.member("someone-else")).post(name, "status", "a stranger's word")
-    delegate_run.run(name)
+    agent_task_run.run(name)
     found = answered_in(store.result(name))
     assert found["heard"] == f"{lead_bridge.FROM_LEAD.format(lead=lead.name)}\nPLUMBING word from the lead", found["heard"]
     assert found["again"] == {}, "each message is given once"
@@ -246,7 +246,7 @@ def test_a_delegate_with_memory_proposes_a_fact_over_its_leads_server(delegating
     found = answered_in(row)
     assert found["tools"] == "ask,note,recall,remember" and {"lead_recall", "lead_remember"} <= set(found["offered"]), found
     assert found["kept"][0] == "allow" and found["kept"][1]["isError"] is False, found["kept"]
-    assert delegate_memory.held(name)["proposed"] == [FACT]
+    assert agent_task_memory.held(name)["proposed"] == [FACT]
 
 
 def test_a_cards_delegate_never_starts_a_model_server(delegating):
@@ -254,7 +254,7 @@ def test_a_cards_delegate_never_starts_a_model_server(delegating):
     assert started("--task", "look around", "--project", str(project)) == 0
     [name] = agent_names(node, lead)
     store.save(dataclasses.replace(store.load(name), card="junk-card"))
-    assert delegate_run.run(name) == 0, store.result(name)
+    assert agent_task_run.run(name) == 0, store.result(name)
     assert LEASED == [{"adopt_only": True}]
 
 
@@ -305,10 +305,10 @@ def test_a_denied_call_that_writes_no_file_leaves_the_delegate_done(delegating, 
 def test_a_path_no_file_can_hold_as_written_is_still_reported_and_the_lead_is_told(delegating, monkeypatch):
     node, lead, project, _outside = delegating
     monkeypatch.setenv("POOLHOUSE_STAND_IN_STATE", str(node.state.parent))
-    monkeypatch.setattr(delegate_passes, "KEPT", (*delegate_passes.KEPT, "POOLHOUSE_STAND_IN_STATE"))
+    monkeypatch.setattr(agent_task_passes, "KEPT", (*agent_task_passes.KEPT, "POOLHOUSE_STAND_IN_STATE"))
     name, row = ran(node, lead, "--task", "mode:surrogate", "--project", str(project), "--edit", state="unapplied")
     assert row["refused_writes"][0]["path"].endswith(chr(0xFFFD)) and "done " in row["text"], row
-    told = [e.text for e in node.session(lead).read(limit=100).entries if e.sender == name and e.fields.get("subject", "").startswith("delegate ")]
+    told = [e.text for e in node.session(lead).read(limit=100).entries if e.sender == name and e.fields.get("subject", "").startswith("agent_tasks ")]
     assert len(told) == 1 and "refused by Poolhouse's tool rules" in told[0], told
 
 
@@ -324,19 +324,19 @@ def test_a_stopped_delegate_reports_what_it_had_come_to_and_who_stopped_it(deleg
     assert started("--task", "mode:linger", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
     asked: list[int] = []
-    # The run goes on in this process, so `stop` is given it as the delegate's: it signals it and finds it still ending.
-    monkeypatch.setattr(delegate.jobs, "alive", lambda _kind, home: os.getpid())
-    monkeypatch.setattr(delegate.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
+    # The run goes on in this process, so `stop` is given it as the agent_tasks's: it signals it and finds it still ending.
+    monkeypatch.setattr(agent_tasks.jobs, "alive", lambda _kind, home: os.getpid())
+    monkeypatch.setattr(agent_tasks.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
 
     def stop_when_working():
         deadline = time.time() + 60
         while time.time() < deadline and store.status(name).get("turns") != 2:
             time.sleep(0.05)
-        asked.append(delegate.main(["stop", name, "--why", why]))
+        asked.append(agent_tasks.main(["stop", name, "--why", why]))
 
     stopping = threading.Thread(target=stop_when_working, daemon=True)
     stopping.start()
-    assert delegate_run.run(name) == 1
+    assert agent_task_run.run(name) == 1
     stopping.join(30)
     row = store.result(name)
     assert (row["state"], row["turns"], row["input_tokens"]) == ("stopped", 2, 10), row
@@ -379,7 +379,7 @@ def test_a_delegates_two_tools_go_to_its_lead_a_question_waits_for_it_and_nothin
 
 
 def read(*lines, status=0):
-    stream = delegate_stream.Stream()
+    stream = agent_task_stream.Stream()
     for line in lines:
         stream.line(json.dumps(line).encode() if isinstance(line, dict) else line)
     return stream.answer(status)
@@ -409,7 +409,7 @@ def answered(tmp_path, tier, name, **given):
     calls = tmp_path / "calls.jsonl"
     words = ["--tier", tier, "--root", str(root), "--home", str(home), "--state", str(home / ".poolhouse"), "--scratch", str(tmp_path / "tmp"),
              "--calls", str(calls), "pre"]
-    code = delegate_guard.run(words, io.StringIO(json.dumps({"tool_name": name, "tool_input": given, "tool_use_id": "1"})), out)
+    code = agent_task_guard.run(words, io.StringIO(json.dumps({"tool_name": name, "tool_input": given, "tool_use_id": "1"})), out)
     decision = json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"] if out.getvalue() else ""
     return code, decision, calls.read_text() if calls.exists() else ""
 
@@ -439,8 +439,8 @@ def test_the_hook_applies_the_blocks_in_every_tier_and_the_classifier_below_yolo
 
 @pytest.mark.redteam
 def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment):
-    assert delegate_guard.run(["--tier", "yolo", "pre"], io.StringIO("{}"), io.StringIO()) == 2
-    assert delegate_guard.run(["pre"], io.StringIO("not json"), io.StringIO()) == 2
+    assert agent_task_guard.run(["--tier", "yolo", "pre"], io.StringIO("{}"), io.StringIO()) == 2
+    assert agent_task_guard.run(["pre"], io.StringIO("not json"), io.StringIO()) == 2
 
 
 def test_a_delegate_is_named_by_the_model_it_runs(delegating):

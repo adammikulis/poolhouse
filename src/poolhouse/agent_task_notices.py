@@ -1,9 +1,9 @@
-"""What the lead is told while a delegate runs, without polling: that an attempt was broken off or a review failed, that a restart began, that a
+"""What the lead is told while an agent runs, without polling: that an attempt was broken off or a review failed, that a restart began, that a
 test run failed for what looks like setup, that a request rewrote history the model server had read or a step read it again, and that nothing has
-happened for a long while. How a run ended is told by the runner's own last message (`delegate_run`).
+happened for a long while. How a run ended is told by the runner's own last message (`agent_task_run`).
 
-A notice is a message to the lead on the board, from the delegate's session, and nothing waits for an answer. It is read from the run's record, so
-it says what the record says; each is also an event of the record, and `poolhouse-delegate wait` returns when one is new.
+A notice is a message to the lead on the board, from the agent's session, and nothing waits for an answer. It is read from the run's record, so
+it says what the record says; each is also an event of the record, and `poolhouse-agent wait` returns when one is new.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import delegate_record, delegate_recorder, delegate_store as store
+from poolhouse import agent_task_record, agent_task_recorder, agent_task_store as store
 
 __all__ = ["MOST", "QUIET_S", "Teller"]
 
@@ -25,7 +25,7 @@ MOST = 30
 
 
 class Teller:
-    """Reads the record of delegate ``name`` as it grows and gives ``post(subject, text)`` each thing its lead is to be told. `start` looks from a
+    """Reads the record of agent ``name`` as it grows and gives ``post(subject, text)`` each thing its lead is to be told. `start` looks from a
     thread of its own until `close`, which looks a last time."""
 
     def __init__(self, name: str, post: Callable[[str, str], object]) -> None:
@@ -57,7 +57,7 @@ class Teller:
         with self._lock:
             more = True
             while more:
-                events, self._after, more = delegate_record.read(self.name, self._after)
+                events, self._after, more = agent_task_record.read(self.name, self._after)
                 for event in events:
                     self._heard(event)
             if not ending:
@@ -71,7 +71,7 @@ class Teller:
             self._broke = broke
             # an error that ends the run is the runner's last message; one the run goes on after is told here
             if broke or (why and event.get("phase") == "review"):
-                after = delegate_record.span(float(event.get("seconds") or 0))
+                after = agent_task_record.span(float(event.get("seconds") or 0))
                 self._tell("attempt ended in error", f"{named} ended in error after {after}, {event.get('turns')} turn(s): {broke or why}")
         elif kind == "attempt" and event.get("attempt"):
             why = f"; the one before was broken off: {self._broke}" if self._broke else ""
@@ -84,30 +84,30 @@ class Teller:
                        "only.", once="reread")
         elif kind == "test" and event.get("setup"):
             self._tell("test setup", f"a test run failed and it looks like setup, not the work: command {event.get('command')!r}, "
-                       f"{delegate_record.counts(event)}: {event['setup']}", once=f"setup {event['setup']}")
+                       f"{agent_task_record.counts(event)}: {event['setup']}", once=f"setup {event['setup']}")
 
     def _quiet(self, now: float) -> None:
         status = store.status(self.name)
         heard = float(status.get("heard") or 0)
-        if not heard or status.get("state") not in delegate_record.LIVE or status.get("state") == "queued":   # a wait in line is no silence
+        if not heard or status.get("state") not in agent_task_record.LIVE or status.get("state") == "queued":   # a wait in line is no silence
             return
         if heard != self._quiet_since:
             self._quiet_since, self._quiet_for = heard, QUIET_S
         if now - heard >= self._quiet_for:
             self._quiet_for *= 2
-            self._tell("quiet", f"nothing has happened for {delegate_record.span(now - heard)}: "
-                       f"{delegate_record.doing(str(status['state']), {**status, 'heard': 0}, now)}")
+            self._tell("quiet", f"nothing has happened for {agent_task_record.span(now - heard)}: "
+                       f"{agent_task_record.doing(str(status['state']), {**status, 'heard': 0}, now)}")
 
     def _tell(self, about: str, text: str, *, once: str = "") -> None:
         if self.sent >= MOST or (once and once in self._told):
             return
         self._told.add(once)
         self.sent += 1
-        recorder = delegate_recorder.of(self.name)
+        recorder = agent_task_recorder.of(self.name)
         said = recorder.clean(text, 900)
         if self.sent == MOST:
             said += " No further notice is sent for this run."
-        said += f"\nfollow it: poolhouse-delegate follow {self.name}"
+        said += f"\nfollow it: poolhouse-agent follow {self.name}"
         try:
             self.post(about, said)
             failed = ""

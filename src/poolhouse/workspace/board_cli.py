@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_lead, node_launch
+from poolhouse import agent_task_lead, node_launch
 from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
@@ -340,10 +340,10 @@ def digest(args: argparse.Namespace, s: Session) -> Any:
 
 
 def waiting(s: Session) -> dict[str, Any]:
-    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read. A main session first takes over the delegates whose lead has ended
-    (`poolhouse.delegate_lead`), so their notices are in what it is shown."""
+    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read. A main session first takes over the agents whose lead has ended
+    (`poolhouse.agent_task_lead`), so their notices are in what it is shown."""
     try:
-        delegate_lead.take_over(s)
+        agent_task_lead.take_over(s)
     except (Denied, NodeError, OSError, ValueError) as why:
         sys.stderr.write(f"poolhouse: delegates could not be taken over now: {type(why).__name__}\n")
     entries = s.read(s.cursor("inbox"), inbox=True, limit=nudge.PAGE).entries
@@ -418,7 +418,7 @@ TABLE: tuple[tuple[str, str, list[Any], Handler], ...] = (
     ("announce", "one terse line for everyone's roll-up: joined, milestone, done or blocked", [
         flag("kind", choices=ANNOUNCE_KINDS), flag("text", help="one line, up to 200 characters")], announce),
     ("inbox", "unread direct messages, fenced as data", [
-        *READ, FOR_AGENT, flag("--children", action="store_true", help="only messages from your delegates")], inbox),
+        *READ, FOR_AGENT, flag("--children", action="store_true", help="only messages from your agents")], inbox),
     ("attention", "what is unanswered for you and how many announcements are new; nothing when neither", [], attend),
     ("digest", "what is new since you last looked; --status for your subagents, their claims and what you owe", [
         FOR_AGENT, flag("--ack", action="store_true"), flag("--thread", default="", help="a thread by its number: its first message and newest replies"),

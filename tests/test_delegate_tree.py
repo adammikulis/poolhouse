@@ -1,4 +1,4 @@
-"""A delegate that edits a git project works on a worktree and branch of its own, which the launcher makes, commits to and removes; the session
+"""An agent_tasks that edits a git project works on a worktree and branch of its own, which the launcher makes, commits to and removes; the session
 that started it is left the branch to review and is woken when it ends or asks. However the run ends (done, rejected, failed, stopped or killed),
 what it changed is kept on that branch, or stays in the worktree where it cannot be committed.
 
@@ -12,19 +12,19 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from delegate_kit import agent_names, said, started
+from agent_task_kit import agent_names, said, started
 
 from poolhouse import (
-    delegate,
-    delegate_record,
-    delegate_review,
-    delegate_run,
-    delegate_store as store,
-    delegate_tree,
+    agent_task_record,
+    agent_task_review,
+    agent_task_run,
+    agent_task_store as store,
+    agent_task_tree,
+    agent_tasks,
     harness,
 )
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 WRITTEN = ["made.py", "unnamed.py"]
 
@@ -49,7 +49,7 @@ def leading(lead_node, detached):
 
 
 def checkout(project):
-    """What of the lead's checkout a delegate must leave as it was."""
+    """What of the lead's checkout an agent must leave as it was."""
     return (git(project, "rev-parse", "HEAD"), git(project, "branch", "--show-current"), git(project, "status", "--porcelain"),
             (project / ".git" / "config").read_bytes())
 
@@ -67,9 +67,9 @@ def working(monkeypatch, *, accepted=True, fails=False, stopped=False):
             raise RuntimeError("PLUMBING: the run failed")
         if stopped:
             raise SystemExit(143)
-        return harness.Answer(text=f"{CANNED} done", spent=harness.Usage(turns=1), review=delegate_review.Outcome(accepted, 1, 3))
+        return harness.Answer(text=f"{CANNED} done", spent=harness.Usage(turns=1), review=agent_task_review.Outcome(accepted, 1, 3))
 
-    monkeypatch.setattr(delegate_run, "converse", converse)
+    monkeypatch.setattr(agent_task_run, "converse", converse)
 
 
 def run_one(node, lead, project, **kwargs):
@@ -88,10 +88,10 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     before = checkout(project)
     working(monkeypatch)
     name, rec = run_one(node, lead, project)
-    assert rec.branch == f"delegate/{name}" and Path(rec.workdir) == project.parent / f"{project.name}-{name}" and Path(rec.workdir).is_dir()
+    assert rec.branch == f"agent/{name}" and Path(rec.workdir) == project.parent / f"{project.name}-{name}" and Path(rec.workdir).is_dir()
     assert rec.source == str(project) and "1 uncommitted file(s)" in said(capsys)
     assert not (Path(rec.workdir) / "draft.txt").exists()
-    assert delegate_run.run(name) == 0, store.result(name)
+    assert agent_task_run.run(name) == 0, store.result(name)
     row = store.result(name)
     sha = row["tree"]["commit"]
     assert sha == git(project, "rev-parse", rec.branch) and row["tree"]["branch"] == rec.branch, row
@@ -100,9 +100,9 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     assert not Path(rec.workdir).exists() and rec.workdir not in git(project, "worktree", "list")
     assert checkout(project) == before and not (project / "made.py").exists() and not (project.parent / "hook-ran").exists()
     [told] = [e for e in node.session(lead).read(inbox=True).entries if e.sender == name]
-    assert told.fields["subject"] == "delegate done (review waiting)"
+    assert told.fields["subject"] == "agent_tasks done (review waiting)"
     assert f"a review is waiting for you: branch {rec.branch} at {sha}" in told.text and "nothing was merged or pushed" in told.text, told.text
-    assert delegate.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
+    assert agent_tasks.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
     assert [(each["kind"], each["grader"]) for each in store.graded(name)["grades"]] == [("grade", lead.name)]
     assert store.graded(name)["run"]["tree"]["commit"] == sha
 
@@ -116,10 +116,10 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
     capsys.readouterr()
     if how == "never-ran":   # the runner is gone before it could settle anything: `stop` does it
         written(rec.workdir)
-        assert delegate.main(["stop", name]) == 0
+        assert agent_tasks.main(["stop", name]) == 0
         detail = said(capsys)
     else:
-        assert delegate_run.run(name) == 1
+        assert agent_task_run.run(name) == 1
         row = store.result(name)
         state = "stopped" if how == "signalled" else how
         assert row["state"] == state and row["tree"] == {"branch": rec.branch, "commit": git(project, "rev-parse", rec.branch)}, row
@@ -132,8 +132,8 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
 def test_a_run_that_changed_nothing_leaves_no_worktree_and_no_branch(leading, capsys):
     node, lead, project = leading
     name, rec = run_one(node, lead, project)
-    assert delegate.main(["stop", name]) == 0
-    assert not Path(rec.workdir).exists() and git(project, "branch", "--list", "delegate/*") == ""
+    assert agent_tasks.main(["stop", name]) == 0
+    assert not Path(rec.workdir).exists() and git(project, "branch", "--list", "agent/*") == ""
 
 
 def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing_is_removed(leading, monkeypatch, capsys):
@@ -142,15 +142,15 @@ def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
     store.set_status(name, "working")
-    monkeypatch.setattr(delegate_record.jobs, "alive", lambda _kind, home: None)   # the runner was killed: no result, no settling
+    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: None)   # the runner was killed: no result, no settling
     capsys.readouterr()
-    assert delegate.main(["result", name]) == 1
+    assert agent_tasks.main(["result", name]) == 1
     told = said(capsys)
     sha = git(project, "rev-parse", rec.branch)
     assert kept(project, base, rec.branch) == WRITTEN and sha in told, told
     assert Path(rec.workdir, "made.py").exists(), "a look removes nothing"
-    assert delegate.main(["status", name]) == 0 and git(project, "rev-parse", rec.branch) == sha, "looked at again, nothing more is committed"
-    assert delegate.main(["stop", name]) == 0
+    assert agent_tasks.main(["status", name]) == 0 and git(project, "rev-parse", rec.branch) == sha, "looked at again, nothing more is committed"
+    assert agent_tasks.main(["stop", name]) == 0
     assert git(project, "rev-parse", rec.branch) == sha and not Path(rec.workdir).exists()
 
 
@@ -165,11 +165,11 @@ def test_commits_the_delegate_made_itself_are_never_lost(leading, where):
         git(tree, "checkout", "--quiet", "-b", "side")
     (tree / "own.py").write_text("own\n")
     git(tree, "add", "own.py")
-    git(tree, "commit", "--quiet", "--no-verify", "-m", "the delegate's own commit")
+    git(tree, "commit", "--quiet", "--no-verify", "-m", "the agent_tasks's own commit")
     if where == "diverged":
         git(tree, "checkout", "--quiet", "--detach", "HEAD~1")
     (tree / "later.py").write_text("later\n")
-    assert delegate.main(["stop", name]) == 0
+    assert agent_tasks.main(["stop", name]) == 0
     assert git(project, "show", f"{rec.branch}:own.py") == "own"
     later = f"{rec.branch}-head" if where == "diverged" else rec.branch
     assert git(project, "show", f"{later}:later.py") == "later" and not tree.exists()
@@ -182,7 +182,7 @@ def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):
     written(rec.workdir)
     Path(rec.workdir, ".env").write_text("PLUMBING=not-a-secret\n")
     capsys.readouterr()
-    assert delegate.main(["stop", name]) == 0
+    assert agent_tasks.main(["stop", name]) == 0
     assert kept(project, base, rec.branch) == WRITTEN, "no credential name goes into git"
     assert Path(rec.workdir, ".env").exists() and rec.workdir in said(capsys)
 
@@ -191,16 +191,16 @@ def test_a_worktree_git_cannot_commit_is_left_as_it_is(leading, monkeypatch, cap
     node, lead, project = leading
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
-    real = delegate_tree.delegate_candidate.git
+    real = agent_task_tree.agent_task_candidate.git
 
     def failing(folder, *words, **more):
         if {"commit", "commit-tree"} & set(words):
             raise ValueError("PLUMBING: git cannot commit")
         return real(folder, *words, **more)
 
-    monkeypatch.setattr(delegate_tree.delegate_candidate, "git", failing)
+    monkeypatch.setattr(agent_task_tree.agent_task_candidate, "git", failing)
     capsys.readouterr()
-    assert delegate.main(["stop", name]) == 0
+    assert agent_tasks.main(["stop", name]) == 0
     assert Path(rec.workdir, "made.py").exists() and git(project, "branch", "--list", rec.branch).endswith(rec.branch)
     told = said(capsys)
     assert "could not be committed" in told and rec.workdir in told, told
@@ -212,7 +212,7 @@ def test_in_place_and_a_delegate_that_only_reads_make_no_worktree(leading):
     assert started("--task", "read", "--project", str(project), tree=True) == 0
     records = [store.load(name) for name in agent_names(node, lead)]
     assert [(each.branch, each.workdir == each.source) for each in records] == [("", True), ("", True)], records
-    assert git(project, "branch", "--list", "delegate/*") == ""
+    assert git(project, "branch", "--list", "agent/*") == ""
 
 
 def test_a_wait_returns_when_the_delegate_asks_and_again_when_it_ends(leading, monkeypatch, capsys):
@@ -222,9 +222,9 @@ def test_a_wait_returns_when_the_delegate_asks_and_again_when_it_ends(leading, m
     [name] = agent_names(node, lead)
     store.set_status(name, "asking", "waiting for the lead to answer message 7")
     capsys.readouterr()
-    assert delegate.main(["wait", name]) == delegate.ASKS
+    assert agent_tasks.main(["wait", name]) == agent_tasks.ASKS
     assert "asks you something" in said(capsys)
-    assert delegate_run.run(name) == 0
+    assert agent_task_run.run(name) == 0
     capsys.readouterr()
-    assert delegate.main(["wait", name]) == 0
+    assert agent_tasks.main(["wait", name]) == 0
     assert "a review is waiting" in said(capsys)

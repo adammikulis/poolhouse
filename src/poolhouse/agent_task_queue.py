@@ -1,6 +1,6 @@
-"""Whose turn a model's slots are: one delegate works on each slot, the others wait in line, first come first served.
+"""Whose turn a model's slots are: one agent works on each slot, the others wait in line, first come first served.
 
-Every delegate that wants a model keeps a ticket, a file under the state root that it holds a kernel lock on (`lock.only_one`) while it waits and
+Every agent that wants a model keeps a ticket, a file under the state root that it holds a kernel lock on (`lock.only_one`) while it waits and
 works. A ticket whose process ended in any way is unlocked, and whoever looks next removes it: no daemon, no person and no time limit.
 """
 
@@ -25,7 +25,7 @@ LOOK_S = 0.5
 
 @dataclass(frozen=True, order=True)
 class Ticket:
-    """One delegate in line; tickets sort holders first, then those that wait by when they were started."""
+    """One agent in line; tickets sort holders first, then those that wait by when they were started."""
 
     waiting: bool
     since: float
@@ -33,13 +33,13 @@ class Ticket:
 
 
 def slots(model: str) -> int:
-    """The slots of the server up with ``model``; 1 while none says, so one delegate starts it and the others then see what it has."""
+    """The slots of the server up with ``model``; 1 while none says, so one agent starts it and the others then see what it has."""
     return max([int(entry.get("parallel") or 1) for entry in recorded_servers().values()
                 if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), model) and admission.live(entry)] or [1])
 
 
 def _folder() -> Path:
-    path = home.state("delegate-queue")
+    path = home.state("agent-queue")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
 
@@ -71,20 +71,20 @@ def _line(folder: Path, model: str) -> list[Ticket]:
 
 
 def line(model: str) -> list[Ticket]:
-    """The delegates that hold or wait for a slot of ``model``, in their order."""
+    """The agents that hold or wait for a slot of ``model``, in their order."""
     with _order() as folder:
         return _line(folder, model)
 
 
 def taken(model: str) -> str:
-    """Why a delegate started now would wait for a slot of ``model``; empty while one is free."""
+    """Why an agent started now would wait for a slot of ``model``; empty while one is free."""
     found = line(model)
-    return f"{found[0].name} is running; one delegate at a time on each of the model's slots" if len(found) >= slots(model) else ""
+    return f"{found[0].name} is running; one agent at a time on each of the model's slots" if len(found) >= slots(model) else ""
 
 
 @contextlib.contextmanager
 def turn(model: str, name: str, since: float, told: Callable[[int], None]) -> Iterator[None]:
-    """Hold a slot of ``model`` as delegate ``name`` for the block, after those ahead of it. ``told`` hears its position in the queue (1 is next)
+    """Hold a slot of ``model`` as agent ``name`` for the block, after those ahead of it. ``told`` hears its position in the queue (1 is next)
     when it has to wait and each time that changes."""
     ticket = _folder() / f"{name}.ticket"
     row = {"model": model, "since": since, "held": False}

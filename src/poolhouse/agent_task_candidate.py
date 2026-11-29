@@ -1,4 +1,4 @@
-"""What a delegate's passes changed: the change as a reviewer reads it, found by comparing the folder with the copy taken before the work."""
+"""What an agent's passes changed: the change as a reviewer reads it, found by comparing the folder with the copy taken before the work."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""One delegate at a time on each slot of a model: real processes hold and wait for real tickets.
+"""One agent_tasks at a time on each slot of a model: real processes hold and wait for real tickets.
 
-PLUMBING ONLY where a delegate runs: no model is served, and the stand-in for OpenCode of `test_delegate_run` is used.
+PLUMBING ONLY where an agent runs: no model is served, and the stand-in for OpenCode of `test_agent_task_run` is used.
 """
 
 from __future__ import annotations
@@ -13,16 +13,22 @@ import threading
 import time
 
 import pytest
-from delegate_kit import agent_names, started
-from test_delegate_run import LEASED, delegating  # noqa: F401 - the fixture
+from agent_task_kit import agent_names, started
+from test_agent_task_run import LEASED, delegating  # noqa: F401 - the fixture
 
-from poolhouse import cards_run, delegate, delegate_passes, delegate_run, delegate_store as store
+from poolhouse import (
+    agent_task_passes,
+    agent_task_run,
+    agent_task_store as store,
+    agent_tasks,
+    cards_run,
+)
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 MODEL = "Qwen3.8-Flash-Next"
 HOLD = """import sys, time
-from poolhouse import delegate_queue
-with delegate_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda at: print("queued", at, flush=True)):
+from poolhouse import agent_task_queue
+with agent_task_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda at: print("queued", at, flush=True)):
     print("held", flush=True)
     time.sleep(600)
 """
@@ -30,7 +36,7 @@ with delegate_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda at
 
 @pytest.fixture
 def asking(tmp_path, monkeypatch):
-    """Start a process that asks for a slot as one delegate, in the state of this test; every one is ended with it."""
+    """Start a process that asks for a slot as one agent_tasks, in the state of this test; every one is ended with it."""
     if not os.environ.get("POOLHOUSE_HOME"):
         monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
     made: list[subprocess.Popen] = []
@@ -50,7 +56,7 @@ def heard(process: subprocess.Popen) -> str:
 
 
 def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody_up(asking):
-    from poolhouse import delegate_queue
+    from poolhouse import agent_task_queue
 
     first = asking("first", 1)
     assert heard(first) == "held"
@@ -63,7 +69,7 @@ def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody
     third.terminate()   # a queued one is stopped: those behind move up, the holder keeps its slot
     third.wait(30)
     assert heard(fourth) == "queued 2"
-    assert [each.name for each in delegate_queue.line(MODEL)] == ["first", "second", "fourth"]
+    assert [each.name for each in agent_task_queue.line(MODEL)] == ["first", "second", "fourth"]
     first.kill()   # the holder dies with no word
     assert heard(second) == "held"
     assert heard(fourth) == "queued 1"
@@ -72,15 +78,15 @@ def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody
 
 
 def test_more_slots_allow_that_many(asking, monkeypatch):
-    from poolhouse import delegate_queue
+    from poolhouse import agent_task_queue
 
-    monkeypatch.setattr(delegate_queue, "recorded_servers", lambda: {1: {"model": MODEL, "parallel": 2}})
-    monkeypatch.setattr(delegate_queue.admission, "live", lambda _entry: True)
-    with delegate_queue.turn(MODEL, "one", 1, pytest.fail):
-        assert delegate_queue.taken(MODEL) == ""
-        with delegate_queue.turn(MODEL, "two", 2, pytest.fail):
-            assert "one is running" in delegate_queue.taken(MODEL)
-    assert delegate_queue.line(MODEL) == []
+    monkeypatch.setattr(agent_task_queue, "recorded_servers", lambda: {1: {"model": MODEL, "parallel": 2}})
+    monkeypatch.setattr(agent_task_queue.admission, "live", lambda _entry: True)
+    with agent_task_queue.turn(MODEL, "one", 1, pytest.fail):
+        assert agent_task_queue.taken(MODEL) == ""
+        with agent_task_queue.turn(MODEL, "two", 2, pytest.fail):
+            assert "one is running" in agent_task_queue.taken(MODEL)
+    assert agent_task_queue.line(MODEL) == []
 
 
 def test_the_card_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_waits(asking):
@@ -91,7 +97,7 @@ def test_the_card_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_wai
     assert cards_run._intruder(host, "card") == "lead waits for the model's slot"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+@pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
 @pytest.mark.parametrize("end", ["the one ahead dies", "it is stopped"])
 def test_a_delegate_behind_another_is_queued_until_that_one_ends_or_it_is_stopped(delegating, asking, monkeypatch, capsys, end):  # noqa: F811
     node, lead, project, _outside = delegating
@@ -99,24 +105,24 @@ def test_a_delegate_behind_another_is_queued_until_that_one_ends_or_it_is_stoppe
     [name] = agent_names(node, lead)
     ahead = asking("ahead", 0, store.load(name).model)
     assert heard(ahead) == "held"
-    monkeypatch.setattr(delegate.jobs, "alive", lambda _kind, home: os.getpid())
-    monkeypatch.setattr(delegate.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
+    monkeypatch.setattr(agent_tasks.jobs, "alive", lambda _kind, home: os.getpid())
+    monkeypatch.setattr(agent_tasks.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
     seen: list[object] = []
 
     def act_when_queued():
         deadline = time.time() + 60
         while time.time() < deadline and store.status(name).get("state") != "queued":
             time.sleep(0.05)
-        delegate.main(["status", name])
+        agent_tasks.main(["status", name])
         seen.extend([store.status(name).get("detail"), len(LEASED)])
         if end == "it is stopped":
-            delegate.main(["stop", name])
+            agent_tasks.main(["stop", name])
         else:
             ahead.kill()
 
     acting = threading.Thread(target=act_when_queued, daemon=True)
     acting.start()
-    delegate_run.run(name)
+    agent_task_run.run(name)
     acting.join(30)
     assert seen == ["position 1 in the queue for the model's slot", 0]
     assert " queued " in capsys.readouterr().out
@@ -128,7 +134,7 @@ def test_a_delegate_behind_another_is_queued_until_that_one_ends_or_it_is_stoppe
 
 @pytest.mark.parametrize("edit", [True, False])
 def test_every_local_agents_prompt_says_delivery_ends_with_the_merged_change_installed(edit):
-    said = delegate_passes.brief_of(store.Delegate("one", "lead", "board", "task", ".", MODEL, edit=edit))
+    said = agent_task_passes.brief_of(store.AgentTask("one", "lead", "board", "task", ".", MODEL, edit=edit))
     for needed in ("merged into development and installed", "`git pull --ff-only` in the primary checkout", "`poolhouse runtime ensure`",
                    "poolhouse-traind", "Never install an unreviewed branch", "next step"):
         assert needed in said

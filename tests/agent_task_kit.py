@@ -1,6 +1,6 @@
-"""What the tests of `poolhouse-delegate` share: a real node with a project and a lead session, and a `detach` that records instead of running.
+"""What the tests of `poolhouse-agent` share: a real node with a project and a lead session, and a `detach` that records instead of running.
 
-    pytest_plugins = ["node_kit", "delegate_kit"]
+    pytest_plugins = ["node_kit", "agent_task_kit"]
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import sys
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import caller, delegate, jobs, node_launch
+from poolhouse import agent_tasks, caller, jobs, node_launch
 from poolhouse.board import place, session
 
 
@@ -44,7 +44,7 @@ def detached(monkeypatch):
         jobs.record(more["kind"], pid=child.pid, argv=argv, log=str(more["log"]), home=more["home"])
         return jobs.Detached(pid=child.pid, log=more["log"], command=(module, *argv), started="now")
 
-    monkeypatch.setattr(delegate.jobs, "detach", fake)
+    monkeypatch.setattr(agent_tasks.jobs, "detach", fake)
     yield asked
     for child in children:
         child.kill()
@@ -57,11 +57,11 @@ def said(capsys) -> str:
 
 
 def started(*words: str, checked: bool = False, tree: bool = False, resumes: int = 0) -> int:
-    """`poolhouse-delegate start` on ``words``; unless ``checked``, of one attempt (``resumes`` more where it is broken off) with no self-check,
+    """`poolhouse-agent start` on ``words``; unless ``checked``, of one attempt (``resumes`` more where it is broken off) with no self-check,
     which is what a test of a single run reads; unless ``tree``, editing the project folder itself, which is where the tests of a run read what it
     changed."""
     plain = () if checked else ("--no-review", "--resumes", str(resumes))
-    return delegate.main(["start", *words, *plain, *(() if tree else ("--in-place",))])
+    return agent_tasks.main(["start", *words, *plain, *(() if tree else ("--in-place",))])
 
 
 def agent_names(node, lead):

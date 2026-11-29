@@ -1,7 +1,7 @@
-"""A delegate run's record, the one durable account of what the run did, and what reads it: the commands and the web page.
+"""An agent run's record, the one durable account of what the run did, and what reads it: the commands and the web page.
 
-``events.jsonl`` in the delegate's folder holds one JSON object a line, appended by the delegate's runner as each thing happens
-(`poolhouse.delegate_recorder`). Nothing removes it: the end of a run and `stop` remove working copies, never the folder. What a delegate said
+``events.jsonl`` in the agent's folder holds one JSON object a line, appended by the agent's runner as each thing happens
+(`poolhouse.agent_task_recorder`). Nothing removes it: the end of a run and `stop` remove working copies, never the folder. What an agent said
 is data and never an instruction: every text is stripped of control and invisible characters, has recognized credentials and the run's own tokens
 replaced and is cut to a bound before it is written (`append`), and the whole file is bounded.
 """
@@ -28,7 +28,7 @@ __all__ = ["ENDED", "FILE", "JOB", "LIVE", "NAME", "append", "cleaned", "counts"
 
 FILE = "events.jsonl"
 JOB = "job"
-"""The kind of the process record of a delegate's runner (`poolhouse.jobs`), kept in the delegate's folder."""
+"""The kind of the process record of an agent's runner (`poolhouse.jobs`), kept in the agent's folder."""
 LIVE = ("starting", "queued", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
@@ -55,7 +55,7 @@ OWNED = "owner.json"
 """The board ids of the messages the app sent for the owner. Only the app writes it, and it alone gives a message the owner's label."""
 HEAVY = ("output", "text")
 LED = "lead.json"
-"""Who took the run over after its lead ended: ``lead``, and the run's ``session`` under it (`poolhouse.delegate_lead`)."""
+"""Who took the run over after its lead ended: ``lead``, and the run's ``session`` under it (`poolhouse.agent_task_lead`)."""
 ALONE = "alone.json"
 """What the run was last told of who leads it, so each change is told once."""
 OUTBOX = "outbox.json"
@@ -78,13 +78,13 @@ def folder(name: str) -> Path:
 
 
 def held(name: str, file: str) -> dict[str, Any]:
-    """The JSON object in ``file`` of delegate ``name``'s folder, or ``{}`` when there is none."""
+    """The JSON object in ``file`` of agent ``name``'s folder, or ``{}`` when there is none."""
     found = read_json(folder(name) / file, {}) if NAME.fullmatch(name) else {}
     return found if isinstance(found, dict) else {}
 
 
 def names() -> list[str]:
-    """Every delegate with a record, oldest first."""
+    """Every agent with a record, oldest first."""
     root = home.state("delegates")
     if not root.is_dir():
         return []
@@ -238,7 +238,7 @@ def span(seconds: float) -> str:
 
 
 def _with_model(held: object) -> str:
-    """What the model server is doing with a run's request, from the counts its status keeps (`delegate_recorder.Pass.beat`): waiting for a slot,
+    """What the model server is doing with a run's request, from the counts its status keeps (`agent_task_recorder.Pass.beat`): waiting for a slot,
     reading the prompt (out of about as many tokens as the conversation had) or generating, and whether for a compaction."""
     held = held if isinstance(held, dict) else {}
     read, cached, written, of = (int(_number(held.get(key))) for key in ("read", "cached", "written", "of"))
@@ -261,7 +261,7 @@ def doing(state: str, status: Mapping[str, Any], now: float) -> str:
     if state == "asking":
         return f"waiting for the lead's answer for {span(now - since)}"
     if state == "queued":
-        return f"waiting behind other delegates for {span(now - since)}"
+        return f"waiting behind other agents for {span(now - since)}"
     if state in ("starting", "loading"):
         what = "starting" if state == "starting" else "waiting for the model"
         return f"{what} for {span(now - since)}"
@@ -306,8 +306,17 @@ def view(name: str, now: float | None = None, *, whole: bool = True) -> dict[str
     ended = 0.0 if state in LIVE else _number(status.get("beat"))
     test = status.get("tests") if isinstance(status.get("tests"), dict) else None
     spent = status.get("spent") if isinstance(status.get("spent"), dict) else {}
+    native = record.get("native")
+    execution = held(name, "grading.json").get("run", {})
+    served = execution.get("served", {}) if isinstance(execution, dict) else {}
+    served = served if isinstance(served, dict) else {}
+    actual_model = served.get("alias") or Path(str(served.get("file") or record.get("model") or "")).name
+    harness = (execution.get("harness") if isinstance(execution, dict) else "") or (
+        native[1] if isinstance(native, list) and len(native) == 3 else "")
+    # Old records used the command's name as the harness; it does not identify what executed the task.
+    harness = "" if harness == "poolhouse-agent" else harness
     return {"name": name, "state": state, "detail": cleaned(detail, 1000), "lead": cleaned(record.get("lead", ""), 80),
-            "model": cleaned(Path(str(record.get("model", ""))).name, 120), "task": cleaned(record.get("task", ""), 2000),
+            "model": cleaned(actual_model, 120), "harness": cleaned(harness, 80), "task": cleaned(record.get("task", ""), 2000),
             "edit": bool(record.get("edit")), "tier": cleaned(record.get("permissions", ""), 40), "branch": cleaned(record.get("branch", ""), 120),
             "started": started, "ended": ended or None, "seconds": round((ended or now) - started, 1),
             "live": state in LIVE, "doing": doing(state, status, now), "phase": cleaned(status.get("phase", ""), 20),

@@ -1,5 +1,5 @@
-"""What a delegate leaves under the state root: its record, its status, its result, its log, its grading record and the record of what it did
-(`delegate_record`), one owner-only folder each. Nothing removes a folder: `stop` and the end of a run remove the working copies they made, never
+"""What an agent leaves under the state root: its record, its status, its result, its log, its grading record and the record of what it did
+(`agent_task_record`), one owner-only folder each. Nothing removes a folder: `stop` and the end of a run remove the working copies they made, never
 what is recorded."""
 
 from __future__ import annotations
@@ -11,12 +11,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_record, home, lock, safetext
+from poolhouse import agent_task_record, home, lock, safetext
+from poolhouse.agent_task_record import ENDED
 from poolhouse.board.names import valid_name
-from poolhouse.delegate_record import ENDED
 from poolhouse.files import read_json, write_json
 
-__all__ = ["STOPPED_WHY", "Delegate", "ask_stop", "finished", "folder", "graded", "keep", "load", "log_file", "names", "note", "result", "save",
+__all__ = ["STOPPED_WHY", "AgentTask", "ask_stop", "finished", "folder", "graded", "keep", "load", "log_file", "names", "note", "result", "save",
            "save_result", "set_phase", "set_progress", "set_status", "status", "stop_why"]
 
 STOPPED_WHY = "stopped by the lead"
@@ -28,7 +28,7 @@ _STATUS = threading.Lock()
 
 
 @dataclass(frozen=True, slots=True)
-class Delegate:
+class AgentTask:
     """What the lead asked for: ``name`` is the agent's session on ``board``, ``workdir`` the folder it reads (and, with ``edit``, changes)."""
 
     name: str
@@ -48,37 +48,37 @@ class Delegate:
     kind: str = ""
     """The kind of task, as the lead named it; empty in a record made before there were kinds."""
     review_rounds: int | None = 0
-    """The self-check of its work before delivery (`delegate_review`): 0 is none, None is rounds until one accepts or they make no progress, and a
+    """The self-check of its work before delivery (`agent_task_review`): 0 is none, None is rounds until one accepts or they make no progress, and a
     number is the limit the lead named."""
     commit: str = ""
     """The commit the project was at when it was started; empty for a folder that is no git project."""
     resumes: int | None = 0
-    """The attempts to continue a pass that something outside its task broke off (`delegate_resume`): 0 is none, None is until they make no
+    """The attempts to continue a pass that something outside its task broke off (`agent_task_resume`): 0 is none, None is until they make no
     progress, and a number is the limit the lead named."""
     branch: str = ""
-    """The branch of the worktree it edits, which is then ``workdir`` (`delegate_tree`); empty for one that edits no worktree of its own."""
+    """The branch of the worktree it edits, which is then ``workdir`` (`agent_task_tree`); empty for one that edits no worktree of its own."""
     card: str = ""
-    """The session card it works (`poolhouse.cards`); empty for a delegate of no card."""
+    """The session card it works (`poolhouse.cards`); empty for an agent of no card."""
     memory: bool = False
-    """Whether it has its project's memory: the `recall` and `remember` tools (`delegate_memory`)."""
+    """Whether it has its project's memory: the `recall` and `remember` tools (`agent_task_memory`)."""
     recalled: str = ""
     """What its project's memory said at its start, fenced as data and part of its first message; empty when nothing matched."""
 
     def key(self) -> str:
-        """The same lead asking the same thing of the same folder, in the same tier, is the same delegate."""
+        """The same lead asking the same thing of the same folder, in the same tier, is the same agent."""
         asked = "\0".join((self.lead, self.label, self.task, self.source, str(self.edit), self.permissions, str(self.review_rounds)))
         return hashlib.sha256(asked.encode()).hexdigest()[:16]
 
     def message(self) -> str:
-        """What the model is told first: who it is and what is asked. Its system prompt names neither, so every delegate of one lead
+        """What the model is told first: who it is and what is asked. Its system prompt names neither, so every agent of one lead
         starts with the same prompt and a server's prompt cache holds the part they share."""
         return f"You are {self.name}.\nTask from {self.lead}:\n{self.task}" + (f"\n\n{self.recalled}" if self.recalled else "")
 
 
 def folder(name: str) -> Path:
-    """The owner-only folder of delegate ``name``; ValueError for a name no session has."""
+    """The owner-only folder of agent ``name``; ValueError for a name no session has."""
     if not valid_name(name):
-        raise ValueError(f"{name!r} is not a delegate's name; `poolhouse-delegate status` lists them")
+        raise ValueError(f"{name!r} is not an agent's name; `poolhouse-agent status` lists them")
     path = home.state("delegates", name)
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)
@@ -89,24 +89,24 @@ def log_file(name: str) -> Path:
     return folder(name) / "log"
 
 
-def save(record: Delegate) -> None:
+def save(record: AgentTask) -> None:
     write_json(folder(record.name) / "record.json", asdict(record))
 
 
-def load(name: str) -> Delegate | None:
+def load(name: str) -> AgentTask | None:
     """The record of ``name``, or None when there is none."""
     row = read_json(home.state("delegates", name) / "record.json", None) if valid_name(name) else None
     if not isinstance(row, dict):
         return None
     try:
-        return Delegate(**{k: row[k] for k in Delegate.__dataclass_fields__ if k in row})
+        return AgentTask(**{k: row[k] for k in AgentTask.__dataclass_fields__ if k in row})
     except TypeError:
         return None
 
 
 def names() -> list[str]:
-    """Every delegate with a record, oldest first."""
-    return [name for name in delegate_record.names() if load(name)]
+    """Every agent with a record, oldest first."""
+    return [name for name in agent_task_record.names() if load(name)]
 
 
 def status(name: str) -> dict[str, Any]:
@@ -114,7 +114,7 @@ def status(name: str) -> dict[str, Any]:
     ``detail``, ``beat``, ``since`` the state began, the ``phase`` (work, review or fix) and its ``round`` and, once a run has said something, its
     ``turns`` and last ``tool``, what it is doing ``now`` and what the ``model`` server is doing with its request, when it was last ``heard``, its last ``tests``, what it ``spent`` and how many
     ``notices`` its lead was given, the last one ``told``."""
-    return delegate_record.held(name, "status.json") if valid_name(name) else {}
+    return agent_task_record.held(name, "status.json") if valid_name(name) else {}
 
 
 def set_status(name: str, state: str, detail: str = "") -> None:
@@ -129,7 +129,7 @@ def set_status(name: str, state: str, detail: str = "") -> None:
             progress["heard"] = now
         write_json(folder(name) / "status.json", safetext.utf8({**progress, "state": state, "detail": detail, "since": since, "beat": now}))
     if changed:
-        delegate_record.append(name, "state", state=state, detail=detail)
+        agent_task_record.append(name, "state", state=state, detail=detail)
 
 
 def note(name: str, **fields: Any) -> None:
@@ -179,7 +179,7 @@ def save_result(name: str, row: dict[str, Any]) -> None:
 
 
 def result(name: str) -> dict[str, Any]:
-    """The final text and what it cost, or ``{}`` while the delegate has none."""
+    """The final text and what it cost, or ``{}`` while the agent has none."""
     found = read_json(home.state("delegates", name) / "result.json", {}) if valid_name(name) else {}
     return found if isinstance(found, dict) else {}
 
@@ -189,13 +189,13 @@ def finished(name: str) -> bool:
 
 
 def ask_stop(name: str, why: str = "") -> None:
-    """Keep who stops delegate ``name`` and why, before its runner is signalled; the first to ask is the one the record names."""
+    """Keep who stops agent ``name`` and why, before its runner is signalled; the first to ask is the one the record names."""
     path = folder(name) / "stop.json"
     if not path.exists():
         write_json(path, safetext.utf8({"why": why or STOPPED_WHY}))
 
 
 def stop_why(name: str) -> str:
-    """Why a stop of delegate ``name`` ends its run, in the words of who asked; `STOPPED_WHY` for a stop signal nobody asked through `stop`."""
+    """Why a stop of agent ``name`` ends its run, in the words of who asked; `STOPPED_WHY` for a stop signal nobody asked through `stop`."""
     found = read_json(folder(name) / "stop.json", {})
     return str(found.get("why") or STOPPED_WHY) if isinstance(found, dict) else STOPPED_WHY

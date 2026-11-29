@@ -206,8 +206,8 @@ jobs:
           vm_stat
 
   # A delegate can run every test it is assigned: the whole suite, nightly, as a delegate's launcher runs it (a copy of the commit inside the
-  # fence, scripts/delegate_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
-  delegate-suite:
+  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  agent-task-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
@@ -236,7 +236,7 @@ jobs:
           cargo fetch --locked --manifest-path app/Cargo.toml
 
       - name: the suite, as a delegate runs it
-        run: python scripts/delegate_suite.py -n 3
+        run: python scripts/agent_task_suite.py -n 3
 
   # The language registry snapshot (docs/design-isolated-launcher.md, 4.4.2): nightly, the committed `contracts/language-kinds.json` must equal the one
   # generated from GitHub's public registry, so a registry change is a red job and a reviewed diff and never a silent drift; then the oracle runs the

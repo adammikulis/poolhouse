@@ -1,8 +1,8 @@
-"""The process behind one delegate: the model's sessions on the lead's task (the work and its self-check) and the two tools that reach the lead.
+"""The process behind one agent: the model's sessions on the lead's task (the work and its self-check) and the two tools that reach the lead.
 
-``python -m poolhouse.delegate_run NAME`` is what `poolhouse-delegate start` detaches. It hands the task to `poolhouse.delegate_passes` (OpenCode on
-the folder itself), writes the result, keeps what a delegate with a branch of its own changed on it (`delegate_tree`) and tells the lead on the
-board. While it runs it keeps the run's record (`delegate_recorder`) and tells the lead what goes wrong (`delegate_notices`).
+``python -m poolhouse.agent_task_run NAME`` is what `poolhouse-agent start` detaches. It hands the task to `poolhouse.agent_task_passes` (OpenCode on
+the folder itself), writes the result, keeps what an agent with a branch of its own changed on it (`agent_task_tree`) and tells the lead on the
+board. While it runs it keeps the run's record (`agent_task_recorder`) and tells the lead what goes wrong (`agent_task_notices`).
 """
 
 from __future__ import annotations
@@ -18,14 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import (
-    delegate_grade,
-    delegate_notices,
-    delegate_passes,
-    delegate_queue,
-    delegate_recorder,
-    delegate_refusals,
-    delegate_store as store,
-    delegate_tree,
+    agent_task_grade,
+    agent_task_notices,
+    agent_task_passes,
+    agent_task_queue,
+    agent_task_recorder,
+    agent_task_refusals,
+    agent_task_store as store,
+    agent_task_tree,
     harness,
     lead_bridge,
     node_launch,
@@ -41,9 +41,9 @@ from poolhouse.workspace.harness_session import HarnessSession
 
 __all__ = ["run"]
 
-def converse(rec: store.Delegate, bridge: lead_bridge.Bridge, mine: HarnessSession) -> harness.Answer:
-    """The task on the model, in the tier the lead asked for (`delegate_passes`)."""
-    return delegate_passes.converse(rec, bridge, mine, say)
+def converse(rec: store.AgentTask, bridge: lead_bridge.Bridge, mine: HarnessSession) -> harness.Answer:
+    """The task on the model, in the tier the lead asked for (`agent_task_passes`)."""
+    return agent_task_passes.converse(rec, bridge, mine, say)
 
 
 def ended(answer: harness.Answer) -> str:
@@ -59,10 +59,10 @@ def ended(answer: harness.Answer) -> str:
     return "done"
 
 
-def changes(state: str, refused: Sequence[delegate_refusals.Refused] = (), review: Any = None) -> str:
+def changes(state: str, refused: Sequence[agent_task_refusals.Refused] = (), review: Any = None) -> str:
     """What became of a run's changes, in this process's words, from the writes it was refused and what its self-check came to; empty when there is
     nothing to say."""
-    writes = delegate_refusals.said(refused)
+    writes = agent_task_refusals.said(refused)
     if state == "rejected":
         return "; ".join(each for each in (review.said(), review.where or "the work is not accepted", writes) if each)
     head = {"unapplied": "nothing was changed in the folder", "partial": "not every change was made in the folder"}.get(state, "")
@@ -80,7 +80,7 @@ def _outcome(answer: harness.Answer | None, why: str, began: float) -> dict[str,
 
 
 def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str = "status") -> None:
-    """The lead's notice that the delegate ended: the start of the result, and the command that prints all of it. A card's work is a `handoff`, a
+    """The lead's notice that the agent ended: the start of the result, and the command that prints all of it. A card's work is a `handoff`, a
     kind the lead's hooks put in front of it at once."""
     said = str(row["text"] or row["error"])
     short = said if len(said) <= nudge_fence.MESSAGE_CHARS // 2 else said[: nudge_fence.MESSAGE_CHARS // 2] + "..."
@@ -92,7 +92,7 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str
     body = "\n".join(each for each in parts if each)
     waiting = " (review waiting)" if state in ("done", "partial") and (row.get("tree") or {}).get("commit") else ""
     try:
-        bridge.post(kind, f"{state}: {body}\nall of it: poolhouse-delegate result {bridge.name}", subject=f"delegate {state}{waiting}")
+        bridge.post(kind, f"{state}: {body}\nall of it: poolhouse-agent result {bridge.name}", subject=f"agent {state}{waiting}")
     except ValueError as why:
         say(f"the lead was not told: {why}")
 
@@ -103,10 +103,10 @@ def _end(*_ignored: object) -> None:
 
 
 def run(name: str) -> int:
-    """Run delegate ``name`` to its end; the exit status is 0 when it ended `done` (`ended`), 2 for a name with no record and 1 otherwise."""
+    """Run agent ``name`` to its end; the exit status is 0 when it ended `done` (`ended`), 2 for a name with no record and 1 otherwise."""
     rec = store.load(name)
     if rec is None:
-        say(f"no delegate {name}")
+        say(f"no agent {name}")
         return 2
     signal.signal(signal.SIGTERM, _end)
     node = Client(node_launch.default_state())
@@ -114,13 +114,13 @@ def run(name: str) -> int:
     mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state, native=Native(*rec.native))
     bridge = lead_bridge.Bridge(mine.session(), rec.lead, name, lambda state, detail="": store.set_status(name, state, detail))
     began, answer, why, state = time.time(), None, "", "failed"
-    record = delegate_recorder.of(name)
-    record.add("run", lead=rec.lead, model=Path(rec.model).name, tier=delegate_passes.tier(rec), edit=rec.edit, task=rec.task)
-    teller = delegate_notices.Teller(name, lambda about, text: bridge.post("status", text, subject=f"delegate notice: {about}"))
+    record = agent_task_recorder.of(name)
+    record.add("run", lead=rec.lead, model=Path(rec.model).name, tier=agent_task_passes.tier(rec), edit=rec.edit, task=rec.task)
+    teller = agent_task_notices.Teller(name, lambda about, text: bridge.post("status", text, subject=f"agent notice: {about}"))
     teller.start()
     try:
-        delegate_grade.started(rec)
-        with delegate_queue.turn(rec.model, name, rec.started,   # held through the work, its self-check and its fixes
+        agent_task_grade.started(rec)
+        with agent_task_queue.turn(rec.model, name, rec.started,   # held through the work, its self-check and its fixes
                                  lambda at: store.set_status(name, "queued", f"position {at} in the queue for the model's slot")):
             answer = converse(rec, bridge, mine)
         state, why = ended(answer), answer.why
@@ -135,10 +135,10 @@ def run(name: str) -> int:
     row = safetext.utf8({**_outcome(answer, why, began), "detail": detail})   # the model's text reaches the board
     row["phases"] = store.graded(name)["run"].get("phases", [])
     if rec.branch:   # whatever it ended in, what it changed is committed to its branch before the worktree goes
-        state, said, row["tree"] = delegate_tree.settled(rec, state)
+        state, said, row["tree"] = agent_task_tree.settled(rec, state)
         row["detail"] = "; ".join(each for each in (said, row["detail"]) if each)
     store.save_result(name, {**row, "state": state})
-    delegate_grade.ended(name, state, row)
+    agent_task_grade.ended(name, state, row)
     store.set_status(name, state, why or row["detail"])
     record.add("end", state=state, seconds=row["seconds"], turns=row["turns"],
                detail="\n".join(each for each in (why, row["detail"]) if each))

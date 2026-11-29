@@ -18,7 +18,7 @@ test_coding_import_boundary.py
 test_coding_routes.py
 test_coding_workspace.py
 test_coding_workspace_resume.py
-test_delegate_record_pinned.py
+test_agent_task_record_pinned.py
 test_harness_rails.py
 test_isolation_bounds.py
 test_isolation_capability.py

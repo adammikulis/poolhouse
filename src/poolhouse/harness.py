@@ -85,13 +85,13 @@ class Answer:
     tried: bool = False
     """Whether the run called a tool that changes files."""
     refused_writes: tuple[Any, ...] = ()
-    """For a delegate that edits, the writes it was refused (`delegate_refusals.Refused`)."""
+    """For an agent that edits, the writes it was refused (`agent_task_refusals.Refused`)."""
     wrote: bool = False
-    """For a delegate, whether any writing call went through."""
+    """For an agent, whether any writing call went through."""
     review: Any = None
-    """For a delegate whose work was self-checked, what that came to (`delegate_review.Outcome`); None for one that was not."""
+    """For an agent whose work was self-checked, what that came to (`agent_task_review.Outcome`); None for one that was not."""
     ended: str = ""
-    """Why a delegate's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
+    """Why an agent's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
     may be unfinished."""
 
 
@@ -207,11 +207,11 @@ def session(model: str, *, want: harnessing.Want | None = None, offline: bool = 
         yield agent
 
 
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
-        prog="poolhouse-agent",
-        description="One agentic task through the Claude Agent SDK on a model this machine "
-                    "serves, in the settings it scored best with; prints what it said and what it spent.")
+def parser(subparsers: Any = None) -> argparse.ArgumentParser:
+    description = ("One agentic task through the Claude Agent SDK on a model this machine "
+                   "serves, in the settings it scored best with; prints what it said and what it spent.")
+    ap = (subparsers.add_parser("ask", help="run one foreground task", description=description)
+          if subparsers is not None else argparse.ArgumentParser(prog="poolhouse agent ask", description=description))
     ap.add_argument("prompt")
     ap.add_argument("--model", required=True)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -236,7 +236,11 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+    return ask(parser().parse_args(list(sys.argv[1:] if argv is None else argv)))
+
+
+def ask(args: argparse.Namespace) -> int:
+    """Run the foreground task from the agent command's shared parser."""
     options: dict[str, Any] = {}
     if args.cwd:
         options["cwd"] = args.cwd

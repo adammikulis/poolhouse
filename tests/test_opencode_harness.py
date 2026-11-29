@@ -21,9 +21,9 @@ import pytest
 from confined_kit import repository
 
 from poolhouse import (
+    agent_task_stream,
     coding,
     coding_policy,
-    delegate_stream,
     files,
     harnessing,
     home,
@@ -336,7 +336,7 @@ def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path)
 
 def test_a_shell_command_the_plugin_bounds_ends_at_its_timeout_with_its_children_and_never_stays_in_the_background(tmp_path):
     bounded = tmp_path / "bounded.py"
-    bounded.write_text(delegate_stream.BOUNDED)
+    bounded.write_text(agent_task_stream.BOUNDED)
     shell = {"argv": [sys.executable, "-I", str(bounded)], "program": "/bin/sh", "default": 2, "most": 3}
     (tmp_path / "bounded.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """
@@ -425,7 +425,7 @@ def older_and_path_copies(tmp_path, monkeypatch):
 def test_exactly_the_pinned_release_and_its_ripgrep_are_fetched_once_and_no_other_copy_stands_in(releases, tmp_path, monkeypatch):
     assert opencode_install.VERSION == "v2.4.2"
     older_and_path_copies(tmp_path, monkeypatch)
-    assert opencode_install.kept() == "" and harnessing.binary_for("opencode", pinned=True) == "", "a sandboxed run and a delegate"
+    assert opencode_install.kept() == "" and harnessing.binary_for("opencode", pinned=True) == "", "a sandboxed run and an agent"
     binary = Path(opencode_install.ensure())
     assert binary.name == "opencode" and binary.parts[-3:-1] == ("v2.4.2", "bin") and binary.stat().st_mode & 0o100
     assert subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.startswith("2.4.2")

@@ -1,8 +1,8 @@
-"""What a delegate's harness says as it runs, and how it is followed to its end: the events it prints, what its hook was asked, and the program
+"""What an agent's harness says as it runs, and how it is followed to its end: the events it prints, what its hook was asked, and the program
 every shell command of it runs under.
 
 A run that shows no progress for `NO_PROGRESS_S` while neither the model server, the lead nor a shell command within its timeout has the turn, or
-that its caller says must end, raises; `poolhouse.delegate_resume` then asks its session where it is. Only processes the run started are ever
+that its caller says must end, raises; `poolhouse.agent_task_resume` then asks its session where it is. Only processes the run started are ever
 ended: the harness's own tree while it runs, and each shell command's process group (`BOUNDED`).
 """
 
@@ -19,9 +19,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from poolhouse import (
-    delegate_recorder,
-    delegate_refusals,
-    delegate_resume,
+    agent_task_recorder,
+    agent_task_refusals,
+    agent_task_resume,
     harness,
     inplace,
     lead_bridge,
@@ -34,12 +34,12 @@ __all__ = ["BOUNDED", "NO_PROGRESS_S", "Hooks", "Stopped", "Stream", "allowed_se
 
 EDITING = frozenset({"Edit", "Write"})
 """The tools, as the classifier names them, that always change files: a run that called one, or a shell line that writes
-(`delegate_refusals.writes`), tried to change the project."""
+(`agent_task_refusals.writes`), tried to change the project."""
 SHELL_TOOL = "Bash"
 NO_PROGRESS_S = IDLE_SECONDS
 """Seconds a run may print nothing while neither the model server nor the lead has the turn and no shell command is within its timeout, before it
 is ended: the project's one request timeout."""
-BOUNDED = '''"""Run one shell command of a delegate to its timeout and no further: ``bounded.py [ENVIRONMENT] SECONDS SHELL COMMAND``, ENVIRONMENT a
+BOUNDED = '''"""Run one shell command of an agent to its timeout and no further: ``bounded.py [ENVIRONMENT] SECONDS SHELL COMMAND``, ENVIRONMENT a
 JSON file of every variable the command is given (default: this program's own). What the command left running is ended with it, so nothing runs in
 the background; no process the command did not start is signalled."""
 import json
@@ -119,7 +119,7 @@ class Hooks:
         asked = payload.get("tool_input")
         asked = asked if isinstance(asked, dict) else {}
         self.tool = name
-        self.tried = self.tried or name in EDITING or (name == SHELL_TOOL and delegate_refusals.writes(str(asked.get("command") or "")))
+        self.tried = self.tried or name in EDITING or (name == SHELL_TOOL and agent_task_refusals.writes(str(asked.get("command") or "")))
         denied = said.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
         self.calls += not denied
         self.answered(call, name, asked, denied)
@@ -138,7 +138,7 @@ class Stream:
     """What OpenCode has said so far, one line of ``run --format json`` at a time. ``ran`` is given the part of each tool call that has ended, and
     ``record`` every event, to keep in the run's record."""
 
-    def __init__(self, ran: Callable[[Mapping[str, Any]], None] = lambda _part: None, record: delegate_recorder.Pass | None = None) -> None:
+    def __init__(self, ran: Callable[[Mapping[str, Any]], None] = lambda _part: None, record: agent_task_recorder.Pass | None = None) -> None:
         self.ran, self.record = ran, record
         self.texts: list[str] = []
         self.last: list[str] = []
@@ -146,7 +146,7 @@ class Stream:
         self.tokens = dict.fromkeys(("input", "output", "reasoning", "read", "write"), 0)
         self.turns, self.finished, self.model_s = 0, 0, 0.0
         self.tool, self.reason, self.error, self.session = "", "", "", ""
-        self.circles = delegate_resume.Circles()
+        self.circles = agent_task_resume.Circles()
 
     def looked(self, with_model: bool, seconds: float, look: prompt_watch.Look | None = None) -> None:
         """Take in one look at the model server: whether a request is with it, the seconds since the last look and what the bridge knows of the
@@ -205,7 +205,7 @@ class Stream:
         if failed and not why:
             why = (f"opencode ended with an error: {self.error}" if self.error else
                    f"opencode ended with status {status} and no final answer (its last step ended with {self.reason or 'nothing'}); "
-                   "its log is the delegate's log")
+                   "its log is the agent's log")
         spent = harness.Usage(input_tokens=self.tokens["input"], output_tokens=self.tokens["output"] + self.tokens["reasoning"],
                               cache_read_tokens=self.tokens["read"], cache_creation_tokens=self.tokens["write"], turns=self.turns,
                               seconds=round(self.model_s, 2), session_id=self.session, subtype=self.error.split(":")[0] if self.error else self.reason)

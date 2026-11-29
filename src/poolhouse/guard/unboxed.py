@@ -1,4 +1,4 @@
-"""The deterministic blocks of a delegate, which runs with no sandbox: asked before every tool call and judged from the call alone.
+"""The deterministic blocks of an agent, which runs with no sandbox: asked before every tool call and judged from the call alone.
 
 Refused: the person folder, the session tokens, the authority registry and the guards (`poolhouse.protectedwrites`); a force push and a remote
 deletion; a read of a credential store; a write outside the project, any write to the user's global configuration and a recursive deletion outside
@@ -24,7 +24,7 @@ __all__ = ["Effect", "Ground", "effects", "refusal", "written"]
 
 @dataclass(frozen=True, slots=True)
 class Ground:
-    """The ``root`` a delegate works in, the user's ``home`` and the ``state`` root the blocks protect, and the delegate's own ``scratch`` folder."""
+    """The ``root`` an agent works in, the user's ``home`` and the ``state`` root the blocks protect, and the agent's own ``scratch`` folder."""
 
     root: str
     home: str
@@ -98,7 +98,7 @@ DEPTH = 3
 
 
 def refusal(name: str, args: Mapping[str, Any], ground: Ground) -> str:
-    """Why the tool call ``name`` with ``args`` is refused, empty when no block applies; a tool a delegate is not given is refused."""
+    """Why the tool call ``name`` with ``args`` is refused, empty when no block applies; a tool an agent is not given is refused."""
     return next((each.why for each in effects(name, args, ground) if each.why), "")
 
 
@@ -120,11 +120,11 @@ def effects(name: str, args: Mapping[str, Any], ground: Ground) -> Iterator[Effe
     environ = {"HOME": ground.home, "POOLHOUSE_HOME": ground.state}
     if name in SHELL:
         line = str(args.get("command") or "")
-        yield Effect(protectedwrites.refusal(line, ground.root, lambda _cwd: "an unattended delegate never publishes", environ))
+        yield Effect(protectedwrites.refusal(line, ground.root, lambda _cwd: "an unattended agent never publishes", environ))
         yield from _line(line, ground, ground.root, 0)
         return
     if name not in READS and name not in WRITES:
-        yield Effect(f"{name} is not one of a delegate's tools")
+        yield Effect(f"{name} is not one of an agent's tools")
         return
     yield Effect(protectedwrites.tool_refusal(name, args, cwd=ground.root, environ=environ))
     if name in READS:

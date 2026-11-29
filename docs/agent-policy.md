@@ -529,17 +529,17 @@ names the worktree rule and gives it a branch; a subagent told to commit nothing
 named files before it reports (staged-and-uncommitted is the state that leaks), and reports the branch, the commits and
 the suite result on that branch.
 
-- **Delegate by capability and difficulty:** the brief names the exact model/runtime and the required outcome, chosen
+- **Assign work by capability and difficulty:** the brief names the exact model/runtime and the required outcome, chosen
   from required capabilities, measured evidence, context, latency, availability and cost; no fixed vendor model name
   decides who may edit; a model without demonstrated capability gets a bounded trial with independent review. Limits
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
-- **No sandbox around a local-model delegate or card.** The owner: "ugh omg get rid of the effing sandbox" and
-  "\"security\" has ruined this project and its development pace". A `poolhouse-delegate` run and a card run, on every
+- **No sandbox around a local-model agent or card.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse-agent` run and a card run, on every
   platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
   and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
-  hook refuses what docs/harnesses.md ("A delegate") lists, code that ends processes ends only what the run started, and
+  hook refuses what docs/harnesses.md ("An agent") lists, code that ends processes ends only what the run started, and
   a stopped, failed or killed run keeps its changes. Work another device sends stays boxed.
 - Managed workers perform only their assigned task and report through their parent; they gain no workspace permissions
   and do not take over publication or the update.
@@ -916,9 +916,9 @@ Owner's standing choices; do not ask again.
 - **Live tests and demos use the newest Qwen family** (Qwen3.8; look at what
   `poolhouse-models list` and the Hugging Face cache hold and name the exact id in the report). Large-model tests use
   the owner's coding model, `Qwen3.8-Flash-Next-UD-IQ2_XS` at 256k context with its n-gram table on SSD (2026-11-25, on
-  the 128 GB machine: wired need 56.8 GiB, resident set 48 GiB; `poolhouse-delegate start --model
+  the 128 GB machine: wired need 56.8 GiB, resident set 48 GiB; `poolhouse-agent start --model
   Qwen3.8-Flash-Next-UD-IQ2_XS` solved a read-only review task correctly in 104 s, 49 s of it on the model, where the
-  27B took 91 s and was also correct). It is the default of `poolhouse-delegate`, `poolhouse-codex`, `poolhouse-claude`
+  27B took 91 s and was also correct). It is the default of `poolhouse-agent`, `poolhouse-codex`, `poolhouse-claude`
   and the pi harness whenever it is installed and `suggest.largest_fit` rates it green at 262,144 tokens on the
   machine (`harnessing.default_model()`); otherwise the default is the dense Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf`
   from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on Unsloth's V3.1 benchmarks, as the order quotes

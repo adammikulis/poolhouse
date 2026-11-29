@@ -1,4 +1,4 @@
-"""The grading record of delegated work: what each run was asked and how it came out, kept in the delegate's own folder (`delegate_store.graded`)
+"""The grading record of delegated work: what each run was asked and how it came out, kept in the agent's own folder (`agent_task_store.graded`)
 with one list of entries, the self-check's rounds and the grades others give. A grade is another session's judgement: never the run's own session or
 model, unverified without a check, and the only thing a success rate counts.
 
@@ -16,7 +16,12 @@ from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_candidate, delegate_review, delegate_store as store, secretpaths
+from poolhouse import (
+    agent_task_candidate,
+    agent_task_review,
+    agent_task_store as store,
+    secretpaths,
+)
 
 __all__ = ["VERDICTS", "commit_of", "ended", "entry", "kind_of", "lines", "opened", "record", "self_grade", "snapshot", "started", "summary"]
 
@@ -40,7 +45,7 @@ def commit_of(source: str) -> str:
     if not source:
         return ""
     try:
-        return delegate_candidate.git(source, "rev-parse", "--verify", "HEAD").decode().strip()
+        return agent_task_candidate.git(source, "rev-parse", "--verify", "HEAD").decode().strip()
     except (OSError, ValueError):
         return ""
 
@@ -49,9 +54,9 @@ def snapshot(source: str, into: Path) -> dict[str, Any]:
     """Keep what the project at ``source`` holds that its commit does not: the changed and new files copied under ``into``, the deleted names, and the
     names left out (a credential, or more than `START_BYTES`)."""
     try:
-        top = Path(os.fsdecode(delegate_candidate.git(source, "rev-parse", "--show-toplevel").rstrip(b"\r\n")))
-        commit = delegate_candidate.git(top, "rev-parse", "--verify", "HEAD").decode().strip()
-        rows = delegate_candidate.git(top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").split(b"\0")
+        top = Path(os.fsdecode(agent_task_candidate.git(source, "rev-parse", "--show-toplevel").rstrip(b"\r\n")))
+        commit = agent_task_candidate.git(top, "rev-parse", "--verify", "HEAD").decode().strip()
+        rows = agent_task_candidate.git(top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").split(b"\0")
         changed, links, deleted, left, size = [], {}, [], [], 0
         for name in (os.fsdecode(row[3:]) for row in rows if len(row) > 3):
             path = top / name
@@ -77,19 +82,19 @@ def snapshot(source: str, into: Path) -> dict[str, Any]:
             "deleted": deleted, "left_out": left}
 
 
-def _asked(rec: store.Delegate) -> dict[str, Any]:
+def _asked(rec: store.AgentTask) -> dict[str, Any]:
     return {"name": rec.name, "lead": rec.lead, "board": rec.board, "task": rec.task, "kind": rec.kind or ("edit" if rec.edit else "read"),
             "label": rec.label, "project": rec.source, "edit": rec.edit, "permissions": rec.permissions,
             "max_turns": rec.max_turns, "review_rounds": rec.review_rounds, "model": rec.model, "commit": rec.commit, "started": rec.started,
             "card": rec.card, "memory": rec.memory}
 
 
-def opened(rec: store.Delegate) -> None:
+def opened(rec: store.AgentTask) -> None:
     """The record of a run that is about to start."""
     store.keep(rec.name, run=_asked(rec))
 
 
-def started(rec: store.Delegate) -> None:
+def started(rec: store.AgentTask) -> None:
     """What the run starts from, taken before any model works on it."""
     seen = rec.workdir if rec.branch else rec.source   # a worktree of its own holds the commit and nothing more
     state = snapshot(seen, store.folder(rec.name) / "start") if seen else {"kept": False, "why": "it was given no folder"}
@@ -110,7 +115,7 @@ def record(name: str) -> dict[str, Any]:
     rec = store.load(name)
     held = store.graded(name)
     if rec is None and not held["run"]:
-        raise ValueError(f"no delegate {name}; `poolhouse-delegate status` lists them")
+        raise ValueError(f"no agent {name}; `poolhouse-agent status` lists them")
     if rec is not None:
         row = store.result(name)
         left = {} if not row else {"state": row.get("state"), "seconds": row.get("seconds"),
@@ -174,7 +179,7 @@ def summary(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         row["runs"] += 1
         state = str(run.get("state") or "unknown")
         row["states"][state] = row["states"].get(state, 0) + 1
-        rounds = [each for each in grades if each.get("kind") == delegate_review.SELF_CHECK]
+        rounds = [each for each in grades if each.get("kind") == agent_task_review.SELF_CHECK]
         row["self_checked"] += bool(rounds)
         row["self_accepted"] += any(each.get("verdict") == "accept" for each in rounds)
         others = [each for each in grades if each.get("kind") == "grade"]

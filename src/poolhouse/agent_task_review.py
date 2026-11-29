@@ -1,12 +1,12 @@
-"""The self-check of a delegate's work before delivery: a reviewer on the same served model, in a fresh session with none of the worker's
+"""The self-check of an agent's work before delivery: a reviewer on the same served model, in a fresh session with none of the worker's
 conversation, is told to assume the work is wrong and prove it. A rejection hands its findings and the change to a fix pass, then to the next
 review, which is narrower: only the earlier findings and what changed since the rejected work, never the whole change again. No number of steps,
 rounds or time ends this unless the lead named one: rounds go on until one accepts or they make no progress (the same work reviewed twice, or a
-rewritten answer rejected with the same findings), and a pass that goes nowhere (`delegate_resume.stuck`) is asked where it came to.
+rewritten answer rejected with the same findings), and a pass that goes nowhere (`agent_task_resume.stuck`) is asked where it came to.
 
 The verdict is the object the reviewer's own last words end with, holding a token made for that one review and told to that reviewer alone, so no
 text of the task, the project or the worker can hold it. A reviewer that fails, ran no tool before accepting, or ends with no such object never
-accepts. Every round is kept in the run's grading record as a `self-check` entry (`delegate_store.keep`), which is never a grade, and `result` and
+accepts. Every round is kept in the run's grading record as a `self-check` entry (`agent_task_store.keep`), which is never a grade, and `result` and
 `status` show it from there.
 """
 
@@ -23,10 +23,10 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 from poolhouse import (
-    delegate_candidate,
-    delegate_record,
-    delegate_recorder,
-    delegate_store as store,
+    agent_task_candidate,
+    agent_task_record,
+    agent_task_recorder,
+    agent_task_store as store,
     harness,
 )
 from poolhouse.briefing import REQUIRED_BRIEFING
@@ -144,9 +144,9 @@ together in one step, and never read again what the conversation already holds. 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Pass:
-    """One session of the model on a delegate: its ``phase`` (work, review or fix) and ``round``, what it is told, its system prompt, its tools,
+    """One session of the model on an agent: its ``phase`` (work, review or fix) and ``round``, what it is told, its system prompt, its tools,
     the permission tier it runs under and the limit of turns the lead named, if any; ``token`` is a review's verdict token. ``attempt`` counts the
-    sessions started again for one pass (`delegate_resume`), and ``session`` names the conversation one takes up."""
+    sessions started again for one pass (`agent_task_resume`), and ``session`` names the conversation one takes up."""
 
     phase: str
     round: int
@@ -205,12 +205,12 @@ class Before:
     unsound: str = ""
     unfinished: tuple[str, ...] = ()
     narrow: bool = False
-    reviewed: delegate_candidate.Reviewed | None = None
+    reviewed: agent_task_candidate.Reviewed | None = None
 
 
 class Bench(Protocol):
-    """Where the passes of one delegate run: `change` is the work so far as text (empty for a delegate that only reads), `edits` the files it
-    changed (None where they cannot be told) and `stamp` names them as they are (`delegate_candidate.stamp`; empty where that cannot be told);
+    """Where the passes of one agent run: `change` is the work so far as text (empty for an agent that only reads), `edits` the files it
+    changed (None where they cannot be told) and `stamp` names them as they are (`agent_task_candidate.stamp`; empty where that cannot be told);
     `run_pass` runs a review, whose changes are thrown
     away, or a fix, whose changes become part of the work when it ends without an error."""
 
@@ -220,7 +220,7 @@ class Bench(Protocol):
 
     def stamp(self) -> str: ...
 
-    def edits(self) -> list[delegate_candidate.Edit] | None: ...
+    def edits(self) -> list[agent_task_candidate.Edit] | None: ...
 
     def run_pass(self, ask: Pass) -> Ran: ...
 
@@ -250,7 +250,7 @@ def _tokens(used: harness.Usage) -> dict[str, Any]:
 
 def noted(name: str, ask: Pass, ran: Ran, began: float) -> None:
     """Keep the pass that has ended in the run's records, with its time and tokens and what broke it off from outside."""
-    delegate_recorder.of(name).ended(ask, ran, time.time() - began)
+    agent_task_recorder.of(name).ended(ask, ran, time.time() - began)
     store.keep(name, phase={"phase": ask.phase, "round": ask.round, "attempt": ask.attempt, "seconds": round(time.time() - began, 2),
                             **_tokens(ran.answer.spent), "tool_calls": ran.calls, "error": ran.answer.why if ran.answer.is_error else "",
                             "interrupted": ran.broke})
@@ -307,7 +307,7 @@ def verdict_of(text: str, token: str) -> tuple[dict[str, Any] | None, str]:
     return {"verdict": word, "findings": findings, "checks": checks}, ""
 
 
-def _brief(rec: store.Delegate, tools: tuple[str, ...]) -> str:
+def _brief(rec: store.AgentTask, tools: tuple[str, ...]) -> str:
     folder = "a copy of the project" if rec.source else "an empty folder"
     return REQUIRED_BRIEFING.format(owner=rec.lead) + BRIEF.format(tools=", ".join(tools), folder=folder)
 
@@ -331,15 +331,15 @@ def _run(row: dict[str, Any], output: str, files: str) -> str:
 
 def tested(name: str, files: str) -> str:
     """The test runs of the work and its fixes as the launcher saw them, the last of each command and the newest `TESTS_SHOWN`: how each ended,
-    the end of what it printed and, against ``files`` (the changed files now, `delegate_candidate.stamp`), whether they are still as it found
+    the end of what it printed and, against ``files`` (the changed files now, `agent_task_candidate.stamp`), whether they are still as it found
     them. Empty when there was none; a review's own runs are not the work's. They are read from what this process recorded, never from the
     record's file, which a program the work runs can write; a process that recorded none of the run (a later one) reads the file."""
     runs: dict[str, tuple[dict[str, Any], str]] = {}
     phase, output = "", ""
-    recorder = delegate_recorder.of(name)
+    recorder = agent_task_recorder.of(name)
     with recorder.lock:
         seen = list(recorder.witnessed)
-    for row in seen or delegate_record.every(name):
+    for row in seen or agent_task_record.every(name):
         kind = row.get("kind")
         if kind == "attempt":
             phase = str(row.get("phase") or "")
@@ -352,14 +352,14 @@ def tested(name: str, files: str) -> str:
     return "\n\n".join(_run(*each, files) for each in list(runs.values())[-TESTS_SHOWN:])
 
 
-def _known(rec: store.Delegate, made: tuple[str, str], before: Before, limit: int) -> str:
+def _known(rec: store.AgentTask, made: tuple[str, str], before: Before, limit: int) -> str:
     """What a review is given beside the work itself (``made``: its change and what names the changed files): for work that edits, the size of the
     change and the test runs; and what the rounds ``before`` leave: passes ended unfinished, a verdict that did not hold, the findings still
     open."""
     change, files = made
     said = ""
     if rec.edit:
-        if size := delegate_candidate.size(change):
+        if size := agent_task_candidate.size(change):
             said += SIZE.format(size=size)
         runs = tested(rec.name, files)
         said += TESTED.format(runs=_data(runs, limit)) if runs else UNTESTED
@@ -375,7 +375,7 @@ def _listed(findings: Sequence[dict[str, str]]) -> str:
     return "\n".join(f"{number}. {each['what']}\n   evidence: {each.get('evidence') or 'none given'}" for number, each in enumerate(findings, 1))
 
 
-def review(rec: store.Delegate, round_: int, made: tuple[str, str, str], window: int, before: Before) -> Pass:
+def review(rec: store.AgentTask, round_: int, made: tuple[str, str, str], window: int, before: Before) -> Pass:
     """The pass of review ``round_`` of the work ``made`` (its answer, its change and what names the changed files). Until a review has rejected it,
     the reviewer is told the task and, of work that edits, the change and its test runs, else the answer. After that (``before.narrow``) the change
     in ``made`` is what was changed since the rejected work, and it is told to check only that and the findings. One that has a reviewer ``before``
@@ -399,7 +399,7 @@ def review(rec: store.Delegate, round_: int, made: tuple[str, str, str], window:
                 anew=anew)
 
 
-def fix(rec: store.Delegate, work: Pass, rejected: tuple[int, Sequence[dict[str, str]]], made: tuple[str, str, str], window: int) -> Pass:
+def fix(rec: store.AgentTask, work: Pass, rejected: tuple[int, Sequence[dict[str, str]]], made: tuple[str, str, str], window: int) -> Pass:
     """The pass that fixes what a review ``rejected`` (its round and findings) in the work ``made`` (as `review` takes it): the worker's tools and
     prompt, in a session of its own, told the findings and, so that it need not find the work again, the change and its test runs, else the
     answer."""
@@ -446,11 +446,11 @@ def _unfinished(what: str, answer: harness.Answer, limit: int) -> str:
     return UNFINISHED.format(what=what, why=nudge_fence.clean(answer.ended), said=_data(answer.text, limit))
 
 
-def _marked(bench: Bench) -> delegate_candidate.Reviewed | None:
+def _marked(bench: Bench) -> agent_task_candidate.Reviewed | None:
     """The changed files as they are now, held for a later review; None where they cannot be told."""
     try:
         found = bench.edits()
-        return None if found is None else delegate_candidate.Reviewed(found)
+        return None if found is None else agent_task_candidate.Reviewed(found)
     except (OSError, ValueError):
         return None
 
@@ -466,7 +466,7 @@ def _changed_since(bench: Bench, before: Before, whole: str) -> str:
         return whole
 
 
-def looped(rec: store.Delegate, bench: Bench, work: Pass, answer: harness.Answer) -> tuple[harness.Answer, Outcome]:
+def looped(rec: store.AgentTask, bench: Bench, work: Pass, answer: harness.Answer) -> tuple[harness.Answer, Outcome]:
     """Review the work whose last answer is ``answer`` and fix what is found, until a reviewer accepts, a fix fails, the rounds make no progress or
     the limit of rounds the lead named (``rec.review_rounds``) is reached; the answer of the last pass that worked, and what came of it."""
     allowed, limit = rec.review_rounds, max(MIN_SHOWN, bench.window)

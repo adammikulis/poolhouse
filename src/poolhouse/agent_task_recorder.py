@@ -1,4 +1,4 @@
-"""The runner's side of a delegate's record (`poolhouse.delegate_record`): it takes in what the harness prints, what its hook is asked and what
+"""The runner's side of an agent's record (`poolhouse.agent_task_record`): it takes in what the harness prints, what its hook is asked and what
 the runner sees, as each arrives, and keeps what the run is doing now in its status.
 
 Everything it is given by a harness is data. It decides nothing about the run: a record that cannot be written is said in the run's log and the run
@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import delegate_record, delegate_store as store, delegate_testrun
+from poolhouse import agent_task_record, agent_task_store as store, agent_task_testrun
 from poolhouse.guard import shellscan
 from poolhouse.log import say
 
@@ -28,7 +28,7 @@ SILENT = frozenset({"cd", "export", "set", "test", "[", "true", "mkdir"})
 CUTS = frozenset({"head", "tail", "tee"})
 """The commands a test run's output may be piped into: they cut or copy it, and add nothing to it."""
 WITNESSED = frozenset({"attempt", "result", "test"})
-"""The kinds of event a review is told the work's test runs from (`delegate_review.tested`)."""
+"""The kinds of event a review is told the work's test runs from (`agent_task_review.tested`)."""
 REREAD = 32_000
 """The tokens a step may read without the server's cache, past which, when it also reused less than half of the conversation the step before left,
 the history was read again."""
@@ -50,7 +50,7 @@ def _own(command: str, test: Mapping[str, Any]) -> bool:
     """Whether what the shell line ``command`` printed and exited with, read as ``test``, is its tests' own: nothing else on it can print a
     result or end it well in a failed test's place. A line that cannot be read for sure is not."""
     segments, unread = shellscan.segments(command)
-    at = [number for number, each in enumerate(segments) if delegate_testrun.runs(each.argv)]
+    at = [number for number, each in enumerate(segments) if agent_task_testrun.runs(each.argv)]
     if unread or not at:
         return False
     for number, each in enumerate(segments):
@@ -63,7 +63,7 @@ def _own(command: str, test: Mapping[str, Any]) -> bool:
 
 
 class Recorder:
-    """What the runner of delegate ``name`` writes in its record. ``hide`` names the run's own tokens, which are replaced wherever they appear."""
+    """What the runner of agent ``name`` writes in its record. ``hide`` names the run's own tokens, which are replaced wherever they appear."""
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -75,25 +75,25 @@ class Recorder:
         """The events of `WITNESSED` kinds as this process wrote them: what a review is told of the work's test runs, read from here and not
         from the record's file, which a program the work runs can write."""
         self.submitted: dict[str, str] = {}
-        """The files each background test job was submitted with (`delegate_candidate.stamp`), by its id: what its `wait` or `result` is
+        """The files each background test job was submitted with (`agent_task_candidate.stamp`), by its id: what its `wait` or `result` is
         judged by, whatever the files are by the time it is asked."""
         self.lock = threading.RLock()
 
     def hide(self, *values: str) -> None:
-        delegate_record.hide(self.name, *values)
+        agent_task_record.hide(self.name, *values)
 
     @_never_ends_a_run
     def add(self, kind: str, **fields: Any) -> None:
         """One event of the record; anything but a notice to the lead is also when the run was last heard."""
-        row = delegate_record.append(self.name, kind, **fields)
+        row = agent_task_record.append(self.name, kind, **fields)
         if row and kind in WITNESSED:
             with self.lock:
                 self.witnessed.append(row)
         if kind != "notice":
             store.note(self.name, heard=time.time())
 
-    def clean(self, value: object, limit: int = delegate_record.SHORT) -> str:
-        return delegate_record.cleaned(value, limit, delegate_record.hidden(self.name))
+    def clean(self, value: object, limit: int = agent_task_record.SHORT) -> str:
+        return agent_task_record.cleaned(value, limit, agent_task_record.hidden(self.name))
 
     def spend(self, **more: float) -> None:
         with self.lock:
@@ -102,12 +102,12 @@ class Recorder:
             store.note(self.name, spent=dict(self.spent))
 
     def of_pass(self, ask: Any, asking: Callable[[], bool] = lambda: False) -> Pass:
-        """The recorder of one session of the model, the pass ``ask`` (`delegate_review.Pass`); ``asking`` says whether a question of it waits for
+        """The recorder of one session of the model, the pass ``ask`` (`agent_task_review.Pass`); ``asking`` says whether a question of it waits for
         the lead."""
         return Pass(self, ask, asking)
 
     def ended(self, ask: Any, ran: Any, seconds: float) -> None:
-        """The attempt ``ask`` is over, with what it came to (`delegate_review.Ran`)."""
+        """The attempt ``ask`` is over, with what it came to (`agent_task_review.Ran`)."""
         used = ran.answer.spent
         self.add("attempt_end", phase=ask.phase, round=ask.round, attempt=ask.attempt, seconds=round(seconds, 2), turns=used.turns,
                  input_tokens=used.input_tokens, output_tokens=used.output_tokens, cache_read_tokens=used.cache_read_tokens,
@@ -131,7 +131,7 @@ class Pass:
         self._model: dict[str, Any] | None = None
         self._rewritten: set[str] = set()
         self._stamps: dict[str, str] = {}
-        """The files as each test command found them (`delegate_candidate.stamp`), by the command."""
+        """The files as each test command found them (`agent_task_candidate.stamp`), by the command."""
         self._lock = threading.RLock()
 
     def found(self, command: str, files: str) -> None:
@@ -251,12 +251,12 @@ class Pass:
 
     def _tested(self, command: str, output: str, exit_status: int | None) -> None:
         """Record the test run the shell line ``command`` was: what the line printed, when that is its tests' own (`_own`)."""
-        verb, job = delegate_testrun.job(command, output)
+        verb, job = agent_task_testrun.job(command, output)
         if verb == "submit":   # it printed a job's id, no result: the job's files are the ones it was submitted with
             with self.recorder.lock:
                 self.recorder.submitted[job] = self._stamps.pop(command, "")
             return
-        test = delegate_testrun.read(command, output, exit_status)
+        test = agent_task_testrun.read(command, output, exit_status)
         if not test or not _own(command, test):
             return
         with self.recorder.lock:
@@ -342,8 +342,8 @@ _OPENING = threading.Lock()
 
 
 def of(name: str) -> Recorder:
-    """The recorder of delegate ``name`` in this process: one, so that what one part of the runner hides is hidden in all of it."""
-    key = str(delegate_record.folder(name))
+    """The recorder of agent ``name`` in this process: one, so that what one part of the runner hides is hidden in all of it."""
+    key = str(agent_task_record.folder(name))
     with _OPENING:
         if key not in _OPEN:
             _OPEN[key] = Recorder(name)

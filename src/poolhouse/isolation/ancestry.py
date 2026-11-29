@@ -9,7 +9,7 @@ process that double-forks away from its agent is read as a terminal, which is th
 The environment is read only to narrow: a marked caller the node places in no session is neither. The node's state is the account's own
 (`home.guarded`), so a caller cannot answer for itself with a node of its own.
 
-An unattended agent (a delegate, a board's local agent) launches, widens and registers nothing, nor does what it starts: `unattended`.
+An unattended agent (an agent, a board's local agent) launches, widens and registers nothing, nor does what it starts: `unattended`.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ __all__ = ["UNATTENDED", "Ancestry", "Session", "Unattested", "attest", "node_st
 MOST = 64
 """The most sessions one answer is read for; a tree holds a lead and its helpers."""
 
-UNATTENDED = ("poolhouse.delegate_run", "poolhouse.workspace.localcoding", "poolhouse.workspace.localloop")
-"""The modules whose process runs an agent with nobody at it: the runner of a delegate and the two runners of a board's local agents."""
+UNATTENDED = ("poolhouse.agent_task_run", "poolhouse.workspace.localcoding", "poolhouse.workspace.localloop")
+"""The modules whose process runs an agent with nobody at it: the runner of an agent and the two runners of a board's local agents."""
 
 
 class Unattested(PermissionError):

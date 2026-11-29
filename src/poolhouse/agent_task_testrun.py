@@ -1,4 +1,4 @@
-"""What a shell command of a delegate says of a test run: whether it was one, its counts, and whether a failure looks like the setup rather than
+"""What a shell command of an agent says of a test run: whether it was one, its counts, and whether a failure looks like the setup rather than
 the work. Read from the command's text, its output and its exit status; nothing is run."""
 
 from __future__ import annotations
