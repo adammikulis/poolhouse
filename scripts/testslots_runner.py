@@ -12,13 +12,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import test_temp
 import testjobs
 import testqueue
 import testscope
 import testslots
 import testslots_policy as policy
 import testslots_rpc
-import test_temp
 import testwritedeny
 
 from poolhouse import owned_process
@@ -163,12 +163,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             process.cancel()
         record.close()
         try:
-            if launch is not None:
-                try:
-                    if process is not None and status != 0:
-                        launch.retain_failure()
-                finally:
-                    launch.close()
+            close_launch(launch, process, status)
         finally:
             try:
                 finish(output, admission, prepared.terminals, prepared.confined)
@@ -177,6 +172,15 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                     prepared.browser.close()
                 if temporary is not None:
                     temporary.finish(status)
+
+
+def close_launch(launch, process, status):
+    if launch is not None:
+        try:
+            if process is not None and status != 0:
+                launch.retain_failure()
+        finally:
+            launch.close()
 
 
 def wait_for_collection(process, admission, environment):
