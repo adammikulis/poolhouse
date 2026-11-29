@@ -83,6 +83,23 @@ class Outbox:
                              (board, agent, task, run)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def boundaries(self, board: str, agent: str) -> list[dict[str, Any]]:
+        """Return the latest saved boundary for each of this agent's runs."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                'SELECT task, run, boundary FROM events e WHERE board=? AND agent=? AND boundary IS NOT NULL '
+                'AND sequence=(SELECT MAX(sequence) FROM events x WHERE x.board=e.board AND x.agent=e.agent '
+                'AND x.task=e.task AND x.run=e.run AND x.boundary IS NOT NULL) ORDER BY sequence',
+                (board, agent)).fetchall()
+        return [{'task': task, 'run': run, 'state': json.loads(state)} for task, run, state in rows]
+
+    def has_outcome(self, board: str, agent: str, task: str, run: str) -> bool:
+        """Whether this run has a durable submission or blockage."""
+        with closing(self._connect()) as db:
+            rows = db.execute('SELECT event FROM events WHERE board=? AND agent=? AND task=? AND run=?',
+                              (board, agent, task, run)).fetchall()
+        return any(json.loads(row[0])['operation'] in ('submit', 'block') for row in rows)
+
     def receipt(self, board: str, event_id: str) -> dict[str, Any] | None:
         """Return the node receipt of a delivered event."""
         with closing(self._connect()) as db:
@@ -107,7 +124,7 @@ class Outbox:
                 event = json.loads(row[1])
                 receipt = send(event)
                 if (type(receipt) is not dict or receipt.get('event_id') != event['event_id']
-                        or receipt.get('status') not in ('applied', 'duplicate', 'stale')
+                        or receipt.get('status') not in ('applied', 'duplicate', 'stale', 'unverified')
                         or not isinstance(receipt.get('receipt_id'), str) or not receipt['receipt_id']):
                     raise ValueError('node returned an invalid task event receipt')
                 with closing(self._connect()) as db:

@@ -169,3 +169,19 @@ def test_native_task_saves_conversation_at_turn_boundaries(tmp_path, monkeypatch
     assert boundaries[0][1]['messages'][0]['role'] == 'user'
     assert boundaries[1][1]['messages'][-1]['content'] == 'plumbing only response'
     assert boundaries[1][1]['commit'] == 'a' * 40
+
+
+def test_completed_turn_recovers_its_proposal_without_rerunning_harness(tmp_path, monkeypatch):
+    """Plumbing-only recovery: the saved assistant text is used without a model."""
+    agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi')
+    monkeypatch.setattr(task_coding.git, 'head', lambda _: 'a' * 40)
+    monkeypatch.setattr(task_coding, '_proposal', lambda _agent, _task, _project, turn, _env: {'summary': turn.text})
+    state = {'phase': 'turn_finished', 'model': 'qwen', 'project': str(tmp_path), 'commit': 'a' * 40,
+             'messages': [{'role': 'user', 'content': 'work'}, {'role': 'assistant', 'content': 'finished'}],
+             'session': '', 'environment': 'test', 'settings': {'harness': 'pi'}}
+    result = task_coding.resume(agent, {'id': 'task'}, tmp_path, state)
+    assert result == {'summary': 'finished'}
+    with pytest.raises(ValueError, match='checkpoint'):
+        task_coding.resume(agent, {'id': 'task'}, tmp_path, {**state, 'phase': 'running'})
+    with pytest.raises(ValueError, match='checkpoint'):
+        task_coding.resume(agent, {'id': 'task'}, tmp_path, {**state, 'commit': 'different'})

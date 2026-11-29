@@ -68,8 +68,9 @@ def _result(outgoing: Delivery, task_id: str, run_id: str, event_id: str, *, pro
     if not _flush(outgoing):
         return pending
     receipt = outgoing.outbox.receipt(outgoing.board, event_id) or {}
-    if receipt.get('status') == 'stale' or receipt.get('disposition') == 'stale':
-        return {'state': 'stale', 'task': task_id, 'run': run_id}
+    disposition = receipt.get('disposition') or receipt.get('status')
+    if disposition in ('stale', 'unverified'):
+        return {'state': disposition, 'task': task_id, 'run': run_id}
     try:
         task = outgoing.tasks.get(task_id)
         return task['proposal'] if proposal else task
@@ -88,6 +89,47 @@ def _boundary_writer(outgoing: Delivery, task_id: str, run_id: str, cancel: thre
             raise RuntimeError(failure[0])
         outgoing.record(task_id, run_id, {'operation': 'checkpoint', 'payload': value, 'evidence': []}, boundary=state)
     return save
+
+
+def _fresh(tasks: Tasks, task: dict, run_id: str) -> dict[str, Any]:
+    result = {'state': 'waiting_for_expiry', 'task': task['id'], 'run': run_id}
+    if (task.get('lease') or {}).get('active'):
+        return result
+    try:
+        tasks.recover_run(task['id'], run_id, 'The interrupted run has no matching completed checkpoint')
+        result['state'] = 'fresh_attempt'
+    except Error as error:
+        result.update(state='recovery_blocked', reason=str(error))
+    return result
+
+
+def recover(s: Session, base: Path, prepare: Callable) -> list[dict[str, Any]]:
+    """Replay saved events and prepare proposals from completed task turns."""
+    outgoing = delivery(s, base)
+    outgoing.flush()
+    results = []
+    for saved in outgoing.outbox.boundaries(s.board, s.name):
+        task_id, run_id, state = saved['task'], saved['run'], saved['state']
+        if outgoing.outbox.has_outcome(s.board, s.name, task_id, run_id):
+            continue
+        task = outgoing.tasks.get(task_id)
+        lease = task.get('lease') or {}
+        if task['state'] != 'working' or task.get('worker') != s.name or lease.get('id') != run_id:
+            continue
+        scope = task.get('scope') or {}
+        path = scope.get('project')
+        project = Path(path).resolve() if isinstance(path, str) and path else None
+        if state.get('phase') != 'turn_finished' or project is None or state.get('project') != str(project):
+            results.append(_fresh(outgoing.tasks, task, run_id))
+            continue
+        try:
+            proposal = prepare(task, project, state)
+        except (OSError, RuntimeError, ValueError):
+            results.append(_fresh(outgoing.tasks, task, run_id))
+            continue
+        event_id = _submission(outgoing, task, run_id, proposal)
+        results.append(_result(outgoing, task_id, run_id, event_id, proposal=True))
+    return results
 
 
 def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Callable, **options: Any) -> dict[str, Any]:

@@ -11,6 +11,7 @@ from poolhouse.board.client import NodeError
 from poolhouse.board.session import Session
 from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
+from poolhouse.lock import only_one
 from poolhouse.workspace import localagent as la, localloop, localslot, task_coding, task_runtime
 from poolhouse.workspace.task_scheduler import execution_config
 
@@ -38,9 +39,11 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
         raise Denied('the worker execution configuration changed after allocation')
 
 
-def _synchronize(s: Session, base: Path, status: la.Status) -> bool:
+def _synchronize(s: Session, base: Path, status: la.Status, agent: la.Agent) -> bool:
     try:
-        task_runtime.delivery(s, base).flush()
+        outcomes = task_runtime.recover(s, base, lambda task, project, state: task_coding.resume(agent, task, project, state))
+        if blocked := [row for row in outcomes if row.get('state') == 'recovery_blocked']:
+            status.update(recovery=blocked)
         return True
     except OSError:
         status.update(state='offline', detail='Waiting to synchronize task results')
@@ -56,6 +59,12 @@ def _next(s: Session, runner: la.Agent, slot: str) -> dict[str, Any] | None:
 
 
 def run(base: Path, name: str) -> None:
+    """Execute assigned tasks while holding the agent's local worker lock."""
+    with only_one(la.folder(base) / f'{la.check_name(name)}.worker.lock', wait=False):
+        _run(base, name)
+
+
+def _run(base: Path, name: str) -> None:
     """Execute assigned tasks until the worker's maintained stop flag is set."""
     status = la.Status(base, name)
     held, slot, keeper = None, '', contextlib.ExitStack()
@@ -71,7 +80,7 @@ def run(base: Path, name: str) -> None:
             if agent.harness not in ('pi', 'claude'):
                 raise ValueError('project task work needs a supported coding harness')
             s = la.session_of(agent)
-            if not _synchronize(s, base, status):
+            if not _synchronize(s, base, status, agent):
                 continue
             if held is None:
                 held = localloop.lease_model(agent)

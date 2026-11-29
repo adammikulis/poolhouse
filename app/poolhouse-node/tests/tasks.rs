@@ -795,8 +795,10 @@ fn expired_but_unsuperseded_run_can_deliver_its_outcome() {
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
     advance(&clock, 121);
     let event = json!({"task":task,"run":run,"event_id":"outcome-1","operation":"submit","payload":proposal(),"evidence":{}});
-    assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "applied");
-    assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
+    assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "unverified");
+    let saved = get(&mut n, &t.lead.1, &task);
+    assert_eq!(saved["state"], "working");
+    assert_eq!(saved["stale_results"][0]["operation"], "submit");
 }
 
 #[test]
@@ -849,4 +851,22 @@ fn run_event_refuses_a_released_model_grant() {
     let receipt = ok(req(&mut n, "task_event", "demo", &t.kid.1, event));
     assert_eq!(receipt["status"], "unverified");
     assert_eq!(get(&mut n, &t.kid.1, &task)["stale_results"][0]["payload"]["summary"], "Late");
+}
+
+#[test]
+fn worker_recovers_only_its_own_expired_current_run() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let clock = clocked(&mut n);
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let args = json!({"task":task,"run":run,"reason":"Worker restarted"});
+    assert_eq!(code(&req(&mut n, "task_recover_run", "demo", &t.kid.1, args.clone())), "denied");
+    advance(&clock, 121);
+    assert_eq!(code(&req(&mut n, "task_recover_run", "demo", &t.other.1, args.clone())), "denied");
+    let mut wrong = args.clone(); wrong["run"] = json!("older");
+    assert_eq!(code(&req(&mut n, "task_recover_run", "demo", &t.kid.1, wrong)), "denied");
+    assert_eq!(ok(req(&mut n, "task_recover_run", "demo", &t.kid.1, args))["state"], "queued");
 }

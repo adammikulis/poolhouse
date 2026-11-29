@@ -129,13 +129,13 @@ fn qualifies(node: &mut Node, board: &str, who: &str, t: &Task, mode: &str) -> R
 }
 
 /// The assignment ``asked`` of ``t``, a number of this device or an entry id.
-fn assignment<'t>(b: &Board, t: &'t Task, asked: &str) -> Option<&'t Assign> {
+pub(super) fn assignment<'t>(b: &Board, t: &'t Task, asked: &str) -> Option<&'t Assign> {
     let id = if !asked.is_empty() && asked.bytes().all(|c| c.is_ascii_digit()) { format!("{}:{}:{asked}", t.id.split(':').next().unwrap_or(""), b.own) } else { asked.to_string() };
     t.assigns.iter().find(|a| a.id == id)
 }
 
 /// Whether the lease of an assignment is still a grant of its worker's model, as this device's table says.
-fn grant_live(node: &mut Node, board: &str, worker: &str, a: &Assign) -> Result<()> {
+pub(super) fn grant_live(node: &mut Node, board: &str, worker: &str, a: &Assign) -> Result<()> {
     rpc::tick(node, &[board])?;
     let holder = format!("{board}/{worker}");
     let held = node.leases.table.find(&a.lease).is_some_and(|l| {
@@ -399,7 +399,7 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let allowed = if let Some(a) = &allocation {
         let within_wall = !t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000);
         let grant = match grant_live(node, board, &actor, a) { Ok(()) => true, Err(Error::Denied(_)) => false, Err(e) => return Err(e) };
-        within_wall && grant
+        within_wall && grant && b.held.contains(&run.to_string())
     } else { false };
     let status = if allowed { "applied" } else if current { "unverified" } else { "stale" };
     let mut body = step(if allowed { operation } else { "receipt" }, &t);
@@ -528,7 +528,8 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
     let expired = p.get("expired").and_then(Value::as_bool).unwrap_or(false);
-    if !qualifies(node, board, &actor, &t, &mode_of(&b, &t))? {
+    let self_recovery = expired && actor == t.worker && t.lease.as_ref().is_some_and(|l| l.id == text(p, "run"));
+    if !self_recovery && !qualifies(node, board, &actor, &t, &mode_of(&b, &t))? {
         return Err(crate::grants::refused_for(node, token, super::AUTHORITY, &t.id, "independent review requires a person or a registered member other than the worker"));
     }
     let live = t.lease.as_ref().is_some_and(|l| l.active && b.held.contains(&l.id));
@@ -683,6 +684,17 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_checkpoint" => checkpoint(node, board, token, p),
         "task_event" => run_event(node, board, token, p),
         "task_capability" => super::capability::issue(node, board, token, p),
+        "task_recover_run" => {
+            let actor = member(node, token, board)?;
+            let b = fold(node, board)?;
+            let task = find(&b, text(p, "task"))?;
+            if task.worker != actor || task.lease.as_ref().is_none_or(|l| l.id != text(p, "run")) {
+                return denied("the run does not belong to this agent");
+            }
+            let mut recovery = p.clone();
+            recovery.insert("expired".into(), json!(true));
+            ready(node, board, token, &recovery)
+        },
         "task_submit" => submit(node, board, token, p),
         "task_review" => review(node, board, token, p),
         "task_block" => block(node, board, token, p),
