@@ -27,7 +27,7 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> &'a str {
 }
 
 /// The live session of this board behind ``token``; a session of a linked board takes no part in its tasks.
-fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
+pub(super) fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
     let access = node.access(token, board, true)?;
     let retired = node.host(board)?.names.get(&access.actor).is_none_or(|i| i.retired);
     if access.holder.board != board || retired {
@@ -154,7 +154,7 @@ fn drop_lease(node: &mut Node, board: &str, id: &str) -> Result<()> {
 }
 
 /// The task a worker is working now with a live lease and a live grant, or why it is not.
-fn working(node: &mut Node, board: &str, actor: &str, asked: &str) -> Result<(Task, Assign)> {
+pub(super) fn working(node: &mut Node, board: &str, actor: &str, asked: &str) -> Result<(Task, Assign)> {
     let b = fold(node, board)?;
     let t = find(&b, asked)?.clone();
     if t.state != WORKING || t.worker != actor {
@@ -327,10 +327,20 @@ fn claim(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
 
 fn beat(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
-    let (t, _) = working(node, board, &actor, text(p, "task"))?;
-    if t.lease.as_ref().is_none_or(|lease| lease.id != text(p, "run")) {
+    let b = fold(node, board)?;
+    let t = find(&b, text(p, "task"))?.clone();
+    if t.state != WORKING || t.worker != actor || t.lease.as_ref().is_none_or(|l| !l.active || l.id != text(p, "run")) {
         return denied("the heartbeat does not name the current run");
     }
+    if !b.held.contains(&t.lease.as_ref().unwrap().id) {
+        if t.limit("max_wall_s").and_then(Value::as_u64).is_some_and(|m| b.now.saturating_sub(t.started_at) > m * 1000) {
+            return denied("task wall time budget exceeded");
+        }
+        let allocation = assignment(&b, &t, &t.lease.as_ref().unwrap().assign).ok_or_else(|| Error::Denied("the run has no assignment".into()))?;
+        grant_live(node, board, &actor, allocation)?;
+        return Ok(json!({"status":"expired", "run":text(p, "run")}));
+    }
+    let (t, _) = working(node, board, &actor, text(p, "task"))?;
     let mut renew = Map::new();
     renew.insert("id".into(), json!(t.lease.map(|l| l.id).unwrap_or_default()));
     renew.insert("ttl_s".into(), json!(HEARTBEAT_S));
@@ -378,6 +388,10 @@ fn run_event(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     }
     let current = t.state == WORKING && t.worker == actor && t.lease.as_ref().is_some_and(|l| l.active && l.id == run);
     let mut body = step(if current { operation } else { "receipt" }, &t);
+    if !current {
+        body.insert("event_operation".into(), json!(operation));
+        body.insert("event_payload".into(), json!(payload));
+    }
     if current {
         let allocation = t.lease.as_ref().and_then(|l| assignment(&b, &t, &l.assign)).cloned()
             .ok_or_else(|| Error::Denied("the run has no assignment".into()))?;
@@ -654,6 +668,7 @@ pub fn call(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "task_beat" => beat(node, board, token, p),
         "task_checkpoint" => checkpoint(node, board, token, p),
         "task_event" => run_event(node, board, token, p),
+        "task_capability" => super::capability::issue(node, board, token, p),
         "task_submit" => submit(node, board, token, p),
         "task_review" => review(node, board, token, p),
         "task_block" => block(node, board, token, p),

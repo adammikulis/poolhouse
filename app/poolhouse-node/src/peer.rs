@@ -223,6 +223,7 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
         (_, Standing::Unknown) => Err(Error::Denied("this device is not a member of the pool".into())),
         ("members", _) => members(node, &fp, req),
         ("service_binding", _) => crate::services::peer_binding(node, req),
+        ("task_capability_check", _) => crate::tasks::capability::peer_check(node, &fp, req.get("capability").unwrap_or(&Value::Null)),
         ("acts", _) => crate::gov::wire::serve(node, req),
         ("boards", _) => Ok(json!({"boards": node.boards_shared_with(&fp)})),
         ("vector", _) => vector(node, &fp, &bfp, req),
