@@ -9,14 +9,13 @@
  * strict reader below, which knows the few forms the profiles use and refuses every other, and is written out again from what was read. So
  * nothing in it can redefine `deny`, leave a comment or a string open over the fence's rules, or ask for a program to start with no sandbox,
  * but for this program itself, which applies the fence again. A rule on one operation beats a later rule on its family (checked on 26.6:
- * `(allow file-write-create ...)` outlives a later `(deny file-write* ...)`), so each file operation and each operation on processes the
- * profile names is refused again by its own name. No other program may a profile start outside the fence. The paths and the fence's rules
- * are compiled in: where it is run from, its arguments and its environment change neither.
+ * `(allow file-write-create ...)` outlives a later `(deny file-write* ...)`), so each file operation the profile names is refused again by
+ * its own name; the fence names each operation on processes itself. No other program may a profile start outside the fence. The paths and
+ * the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
  *
  * Compiled with `-include rules.h`, which defines SELF (this program's path), ROOT and TEMP (the folders a profile file may be read from,
  * the run's own and its temporary one), PREDICATE (below), FOLDER (its own folder), FENCE (the rules written after every profile), and
- * READS, WRITES, LOOKS and PROCESSES (the filters of its refusals to read, to write, to look at a file and to be told of a process), each a
- * char array ending in NUL.
+ * READS, WRITES and LOOKS (the filters of its refusals to read, to write and to look at a file), each a char array ending in NUL.
  *
  * `--system-log` is the one other thing it does: `log stream` refuses to run in any sandbox, so it is started outside the fence, with no
  * word and no variable of the caller's, reading the refusals PREDICATE names, which tests of a sandbox read.
@@ -354,12 +353,10 @@ static void deny(struct text *out, const char *operation, size_t length, const c
 
 /* Refuse each file operation the profile named by that name too: reading what the fence refuses to read, writing where it refuses to write,
  * and both for any other, which only refuses more. Looking at a file (its metadata, whether it is there) is refused only where the fence
- * refuses that. Each operation on processes it named is refused again for every process but the run's own; the list of process numbers
- * names none. */
+ * refuses that. */
 static void again(struct text *out) {
     for (size_t at = 0; at < names; at++) {
         const struct node *each = named[at];
-        if (begins(each, "process-info") && !is(each, "process-info-listpids")) deny(out, each->text, each->length, PROCESSES);
         if (!begins(each, "file") || is(each, "file*") || is(each, "file-ioctl") || is(each, "file-map-executable")) continue;
         if (is(each, "file-read-metadata") || is(each, "file-test-existence")) {
             deny(out, each->text, each->length, LOOKS);

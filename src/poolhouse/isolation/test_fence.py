@@ -52,6 +52,11 @@ LOG_LOCKS = ("/private/tmp/poolhouse-seatbelt-log.gate", "/private/tmp/poolhouse
 """The two files every test run of the computer locks around reading the Seatbelt log (`tests/sandbox_kit.py`): taken, never read."""
 OTHERS = "(require-all (require-not (target self)) (require-not (target same-sandbox)) (require-not (target children)))"
 """Every process but the run's own: those under its profile and those it started, one it put under a sandbox of a test's among them."""
+TOLD = ("process-info-codesignature", "process-info-dirtycontrol", "process-info-ledger", "process-info-pidfdinfo",
+        "process-info-pidfileportinfo", "process-info-pidinfo", "process-info-rusage", "process-info-setcontrol")
+"""Each operation of macOS on one process, by name: all of the `process-info*` family but the list of process numbers, which names no
+process, so that refusing the family would keep a run from following its own children. Named, each one also outlives a rule of a test's on
+the family."""
 CARGO_CACHES = (".cargo/registry", ".cargo/git", ".cargo/.package-cache", ".cargo/.package-cache-mutate", ".cargo/.global-cache")
 """Under a home, the crates Cargo fetched and the locks it takes around them, which a build with no network reads. Not its credentials."""
 HF_TOKENS = ("token", "stored_tokens")
@@ -153,7 +158,7 @@ class Fence:
             try:
                 if any(folder.is_relative_to(each) for each in _written(self)):
                     raise OSError(f"{folder} is in a folder a run writes")
-                rules = test_nest.Rules("\n".join(refusals(self, token)), _unread(self), _unwritten(self), _paths(_credentials()), OTHERS,
+                rules = test_nest.Rules("\n".join(refusals(self, token)), _unread(self), _unwritten(self), _paths(_credentials()),
                                         denial_log.PREDICATE)
                 self._programs[token] = test_nest.build(folder, (self.root, self.temp), rules)
             except OSError as why:
@@ -339,7 +344,7 @@ def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
             # about, never another of the account. The sysctl gives a process's arguments and environment where the rule on processes or a
             # rule on itself allows: both refuse another's
             f"(deny signal {OTHERS})",
-            f"(deny process-info* {OTHERS})",
+            f"(deny {' '.join(TOLD)} {OTHERS})",
             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
             f"(deny mach-priv-task-port {OTHERS})",
             *PORTS,

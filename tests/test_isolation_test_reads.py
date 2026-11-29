@@ -193,6 +193,8 @@ time.sleep(1)
 own("child", lambda: psutil.Process(child.pid).environ()["MINE"] == "1" and "mine" in psutil.Process(child.pid).cmdline())
 own("sandboxed child", lambda: "nested" in psutil.Process(nested.pid).cmdline())
 own("listing", lambda: {{os.getpid(), child.pid}} <= {{each.pid for each in psutil.Process().children()}} | {{os.getpid()}})
+held = (ctypes.c_int * 64)()   # the list a tree of processes is followed by (`sandbox.process_tree`)
+own("followed", lambda: ctypes.CDLL("/usr/lib/libproc.dylib").proc_listchildpids(os.getpid(), held, ctypes.sizeof(held)) > 0)
 child.kill(); nested.kill(); child.wait(); nested.wait()
 print(json.dumps(said))
 '''
@@ -214,7 +216,7 @@ def test_a_fenced_run_is_told_nothing_of_another_processes_arguments_environment
         theirs.wait()
     assert result["exit"] == 0, result["output"]
     said = json.loads(result["output"].strip().splitlines()[-1])
-    own = ("own", "child", "sandboxed child", "listing")
+    own = ("own", "child", "sandboxed child", "listing", "followed")
     assert said == {**dict.fromkeys(("ps", "procargs", "environment", "arguments", "open files", "pgrep", "memory", "launchd"), "refused"),
                     **dict.fromkeys(own, "told")}, said
 

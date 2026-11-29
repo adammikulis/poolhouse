@@ -228,7 +228,7 @@ def test_the_systems_program_is_used_outside_a_fence_whatever_the_environment_sa
 def test_the_program_compiles_without_a_warning_into_a_folder_no_run_writes(tmp_path):
     folder = tmp_path / "built"
     folder.mkdir()
-    rules = test_nest.Rules("(deny lsopen)", '(subpath "/x")', '(subpath "/y")', '(subpath "/z")', "(target others)", 'sender == "Sandbox"')
+    rules = test_nest.Rules("(deny lsopen)", '(subpath "/x")', '(subpath "/y")', '(subpath "/z")', 'sender == "Sandbox"')
     program = test_nest.build(folder, (tmp_path / "run", tmp_path / "temporary"), rules, flags=("-Werror",))
     assert program.is_file() and program.stat().st_mode & 0o222 == 0
     fence = test_fence.Fence(tmp_path / "run")
