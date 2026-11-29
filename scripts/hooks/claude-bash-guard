@@ -295,9 +295,9 @@ def judge(event: dict, switched: bool, rules) -> str:
             tail = "No switch opens this rule" if pattern in HARD else "POOLHOUSE_GUARD=off switches it off"
             return f"blocked: {instead} (claude-bash-guard. {tail}.)"
     # Last, so that a record that cannot be read leaves every rule above applied.
-    if rules and not merges_reviewed(event, rules):
-        if why := subagent_naming_another(event, raw.removeprefix(own_prefix(event)), rules):
-            return f"blocked: {why} (claude-bash-guard. No switch opens this rule.)"
+    if (rules and not merges_reviewed(event, rules)
+            and (why := subagent_naming_another(event, raw.removeprefix(own_prefix(event)), rules))):
+        return f"blocked: {why} (claude-bash-guard. No switch opens this rule.)"
     return ""
 
 
