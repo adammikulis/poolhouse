@@ -32,7 +32,7 @@ def test_missing_index_waits_without_scanning_project(tmp_path):
 def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
     root = tmp_path / 'project'
     root.mkdir()
-    (root / 'index.html').write_text('hello', encoding='utf-8')
+    (root / 'index.html').write_text('<script src="public.js"></script>', encoding='utf-8')
     secret = tmp_path / 'secret.js'
     secret.write_text('private bytes', encoding='utf-8')
     try:
@@ -49,3 +49,20 @@ def test_stylesheet_references_its_own_relative_assets(tmp_path):
     (tmp_path / 'css' / 'app.css').write_text('body{background:url(../img/bg.png)}', encoding='utf-8')
     (tmp_path / 'img' / 'bg.png').write_bytes(b'PNG')
     assert {a['path'] for a in snapshot(tmp_path)['assets']} == {'css/app.css', 'img/bg.png'}
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows junctions')
+def test_referenced_junction_never_reads_outside_workspace(tmp_path):
+    import subprocess
+    root = tmp_path / 'project'
+    root.mkdir()
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'public.js').write_text('private bytes', encoding='utf-8')
+    (root / 'index.html').write_text('<script src="assets/public.js"></script>', encoding='utf-8')
+    made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(root / 'assets'), str(outside)], capture_output=True)
+    assert made.returncode == 0, made.stderr
+    try:
+        assert snapshot(root)['assets'] == []
+    finally:
+        os.rmdir(root / 'assets')
