@@ -98,7 +98,8 @@ def point(state: Path, binary: Path | None, sha: str = "", *, built: bool = Fals
 
 
 def signature(state: Path) -> tuple[bytes, bytes]:
-    """What decides the binary a start runs, as bytes: the pointer file and the runtime selection. A change restarts the node."""
+    """What decides the binary a start runs and the build it advertises, as bytes: the pointer file and the runtime selection. A
+    change restarts the node when either is then another."""
     def read(path: Path) -> bytes:
         try:
             return path.read_bytes()
@@ -425,7 +426,8 @@ def _prepare(child: subprocess.Popen, state: Path, extra: list[str], binding: _C
             if signature(state) != seen or not _same_identity(state, binding.identity) or stopping():
                 return None
             _admitted(binary, sha, Path(source))
-            current = running(state).get("sha256") == sha and _ready(child, state, sha, stopping)
+            current = (running(state).get("sha256") == sha and _ready(child, state, sha, stopping)
+                       and not build_update.advertises_other(node_health(state) or {}))
         return _Replacement(state, Path(source), boundary, binary, sha, seen, extra, current)
     except (Busy, runtime_source.DeployError, OSError, ValueError):
         return None
