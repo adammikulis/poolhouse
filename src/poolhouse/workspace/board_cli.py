@@ -95,7 +95,8 @@ def connect(args: argparse.Namespace, *, notification: bool = False) -> Session 
         board = notification_context.existing_board(node, Path.cwd())
         if not board:
             return None
-        return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
+        with session.only_existing():
+            return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
     node = Client(state, person=person_key.provider(state, acting=person.acting(state)))
     board = place.resolve(node, Path.cwd(), args.board)  # the first command in a repository the node does not hold yet registers it as a project
     return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)

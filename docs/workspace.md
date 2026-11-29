@@ -360,7 +360,11 @@ A notification hook prints nothing and exits 0 when nothing is unread. If the wo
 register it, start a daemon or mutate project state. Explicit authorization and task completion remain separate.
 Workspace harness hooks are optional and per project. Poolhouse never writes a user's global settings (`~/.claude`,
 `~/.codex` or the folders `CLAUDE_CONFIG_DIR` and `CODEX_HOME` name), nothing installs the hooks unasked, and no check
-fails or says anything because they are absent. To ask for them in one project, use
+fails or says anything because they are absent. The first explicit workspace command registers a Codex main session from
+its own native session metadata. Missing or unknown metadata never creates an identity; a native child remains a child
+and is registered by its parent's authenticated spawn, with or without hooks. Read-only identity checks and automatic
+notifications create no session. Node authentication, process lineage and grants apply to every operation.
+To ask for optional notifications in one project, use
 `poolhouse-workspace install-hooks --project DIR [--only claude-code|codex]`. It writes `DIR/.claude/settings.local.json`
 and `DIR/.codex/config.toml`, preserving unrelated settings, and refuses the home folder, a folder that holds it, and a
 link that leaves the project. Codex reads a project's `.codex/config.toml` only for a project it trusts. `hook-snippet`

@@ -384,3 +384,72 @@ def test_notification_in_unknown_git_project_leaves_running_node_projects_and_se
     assert lifecycle.handle(event('SessionStart', cwd=str(root)), node=workspace_node.client) == {}
     assert workspace_node.client.call('project_list') == before_projects
     assert workspace_node.session(probe).agents() == before_agents
+
+
+def test_first_workspace_command_registers_native_root_without_hook_or_settings(node, monkeypatch):
+    native_home = Path(os.environ['CODEX_HOME'])
+    path = header(native_home, IDS['native-root'], IDS['native-root'], source='cli')
+    before = {who.name for who in node.session(node.member('observer')).agents(True)}
+    actor = session.connect(client=node.client)
+    assert actor.whoami().parent == ''
+    assert actor.whoami().harness == 'codex'
+    assert session.connect(client=node.client).name == actor.name
+    assert {who.name for who in actor.agents(True)} == before | {actor.name}
+    assert not (native_home / 'config.toml').exists()
+    assert path.is_file()
+
+
+@pytest.mark.parametrize('source', [None, {}, {'subagent': {'thread_spawn': {'parent_thread_id': 'other'}}}, 'unknown'])
+def test_first_use_never_promotes_child_or_unknown_native_source(node, source):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source=source)
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(session.Denied, match=r'native.*root|native.*source'):
+        session.connect(client=node.client)
+    assert observer.agents(True) == before
+
+
+@pytest.mark.parametrize('selector', ['agent', 'token', 'other-harness', 'existing-only'])
+def test_conflicting_first_use_selectors_create_no_session(node, monkeypatch, selector):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source='cli')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    options = {}
+    if selector == 'agent':
+        options['agent'] = 'not-this-session'
+    elif selector == 'token':
+        monkeypatch.setenv(session.TOKEN_ENV, 'not-a-token')
+    elif selector == 'other-harness':
+        monkeypatch.setenv('POOLHOUSE_SESSION_ID', 'other-native-session')
+    if selector == 'existing-only':
+        with session.only_existing(), pytest.raises(session.Denied):
+            session.connect(client=node.client)
+    else:
+        with pytest.raises(session.Denied):
+            session.connect(client=node.client, **options)
+    assert observer.agents(True) == before
+
+
+def test_notification_with_known_root_metadata_does_not_register_a_session(node, monkeypatch):
+    from poolhouse.workspace import board_cli
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source='vscode')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    monkeypatch.setattr(board_cli, 'Client', lambda *args, **kwargs: node.client)
+    with pytest.raises(session.Denied):
+        board_cli.connect(argparse.Namespace(token_file='', agent='', board=''), notification=True)
+    assert observer.agents(True) == before
+
+
+@pytest.mark.parametrize('row', [[], 1, {'type': 'session_meta', 'payload': None}, {'type': 'session_meta', 'payload': []}])
+def test_first_use_malformed_header_shapes_are_refused_without_registration(node, row):
+    path = header(Path(os.environ['CODEX_HOME']), IDS['native-root'], IDS['native-root'], source='cli')
+    path.write_text(json.dumps(row) + '\n')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(session.Denied, match='metadata object'):
+        session.connect(client=node.client)
+    assert observer.agents(True) == before

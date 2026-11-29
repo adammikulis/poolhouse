@@ -581,13 +581,22 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
 
 
 def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
-    """Resolve an already registered Codex session; other selectors must corroborate it.
+    """Resolve this native Codex actor, registering a proven root on its first explicit workspace use.
 
-    The native environment selects credentials, not authority. Node grants and process-lineage
-    checks remain responsible for privileged operations; this lookup registers no session of its own: a session the node already
-    registered, whose token it no longer knows, registers again under its name.
+    A child still needs its parent's authenticated spawn. Hooks are optional notifications, never setup prerequisites.
     """
-    name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    try:
+        name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    except Denied:
+        if (_ONLY_EXISTING.is_set() or agent or token_file or any(os.environ.get(key, '').strip()
+                for key in (AGENT_ENV, TOKEN_ENV, SUBAGENT_ENV, *(identity for _, identity in NATIVE_SESSIONS)))):
+            raise
+        from poolhouse.workspace import codex_native
+        try:
+            codex_native.root(native)
+        except (OSError, ValueError, TypeError) as error:
+            raise Denied('denied', str(error)) from error
+        name = register(node, where, Native('', 'codex', native)).name
     def renew() -> str:
         return register(node, where, Native("", "codex", native)).token
     actor = Session(node, where, credentials.load(node.state, where, name), name, renew=renew)
@@ -627,8 +636,8 @@ def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
 
 def connect(*, token_file: str = "", agent: str = "", board: str = "", cwd: Path | None = None,
             client: Client | None = None) -> Session:
-    """Connect on an existing project or selected board without creating a project or session.
-    Codex resolves its registered native thread first
+    """Connect on an existing project or selected board without creating a project.
+    Codex resolves its native thread first (a proven root registers on first use without hooks)
     and requires supplied selectors to match. Other harnesses use their subagent context, token file,
     named workspace session, token environment or registered native session, in that order.
     """
