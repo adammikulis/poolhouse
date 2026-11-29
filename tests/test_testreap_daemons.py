@@ -1,5 +1,6 @@
 """Test daemons are stopped by their owning fixture."""
 
+import subprocess
 import sys
 import time
 
@@ -31,7 +32,7 @@ def test_a_daemon_a_test_starts_is_stopped_with_its_children_when_the_test_ends(
             time.sleep(0.05)
         child = int(grandchild.read_text())
         assert psutil.pid_exists(ran.pid) and psutil.pid_exists(child)
-        assert started == [ran.pid]
+        assert [child.pid for child in started] == [ran.pid]
     for pid in (ran.pid, child):
         assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
 
@@ -40,3 +41,38 @@ def test_a_process_that_is_not_the_daemon_module_is_not_tracked(tmp_path):
     with daemon_guard.watching() as started:
         jobs.detach("platform", [], log=tmp_path / "other.log")
         assert started == []
+
+
+def test_a_daemon_is_tracked_by_its_process_handle(tmp_path, monkeypatch):
+    fake = tmp_path / "fake"
+    (fake / "poolhouse" / "cli").mkdir(parents=True)
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "cli" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "cli" / "daemon.py").write_text("import time; time.sleep(120)")
+    monkeypatch.setenv("PYTHONPATH", str(fake))
+    monkeypatch.setattr(jobs.runtime, "available", lambda: None)
+    monkeypatch.setattr(jobs.runtime, "python", lambda: sys.executable)
+    with daemon_guard.watching() as started:
+        ran = jobs.detach("poolhouse.cli.daemon", [], log=tmp_path / "daemon.log")
+        assert started[0].pid == ran.pid
+        assert isinstance(started[0].process, subprocess.Popen)
+
+
+def test_a_supervisor_is_tracked_and_stopped_by_its_process_handle(tmp_path, monkeypatch):
+    fake = tmp_path / "fake"
+    (fake / "poolhouse").mkdir(parents=True)
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "node_launch.py").write_text("import time; time.sleep(120)")
+    monkeypatch.setenv("PYTHONPATH", str(fake))
+    monkeypatch.setattr(jobs.runtime, "available", lambda: None)
+    monkeypatch.setattr(jobs.runtime, "python", lambda: sys.executable)
+    with daemon_guard.watching() as started:
+        ran = jobs.detach("poolhouse.node_launch", ["supervise"], log=tmp_path / "node.log")
+        try:
+            assert started[0].pid == ran.pid and started[0].kind == 'supervisor'
+            assert isinstance(started[0].process, subprocess.Popen)
+        finally:
+            if not started:
+                ran.process.terminate()
+                ran.process.wait()
+    assert not psutil.pid_exists(ran.pid)

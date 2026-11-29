@@ -1,79 +1,86 @@
-"""A daemon a test starts is stopped, with its children, when the test ends.
-
-`poolhouse.jobs.detach` runs a child in its own session, so nothing ends it when the test that asked for it does. The fixture
-records every ``poolhouse.cli.daemon`` the test starts through it and stops the process and the group it leads at teardown. The
-fixture is imported by ``conftest.py`` and applies to every test.
-"""
+"""Track the daemons, brokers and node supervisors a test starts."""
 
 from __future__ import annotations
 
 import contextlib
-import os
-import signal
 import subprocess
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
-import psutil
 import pytest
 
-DAEMON = "poolhouse.cli.daemon"
-GRACE_S = 5.0
+from poolhouse import owned_process
+
+
+@dataclass
+class Started:
+    kind: str
+    owner: Any
+
+    @property
+    def pid(self):
+        return self.owner.pid
+
+    @property
+    def process(self):
+        return self.owner.process
+
+    def running(self):
+        try:
+            return self.owner.poll() is None
+        except ChildProcessError:
+            return False
+
+
+def kind(command: list[str]) -> str:
+    if 'poolhouse.cli.daemon' in command:
+        return 'daemon'
+    if 'poolhouse.node_launch' in command and 'supervise' in command:
+        return 'supervisor'
+    if 'poolhouse.serve.cli' in command and 'broker' in command:
+        return 'broker'
+    return ''
 
 
 class _Spawns:
-    """`subprocess` as `poolhouse.jobs` sees it, whose ``Popen`` notes each daemon started."""
-
-    def __init__(self, started: list[int]) -> None:
+    def __init__(self, started: list[Started]) -> None:
         self._started = started
 
     def __getattr__(self, name: str) -> Any:
         return getattr(subprocess, name)
 
-    def Popen(self, command: list[str], *args: Any, **kwargs: Any) -> subprocess.Popen:
-        child = subprocess.Popen(command, *args, **kwargs)
-        if DAEMON in command:
-            self._started.append(child.pid)
-        return child
-
-
-def stop(pid: int) -> None:
-    """End the process ``pid`` and everything below it and in the group it leads: SIGTERM, then SIGKILL for what is left after `GRACE_S`."""
-    try:
-        parent = psutil.Process(pid)
-        doomed = [parent, *parent.children(recursive=True)]
-    except psutil.Error:
-        return
-    with contextlib.suppress(OSError):
-        os.killpg(pid, signal.SIGTERM)
-    for process in doomed:
-        with contextlib.suppress(psutil.Error):
-            process.terminate()
-    _, alive = psutil.wait_procs(doomed, timeout=GRACE_S)
-    for process in alive:
-        with contextlib.suppress(psutil.Error):
-            process.kill()
-    psutil.wait_procs(alive, timeout=GRACE_S)
+    def Popen(self, command: list[str], *args: Any, **kwargs: Any):
+        if not (name := kind(command)):
+            return subprocess.Popen(command, *args, **kwargs)
+        kwargs.pop('start_new_session', None)
+        owner = owned_process.start(command, *args, **kwargs)
+        self._started.append(Started(name, owner))
+        return owner
 
 
 @contextlib.contextmanager
-def watching() -> Iterator[list[int]]:
-    """The pids of the daemons started through `poolhouse.jobs.detach` inside the block; all are stopped when it ends."""
+def watching() -> Iterator[list[Started]]:
+    """Yield the processes started through jobs and stop them on exit."""
     from poolhouse import jobs
 
-    started: list[int] = []
+    started: list[Started] = []
     real = jobs.subprocess
     jobs.subprocess = _Spawns(started)  # type: ignore[assignment]
     try:
         yield started
     finally:
         jobs.subprocess = real
-        for pid in started:
-            stop(pid)
+        for child in started:
+            with contextlib.suppress(ChildProcessError):
+                child.owner.cancel()
 
 
 @pytest.fixture(autouse=True)
-def daemons_stop_with_the_test() -> Iterator[None]:
-    """Run the test, then stop every daemon it started."""
-    with watching():
-        yield
+def daemons_stop_with_the_test():
+    """Stop each daemon started by the test."""
+    with watching() as started:
+        yield started
+        left = [child.pid for child in started if child.kind == 'supervisor' and child.running()]
+    if left:
+        pytest.fail('node supervisors left running by tests: ' + ', '.join(str(pid) for pid in left), pytrace=False)
