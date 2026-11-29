@@ -15,7 +15,14 @@ import pytest
 from browser_expect import expect
 from test_fleet_ui import Serving
 
-from poolhouse import delegate_guard, delegate_record, delegate_store as store, jobs, lead_bridge, lead_mcp
+from poolhouse import (
+    delegate_guard,
+    delegate_record,
+    delegate_store as store,
+    jobs,
+    lead_bridge,
+    lead_mcp,
+)
 from poolhouse.workspace import nudge_fence
 
 pytest_plugins = ["node_kit", "delegate_kit"]
