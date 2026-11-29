@@ -512,6 +512,15 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
+  swift-runtime-diagnostic:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    steps:
+      - name: diagnose Swift runtime paths
+        run: |
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/swiftc -target arm64-apple-macosx13.0 -print-target-info > "$RUNNER_TEMP/swift-target.json"
+          /usr/bin/python3 -c 'import json,os,stat,sys; paths=json.load(open(sys.argv[1]))["paths"]["runtimeLibraryPaths"]; [(print("reported:",p,"canonical:",os.path.realpath(p)),[(print("component:",q,"uid:",os.stat(q).st_uid,"mode:",oct(stat.S_IMODE(os.stat(q).st_mode)),"link:",os.path.islink(q))) for q in [os.path.realpath(p),p]]) for p in paths]' "$RUNNER_TEMP/swift-target.json"
+
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
   # held against the pull request. Informational: no rule requires it.
@@ -526,10 +535,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: diagnose Swift runtime paths
-        run: |
-          /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/swiftc -target arm64-apple-macosx13.0 -print-target-info > "$RUNNER_TEMP/swift-target.json"
-          /usr/bin/python3 -c 'import json,os,stat,sys; paths=json.load(open(sys.argv[1]))["paths"]["runtimeLibraryPaths"]; [(print("reported:",p,"canonical:",os.path.realpath(p)),[(print("component:",q,"uid:",os.stat(q).st_uid,"mode:",oct(stat.S_IMODE(os.stat(q).st_mode)),"link:",os.path.islink(q))) for q in [os.path.realpath(p),p]]) for p in paths]' "$RUNNER_TEMP/swift-target.json"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
