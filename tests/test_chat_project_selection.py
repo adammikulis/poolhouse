@@ -43,7 +43,6 @@ def test_revoked_project_binding_does_not_start_a_worker(tmp_path, monkeypatch):
     calls = []
     conversation = SimpleNamespace(settings={'harness': 'pi', 'permissions': 'read-only', 'execution_mode': 'execute', 'project_id': 'a' * 32}, policy_revision=4)
     store = SimpleNamespace(get=lambda _: conversation, root=tmp_path / 'chats', append=lambda *args: calls.append(args))
-    monkeypatch.setattr(coding_turns.isolation, 'require_capable', lambda: None)
     monkeypatch.setattr(coding_turns.harnessing, 'installed_binary', lambda _: 'fixture')
     first = True
     def binding(_id, _revision):

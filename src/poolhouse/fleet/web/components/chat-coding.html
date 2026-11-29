@@ -86,6 +86,7 @@
         if (!challenge.ok) throw Error(challenge.error || 'Could not open folder selection.');
         const result = await window.__TAURI__.core.invoke('choose_coding_project', {requestId:challenge.request_id, nonce:challenge.nonce});
         if (!current()) return;
+        if (result?.purpose !== 'coding-project') throw Error('Folder selection did not finish.');
         if (result?.status === 'cancelled') { note.textContent = 'Folder selection cancelled.'; return; }
         if (result?.status === 'needs-project' && result.project) {
           note.replaceChildren(document.createTextNode(`Create a project in ${result.project.title}? `));
@@ -108,7 +109,7 @@
           note.append(create);
           return;
         }
-        if (result?.purpose !== 'coding-project' || result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
+        if (result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
         const projects = await M.api('/ui/projects');
         if (!current()) return;
         this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
