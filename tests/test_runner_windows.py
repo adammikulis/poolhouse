@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import signal
 import socket
@@ -11,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -25,7 +27,10 @@ import testqueue  # noqa: E402
 import testreap  # noqa: E402
 import testreuse_run as run  # noqa: E402
 import testreuse_store as storage  # noqa: E402
+import testslots  # noqa: E402
 from node_kit import WorkspaceNode  # noqa: E402
+
+from poolhouse import files  # noqa: E402
 
 POSIX_ONLY = {"fcntl", "pty", "termios", "resource", "pwd", "grp"}
 """Standard-library modules that exist on POSIX and not on Windows: importing one at module level ends a run there before its first test."""
@@ -155,3 +160,13 @@ def test_a_test_that_needs_a_pseudo_terminal_is_skipped_on_windows_with_the_reas
     node = WorkspaceNode(tmp_path, None, tmp_path / "node")
     with pytest.raises(pytest.skip.Exception, match="no pty, fcntl or termios"):
         node.terminal("whoami")
+
+
+def test_the_broker_replaces_its_pass_record_while_another_run_is_reading_it(tmp_path):
+    """Fourteen workers ask the broker at once and each reads the last pass while the next is written over it; Windows refused the
+    replace of a file another process had open, and the run ended in an internal error."""
+    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[]))
+    with files.reading(tmp_path / testslots.ALLOCATION) as reader:
+        testslots._write_allocation(tmp_path, SimpleNamespace(cap=5, used=2, waiting=[]))
+        assert json.load(reader)["cap"] == 4
+    assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 5

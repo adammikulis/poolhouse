@@ -21,7 +21,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import testqueue
 import testslots_policy as policy
 
+from poolhouse import files
 from poolhouse.lock import release, take
+
+
+def _load(path: Path):
+    """The JSON at ``path``, read so that a writer replacing the file is not refused on Windows (`files.reading`)."""
+    with files.reading(path) as handle:
+        return json.load(handle)
+
 
 HEAVY_MODULES = frozenset({
     "test_serve_real_llama", "test_sentinel_real_model", "test_sentinel_wiring_serve",
@@ -211,7 +219,7 @@ def _record(path: Path, wall: float) -> dict | None:
     if cached is not None and cached[0] == signature:
         return cached[1]
     try:
-        data = json.loads(path.read_text())
+        data = _load(path)
     except (OSError, ValueError):
         return None
     if wall - stat.st_mtime >= STABLE_S and isinstance(data, dict):
@@ -284,7 +292,7 @@ def _reject_nested() -> None:
         try:
             descriptor = json.loads(inherited)
             inherited_path = Path(descriptor["path"])
-            record = json.loads(inherited_path.read_text())
+            record = _load(inherited_path)
             if (inherited_path.parent.resolve() == slots_dir().resolve()
                     and record.get("token") == descriptor["token"] and _alive(inherited_path)):
                 raise RuntimeError("testslots: nested CPU run inside a live test lease; run it after releasing the parent permit")
@@ -484,9 +492,7 @@ def _write_allocation(d: Path, plan: Plan) -> None:
     """Record the pass: its cap, the workers in use and the first requests in grant order."""
     document = {"cap": plan.cap, "used": plan.used, "queued": len(plan.waiting),
                 "order": [[slot.path.name, slot.data.get("label")] for slot in plan.waiting[:40]]}
-    temporary = d / f".{ALLOCATION}.{os.getpid()}.tmp"
-    temporary.write_text(json.dumps(document))
-    temporary.replace(d / ALLOCATION)
+    files.write_text(d / ALLOCATION, json.dumps(document))
 
 
 def _pass(d: Path, cap: int) -> Plan:
@@ -508,7 +514,7 @@ def _stale(d: Path, slack: float) -> bool:
 def _saturated(d: Path) -> bool:
     """Whether a recent admission pass left every worker in use, so a request that has just arrived cannot be granted yet."""
     try:
-        document = json.loads((d / ALLOCATION).read_text())
+        document = _load(d / ALLOCATION)
         return document["used"] >= document["cap"] and not _stale(d, 0.0)
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -517,7 +523,7 @@ def _saturated(d: Path) -> bool:
 def _own(path: Path) -> tuple[int, bool] | None:
     """The workers granted to the record at ``path`` and whether it is near the front, or None when it cannot be read."""
     try:
-        data = json.loads(path.read_text())
+        data = _load(path)
         return int(data["granted"]), bool(data.get("front"))
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -526,7 +532,7 @@ def _own(path: Path) -> tuple[int, bool] | None:
 def _view(d: Path, name: str) -> tuple[int, list]:
     """The workers in use and the labels of the requests ahead of the one in ``name``, from the last admission pass."""
     try:
-        document = json.loads((d / ALLOCATION).read_text())
+        document = _load(d / ALLOCATION)
         order = document["order"]
         place = next((i for i, (found, _) in enumerate(order) if found == name), None)
         return int(document["used"]), [label for _, label in (order if place is None else order[:place])]
