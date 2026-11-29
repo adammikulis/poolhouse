@@ -100,6 +100,7 @@ fn stdout_and_stderr_are_streamed_separately() {
         match events.next().unwrap() {
             poolhouse_node::macos_run_supervisor::OutputEvent::Stdout(bytes) => stdout.extend(bytes),
             poolhouse_node::macos_run_supervisor::OutputEvent::Stderr(bytes) => stderr.extend(bytes),
+            poolhouse_node::macos_run_supervisor::OutputEvent::Complete { .. } => panic!("premature completion"),
         }
     }
     assert_eq!(stdout, b"out"); assert_eq!(stderr, b"err");
@@ -140,4 +141,22 @@ fn unresponsive_helper_completion_times_out_as_uncertain() {
     controller.cancel().unwrap();
     let error = controller.wait().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn immediate_exit_delivers_all_output_before_terminal_receipt() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "/usr/bin/head -c 1200000 /dev/zero; printf tail-out; printf tail-err >&2".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut reader = controller.events().unwrap();
+    let mut stdout = Vec::new(); let mut stderr = Vec::new();
+    loop { match reader.next().unwrap() {
+        OutputEvent::Stdout(data) => stdout.extend(data),
+        OutputEvent::Stderr(data) => stderr.extend(data),
+        OutputEvent::Complete { .. } => break,
+    } }
+    assert_eq!(stdout.len(), 1_200_008); assert!(stdout[..1_200_000].iter().all(|&v| v == 0));
+    assert_eq!(&stdout[1_200_000..], b"tail-out"); assert_eq!(stderr, b"tail-err");
+    let _ = controller.wait();
 }

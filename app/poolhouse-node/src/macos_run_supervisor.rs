@@ -42,12 +42,28 @@ pub fn helper_main() -> io::Result<()> {
     let mut event_writer = control.try_clone()?;
     let (output_tx, output_rx) = mpsc::sync_channel::<(u8, Vec<u8>)>(32);
     let writer_done = done.clone();
+    let (flushed_tx, flushed_rx) = mpsc::channel();
     thread::spawn(move || {
-        while let Ok((kind, bytes)) = output_rx.recv() {
-            if event_writer.write_all(&[kind]).and_then(|_| event_writer.write_all(&(bytes.len() as u32).to_be_bytes())).and_then(|_| event_writer.write_all(&bytes)).is_err() {
-                let _ = writer_done.send(Err(io::Error::other("output consumer disconnected"))); break;
+        let mut ended = [false; 2]; let mut outcome: Option<Vec<u8>> = None; let mut output_error = false;
+        let result = loop {
+            let (kind, bytes) = match output_rx.recv() { Ok(v) => v, Err(_) => break Err(io::Error::other("output producers ended without receipt")) };
+            match kind {
+                1 | 2 => {
+                    if let Err(e) = event_writer.write_all(&[kind]).and_then(|_| event_writer.write_all(&(bytes.len() as u32).to_be_bytes())).and_then(|_| event_writer.write_all(&bytes)) { break Err(e); }
+                },
+                3 | 4 => ended[(kind - 3) as usize] = true,
+                5 => outcome = Some(bytes),
+                6 => output_error = true,
+                _ => break Err(io::Error::other("invalid internal output event")),
             }
-        }
+            if ended.iter().all(|v| *v) && outcome.is_some() {
+                let mut receipt = outcome.take().unwrap();
+                if output_error { receipt[0] = 0; }
+                break event_writer.write_all(&[3]).and_then(|_| event_writer.write_all(&5u32.to_be_bytes())).and_then(|_| event_writer.write_all(&receipt));
+            }
+        };
+        if result.is_err() { let _ = writer_done.send(Err(io::Error::other("output consumer disconnected"))); }
+        let _ = flushed_tx.send(result.is_ok());
     });
     for (kind, mut stream) in [(1u8, stdout), (2u8, stderr)] {
         let output_tx = output_tx.clone(); let output_done = done.clone();
@@ -55,13 +71,13 @@ pub fn helper_main() -> io::Result<()> {
             let mut buffer = [0u8; 8192];
             loop { match stream.read(&mut buffer) {
                 Ok(0) => break,
-                Ok(n) => if output_tx.send((kind, buffer[..n].to_vec())).is_err() { break; },
+                Ok(n) => if output_tx.send((kind, buffer[..n].to_vec())).is_err() { return; },
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => { let _ = output_done.send(Err(e)); break; }
+                Err(e) => { let _ = output_tx.send((6, Vec::new())); let _ = output_done.send(Err(e)); break; }
             } }
+            let _ = output_tx.send((kind + 2, Vec::new()));
         });
     }
-    drop(output_tx);
     // Control reads remain independent from blocked output writes.
     let cancel_done = done.clone();
     thread::spawn(move || {
@@ -79,11 +95,16 @@ pub fn helper_main() -> io::Result<()> {
         let _ = done.send(result);
     });
     let relay_result = receiver.recv().map_err(|_| io::Error::other("relay failed"))?;
-    // On EPERM or any other failure, return uncertainty rather than claiming cleanup.
+    // A direct-child status is not proof that escaped descendants are gone.
     let cleanup = child.cancel();
-    relay_result?;
-    cleanup?;
-    Ok(())
+    let mut receipt = Vec::with_capacity(5);
+    receipt.push(u8::from(cleanup.is_ok() && relay_result.is_ok()));
+    receipt.extend_from_slice(&cleanup.as_ref().copied().unwrap_or_default().to_be_bytes());
+    if output_tx.try_send((5, receipt)).is_err() { return Err(io::Error::other("output completion queue blocked")); }
+    if !flushed_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false) {
+        return Err(io::Error::other("output completion unconfirmed"));
+    }
+    relay_result?; cleanup?; Ok(())
 }
 
 /// Node-held helper and run channel. Child output uses a bounded streaming
@@ -98,6 +119,7 @@ pub struct Controller {
     started: Option<mpsc::Receiver<io::Result<u32>>>,
     child_pid: Option<u32>,
     events_taken: std::sync::atomic::AtomicBool,
+    output_receipt: std::sync::Arc<std::sync::atomic::AtomicU8>,
     state: std::sync::Arc<std::sync::Mutex<StartState>>,
 }
 impl Controller {
@@ -124,7 +146,7 @@ impl Controller {
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
         // Establish cleanup ownership before the fallible thread launch.
-        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
+        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
         start(Box::new(move || {
             let result = (|| -> io::Result<u32> {
                 handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
@@ -168,7 +190,7 @@ impl Controller {
         if self.child_pid.is_none() { return Err(io::Error::other("run not started")); }
         if self.events_taken.swap(true, std::sync::atomic::Ordering::AcqRel) { return Err(io::Error::other("output already taken")); }
         match self.control.try_clone() {
-            Ok(stream) => Ok(OutputReader(stream)),
+            Ok(stream) => Ok(OutputReader { stream, receipt: self.output_receipt.clone() }),
             Err(e) => { self.events_taken.store(false, std::sync::atomic::Ordering::Release); Err(e) }
         }
     }
@@ -182,8 +204,8 @@ impl Controller {
         let _ = self.channel.shutdown(std::net::Shutdown::Both);
         control
     }
-    /// A nonzero helper exit is uncertain. Success does not yet confirm that
-    /// queued output was delivered or that escaped descendants have exited.
+    /// Success requires the caller to consume a confirmed output receipt. It
+    /// does not establish that escaped descendants have exited.
     pub fn wait(&mut self) -> io::Result<()> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let status = loop {
@@ -191,18 +213,29 @@ impl Controller {
             if std::time::Instant::now() >= deadline { return Err(io::Error::new(io::ErrorKind::TimedOut, "helper completion uncertain")); }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
-        if status.success() && *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? != StartState::Cancelled { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
+        if status.success() && self.output_receipt.load(std::sync::atomic::Ordering::Acquire) == 2 && *self.state.lock().map_err(|_| io::Error::other("run state poisoned"))? != StartState::Cancelled { Ok(()) } else { Err(io::Error::other("run cleanup or channel ended uncertain")) }
     }
 }
-pub enum OutputEvent { Stdout(Vec<u8>), Stderr(Vec<u8>) }
-pub struct OutputReader(std::os::unix::net::UnixStream);
+pub enum OutputEvent { Stdout(Vec<u8>), Stderr(Vec<u8>), Complete { confirmed: bool, status: Option<i32> } }
+pub struct OutputReader { stream: std::os::unix::net::UnixStream, receipt: std::sync::Arc<std::sync::atomic::AtomicU8> }
 impl OutputReader {
     pub fn next(&mut self) -> io::Result<OutputEvent> {
-        let mut header = [0u8; 5]; self.0.read_exact(&mut header)?;
+        if self.receipt.load(std::sync::atomic::Ordering::Acquire) != 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "output already complete")); }
+        let mut header = [0u8; 5]; self.stream.read_exact(&mut header)?;
         let size = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
         if size > 8192 { return Err(io::Error::new(io::ErrorKind::InvalidData, "oversized output frame")); }
-        let mut bytes = vec![0; size]; self.0.read_exact(&mut bytes)?;
-        match header[0] { 1 => Ok(OutputEvent::Stdout(bytes)), 2 => Ok(OutputEvent::Stderr(bytes)), _ => Err(io::Error::new(io::ErrorKind::InvalidData, "invalid output frame")) }
+        let mut bytes = vec![0; size]; self.stream.read_exact(&mut bytes)?;
+        match header[0] {
+            1 => Ok(OutputEvent::Stdout(bytes)), 2 => Ok(OutputEvent::Stderr(bytes)),
+            3 if size == 5 && bytes[0] <= 1 => {
+                let confirmed = bytes[0] == 1;
+                let status = i32::from_be_bytes(bytes[1..].try_into().unwrap());
+                let success = confirmed && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
+                self.receipt.store(if success { 2 } else { 1 }, std::sync::atomic::Ordering::Release);
+                Ok(OutputEvent::Complete { confirmed, status: confirmed.then_some(status) })
+            },
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "invalid output frame")),
+        }
     }
 }
 /// Cancellation remains available while another thread waits for startup or data.
@@ -260,6 +293,18 @@ mod tests {
         assert!(result.is_err());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
+    }
+
+    #[test]
+    fn truncated_output_or_receipt_never_confirms_completion() {
+        for bytes in [&b"\x01\0\0"[..], &b"\x03\0\0\0\x05\x01\0"[..]] {
+            let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+            let receipt = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+            let mut reader = OutputReader { stream: reader, receipt: receipt.clone() };
+            writer.write_all(bytes).unwrap(); drop(writer);
+            assert!(reader.next().is_err());
+            assert_eq!(receipt.load(std::sync::atomic::Ordering::Acquire), 0);
+        }
     }
 
 }
