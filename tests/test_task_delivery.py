@@ -10,8 +10,10 @@ from poolhouse.workspace.task_delivery import Delivery
 def test_offline_events_and_boundary_replay_in_order(tmp_path):
     calls = []
     online = False
-    def send(*args):
-        task, run, event_id, operation, payload, evidence = args
+    def send(event):
+        task, run, event_id, operation, payload, evidence = (event[k] for k in
+            ('task', 'run', 'event_id', 'operation', 'payload', 'evidence'))
+        evidence = evidence['entries']
         if not online:
             raise OSError('offline')
         calls.append((task, run, operation, payload, evidence))
@@ -39,3 +41,11 @@ def test_a_delivery_never_sends_another_agents_events(tmp_path):
     with pytest.raises(ValueError, match='identity'):
         delivery.flush()
     assert not calls
+
+
+def test_replay_returns_stale_receipts_with_their_run(tmp_path):
+    tasks = SimpleNamespace(event=lambda event: {'event_id': event['event_id'], 'status': 'stale', 'receipt_id': 'receipt'})
+    delivery = Delivery(tmp_path, 'board', 'agent', tasks)
+    delivery.record('task', 'old-run', {'operation': 'submit', 'payload': {}, 'evidence': []})
+    result = delivery.flush()
+    assert result[0]['run'] == 'old-run' and result[0]['receipt']['status'] == 'stale'

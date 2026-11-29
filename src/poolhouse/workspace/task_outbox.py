@@ -83,20 +83,27 @@ class Outbox:
                              (board, agent, task, run)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def receipt(self, board: str, event_id: str) -> dict[str, Any] | None:
+        """Return the node receipt of a delivered event."""
+        with closing(self._connect()) as db:
+            row = db.execute('SELECT receipt FROM events WHERE board=? AND event_id=?', (board, event_id)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
+
     def pending(self) -> list[dict[str, Any]]:
         """Return undelivered events in insertion order."""
         with closing(self._connect()) as db:
             rows = db.execute('SELECT event FROM events WHERE receipt IS NULL ORDER BY sequence').fetchall()
         return [json.loads(row[0]) for row in rows]
 
-    def replay(self, send: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    def replay(self, send: Callable[[dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
         """Deliver pending events in order and retain acknowledged receipts."""
+        results = []
         with only_one(self.path.with_suffix('.replay.lock')):
             while True:
                 with closing(self._connect()) as db:
                     row = db.execute('SELECT sequence, event FROM events WHERE receipt IS NULL ORDER BY sequence LIMIT 1').fetchone()
                 if row is None:
-                    return
+                    return results
                 event = json.loads(row[1])
                 receipt = send(event)
                 if (type(receipt) is not dict or receipt.get('event_id') != event['event_id']
@@ -107,3 +114,4 @@ class Outbox:
                     db.execute('BEGIN IMMEDIATE')
                     db.execute('UPDATE events SET receipt=? WHERE sequence=?', (_encode(receipt), row[0]))
                     db.commit()
+                results.append({'run': event['run'], 'task': event['task'], 'receipt': receipt})

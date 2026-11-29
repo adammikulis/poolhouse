@@ -31,14 +31,63 @@ def delivery(s: Session, base: Path) -> Delivery:
     return Delivery(base / 'task-events' / key, s.board, s.name, Tasks(s))
 
 
+def _submission(outgoing: Delivery, task: dict, run_id: str, proposal: dict) -> str:
+    fields = {key: value for key, value in proposal.items() if key != 'test_entries'}
+    provenance = fields.get('provenance')
+    commit = str(provenance.get('commit', '')) if isinstance(provenance, dict) else ''
+    facts = testruns.evidence(proposal.get('test_entries', []), task.get('scope') or {}, commit)
+    fields = taskspec.submission(fields)
+    fields['usage'] = taskspec.wire_usage(fields['usage'])
+    return outgoing.record(task['id'], run_id, {'operation': 'submit', 'payload': fields, 'evidence': facts})
+
+
+def _checkpoint(outgoing: Delivery, task: dict, run_id: str, value: dict) -> dict:
+    fields = {key: item for key, item in value.items() if key != 'test_entry'}
+    facts = testruns.evidence([value['test_entry']] if 'test_entry' in value else [],
+                              task.get('scope') or {}, str(fields.get('commit', '')))
+    ident = outgoing.record(task['id'], run_id, {'operation': 'checkpoint', 'payload': fields, 'evidence': facts})
+    return {'id': ident}
+
+
+def _flush(outgoing: Delivery) -> bool:
+    try:
+        outgoing.flush()
+    except OSError:
+        return False
+    return True
+
+
+def _wall(task: dict, settings: Settings) -> float | None:
+    limits = [value for value in (task['limits'].get('max_wall_s'), settings.wall_s) if value is not None]
+    return min(limits) if limits else None
+
+
+def _result(outgoing: Delivery, task_id: str, run_id: str, event_id: str, *, proposal: bool) -> dict:
+    pending = {'state': 'pending_sync', 'task': task_id, 'run': run_id}
+    if not _flush(outgoing):
+        return pending
+    receipt = outgoing.outbox.receipt(outgoing.board, event_id) or {}
+    if receipt.get('status') == 'stale' or receipt.get('disposition') == 'stale':
+        return {'state': 'stale', 'task': task_id, 'run': run_id}
+    try:
+        task = outgoing.tasks.get(task_id)
+        return task['proposal'] if proposal else task
+    except OSError:
+        return pending
+
+
+def _blocked(outgoing: Delivery, task_id: str, run_id: str, reason: str) -> dict:
+    event_id = outgoing.record(task_id, run_id, {'operation': 'block', 'payload': {'reason': reason[:2000]}, 'evidence': []})
+    return _result(outgoing, task_id, run_id, event_id, proposal=False)
+
+
 def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Callable, **options: Any) -> dict[str, Any]:
     """Claim one queued task, check out its worktree and persist its proposal or actionable blockage."""
     settings, tasks = Settings(**options), Tasks(s)
     task = tasks.get(task_id)
     if task['state'] != 'queued':
         raise ValueError('only a queued task may start')
-    limits = [value for value in (task['limits'].get('max_wall_s'), settings.wall_s) if value is not None]
-    seconds = min(limits) if limits else None
+    seconds = _wall(task, settings)
     run_id = tasks.claim(task_id, allocation_id)['id']
     outgoing = delivery(s, base)
     done, cancel = threading.Event(), threading.Event()
@@ -67,11 +116,7 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
     def checkpoint(value: dict[str, Any]) -> dict[str, Any]:
         if cancel.is_set():
             raise RuntimeError(failure[0])
-        fields = {key: item for key, item in value.items() if key != 'test_entry'}
-        facts = testruns.evidence([value['test_entry']] if 'test_entry' in value else [],
-                                  task.get('scope') or {}, str(fields.get('commit', '')))
-        event_id = outgoing.record(task_id, run_id, {'operation': 'checkpoint', 'payload': fields, 'evidence': facts})
-        return {'id': event_id}
+        return _checkpoint(outgoing, task, run_id, value)
 
     watcher = threading.Thread(target=supervise, daemon=True)
     watcher.start()
@@ -83,21 +128,11 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
         proposal = run(tasks.get(task_id), project, cancel.is_set, checkpoint)
         if failure:
             raise RuntimeError(failure[0])
-        fields = {key: value for key, value in proposal.items() if key != 'test_entries'}
-        provenance = fields.get('provenance')
-        commit = str(provenance.get('commit', '')) if isinstance(provenance, dict) else ''
-        facts = testruns.evidence(proposal.get('test_entries', []), task.get('scope') or {}, commit)
-        fields = taskspec.submission(fields)
-        fields['usage'] = taskspec.wire_usage(fields['usage'])
-        outgoing.record(task_id, run_id, {'operation': 'submit', 'payload': fields, 'evidence': facts})
-        try:
-            outgoing.flush()
-        except OSError:
-            return {'state': 'pending_sync', 'task': task_id, 'run': run_id}
-        return tasks.get(task_id)['proposal']
+        event_id = _submission(outgoing, task, run_id, proposal)
+        return _result(outgoing, task_id, run_id, event_id, proposal=True)
     except (Error, OSError, RuntimeError, ValueError) as error:
         reason = failure[0] if failure else str(error) or type(error).__name__
-        return tasks.block(task_id, reason[:2000])
+        return _blocked(outgoing, task_id, run_id, reason)
     finally:
         marker.unlink(missing_ok=True)
         done.set()

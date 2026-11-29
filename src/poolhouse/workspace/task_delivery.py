@@ -34,11 +34,11 @@ class Delivery:
         """Return this run's latest saved conversation boundary."""
         return self.outbox.boundary(self.board, self.agent, task, run)
 
-    def flush(self) -> None:
+    def flush(self) -> list[dict[str, Any]]:
         """Send queued events until the node refuses or every event has a receipt."""
         def send(event: dict[str, Any]) -> dict[str, Any]:
             if event['board'] != self.board or event['agent'] != self.agent:
                 raise ValueError('task event identity does not match this delivery')
-            return self.tasks.event(event['task'], event['run'], event['event_id'], event['operation'],
-                                    event['payload'], event['evidence'])
-        self.outbox.replay(send)
+            return self.tasks.event({**{key: event[key] for key in ('task', 'run', 'event_id', 'operation', 'payload')},
+                                     'evidence': {'entries': event['evidence']}})
+        return self.outbox.replay(send)
