@@ -60,6 +60,7 @@ pytest_plugins = ["node_kit"]
 @pytest.mark.parametrize("mode", ["anchored", "unanchored"])
 def test_claim_uses_real_node_and_enrolled_key(workspace_node, monkeypatch, mode):
     from node_kit import enrol_as_phone_key
+
     from poolhouse.board import founding, session as board_session
     from poolhouse.fleet.onboard.manifest import Signer
     node = workspace_node
@@ -84,7 +85,9 @@ def test_claim_uses_real_node_and_enrolled_key(workspace_node, monkeypatch, mode
 
 def test_owner_key_is_reused_after_retry_and_concurrent_creation(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
+
     from test_computer_key import MemoryKeystore
+
     from poolhouse.board.computer_key import PoolKeys
     ks = MemoryKeystore()
     def create():

@@ -24,8 +24,27 @@ from poolhouse.board.client import Client, NodeError
 from poolhouse.fleet.onboard.lan import primary_ip
 from poolhouse.fleet.onboard.signing import KeyStoreError
 
-__all__ = ["Capacity", "Founding", "Member", "Nearby", "Pool", "Refusal", "add_device", "capacity", "found", "join", "leave", "listen",
-           "members", "policy", "remove", "renew", "share", "status", "claim_owner"]
+__all__ = [
+    "Capacity",
+    "Founding",
+    "Member",
+    "Nearby",
+    "Pool",
+    "Refusal",
+    "add_device",
+    "capacity",
+    "claim_owner",
+    "found",
+    "join",
+    "leave",
+    "listen",
+    "members",
+    "policy",
+    "remove",
+    "renew",
+    "share",
+    "status",
+]
 Refusal = founding.Refusal
 """A call that could not go on: ``str`` is one sentence to pass on; ``needs`` (`approval`, `device`, `time`, `none`), ``where`` (what is missing,
 and where) and ``then`` (`wait`, `retry`, `ask-owner`, `stop`) say what happens next. A subclass of `ph.Denied`."""
