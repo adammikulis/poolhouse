@@ -36,9 +36,9 @@ def audits(kit):
 
 
 def test_promotion_keeps_in_flight_work_running(granted):
-    granted.tasks(granted.worker).claim(granted.task['id'], granted.allocation['allocation_id'])
+    run = granted.tasks(granted.worker).claim(granted.task['id'], granted.allocation['allocation_id'])['id']
     assert mode(granted, 'strict')['mode'] == 'strict'
-    granted.tasks(granted.worker).heartbeat(granted.task['id'])
+    granted.tasks(granted.worker).heartbeat(granted.task['id'], run)
     granted.tasks(granted.worker).submit(granted.task['id'], PROPOSAL)
     assert granted.tasks(granted.lead).get(granted.task['id'])['state'] == 'review'
 

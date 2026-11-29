@@ -248,9 +248,9 @@ def workspace_task_claim(id: str, allocation_id: str) -> dict[str, Any]:
     return Tasks(_session()).claim(id, allocation_id)
 
 
-def workspace_task_heartbeat(id: str) -> dict[str, Any]:
+def workspace_task_heartbeat(id: str, run: str) -> dict[str, Any]:
     """Renew your active task lease while its resource remains valid."""
-    return Tasks(_session()).heartbeat(id)
+    return Tasks(_session()).heartbeat(id, run)
 
 
 def workspace_task_checkpoint(id: str, value: dict[str, Any]) -> dict[str, Any]:
