@@ -2,9 +2,11 @@
 //!
 //! A build is the git commit of the runtime (`id`), the number of commits behind it on the
 //! development branch (`seq`, so builds are ordered), and the peer wire version (`wire`). A device
-//! that hears of a newer `seq` from an active member is stale: it is catching up and takes no work
-//! (leases, shards, landing) until it runs the newest build. A peer on another wire version cannot
-//! sync with this device at all; it is shown as needing an update, with the command that fixes it.
+//! that hears of a newer `seq` from an active member is stale: it is catching up and takes no test
+//! shard from another device until it runs the newest build. What this device's own sessions ask
+//! (leases, claims, landing) is never refused for the build's age, so a device that cannot update
+//! yet is never one that cannot work. A peer on another wire version cannot sync with this device
+//! at all; it is shown as needing an update, with the command that fixes it.
 
 use serde_json::{json, Value};
 
@@ -140,10 +142,11 @@ impl Node {
         self.newest_seq() > self.build.seq
     }
 
-    /// Refuse work while stale: the device catches up first.
+    /// Refuse the work another device sends here (a test shard) while stale: another device can take it. Never asked for what a
+    /// session of this device wants, which would leave a device that cannot update yet unable to work.
     pub fn work_gate(&self) -> Result<()> {
         if self.stale() && !self.build.pinned {
-            return Err(Error::Denied(format!("this device is catching up: the pool runs build {} and this device runs {}; it takes no work until it is current (`{FIX}` brings it there, and it runs on its own)", self.newest_seq(), self.build.seq)));
+            return Err(Error::Denied(format!("this device is catching up: the pool runs build {} and this device runs {}; it takes no test shard from another device until it is current (`{FIX}` brings it there, and it runs on its own)", self.newest_seq(), self.build.seq)));
         }
         Ok(())
     }

@@ -27,6 +27,7 @@ from pathlib import Path
 from poolhouse import (
     authority,
     cards_cli,
+    cards_keep,
     cards_ledger,
     cards_run,
     coding_policy,
@@ -56,6 +57,7 @@ from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission
+from poolhouse.serve.matching import model_matches
 from poolhouse.workspace import nudge_fence
 
 __all__ = ["main", "standing_model"]
@@ -442,11 +444,14 @@ def _came_to(rec: store.Delegate, row: dict) -> str:
     flag("--survived", type=int, default=None, metavar="PERCENT", help="how much of the change survived, 0 to 100"),
     flag("--facts", default="", metavar="DIGEST", help="with the lead's checked correct: the digest of the proposed facts it was shown, which "
                                                        "saves them; `drop` discards them"),
-    flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)")])
+    flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
+    flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
+                                             "when its checks pass (`poolhouse-delegate cards land`)")])
 def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor on its model. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
     isolation.require_attended("grading a delegate's work")
+    sessions.refuse_unnamed_helper()
     held = delegate_grade.record(args.name)
     if store.load(args.name) and delegate_record.state_of(args.name)[0] in LIVE:
         raise ValueError(f"{args.name} is still running; grade it when it has ended")
@@ -459,12 +464,12 @@ def grade(args: argparse.Namespace) -> int:
         with contextlib.suppress(Denied, NodeError, ValueError, OSError):
             graders.append(sessions.connect(board=board, client=client).name)
     agents = grader.agents(True)
-    if why := delegate_grade.self_grade(held["run"], graders, agents):
+    if why := delegate_grade.self_grade(held["run"], graders, agents) or _runners(graders, agents):
         raise Denied(why)
     model = next((each.model for each in agents if each.name == grader.name), "")
     made = delegate_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
     rec = store.load(args.name)
-    lead = rec is not None and grader.name in _leads(rec)
+    lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.card) and _main(grader.name, agents)))
     if lead and (rec.card or rec.memory) and own != grader.name:
         raise Denied(f"{grader.name} leads {args.name}, and its grade comes from its own live session: this command does not run in it")
     if rec and rec.card:
@@ -476,8 +481,31 @@ def grade(args: argparse.Namespace) -> int:
     unverified = "" if made["verified"] else "; unverified, since no check was given (--check)"
     say(f"graded {args.name} {args.verdict} as {grader.name}{unverified}")
     if rec:
-        _followed(rec, lead, made, args.facts)
-    return 0
+        _followed(rec, lead, made, args.facts, {each.name for each in agents if each.retired})
+    return _land_graded(rec, lead, made) if args.land else 0
+
+
+def _land_graded(rec: store.Delegate | None, lead: bool, made: dict) -> int:
+    """`grade --land`: land the card of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the card holds accepted."""
+    entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {} if rec and rec.card else {}
+    checked = lead and made["verified"] and made["verdict"] == "correct"
+    if not (rec and checked and (entry.get("state"), entry.get("delegate")) == ("accepted", rec.name)):
+        say("--land: nothing to land, since this is no lead's checked `correct` grade of a card's accepted work")
+        return 1
+    return cards_cli.land(Path(rec.source), rec.card)
+
+
+def _runners(graders: list[str], agents: list) -> str:
+    """Why none of ``graders`` may grade when one is a card runner's own session, which starts delegates and judges nothing; empty when none is."""
+    return next((f"{each.name} is a card runner's session, which grades nothing: a lead's own session judges the work" for each in agents
+                 if each.name in graders and each.harness == cards_keep.HARNESS), "")
+
+
+def _main(name: str, agents: list) -> bool:
+    """Whether ``name`` is a live main session of the board that runs on a known model outside the card model's family: any such lead may judge a
+    card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session never judges a card."""
+    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, cards_run.CARD_MODEL)
+               for each in agents)
 
 
 def _own(client: Client, board: str) -> str:
@@ -493,11 +521,11 @@ def _leads(rec: store.Delegate) -> set[str]:
     return {rec.lead, str(cards_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.card else {rec.lead}
 
 
-def _followed(rec: store.Delegate, lead: bool, made: dict, seen: str) -> None:
+def _followed(rec: store.Delegate, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
     """What a grade decides beyond the record, when it is the lead's: the run's card is accepted or rejected, and the facts it proposed for the
-    project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted."""
+    project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted. ``gone`` are the ended sessions."""
     if rec.card and lead:
-        if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made):
+        if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made, gone):
             say(told)
         entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}
         accepted = entry.get("delegate") == rec.name and entry.get("state") == "accepted"

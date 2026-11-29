@@ -169,6 +169,19 @@ def test_claude_and_codex_run_with_the_servers_key(tmp_path, monkeypatch):
     held.close()
 
 
+def test_a_home_folder_with_backslashes_is_written_out_in_a_path_check(monkeypatch):
+    # Windows' home folder holds backslashes, and re.sub reads a replacement string as a template: "\U" was a bad escape, so
+    # every project check (`poolhouse-delegate start --project`) failed there.
+    class Folder:
+        def __str__(self) -> str:
+            return "C:\\Users\\Someone"
+
+    monkeypatch.setattr(home, "user_home", Folder)
+    assert secretpaths.expanded("$HOME/project") == "C:\\Users\\Someone/project"
+    assert secretpaths.expanded(" ${HOME} ") == "C:\\Users\\Someone"
+    assert secretpaths.expanded("project/$HOME") == "project/$HOME"
+
+
 def test_a_key_never_starts_with_a_dash(monkeypatch):
     monkeypatch.setattr(serverkeys, "_save", lambda entries: None)
     assert all(not serverkeys.issue(9000).startswith("-") for _ in range(400))

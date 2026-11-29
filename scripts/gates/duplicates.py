@@ -241,8 +241,8 @@ def index(root: Path, *, floor: int = FLOOR, loose: bool = True) -> dict[str, li
     kept = [rows(p) for p in paths] if each is None else \
         each(root, paths, rows, owner=index, salt=f"{floor}:{loose}")
     groups: dict[str, list[Entry]] = {}
-    for path, found in zip(paths, kept, strict=True):
-        for line, name, size, sig in found:
+    for number, path in enumerate(paths):
+        for line, name, size, sig in kept[number]:
             groups.setdefault(sig, []).append(Entry(str(path.relative_to(root)), line, name, size))
     return groups
 

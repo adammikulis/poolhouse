@@ -22,6 +22,7 @@ import pytest
 from node_kit import runner_binary
 
 from poolhouse import (
+    leasetable,
     node_binary,
     node_launch,
     node_supervise,
@@ -318,6 +319,123 @@ def test_swap_to_an_unhealthy_binary_rolls_back_to_the_old_one(home, built):
     now = waited("the attempted target to recover", lambda: recovered_node(state, first, attempted))
     assert now["healthy"] and now["sha256"] == old["sha256"] and now["pinned"]
     assert "row before" in posts(state, board(state)[1])
+
+
+def select(prefix: Path, commit: str) -> None:
+    """Select ``prefix`` as `runtime.publish` does, with the commit a starting node advertises."""
+    source = Path(runtime_store.read_state()["checkout"])
+    with only_one(worktreerules.cutover_lock(source), timeout=15, note="test runtime selection"):
+        (runtime.directory() / "selected.json").write_text(json.dumps({"prefix": str(prefix), "commit": commit}), encoding="utf-8")
+
+
+def built_node(home: Path, built: Path) -> tuple[Path, Path, dict]:
+    """A running node of a selected runtime that names its commit: (state, runtime prefix, health)."""
+    prefix = install_runtime(built, "a", select=False)
+    select(prefix, node_binary.record_of(prefix)["commit"])
+    state = home / "node"
+    return state, prefix, node_launch.ensure_node(state)
+
+
+def newer_build(first: Path) -> tuple[Path, str]:
+    """A runtime of a newer commit whose node is byte for byte the one of ``first``: a build that changes no node binary."""
+    from test_runtime_trust import commit, git
+
+    source = Path(runtime_store.read_state()["checkout"])
+    head = commit(source, "newer")
+    git(source, "update-ref", "refs/remotes/origin/dev", head)
+    prefix = runtime.directory() / ("b" * 40) / uuid.uuid4().hex
+    prefix.mkdir(parents=True)
+    node_binary.install(prefix, node_binary.location(first), commit=head)
+    assert node_binary.record_of(prefix)["sha256"] == node_binary.record_of(first)["sha256"]
+    return prefix, head
+
+
+@pytest.fixture
+def server():
+    """A stand-in process, not a model server: what is checked is the lease that a server's process holds."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+    yield child
+    child.kill()
+    child.wait()
+
+
+def held_leases(state: Path, server: subprocess.Popen) -> tuple[leasetable.Table, set[str]]:
+    """A branch claim and the memory and model slot of ``server``, held the way the serve broker holds them."""
+    table = leasetable.Table(state)
+    claim = table.acquire([{"type": "claim", "kind": "branch", "name": "work"}], leasetable.Terms(tag="claim", ttl_s=600))
+    served = table.acquire([leasetable.memory(1), leasetable.slot("stand-in", context=64, parallel=1)],
+                           leasetable.Terms(tag="port.1", pid=server.pid, ttl_s=600))
+    assert claim["state"] == served["state"] == "held", (claim, served)
+    return table, {claim["id"], served["id"]}
+
+
+def still_held(table: leasetable.Table, ids: set[str], server: subprocess.Popen) -> None:
+    rows = {row["id"]: row for row in table.listing()["leases"]}
+    assert ids <= set(rows) and {rows[i]["state"] for i in ids} == {"held"}, rows
+    assert server.pid in {rows[i]["pid"] for i in ids} and server.poll() is None
+    for lease in ids:
+        assert table.renew(lease, ttl_s=600)["state"] == "held"
+
+
+def test_a_newer_build_with_the_same_binary_restarts_the_node_and_held_leases_and_servers_survive(home, built, server):
+    state, first, old = built_node(home, built)
+    table, ids = held_leases(state, server)
+    second, head = newer_build(first)
+    select(second, head)
+    now = waited("the node to advertise the selected build", lambda: (h := node_health(state)) and h["build"] == head and h)
+    assert now["pid"] != old["pid"] and now["build_seq"] == old["build_seq"] + 1
+    still_held(table, ids, server)
+    assert node_launch.swap(state)["action"] == "current"
+
+
+def left_behind(state: Path) -> tuple[str, int]:
+    """Make the selected build's order another than the one the node was started with, changing nothing a supervisor watches: a node
+    that nothing else will start again. Returns the selected commit and its order."""
+    said = node_health(state)
+    seq = said["build_seq"] + 100
+    runtime_store.write_state({"seqs": {said["build"]: seq}})
+    return said["build"], seq
+
+
+def test_swap_starts_a_node_left_on_an_older_build_again_and_its_supervisor_and_leases_stay(home, built, server):
+    state, _, old = built_node(home, built)
+    table, ids = held_leases(state, server)
+    supervisor = node_supervise.running(state)["supervisor"]
+    _, seq = left_behind(state)
+    done = node_launch.swap(state)
+    assert done["action"] == "swapped", done
+    now = node_health(state)
+    assert now["pid"] != old["pid"] and now["build_seq"] == seq
+    assert node_supervise.running(state)["supervisor"] == supervisor
+    still_held(table, ids, server)
+
+
+def test_ensure_starts_a_node_left_on_an_older_build_again_when_no_build_is_needed(home, built, monkeypatch):
+    from poolhouse import runtime_cli
+
+    state, _, old = built_node(home, built)
+    _, seq = left_behind(state)
+    monkeypatch.setattr(runtime_cli, "_planned", lambda _: None)
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    now = node_health(state)
+    assert now["pid"] != old["pid"] and now["build_seq"] == seq
+
+
+def test_a_node_that_swap_starts_without_a_supervisor_gets_the_arguments_ensure_gives(home, built, monkeypatch):
+    first = install_runtime(built, "a")
+    state = node_launch.default_state()
+    assert state == home / "node", "the machine's default state must be this test's own"
+    monkeypatch.setattr(node_launch.node_pool, "network_args", lambda: ["--listen", "127.0.0.1:0"])
+    node_launch.ensure_node(state)
+    supervisor = node_supervise.owned(state, node_supervise.running(state), "supervisor")
+    assert supervisor is not None
+    supervisor.kill()
+    supervisor.wait(timeout=10)
+    install_runtime(variant(home, built, "node-v4", b"\2"), "f")
+    done = node_launch.swap(state)
+    assert done["action"] == "swapped", (done, first)
+    started = node_supervise.owned(state, node_supervise.running(state), "supervisor")
+    assert started is not None and "--arg=--listen" in started.cmdline()
 
 
 def test_stop_ends_node_and_supervisor(home, built):

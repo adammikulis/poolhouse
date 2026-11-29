@@ -79,6 +79,9 @@ poolhouse-serve status
 poolhouse-serve down Qwen3.8-27B
 ```
 
+`down` says a server stopped only once its process has ended; one left running, by a request in progress or a refusal of the
+broker's, is said to be running, with why, and the command exits non-zero.
+
 **A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
 coding harnesses and `plan` ask one function, `serve.suggest.largest_fit(model, machine=None, *, slots=1, kv, draft)`, and it
 answers per slot: the model's trained window (read off the GGUF header) as the ceiling, and as the floor the memory the
@@ -900,6 +903,10 @@ needing a GPU lease from the owner: a real `--n-cpu-moe` load on a CUDA card, de
 speed on any machine class above, compute buffers at 128k, the router's expert skew.
 
 #### The n-gram table
+
+`poolhouse-serve status` measures, on a running server whose model's header names such a table, how much of it the server
+maps from the file (macOS) and how much of it is in memory now (macOS, and any system with `mincore`), beside the table's
+size. What cannot be measured, as on Windows, it says is unmeasured.
 
 A fresh token reads sixteen rows of Flash-Next's 320M-row table (2-gram and 3-gram, eight
 heads each), so 4,096 tokens read about 54,000 distinct pages.

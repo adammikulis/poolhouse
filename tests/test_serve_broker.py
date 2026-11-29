@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import psutil
@@ -163,6 +164,29 @@ def test_a_timed_out_ask_says_who_holds_what_it_wanted(broker, models, holders):
     broker.lease(ask(models[0], a.pid), timeout=30)
     with pytest.raises(BrokerError, match=f"held by pid {a.pid}"):
         broker.lease(ask(models[1], b.pid), timeout=1.0)
+
+
+def test_a_queued_ask_waits_out_a_failed_start_on_its_port_rather_than_failing_with_it(broker, models, holders, tmp_path):
+    from poolhouse.serve.ports import free_port
+
+    port = free_port()
+    with pytest.raises(BrokerError, match="no model file"):
+        broker.lease(replace(ask(str(tmp_path / "absent.gguf"), holders().pid), port=port), timeout=30)
+
+    grant = broker.lease(replace(ask(models[0], holders().pid), port=port), timeout=30)
+
+    assert grant.port == port and not broker.queue
+
+
+def test_an_ask_that_cannot_wait_out_a_failed_start_says_why(broker, models, holders, tmp_path):
+    from poolhouse.serve.ports import free_port
+
+    port = free_port()
+    with pytest.raises(BrokerError, match="no model file"):
+        broker.lease(replace(ask(str(tmp_path / "absent.gguf"), holders().pid), port=port), timeout=30)
+
+    with pytest.raises(BrokerError, match=r"did not come free: .*a start there failed"):
+        broker.lease(replace(ask(models[0], holders().pid), port=port), timeout=0.2)
 
 
 def test_a_holder_switching_its_own_model_is_not_blocked_by_itself(broker, models, holders):

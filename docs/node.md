@@ -737,8 +737,10 @@ different parties and wait for each other, the same tag for the same resources i
 party of its own. A program that serves many callers (the serve broker, one generation at a time per request) holds
 them all under one session by giving each its own tag. A **quiet** lease (`quiet: true`, only for the GPU and a
 `server` claim, which a request takes and gives back many times a second) is granted and ended without a board
-entry, is kept in memory (a table that changed only by one is not written to `leases.json`, and
-none outlives the node), and is not refused while the device is catching up: it only orders a request to a server already running here.
+entry and is kept in memory (a table that changed only by one is not written to `leases.json`, and
+none outlives the node). No lease a session asks for is refused for the device's build: a device **catching up** (a
+member runs a newer one, `build.rs`) refuses only the test shard another device sends it, so claims, compute and landing
+go on while it cannot update yet.
 `lease_list` on the device shows it; no other device does, so a program that keeps renewing one keeps the device's GPU until it
 gives it up or its process ends, as with any other holder, and only this device's listing shows who. A holder may pass `pid`: the node records the
 process start time and drops the lease when the process is gone, a zombie, or started at another
@@ -1192,6 +1194,14 @@ verify; the binary is `poolhouse-node.exe` on Windows), `node_build` (into a run
   checksum answers and is the one in `node-run.json`) or `failed`. On `failed` the previous binary is pinned, waited for,
   and `runtime status` shows `PINNED to the previous binary` until the next successful swap clears it; `ensure` reports
   the node outcome in its detail and exits non-zero.
+- **The build is a start argument.** A node advertises the `--build-id` and `--build-seq` it was started with, so one
+  that advertises another build than the selected runtime's is started again, also when its binary is the same (an update
+  that changes no node source): the supervisor does it when the selection changes; `swap` ends the node for its
+  supervisor to start, and `runtime ensure` calls `swap` first whenever it finds such a node, whether or not a build is
+  needed. Held and queued leases (`leases.json`), sessions and boards survive, and model servers are the serve broker's,
+  so they run on; quiet leases and a test shard run here for another device end with the node. The updater
+  (`build_update`) therefore waits only for such a shard (`pool_status` counts them, `leases.shards`) and for a runtime
+  build that is already running.
 - **Health.** `node_health.node_health(state)` is one framed `hello` (2 s timeout) returning `node, version, pid,
   fingerprint, socket, latency_ms`, or `None`; `node_launch.status` adds uptime (from the run record, only when its pid is
   the answering pid), binary, sha256, `supervised` and `pinned`, and `poolhouse runtime status [--json]` prints the line.

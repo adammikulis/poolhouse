@@ -8,6 +8,7 @@ budget is worked out from the tree each time it is read, so it is never a stale 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shlex
@@ -19,12 +20,12 @@ from typing import Any
 
 from poolhouse import delegate_record, files, harnessing, lead_bridge, protectedwrites
 
-__all__ = ["BACKLOG", "CAP", "COMPACTS_AT", "FOLDER", "HOLD", "RULES", "Budget", "Card", "Row", "backlog", "brief", "card_from", "cells", "estimate",
-           "guarded", "load", "ordered", "problems", "row_of", "rows", "rules", "split"]
+__all__ = ["BACKLOG", "CAP", "COMPACTS_AT", "FOLDER", "HOLD", "RULES", "Budget", "Card", "Row", "backlog", "brief", "card_from", "cells", "digest",
+           "estimate", "guarded", "held", "load", "ordered", "problems", "row_of", "rows", "rules", "split", "stated"]
 
 FOLDER = "docs/cards"
 HOLD = f"{FOLDER}/hold.txt"
-"""The reason the runner is held, as the project states it; empty or absent holds nothing (`cards_run.held`)."""
+"""The reason the runner is held, as the project states it; empty or absent holds nothing (`held`)."""
 BACKLOG = "HANDOFF.md"
 IDENT = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
 COMPACTS_AT = harnessing.PREFERRED_WINDOW * 85 // 100
@@ -113,6 +114,28 @@ class Budget:
     def said(self) -> str:
         return (f"{self.total:,} tokens: {self.harness:,} harness and tools, {self.reading:,} reading (x{REREADS} for rereads), "
                 f"{self.writing:,} changes, {self.check:,} check output, {self.work:,} reasoning")
+
+
+def digest(text: str) -> str:
+    """The short digest by which a card's file and a stated reason to hold are told apart."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def stated(root: Path) -> str:
+    """The reason the project itself states for holding the runner; empty for none."""
+    path = root / HOLD
+    return " ".join(path.read_text(encoding="utf-8").split()) if path.is_file() else ""
+
+
+def held(root: Path, ledger: dict[str, Any]) -> str:
+    """Why no card is started or landed in the project at ``root``, whose ledger is ``ledger``; empty once a lead has released it. A new reason
+    stated by the project holds it again."""
+    if ledger["hold"]:
+        return str(ledger["hold"])
+    release = ledger["release"]
+    if release and release.get("hold") == digest(stated(root)):
+        return ""
+    return stated(root) or "no lead has released the runner: `poolhouse-delegate cards release --why TEXT`"
 
 
 def guarded(path: str) -> bool:
