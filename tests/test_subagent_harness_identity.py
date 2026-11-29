@@ -123,14 +123,13 @@ class Scene:
         assert guard.returncode == 0 and not guard.stdout.strip(), (guard.stdout, guard.stderr)
 
     def shell(self, command: str, cwd: Path | None = None, program: str = "/bin/bash", session: str = "sess1",
-              lines: str = "", without: str = "") -> subprocess.CompletedProcess:
+              lines: str = "") -> subprocess.CompletedProcess:
         """Run ``command`` unchanged in a shell the lead's session ``session`` starts, wrapped as the harness wraps it; ``lines``
-        replaces what the session's environment file holds and ``without`` names a variable the harness does not have."""
+        replaces what the session's environment file holds."""
         lines = lines or (self.exports.parents[1] / session / self.exports.name).read_text()
         text = wrapped(lines, command, self.tmp / "claude-0a1b-cwd")
-        env = {**self.inherited(), "CLAUDE_CODE_SESSION_ID": session}
-        env.pop(without, None)
-        return subprocess.run([program, "-c", text], cwd=cwd or self.world.proj.root, env=env,
+        return subprocess.run([program, "-c", text], cwd=cwd or self.world.proj.root,
+                              env={**self.inherited(), "CLAUDE_CODE_SESSION_ID": session},
                               text=True, capture_output=True, timeout=120, check=False)
 
     def run(self, agent: str, command: str, cwd: Path | None = None, tool: str = "Bash") -> subprocess.CompletedProcess:
@@ -834,11 +833,13 @@ NO_PACKAGE = ("import runpy, sys; sys.modules['poolhouse'] = None; sys.path.inse
 """Runs the session start hook where no import of the package succeeds."""
 
 
+STARTERS = ["unimportable", *(["system"] if Path("/usr/bin/python3").exists() else [])]
+"""The hook run where the package does not import, and under the system's own Python where there is one."""
+
+
 @pytest.mark.redteam
-@pytest.mark.parametrize("python", ["unimportable", "system"])
+@pytest.mark.parametrize("python", STARTERS)
 def test_the_line_is_added_even_where_the_start_hook_cannot_import_the_package(scene, python):
-    if python == "system" and not Path("/usr/bin/python3").exists():
-        pytest.skip("there is no /usr/bin/python3 here")
     program = (["/usr/bin/python3", str(scene.hooks / "claude-session-start")] if python == "system"
                else [sys.executable, "-c", NO_PACKAGE, str(scene.hooks)])
     held = environment_file(scene, "sess2")
@@ -893,7 +894,9 @@ def test_a_helper_records_no_verdict_whatever_folder_its_command_names(scene, tm
                     f"landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\n")
     command = f"{variable}={shlex.quote(str(tmp_path / 'elsewhere'))} {shlex.quote(sys.executable)} step.py"
     hooked(scene, "rev1", command)
-    done = scene.shell(command, lines=" ", session=EARLIER, without="" if named else "POOLHOUSE_HOOK_STATE")
+    if not named:
+        monkeypatch.delenv("POOLHOUSE_HOOK_STATE")   # from here the harness's shell has no variable that names the folder
+    done = scene.shell(command, lines=" ", session=EARLIER)
     assert done.returncode != 0 and "a helper's command in a shell that was not told" in done.stderr, (done.stdout, done.stderr)
     assert accepted(scene, sha) == "[]"
 

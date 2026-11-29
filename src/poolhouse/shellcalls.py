@@ -47,12 +47,15 @@ STARTS_AFTER_S = 2.0
 
 
 def user_temp() -> Path:
-    """This account's temporary folder as the system names it, whatever `TMPDIR`, `TEMP` or `HOME` say: the hooks run with the
-    environment of the harness, and a command, a sandboxed one too, with any other."""
+    """This account's folder for passing files as the system names it, whatever `TMPDIR`, `TEMP` or `HOME` say: the hooks run with
+    the environment of the harness, and a command, a sandboxed one too, with any other. macOS and Windows name a temporary folder
+    for each account; elsewhere it is the cache folder in the home the password database names, which no other account can fill."""
     if sys.platform == "darwin":
         return Path(os.confstr(DARWIN_USER_TEMP_DIR))
     if os.name != "nt":
-        return Path("/tmp")
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir, ".cache")
     import ctypes
 
     held = ctypes.create_unicode_buffer(32768)

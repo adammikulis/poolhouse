@@ -62,8 +62,8 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
   subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
   call of it is unfinished is refused too; changing the command's text lifts that.
 - The recorders find those records whatever the command's environment says. The hooks keep them in the account's own temporary
-  folder as the system names it (not `TMPDIR`, which a sandbox or a command sets), unless the harness's environment names
-  another with `POOLHOUSE_HOOK_STATE`. A recorder reads the account's folder, the folder its own environment names and the one
+  folder as the system names it (macOS, Windows; elsewhere `.cache` in the password database's home), never in `TMPDIR`,
+  which a sandbox or a command sets, unless the harness's environment names another with `POOLHOUSE_HOOK_STATE`. A recorder reads the account's folder, the folder its own environment names and the one
   each process above it was started with, where the system shows that; a record counts on a node whose client has held a token
   on the record's board.
 - Past both: a verdict written with `gh` from text the hook cannot read (a script file, a program, a GraphQL mutation in a
