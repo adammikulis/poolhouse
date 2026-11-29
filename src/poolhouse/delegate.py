@@ -49,6 +49,7 @@ from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.command import Group, flag, option
 from poolhouse.errors import Denied
+from poolhouse.fleet import todo
 from poolhouse.log import say
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission
@@ -387,6 +388,23 @@ def steer(args: argparse.Namespace) -> int:
     if not delegate_record.view(args.name).get("live"):
         raise ValueError(f"{args.name} is not running; `poolhouse-delegate status` lists the runs")
     say(f"sent to {args.name}: {delegate_steer.steer(args.name, args.text)}")
+    return 0
+
+
+@COMMANDS.command("todo", help="the project's task list as the app shows it: print it, add to it, take the next task or finish one", options=[
+    flag("--project", default=".", metavar="DIR"), flag("--add", default="", metavar="TEXT"),
+    flag("--next", default="", metavar="AGENT", help="take the first task neither held nor taken"), flag("--done", default="", metavar="ID")])
+def tasks(args: argparse.Namespace) -> int:
+    if args.add:
+        todo.change(args.project, {"action": "add", "text": args.add})
+    if args.done:
+        todo.change(args.project, {"action": "delete", "id": args.done})
+    if args.next:
+        found = todo.take(args.project, args.next)
+        say(f"{found['id']}  {found['text']}" if found else "no task is waiting")
+        return 0
+    for row in todo.items(args.project):
+        say(f"{row['id']}  {'held  ' if row['held'] else ''}{row['taken'] + '  ' if row['taken'] else ''}{row['text']}")
     return 0
 
 

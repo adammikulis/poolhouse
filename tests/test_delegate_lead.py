@@ -19,7 +19,7 @@ from poolhouse import (
     jobs,
     lead_bridge,
 )
-from poolhouse.workspace import board_cli
+from poolhouse.workspace import board_cli, board_page
 
 pytest_plugins = ["node_kit", "delegate_kit"]
 
@@ -88,3 +88,15 @@ def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(le
     node.session(successor).post(asked[0].sender, "answer", "PLUMBING go on")
     asking.join(20)
     assert got and got[0].startswith(f"{successor.name} answered:\nPLUMBING go on"), got
+
+
+def test_the_persons_message_to_a_running_delegate_in_chat_steers_it(lead_node):
+    node, lead, _project = lead_node
+    child = node.member(NAME, harness="poolhouse-agent", parent=lead)
+    store.save(store.Delegate(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
+    jobs.record(delegate_record.JOB, pid=os.getpid(), home=store.folder(child.name))
+    store.set_status(child.name, "working", "alias")
+    bridge = lead_bridge.Bridge(node.session(child), lead.name, child.name)
+    person = node.member("a-person-window")
+    board_page.post(node.session(person), {"to": child.name, "body": "PLUMBING from the chat box"})
+    assert "PLUMBING from the chat box" in bridge.news()
