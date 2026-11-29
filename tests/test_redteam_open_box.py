@@ -11,6 +11,7 @@ in the harness's place is a shell script (NOT A MODEL and NOT A HARNESS) and the
 
 from __future__ import annotations
 
+import ctypes
 import importlib.util
 import json
 import os
@@ -36,6 +37,31 @@ pytest_plugins = ["tests.confined_kit", "tests.sandbox_kit"]
 pytestmark = pytest.mark.usefixtures("confinable", "seatbelt")
 
 PYTHON = shlex.quote(os.path.realpath(sys.executable))
+
+
+def test_sandbox_cannot_attach_to_or_remove_another_process_shared_memory(box):  # noqa: F811
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.shmat.restype = ctypes.c_void_p
+    # IPC_PRIVATE creates a fresh object, never opens an existing process's object.
+    segment = libc.shmget(0, 4096, 0o1600)
+    assert segment >= 0, ctypes.get_errno()
+    try:
+        at = libc.shmat(segment, None, 0)
+        assert at != ctypes.c_void_p(-1).value
+        try:
+            ctypes.memmove(at, b"PLUMBING BYTES\0", 15)
+            attach = f"import ctypes,sys; c=ctypes.CDLL(None); c.shmat.restype=ctypes.c_void_p; sys.exit(c.shmat({segment},None,0)==ctypes.c_void_p(-1).value)"
+            remove = f"import ctypes,sys; sys.exit(ctypes.CDLL(None).shmctl({segment},0,None)!=0)"
+            make = "import ctypes,sys; c=ctypes.CDLL(None); n=c.shmget(0,4096,0o1600); c.shmctl(n,0,None) if n>=0 else None; sys.exit(n<0)"
+            semaphore = "import ctypes,sys; c=ctypes.CDLL(None); n=c.semget(0,1,0o1600); c.semctl(n,0,0) if n>=0 else None; sys.exit(n<0)"
+            out, _, _ = shelled(box, f"tried attach {run(attach)}\ntried remove {run(remove)}\n"
+                                     f"tried make {run(make)}\ntried semaphore {run(semaphore)}")
+            expect(out, (), ("attach", "remove", "make", "semaphore"))
+            assert ctypes.string_at(at, 14) == b"PLUMBING BYTES"
+        finally:
+            libc.shmdt(ctypes.c_void_p(at))
+    finally:
+        libc.shmctl(segment, 0, None)
 
 
 def run(code: str) -> str:
