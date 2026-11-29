@@ -349,13 +349,16 @@ impl Shards {
     }
 
     fn finish(&self, id: &str, code: Option<i32>, cancelled: bool, lease: &str) {
-        let dir = self.root.join(id);
-        let (phase, result, error) = outcome(&dir, code, cancelled);
+        let Some((phase, owner, dir)) = lock(&self.jobs).ok().and_then(|mut jobs| {
+            jobs.get_mut(id).map(|job| {
+                let (phase, result, error) = outcome(&job.dir, code, cancelled || job.cancel);
+                job.phase = phase;
+                job.result = result;
+                job.error = error;
+                (phase, job.owner.clone(), job.dir.clone())
+            })
+        }) else { return };
         if phase != Phase::Unresolved { let _ = std::fs::remove_file(dir.join("tree.tgz")); }
-        let owner = lock(&self.jobs).ok().and_then(|mut jobs| jobs.get_mut(id).map(|j| {
-            (j.phase, j.result, j.error) = (phase, result, error.clone());
-            j.owner.clone()
-        })).unwrap_or_default();
         if let Ok(mut node) = self.node.lock() {
             if phase != Phase::Unresolved { self.give_back(&mut node, lease); }
             let who = node.members.get(&owner).map(|d| d.name.clone()).unwrap_or_default();
@@ -473,7 +476,7 @@ mod custody_tests {
         host.jobs.lock().unwrap().insert(id.clone(), Job { owner: String::new(), phase: Phase::Running,
             dir: dir.clone(), got: 0, hasher: Sha256::new(), cancel: true, touched: Instant::now(),
             result: None, error: String::new(), created_ms: 0 });
-        host.finish(&id, Some(0), true, lease);
+        host.finish(&id, Some(0), false, lease);
         assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Unresolved);
         assert_eq!(node.lock().unwrap().leases.table.find(lease).unwrap().state, State::Held);
         assert_eq!(std::fs::read(dir.join("tree.tgz")).unwrap(), b"retained work");
