@@ -96,7 +96,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | File | Project | Version | Licence |
 |---|---|---|---|
 | `src/poolhouse/ui/assets/marked.umd.js` | marked | 18.0.14 | MIT |
-| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.18 | MPL-2.0 OR Apache-2.0 |
+| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.5.0 | MPL-2.0 OR Apache-2.0 |
 | `src/poolhouse/ui/assets/three.module.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/three.core.js` | three | 0.186.1 | MIT |
 | `src/poolhouse/ui/assets/OrbitControls.js` | three | 0.186.1 | MIT |
