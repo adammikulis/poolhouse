@@ -28,8 +28,8 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
   guard decides at once. An agent may merge into `main` (`gh pr merge`) or push it only when the commit it would
   publish has a standing independent land-review accept on the board (`poolhouse-workspace land-review`) and the checkout is clean
   (`poolhouse.workspace.release_check`, called by `scripts/hooks/claude-bash-guard` and `poolhouse.worktreerules`); otherwise the
-  command is refused immediately with the reason. A merge into the development branch is judged by the pull request's own
-  head commit instead (section 4, "Landing"). Pushing a work branch needs no accept.
+  command is refused immediately with the reason. A merge of a pull request into the development branch is left to GitHub,
+  which requires its review and checks (section 4, "Landing"). Pushing a work branch needs no accept.
 - Two commands change what protects the repository and the release: `scripts/release-key` and
   `scripts/github-protection-apply --apply`. They are refused to an agent at once, with the reason (`caller.refuse_agent`: any
   agent marker in the environment); a terminal of your own runs them with no question asked. A person typing `! cmd` inside Claude
