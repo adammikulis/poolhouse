@@ -818,5 +818,30 @@ fn run_capability_refuses_a_service_not_admitted_by_the_node() {
     let a = assign(&mut n, &t, &task);
     let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
     assert_eq!(code(&req(&mut n, "task_capability", "demo", &t.kid.1,
-        json!({"task":task, "run":run, "requester":"0".repeat(64), "serving":"0".repeat(64)}))), "denied");
+        json!({"task":task, "run":run, "requester":"0".repeat(64), "serving":"0".repeat(64), "model":"qwen3", "context":4096}))), "denied");
+}
+
+#[test]
+fn another_agent_cannot_fabricate_a_stale_run_result() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    let event = json!({"task":task,"run":run,"event_id":"forged-1","operation":"checkpoint","payload":{"summary":"Forged"},"evidence":{}});
+    assert_eq!(code(&req(&mut n, "task_event", "demo", &t.other.1, event)), "denied");
+}
+
+#[test]
+fn run_event_refuses_a_released_model_grant() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id":t.model})));
+    let event = json!({"task":task,"run":run,"event_id":"released-1","operation":"checkpoint","payload":{"summary":"Late"},"evidence":{}});
+    assert_eq!(code(&req(&mut n, "task_event", "demo", &t.kid.1, event)), "denied");
 }

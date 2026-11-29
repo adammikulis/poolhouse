@@ -23,8 +23,10 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let actor = super::calls::member(node, token, board)?;
     let task = p.get("task").and_then(Value::as_str).unwrap_or("");
     let run = p.get("run").and_then(Value::as_str).unwrap_or("");
-    let (t, _) = super::calls::working(node, board, &actor, task)?;
+    let (t, allocation) = super::calls::working(node, board, &actor, task)?;
     if t.lease.as_ref().is_none_or(|l| l.id != run) { return Err(denied()); }
+    let model = p.get("model").and_then(Value::as_str).filter(|m| *m == allocation.model).ok_or_else(denied)?;
+    let context = p.get("context").and_then(Value::as_u64).filter(|n| *n <= 16_777_216).ok_or_else(denied)?;
     let requester = node.service_authorize(p.get("requester").and_then(Value::as_str).unwrap_or(""))?;
     let serving = node.service_authorize(p.get("serving").and_then(Value::as_str).unwrap_or(""))?;
     if requester["device"] != node.cert.fingerprint() || !node.shares(board, serving["device"].as_str().unwrap_or("")) { return Err(denied()); }
@@ -32,7 +34,8 @@ pub fn issue(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) 
     let body = json!({"version":1, "pool":node.members.id, "board":board, "task":t.id, "run":run,
         "agent":actor, "execution_device":node.cert.fingerprint(), "requester":requester["fingerprint"],
         "requester_generation":requester["generation"], "serving_device":serving["device"], "serving":serving["fingerprint"],
-        "serving_generation":serving["generation"], "expires":now.saturating_add(60_000), "nonce":crate::fsutil::random_hex(16)?});
+        "serving_generation":serving["generation"], "model":model, "context":context, "action":"inference",
+        "expires":now.saturating_add(60_000), "nonce":crate::fsutil::random_hex(16)?});
     Ok(json!({"signature":hex(&node.key.sign(&signed(&body)).to_bytes()), "body":body}))
 }
 

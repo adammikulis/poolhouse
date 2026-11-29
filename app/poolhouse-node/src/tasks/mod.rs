@@ -44,7 +44,7 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
         "task_assign" => &["task", "worker", "lease", "capabilities"],
         "task_claim" => &["task", "assign"],
         "task_event" => &["task", "run", "event_id", "operation", "payload", "evidence"],
-        "task_capability" => &["task", "run", "requester", "serving"],
+        "task_capability" => &["task", "run", "requester", "serving", "model", "context"],
         "task_checkpoint" => &["task", "summary", "progress", "commit", "environment"],
         "task_submit" => &["task", "artifacts", "checks", "usage", "summary", "provenance"],
         "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
