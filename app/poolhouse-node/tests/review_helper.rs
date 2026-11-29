@@ -8,6 +8,7 @@ mod unix {
         let scratch = tempfile::tempdir().unwrap();
         let command = Launch::new("/bin/sh").cwd(scratch.path()).args(["-c", "read line; printf '%s' \"$line\""]);
         let mut helper = ReviewHelper::spawn(env!("CARGO_BIN_EXE_poolhouse-node"), command, b"review request\n").unwrap();
+        helper.start().unwrap();
         let result = helper.result().unwrap();
         assert!(result.success);
         assert_eq!(result.stdout, b"review request");
@@ -30,6 +31,7 @@ mod unix {
         let scratch = tempfile::tempdir().unwrap();
         let command = Launch::new("/bin/sh").cwd(scratch.path()).args(["-c", "exit 0"]);
         let mut helper = ReviewHelper::spawn(env!("CARGO_BIN_EXE_poolhouse-node"), command, b"").unwrap();
+        helper.start().unwrap();
         let pid = helper.id().unwrap() as i32;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -48,6 +50,7 @@ mod unix {
         let scratch = tempfile::tempdir().unwrap();
         let command = Launch::new("/bin/sh").cwd(scratch.path()).args(["-c", "exit 0"]);
         let mut helper = ReviewHelper::spawn(env!("CARGO_BIN_EXE_poolhouse-node"), command, b"").unwrap();
+        helper.start().unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
@@ -84,6 +87,18 @@ mod unix {
         if let Ok(Ok(helper)) = early { helper.cancel_handle().cancel().unwrap(); drop(helper); }
         else { let _ = rx.recv_timeout(std::time::Duration::from_secs(5)); launcher.join().unwrap(); panic!("startup blocked on helper request"); }
         launcher.join().unwrap();
+    }
+
+    #[test]
+    fn cancelling_before_start_prevents_child_side_effect() {
+        let scratch = tempfile::tempdir().unwrap();
+        let marker = scratch.path().join("launched");
+        let command = Launch::new("/bin/sh").cwd(scratch.path()).args(["-c".to_string(), format!("touch '{}'", marker.display())]);
+        let mut helper = ReviewHelper::spawn(env!("CARGO_BIN_EXE_poolhouse-node"), command, b"").unwrap();
+        helper.cancel_handle().cancel().unwrap();
+        assert_eq!(helper.start().unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert!(helper.result().is_err());
+        assert!(!marker.exists());
     }
 
 }

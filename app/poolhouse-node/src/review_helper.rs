@@ -54,7 +54,7 @@ impl ReviewCancel {
 }
 
 /// The node's retained helper and its private control channel.
-pub struct ReviewHelper { helper: Option<Child>, reader: UnixStream, control: ReviewCancel, taken: bool, finished: bool }
+pub struct ReviewHelper { helper: Option<Child>, reader: UnixStream, control: ReviewCancel, start: Option<std::sync::mpsc::SyncSender<()>>, taken: bool, finished: bool }
 impl ReviewHelper {
     pub fn spawn(node_binary: impl AsRef<Path>, launch: Launch, input: &[u8]) -> io::Result<Self> {
         if !node_binary.as_ref().is_absolute() || input.len() > MAX_CONTENT {
@@ -75,12 +75,29 @@ impl ReviewHelper {
         let mut command = Command::new(node_binary.as_ref());
         command.arg("__owned_review_helper").env_clear().stdin(Stdio::from(child_fd)).stdout(Stdio::null()).stderr(Stdio::null());
         let mut writer = parent.try_clone()?;
-        let writer_thread = std::thread::Builder::new().name("review-helper-request".into()).spawn(move || { let _ = write_frame(&mut writer, &request); })?;
+        let control = ReviewCancel(Arc::new(Mutex::new(Control { stream: parent, cancelled: false, completed: false })));
+        let writer_control = control.clone();
+        let (start, start_receiver) = std::sync::mpsc::sync_channel(1);
+        let writer_thread = std::thread::Builder::new().name("review-helper-request".into()).spawn(move || {
+            if write_frame(&mut writer, &request).is_err() { return; }
+            if start_receiver.recv_timeout(Duration::from_secs(10)).is_err() { return; }
+            if let Ok(state) = writer_control.0.lock() {
+                if !state.cancelled { let _ = writer.write_all(b"S"); }
+            }
+        })?;
         let helper = match owned_process::spawn_node(&mut command) {
             Ok(helper) => helper,
-            Err(error) => { drop(parent); drop(reader); drop(command); let _ = writer_thread.join(); return Err(error); }
+            Err(error) => { let _ = control.cancel(); drop(start); drop(reader); drop(command); let _ = writer_thread.join(); return Err(error); }
         };
-        Ok(Self { helper: Some(helper), reader, control: ReviewCancel(Arc::new(Mutex::new(Control { stream: parent, cancelled: false, completed: false }))), taken: false, finished: false })
+        Ok(Self { helper: Some(helper), reader, control, start: Some(start), taken: false, finished: false })
+    }
+
+    /// Authorize launch. A cancel recorded before this operation prevents launch.
+    pub fn start(&mut self) -> io::Result<()> {
+        let state = self.control.0.lock().map_err(|_| io::Error::other("review control lock poisoned"))?;
+        if state.cancelled { return Err(io::Error::new(io::ErrorKind::Interrupted, "review cancelled")); }
+        let start = self.start.take().ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "review already started"))?;
+        start.send(()).map_err(|_| io::Error::other("review helper startup failed"))
     }
 
     pub fn cancel_handle(&self) -> ReviewCancel { self.control.clone() }
@@ -165,6 +182,9 @@ pub fn helper_main() -> io::Result<()> {
     let mut result = control.try_clone()?;
     control.set_read_timeout(Some(Duration::from_secs(10)))?;
     let request: Request = serde_json::from_slice(&read_frame(&mut control)?)?;
+    let mut start = [0];
+    control.read_exact(&mut start)?;
+    if start != *b"S" { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid review start")); }
     control.set_read_timeout(None)?;
     let cancelled = Arc::new(AtomicBool::new(false));
     let signal = cancelled.clone();
