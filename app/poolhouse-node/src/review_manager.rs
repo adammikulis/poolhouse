@@ -83,7 +83,9 @@ impl ReviewManager {
         control.stopped.store(true, Ordering::SeqCst);
         let cancel = guard.clone();
         drop(guard);
-        if let Some(cancel) = cancel { cancel.cancel()?; }
+        if let Some(cancel) = cancel {
+            std::thread::Builder::new().name("review-cancel".into()).spawn(move || { let _ = cancel.cancel(); })?;
+        }
         Ok(true)
     }
 }
