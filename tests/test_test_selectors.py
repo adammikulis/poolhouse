@@ -115,3 +115,18 @@ def test_a_stale_command_table_fails_the_check_and_leaves_the_page_alone(tmp_pat
                           capture_output=True, text=True, check=False, cwd=ROOT)
     assert done.returncode != 0
     assert page.read_bytes() == before
+
+
+def test_quick_explain_says_what_it_would_run_and_why_and_runs_builds_and_queues_nothing(monkeypatch, capsys):
+    module = runner()
+    monkeypatch.setenv('DEV_TEST_JOB', 'inline')
+    for name in ('run', 'build_node', 'follow', 'start_recording', 'doctor_admits'):
+        monkeypatch.setattr(module, name, lambda *a, _name=name, **k: pytest.fail(f'--explain called {_name}'))
+    monkeypatch.setattr(module.affected, 'changed_since', lambda root, base: (['src/poolhouse/lazy.py'], frozenset()))
+    assert module.main(['quick', '--explain']) == 0
+    said = capsys.readouterr().out
+    assert 'tests/' in said and '<-' in said and 'nothing was run' in said
+    monkeypatch.setattr(module.affected, 'changed_since', lambda root, base: (['pyproject.toml'], frozenset()))
+    assert module.main(['quick', '--explain']) == 0
+    said = capsys.readouterr().out
+    assert 'pyproject.toml' in said and 'quick would run the full tier' in said and 'nothing was run' in said
