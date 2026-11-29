@@ -256,6 +256,21 @@ fn survivors_ok(c: &Charter, targets: &BTreeSet<String>, need: usize) -> bool {
 /// Whether ``cand`` has the signatures its kind needs against the charter of ``s``.
 fn check(act: &Act, signed: &[String], body: &Body, s: &EpochState, pool: &str) -> Check {
     let c = &s.charter;
+    if let Body::OwnerEnroll(add) = body {
+        let Some(founder) = c.device_founder.as_ref() else { return Check::Void("only a device-founded pool has an owner enrollment".into()) };
+        if s.n != 1 || !c.admins.is_empty() || add.entry.key != founder.owner_public || add.entry.role != Role::Admin {
+            return Check::Void("the founding owner alone can establish the first admin".into());
+        }
+        if let Some(why) = check_add(add, s, pool) { return why; }
+        let mut next = c.clone();
+        next.admins.push(add.entry.clone());
+        if next.check_numbers().is_err() { return Check::Void("the owner key must meet the pool's governance floors and thresholds".into()); }
+        return if signed.iter().any(|key| key == &founder.owner_public) {
+            Check::Ok(vec![founder.owner_public.clone()])
+        } else {
+            Check::Short(0, 1, "the founding owner must sign the enrollment".into())
+        };
+    }
     let counts = |k: &&String| c.counts_key(k, Class::Governance);
     let counted: Vec<String> = match body {
         Body::AdminRemove(d) => signed.iter().filter(counts).filter(|k| **k != d.key).cloned().collect(),
@@ -428,7 +443,7 @@ fn round(cx: &Ctx, chain: &mut Chain, dropped: &mut BTreeSet<String>) -> Round {
     let survive = |k: &&String| !targets.contains(*k);
     others.retain(|o| {
         let held: Vec<&str> = o.signers.iter().filter(survive).map(String::as_str).collect();
-        let kept = s.charter.count(Class::Governance, &held) >= need;
+        let kept = matches!(o.body, Body::OwnerEnroll(_)) || s.charter.count(Class::Governance, &held) >= need;
         if !kept {
             chain.void.insert(o.id.clone(), "its signers were removed in the same step".into());
         }
@@ -470,7 +485,7 @@ fn next_charter(s: &EpochState, step: &[&Cand], ids: &[String]) -> Round {
     for cand in step {
         match &cand.body {
             Body::AdminRemove(d) => next.admins.retain(|k| k.key != d.key),
-            Body::AdminAdd(a) => next.admins.push(a.entry.clone()),
+            Body::OwnerEnroll(a) | Body::AdminAdd(a) => next.admins.push(a.entry.clone()),
             Body::RecoveryReplace(a) => {
                 next.admins.retain(|k| k.role != Role::Recovery);
                 next.admins.push(a.entry.clone());
