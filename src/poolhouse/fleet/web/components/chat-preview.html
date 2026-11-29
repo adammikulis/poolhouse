@@ -8,8 +8,10 @@
       this.toggle = chat.querySelector('#preview-toggle');
       this.frame = chat.querySelector('#preview-frame');
       this.status = chat.querySelector('#preview-status');
+      this.output = chat.querySelector('#preview-output');
+      this.output.addEventListener('change', () => this.panel.hidden ? this.clear() : this.start());
       this.revision = null; this.epoch = 0; this.urls = [];
-      chat.coding?.project?.addEventListener('change', () => this.clear());
+      chat.coding?.project?.addEventListener('change', () => this.panel.hidden ? this.clear() : this.start());
       this.toggle.onclick = () => {
         this.panel.hidden = !this.panel.hidden;
         this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden));
@@ -60,7 +62,7 @@
           const policy = doc.createElement('meta'); policy.httpEquiv = 'Content-Security-Policy';
           policy.content = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
           doc.head.prepend(policy);
-          // Only already-snapshotted local assets are available to fetch; network stays blocked.
+          // The fetch helper serves only local assets included in the snapshot.
           const bridge = doc.createElement('script');
           const entries = JSON.stringify(data.assets || []).replace(/</g, '\\u003c');
           bridge.textContent = `(() => { const files = new Map(${entries}.map(x => [x.path,x]));
@@ -91,11 +93,11 @@
       const url = URL.createObjectURL(new Blob([source], {type:'text/html'}));
       this.clear(); this.urls = [url];
       const frame = this.frame.cloneNode(false); this.frame.replaceWith(frame); this.frame = frame;
-      const epoch = this.epoch, conversation = this.chat.open, project = this.chat.coding?.project?.value, session = M.sessionContext();
+      const epoch = this.epoch, conversation = this.chat.open, project = this.chat.coding?.project?.value, output = this.output.value, session = M.sessionContext();
       this.ready = event => {
         if (event.source !== frame.contentWindow || event.data?.kind !== 'poolhouse-preview-ready' || event.data?.nonce !== nonce) return;
         removeEventListener('message', this.ready); this.ready = null;
-        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || session !== M.sessionContext() || this.panel.hidden) return;
+        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
         frame.contentWindow.postMessage({kind:'poolhouse-preview', nonce, html:data.html, assets:data.assets}, '*');
       };
       addEventListener('message', this.ready); frame.src = url;
@@ -103,16 +105,16 @@
     async refresh(epoch) {
       if (this.pending || epoch !== this.epoch || this.panel.hidden) return;
       const conversation = this.chat.open;
-      const project = this.chat.coding?.project?.value, session = M.sessionContext();
+      const project = this.chat.coding?.project?.value, output = this.output.value, session = M.sessionContext();
       const route = conversation ? `/ui/coding/${encodeURIComponent(conversation)}/preview` : project ? `/ui/projects/${encodeURIComponent(project)}/preview` : '';
       if (!route) { this.clear(); this.status.textContent = 'Choose a project to preview.'; return; }
       this.pending = true;
       try {
-        const data = await M.api(route);
-        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || session !== M.sessionContext() || this.panel.hidden) return;
+        const data = await M.api(route + '?output=' + encodeURIComponent(output));
+        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
         if (!data.ok || !data.html) { this.clear(); this.status.textContent = data.error || 'Waiting for index.html in this project.'; return; }
-        if (this.conversation !== route || this.revision !== data.revision) {
-          this.render(data); this.conversation = route; this.revision = data.revision;
+        if (this.conversation !== route + output || this.revision !== data.revision) {
+          this.render(data); this.conversation = route + output; this.revision = data.revision;
         }
         this.status.textContent = 'Live';
       } catch (error) { if (epoch === this.epoch) this.status.textContent = error.message || 'Preview unavailable.'; }

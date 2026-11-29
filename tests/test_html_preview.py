@@ -8,46 +8,52 @@ from poolhouse.fleet.html_preview import snapshot
 
 
 def test_snapshot_serves_live_html_and_assets_but_not_private_files(tmp_path):
-    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
-    (tmp_path / 'game.js').write_text('before', encoding='utf-8')
-    (tmp_path / '.env').write_text('secret', encoding='utf-8')
-    (tmp_path / 'credentials.json').write_text('secret', encoding='utf-8')
-    (tmp_path / 'unreferenced.js').write_text('secret', encoding='utf-8')
-    hidden = tmp_path / '.private'
+    public = tmp_path / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (public / 'game.js').write_text('before', encoding='utf-8')
+    (public / '.env').write_text('secret', encoding='utf-8')
+    (public / 'credentials.json').write_text('secret', encoding='utf-8')
+    (public / 'unreferenced.js').write_text('secret', encoding='utf-8')
+    hidden = public / '.private'
     hidden.mkdir()
     (hidden / 'secret.js').write_text('secret', encoding='utf-8')
     first = snapshot(tmp_path)
     assert [asset['path'] for asset in first['assets']] == ['game.js']
     assert base64.b64decode(first['assets'][0]['data']) == b'before'
-    (tmp_path / 'game.js').write_text('after', encoding='utf-8')
+    (public / 'game.js').write_text('after', encoding='utf-8')
     second = snapshot(tmp_path)
     assert second['revision'] != first['revision']
     assert base64.b64decode(second['assets'][0]['data']) == b'after'
 
 
 def test_missing_index_waits_without_scanning_project(tmp_path):
-    assert snapshot(tmp_path)['error'] == 'Waiting for index.html'
+    assert snapshot(tmp_path)['error'] == 'Waiting for public/index.html'
 
 
 def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
     root = tmp_path / 'project'
     root.mkdir()
-    (root / 'index.html').write_text('<script src="public.js"></script>', encoding='utf-8')
+    public = root / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('<script src="public.js"></script>', encoding='utf-8')
     secret = tmp_path / 'secret.js'
     secret.write_text('private bytes', encoding='utf-8')
     try:
-        os.symlink(secret, root / 'public.js')
+        os.symlink(secret, public / 'public.js')
     except OSError:
         pytest.skip('this account cannot create symlinks')
     assert snapshot(root)['assets'] == []
 
 
 def test_stylesheet_references_its_own_relative_assets(tmp_path):
-    (tmp_path / 'css').mkdir()
-    (tmp_path / 'img').mkdir()
-    (tmp_path / 'index.html').write_text('<link rel="stylesheet" href="css/app.css">', encoding='utf-8')
-    (tmp_path / 'css' / 'app.css').write_text('body{background:url(../img/bg.png)}', encoding='utf-8')
-    (tmp_path / 'img' / 'bg.png').write_bytes(b'PNG')
+    public = tmp_path / 'public'
+    public.mkdir()
+    (public / 'css').mkdir()
+    (public / 'img').mkdir()
+    (public / 'index.html').write_text('<link rel="stylesheet" href="css/app.css">', encoding='utf-8')
+    (public / 'css' / 'app.css').write_text('body{background:url(../img/bg.png)}', encoding='utf-8')
+    (public / 'img' / 'bg.png').write_bytes(b'PNG')
     assert {a['path'] for a in snapshot(tmp_path)['assets']} == {'css/app.css', 'img/bg.png'}
 
 
@@ -56,16 +62,18 @@ def test_referenced_junction_never_reads_outside_workspace(tmp_path):
     import subprocess
     root = tmp_path / 'project'
     root.mkdir()
+    public = root / 'public'
+    public.mkdir()
     outside = tmp_path / 'outside'
     outside.mkdir()
     (outside / 'public.js').write_text('private bytes', encoding='utf-8')
-    (root / 'index.html').write_text('<script src="assets/public.js"></script>', encoding='utf-8')
-    made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(root / 'assets'), str(outside)], capture_output=True)
+    (public / 'index.html').write_text('<script src="assets/public.js"></script>', encoding='utf-8')
+    made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(public / 'assets'), str(outside)], capture_output=True)
     assert made.returncode == 0, made.stderr
     try:
         assert snapshot(root)['assets'] == []
     finally:
-        os.rmdir(root / 'assets')
+        os.rmdir(public / 'assets')
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='native Windows directory handle')
@@ -73,12 +81,14 @@ def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
     from poolhouse.fleet import html_preview
     root = tmp_path / 'project'
     root.mkdir()
-    (root / 'index.html').write_text('hello', encoding='utf-8')
+    public = root / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('hello', encoding='utf-8')
     read = html_preview._read
-    def attempt(path, name, pinned=None):
+    def attempt(path, name, pinned=None, public=False):
         with pytest.raises(OSError):
             root.rename(tmp_path / 'moved')
-        return read(path, name, pinned)
+        return read(path, name, pinned, public)
     monkeypatch.setattr(html_preview, '_read', attempt)
     assert html_preview.snapshot(root)['html'] == 'hello'
 
@@ -86,11 +96,15 @@ def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
 def test_a_replaced_workspace_is_refused_before_reading(tmp_path):
     root = tmp_path / 'project'
     root.mkdir()
-    (root / 'index.html').write_text('first', encoding='utf-8')
+    public = root / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('first', encoding='utf-8')
     stamp = root.stat()
     root.rename(tmp_path / 'old')
     root.mkdir()
-    (root / 'index.html').write_text('replacement', encoding='utf-8')
+    public = root / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('replacement', encoding='utf-8')
     with pytest.raises(ValueError, match='workspace changed'):
         snapshot(root, (stamp.st_dev, stamp.st_ino))
 
@@ -98,19 +112,43 @@ def test_a_replaced_workspace_is_refused_before_reading(tmp_path):
 def test_hardlinked_external_asset_is_not_returned(tmp_path):
     root = tmp_path / 'project'
     root.mkdir()
-    (root / 'index.html').write_text('<script src="asset.js"></script>', encoding='utf-8')
+    public = root / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('<script src="asset.js"></script>', encoding='utf-8')
     outside = tmp_path / 'other.js'
     outside.write_text('not public', encoding='utf-8')
-    os.link(outside, root / 'asset.js')
+    os.link(outside, public / 'asset.js')
     assert snapshot(root)['assets'] == []
 
 
 def test_snapshot_includes_static_local_fetch_and_blocks_hidden_files(tmp_path):
     from poolhouse.fleet.html_preview import snapshot
 
-    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
-    (tmp_path / 'game.js').write_text('fetch("level.json"); fetch(".env.json");', encoding='utf-8')
-    (tmp_path / 'level.json').write_text('{"level": 7}', encoding='utf-8')
-    (tmp_path / '.env.json').write_text('{"secret": "fixture"}', encoding='utf-8')
+    (tmp_path / 'public').mkdir()
+    (tmp_path / 'public/index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (tmp_path / 'public/game.js').write_text('fetch("level.json"); fetch(".env.json");', encoding='utf-8')
+    (tmp_path / 'public/level.json').write_text('{"level": 7}', encoding='utf-8')
+    (tmp_path / 'public/.env.json').write_text('{"secret": "fixture"}', encoding='utf-8')
     found = snapshot(tmp_path)
     assert {entry['path'] for entry in found['assets']} == {'game.js', 'level.json'}
+
+
+def test_root_preview_does_not_expose_project_configuration(tmp_path):
+    from poolhouse.fleet.html_preview import snapshot
+
+    (tmp_path / 'index.html').write_text('<script src="config.js"></script><script>fetch("data.json")</script>', encoding='utf-8')
+    (tmp_path / 'config.js').write_text('const password = "fixture"', encoding='utf-8')
+    (tmp_path / 'data.json').write_text('{"key": "fixture"}', encoding='utf-8')
+    assert snapshot(tmp_path)['assets'] == []
+    assert not snapshot(tmp_path)['html']
+
+
+def test_output_folder_is_explicit_and_confined(tmp_path):
+    (tmp_path / 'index.html').write_text('project root', encoding='utf-8')
+    (tmp_path / 'dist').mkdir()
+    (tmp_path / 'dist/index.html').write_text('built site', encoding='utf-8')
+    assert snapshot(tmp_path)['html'] == ''
+    assert snapshot(tmp_path, output='dist')['html'] == 'built site'
+    assert snapshot(tmp_path, output='root')['html'] == 'project root'
+    with pytest.raises(ValueError, match='output folder'):
+        snapshot(tmp_path, output='../outside')

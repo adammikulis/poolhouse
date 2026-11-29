@@ -14,7 +14,7 @@ from poolhouse.fleet.page_security import PAGE_HEADERS
 @pytest.mark.slow
 def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
     source = (Path(__file__).resolve().parents[1] / 'src/poolhouse/fleet/web/components/chat-preview.html').read_text()
-    html = '''<!doctype html><div id="html-preview"></div><button id="preview-toggle"></button>
+    html = '''<!doctype html><select id="preview-output"><option value="public">public</option></select><div id="html-preview"></div><button id="preview-toggle"></button>
         <button id="preview-refresh"></button><span id="preview-status"></span>
         <iframe id="preview-frame" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
         <script>window.fleetModel = {api: async () => ({ok:false}), uuid: () => crypto.randomUUID(), sessionContext: () => 0}</script>''' + source
@@ -62,3 +62,17 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_output_change_discards_an_old_response(browser_owner):
+    source = (Path(__file__).resolve().parents[1] / 'src/poolhouse/fleet/web/components/chat-preview.html').read_text()
+    with browser_owner.pages() as page:
+        page.set_content('<select id="preview-output"><option value="public">public</option><option value="dist">dist</option></select><div id="html-preview"></div><button id="preview-toggle"></button><button id="preview-refresh"></button><span id="preview-status"></span><iframe id="preview-frame"></iframe>')
+        page.evaluate("window.fleetModel={uuid:()=>crypto.randomUUID(),sessionContext:()=>0,api:()=>new Promise(r=>window.pending=r)}")
+        page.add_script_tag(content=source.removeprefix('<script>').removesuffix('</script>\n'))
+        page.evaluate("window.preview=new ChatPreview({open:'abc',querySelector:s=>document.querySelector(s)}); preview.start()")
+        page.select_option('#preview-output', 'dist')
+        page.select_option('#preview-output', 'public')
+        # A stale request was invalidated even though the selection has returned to its old value.
+        assert page.evaluate('preview.epoch') > 2
+        page.evaluate('preview.stop()')

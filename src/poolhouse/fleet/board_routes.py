@@ -51,7 +51,7 @@ class BoardRoutes:
                 context = setup_context.bind(self)
                 stamp = Path(project.root).stat()
                 verified = projects.resolve_coding_project(match[1], current=context.current)
-                result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino))
+                result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), self.asked('output', 'public'))
                 if context.current() is not True:
                     raise PermissionError("Project access changed")
                 self.send(200, result, {"Cache-Control": "no-store"})

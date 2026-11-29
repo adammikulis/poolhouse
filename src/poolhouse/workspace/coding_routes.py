@@ -161,7 +161,7 @@ def _preview(request, manager, cid) -> None:
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     expected = turn.preview_identity if turn and root == turn.preview_root else (stamp.st_dev, stamp.st_ino)
-    result = snapshot(Path(root), expected)
+    result = snapshot(Path(root), expected, request.asked('output', 'public'))
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     request.send(200, result, {"Cache-Control": "no-store"})

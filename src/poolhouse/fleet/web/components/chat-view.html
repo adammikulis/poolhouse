@@ -42,7 +42,7 @@
           <label for="chat-draft">Draft model / MTP head</label><input id="chat-draft" value="auto" placeholder="auto, none, or /path/to/head.gguf">
           <p class="hint">Auto uses a matching head when available. Use none to disable, or an explicit installed head path.</p></div>
       </details>
-      <section class="html-preview" id="html-preview" hidden aria-label="Live HTML preview"><header><strong>Live preview</strong><span id="preview-status" role="status">Waiting for a project</span><button class="ghost" id="preview-refresh" type="button">Refresh</button></header><iframe id="preview-frame" title="Live HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></section>
+      <section class="html-preview" id="html-preview" hidden aria-label="Live HTML preview"><header><strong>Public site preview</strong><label for="preview-output">Site folder</label><select id="preview-output"><option value="public">public/</option><option value="dist">dist/</option><option value="build">build/</option><option value="root">Project root</option></select><span id="preview-status" role="status">Choose a folder containing public site files.</span><button class="ghost" id="preview-refresh" type="button">Refresh</button></header><iframe id="preview-frame" title="Live HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></section>
       <div class="messages" id="chat-messages" aria-label="Chat messages" role="log"></div>
       <div id="chat-note" role="status"></div>
       <details id="chat-activity" class="aside" hidden><summary>Tool activity and session details</summary><pre id="chat-activity-output"></pre></details>
