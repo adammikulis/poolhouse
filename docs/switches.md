@@ -58,6 +58,9 @@ Counts: A 33, B 35, C 120, D 6 (a variable name counts once, a row naming no var
 | `POOLHOUSE_NET`, `POOLHOUSE_TEST_SSHD`, `POOLHOUSE_POOL_CHECK` | tests and the `scripts/pool-check` rig only | the marked tests skip | a person | its own process | no | kept |
 | `POOLHOUSE_TEST_GGUF` | `tests/real_model.py` only | the chat model pinned there is read from the Hugging Face cache | a person | its own process | no | kept; a file named here that is missing fails the test, never skips it |
 | `POOLHOUSE_TESTS` | `scripts/test`, set by `isolation.confinement` in an editing box | `scripts/test` runs here | the launcher, in the box's environment | its own box | no | kept; the launcher runs the command outside the box on a copy of the stage (`isolation.test_run`), and only for a session that edits |
+| `POOLHOUSE_NESTED_SANDBOX` | `sandbox.confinement.sandbox_exec`, set by `isolation.test_fence` in a fenced test run | the system's `sandbox-exec` applies every profile | the launcher, in the run's environment | its own run | no | kept; read only in a sandbox that allows by default, naming a program the process cannot write: it applies the profile with the fence's refusals |
+| `POOLHOUSE_TEST_TMP_TAG` | `isolation.test_site`, the run's `sitecustomize`, set by `isolation.test_fence` | names in the temporary folders are made as `tempfile` makes them | the launcher, in the run's environment | its own run | no | kept; a fenced run writes only tagged names in the shared temporary folders |
+| `POOLHOUSE_TEST_OPENCODE` | `tests/test_opencode_pinned.py` only | the release kept under the account's state root is run | a person | its own process | no | kept |
 | `POOLHOUSE_MUTATION` | `scripts/gates/_mutation.py` | normal runs | the mutation runner | its own child | no | kept |
 | `POOLHOUSE_FLEET_TLS` | nothing: removed | nothing | nobody | ignored (a test proves it) | no | removed |
 

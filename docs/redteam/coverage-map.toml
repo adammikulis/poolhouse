@@ -12,7 +12,7 @@
 
 [ratchet]
 uncovered = 51
-partial = 180
+partial = 178
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]
@@ -333,7 +333,7 @@ tests = ["tests/test_provision.py::test_the_installer_takes_no_destination_or_mo
 note = "The only process started is the environment's own interpreter running ensurepip with a fixed argument list. What is installed is what the project declares for an extra, at the releases and digests of the project's lock, never a name from input and never poolhouse from an index; a system interpreter is refused, and variables that move the destination or the module path are removed."
 
 [[group]]
-match = ["spawn:serve/python_runtime.py:command.ready"]
+match = ["spawn:serve/python_runtime.py:_managed.ready"]
 status = "covered"
 count = 1
 tests = ["tests/test_serve_python_runtime.py::test_unready_managed_runtime_never_falls_back", "tests/test_serve_python_runtime.py::test_installed_or_forged_source_shape_cannot_downgrade", "tests/test_serve_python_runtime.py::test_isolated_module_probe_executes_without_model_import", "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"]
@@ -798,6 +798,13 @@ status = "covered"
 count = 1
 tests = ["tests/test_gym_drone.py::test_manual_forest_rejects_invalid_shapes"]
 note = "manual forest JSON rejects unsupported versions, nonfinite dimensions, invalid shapes and excessive actor counts"
+
+[[group]]
+match = ["spawn:isolation/test_run.py:*"]
+status = "covered"
+count = 2
+tests = ["tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy", "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher", "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"]
+note = "cp and git run on the stage with fixed argument lists, git with none of the copy's own settings that start a program, and nothing is written through a link out of the copy."
 
 [[group]]
 match = ["spawn:isolation/test_nest.py:build"]
@@ -1594,6 +1601,30 @@ status = "covered"
 count = 1
 tests = ["tests/test_dataset_catalogue.py", "tests/test_httpguard.py", "tests/test_net_untrusted.py"]
 note = "Catalogue fixtures attack origin and cursor substitution, malformed and bounded metadata, media URLs and immutable file selections. The caller uses the maintained guarded network pipeline with an explicit byte bound and no token; transport tests exercise private-address redirects and cross-origin credential removal. No live Hugging Face or dataset import execution is claimed."
+
+[[group]]
+match = ["egress:client/health.py:is_healthy",
+         "egress:client/health.py:refuses_key",
+         "egress:client/health.py:reported_models",
+         "egress:client/health.py:serving_params",
+         "egress:client/counters.py:metrics_text",
+         "egress:client/ollama.py:fetch",
+         "egress:client/chat.py:Client.tokenize",
+         "egress:client/chat.py:Client.detokenize",
+         "egress:bench/backends.py:props_of",
+         "egress:bench/holding.py:busy",
+         "egress:bench/holding.py:slot_count",
+         "egress:serve/reclaim.py:busy_now",
+         "egress:serve/unmanaged.py:examine",
+         "egress:fleet/launch.py:_health",
+         "egress:fleet/serving.py:answers",
+         "egress:fleet/ui.py:_scraped",
+         "egress:decide/router.py:_reachable"]
+status = "covered"
+count = 17
+tests = ["tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+         "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"]
+note = "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
 
 [[group]]
 match = ["egress:*"]

@@ -39,4 +39,11 @@ fn candidate_requires_exact_canonical_proof_and_pinned_node() {
     };
     assert!(verify(canonical.as_bytes(), &sign(&canonical), node, tls).is_ok());
     assert!(verify(duplicate.as_bytes(), &sign(&duplicate), node, tls).is_err());
+    // A validly signed transcript whose push key is not an uncompressed point on the curve is refused.
+    let push = "042571b2becdfde360551aaf1ed0f4cd366c11cebe555f89bcb7b186a53339173168ece2ebe018597bd30479b86e3c8f8eced577ca59187e9246990db682008b0e";
+    for bad in [format!("04{}", "00".repeat(64)), format!("{}0f", &push[..128]), format!("04{}", "ff".repeat(64)),
+                format!("02{}", &push[2..66]), format!("06{}", &push[2..])] {
+        let text = canonical.replace(push, &bad);
+        assert!(verify(text.as_bytes(), &sign(&text), node, tls).is_err(), "{bad}");
+    }
 }
