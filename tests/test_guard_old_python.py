@@ -178,7 +178,7 @@ def _joins_types(source: str) -> bool:
 
 
 READER_FILES = [*(HOOKS / name for name in ("claude-hook-failures", "claude-session-end", "hook_failures.py", "hook_state.py",
-                                            "workspace_hook.py", "hook_input.py")),
+                                            "workspace_hook.py", "hook_input.py", "hook_python.py")),
                 *(ROOT / "src" / "poolhouse" / name for name in ("__init__.py", "api/__init__.py", "errors.py", "macauth.py",
                                                                  "redact/__init__.py", "redact/secrets.py",
                                                                  "workspace/hook_event.py"))]
