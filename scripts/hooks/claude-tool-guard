@@ -7,7 +7,8 @@ here is a hard rule: POOLHOUSE_GUARD=off does not open it.
 
 A tool that is not listed is read by the shape of its input, so a tool added tomorrow is covered the day it appears: a string
 under a key that names a path is checked as the Read tool's path is, and a `command` meets the shell rules the Bash guard
-applies (a subagent's command in such a tool is refused, because only Bash and Monitor commands are stamped as the subagent).
+applies (a subagent's command in such a tool is refused, because only the shell of a Bash or Monitor command is given the subagent's
+identity). A subagent's call of an MCP tool that records a review verdict is refused, since the tool runs as the session.
 
 Wire it in as a PreToolUse hook on every tool in `.claude/settings.json` (it passes the tools the other two guards hold at once):
 
@@ -39,13 +40,40 @@ def shell_guard():
     return module
 
 
+def own_route(event: dict) -> str:
+    """Where a subagent takes its verdict instead: its own shell where that shell runs as it, else the session that started it."""
+    try:
+        import hook_state
+        import shell_identity
+        import subagent_records
+
+        name = str(subagent_records.load(str(event["agent_id"])).get("name") or "")
+        if name and shell_identity.installed(hook_state.state_dir(), str(event.get("session_id") or "")):
+            return (f"Record it yourself, as {name}, with a Bash call, whose shell runs as you: "
+                    "`poolhouse-workspace task-review ID -` with the decision as JSON on standard input.")
+    except Exception as why:   # a guard that stops here would let the tool run
+        print(f"note: this subagent's own route to a verdict could not be looked up ({type(why).__name__})", file=sys.stderr)
+    return "Hand the review to the session that started you."
+
+
+def verdict_refusal(event: dict, name: str) -> str:
+    """Why a subagent may not call a tool that records a review verdict; an empty string for every other call."""
+    import review_verdicts
+
+    if not event.get("agent_id") or not review_verdicts.VERDICT_TOOL.fullmatch(name):
+        return ""
+    return ("blocked: this tool records a review verdict and runs as the session that started you, so the check that nobody reviews "
+            f"their own work could not tell you apart. {own_route(event)}\n\n"
+            "(poolhouse scripts/hooks/claude-tool-guard. No switch opens this rule.)")
+
+
 def command_refusal(event: dict, given: dict, rules) -> str:
     """Why a shell command in the input of a tool nobody listed may not run, however the input spells it (`command`, `cmd`,
     `script`, `argv`, a list of commands, one nested in another object): the rules that read a shell command apply to each."""
     texts = rules.protected().command_texts(given)
     if texts and event.get("agent_id"):
-        return ("blocked: a subagent's command is stamped as the subagent only when Bash or Monitor runs it; "
-                "run it with one of them.")
+        return ("blocked: a subagent's command runs as the subagent only in the shell of a Bash or Monitor call; this tool would run "
+                "it as the session that started you.")
     for text in texts:
         if refused := shell_guard().judge({**event, "tool_name": "Bash", "tool_input": {"command": text}},
                                           rules_loader.guard_off(), rules):
@@ -73,7 +101,7 @@ def main() -> int:
     if why:
         print(f"blocked: {why}\n\n(poolhouse scripts/hooks/claude-tool-guard. No switch opens this rule.)", file=sys.stderr)
         return 2
-    if refused := command_refusal(event, given, rules):
+    if refused := verdict_refusal(event, name) or command_refusal(event, given, rules):
         print(refused, file=sys.stderr)
         return 2
     return 0

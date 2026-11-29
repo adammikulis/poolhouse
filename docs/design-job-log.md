@@ -285,10 +285,10 @@ a gate run.
 the op `cores` of `broker_wire.py` and `take_cores` of `broker_holds.py` (a second CPU allocator that never waits and knows
 nothing of the test permits) are deleted.
 
-**Exempt from the gates that would stop a gate run.** `lease_acquire` calls `work_gate()` for every non-quiet request, and
-`work_gate()` refuses work while the device runs a build older than the pool's. The runner needs the node, so a `test` job is
-exempt from `work_gate()` and from the 90 percent refusal of section 3.7: a device catching up or with a full job log still
-runs its own tests. Its rows are written after the effect (rule 4) and a failed write shows in `scripts/status`.
+**Exempt from the gates that would stop a gate run.** `work_gate()` refuses only the work another device sends while the
+device runs a build older than the pool's; `lease_acquire` does not call it. The runner needs the node, so a `test` job is
+also exempt from the 90 percent refusal of section 3.7: a device with a full job log still runs its own tests. Its rows are
+written after the effect (rule 4) and a failed write shows in `scripts/status`.
 
 ### 4.3 Status
 

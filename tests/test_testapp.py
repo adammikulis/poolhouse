@@ -1,11 +1,21 @@
 """Native app compilation happens before cases and reuses only verified source-keyed artifacts."""
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import testapp
+
+
+def artifact(build, path, **changes):
+    source = build.staged / 'src-tauri'
+    row = {'reason': 'compiler-artifact', 'target': {'name': 'poolhouse-app', 'kind': ['bin'],
+           'src_path': str(source / 'src' / 'main.rs')}, 'manifest_path': str(source / 'Cargo.toml'),
+           'package_id': 'path+file:///app#poolhouse-app@0.3.0', 'profile': {'test': True}, 'executable': str(path)}
+    return {**row, **changes}
 
 
 @pytest.fixture
@@ -19,16 +29,17 @@ def preparation(tmp_path, monkeypatch):
     monkeypatch.setattr(testapp.testnode, 'shared_build', lambda root, **_kwargs: build)
     monkeypatch.setattr(testapp.testnode, 'account', lambda: tmp_path / 'toolchain')
     monkeypatch.setattr(testapp.testnode, 'tool', lambda name: name)
-    calls = []
+    calls, fetched = [], []
+    monkeypatch.setattr(testapp.testnode, 'fetch', lambda cargo, work, env: fetched.append((work, env['CARGO_HOME'])))
     def compile(argv, work, env):
+        assert fetched[-1] == (work, env['CARGO_HOME']), 'what the offline build needs is fetched first'
         assert '--no-run' in argv and '--offline' in argv and '--locked' in argv
         assert env['HOME'] != str(tmp_path / 'toolchain')
         made = target / 'debug' / 'deps' / 'poolhouse_app-fixed'
         made.parent.mkdir(parents=True, exist_ok=True)
         made.write_bytes(b'compiled actual source ' + work.parent.name.encode())
         calls.append(argv)
-        return json.dumps({'reason': 'compiler-artifact', 'target': {'name': 'poolhouse-app', 'kind': ['bin']},
-                           'package_id': 'path+file:///app#poolhouse-app@0.3.0', 'profile': {'test': True}, 'executable': str(made)})
+        return json.dumps(artifact(build, made))
     monkeypatch.setattr(testapp, 'run', compile)
     return tmp_path, build, calls
 
@@ -84,11 +95,100 @@ def test_cache_parent_links_are_never_followed(preparation):
 def test_unexpected_compiler_artifacts_are_not_executable(preparation):
     root, build, _ = preparation
     for target in ['other-app', 'poolhouse-app']:
-        output = json.dumps({'reason': 'compiler-artifact', 'target': {'name': target, 'kind': ['bin']},
-                             'package_id': 'path+file:///app#other@1', 'profile': {'test': True},
-                             'executable': str(root / 'outside')})
+        output = json.dumps(artifact(build, root / 'outside', target={'name': target, 'kind': ['bin']},
+                                     package_id='path+file:///app#other@1'))
         with pytest.raises(testapp.testnode.BuildError):
-            testapp.executable(output, build.target)
+            testapp.executable(output, build.target, build.staged)
+
+
+def test_cargo_reported_test_executable_in_its_owned_build_directory(preparation):
+    _, build, _ = preparation
+    made = build.target / 'debug/build/poolhouse-app/6276f00c5d36babd/out/poolhouse_app-6276f00c5d36babd'
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b'test artifact')
+    output = json.dumps(artifact(build, made))
+    assert testapp.executable(output, build.target, build.staged) == made
+
+
+def test_cargo_artifact_directory_junction_is_not_accepted(preparation, monkeypatch):
+    _, build, _ = preparation
+    parent = build.target / 'debug' / 'artifacts'
+    parent.mkdir(parents=True)
+    made = parent / 'poolhouse_app-candidate'
+    made.write_bytes(b'test artifact')
+    monkeypatch.setattr(Path, 'is_junction', lambda self: self == parent)
+    output = json.dumps(artifact(build, made))
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(output, build.target, build.staged)
+
+
+def test_cargo_artifact_symlinked_ancestor_is_not_accepted(preparation):
+    root, build, _ = preparation
+    parent = build.target / 'debug' / 'artifacts'
+    parent.mkdir(parents=True)
+    outside = root / 'outside'
+    outside.mkdir()
+    (outside / 'poolhouse_app-candidate').write_bytes(b'outside')
+    (parent / 'redirect').symlink_to(outside, target_is_directory=True)
+    output = json.dumps(artifact(build, parent / 'redirect' / 'poolhouse_app-candidate'))
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(output, build.target, build.staged)
+
+
+@pytest.mark.parametrize('field', ['manifest_path', 'src_path'])
+def test_cargo_artifact_must_belong_to_the_staged_workspace(preparation, field):
+    root, build, _ = preparation
+    made = build.target / 'debug' / 'deps' / 'poolhouse_app-candidate'
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b'test artifact')
+    record = artifact(build, made)
+    if field == 'manifest_path':
+        record['manifest_path'] = str(root / 'other/Cargo.toml')
+    else:
+        record['target']['src_path'] = str(root / 'other/src/main.rs')
+    output = json.dumps(record)
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(output, build.target, build.staged)
+
+
+@pytest.mark.parametrize('changed', [
+    {'target': {'name': 'other-app', 'kind': ['bin']}},
+    {'target': {'name': 'poolhouse-app', 'kind': ['lib']}},
+    {'package_id': 'path+file:///app#other@0.3.0'},
+    {'profile': {'test': False}},
+])
+def test_cargo_artifact_metadata_must_match_the_requested_test(preparation, changed):
+    _, build, _ = preparation
+    made = build.target / 'debug' / 'artifacts' / 'poolhouse_app-candidate'
+    made.parent.mkdir(parents=True)
+    made.write_bytes(b'test artifact')
+    record = artifact(build, made)
+    if 'target' in changed:
+        changed = {'target': {**record['target'], **changed['target']}}
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(json.dumps({**record, **changed}), build.target, build.staged)
+
+
+@pytest.mark.parametrize('kind', ['outside', 'traversal', 'symlink', 'hardlink'])
+def test_cargo_reported_artifact_cannot_escape_or_alias_the_owned_target(preparation, kind):
+    root, build, _ = preparation
+    parent = build.target / 'debug' / 'artifacts'
+    parent.mkdir(parents=True)
+    outside = root / 'poolhouse_app-outside'
+    outside.write_bytes(b'outside')
+    if kind == 'outside':
+        named = outside
+    elif kind == 'traversal':
+        named = parent / '..' / '..' / '..' / '..' / '..' / outside.name
+    else:
+        named = parent / 'poolhouse_app-alias'
+        if kind == 'symlink':
+            named.symlink_to(outside)
+        else:
+            os.link(outside, named)
+    output = json.dumps(artifact(build, named))
+    with pytest.raises(testapp.testnode.BuildError):
+        testapp.executable(output, build.target, build.staged)
 
 
 def test_cancelled_compilation_terminates_owned_process_group(monkeypatch):

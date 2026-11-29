@@ -19,13 +19,13 @@ from . import (
 )
 from .board_routes import BoardRoutes
 from .chat_routes import ChatRoutes
+from .delegate_routes import DelegateRoutes
 from .extension_routes import ExtensionRoutes
 from .features_routes import FeatureRoutes
 from .initial_setup_routes import InitialSetupRoutes
 from .knowledge_routes import KnowledgeRoutes
 from .launch_routes import LaunchRoutes
 from .member_rows import sweep_argv
-from .notice_routes import NoticeRoutes
 from .page import COMPONENTS, render
 from .page_security import PAGE_HEADERS
 from .pool_routes import PoolRoutes
@@ -597,8 +597,8 @@ class JobRoutes:
         return True
 
 
-class Router(NoticeRoutes, InitialSetupRoutes, RuntimeRepairRoutes, PageRoutes, SetupRoutes, SessionRoutes, MeasureRoutes, SettingsRoutes,
-             BoardRoutes, RoomRoutes, FeatureRoutes, ModelRoutes, ChatRoutes, UpdateRoutes, PoolRoutes, JobRoutes,
+class Router(InitialSetupRoutes, RuntimeRepairRoutes, PageRoutes, SetupRoutes, SessionRoutes, MeasureRoutes, SettingsRoutes,
+             BoardRoutes, DelegateRoutes, RoomRoutes, FeatureRoutes, ModelRoutes, ChatRoutes, UpdateRoutes, PoolRoutes, JobRoutes,
              KnowledgeRoutes, *experimental_routes.load(), NativePickRoutes, StudioRoutes, WorkspaceRoutes, LaunchRoutes, ExtensionRoutes, Base):
     """Every screen's routes, in the order a request meets them."""
 
@@ -622,21 +622,10 @@ class Router(NoticeRoutes, InitialSetupRoutes, RuntimeRepairRoutes, PageRoutes, 
         return True
 
     def signed_in(self) -> bool:
-        """Whether the request may go on; sends the refusal when it may not.
-
-        A pool no person founded has nobody to sign in as, so its device answers to
-        itself and to nobody else.
-        """
-        ui = self.ui
-        if ui.authed(self.cookie):
-            return True
-        if ui.founded():
-            self.send(401, {"error": "sign in first"})
-            return False
-        why = ui.may_setup(self.client_ip, self.host_header,
-                           self.header("X-Poolhouse-Setup", ""))
-        if why:
-            self.send(403, {"error": why})
+        """Whether the request may go on; sends the refusal when it may not (`UI.unsigned`)."""
+        refused = self.ui.unsigned(self.cookie, self.client_ip, self.host_header, self.header("X-Poolhouse-Setup", ""))
+        if refused is not None:
+            self.send(refused[0], {"error": refused[1]})
             return False
         return True
 

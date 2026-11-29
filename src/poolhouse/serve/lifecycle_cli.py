@@ -10,20 +10,31 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-from poolhouse import hub, limits as limits_mod, optional, platform
+from poolhouse import caller, hub, limits as limits_mod, optional, platform
 from poolhouse.client import thinking
 from poolhouse.command import flag, option
 from poolhouse.log import say, warn
-from poolhouse.serve import build, holding, kvcache, ops, plan_cli, quant_guard, warm
-from poolhouse.serve.backend import ServerFailed, ServerSpec, parse_context
+from poolhouse.serve import (
+    build,
+    engines,
+    guarded,
+    holding,
+    kvcache,
+    mtp,
+    ops,
+    plan_cli,
+    quant_guard,
+    warm,
+)
+from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.binary import BinaryNotFound
+from poolhouse.serve.contextsize import parse_context
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
 from poolhouse.serve.ops import Refused
 from poolhouse.serve.profile import ASK, WORKLOADS, profile_for, resolved
 from poolhouse.serve.quant_guard import BlockedQuant
 from poolhouse.serve.serving import split_cache_type
-from poolhouse.serve.weights import DEFAULT_TIMEOUT_S
 from poolhouse.units import human_bytes, parse_duration
 
 __all__ = ["OPTIONS_BUILD", "OPTIONS_DOWN", "OPTIONS_ESCALATE", "OPTIONS_UP",
@@ -33,7 +44,6 @@ _SPEC = ServerSpec(model="")
 DEFAULT_PORT = _SPEC.port
 DEFAULT_CONTEXT = _SPEC.context
 DEFAULT_PARALLEL = _SPEC.parallel
-DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_S
 
 
 def from_profile(args: argparse.Namespace, model: str,
@@ -145,15 +155,22 @@ def _asked_spec(args: argparse.Namespace, model: str, extra: tuple[str, ...]) ->
         lookup_dynamic=str(getattr(args, "lookup_cache", "") or "") or None,
         override_tensor=tuple(getattr(args, "on_cpu", []) or ()),
         reasoning_budget=getattr(args, "reasoning_budget", None),
-        # llama-server's own flags, which only a profile carries: `up` has no flag of its
-        # own for `-ub 2048`
-        extra_args=extra,
+        # the server's own flags: a profile's (`up` has no flag of its own for `-ub 2048`),
+        # and the MLX tree server's `--ngram-rows`
+        extra_args=(*extra, *(("--ngram-rows",) if getattr(args, "ngram_rows", False) else ())),
         cpu_moe=bool(getattr(args, "cpu_moe", False)),
         n_cpu_moe=getattr(args, "n_cpu_moe", None))
 
 
 OPTIONS_UP = [
+    flag("--no-repin", action="store_true", help="never pin a changed local file again (a program passes it)"),
     flag("model", help="path to a .gguf file, or hf:owner/repo/file.gguf"),
+    flag("--engine", default="", choices=["", *sorted(engines.ENGINES)], metavar="NAME",
+         help="serve with another engine than llama.cpp: strata (Qwen3.8-Flash-Next on Apple silicon or an NVIDIA card; "
+              "installed and prepared the first time, drafting with --draft mtp or dflash2, the best one when left out), vllm "
+              "or sglang"),
+    flag("--engine-option", action="append", default=[], metavar="FLAG=VALUE",
+         help="an option of the --engine's own, passed on once checked, e.g. --engine-option=--expert-cache=96; repeatable"),
     option("port", default=0,
            help="a port you would like. The broker picks the port and uses this one only "
                 "when it is free; a port held by another process is never taken or "
@@ -238,6 +255,11 @@ OPTIONS_UP = [
               "--on-cpu / --n-cpu-moe / --cpu-moe to what fits, and print what was chosen "
               "(`poolhouse-serve plan MODEL` shows the same placement for any machine). A "
               "placement flag given here wins and nothing is set"),
+    flag("--ngram-rows", action="store_true",
+         help="mlx: models with an n-gram table, off by default: also write the table as "
+              "one record a row and read that (about 32 GB of disk and 70 s once for "
+              "Qwen3.8-Flash-Next, kept for later loads; no end-to-end MLX timing exists, "
+              "docs/serving.md)"),
     flag("--lookup-cache", default="", metavar="FILE",
          help="an n-gram cache kept on disk and updated as it generates, so what was "
               "learnt answering one question speculates the next. Only the ngram-cache "
@@ -301,10 +323,34 @@ OPTIONS_UP = [
 ]
 
 
+def fork_head(args: argparse.Namespace, model: str) -> None:
+    """Serve ``model`` with the head and build the harness serves it with, when only a fork loads it.
+
+    A head that borrows its target's embeddings is loaded by a fork build alone. So an ``up`` that
+    named no binary, build, head or speculation, on a machine whose only heads for ``model`` borrow,
+    takes the same `Head` a harness session does (`hub.heads_for`, the head's build included), and
+    says which. Where the mainline ``current`` loads a head, that is left to `serve.mtp.plan`.
+    """
+    asked = ("binary", "build", "draft", "spec", "spec_tree", "embedding", "reranking")
+    if any(getattr(args, name, None) for name in asked) or not getattr(args, "mtp", True) or not mtp.enabled():
+        return
+    heads = [one for one in hub.heads_for(model) if one.spec_type == mtp.KIND]
+    head = hub.head_choice(model, "auto", heads=heads)
+    if head is None or not head.build:
+        return
+    args.draft, args.spec, args.build = head.path, head.spec_type, head.build
+    if getattr(args, "spec_n_max", None) is None:
+        args.spec_n_max = head.depth
+    warn(f"MTP on: {head.serving()} (the only head here borrows the model's embeddings, which a fork build loads)")
+
+
 def cmd_up(args: argparse.Namespace) -> int:
     model = str(hub.located(args.model) or args.model)
     if model != str(args.model):
         warn(f"resolved {args.model} -> {model}")
+
+    if getattr(args, "engine", ""):
+        return _up_engine(args, model)
 
     profile = None
     if getattr(args, "profile", False):
@@ -321,6 +367,7 @@ def cmd_up(args: argparse.Namespace) -> int:
                 warn(f"  {profile.note}")
 
     chosen = str(getattr(args, "binary", "") or "")
+    fork_head(args, model)
     manager = ops.manager_for(chosen, str(getattr(args, "build", "") or ""))
     extra = tuple(profile.extra_args) if profile is not None else ()
     manager.iq = str(getattr(args, "iq", "") or "")
@@ -351,6 +398,26 @@ def cmd_up(args: argparse.Namespace) -> int:
         warn("error: up no longer grows a server; `poolhouse-serve escalate PORT` does")
         return 2
     return _lease(args, spec, manager, chosen=chosen, profile=profile)
+
+
+def _up_engine(args: argparse.Namespace, model: str) -> int:
+    """``up --engine``: the spec as asked, for an engine that takes none of llama.cpp's profiles, heads or placement."""
+    extra = tuple(piece for one in args.engine_option for piece in one.split("=", 1))
+    if args.draft.lower() not in ("", "none"):   # an engine's drafter is a name, never a head's file to find or pin
+        args.spec, args.draft = args.draft, ""
+    spec = replace(_asked_spec(args, model, extra), engine=args.engine)
+    manager = ops.manager_for()
+    try:
+        spec, said = fitted(spec)
+    except (ServerFailed, ValueError) as exc:
+        warn(f"error: {exc}")
+        return 2
+    if said:
+        warn(said)
+    if getattr(args, "preflight_only", False) or getattr(args, "escalate", False):
+        warn(f"error: --preflight-only and --escalate are llama.cpp's; the {args.engine} engine takes neither")
+        return 2
+    return _lease(args, spec, manager, chosen="", profile=None)
 
 
 def _planned(args: argparse.Namespace, spec: ServerSpec) -> ServerSpec | int:
@@ -388,8 +455,11 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
     """``up``: ask the broker for a lease with this shape and hold it."""
     ask = args.model
     try:
-        quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers,
-                            asked=str(getattr(args, "iq", "") or ""), who="poolhouse-serve up")
+        if not spec.engine:   # the IQ warning is about llama.cpp's kernels
+            quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers,
+                                asked=str(getattr(args, "iq", "") or ""), who="poolhouse-serve up")
+        if not (getattr(args, "no_repin", False) or caller.marked()):
+            guarded.pin_served(args.model, args.draft, args.mmproj)
         weight = holding.check_fits(spec, ask=str(ask))
         held = holding.up(
             spec, manager=manager, say=warn,
@@ -474,19 +544,24 @@ def cmd_down(args: argparse.Namespace) -> int:
         for stopped, said in found:
             if said:
                 warn(said)
+            if stopped.still_running:
+                warn(f"error: {stopped.base_url} is still running (pid {stopped.pid}): it did not end when it was stopped")
+                continue
             say(f"stopped {stopped.base_url} (pid {stopped.pid}), orphaned by pid "
                 f"{stopped.owner_pid}")
-        return 0
+        return int(any(stopped.still_running for stopped, _said in found))
 
     which = str(getattr(args, "target", "") or (args.port or ""))
     manager = ops.manager_for()
     found = [h for h in holding.holds() if h.id == which] or holding.target(which)
     if found:
-        for released, said_of in holding.down(found, manager=manager):
+        done = holding.down(found, manager=manager)
+        for released, said_of, ran_on in done:
             say(f"released lease {released.id} on port {released.port}: {said_of}")
-            with contextlib.suppress(OSError):
-                warn(ops.withdraw(args.root, released.port))
-        return 0
+            if not ran_on:
+                with contextlib.suppress(OSError):
+                    warn(ops.withdraw(args.root, released.port))
+        return int(any(ran_on for *_, ran_on in done))
     if not which.isdigit():
         say(f"no lease held for {which or 'anything'}; `poolhouse-serve status` lists them")
         return 1
@@ -548,15 +623,16 @@ def cmd_escalate(args: argparse.Namespace) -> int:
 
 OPTIONS_BUILD = [
     flag("--from", dest="source_kind", default="", choices=["source", "release"],
-         help="'source' compiles master with cmake, 'release' downloads the newest "
-              "GitHub release with an asset for this machine. Default: source when a "
+         help="'source' compiles the verified commit with cmake, 'release' downloads the "
+              "verified GitHub release's asset for this machine. Default: source when a "
               "compiler is on PATH, release otherwise"),
     flag("--commit", default="", metavar="SHA",
          help="build this commit instead of the newest one the llama.cpp patches are "
               "verified against (--from source only)"),
     flag("--upstream-head", action="store_true",
-         help="build master's tip instead of the newest verified commit; the patches may "
-              "not apply to it (--from source only)"),
+         help="take upstream's newest instead of the verified version: master's tip from "
+              "source (the patches may not apply to it), or the newest release, held only "
+              "to the digests GitHub reports"),
     flag("--jobs", type=int, default=0, metavar="N",
          help="parallel compile jobs (default: every core)"),
     flag("--source", default="", metavar="DIR",

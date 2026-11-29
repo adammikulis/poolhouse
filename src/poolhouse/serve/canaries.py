@@ -5,7 +5,7 @@ Cost is bounded: ``canary.CANARY_PROBES`` (six probes) times ``canary.RUNS`` (th
 temperature 0 with at most ``MAX_TOKENS`` generated each, once per ``POOLHOUSE_SENTINEL_CANARY``
 seconds (default one hour) per model. A server that is processing something is not asked, and the
 requests go through ``poolhouse.http`` and so queue behind real traffic in the machine's request
-gate. A drift is a watch; a hard drift, confirmed by a second run straight after, quarantines the
+gate, marked there as Poolhouse's own check (`gate.own_check`). A drift is a watch; a hard drift, confirmed by a second run straight after, quarantines the
 model (moved aside, its servers stopped, restored by a person).
 """
 
@@ -19,13 +19,14 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
+from poolhouse import gate
 from poolhouse.client import Client
 from poolhouse.http import ServerError
+from poolhouse.ownership import recorded_servers
 from poolhouse.sentinel import Sentinel, canary
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.findings import Finding
 from poolhouse.sentinel.watch import canary_cadence, opt_out
-from poolhouse.serve.leases import recorded_servers
 from poolhouse.serve.ports import DEFAULT_HOST
 from poolhouse.serve.process import pid_exists
 from poolhouse.serve.reclaim import busy_now
@@ -72,7 +73,7 @@ def check(node: Sentinel, target: Target) -> Finding | None:
     held steady, was just baselined, or could not be asked."""
     key = _key(node, target.model)
     try:
-        with target.using() as base_url:
+        with gate.own_check(), target.using() as base_url:
             if busy_now(base_url):
                 return None
             ask = asker(base_url)

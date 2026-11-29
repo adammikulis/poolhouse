@@ -80,7 +80,7 @@ assert 'define("fleet-benchmark"' not in html
 
 
 def test_the_daemon_answers_the_bench_routes_without_the_bench(tmp_path: Path) -> None:
-    _run(f"""
+    _run("""
 from pathlib import Path
 from poolhouse.fleet.ui import UI
 ui = UI(name="studio")

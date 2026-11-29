@@ -1,4 +1,12 @@
-"""Build a runtime from one commit, verify it, select it, recover from a broken selection and roll back."""
+"""Build a runtime from one commit, verify it, select it, recover from a broken selection and roll back.
+
+This is the local layer of the deploy: a `Plan` goes in and an `Outcome` comes out. It knows nothing of sessions, the
+board, authority or the node, so it runs on a machine that has none of them. The one lock it takes is the OS lock
+`deploy.lock`; launchers and command bridges are planned, snapshotted and written under it. What may be built is decided
+by `runtime_source.admit` and `runtime_trust.primary_for`, and what may be selected by `runtime.verify`. A failed build is
+recorded for `runtime status` and never stops the next attempt. `runtime_cli` is the boundary that attributes the command,
+tells the board and moves the node (`tests/test_runtime_layering.py`).
+"""
 
 from __future__ import annotations
 
@@ -9,14 +17,12 @@ import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from poolhouse import (
-    authority,
-    caller,
     node_build,
     runtime,
     runtime_bridges,
@@ -24,10 +30,7 @@ from poolhouse import (
     runtime_identity,
     runtime_launchers,
     runtime_store,
-    runtime_unmerged,
 )
-from poolhouse.board import session
-from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.files import writing
 from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.environment import Environment
@@ -35,6 +38,7 @@ from poolhouse.lock import Busy, only_one
 from poolhouse.runtime_source import (
     FLOOR,
     DeployError as DeployError,
+    Reviewed,
     admit,
     floor_of,
     parse_epoch,
@@ -42,33 +46,35 @@ from poolhouse.runtime_source import (
 )
 
 BUILD_TIMEOUT = 1800.0
-CLAIM_WAIT_S = 60.0
-CLAIM_TTL_S = 3600.0
-CLAIM_POLL_S = 1.0
 SMOKE_TIMEOUT = 60.0
+IDENTITY_RETRY_S = 600.0
+"""Seconds a failed attempt to run the selected runtime as Poolhouse is not repeated (it may ask the keychain for a certificate)."""
 HOOKS = ("claude-session-start", "claude-session-end", "claude-subagent-start", "claude-subagent-stop")
 FAULTS = ("Traceback", "ModuleNotFoundError", "No module named", "ImportError")
 FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
 
 RECOVERABLE = (*FAILURES, DeployError)
-BACKOFF_S = 600.0
 
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-    """What to deploy: the source checkout, the commit built from it, the launcher directory (or None) and the epoch floor."""
+    """What to deploy: the source checkout, the commit built from it, the launcher directory (or None) and the epoch floor.
+
+    `agent` is the label recorded in the tree's creation record; `queue_s` is how long to wait for a deploy that is
+    already running before reporting `busy`.
+    """
 
     checkout: Path
     commit: str
     launchers: Path | None
     floor: int = 0
     timeout: float = BUILD_TIMEOUT
-    wait_s: float = CLAIM_WAIT_S
     agent: str = ""
-    allow_unmerged: bool | runtime_unmerged.Approval = False
+    allow_unmerged: bool | Reviewed = False
     automatic_from: tuple[str, ...] | None = None
     boundary_wait_s: float = 0.0
+    queue_s: float = 0.0
 
 
 class Superseded(DeployError):
@@ -113,67 +119,6 @@ def source_epoch(source: Path) -> int:
     return parse_epoch(path.read_text(encoding="utf-8")) if path.is_file() else 0
 
 
-def _agent_context(agent: str = "") -> bool:
-    return bool(agent or os.environ.get(session.AGENT_ENV) or os.environ.get(session.TOKEN_ENV) or
-                os.environ.get(session.SUBAGENT_ENV) or caller.marked())
-
-
-def acting(plan: Plan) -> session.Session | None:
-    """The session of the workspace agent running this command, on the board of the plan's checkout; None when there
-    is no agent or the node does not know its session."""
-    if not _agent_context(plan.agent):
-        return None
-    try:
-        caller = authority.current_agent(cwd=plan.checkout)
-        if plan.agent and plan.agent != caller.name:
-            return None
-        node = Client(caller.session.client.state, autostart=False)
-        held = session.connect(agent=caller.name, board=caller.session.board, client=node)
-        return held if held.whoami().name == caller.name else None
-    except (NodeError, OSError, ValueError):
-        return None
-
-
-def _needs_session(who: session.Session | None, agent: str = "") -> None:
-    if who is None and _agent_context(agent):
-        raise DeployError("runtime deployment needs an authenticated workspace agent for its install claims")
-
-
-@contextmanager
-def owning(paths: list[Path], *, wait_s: float, who: session.Session | None) -> Iterator[frozenset[Path]]:
-    """Hold an `install` claim as ``who`` on each path of this device, waiting for a live other owner up to ``wait_s`` for each.
-
-    With no session there is no claim; the deploy lock alone serialises builds.
-    """
-    _needs_session(who)
-    if who is None:
-        yield frozenset()
-        return
-    wanted = list(dict.fromkeys(paths))
-    taken: list[Path] = []
-    try:
-        deadline = time.monotonic() + wait_s
-        while wanted:
-            try:
-                rows = who.reserve([("install", str(path)) for path in wanted],
-                                   ttl_s=int(CLAIM_TTL_S), pid=os.getpid())
-                taken = [Path(row.key) for row in rows if row.changed and row.kind == "install"
-                         and row.owner == who.name and row.key in {str(path) for path in wanted}]
-                if (len(rows) != len(wanted) or {row.key for row in rows} != {str(path) for path in wanted}
-                        or any(row.kind != "install" or row.owner != who.name for row in rows)):
-                    raise DeployError("runtime deployment received an invalid install reservation")
-                break
-            except Conflict as held:
-                if time.monotonic() >= deadline:
-                    raise DeployError(f"runtime install reservation is claimed by {str(held).rpartition(' is held by ')[2]}") from held
-                time.sleep(CLAIM_POLL_S)
-        yield frozenset(wanted)
-    finally:
-        for path in taken:
-            with suppress(NodeError, OSError):
-                who.release("install", str(path))
-
-
 def host_python() -> Path:
     """The Python that builds runtime environments."""
     found = Environment(runtime.directory() / "bootstrap").host_python()
@@ -184,7 +129,7 @@ def host_python() -> Path:
 
 def build(plan: Plan, stage: Path, prefix: Path) -> runtime.Runtime:
     """Build the plan's commit into a new immutable runtime tree at `prefix`."""
-    creator = runtime_store.creator_record(plan.agent or os.environ.get(session.AGENT_ENV, ""), "ensure")
+    creator = runtime_store.creator_record(plan.agent, "ensure")
     target = runtime_wheel.Target(prefix, creator, host_python())
     built = runtime_wheel.build(plan.checkout, plan.commit, stage, timeout=plan.timeout, target=target)
     try:
@@ -199,8 +144,8 @@ def build(plan: Plan, stage: Path, prefix: Path) -> runtime.Runtime:
 def _clean_environment(home: Path, bin_dir: Path) -> dict[str, str]:
     kept = {key: value for key, value in runtime.environment().items()
             if not key.startswith(("POOLHOUSE_", "POOLHOUSE_")) and key not in {"CLAUDE_ENV_FILE", "CLAUDE_CONFIG_DIR"}}
-    return {**kept, "HOME": str(home), "POOLHOUSE_HOME": str(home / "state"), 
-            "POOLHOUSE_NONINTERACTIVE": "1", "POOLHOUSE_NOTIFY": "off", "POOLHOUSE_RUNTIME_ENSURE": "off",
+    return {**kept, "HOME": str(home), "POOLHOUSE_HOME": str(home / "state"),
+            "POOLHOUSE_NONINTERACTIVE": "1", "POOLHOUSE_RUNTIME_ENSURE": "off",
             "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
 
@@ -237,9 +182,8 @@ def _record(plan: Plan) -> None:
     _note({"checkout": str(plan.checkout), "launchers": str(plan.launchers) if plan.launchers else None})
 
 
-def switch(chosen: runtime.Runtime, plan: Plan, *, claimed: frozenset[Path] = frozenset()) -> None:
-    """Prepare owned commands and atomically publish the selected runtime."""
-    _needs_session(acting(plan), plan.agent)
+def switch(chosen: runtime.Runtime, plan: Plan) -> None:
+    """Prepare owned commands and atomically publish the selected runtime; the caller holds the deploy lock."""
     with runtime_git.crossing(plan.checkout, note="runtime cutover"):
         _automatic(plan)
         admit(plan.checkout, chosen.commit, allow_unmerged=plan.allow_unmerged if chosen.commit == plan.commit else False)
@@ -252,7 +196,7 @@ def switch(chosen: runtime.Runtime, plan: Plan, *, claimed: frozenset[Path] = fr
             if runtime_launchers.entrypoints(chosen) != runtime_bridges.declared(plan.checkout, chosen.commit):
                 raise DeployError("runtime command metadata does not match the reviewed source")
         original = _snapshot(plan.launchers)
-        bridges = runtime_bridges.snapshot(expected, claimed)
+        bridges = runtime_bridges.snapshot(expected)
         published = False
         try:
             runtime_identity.adopt(chosen)
@@ -260,6 +204,7 @@ def switch(chosen: runtime.Runtime, plan: Plan, *, claimed: frozenset[Path] = fr
                 if plan.launchers == runtime_launchers.directory():
                     runtime.plain(plan.launchers)
                     plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
                     runtime._owned(plan.launchers)
                 runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
             runtime_bridges.install(expected, bridges)
@@ -273,12 +218,6 @@ def switch(chosen: runtime.Runtime, plan: Plan, *, claimed: frozenset[Path] = fr
                     _restore(plan.launchers, original)
                 finally:
                     runtime_bridges.restore(bridges, expected)
-
-
-def _switch_paths(plan: Plan, commit: str = "") -> list[Path]:
-    bridges = runtime_bridges.planned(plan.checkout, commit or plan.commit, plan.launchers)
-    return [*([plan.launchers] if plan.launchers is not None else []), runtime.directory() / "selected.json",
-            *runtime_bridges.changes(bridges)]
 
 
 def _snapshot(directory: Path | None) -> dict[Path, tuple[bytes, int]]:
@@ -303,22 +242,14 @@ def _restore(directory: Path | None, original: dict[Path, tuple[bytes, int]]) ->
                 temporary.chmod(mode)
 
 
-def build_and_switch(plan: Plan, builder: Builder = build, who: session.Session | None = None) -> runtime.Runtime:
-    """Build, smoke and select the plan's commit; the install claims are taken for the cutover only, so a build that fails,
-    or a cutover that finds the boundary held, writes no row. A failure before the selection keeps the previous runtime."""
-    caller = acting(plan)
-    if who is not None and (caller is None or not who.named or
-                            (who.named, who.board, who.client.state) !=
-                            (caller.named, caller.board, caller.client.state)):
-        raise DeployError("runtime caller changed before the build")
-    who = caller
-    _needs_session(who, plan.agent)
+def build_and_switch(plan: Plan, builder: Builder = build) -> runtime.Runtime:
+    """Build, smoke and select the plan's commit; a failure before the selection keeps the previous runtime."""
     prefix = runtime.directory() / plan.commit / uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="poolhouse-runtime-") as temporary:
         stage = Path(temporary).resolve()
         built, published, deferred = builder(plan, stage, prefix), False, False
         try:
-            runtime_store.mark_created(built.prefix, who.name if who else plan.agent or os.environ.get(session.AGENT_ENV, ""), "ensure")
+            runtime_store.mark_created(built.prefix, plan.agent, "ensure")
             if built.commit != plan.commit:
                 raise DeployError(f"built {built.commit}, expected {plan.commit}")
             smoke(built, stage / "source", stage)
@@ -327,9 +258,7 @@ def build_and_switch(plan: Plan, builder: Builder = build, who: session.Session 
                 raise DeployError(f"built epoch {epoch} is below the floor {plan.floor}")
             runtime_store.mark_verified(built, epoch, node_build.mark(built.prefix))
             try:
-                runtime_git.until_free(plan.checkout, 0.0)
-                with owning(_switch_paths(plan), wait_s=plan.wait_s, who=who) as claimed:
-                    switch(built, plan, claimed=claimed)
+                switch(built, plan)
             except Busy:
                 deferred = True
                 raise
@@ -398,10 +327,8 @@ def prepare_root() -> Path:
     return root
 
 
-def ensure(plan: Plan, *, force: bool = False, force_build: bool = False, builder: Builder = build,
-           after_wait: Callable[[], None] | None = None) -> Outcome:
-    """Make the plan's commit the selected runtime, recovering a broken selection first; ``after_wait`` runs once the boundary wait is over."""
-    _needs_session(acting(plan), plan.agent)
+def ensure(plan: Plan, *, force: bool = False, builder: Builder = build) -> Outcome:
+    """Make the plan's commit the selected runtime, recovering a broken selection first."""
     state = "" if force else settled(plan)
     if state:
         held = runtime_store.read_state().get("held") or {}
@@ -410,18 +337,16 @@ def ensure(plan: Plan, *, force: bool = False, force_build: bool = False, builde
     try:
         if plan.boundary_wait_s > 0:
             runtime_git.until_free(plan.checkout, plan.boundary_wait_s)
-            if after_wait is not None:
-                after_wait()
-        with only_one(root / "deploy.lock", wait=False, note="ensure"):
+        with only_one(root / "deploy.lock", wait=plan.queue_s > 0, timeout=plan.queue_s, note="ensure"):
             _automatic(plan)
-            return _ensured(plan, force, force_build, builder)
+            return _ensured(plan, force, builder)
     except Superseded as exc:
         return Outcome("superseded", plan.commit, str(exc))
     except Busy as exc:
         return Outcome("busy", plan.commit, str(exc))
 
 
-def _recovered(plan: Plan, who: session.Session | None) -> tuple[runtime.Runtime | None, list[str]]:
+def _recovered(plan: Plan) -> tuple[runtime.Runtime | None, list[str]]:
     chosen = healthy(plan)
     if chosen is not None:
         return chosen, []
@@ -429,8 +354,7 @@ def _recovered(plan: Plan, who: session.Session | None) -> tuple[runtime.Runtime
     if chosen is None:
         return None, []
     try:
-        with owning(_switch_paths(plan, chosen.commit), wait_s=plan.wait_s, who=who) as claimed:
-            switch(chosen, plan, claimed=claimed)
+        switch(chosen, plan)
     except RECOVERABLE as exc:
         return chosen, [f"could not select {chosen.commit[:7]}: {exc}"]
     return chosen, [f"selected {chosen.commit[:7]} in place of a broken selection"]
@@ -464,35 +388,22 @@ def _selection_identity(plan: Plan) -> list[str]:
     if runtime_identity.bound(prefix, runtime.identity()):
         return []
     failure = runtime_store.read_state().get("identity_failure")
-    if isinstance(failure, dict) and time.time() - float(failure.get("at", 0.0)) < BACKOFF_S:
-        return [f"not running as Poolhouse: {failure.get('detail', '')} (tried again after {BACKOFF_S:.0f}s)"]
+    if isinstance(failure, dict) and time.time() - float(failure.get("at", 0.0)) < IDENTITY_RETRY_S:
+        return [f"not running as Poolhouse: {failure.get('detail', '')} (tried again after {IDENTITY_RETRY_S:.0f}s)"]
     chosen = runtime.available()
     return _identity(chosen, plan) if chosen is not None else []
 
 
-def _failed_recently(plan: Plan) -> bool:
-    failure = runtime_store.read_state().get("last_failure")
-    return (isinstance(failure, dict) and failure.get("commit") == plan.commit
-            and time.time() - float(failure.get("at", 0.0)) < BACKOFF_S)
-
-
-def _ensured(plan: Plan, force: bool, force_build: bool, builder: Builder) -> Outcome:
-    who = acting(plan)
-    _needs_session(who, plan.agent)
-    if force_build and who is None:
-        raise DeployError("--force-build requires an authenticated agent")
-    chosen, steps = (healthy(plan), []) if plan.automatic_from is not None else _recovered(plan, who)
+def _ensured(plan: Plan, force: bool, builder: Builder) -> Outcome:
+    chosen, steps = (healthy(plan), []) if plan.automatic_from is not None else _recovered(plan)
     held = runtime_store.read_state().get("held")
     if not force and chosen is not None and chosen.commit == plan.commit:
         runtime_store.collect({chosen.prefix})
         return Outcome("recovered" if steps else "current", plan.commit, "; ".join([*steps, *_identity(chosen, plan)]))
     if not force and chosen is not None and isinstance(held, dict) and held.get("commit") == plan.commit:
         return Outcome("recovered" if steps else "held", plan.commit, "; ".join([*steps, str(held.get("reason", ""))]))
-    if not force_build and _failed_recently(plan):
-        return Outcome("recovered" if steps else "backoff", plan.commit,
-                       "; ".join([*steps, f"the last build of {plan.commit[:7]} failed; retrying after {BACKOFF_S:.0f}s or with --force-build"]))
     try:
-        built = build_and_switch(plan, builder, who)
+        built = build_and_switch(plan, builder)
     except Superseded as exc:
         return Outcome("superseded", plan.commit, str(exc))
     except RECOVERABLE as exc:
@@ -508,15 +419,9 @@ def _ensured(plan: Plan, force: bool, force_build: bool, builder: Builder) -> Ou
 
 def rollback(plan: Plan, to: str = "") -> Outcome:
     """Select an earlier verified runtime and hold the commit that was selected."""
-    who = acting(plan)
-    if who is None:
-        raise DeployError("rollback requires an authenticated agent")
     root = prepare_root()
     try:
-        with only_one(root / "deploy.lock", wait=False, note="rollback"):
-            who = acting(plan)
-            if who is None:
-                raise DeployError("rollback requires an authenticated agent")
+        with only_one(root / "deploy.lock", wait=plan.queue_s > 0, timeout=plan.queue_s, note="rollback"):
             now = runtime_store.selection(root)
             target = next((c for c in runtime_store.candidates(root)
                            if str(c.prefix) != now.get("prefix") and (not to or c.commit.startswith(to))), None)
@@ -524,8 +429,7 @@ def rollback(plan: Plan, to: str = "") -> Outcome:
                 return Outcome("failed", detail="no earlier verified runtime to select")
             try:
                 runtime.verify(target)
-                with owning(_switch_paths(plan, target.commit), wait_s=plan.wait_s, who=who) as claimed:
-                    switch(target, plan, claimed=claimed)
+                switch(target, plan)
             except RECOVERABLE as exc:
                 return Outcome("failed", target.commit, str(exc)[-500:])
             if now.get("commit"):

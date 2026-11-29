@@ -23,7 +23,7 @@ use super::{proc, runtime};
 use crate::error::{Error, Result};
 use crate::fsutil::{hex, random_hex, unhex};
 use crate::lease::table::{Event, Why};
-use crate::lease::types::{Class, Request, Resource, State, LOCAL};
+use crate::lease::types::{Class, Lease, Request, Resource, State, LOCAL};
 use crate::lease::rpc;
 use crate::node::Node;
 use crate::poolops::{wall_ms, POOL_BOARD};
@@ -38,6 +38,14 @@ const STALE_UPLOAD: Duration = Duration::from_secs(600);
 const GRACE_S: u64 = 120;
 const KILL_AFTER: Duration = Duration::from_secs(45);
 const SHARDS: &str = "shards";
+/// What the holder name of a shard's lease starts with.
+const HOLDER: &str = "shard-";
+
+/// How many of ``leases`` are of shards this device runs for another one. A shard lives in this node, so it ends with it.
+pub(crate) fn held_here(leases: &[Lease]) -> usize {
+    leases.iter().filter(|l| l.state == State::Held && l.remote && l.board == POOL_BOARD && l.name.starts_with(HOLDER)).count()
+}
+
 const BOOT: &str = "import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet.shard_exec import run; raise SystemExit(run(sys.argv[2]))";
 /// Variables that mark a shell as an agent's, or point a tree somewhere else: none reaches a run.
 const DROPPED: [&str; 19] = ["CLAUDECODE", "AI_AGENT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED", "CODEX_THREAD_ID",
@@ -262,6 +270,14 @@ impl Shards {
             }
             job.dir.clone()
         };
+        // The watcher is started before what it watches, so a device with no thread for it starts no shard.
+        let (hand, handed) = std::sync::mpsc::channel::<(std::process::Child, String, String)>();
+        let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
+        std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
+            if let Ok((child, owner, lease)) = handed.recv() {
+                host.watch(&id, (child, owner), &lease, allowed_s);
+            }
+        })?;
         let lease = self.take_slots(node, &spec)?;
         let child = match launch(&consent, &spec, &dir) {
             Ok(c) => c,
@@ -275,15 +291,13 @@ impl Shards {
         if let Some(j) = lock(&self.jobs)?.get_mut(&spec.id) {
             j.phase = Phase::Running;
         }
-        let (host, id) = (self.clone(), spec.id.clone());
-        let owner = fp.to_string();
-        std::thread::spawn(move || host.watch(&id, (child, owner), &lease, spec.timeout_s + GRACE_S));
+        hand.send((child, fp.to_string(), lease)).map_err(|_| Error::Damaged("the shard watcher ended".into()))?;
         Ok(json!({"id": req["id"], "state": "running", "python": version}))
     }
 
     /// The device's CPU slots for this shard from the lease service; a quota refusal when none are free.
     fn take_slots(&self, node: &mut Node, spec: &Spec) -> Result<String> {
-        let name = format!("shard-{}", &spec.id[..8]);
+        let name = format!("{HOLDER}{}", &spec.id[..8]);
         let count = (node.leases.cfg.cpu_slots / 2).max(1);
         let request = Request { board: POOL_BOARD.into(), name: name.clone(), resources: vec![Resource::CpuSlots { device: LOCAL.into(), count }],
             class: Class::Background, estimate_s: Some(spec.timeout_s), ttl_s: Some(spec.timeout_s + GRACE_S + 300), pid: 0, remote: true, local: false, wait: false, tag: String::new(), quiet: false };

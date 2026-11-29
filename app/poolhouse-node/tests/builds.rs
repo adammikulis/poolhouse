@@ -1,5 +1,5 @@
-//! Build identity between two real loopback nodes: what each advertises, which is stale, the
-//! catching-up gate, and a peer on another wire version shown with its fix.
+//! Build identity between two real loopback nodes: what each advertises, which is stale, what a
+//! catching-up device still does and what it refuses, and a peer on another wire version shown with its fix.
 
 mod kit;
 
@@ -49,33 +49,32 @@ fn a_device_that_hears_of_a_newer_build_is_stale_and_the_newer_one_is_not() {
     assert_eq!(row(&b, &a)["build_state"], "older");
 }
 
-#[test]
-fn a_catching_up_device_takes_no_lease_until_it_is_current() {
-    let (a, b) = join();
-    build(&a, "aaaa", 5, 1);
-    build(&b, "bbbb", 9, 1);
-    a.net.sync_once(true).unwrap();
-    let refused = gpu(&a);
-    assert_eq!(refused["ok"], false, "{refused}");
-    assert_eq!(refused["error"]["code"], "denied");
-    assert!(refused["error"]["message"].as_str().unwrap().contains("catching up"), "{refused}");
-    // The newer device is not held back.
-    assert_eq!(gpu(&b)["ok"], true);
-    build(&a, "bbbb", 9, 1);
-    assert_eq!(a.status()["build"]["state"], "current");
-    assert_eq!(gpu(&a)["ok"], true);
+/// What `b` is answered when it sends `a` the first bytes of a test shard.
+fn shard_from(b: &Dev, a: &Dev) -> Value {
+    b.call("shard_call", "", &b.token, json!({"device": a.fp(), "op": "shard_put", "args": {"id": "ab".repeat(16), "offset": 0, "data": "00"}}))
 }
 
 #[test]
-fn a_catching_up_device_still_orders_the_requests_to_a_server_it_already_runs() {
+fn a_catching_up_device_takes_its_own_sessions_work_and_refuses_only_a_peers_shard() {
     let (a, b) = join();
     build(&a, "aaaa", 5, 1);
     build(&b, "bbbb", 9, 1);
     a.net.sync_once(true).unwrap();
-    assert_eq!(gpu(&a)["ok"], false, "a lease for work is refused");
-    let turn = a.call("lease_acquire", "demo", &a.token, json!({"resources": [{"type": "gpu"}], "tag": "turn", "quiet": true}));
-    assert_eq!(turn["ok"], true, "{turn}");
-    assert_eq!(turn["result"]["state"], "held");
+    assert_eq!(a.status()["build"]["state"], "catching up");
+    let claim = a.call("claim", "demo", &a.token, json!({"kind": "branch", "key": "work"}));
+    assert_eq!(claim["ok"], true, "{claim}");
+    for (tag, resources) in [("gpu", json!([{"type": "gpu"}])), ("cores", json!([{"type": "cpu_slots", "count": 1}])),
+                             ("server", json!([{"type": "memory_mb", "mb": 1}, {"type": "model_slot", "model": "stand-in", "context": 64, "parallel": 1}]))] {
+        let got = a.call("lease_acquire", "demo", &a.token, json!({"resources": resources, "tag": tag, "wait": false}));
+        assert_eq!(got["result"]["state"], "held", "{got}");
+    }
+    let refused = shard_from(&b, &a);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap().contains("catching up"), "{refused}");
+    // A pinned device is not held back for being behind: the shard is judged by its consent alone.
+    a.node.lock().unwrap().build.pinned = true;
+    let judged = shard_from(&b, &a);
+    assert!(!judged["error"]["message"].as_str().unwrap_or("").contains("catching up"), "{judged}");
 }
 
 #[test]
@@ -111,7 +110,7 @@ fn a_peer_on_another_wire_version_is_shown_needing_an_update_with_the_fix_and_is
 #[test]
 fn pool_status_counts_the_leases_so_an_updater_can_tell_whether_the_device_may_be_interrupted() {
     let a = device();
-    assert_eq!(a.status()["leases"], json!({"held": 0, "queued": 0}));
+    assert_eq!(a.status()["leases"], json!({"held": 0, "queued": 0, "shards": 0}));
     assert_eq!(gpu(&a)["ok"], true);
     assert_eq!(a.status()["leases"]["held"], 1);
 }

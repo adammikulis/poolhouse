@@ -10,10 +10,10 @@ import time
 import pytest
 
 from poolhouse import hub
+from poolhouse.ownership import lease_file
 from poolhouse.serve import cli, holding, ops
 from poolhouse.serve.backend import LlamaServerBackend
 from poolhouse.serve.broker import Ask, Broker
-from poolhouse.serve.leases import lease_file
 from poolhouse.serve.manager import ServerManager
 from poolhouse.testing.canned import canned_binary
 
@@ -107,15 +107,15 @@ def test_a_port_held_by_a_stranger_is_never_taken_the_broker_picks_another(
         stranger.close()
 
 
-def test_a_shape_that_cannot_fit_is_refused_with_the_reason_and_the_human_command(
+def test_a_shape_that_cannot_fit_is_refused_with_the_reason_and_what_would_hold_it(
         tmp_path, machine, capsys):
-    machine.budget = 256 * MIB
+    machine.budget, machine.total = 256 * MIB, 1024 * 1024 * MIB
     code, out, err = up(capsys, gguf(tmp_path, Q4_K_XL), "--context", "256k")
     text = out + err
     assert code == 2 and holding.holds() == []
     assert "refused:" in text and "this machine lets a model use 256" in text
-    assert "poolhouse-serve memory --for" in text and "--apply" in text
-    assert "never by an agent" in text
+    assert "a higher wired memory limit would hold it, and Poolhouse does not change that limit" in text
+    assert "--apply" not in text, "no command of Poolhouse raises it"
 
 
 def test_a_lease_queues_when_memory_is_short_and_starts_when_it_frees(
@@ -141,6 +141,25 @@ def test_a_lease_queues_when_memory_is_short_and_starts_when_it_frees(
             break
         time.sleep(0.2)
     assert [h.status for h in holding.holds() if "second" in h.model] == ["ready"]
+
+
+def test_down_withdraws_a_queued_lease_at_once_and_a_grant_that_still_comes_is_let_go(tmp_path, machine, capsys):
+    first, second = gguf(tmp_path, "first.gguf", 900), gguf(tmp_path, "second.gguf", 900)
+    assert up(capsys, first, "--json")[0] == 0
+    machine.free = 1200 * MIB
+    assert up(capsys, second, "--no-wait")[0] == 0
+    assert [h.status for h in holding.holds() if "second" in h.model] == ["queued"]
+    began = time.monotonic()
+    assert cli.main(["down", "second"]) == 0
+    assert [h.model for h in holding.holds()] == [first] and time.monotonic() - began < 10
+    assert cli.main(["down", "first"]) == 0
+    machine.free = 65536 * MIB   # this broker runs in this process, which lives on: its grant of the withdrawn ask arrives
+    broker = ops.manager_for().broker
+    deadline = time.monotonic() + 30
+    while (seen := broker.snapshot())["queue"] or seen["servers"]:
+        assert time.monotonic() < deadline, seen
+        time.sleep(0.2)
+    assert holding.holds() == []
 
 
 def test_down_leaves_a_server_another_lease_still_holds(tmp_path, machine, capsys):

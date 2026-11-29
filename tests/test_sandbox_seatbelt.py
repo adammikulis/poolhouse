@@ -4,10 +4,14 @@ write, connect to and start."""
 from __future__ import annotations
 
 import os
+import shutil
 import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -26,6 +30,33 @@ def decoy(tmp_path, *parts: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(SECRET)
     return path
+
+
+SIGNALS = """
+import os, signal, subprocess, sys
+child = subprocess.Popen(["/bin/sh", "-c", "/bin/sleep 5 & echo $!; wait"], stdout=subprocess.PIPE, text=True)
+for name, pid in [("grandchild", int(child.stdout.readline())), *zip(("sibling", "outsider"), map(int, sys.argv[1:]))]:
+    try:
+        os.kill(pid, signal.SIGKILL)
+        print(name, "ended")
+    except PermissionError:
+        print(name, "shut")
+child.wait()
+"""
+
+
+def test_a_run_that_may_signal_its_own_signals_its_grandchildren_and_nothing_of_another_run_or_outside(tmp_path, seatbelt, processes):
+    base = Path(os.path.realpath(tmp_path))
+    held = replace(policy(read=[base], python=True), signal_children=True)
+    sibling, outsider = sandbox.spawn(["/bin/sleep", "60"], held, cwd=str(base)), processes()
+    try:
+        result = run([os.path.realpath(sys.executable), "-I", "-c", SIGNALS, str(sibling.process.pid), str(outsider.pid)], held, cwd=str(base))
+        assert result.stdout.split("\n")[:3] == ["grandchild ended", "sibling shut", "outsider shut"], result.stdout + result.stderr
+        assert sibling.process.poll() is None and outsider.poll() is None
+    finally:
+        sibling.process.kill()
+        sibling.process.wait()
+        sibling.release()
 
 
 def test_a_read_inside_the_allow_list_works(tmp_path, seatbelt):
@@ -229,3 +260,59 @@ def test_a_missing_binary_makes_the_backend_unavailable(monkeypatch, seatbelt):
     assert not state.ok and "/nonexistent/sandbox-exec" in state.reason
     with pytest.raises(sandbox.SandboxUnavailable):
         run(["/bin/echo", "x"], policy())
+
+
+BINDS = """
+import socket
+def tried(name, call):
+    try:
+        call()
+    except PermissionError:
+        print("shut", name)
+    else:
+        print("OPEN", name)
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    for host in ("127.0.0.1", "0.0.0.0"):
+        for port in (0, {port}):
+            tried("%s %d %d" % (host, port, kind), lambda: socket.socket(socket.AF_INET, kind).bind((host, port)))
+tried("a listen with no bind", lambda: socket.socket().listen(1))
+"""
+
+
+def test_no_network_a_policy_can_name_lets_a_process_bind_or_listen_on_an_address(tmp_path, seatbelt, listener):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        mine = probe.getsockname()[1]
+    for net in (Net.deny(), Net.loopback(), Net.only(listener.port, mine), Net.only(listener.port, accept=(mine,))):
+        out = run([sys.executable, "-c", BINDS.format(port=mine)], policy(python=True, net=net)).stdout
+        assert "OPEN" not in out and out.count("shut ") == 9, (net, out)
+
+
+NAMESPACE = """
+import os, socket, sys
+folder = sys.argv[1]
+server = socket.socket(socket.AF_UNIX)
+server.bind(folder + "/server")
+server.listen(1)
+client = socket.socket(socket.AF_UNIX)
+client.connect(folder + "/server")
+server.accept()[0].close()
+print("served")
+for name, call in (("file", lambda: open(folder + "/file", "w")), ("link", lambda: os.symlink("/etc/hosts", folder + "/link")),
+                   ("removed", lambda: os.unlink(folder + "/server")), ("renamed", lambda: os.rename(folder + "/server", folder + "/other"))):
+    try:
+        call()
+        print("OPEN", name)
+    except PermissionError:
+        print("shut", name)
+"""
+
+
+def test_a_unix_namespace_lets_a_process_serve_on_its_sockets_and_make_no_other_file(tmp_path, seatbelt):
+    folder = os.path.realpath(tempfile.mkdtemp(prefix="pp-", dir="/tmp"))
+    try:
+        held = replace(policy(python=True), unix_namespaces=(folder,))
+        done = run([sys.executable, "-c", NAMESPACE, folder], held)
+        assert done.stdout.split("\n")[:5] == ["served", "shut file", "shut link", "shut removed", "shut renamed"], done.stdout + done.stderr
+    finally:
+        shutil.rmtree(folder)

@@ -1,0 +1,118 @@
+"""What keeps the card runner going with no session open: the device's host starts a runner that is wanted and not running, the runner tells
+each live lead once what waits for one, and remembers the shape of the card model's server to ask the broker for. The board here is the
+`Board` below, a record of who is live and what was posted; no node, model or broker is reached."""
+
+from __future__ import annotations
+
+import os
+import time
+import types
+from pathlib import Path
+
+from cards_kit import card, committed, git, project
+from test_cards_run import release
+
+from poolhouse import cards_keep, cards_ledger, files, jobs
+from poolhouse.cli import daemon as daemon_cli
+from poolhouse.serve import holding
+from poolhouse.serve.process import started_at
+
+
+class Board:
+    def __init__(self) -> None:
+        self.name = "the-runner"
+        self.live = [self.agent("lead-one"), self.agent("the-runner", harness=cards_keep.HARNESS), self.agent("a-helper", parent="lead-one")]
+        self.posts: list[tuple[str, str]] = []
+
+    @staticmethod
+    def agent(name: str, *, parent: str = "", harness: str = "claude-code") -> types.SimpleNamespace:
+        return types.SimpleNamespace(name=name, parent=parent, harness=harness, retired=False)
+
+    def agents(self) -> list[types.SimpleNamespace]:
+        return self.live
+
+    def post(self, to: str, _kind: str, body: str, subject: str = "") -> dict:
+        self.posts.append((to, body))
+        return {"seq": len(self.posts), "subject": subject}
+
+
+def test_each_live_lead_is_told_once_and_a_lead_that_comes_later_is_told_what_still_waits():
+    board = Board()
+    teller = cards_keep.Teller(lambda: board)
+    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-one"]
+    assert teller.tell({"one": "review branch delegate/run-1"}) == [], "told once"
+    board.live.append(board.agent("lead-two"))
+    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-two"]
+    assert [to for to, _body in board.posts] == ["lead-one", "lead-two"], "never the runner's own session or a subagent"
+    assert board.posts[0][1].startswith("[from the card runner]")
+
+
+def test_a_low_queue_is_news_until_more_cards_come():
+    listing = {"cards": [{"id": "junk-card", "state": "ready"}], "held": ""}
+    assert any("queue is low" in line for line in cards_keep.notices(listing, []).values())
+    many = {"cards": [{"id": f"card-{n}", "state": "ready"} for n in range(5)], "held": ""}
+    assert list(cards_keep.notices(many, ["a need"]).values()) == ["a need"]
+
+
+def test_the_shape_of_the_card_models_server_is_kept_for_the_runner_to_ask_for():
+    assert cards_keep.served_shape() == {}
+    cards_keep.served_shape({"model": "Flash.gguf", "context": 262_144, "parallel": 1, "port": 8080})
+    assert cards_keep.served_shape() == {"model": "Flash.gguf", "context": 262_144, "parallel": 1}
+
+
+def test_the_devices_host_starts_a_runner_that_is_wanted_and_not_running(tmp_path, monkeypatch):
+    root = project(tmp_path / "project")
+    card(root, "junk-card")
+    started: list[Path] = []
+    assert cards_keep.wanted() is None, "nothing released"
+    release(root)
+    assert cards_keep.wanted() == (root.resolve(), "released")
+    monkeypatch.setattr(jobs, "alive", lambda _kind, home: 0)
+    cards_keep.keep(start=started.append, every=0.0, rounds=1).join(10)
+    assert started == [root.resolve()]
+    monkeypatch.setattr(jobs, "alive", lambda _kind, home: 4242)
+    cards_keep.keep(start=started.append, every=0.0, rounds=1).join(10)
+    assert started == [root.resolve()], "one runner a device"
+    cards_ledger.edit(root, lambda ledger: ledger.update(hold="a lead held it"))
+    assert cards_keep.wanted() is None, "held by a lead, it waits for the next release"
+
+
+def test_the_code_a_runner_from_a_checkout_runs_is_its_commit_a_packed_ref_too(tmp_path, monkeypatch):
+    source = project(tmp_path / "source")
+    made = committed(source)
+    git(source, "pack-refs", "--all")
+    monkeypatch.setattr(cards_keep.paths, "source_checkout", lambda: source)
+    assert cards_keep.code() == f"source {made}"
+
+
+def test_the_runners_hold_is_found_by_its_own_id_with_its_holders_pid_and_given_back_by_that_id(monkeypatch):
+    """The record `holding.up` keeps, as it keeps it; the hold's id is no broker lease."""
+    pid = os.getpid()
+    made = holding.Hold(id=os.urandom(4).hex(), shape="shape", model="Flash.gguf", context=262_144, parallel=1, status="queued", pid=pid,
+                        started=started_at(pid) or 0.0, since=time.time())
+    holding._write(made)
+    files.write_json(cards_ledger.folder() / cards_keep.SERVED, {"hold": made.id})
+    found = cards_keep.own_hold()
+    assert found is not None and (found.id, found.pid, found.lease) == (made.id, pid, "")
+    downed: list[str] = []
+    monkeypatch.setattr(cards_keep.public, "down", lambda target: downed.append(target) or [target])
+    assert cards_keep.unserve() == f"gave back its hold {made.id}" and downed == [made.id] and cards_keep.unserve() == ""
+    files.write_json(cards_ledger.folder() / cards_keep.SERVED, {"hold": "0badc0de"})
+    assert cards_keep.own_hold() is None and cards_keep.unserve() == "", "a hold whose holder is gone is forgotten"
+
+
+def test_the_runners_server_is_given_back_by_its_holder_once_unused(monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms: seen.append(terms) or types.SimpleNamespace(
+        lease="1a2b3c4d", model=model, state="queued"))
+    monkeypatch.setattr(cards_keep, "served_shape", lambda: {"model": "Flash.gguf", "context": 262_144, "parallel": 1})
+    cards_keep.serve()
+    [terms] = seen
+    assert terms.idle_s == cards_keep.HOLD_IDLE_S > 0 and not terms.wait, "a runner that ends or is held leaves nothing up for long"
+
+
+def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch):
+    given: dict = {}
+    monkeypatch.setattr(daemon_cli.runtime, "forward", lambda *_a: False)
+    monkeypatch.setattr(daemon_cli.daemon, "run", lambda argv, **more: given.update(more) or 0)
+    assert daemon_cli.main([]) == 0 and given["handed"].keepers == (cards_keep.keep,)

@@ -40,17 +40,19 @@ Add a second device. Both devices run `poolhouse` once. On the first, turn the n
 
 ```python
 ph.pool.listen(agreed=True)                  # a person said yes to turning the network on
-print(ph.pool.add_device())                  # {"code": "...", "expires_in_s": 300, "port": 7447, ...}
+made = ph.pool.add_device()
+print(made["addresses"][0], made["code"])    # what the person types on the second device, e.g. 192.0.2.27 123456
 ```
 
-On the second device the person tells their agent the code, or the script passes it:
+On the second device the person tells their agent the address and the code, or the script passes them:
 
 ```python
-ph.pool.join(host="192.168.2.27", code="...")     # this device now belongs to that pool
+ph.pool.join(host="192.0.2.27", code="...")     # this device now belongs to that pool
 ```
 
 An `open` pool (`ph.pool.found("home", "open")`) takes a device on the same network without a code, only the fingerprint of the device that
-answers: `ph.pool.join(host, fingerprint=...)`. Either way, look:
+answers (`ph.pool.status().nearby` lists the ones heard, with the words to compare): `ph.pool.join(host, fingerprint=...)`. The pool's
+devices then send it no board until each shares them (`ph.pool.share(name)` there). Members sync by themselves, every 20 seconds. Either way, look:
 
 ```python
 for m in ph.pool.members():
@@ -100,23 +102,23 @@ appears in the changelog. Before 1.0 a minor release may change the surface, and
 ## ph.pool: the devices you pooled
 
 A pool is the set of devices that trust one another. Every device is a pool of one until another joins. A device
-JOINS a pool: automatically on the same network under the `open` policy, with a short code under `secure`. A
-member can be removed.
+JOINS a pool only when its person asks: with a short code, or, for an `open` pool on its own network, by choosing it
+from the pools it hears. A device serves a board only to the members it shares it with. A member can be removed.
 
 | Name | Contract |
 |---|---|
-| `ph.pool.status()` | The `Pool` of this device: id, project, policy, address it listens on, and every member, with `governance` (`unfounded`: a pool of one no person founded, which admits nobody, or `governed`), the pool's `name` and `missing`, one sentence on what the pool still needs from its person (a pool, a strong key, a signature; empty when nothing). |
-| `ph.pool.found(name=None, policy="secure", *, admin=None)` | Make this device's pool, governed by a key this computer makes (or by `admin`, a phone's key): the node drafts the charter, the key signs it, the node takes it back, and this device is the first member. Returns a `Founding` (`pool`, `already`, `say`); a device already in a founded pool answers "already in the pool X" and changes nothing. Nobody is asked and nothing waits: the key is kept under the computer's keystore, or in a file under the passphrase of `POOLHOUSE_SIGNING_PASSPHRASE` where there is none, and a computer that can do neither raises `ph.pool.Refusal` before the node makes a key. |
-| `ph.pool.members(include_removed=False)` | The devices of the pool as `Member`s: name, fingerprint, `this_device`, `connected`, `address`, `last_seen_ms`, `last_sync_ms`, `last_error`, `reach` (`direct`, `channel`, `none`, `self` or `unknown`: how this device reaches it) and `reach_hint` (the exact fix when it is not `direct`). |
+| `ph.pool.status()` | The `Pool` of this device: id, project, policy, address it listens on, its fingerprint `words`, `nearby` (the pools heard while it is in none, each a `Nearby` with `words`, `fingerprint`, `pool`, `host`, `port`), and every member, with `governance` (`unfounded`: a pool of one no person founded, which admits nobody, or `governed`), the pool's `name` and `missing`, one sentence on what the pool still needs from its person (a pool, a strong key, a signature; empty when nothing). |
+| `ph.pool.found(name=None, policy="secure", *, admin=None)` | Make this device's pool, governed by a key this computer makes (or by `admin`, another computer's key): the node drafts the charter, the key signs it, the node takes it back, and this device is the first member. Returns a `Founding` (`pool`, `already`, `say`); a device already in a founded pool answers "already in the pool X" and changes nothing. Nobody is asked and nothing waits: the key is kept under the computer's keystore, or in a file under the passphrase of `POOLHOUSE_SIGNING_PASSPHRASE` where there is none, and a computer that can do neither raises `ph.pool.Refusal` before the node makes a key. |
+| `ph.pool.members(include_removed=False)` | The devices of the pool as `Member`s: name, fingerprint, `this_device`, `connected`, `address`, `last_seen_ms`, `last_sync_ms`, `last_error`, `reach` (`direct`, `channel`, `none`, `self` or `unknown`: how this device reaches it), `reach_hint` (the exact fix when it is not `direct`), `shared` (whether this device shares its boards with it), `joined_by` and `words` (its fingerprint words, to compare with its screen: a name is whatever the device chose). |
 | `ph.pool.policy()` | `"open"` or `"secure"`: how devices join. |
 | `ph.pool.listen(*, agreed=False)` | Turn this device's network on (TCP 7447, signed beacon on UDP 7448) so devices can join. `agreed=True` is required: it is a person's decision. |
-| `ph.pool.add_device(ttl_s=300)` | Make the short-lived code another device joins with (policy `secure`). A window to a pool is opened with a ticket the node makes at once for exactly that window (the pool, for ten minutes), so a pool approved by a typed yes, or a Mac whose 30 days of admitting have lapsed, still adds a device. |
-| `ph.pool.join(host, code="", *, port=7447, fingerprint="")` | Join the pool of the device at `host`: with the `code` its `add_device` made (`secure`), or, for an `open` pool on this device's own network, with the `fingerprint` of the device that answers (64 hex digits, from its beacon). A device already in a pool does not change pool. When a phone is linked, the grant to join is asked of it and the call goes on after the tap. |
+| `ph.pool.add_device(ttl_s=300)` | Make the short-lived code another device joins with (policy `secure`). A window to a pool is opened with a ticket the node makes at once for exactly that window (the pool, for ten minutes), so a pool approved by a typed yes, or a Mac whose 30 days of admitting have lapsed, still adds a device. Returns the node's answer (`code`, `expires_in_s`, `port`, `fingerprint`) with `addresses`, what the other device types as this one's address (the LAN's first, with the port when it is not 7447; empty while the network is off), and the pool's `policy`. A device that cannot let others in raises `ph.pool.Refusal`, which names the computer that made the pool. |
+| `ph.pool.join(host, code="", *, port=7447, fingerprint="")` | Join the pool of the device at `host`: with the `code` its `add_device` made (`secure`), or, for an `open` pool on this device's own network, with the `fingerprint` of the device that answers (64 hex digits, from its beacon or its `add_device`). `host` is an address or name, `host:port` (else `port`), an IPv6 address (in brackets when a port follows) or a web address, whose host is used and whose port is not; anything else raises `ph.Error`, as does an address with a `%` zone. A device already in a pool does not change pool. The grant to join is signed at once by this device's key when policy allows it. |
+| `ph.pool.share(device, shared=True, *, board="")` | Share this device's boards (every one, or `board`) with a member by name or fingerprint, or stop with `shared=False`. This device decides what it serves: a member that joined with a code is shared every board until told otherwise, one that joined without a code none. What was already sent stays there. Returns the `Member`. Raises `ph.pool.Refusal`. |
 | `ph.pool.renew()` | Give this device another 30 days of admitting devices without asking (the delegate a pool starts with). It changes who governs the pool, so this computer's key signs it at once and it takes effect after the pool's wait; until then a window is opened with a ticket. Returns this device's `Member`. Raises `ph.pool.Refusal`. |
 | `ph.pool.remove(device)` | Remove a member by name or fingerprint; it stops syncing and taking work. Not this device. In a governed pool it is an act of the pool's admins, signed by a person's key; a device's word alone removes nobody. |
-| `ph.pool.sync()` | Exchange board entries with every connected member now. |
 | `ph.pool.capacity()` | `Capacity` of this device: cores, CPU slots and how many are leased, memory and what is free, accelerators and their memory, leases held and queued. |
-| `ph.pool.Pool`, `ph.pool.Member`, `ph.pool.Capacity`, `ph.pool.Founding` | The frozen dataclasses above. |
+| `ph.pool.Pool`, `ph.pool.Member`, `ph.pool.Nearby`, `ph.pool.Capacity`, `ph.pool.Founding` | The frozen dataclasses above. |
 | `ph.pool.Refusal` | Raised (a `ph.Denied`) when a pool call needs the person: `str(e)` is one sentence of at most 160 characters to pass on, `e.needs` is `approval`, `device`, `time` or `none`, `e.where` is where they tap or answer, `e.then` is `wait`, `retry`, `ask-owner` or `stop`. |
 
 ```python
@@ -129,15 +131,15 @@ print(f"{cap.cpu_slots - cap.cpu_slots_leased} of {cap.cpu_slots} slots free, {c
 ## ph.board: one board per project, shared by every device
 
 A board belongs to a project (the repository a directory belongs to) and syncs to every device of the pool.
-`ph.board(...)` is `ph.board.connect(...)`. Connecting, identity lookup and script registration do not create projects. Project creation belongs to explicit project setup; an existing project is inferred from the current directory without extra arguments.
+`ph.board(...)` is `ph.board.connect(...)`. Connecting, identity lookup and script registration do not create projects. Project creation belongs to explicit project setup; an existing project is inferred from the current directory without extra arguments. The one exception is the `poolhouse-workspace` command line: the first command run in a git repository the node does not hold registers it as a project (and the harness's native session on it), so no setup step comes before it. What belongs to the device (the tests it takes or sends) needs no project at all: it runs as the session's own session on the device's board.
 
 | Name | Contract |
 |---|---|
 | `ph.board.connect(*, agent="", token_file="", board="", cwd=None)` | Your existing `Board` session, using its native identity when available or an explicit session selector, on the existing project of `cwd` (or selected `board` / `$POOLHOUSE_BOARD`). Creates no project or session; unknown projects are refused. |
 | `ph.board.register(name="python", *, board="", cwd=None)` | Explicitly register one script session on an existing project or selected board; never creates a project. The same name from the same terminal returns the same session. |
-| `ph.board.Board` | The session. `name`, `id`; `send`, `announce`, `inbox`, `dm`, `thread`, `wait`, `add_note`, `notes`, `claim`, `release`, `claims`, `renew`, `agents`, `tasks`, `task`, `add_task`, `review_task`, `link`, `links`, `unlink`, `projects`, `request_approval`, `approval`, `approvals`, `blocked_sessions`, `lift_block`, `offer_phone`. |
+| `ph.board.Board` | The session. `name`, `id`; `send`, `announce`, `inbox`, `dm`, `thread`, `wait`, `add_note`, `notes`, `claim`, `release`, `claims`, `renew`, `agents`, `tasks`, `task`, `add_task`, `review_task`, `link`, `links`, `unlink`, `projects`, `request_approval`. |
 | `ph.board.Ask` | One grant to ask a person for: `action`, `resource` (default `*`), `lasts` (`90m`, `12h`, `30d`), `uses`, `review`. |
-| `ph.board.Approval` | A request made of the person's phone: `id`, `state` (pending, held, approved, denied, expired, cancelled or failed), `text` (what the person reads, written by the node), `title`, `risk`, `expires_ms`, `grants` (the ids an approval wrote), `code` (the number to show the person when the request is not routine), `urgency`, `deduplicated` (asking the same thing again is the same request); `wait(timeout_s)` returns the state and is `pending` when the time ran out, `refresh()`, `cancel()`, `message()` (one sentence to pass on to the person). |
+| `ph.board.Approval` | What became of a request for grants, decided before it was returned: `id`, `state` (approved, denied, expired, cancelled or failed), `text` (what the node wrote for the request), `title`, `risk`, `grants` (the ids an approval wrote), `reason`; `message()` is one sentence to pass on. |
 | `ph.board.Message` | `ref`, `sender`, `kind`, `to`, `subject`, `body`, `at_ms`, `foreign` (written on another device), `reply_to`. |
 | `ph.board.Note` | `ref`, `kind`, `title`, `body`, `author`, `tags`, `trust`, `stale`. |
 | `ph.board.Claim` | `kind`, `key`, `owner`, `expires_in_s`. |
@@ -162,15 +164,12 @@ board.add_note("decision", "Parser", "Use the recursive-descent one.", tags=("pa
 channels of this one, to a board the node already hosts (`"ro"` needs the grant `link_read`, `"rw"` `link_write`; a board has at most 64 open); `unlink` ends it at once (the grant
 `link_remove`).
 
-`request_approval(asks, *, note="", task="", ttl_s=0, expect_policy="")` asks for one to eight grants for
-this session and returns the `Approval`, decided at once by policy: this device's key signs what the caller may have, and an agent is refused with the reason the few grants that end another device's place in the pool, change who governs it or release what a scan failed (docs/phone-approval.md; a linked phone is only an optional channel). `approval(handle)` and `approvals(state="")` read back what this session asked, and `offer_phone()` returns a
-link that adds one more phone once a phone is added.
-`blocked_sessions()` returns the blocked sessions visible to the caller and their end times; an agent sees only its own, while a person's session sees all. `lift_block("board/session")` lifts that exact block at once with this computer's own key; an agent is refused it with the reason.
+`request_approval(asks, *, note="", task="", expect_policy="")` asks for one to eight grants for
+this session and returns the `Approval`, decided at once by policy: this device's key signs what the caller may have, and nothing is left pending. A request is refused at once with the reason, before any request exists, when the caller is an agent asking for one of the few grants that end another device's place in the pool, change who governs it or release what a scan failed, and when the device is in a pool and the grant reaches beyond the device (a pool counts such a grant only from an admin key of the pool, which this device's own key is not).
 
 ```python
 ask = board.request_approval([ph.board.Ask("add_device", lasts="10m", uses=1)], note="adding the Linux box")
-state = ask.wait(timeout_s=60)             # "pending" is not a failure: the request stays on the person's phone until it ends
-print(ask.message())                       # a sentence to pass on to the person
+print(ask.state, ask.message())            # approved: a sentence to pass on; a refusal raises ph.Denied with its reason instead
 ```
 
 `tasks(state="")` lists the tasks of the board, `add_task(title, acceptance)` puts one on it and `review_task(ref, accepted,
@@ -249,7 +248,7 @@ finally:
     ph.serve.down(server.lease)
 ```
 
-Two `up`s of one shape share one server; the server stops when its last lease goes.
+Two `up`s of one shape share one server; the server stops when its last lease goes. `down` on a lease still queued withdraws its ask.
 
 ## ph.client and ph.hub: talk to a model, find a model
 

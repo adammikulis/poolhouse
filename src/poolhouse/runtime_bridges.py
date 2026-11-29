@@ -65,12 +65,10 @@ class Previous:
     identity: tuple[int, int, int] | None = None
 
 
-def snapshot(expected: Mapping[Path, bytes], claimed: frozenset[Path]) -> dict[Path, Previous]:
-    """Snapshot only changed exact bridge files covered by this deployment's claims."""
+def snapshot(expected: Mapping[Path, bytes]) -> dict[Path, Previous]:
+    """Snapshot the changed exact bridge files; the caller holds the deploy lock, and `install` refuses a file that moved since."""
     result = {}
     for path in changes(expected):
-        if path not in claimed:
-            raise OSError("a command bridge changed while deployment was preparing; retry the deployment")
         body = _read(path)
         info = path.stat() if body is not None else None
         result[path] = Previous(body, stat.S_IMODE(info.st_mode) if info else 0o700,

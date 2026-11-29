@@ -29,8 +29,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from poolhouse.bench.intervals import T95  # noqa: E402 - after the checkout's src is on the path
+
 CONFIG = ROOT / "docs/experiments/iq-vs-kquant-metal.json"
-T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 QUIET = r"llama-server|decide_cli train"
 
 
@@ -91,11 +92,11 @@ def command(config: dict[str, Any], cell: Cell, out_dir: Path) -> list[str]:
     seed = ["--serve-arg=-s", f"--serve-arg={config['seed']}"]
     common = ["--serve", model, "--serve-label", label(cell), "--no-profile", "--no-draft",
               "--context", str(config["context"]), "--kept", str(expand(config["store"])),
-              "--no-queue", "--yes"]
+              "--no-queue"]
     bench = [sys.executable, "-m", "poolhouse.bench.run"]
     if cell.task == "jevbench":
         spec = config["tasks"]["jevbench"]
-        return [sys.executable, "-m", "poolhouse.decide_cli", "jevbench", "--yes", "--backend",
+        return [sys.executable, "-m", "poolhouse.decide_cli", "jevbench", "--backend",
                 "logprob", "--gguf", model, "--context", str(spec["context"]), "--tier",
                 spec["tier"], "--limit", str(spec["limit"]),
                 "--out", str(out_dir / f"{cell.id}.json")]

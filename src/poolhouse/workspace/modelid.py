@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["CLAIMED", "HISTORY_MAX", "INHERITED", "UNKNOWN", "VERIFIED", "clean_harness",
+__all__ = ["CLAIMED", "INHERITED", "UNKNOWN", "VERIFIED", "clean_harness",
            "clean_model", "describe", "safe"]
 
 VERIFIED, CLAIMED, INHERITED = "verified", "claimed", "inherited"
 UNKNOWN = "model unknown"
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,79}$")
 HARNESS = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
-HISTORY_MAX = 50
 
 
 def clean_model(text: str) -> str:

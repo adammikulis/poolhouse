@@ -15,7 +15,7 @@ trails master by days or weeks; the newest `bNNNN` tag is cut from master roughl
 | `rollback` | Back to the most recent earlier build that is still installed and still matches its pin. |
 | `pin BUILD` / `pin --off` | Makes BUILD active and stops tracking: `update` refuses until `pin --off`. |
 | `list` | The builds under `~/.poolhouse/llama.cpp/builds/`, which is active, previous or pinned, and the kept failures. |
-| `prune [--keep N] [--yes]` | Lists the good tracked builds beyond the newest 3 (never the active, previous or pinned one, never `failed/`) and deletes them only after you type `yes`. Nothing prunes on its own. |
+| `prune [--keep N]` | Deletes the good tracked builds beyond the newest 3 (never the active, previous or pinned one, never `failed/`) and says each. Nothing prunes on its own. |
 
 Exit codes: 0 done, 1 the new build failed its smoke test (the active build is unchanged), 2 an
 error (missing tool, unknown ref, pinned, upstream not reachable), 3 the source host needs approval.
@@ -40,7 +40,7 @@ It never prunes. It builds the exact master commit it checked, so a failure is r
 that commit. `track.json` also keeps `seen` (the last upstream answer), which the bench reads so a
 queue of sweeps asks GitHub once.
 
-Where it runs: the lead's heartbeat ([heartbeat.md](heartbeat.md)) each firing; the optional daily
+Where it runs: the optional daily
 `llama-cpp-ensure` unit, which `python -m poolhouse.fleet.autostart prepare --role llama-cpp-ensure`
 stages and a person installs ([install.md](install.md)); and a read-only pre-step of
 `python -m poolhouse.bench queue` and `sweep`, which prints `llama.cpp: build N, M behind master (age)` and a
@@ -118,7 +118,7 @@ that something vouches for is re-pinned and used: the digest in the `BUILD.json`
 verifies and chains to Apple, or a Homebrew Cellar file owned by the user. One nothing vouches for (a `BUILD.json` recording another
 digest, a patched file, a pin that was lost and a file that is not what the build recorded) is not run: the newest earlier mainline
 build that still hashes to its own record replaces it, and with none kept a good build is made the way `poolhouse-serve build` makes
-one (from source with a compiler, else the newest release, the other if that fails), made `current` and pinned. `BinaryTampered` is raised only when that fails as well, and names it. Each step is a
+one (the verified commit from source with a compiler, else the verified release, the other if that fails), made `current` and pinned. `BinaryTampered` is raised only when that fails as well, and names it. Each step is a
 warning in the log (`NOT TRUSTED`, `FELL BACK`, `RECOVERED`, `RE-PINNED`). A binary no pin or `BUILD.json` knows is pinned on first
 use. `llama-cpp rollback` still switches `current` to the previous build when you want that. An environment override is the owner's
 explicit choice and is not checked.

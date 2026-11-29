@@ -18,6 +18,7 @@ import pytest
 from conftest import json_reply
 
 from poolhouse.client.health import ServingParams
+from poolhouse.ownership import lease_file
 from poolhouse.serve import (
     LlamaServerBackend,
     ServerBackend,
@@ -35,7 +36,7 @@ from poolhouse.serve import (
     tail,
     wait_until_free,
 )
-from poolhouse.serve.leases import lease_file, orphaned
+from poolhouse.serve.leases import orphaned
 from poolhouse.testing.canned import Canned, CannedServer, canned_binary
 from poolhouse.testing.fakes import fake_binary
 from poolhouse.testing.registry import record_server
@@ -736,6 +737,7 @@ class TestAdoptingTheWrongShape:
         monkeypatch.setattr(mod, "is_healthy", lambda *a, **k: True)
         monkeypatch.setattr(mod, "reported_models", lambda *a, **k: ["a-model.gguf"])
         monkeypatch.setattr(mod, "serving_params", lambda *a, **k: None)
+        monkeypatch.setattr(mod, "refuses_key", lambda *a, **k: False)
         record_server(lease_file(), 8099, model="a-model.gguf")
         assert ServerManager().adopt(ServerSpec(context=4096, model="a-model.gguf", port=8099, parallel=4))
 

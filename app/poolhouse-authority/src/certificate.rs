@@ -62,8 +62,9 @@ impl Descriptor {
         {
             return Err(Error::Malformed);
         }
-        p256::PublicKey::from_sec1_bytes(&decode::<65>(&self.0.key)?)
-            .map_err(|_| Error::Malformed)?;
+        if !crate::phone_candidate::p256_point(&decode::<65>(&self.0.key)?) {
+            return Err(Error::Malformed);
+        }
         Ok(())
     }
 

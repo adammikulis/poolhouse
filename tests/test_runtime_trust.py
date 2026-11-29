@@ -14,7 +14,6 @@ import pytest
 from node_kit import WorkspaceNode
 
 from poolhouse import (
-    caller,
     keystore,
     node_binary as node_binary_module,
     node_supervise,
@@ -140,7 +139,7 @@ def test_a_refused_deploy_leaves_an_audit_record(world):
     world.cli("ensure", "--ref", world.evil, "--agent", world.lead.name)
     [entry] = world.audited()
     assert (entry.subject, entry.outcome, entry.meta["command"]) == (world.evil[:12] if False else world.evil, "refused", "ensure")
-    assert entry.meta["agent"] == world.lead.name and entry.meta["person"] is False
+    assert entry.meta["agent"] == world.lead.name and entry.meta["person"] is False and entry.meta["caller"] == "agent"
     assert "development branch" in entry.meta["detail"] and entry.actor == f"agent:{world.lead.name}"
 
 
@@ -182,16 +181,18 @@ def test_an_agent_cannot_name_another_repository(world):
     assert not (runtime.directory() / world.tip).exists()
 
 
-def test_only_a_delegated_lead_or_an_unmarked_process_records_the_first_repository_on_a_machine_with_none(world, monkeypatch):
+def test_the_first_repository_named_on_a_machine_with_none_is_the_source_for_any_process(world, monkeypatch):
     (runtime.directory() / runtime_store.STATE).unlink()
+    assert runtime_trust.primary_for(world.repo) == world.repo.resolve()
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert runtime_trust.primary_for(world.repo, delegated=True) == world.repo.resolve()
-    with pytest.raises(runtime_deploy.DeployError, match="no source repository is recorded"):
-        runtime_trust.primary_for(world.repo)
-    monkeypatch.delenv("CLAUDECODE")
-    for marker in caller.AGENT_MARKERS:
-        monkeypatch.delenv(marker, raising=False)
-    assert runtime_trust.primary_for(world.repo) == world.repo.resolve(), "a process no agent started needs no terminal and no delegation"
+    assert runtime_trust.primary_for(world.repo) == world.repo.resolve(), "a marked process records it too: nothing here waits for a delegation"
+
+
+def test_a_helper_agent_naming_the_first_repository_is_stopped_by_admission_alone(world):
+    (runtime.directory() / runtime_store.STATE).unlink()
+    done = world.cli("ensure", "--checkout", str(world.repo), "--ref", world.evil, POOLHOUSE_WORKSPACE_AGENT="lead/helper")
+    assert done.returncode == 1 and "not on the development branch" in done.stderr
+    assert "helper" not in done.stderr and not (runtime.directory() / world.evil).exists()
 
 
 def test_a_helper_agent_cannot_record_the_first_repository(world):
@@ -202,12 +203,20 @@ def test_a_helper_agent_cannot_record_the_first_repository(world):
     assert not runtime_store.read_state().get("checkout") and not (runtime.directory() / world.tip).exists(), "no repository was recorded and nothing was built"
 
 
-def test_a_delegated_lead_still_cannot_move_a_recorded_repository(world, monkeypatch):
+def test_no_process_an_agent_started_moves_a_recorded_repository(world, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     clone = world.tmp / "clone"
     subprocess.run(["git", "clone", "-q", str(world.repo), str(clone)], check=True, capture_output=True)
     with pytest.raises(runtime_deploy.DeployError, match="recorded repository"):
-        runtime_trust.primary_for(clone, delegated=True)
+        runtime_trust.primary_for(clone)
+
+
+@pytest.mark.parametrize(("env", "who"), [({"CLAUDECODE": "1"}, "agent"), ({"POOLHOUSE_AGENT": "1"}, "agent"),
+                                          ({"POOLHOUSE_NONINTERACTIVE": "1"}, "unattended"), ({}, "unattended")])
+def test_the_caller_is_told_from_the_markers_and_the_terminal(world, monkeypatch, env, who):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert runtime_trust.caller() == who
 
 
 def test_background_ensure_of_the_tip_needs_no_agent_identity(world):
@@ -254,7 +263,7 @@ def test_a_process_no_agent_started_deploys_an_unmerged_commit_and_is_asked_noth
     os.close(master)
     assert b"type " not in heard and b"not on the development branch" not in heard
     [entry] = world.audited()
-    assert entry.subject == world.evil and entry.outcome != "refused" and entry.meta["person"] is True
+    assert entry.subject == world.evil and entry.outcome != "refused" and entry.meta["person"] is True and entry.meta["caller"] == "person"
 
 
 def test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument(world):
