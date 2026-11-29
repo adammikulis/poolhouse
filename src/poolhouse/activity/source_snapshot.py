@@ -261,6 +261,7 @@ def actual_git() -> Path:
                     roots.append(Path(named))
             except OSError:
                 continue
+        errors = []
         for root in roots:
             image = root / "cmd" / "git.exe"
             try:
@@ -274,7 +275,9 @@ def actual_git() -> Path:
                     return image
             except FileNotFoundError:
                 continue
-        raise RuntimeError("source snapshot: Git unavailable")
+            except RuntimeError as error:
+                errors.append(str(error))
+        raise RuntimeError(errors[0] if errors else "source snapshot: Git unavailable")
     if sys.platform != "darwin":
         program = shutil.which("git", path=os.defpath)
         if program is None:
