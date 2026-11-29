@@ -101,6 +101,47 @@ Out of scope: a device that holds the pool key and behaves within limits. The se
 model already treats key holders as fully trusted; sentinel can contain a device once its
 behaviour shows, and can drop its key from this device, but a stolen key is a rotation matter.
 
+### Work a pool member sends to run here
+
+Test shards, member jobs and Studio device executions are watched (`fleet/member_watch.py`, detectors in
+`sentinel/member_work.py`). Watching never refuses, delays, asks or stops anything: a member uses the pool as before, and a
+watch that fails leaves the work as it was.
+
+What is recorded: who sent it and what it asked to run (`work.received` here, `fleet.work` in the activity log), each command
+line seen running (activity log, up to 60 for a piece of work), and how it ended (`work.ended`, with the number of findings and
+of files too large to read). Secrets are masked before anything is stored.
+
+| Finding | Looked for | Acts |
+|---|---|---|
+| `work.reads_credentials` | credential files, keys and keychains, by command, code or open file | never |
+| `work.reads_state` | this device's Poolhouse state, outside the run's own folders | never |
+| `work.destroys_files` | deleting or erasing outside the run's own and temporary folders | never |
+| `work.persists` | login items, launch agents, cron, scheduled tasks, shell start files, SSH authorized keys | never |
+| `work.sends_data` | an upload command or code aimed at an outside host; a connection to a public address | never |
+| `work.kills_processes` | `pkill`, `killall`, `kill` of a process the run did not start, and their like | never |
+| `work.touched_decoy` | a decoy file read, changed or removed while the work ran | never |
+| `honey.token_seen`, `honey.path_named` | a decoy's value in sent code or output; its path in code, a command or an open file | as every decoy finding: `guarded` and `enforce` hold the member's record |
+
+A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse-security review` with the command that
+raised it, counted in the status chip, and logged. No check refuses a request by such a record, so nothing is refused, even
+when a decoy finding holds it: taking no more of a device's work stays the owner's choice
+(`python -m poolhouse.testfarm.consent deny DEVICE`, or putting it out of the pool).
+
+What this cannot see. It observes; it is not a sandbox, and a sender who tries will get past it.
+
+- The reading of code is pattern matching on the lines this device's own checkout does not have, in files that look like code
+  (at most 1 MiB each, 32 MiB in all). A built or encoded string, a compiled program, a data file that is later executed, a
+  dependency installed during the run, or a name the patterns do not know is not seen.
+- At run time the processes below the run are sampled, every half second at first and every two seconds after a minute: command
+  lines, files held open and network connections at that instant. What starts and ends, opens or connects between two samples is
+  missed, and so is work inside one process (a Python program that reads a file and closes it, `os.kill`, `shutil.rmtree`),
+  a process that left the tree, and the content of anything sent.
+- Decoy reads rest on the file's access time, which many filesystems update late or never; a decoy changed by something else
+  during a run is reported against that run.
+- A test run executes as this account. It can end or tamper with the process watching it; the code reading and the received
+  record are made as it starts, and the logs are hash chained, so an edit of them shows.
+- False alarms are expected, above all for a project whose own tests name these things (this repository's do).
+
 ### d. Compromised servers and processes
 
 | Signal | Class | False-positive cost |

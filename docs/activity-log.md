@@ -28,6 +28,7 @@ at most 4 KB. Bodies are never stored: a metadata name such as `body`, `text`, `
 | `net.download` | a download is kept or held | host, size, SHA-256, kind, scan result |
 | `runtime.deploy` | `poolhouse runtime ensure`, `rollback` or `restart-host` finishes or is refused | commit, command, result, agent, whether a person ran it, and the caller: `person`, `agent` or `unattended` |
 | `bench.run` | a bench run is kept | label, command, model, build, rows, store and key |
+| `fleet.work` | another pool device sends work here: received, each command seen running, a finding, ended | member name and fingerprint, the shard or job, the command (secrets masked) |
 | `test.result` | `scripts/test` finishes a pytest run | git tree hash, tier, command hash, passed/failed/skipped, seconds |
 | `activity.off`, `activity.off_refused`, `activity.gap`, `activity.export` | the log itself changed | cause, count |
 

@@ -41,5 +41,6 @@ def table(items: list[Item]) -> list[str]:
     out: list[str] = []
     for i in items:
         out += [f"{i.number:>2}  {i.state.upper():<11} {i.name}   {i.age}",
-                f"    why:    {i.why}", f"    blocks: {i.blocks}", f"    next:   {i.advice}"]
+                f"    why:    {i.why}", *([f"    ran:    {i.ran}"] if i.ran else []),
+                f"    blocks: {i.blocks}", f"    next:   {i.advice}"]
     return out

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.sentinel import explain
+from poolhouse.sentinel import explain, member_work
 from poolhouse.sentinel.policy import NEVER_ACT
 from poolhouse.sentinel.store import KINDS, Record, State
 
@@ -37,7 +37,7 @@ def finding_kinds() -> set[str]:
             found.add(first.value)
             continue
         rel = path.relative_to(SRC).as_posix()
-        assert rel in ("sentinel/honey.py", "sentinel/integrity.py", "sentinel/rates.py"), (
+        assert rel in ("sentinel/honey.py", "sentinel/integrity.py", "sentinel/member_work.py", "sentinel/rates.py"), (
             f"{rel}:{call.lineno} builds a finding kind at run time; teach this test where its "
             "kinds come from and add a sentence for each to explain.WHY")
     for helper, family in DYNAMIC.items():
@@ -47,6 +47,7 @@ def finding_kinds() -> set[str]:
             if path.name in ("honey.py", "integrity.py") and literal:
                 found.add(literal[0] if literal[0].startswith(family) else f"{family}.{literal[0]}")
     found |= {"member.version_mismatch", "member.binary_mismatch"}     # MemberWatch.mismatch(what)
+    found |= set(member_work.KINDS.values())     # member_work.raised(category)
     return found
 
 

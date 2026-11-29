@@ -48,6 +48,7 @@ KINDS: dict[str, str] = {
     "runtime.deploy": "a runtime ensure or rollback and its result (commit, command, agent, whether a person ran it)",
     "bench.run": "a bench, jevbench or decide run (command, model, build, result summary, path)",
     "test.result": "a test run on a tree: pass and fail counts, duration",
+    "fleet.work": "work a pool member sent here: received, a command it ran, a finding about it, ended",
     "activity.off": "the person turned the log off for a process",
     "activity.off_refused": "an agent asked for the log to be turned off and was refused",
     "activity.gap": "records were dropped before this one (count and cause)",
