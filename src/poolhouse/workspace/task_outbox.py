@@ -1,0 +1,88 @@
+"""Durable ordered task events awaiting delivery to the node."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from poolhouse.lock import only_one
+from poolhouse.platform import private_dir
+
+_FIELDS = {'board', 'agent', 'task', 'run', 'event_id', 'operation', 'payload', 'evidence'}
+
+
+def _encode(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def _event(value: dict[str, Any]) -> str:
+    if type(value) is not dict or set(value) != _FIELDS:
+        raise ValueError('task event has unsupported fields')
+    if any(type(value[key]) is not str or not value[key] for key in _FIELDS - {'payload', 'evidence'}):
+        raise ValueError('task event identity and operation must be nonempty strings')
+    if type(value['payload']) is not dict or type(value['evidence']) is not list:
+        raise ValueError('task event needs an object payload and evidence list')
+    return _encode(value)
+
+
+class Outbox:
+    """Store task events and receipts in their original order."""
+
+    def __init__(self, directory: Path) -> None:
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not private_dir(directory):
+            raise OSError('could not make task outbox private')
+        self.path = directory / 'events.sqlite3'
+        with closing(self._connect()) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS events (sequence INTEGER PRIMARY KEY, board TEXT NOT NULL, '
+                       'event_id TEXT NOT NULL, event TEXT NOT NULL, receipt TEXT, UNIQUE(board, event_id))')
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, isolation_level=None)
+        db.execute('PRAGMA synchronous=EXTRA')
+        db.execute('PRAGMA fullfsync=ON')
+        return db
+
+    def put(self, event: dict[str, Any]) -> None:
+        """Persist an event, rejecting reuse of its identity for different content."""
+        encoded = _event(event)
+        with closing(self._connect()) as db:
+            db.execute('BEGIN IMMEDIATE')
+            old = db.execute('SELECT event FROM events WHERE board=? AND event_id=?',
+                             (event['board'], event['event_id'])).fetchone()
+            if old is not None:
+                if old[0] != encoded:
+                    raise ValueError('event id is already bound to different content')
+            else:
+                db.execute('INSERT INTO events (board, event_id, event) VALUES (?, ?, ?)',
+                           (event['board'], event['event_id'], encoded))
+            db.commit()
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Return undelivered events in insertion order."""
+        with closing(self._connect()) as db:
+            rows = db.execute('SELECT event FROM events WHERE receipt IS NULL ORDER BY sequence').fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def replay(self, send: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        """Deliver pending events in order and retain acknowledged receipts."""
+        with only_one(self.path.with_suffix('.replay.lock')):
+            while True:
+                with closing(self._connect()) as db:
+                    row = db.execute('SELECT sequence, event FROM events WHERE receipt IS NULL ORDER BY sequence LIMIT 1').fetchone()
+                if row is None:
+                    return
+                event = json.loads(row[1])
+                receipt = send(event)
+                if (type(receipt) is not dict or receipt.get('event_id') != event['event_id']
+                        or receipt.get('disposition') not in ('accepted', 'stale')):
+                    raise ValueError('node returned an invalid task event receipt')
+                with closing(self._connect()) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    db.execute('UPDATE events SET receipt=? WHERE sequence=?', (_encode(receipt), row[0]))
+                    db.commit()
