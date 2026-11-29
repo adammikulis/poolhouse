@@ -46,6 +46,7 @@ def node(workspace_node, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
     native_home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(native_home))
+    header(native_home, IDS["native-root"], IDS["native-root"], source='cli')
     header(native_home, IDS["native-child"], IDS["native-root"])
     header(native_home, IDS["native-nested"], IDS["native-child"])
     header(native_home, IDS["child"], IDS["native-root"])
@@ -452,4 +453,13 @@ def test_first_use_malformed_header_shapes_are_refused_without_registration(node
     before = observer.agents(True)
     with pytest.raises(session.Denied, match='metadata object'):
         session.connect(client=node.client)
+    assert observer.agents(True) == before
+
+
+def test_session_start_of_actual_child_never_registers_it_as_root(node, monkeypatch):
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(ValueError, match='recognized root'):
+        lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
     assert observer.agents(True) == before

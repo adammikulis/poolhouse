@@ -83,6 +83,7 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
     elif assigned:
         actor = assigned_session(node, board, assigned, identifier)
     elif stage == 'SessionStart':
+        codex_native.root(identifier)
         session.register(node, board, session.Native(str(event.get('model') or ''), 'codex', identifier))
         actor = own(node, board, identifier)
     else:

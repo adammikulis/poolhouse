@@ -16,6 +16,7 @@ from poolhouse.board import credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
+from poolhouse.workspace import codex_native
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
            "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "revive"]
@@ -591,7 +592,6 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         if (_ONLY_EXISTING.is_set() or agent or token_file or any(os.environ.get(key, '').strip()
                 for key in (AGENT_ENV, TOKEN_ENV, SUBAGENT_ENV, *(identity for _, identity in NATIVE_SESSIONS)))):
             raise
-        from poolhouse.workspace import codex_native
         try:
             codex_native.root(native)
         except (OSError, ValueError, TypeError) as error:

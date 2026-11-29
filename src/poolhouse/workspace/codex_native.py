@@ -11,6 +11,9 @@ from pathlib import Path
 
 from poolhouse import home
 
+if os.name == "nt":
+    from poolhouse import windows_private
+
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MAX_FILES = 2048  # bound one native day directory, without walking session history
 MAX_HEADER = 65536  # only the native metadata line is needed, never conversation content
@@ -23,7 +26,6 @@ def _owned(path: Path, directory: bool = False) -> bool:
     if not kind(info.st_mode):
         return False
     if os.name == 'nt':
-        from poolhouse import windows_private
         try:
             windows_private.validate(path)
         except ValueError:
