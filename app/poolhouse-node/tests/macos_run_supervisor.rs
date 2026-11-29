@@ -160,3 +160,34 @@ fn immediate_exit_delivers_all_output_before_terminal_receipt() {
     assert_eq!(&stdout[1_200_000..], b"tail-out"); assert_eq!(stderr, b"tail-err");
     let _ = controller.wait();
 }
+
+#[test]
+fn child_can_close_control_before_later_output_and_exit_successfully() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /bin/sleep 0.2; printf after-close".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut reader = controller.events().unwrap(); let mut stdout = Vec::new();
+    loop { match reader.next().unwrap() {
+        OutputEvent::Stdout(bytes) => stdout.extend(bytes), OutputEvent::Stderr(_) => (),
+        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+    }}
+    assert_eq!(stdout, b"after-close"); assert!(controller.wait().is_ok());
+}
+
+#[test]
+fn output_backpressure_drains_before_successful_receipt() {
+    use poolhouse_node::macos_run_supervisor::OutputEvent;
+    let request = Request { program: "/bin/sh".into(), args: vec!["-c".into(), "exec 3>&-; /usr/bin/head -c 1200000 /dev/zero; printf done".into()], cwd: "/tmp".into() };
+    let mut controller = Controller::spawn(Path::new(env!("CARGO_BIN_EXE_poolhouse-node")), &request).unwrap();
+    controller.start().unwrap(); controller.wait_started().unwrap();
+    let mut reader = controller.events().unwrap();
+    std::thread::sleep(Duration::from_millis(250));
+    let mut stdout = Vec::new();
+    loop { match reader.next().unwrap() {
+        OutputEvent::Stdout(bytes) => stdout.extend(bytes), OutputEvent::Stderr(_) => (),
+        OutputEvent::Complete { confirmed, status } => { assert!(confirmed); assert_eq!(status, Some(0)); break; }
+    }}
+    assert_eq!(stdout.len(), 1_200_004); assert_eq!(&stdout[1_200_000..], b"done");
+    assert!(controller.wait().is_ok());
+}

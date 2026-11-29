@@ -63,6 +63,24 @@ impl Run {
         let mut status = 0;
         loop { let rc = unsafe { libc::waitpid(self.pid, &mut status, 0) }; if rc == self.pid { self.collected = true; return Ok(status); } let e = io::Error::last_os_error(); if e.kind() != io::ErrorKind::Interrupted { return Err(e); } }
     }
+    /// Observe and reap only this direct child; it says nothing about descendants.
+    pub fn try_wait(&mut self) -> io::Result<Option<i32>> {
+        if self.collected { return Err(io::Error::other("already collected")); }
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::waitid(libc::P_PID, self.pid as u32, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+        if rc != 0 { return Err(io::Error::last_os_error()); }
+        if unsafe { info.si_pid() } == 0 { Ok(None) } else { self.wait().map(Some) }
+    }
+    /// Caller must retain or explicitly mark custody uncertain on timeout.
+    pub fn cancel_bounded(&mut self, deadline: std::time::Instant) -> io::Result<i32> {
+        if self.collected { return Err(io::Error::other("already collected")); }
+        if unsafe { libc::kill(-self.pid, libc::SIGKILL) } < 0 { let e = io::Error::last_os_error(); if e.raw_os_error() != Some(libc::ESRCH) { return Err(e); } }
+        loop {
+            if let Some(status) = self.try_wait()? { return Ok(status); }
+            if std::time::Instant::now() >= deadline { return Err(io::Error::new(io::ErrorKind::TimedOut, "direct child cleanup uncertain")); }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     pub fn cancel(&mut self) -> io::Result<i32> {
         if self.collected { return Err(io::Error::new(io::ErrorKind::InvalidInput, "already collected")); }
         if unsafe { libc::kill(-self.pid, libc::SIGKILL) } < 0 { let e = io::Error::last_os_error(); if e.raw_os_error() != Some(libc::ESRCH) { return Err(e); } }

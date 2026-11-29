@@ -10,6 +10,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 pub struct Request { pub program: String, pub args: Vec<String>, pub cwd: String }
 
+fn enqueue_completion(tx: &mpsc::SyncSender<(u8, Vec<u8>)>, mut event: (u8, Vec<u8>), deadline: std::time::Instant) -> io::Result<()> {
+    loop {
+        match tx.try_send(event) {
+            Ok(()) => return Ok(()),
+            Err(mpsc::TrySendError::Disconnected(_)) => return Err(io::Error::other("output consumer disconnected")),
+            Err(mpsc::TrySendError::Full(value)) => event = value,
+        }
+        if std::time::Instant::now() >= deadline { return Err(io::Error::new(io::ErrorKind::TimedOut, "output completion unconfirmed")); }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// The helper owns its child and is the sole waiter. stdin and stdout carry only
 /// broker frames after the initial launch request; child stdio is separate.
 /// EOF, a malformed frame, or a broken receiver cancels the run.
@@ -94,17 +106,34 @@ pub fn helper_main() -> io::Result<()> {
         let result = loop { match forward_frame(&mut incoming, &mut output) { Ok(true) => { if let Err(e) = output.flush() { break Err(e); } }, Ok(false) => break Ok(()), Err(e) => break Err(e) } };
         let _ = done.send(result);
     });
-    let relay_result = receiver.recv().map_err(|_| io::Error::other("relay failed"))?;
-    // A direct-child status is not proof that escaped descendants are gone.
-    let cleanup = child.cancel();
+    // fd3 EOF only closes the broker channel; the process may still work.
+    let (status, relay_ok) = loop {
+        match receiver.recv_timeout(std::time::Duration::from_millis(20)) {
+            Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                break (child.cancel_bounded(deadline), false);
+            },
+            Ok(Ok(())) | Err(mpsc::RecvTimeoutError::Timeout) => (),
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break (Ok(status), true),
+            Ok(None) => (),
+            Err(e) => break (Err(e), false),
+        }
+    };
+    // If custody could not be resolved, do not invoke blocking Drop cleanup.
+    // The helper will exit with an explicitly uncertain result.
+    if status.is_err() { std::mem::forget(child); }
     let mut receipt = Vec::with_capacity(5);
-    receipt.push(u8::from(cleanup.is_ok() && relay_result.is_ok()));
-    receipt.extend_from_slice(&cleanup.as_ref().copied().unwrap_or_default().to_be_bytes());
-    if output_tx.try_send((5, receipt)).is_err() { return Err(io::Error::other("output completion queue blocked")); }
-    if !flushed_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false) {
+    receipt.push(u8::from(status.is_ok() && relay_ok));
+    receipt.extend_from_slice(&status.as_ref().copied().unwrap_or_default().to_be_bytes());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    enqueue_completion(&output_tx, (5, receipt), deadline)?;
+    if !flushed_rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).unwrap_or(false) {
         return Err(io::Error::other("output completion unconfirmed"));
     }
-    relay_result?; cleanup?; Ok(())
+    if !relay_ok { return Err(io::Error::other("run cancelled or channel failed")); }
+    status?; Ok(())
 }
 
 /// Node-held helper and run channel. Child output uses a bounded streaming
@@ -112,8 +141,35 @@ pub fn helper_main() -> io::Result<()> {
 /// this retained helper connection; it is not an independent review authority.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StartState { Pending, Started, Cancelled }
+// Retain custody if an unexpectedly dead reaper cannot accept its helper.
+fn failed_reapers() -> &'static std::sync::Mutex<Vec<std::process::Child>> {
+    static FAILED: std::sync::OnceLock<std::sync::Mutex<Vec<std::process::Child>>> = std::sync::OnceLock::new();
+    FAILED.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+/// Helpers retained after an unexpected reaper-thread failure need recovery.
+pub fn unreaped_helpers() -> usize { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).len() }
+/// Retry collecting retained helpers without signalling them or blocking.
+pub fn retry_unreaped_helpers() -> usize {
+    let mut pending = failed_reapers().lock().unwrap_or_else(|e| e.into_inner());
+    pending.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
+    pending.len()
+}
+fn spawn_reaper() -> io::Result<mpsc::Sender<std::process::Child>> {
+    let (tx, rx) = mpsc::channel::<std::process::Child>();
+    std::thread::Builder::new().name("run-helper-reap".into()).spawn(move || {
+        if let Ok(mut child) = rx.recv() {
+            loop { match child.wait() {
+                Ok(_) => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).push(child); break; }
+            } }
+        }
+    })?;
+    Ok(tx)
+}
 pub struct Controller {
     helper: Option<std::process::Child>,
+    reaper: mpsc::Sender<std::process::Child>,
     channel: std::os::unix::net::UnixStream,
     control: std::os::unix::net::UnixStream,
     started: Option<mpsc::Receiver<io::Result<u32>>>,
@@ -124,9 +180,9 @@ pub struct Controller {
 }
 impl Controller {
     pub fn spawn(binary: &Path, request: &Request) -> io::Result<Self> {
-        Self::spawn_inner(binary, request, |stream| stream.try_clone(), |job| { std::thread::Builder::new().name("run-helper-start".into()).spawn(job).map(|_| ()) })
+        Self::spawn_inner(binary, request, |stream| stream.try_clone(), |job| { std::thread::Builder::new().name("run-helper-start".into()).spawn(job).map(|_| ()) }, spawn_reaper)
     }
-    fn spawn_inner(binary: &Path, request: &Request, clone: impl Fn(&std::os::unix::net::UnixStream) -> io::Result<std::os::unix::net::UnixStream>, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>) -> io::Result<Self> {
+    fn spawn_inner(binary: &Path, request: &Request, clone: impl Fn(&std::os::unix::net::UnixStream) -> io::Result<std::os::unix::net::UnixStream>, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>, reaper: impl FnOnce() -> io::Result<mpsc::Sender<std::process::Child>>) -> io::Result<Self> {
         use std::os::fd::OwnedFd;
         use std::process::{Command, Stdio};
         use std::time::Duration;
@@ -143,10 +199,12 @@ impl Controller {
         handshake.set_read_timeout(Some(Duration::from_secs(10)))?;
         handshake.set_write_timeout(Some(Duration::from_secs(10)))?;
         let (started_tx, started_rx) = mpsc::channel();
+        // Establish a reaper before a helper can exist.
+        let reaper = reaper()?;
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
         // Establish cleanup ownership before the fallible thread launch.
-        let controller = Self { helper: Some(helper), channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
+        let controller = Self { helper: Some(helper), reaper, channel, control, started: Some(started_rx), child_pid: None, events_taken: std::sync::atomic::AtomicBool::new(false), output_receipt: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)), state: std::sync::Arc::new(std::sync::Mutex::new(StartState::Pending)) };
         start(Box::new(move || {
             let result = (|| -> io::Result<u32> {
                 handshake.write_all(&(payload.len() as u32).to_be_bytes())?; handshake.write_all(&payload)?;
@@ -255,8 +313,10 @@ impl CancelHandle {
 impl Drop for Controller {
     fn drop(&mut self) {
         let _ = self.cancel();
-        if let Some(mut helper) = self.helper.take() {
-            let _ = std::thread::Builder::new().name("run-helper-reap".into()).spawn(move || { let _ = helper.wait(); });
+        if let Some(helper) = self.helper.take() {
+            if let Err(e) = self.reaper.send(helper) {
+                failed_reapers().lock().unwrap_or_else(|poison| poison.into_inner()).push(e.0);
+            }
         }
     }
 }
@@ -278,7 +338,7 @@ mod tests {
         let result = Controller::spawn_inner(&binary, &request, |stream| {
             let n = count.get() + 1; count.set(n);
             if n == 2 { Err(io::Error::other("injected duplication failure")) } else { stream.try_clone() }
-        }, |_| Ok(()));
+        }, |_| Ok(()), spawn_reaper);
         assert!(result.is_err()); assert_eq!(count.get(), 2); assert!(!marker.exists());
     }
     #[test]
@@ -289,7 +349,7 @@ mod tests {
         std::fs::write(&binary, format!("#!/bin/sh\n/bin/dd bs=1 count=1 <&2 >/dev/null 2>&1\n: > '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
-        let result = Controller::spawn_inner(&binary, &request, |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")));
+        let result = Controller::spawn_inner(&binary, &request, |stream| stream.try_clone(), |_| Err(io::Error::other("injected thread failure")), spawn_reaper);
         assert!(result.is_err());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
@@ -305,6 +365,45 @@ mod tests {
             assert!(reader.next().is_err());
             assert_eq!(receipt.load(std::sync::atomic::Ordering::Acquire), 0);
         }
+    }
+
+    #[test]
+    fn completion_waits_for_full_queue_to_drain_until_deadline() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        tx.send((1, b"queued".to_vec())).unwrap();
+        let worker = std::thread::spawn(move || enqueue_completion(&tx, (5, b"receipt".to_vec()), std::time::Instant::now() + std::time::Duration::from_secs(2)));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(rx.recv().unwrap().1, b"queued");
+        assert_eq!(rx.recv().unwrap().1, b"receipt");
+        worker.join().unwrap().unwrap();
+    }
+    #[test]
+    fn completion_full_queue_timeout_is_unconfirmed() {
+        let (tx, _rx) = mpsc::sync_channel(1); tx.send((1, vec![])).unwrap();
+        let error = enqueue_completion(&tx, (5, vec![]), std::time::Instant::now() + std::time::Duration::from_millis(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn reaper_start_failure_prevents_helper_launch() {
+        let dir = tempfile::tempdir().unwrap(); let binary = dir.path().join("helper"); let marker = dir.path().join("ran");
+        std::fs::write(&binary, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
+        let result = Controller::spawn_inner(&binary, &request, |s| s.try_clone(), |_| Ok(()), || Err(io::Error::other("injected reaper creation failure")));
+        assert!(result.is_err()); assert!(!marker.exists());
+    }
+
+    #[test]
+    fn dead_reaper_retains_helper_for_nonblocking_retry() {
+        let baseline = unreaped_helpers();
+        let request = Request { program: "/bin/sleep".into(), args: vec![], cwd: "/tmp".into() };
+        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err()); assert_eq!(unreaped_helpers(), baseline + 1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while retry_unreaped_helpers() > baseline { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
     }
 
 }
