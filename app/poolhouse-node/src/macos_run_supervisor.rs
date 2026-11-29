@@ -222,6 +222,71 @@ pub fn retry_unreaped_helpers() -> usize {
     });
     pending.len()
 }
+/// Scheduler health is diagnostic and reflects the last observed state;
+/// failure never drops retained child handles. Reaping a helper does not prove
+/// its descendants exited or mark its run complete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetrySchedulerHealth { pub active: bool, pub last_error: Option<String> }
+struct RetryScheduler { wake: Option<mpsc::SyncSender<()>>, last_error: Option<String> }
+fn retry_scheduler() -> &'static std::sync::Mutex<RetryScheduler> {
+    static SCHEDULER: std::sync::OnceLock<std::sync::Mutex<RetryScheduler>> = std::sync::OnceLock::new();
+    SCHEDULER.get_or_init(|| std::sync::Mutex::new(RetryScheduler { wake: None, last_error: None }))
+}
+pub fn retry_scheduler_health() -> RetrySchedulerHealth {
+    let state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
+    RetrySchedulerHealth { active: state.wake.is_some(), last_error: state.last_error.clone() }
+}
+fn install_retry_scheduler(state: &mut RetryScheduler, start: impl FnOnce(Box<dyn FnOnce() + Send>) -> io::Result<()>) -> io::Result<()> {
+    if state.wake.is_some() { return Ok(()); }
+    let (tx, rx) = mpsc::sync_channel::<()>(1);
+    let job = Box::new(move || {
+        while rx.recv().is_ok() {
+            loop {
+                if retry_unreaped_helpers() == 0 { break; }
+                match rx.recv_timeout(std::time::Duration::from_secs(1)) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => (),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        }
+    });
+    match start(job) {
+        Ok(()) => { state.wake = Some(tx); state.last_error = None; Ok(()) },
+        Err(error) => { state.last_error = Some(error.to_string()); Err(error) },
+    }
+}
+/// Start or restart the scheduler; later calls can recover after thread failure.
+fn ensure_retry_scheduler() -> io::Result<()> {
+    let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
+    install_retry_scheduler(&mut state, |job| std::thread::Builder::new().name("run-reap-retry".into()).spawn(job).map(|_| ()))
+}
+
+fn schedule_reap_retry() {
+    // One restart attempt handles an unexpectedly exited worker; a persistent
+    // spawn failure remains visible and the owned handles remain retained.
+    for _ in 0..2 {
+        if ensure_retry_scheduler().is_err() { return; }
+        let mut state = retry_scheduler().lock().unwrap_or_else(|e| e.into_inner());
+        match state.wake.as_ref().map(|tx| tx.try_send(())) {
+            Some(Ok(())) | Some(Err(mpsc::TrySendError::Full(()))) => return,
+            Some(Err(mpsc::TrySendError::Disconnected(()))) | None => {
+                state.wake = None; state.last_error = Some("reaper retry scheduler stopped".into());
+            },
+        }
+    }
+}
+
+/// Retry starting a failed scheduler and wake it for retained handles.
+pub fn recover_retry_scheduler() -> io::Result<()> {
+    ensure_retry_scheduler()?;
+    schedule_reap_retry();
+    let state = retry_scheduler_health();
+    if state.active { Ok(()) } else { Err(io::Error::other(state.last_error.unwrap_or_else(|| "reaper retry scheduler unavailable".into()))) }
+}
+fn retain_failed_reaper(failed: FailedReaper) {
+    failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).push_back(failed);
+    schedule_reap_retry();
+}
 fn spawn_reaper() -> io::Result<mpsc::Sender<std::process::Child>> {
     let (tx, rx) = mpsc::channel::<std::process::Child>();
     std::thread::Builder::new().name("run-helper-reap".into()).spawn(move || {
@@ -229,7 +294,7 @@ fn spawn_reaper() -> io::Result<mpsc::Sender<std::process::Child>> {
             loop { match child.wait() {
                 Ok(_) => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => { failed_reapers().lock().unwrap_or_else(|e| e.into_inner()).push_back(FailedReaper { child, cause: ReapFailure::WaitFailed { os_error: error.raw_os_error() }, attempts: 0 }); break; }
+                Err(error) => { retain_failed_reaper(FailedReaper { child, cause: ReapFailure::WaitFailed { os_error: error.raw_os_error() }, attempts: 0 }); break; }
             } }
         }
     })?;
@@ -272,6 +337,8 @@ impl Controller {
         let (started_tx, started_rx) = mpsc::channel();
         // Establish a reaper before a helper can exist.
         let reaper = reaper()?;
+        // A later launch retries scheduler startup after a transient failure.
+        if unreaped_helpers() != 0 { schedule_reap_retry(); }
         let helper = crate::owned_process::spawn_node(Command::new(binary).arg("__owned_run_helper").env_clear()
             .stdin(Stdio::from(child_input)).stdout(Stdio::from(child_output)).stderr(Stdio::from(child_control)))?;
         // Establish cleanup ownership before the fallible thread launch.
@@ -387,7 +454,7 @@ impl Drop for Controller {
         let _ = self.cancel();
         if let Some(helper) = self.helper.take() {
             if let Err(e) = self.reaper.send(helper) {
-                failed_reapers().lock().unwrap_or_else(|poison| poison.into_inner()).push_back(FailedReaper { child: e.0, cause: ReapFailure::ReaperUnavailable, attempts: 0 });
+                retain_failed_reaper(FailedReaper { child: e.0, cause: ReapFailure::ReaperUnavailable, attempts: 0 });
             }
         }
     }
@@ -397,6 +464,10 @@ impl Drop for Controller {
 mod tests {
     use super::*;
     use std::cell::Cell;
+    fn reaper_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
+    }
     use std::os::unix::fs::PermissionsExt;
     #[test]
     fn clone_failure_before_launch_never_starts_helper() {
@@ -468,9 +539,13 @@ mod tests {
 
     #[test]
     fn dead_reaper_retains_helper_for_nonblocking_retry() {
+        let _guard = reaper_test_lock();
         let baseline = unreaped_helpers();
+        let dir = tempfile::tempdir().unwrap(); let helper = dir.path().join("slow");
+        std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep 0.5\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
         let request = Request { program: "/bin/sleep".into(), args: vec![] };
-        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+        let result = Controller::spawn_inner(&helper, &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
             let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
         });
         assert!(result.is_err()); assert_eq!(unreaped_helpers(), baseline + 1);
@@ -525,6 +600,32 @@ mod tests {
         }, |_| panic!("startup thread reached"), || panic!("reaper reached"));
         assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::Other));
         assert!(clone_called.get());
+    }
+
+    #[test]
+    fn failed_reaper_is_automatically_retried_without_pid_signal() {
+        let _guard = reaper_test_lock();
+        let baseline = unreaped_helpers();
+        let request = Request { program: "/bin/sleep".into(), args: vec![] };
+        let result = Controller::spawn_inner(Path::new("/usr/bin/true"), &request, &std::fs::File::open("/tmp").unwrap(), |s| s.try_clone(), |_| Err(io::Error::other("injected startup failure")), || {
+            let (tx, rx) = mpsc::channel(); drop(rx); Ok(tx)
+        });
+        assert!(result.is_err());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while unreaped_helpers() > baseline {
+            assert!(std::time::Instant::now() < deadline, "automatic retry did not collect helper");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(retry_scheduler_health().active);
+    }
+
+    #[test]
+    fn scheduler_start_failure_is_visible_and_retryable() {
+        let mut state = RetryScheduler { wake: None, last_error: None };
+        assert!(install_retry_scheduler(&mut state, |_| Err(io::Error::other("injected scheduler failure"))).is_err());
+        assert!(state.wake.is_none()); assert!(state.last_error.as_deref().unwrap().contains("injected scheduler failure"));
+        install_retry_scheduler(&mut state, |job| std::thread::Builder::new().spawn(job).map(|_| ())).unwrap();
+        assert!(state.wake.is_some()); assert!(state.last_error.is_none());
     }
 
 }
