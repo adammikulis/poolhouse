@@ -7,7 +7,14 @@ import secrets
 import sys
 from pathlib import Path
 
-from poolhouse import coding_policy, delegate_passes, delegate_review, delegate_store, log
+from poolhouse import (
+    coding_policy,
+    delegate_passes,
+    delegate_review,
+    delegate_store,
+    harnessing,
+    log,
+)
 from poolhouse.board.names import valid_name
 from poolhouse.log import say
 from poolhouse.net import git
@@ -42,8 +49,9 @@ def run(request: dict) -> dict:
                                            work=delegate_review.CHANGE.format(shown=shown), known='', token=token)
     brief = delegate_review.BRIEF.format(tools=', '.join(delegate_passes.READ_TOOLS), folder='the project checkout')
     ask = delegate_review.Pass('review', 1, message, brief, delegate_passes.READ_TOOLS, coding_policy.READ_ONLY, None, token)
+    model = str(request.get('model') or harnessing.default_model())
     rec = delegate_store.Delegate(str(request['name']), '', str(request['board']), str(request['task']), str(directory),
-                                  str(request['model']), source=str(directory), commit=commit)
+                                  model, source=str(directory), commit=commit)
     ran = delegate_passes.review_once(rec, ask, say=log.warn)
     if ran.answer.is_error:
         raise RuntimeError(f'the reviewer failed: {ran.answer.why}')

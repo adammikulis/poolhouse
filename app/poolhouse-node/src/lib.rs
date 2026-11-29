@@ -33,10 +33,13 @@ pub mod grants;
 pub mod identity;
 mod review_supervisor;
 mod review_snapshot;
+mod review_manager;
 #[cfg(all(test, unix))]
 mod review_supervisor_tests;
 #[cfg(test)]
 mod review_snapshot_tests;
+#[cfg(test)]
+mod review_manager_tests;
 pub mod idle;
 pub mod landing;
 pub mod lease;
