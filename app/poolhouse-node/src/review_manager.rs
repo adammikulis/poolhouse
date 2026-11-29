@@ -90,7 +90,7 @@ impl ReviewManager {
 
 fn execute(spec: &ReviewSpec, control: &Control, events: &Sender<ReviewEvent>) -> Result<(String, Value)> {
     let python = crate::review_runtime::for_current_node()
-        .map_err(|_| Error::Denied("the paired review runtime is unavailable".into()))?;
+        .map_err(|_| Error::Denied("the matching review runtime is unavailable".into()))?;
     if control.stopped.load(Ordering::SeqCst) { return Err(Error::Denied("review stopped".into())); }
     let snapshot = ReviewSnapshot::for_branch(&spec.state, &spec.source, &spec.branch, &spec.head)
         .map_err(|_| Error::Denied("the review snapshot could not be prepared".into()))?;

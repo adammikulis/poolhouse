@@ -1,4 +1,4 @@
-//! Locate the runtime paired with this node, without accepting an executable from a request.
+//! Locate the runtime matching with this node, without accepting an executable from a request.
 //!
 //! These checks validate the local installer records, not a signature: another writer with
 //! access to the same account can replace runtime files or race their use after validation.
@@ -26,7 +26,7 @@ fn hex(s: &str, n: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-pub(crate) fn paired(node: &Path) -> io::Result<PathBuf> {
+pub(crate) fn matching(node: &Path) -> io::Result<PathBuf> {
     let expected_name = if cfg!(windows) {
         "poolhouse-node.exe"
     } else {
@@ -180,7 +180,7 @@ pub(crate) fn bundled(node: &Path) -> io::Result<PathBuf> {
     if metadata["sha256"].as_str() != Some(sha) {
         return Err(invalid("bundle source mismatch"));
     }
-    paired(&node_dir.join("poolhouse-node"))
+    matching(&node_dir.join("poolhouse-node"))
 }
 
 /// Return the interpreter installed beside this running node. The caller must launch it
@@ -197,6 +197,6 @@ pub fn for_current_node() -> io::Result<PathBuf> {
     {
         bundled(&node)
     } else {
-        paired(&node)
+        matching(&node)
     }
 }

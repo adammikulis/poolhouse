@@ -50,11 +50,11 @@ fn installed() -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 #[test]
-fn accepts_only_paired_installed_interpreter() {
+fn accepts_only_matching_installed_interpreter() {
     let (_tmp, node, python) = installed();
-    assert_eq!(review_runtime::paired(&node).unwrap(), python);
+    assert_eq!(review_runtime::matching(&node).unwrap(), python);
     fs::write(&node, b"different node").unwrap();
-    assert!(review_runtime::paired(&node).is_err());
+    assert!(review_runtime::matching(&node).is_err());
 }
 
 #[test]
@@ -62,10 +62,10 @@ fn rejects_rejected_or_mismatched_runtime() {
     let (_tmp, node, _) = installed();
     let prefix = node.parent().unwrap().parent().unwrap();
     fs::write(prefix.join("rejected"), "rejected").unwrap();
-    assert!(review_runtime::paired(&node).is_err());
+    assert!(review_runtime::matching(&node).is_err());
     fs::remove_file(prefix.join("rejected")).unwrap();
     fs::write(prefix.join("verified.json"), "{}").unwrap();
-    assert!(review_runtime::paired(&node).is_err());
+    assert!(review_runtime::matching(&node).is_err());
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn rejects_system_site_packages() {
         "include-system-site-packages = true\n",
     )
     .unwrap();
-    assert!(review_runtime::paired(&node).is_err());
+    assert!(review_runtime::matching(&node).is_err());
 }
 
 #[test]

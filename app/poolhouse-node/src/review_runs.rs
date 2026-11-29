@@ -31,7 +31,7 @@ fn transition(old: &Run, new: &Run) -> bool {
 fn digest(s: &str) -> bool { matches!(s.len(), 40 | 64) && s.bytes().all(|c| c.is_ascii_hexdigit()) }
 fn validate(target: &Target, identity: &str) -> Result<()> {
     if target.branch.is_empty() || target.branch.len() > 500 || target.branch.contains(['\n', '\r']) || target.base.as_deref().is_some_and(|base| !digest(base)) || !digest(&target.head) || identity.is_empty() || identity.len() > 200 || target.task.as_ref().is_some_and(|s| s.is_empty() || s.len() > 128) || target.proposal.as_ref().is_some_and(|s| s.is_empty() || s.len() > 200) || target.proposal.is_some() != target.task.is_some() {
-        return Err(Error::Invalid("a review needs an exact branch, commit pair, reviewer and matching task/proposal".into()));
+        return Err(Error::Invalid("a review needs an exact branch, base, head, reviewer and matching task/proposal".into()));
     }
     Ok(())
 }

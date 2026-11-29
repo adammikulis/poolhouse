@@ -242,3 +242,8 @@ reason = "quotes Claude Code's own messaging field value `turnOrigin = peer`"
 path = ["src/poolhouse/coordination/verify.py"]
 words = ["cluster"]
 reason = "literal Kubernetes kubeconfig wire-schema keys; Poolhouse objects remain pools"
+
+[[allow]]
+path = ["app/poolhouse-node/src/review_helper.rs"]
+words = ["pair"]
+reason = "UnixStream::pair is the standard library socket constructor, not pool membership"
