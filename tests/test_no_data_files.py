@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ HOOK = REPO / "scripts" / "hooks" / "no-data-files"
 
 
 def run(where: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(HOOK), *args], cwd=where, capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(HOOK), *args], cwd=where, capture_output=True, text=True)
 
 
 @pytest.fixture
