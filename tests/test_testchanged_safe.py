@@ -2,6 +2,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,31 +43,25 @@ def test_explicit_invalid_base_fails(repo):
 
 
 def test_unmapped_change_never_returns_partial_selection(repo, monkeypatch):
-    class Choice:
-        files = {'tests/test_one.py'}
-        unmapped = {'unknown.data'}
-        reasons = {'unknown.data': 'unknown'}
-        why = {}
-    monkeypatch.setattr(testchanged.affected, 'select', lambda *a, **k: Choice())
+    choice = SimpleNamespace(files={'tests/test_one.py'}, unmapped={'unknown.data'},
+                             reasons={'unknown.data': 'unknown'}, why={})
+    monkeypatch.setattr(testchanged.affected, 'select', lambda *a, **k: choice)
     (repo / 'unknown.data').write_text('new')
-    with pytest.raises(ValueError, match='unknown.data'):
+    with pytest.raises(ValueError, match=r'unknown\.data'):
         testchanged.choice(repo, 'development')
 
 
 def test_selection_keeps_loose_matches(repo, monkeypatch):
-    class Choice:
-        files = {'tests/test_one.py', 'tests/test_two.py'}
-        loose = {'tests/test_two.py'}
-        unmapped = set()
-        why = {}
+    choice = SimpleNamespace(files={'tests/test_one.py', 'tests/test_two.py'},
+                             loose={'tests/test_two.py'}, unmapped=set(), why={})
     seen = []
     def select(*args, **kwargs):
         seen.append(kwargs)
-        return Choice()
+        return choice
     monkeypatch.setattr(testchanged.affected, 'select', select)
     (repo / 'new.py').write_text('new')
     files, _ = testchanged.choice(repo, 'development')
-    assert set(files) == Choice.files
+    assert set(files) == choice.files
     assert seen[0]["use_memo"] is False
 
 
