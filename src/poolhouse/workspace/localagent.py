@@ -27,7 +27,7 @@ from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import localeffort as le
 
 __all__ = ["APPROVE_FIRST", "DEFAULT_ORDERS_FROM", "ORDER_KINDS", "PLAN_AND_GO", "READ_ONLY",
-           "Agent", "Status", "alive", "check_name", "check_orders", "check_project", "folder",
+           "Agent", "Status", "alive", "check_name", "check_orders", "check_project", "drain_file", "folder",
            "is_person", "leads", "load", "log_file", "manages", "names", "native_id", "obeys", "pause_file", "role_choices", "save",
            "session_of", "status_of", "stop_file"]
 
@@ -132,6 +132,11 @@ def _paths(base: Path, name: str) -> dict[str, Path]:
     where = folder(base)
     return {"record": where / f"{name}.json", "status": where / f"{name}.status.json",
             "stop": where / f"{name}.stop", "log": where / f"{name}.log"}
+
+
+def drain_file(base: Path, name: str) -> Path:
+    """The flag requesting the agent to exit after its current task."""
+    return folder(base) / f'{check_name(name)}.drain'
 
 
 def pause_file(base: Path, name: str) -> Path:

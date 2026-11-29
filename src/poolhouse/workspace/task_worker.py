@@ -60,7 +60,7 @@ def run(base: Path, name: str) -> None:
     status = la.Status(base, name)
     held, slot, keeper = None, '', contextlib.ExitStack()
     try:
-        while not la.stop_file(base, name).exists():
+        while not la.stop_file(base, name).exists() and not la.drain_file(base, name).exists():
             if la.pause_file(base, name).exists():
                 status.update(state='paused', detail='Project tasks wait until resumed')
                 time.sleep(1)
@@ -79,6 +79,8 @@ def run(base: Path, name: str) -> None:
                 keeper.enter_context(localslot.kept(s, slot))
                 status.update(lease=held.lease, slot=slot)
             allocation = _next(s, agent, slot)
+            if la.drain_file(base, name).exists():
+                break
             if not allocation:
                 status.update(state='idle', detail='Waiting for a task assignment')
                 time.sleep(1)
