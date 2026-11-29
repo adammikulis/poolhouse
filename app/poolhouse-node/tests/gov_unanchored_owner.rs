@@ -113,7 +113,11 @@ fn concurrent_owner_claims_persist_one_winner_across_restart() {
         let barrier = barrier.clone();
         threads.push(std::thread::spawn(move || {
             barrier.wait();
-            node.lock().unwrap().owner_claim(&person, &claim)
+            let mut node = node.lock().unwrap();
+            node.asking = poolhouse_node::lineage::Asking::of(&person, &kit::me());
+            let result = node.owner_claim(&person, &claim);
+            node.asking = poolhouse_node::lineage::Asking::default();
+            result
         }));
     }
     barrier.wait();
