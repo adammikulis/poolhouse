@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import coding, coding_policy, harnessing
+from poolhouse import coding, coding_policy, errors, harnessing
 from poolhouse.board import person
 from poolhouse.fleet import conversation_graph as graph
 from poolhouse.fleet.conversation_types import safe
@@ -153,12 +153,14 @@ class Manager:
                     turn.emit({"state": turn.state, "error": turn.error, "done": True})
                 break
             if payload.get("authorize_launch") is True:
+                allowed = False
                 try:
                     latest, latest_identity = checked_project(resolve, project_id, revision)
                     allowed = latest == folder and latest_identity == identity and not turn.cancelled.is_set()
-                except Exception:  # a failed authority lookup must never launch the worker
-                    allowed = False
-                authority.send(allowed)
+                except (OSError, ValueError, RuntimeError, errors.Error):
+                    pass
+                finally:
+                    authority.send(allowed)
                 continue
             if "state" in payload:
                 turn.state = payload["state"]
