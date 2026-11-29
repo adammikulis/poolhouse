@@ -12,10 +12,11 @@ import pytest
 from test_opencode_harness import heard_by, node_runs
 
 from poolhouse import (
-    delegate_confined,
+    delegate_passes,
     delegate_resume,
     delegate_review,
     delegate_store as store,
+    delegate_stream,
     harness,
     opencode,
 )
@@ -79,14 +80,14 @@ def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progr
                         '"findings": [{"what": "PLUMBING same finding", "evidence": "x"}], "checks": []}')
             return delegate_review.Ran(harness.Answer(text, harness.Usage()), 1)
 
-    _answer, outcome = delegate_review.looped(rec, Bench(), delegate_confined.work_pass(rec), harness.Answer("PLUMBING first", harness.Usage()))
+    _answer, outcome = delegate_review.looped(rec, Bench(), delegate_passes.work_pass(rec), harness.Answer("PLUMBING first", harness.Usage()))
     assert ran == ["review", "fix", "review"] and not outcome.accepted and "no progress" in outcome.why, (ran, outcome)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
 def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     program = tmp_path / "bounded.py"
-    program.write_text(delegate_confined.BOUNDED)
+    program.write_text(delegate_stream.BOUNDED)
     command = "echo === && echo --include=*.none"
     done = subprocess.run([sys.executable, "-I", str(program), "30", SHELL, command], cwd=tmp_path, capture_output=True, text=True, timeout=60,
                           check=False)
@@ -142,3 +143,28 @@ console.log(JSON.stringify([
     told = ["came back" in each for each in seen]
     assert told == [False, True, True, False, False], seen
     assert "3 times" in json.loads(seen[2])[-1]["text"], seen
+
+
+def test_looking_at_a_test_job_that_has_not_ended_is_never_called_nothing_new(tmp_path):
+    said, _record = heard_by(tmp_path, {})
+    (tmp_path / "polls.mjs").write_text(opencode.plugin({"hook": said, "root": str(tmp_path)}))
+    seen = node_runs(tmp_path, """
+const {hooks} = await load("./polls.mjs"), before = hooks["tool.execute.before"], after = hooks["tool.execute.after"];
+let n = 0;
+const ran = (command, content) => {
+  const id = "c" + (++n), event = {id, tool: "shell", input: {command}, status: "completed", result: {content}};
+  before(event); after(event);
+  return JSON.stringify(event.result.content).includes("came back");
+};
+const job = "20261128-141024-d92b", running = job + "  running    all tests/test_a.py  owner -", queued = job + "  queued     all tests/test_a.py";
+const ended = job + "  done  all tests/test_a.py  exit 1";
+console.log(JSON.stringify([
+  ran("scripts/test wait " + job + " --timeout 500", running), ran("scripts/test wait " + job + " --timeout 500", running),
+  ran("scripts/test status " + job, queued), ran("scripts/test status " + job, queued),
+  ran("sleep 60; scripts/test status", queued), ran("sleep 60; scripts/test status", queued),
+  ran("cd /tmp/copy && scripts/test wait " + job, [{type: "text", text: "log\\n" + running}]),
+  ran("cd /tmp/copy && scripts/test wait " + job, [{type: "text", text: "log\\n" + running}]),
+  ran("scripts/test status " + job, ended), ran("scripts/test status " + job, ended),
+  ran("grep running jobs.txt", running), ran("grep running jobs.txt", running)]));
+""")
+    assert seen == [False] * 9 + [True, False, True], seen

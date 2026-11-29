@@ -1,9 +1,9 @@
 """What the card runner settles for itself once a card's delegate has ended: that its commit changes only what the card allows (`outside`), and
-that the card's check passes on that commit, run by this process in a confinement of its own (`rerun`). Nothing the delegate's record says counts
-for either.
+that the card's check passes on that commit, run again by this process (`rerun`). Nothing the delegate's record says counts for either.
 
-The runner of the check is the base commit's: a commit that changes it, or anything else that judges a card (`cards.guarded`), is outside what
-any card allows and is never run.
+The check runs as the delegate's shell does, as this account with no sandbox, in a checkout of the commit in a folder of its own, and what it leaves
+running is ended with it: the processes it started and no other. The runner of the check is the base commit's: a commit that changes it, or anything
+else that judges a card (`cards.guarded`), is outside what any card allows and is never run.
 """
 
 from __future__ import annotations
@@ -14,24 +14,21 @@ import os
 import shutil
 import subprocess
 import tempfile
-import threading
 from pathlib import Path
 
 from poolhouse import (
     cards,
-    coding_policy,
     delegate_candidate,
-    delegate_confined,
+    delegate_passes,
     delegate_record,
-    harnessing,
-    isolation,
+    platform,
 )
 from poolhouse.errors import Denied
+from poolhouse.isolation.environment import SHELL, SHELL_MAX_S
+from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["outside", "rerun"]
 
-NO_MODEL = "http://127.0.0.1:1"
-"""The upstream of the confinement's model bridge: a privileged port nothing serves, so a check reaches no model."""
 SAID = 300
 """The characters of a failed check's own last words that are repeated."""
 FAILED = (Denied, OSError, RuntimeError, ValueError)
@@ -89,52 +86,44 @@ def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
     return f"it changed what its card does not allow: {delegate_record.cleaned(', '.join(extra), SAID)}" if extra else ""
 
 
-def _refused(_name: str, _arguments: object) -> str:
-    return "a card's check has no way to anyone"
+def _end(process: subprocess.Popen[bytes]) -> None:
+    """End what ``process`` started and nothing else: its tree while it runs, then what is left of its own process group."""
+    if process.poll() is None:
+        kill_process_tree(process.pid, grace_s=2)
+    if not platform.is_windows():
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            platform.terminate_process_group(process, force=True)
+    process.wait()
 
 
-def _boxed(tree: Path, check: str, name: str, log: Path) -> str:
-    """Why ``check`` does not pass in a confinement over ``tree``, as a delegate's shell would run it, publishing nothing."""
-    grants = isolation.decide_launch(isolation.Arguments(), project=str(tree)).grants
-    shell = delegate_confined.SHELL
-    plan = isolation.Plan("opencode", shell, str(tree), coding_policy.Policy(coding_policy.GUARDED), NO_MODEL,
-                          isolation.Lease.of("no-model", harnessing.MIN_WINDOW, 1), "", f"{name}.check",
-                          lambda _stage: lambda _event, _payload: {}, _refused,
-                          lambda _context: isolation.Rendering((shell, "-c", check)), isolation.Notice(None, "", 0), grants)
-    box = isolation.prepare(plan)
-    try:
-        delegate_confined.held(box)   # never released: nothing of the check's run is published
-        with log.open("wb") as out:
-            # a pipe, as a delegate's shell has: a command may ask what its output is, which the box refuses of a file outside it
-            process = box.popen(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            copying = threading.Thread(target=shutil.copyfileobj, args=(process.stdout, out), daemon=True)
-            copying.start()
-            try:
-                status = process.wait(timeout=delegate_confined.SHELL_MAX_S)
-            except subprocess.TimeoutExpired:
-                return f"its check did not end within {delegate_confined.SHELL_MAX_S:.0f}s on the committed tree"
-            finally:
-                box.end_processes()   # nothing the check left running holds the pipe, so the copy ends
-                copying.join(delegate_confined.NO_PROGRESS_S)
-        passed = box.passed()
-    finally:
-        box.close(publish=False)
-    if not status and not passed:
+def _run(tree: Path, check: str, name: str, log: Path) -> str:
+    """Why ``check`` does not pass in the folder ``tree``, run as the shell of delegate ``name`` runs a command."""
+    shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
+    with log.open("wb") as out:
+        process = subprocess.Popen([shell, "-c", check], cwd=tree, env={**delegate_passes.shell_environment(name), "PWD": str(tree)},
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **platform.process_group_kwargs())
+        try:
+            status = process.wait(timeout=SHELL_MAX_S)
+        except subprocess.TimeoutExpired:
+            return f"its check did not end within {SHELL_MAX_S:.0f}s on the committed tree"
+        finally:
+            _end(process)
+    if not status:
         return ""
     lines = [line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
-    said = delegate_record.cleaned(passed or " | ".join(lines[-3:])[-SAID:], SAID)
+    said = delegate_record.cleaned(" | ".join(lines[-3:])[-SAID:], SAID)
     return f"its check does not pass on the committed tree (exit {status}): {said}"
 
 
 def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> str:
     """Why ``card``'s check does not pass on ``commit``, the work of delegate ``name``: it is checked out in a folder of its own and the check is
-    run there by this process, in a confinement, with what it prints kept in ``log``. Empty when it exits 0."""
+    run there by this process, with what it prints kept in ``log``. Empty when it exits 0."""
     try:
         with tempfile.TemporaryDirectory(prefix="poolhouse-card-check-") as held:
             tree = Path(os.path.realpath(held)) / "tree"
             delegate_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
-                return _boxed(tree, card.check, name, log)
+                return _run(tree, card.check, name, log)
             finally:
                 with contextlib.suppress(OSError, ValueError):
                     delegate_candidate.git(root, "worktree", "remove", "--force", str(tree))

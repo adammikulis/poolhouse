@@ -27,6 +27,7 @@ from typing import Any
 
 from poolhouse import (
     coding_policy,
+    delegate_testrun,
     harness_js,
     harnessing,
     inplace,
@@ -55,7 +56,7 @@ PLUGIN = "bin/poolhouse-plugin"
 reads its `ENTRY`. It lies under ``bin``, which the box holds read-only as a whole, so a run cannot put a second entry beside ours."""
 ENTRY = "index.js"
 BRIEF = "poolhouse-brief.md"
-UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged; nothing more it changed is published"
+UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged"
 
 
 COMPACTION = {"background": False}
@@ -112,12 +113,15 @@ def plugin(settings: dict[str, Any]) -> str:
     """OpenCode plugin applying poolhouse's tool classifier. ``settings["hook"]`` is the client command that asks the parent; a tool call it
     refuses, or cannot ask about, throws, which OpenCode returns to the model as the tool's error. It tells the parent it is loaded before the first
     request to the model, and adds to a tool's result what the lead sent and, when the same call (a separator echoed or a count of lines asked aside)
-    brings back what it already brought back in the session, that it did: a model whose older results were summarised away runs them again. Where the settings give them: ``tools`` are the only tools offered to the
+    brings back what it already brought back in the session, that it did: a model whose older results were summarised away runs them again. A look at
+    a test job that has not ended (`delegate_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
     model; ``fixed`` lists ``[text, replacement]``, each text taken out of the system prompt and the tools' descriptions, so every run starts with the same
     prompt. Both shape a step's request and a compaction's alike (this release asks each through a hook of its own), so a summary is asked with the
     prompt the server has already read; ``shell`` (``argv`` of a program that ends a command at its timeout, the ``program`` it runs the command with, and the ``default`` and
     ``most`` seconds) is what every shell command runs under, never in the background."""
-    return harness_js.prelude(settings) + r'''const fileTools = ["read", "edit", "write"];
+    polls = (f"const jobAsked = new RegExp({json.dumps(delegate_testrun.JOB_COMMAND.pattern)});\n"
+             f"const jobGoing = new RegExp({json.dumps(delegate_testrun.RUNNING.pattern)}, \"m\");\n")
+    return harness_js.prelude(settings) + polls + r'''const fileTools = ["read", "edit", "write"];
 const quoted = (word) => "'" + String(word).replaceAll("'", "'\\''") + "'";
 const stable = (text) => (cfg.fixed || []).reduce((out, [from, to]) => out.replaceAll(from, to), text);
 function bounded(input) {
@@ -142,12 +146,18 @@ function asked(event) {
     .replace(/\s*(;|&&)\s*echo [\w=-]+(?=\s*(;|&&|$))/g, "").replace(/(-[ABC] |head -n? ?-?)\d+/g, "$1N").trim();
   return JSON.stringify([event.tool, input]);
 }
+function polling(command, shown) {
+  const verb = jobAsked.exec(command)?.[1];
+  return (verb === "wait" || verb === "status") && jobGoing.test(shown);
+}
 function again(event) {
-  const key = asking.get(event.id);
+  const [key, command] = asking.get(event.id) || [];
   asking.delete(event.id);
   if (key === undefined) return "";
   const held = event.status === "error" ? event.error?.message : event.result?.content ?? event.result?.output ?? event.result;
-  const shown = typeof held === "string" ? held : JSON.stringify(held ?? "");
+  const text = Array.isArray(held) ? held.map((part) => typeof part?.text === "string" ? part.text : JSON.stringify(part)).join("\n") : held;
+  const shown = typeof text === "string" ? text : JSON.stringify(text ?? "");
+  if (polling(command, shown)) return "";
   const mark = key + "\0" + shown.split("\n").filter((line) => !marks.test(line)).join("\n").trim();
   const times = (came.get(mark) || 0) + 1;
   came.set(mark, times);
@@ -155,7 +165,7 @@ function again(event) {
     " times in this session. Nothing new is in it: use what it showed and go on.";
 }
 function before(event) {
-  asking.set(event.id, asked(event));
+  asking.set(event.id, [asked(event), event.tool === "shell" ? String(event.input?.command || "") : ""]);
   const input = event.input && typeof event.input === "object" ? event.input : {};
   const args = {...input};
   if (fileTools.includes(event.tool) && args.path && !args.file_path) args.file_path = args.path;

@@ -37,7 +37,7 @@ __all__ = ["REPEATS", "Circles", "Model", "answers", "broke", "carried_on", "car
            "keeps", "stuck", "waited"]
 
 STALLED = "showed no progress"
-"""The words of the launcher's own end of a run that went silent (`delegate_confined.follow`)."""
+"""The words of the launcher's own end of a run that went silent (`delegate_stream.follow`)."""
 CIRCLING = "went in circles"
 """The words of its end of a run whose tool calls go round (`Circles`)."""
 REPEATS = 8
@@ -152,8 +152,8 @@ def hold(held: Path, data: Path, ran: delegate_review.Ran, say: Callable[[str], 
 
 
 _HELD: dict[str, str] = {}
-"""The digest of each conversation `hold` kept, by its folder: a test the work runs outside its box can write that folder, so a conversation is
-taken up only as it was held (`intact`)."""
+"""The digest of each conversation `hold` kept, by its folder: a program the work runs can write that folder, so a conversation is taken up only
+as it was held (`intact`)."""
 
 
 def _digest(folder: Path) -> str:
@@ -206,7 +206,7 @@ class Model:
 
     def again(self) -> None:
         """Give the lease up and take the model again: a server that is up is taken as it stands, else one is started, which a session card's
-        delegate never does (`delegate_confined.leased`)."""
+        delegate never does (`delegate_passes.leased`)."""
         self.__exit__(None, None, None)
         self.__enter__()
 
@@ -250,7 +250,7 @@ def carry_conversation(source: Path, into: Path) -> bool:
 
 def _not_taken_up(ran: delegate_review.Ran) -> bool:
     """Whether a continuation that ran no step shows that the harness cannot take the conversation up, so the next starts a new one: the harness
-    itself failed (`broke`). An error of the model's (the harness's `provider.` errors: busy, gone) and a box that could not be made say nothing
+    itself failed (`broke`). An error of the model's (the harness's `provider.` errors: busy, gone) and a pass that could not be started say nothing
     of the conversation, which the next attempt takes up again."""
     return ran.broke.startswith(HARNESS_FAILED) and not ran.answer.spent.subtype.startswith("provider.")
 

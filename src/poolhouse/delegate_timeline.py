@@ -1,5 +1,5 @@
-"""A delegate's record as lines a terminal or a lead reads (``poolhouse-delegate follow``). What a box said is printed inside a fence, as data: a
-line of the launcher's begins with the time, and each line of a message or of output begins with ``|``."""
+"""A delegate's record as lines a terminal or a lead reads (``poolhouse-delegate follow``). What a delegate said is printed inside a fence, as data:
+a line of the runner's begins with the time, and each line of a message or of output begins with ``|``."""
 
 from __future__ import annotations
 
@@ -46,8 +46,6 @@ def _said(event: Mapping[str, Any]) -> tuple[str, list[str]]:
         return f"state {event.get('state')}" + (f": {_line(event.get('detail'))}" if event.get("detail") else ""), []
     if kind == "model":
         return f"model leased: {event.get('file')} as {event.get('alias')}, window {event.get('window')}", []
-    if kind == "preflight":
-        return ("preflight passed" if event.get("ok") else "preflight FAILED"), _quoted(event.get("lacks") or event.get("untested"))
     if kind == "attempt":
         return (f"restart: {named}" if event.get("attempt") else f"started: {named}"), []
     if kind == "step":

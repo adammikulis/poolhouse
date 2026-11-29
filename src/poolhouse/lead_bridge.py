@@ -70,11 +70,12 @@ class Bridge:
     """The agent's two ways to its lead, over the agent's own session: it holds no token and names no recipient. One cursor over the agent's inbox
     serves what a question waits for (`ask`) and what the lead sends besides (`news`), so each message of the lead is given to the agent once."""
 
-    def __init__(self, session: Session, lead: str, name: str, mark: Callable[[str, str], None] = lambda state, detail="": None) -> None:
+    def __init__(self, session: Session, lead: str, name: str, mark: Callable[[str, str], None] = lambda state, detail="": None,
+                 cursor: Mapping[str, int] | None = None) -> None:
         self.session, self.lead, self.name, self.mark = session, lead, name, mark
         self._inbox = threading.Lock()
         """Held while the inbox is read and what was read is shared out: calls overlap, since the session bridge answers each connection in a thread."""
-        self._cursor: dict[str, int] = {}
+        self._cursor: dict[str, int] = dict(cursor or {})
         self._news: list[str] = []
         self._waiting: list[list[str]] = []
         """What each question that waits was answered so far, the oldest question first."""
@@ -111,6 +112,11 @@ class Bridge:
         before = len(self._waiting)
         self._waiting = [each for each in self._waiting if each is not answer]   # by identity: two unanswered questions compare equal
         return len(self._waiting) < before
+
+    @property
+    def cursor(self) -> dict[str, int]:
+        """Where the inbox was read to, which a later bridge of the same agent goes on from."""
+        return dict(self._cursor)
 
     @property
     def asking(self) -> bool:

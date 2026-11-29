@@ -1405,11 +1405,11 @@ tests = ["tests/test_node_binary_build.py::test_a_hostile_source_path_reaches_ca
 note = "cargo starts with a fixed argument list; a source path with shell punctuation or a leading dash is only the working directory"
 
 [[group]]
-match = ["spawn:delegate.py:_folder"]
+match = ["spawn:cards_check.py:_run"]
 status = "covered"
 count = 1
-tests = ["tests/test_redteam_delegate_folder.py::test_a_hostile_folder_and_temporary_folder_reach_git_as_one_argument_and_a_link_is_not_followed"]
-note = "git init gets the scratch folder as one argument with no shell; the source folder is copied with its links as links, so nothing outside it is read into the copy"
+tests = ["tests/test_delegate_cards.py::test_the_cards_check_runs_as_this_account_and_ends_only_the_processes_it_started"]
+note = "a card's check line runs in the system shell, as its delegate's shell runs a command (no sandbox, by the owner's order), with no key in its environment, a time limit and only its own processes ended; the card is one a reviewed pull request or a lead's release recorded"
 
 [[group]]
 match = ["spawn:device_host.py:*"]

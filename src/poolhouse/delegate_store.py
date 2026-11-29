@@ -45,8 +45,6 @@ class Delegate:
     started: float = field(default_factory=time.time)
     permissions: str = ""
     """The tier the lead chose: `read-only`, `guarded` or `yolo`."""
-    sandboxed: bool = True
-    """Whether this computer sandboxes it; without a sandbox it works on the folder itself under its tier's rules."""
     kind: str = ""
     """The kind of task, as the lead named it; empty in a record made before there were kinds."""
     review_rounds: int | None = 0
@@ -62,7 +60,7 @@ class Delegate:
     card: str = ""
     """The session card it works (`poolhouse.cards`); empty for a delegate of no card."""
     memory: bool = False
-    """Whether it has its project's memory: the `recall` and `remember` tools of a sandboxed one (`delegate_memory`)."""
+    """Whether it has its project's memory: the `recall` and `remember` tools (`delegate_memory`)."""
     recalled: str = ""
     """What its project's memory said at its start, fenced as data and part of its first message; empty when nothing matched."""
 

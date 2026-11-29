@@ -1,4 +1,4 @@
-"""The grading record of delegated work, and the self-check on a computer with no sandbox.
+"""The grading record of delegated work, and the self-check of work in the folder itself.
 
 PLUMBING ONLY: no model is served and no OpenCode runs. The board, the store and git are real. `converse` is replaced by a function that says in
 every word it returns that it is `[CANNED RESPONSE, NOT A MODEL]`, or a marked script stands in OpenCode's place; no verdict here is a model's.
@@ -20,8 +20,9 @@ from delegate_kit import agent_names, said, started
 
 from poolhouse import (
     delegate,
-    delegate_confined,
     delegate_grade,
+    delegate_passes,
+    delegate_resume,
     delegate_review,
     delegate_run,
     delegate_store as store,
@@ -29,10 +30,8 @@ from poolhouse import (
     lead_bridge,
 )
 from tests import isolation_kit as kit
-from tests.sandbox_kit import AbsentBackend
 
-pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
-CAPABILITY = sys.modules["poolhouse.isolation.capability"]
+pytest_plugins = ["node_kit", "delegate_kit"]
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 
 
@@ -71,7 +70,7 @@ def test_every_run_keeps_what_was_asked_where_it_started_and_how_it_came_out_and
     run = held["run"]
     assert (run["task"], run["kind"], run["permissions"], run["commit"], run["state"], run["review_rounds"], run.get("resumes", 3)) \
         == ("read it", "search", "read-only", commit, "done", None, 3), run
-    assert run["tokens"]["input_tokens"] == 30 and run["seconds"] >= 0 and run["publication"]["applied"] == [] and run["review"]["accepted"]
+    assert run["tokens"]["input_tokens"] == 30 and run["seconds"] >= 0 and run["publication"]["refused_writes"] == [] and run["review"]["accepted"]
     start = run["start"]
     assert start["commit"] == commit and sorted(start["changed"]) == ["new.py", "source.py"] and start["left_out"] == [".env"], start
     assert (Path(start["files"]) / "source.py").read_text() == "changed before the run\n" and not (Path(start["files"]) / ".env").exists()
@@ -183,12 +182,10 @@ line("step_finish", reason="stop", tokens={{"input": 1, "output": 1}})
 '''
 
 
-def test_with_no_sandbox_a_review_reads_a_copy_and_rejected_changes_stay_in_the_folder_with_a_patch(lead_node, detached, tmp_path, monkeypatch):
+def test_a_review_reads_a_copy_and_rejected_changes_stay_in_the_folder_with_a_patch(lead_node, detached, tmp_path, monkeypatch):
     node, lead, project = lead_node
     project = project.resolve()
     (project / "AGENTS.md").write_text("the project's own\n")
-    monkeypatch.setattr(CAPABILITY, "_family", lambda: "win32")
-    kit.without_a_sandbox(monkeypatch, AbsentBackend)
     script = tmp_path / "release" / "opencode"
     script.parent.mkdir()
     script.write_text(STAND_IN.format(python=os.path.realpath(sys.executable), project=str(project)))
@@ -198,9 +195,9 @@ def test_with_no_sandbox_a_review_reads_a_copy_and_rejected_changes_stay_in_the_
     def leased(_model, _say):
         yield "http://127.0.0.1:9", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
-    monkeypatch.setattr(delegate_confined, "leased", leased)
-    monkeypatch.setattr(delegate_run.delegate_unboxed.harnessing, "binary_for", lambda _name, **_: str(script))
-    monkeypatch.setattr(delegate_confined.claude, "alias_of", lambda _url, _model: kit.MODEL)
+    monkeypatch.setattr(delegate_passes, "leased", leased)
+    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: str(script))
+    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     before = signal.getsignal(signal.SIGTERM)
@@ -214,7 +211,7 @@ def test_with_no_sandbox_a_review_reads_a_copy_and_rejected_changes_stay_in_the_
     assert row["state"] == "rejected", (row, store.log_file(name).read_text())
     [found] = row["review"]["findings"]
     assert found["evidence"] == "folder-is-project=False made=x = 1 instructed=the project's own tools=read,glob,grep diff=True", found
-    assert (project / "made.py").read_text() == "x = 1\n", "with no sandbox the change is in the folder at once"
+    assert (project / "made.py").read_text() == "x = 1\n", "the change is in the folder at once"
     patch = store.folder(name) / "rejected.patch"
     assert "+x = 1" in patch.read_text() and str(patch) in row["detail"] and "cannot" not in row["error"]
     assert "the changes are in the folder itself" in row["detail"], row["detail"]

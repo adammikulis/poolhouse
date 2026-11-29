@@ -10829,6 +10829,18 @@
    "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
   },
   {
+   "id": "spawn:cards_check.py:_run",
+   "kind": "spawn",
+   "source": "cards_check.py:_run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_delegate_cards.py::test_the_cards_check_runs_as_this_account_and_ends_only_the_processes_it_started"
+   ],
+   "note": "a card's check line runs in the system shell, as its delegate's shell runs a command (no sandbox, by the owner's order), with no key in its environment, a time limit and only its own processes ended; the card is one a reviewed pull request or a lead's release recorded"
+  },
+  {
    "id": "spawn:cards_keep.py:code",
    "kind": "spawn",
    "source": "cards_keep.py:code",
@@ -10918,18 +10930,6 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate.py:_folder",
-   "kind": "spawn",
-   "source": "delegate.py:_folder",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_delegate_folder.py::test_a_hostile_folder_and_temporary_folder_reach_git_as_one_argument_and_a_link_is_not_followed"
-   ],
-   "note": "git init gets the scratch folder as one argument with no shell; the source folder is copied with its links as links, so nothing outside it is read into the copy"
   },
   {
    "id": "spawn:delegate_candidate.py:git",

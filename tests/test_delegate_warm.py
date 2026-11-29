@@ -14,7 +14,7 @@ import pytest
 
 from poolhouse import (
     delegate,
-    delegate_confined,
+    delegate_passes,
     delegate_store as store,
     harness,
     harnessing,
@@ -45,17 +45,17 @@ def test_the_attribution_line_that_changes_every_request_is_turned_off():
 @pytest.mark.parametrize("edit", [False, True])
 def test_two_delegates_of_one_lead_start_from_the_same_system_prompt_and_differ_in_the_message(edit):
     one, two = a_delegate("claude-aaaaaa", edit=edit), a_delegate("claude-bbbbbb", edit=edit)
-    assert delegate_confined.brief_of(one) == delegate_confined.brief_of(two)
-    assert "claude-aaaaaa" not in delegate_confined.brief_of(one)
+    assert delegate_passes.brief_of(one) == delegate_passes.brief_of(two)
+    assert "claude-aaaaaa" not in delegate_passes.brief_of(one)
     assert one.message() != two.message() and "claude-aaaaaa" in one.message() and "read the tests" in one.message()
 
 
-def test_a_sandboxed_editing_delegate_is_told_that_git_writes_are_refused_and_who_commits():
+def test_an_editing_delegate_is_told_it_has_no_sandbox_and_one_with_a_branch_who_commits():
     here = a_delegate("claude-aaaaaa", edit=True)
-    brief = delegate_confined.brief_of(here)
-    assert "git commands that write to it (add, rm, mv and commit among them) are refused" in brief and "committed for you" not in brief
-    treed = delegate_confined.brief_of(dataclasses.replace(here, branch="delegate/claude-aaaaaa"))
-    assert "the files you change are committed for you" in treed and "claude-aaaaaa" not in treed
+    brief = delegate_passes.brief_of(here)
+    assert "with no sandbox" in brief and "committed for you" not in brief
+    treed = delegate_passes.brief_of(dataclasses.replace(here, branch="delegate/claude-aaaaaa"))
+    assert "what you change is committed for you" in treed and "claude-aaaaaa" not in treed
 
 
 def test_warm_hands_a_delegate_the_trivial_task_and_nothing_else(monkeypatch):
@@ -117,7 +117,7 @@ def test_a_server_a_delegate_started_is_up_for_the_next_one_and_a_plain_lease_st
 
 def test_a_lease_that_only_takes_a_server_already_up_starts_none(machine, tmp_path):
     model = a_model(tmp_path)
-    with pytest.raises(ValueError, match="starts none"), delegate_confined.leased(model, lambda _line: None, adopt_only=True):
+    with pytest.raises(ValueError, match="starts none"), delegate_passes.leased(model, lambda _line: None, adopt_only=True):
         pytest.fail("a server was leased")
     with pytest.raises(ServerFailed, match="starts none"), serve(model, manager=machine, context=4096, adopt_only=True):
         pytest.fail("a server was started")
@@ -142,11 +142,11 @@ def test_only_a_session_cards_delegate_leases_a_server_already_up_and_nothing_el
         raise RuntimeError("the lease was asked for")
         yield
 
-    monkeypatch.setattr(delegate_confined, "leased", leased)
+    monkeypatch.setattr(delegate_passes, "leased", leased)
     monkeypatch.setattr(harnessing, "binary_for", lambda _name, pinned=False: "/bin/true")
     for name, card in (("claude-plain1", ""), ("claude-card01", "junk-card")):
         rec = dataclasses.replace(a_delegate(name, edit=True), card=card)
         store.save(rec)
         with pytest.raises(RuntimeError, match="the lease was asked for"):
-            delegate_confined.converse(rec, None, None, lambda _line: None)
+            delegate_passes.converse(rec, None, None, lambda _line: None)
     assert asked == [{}, {"adopt_only": True}]

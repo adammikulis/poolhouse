@@ -121,7 +121,7 @@ def runner() -> cards_run.Host:
     def start(words: list[str]) -> int:
         raise AssertionError(f"no card is run here: {words}")
 
-    return cards_run.Host(start, sandbox=lambda: "", takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
+    return cards_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
                           session=lambda _release, _root: types.SimpleNamespace(name="cards-runner-1"), tell=lambda _root, _news: [],
                           model="cardmodel")
 
