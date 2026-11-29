@@ -138,8 +138,14 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
-            authorize(node, token, method, name)?;
-            node.pool_create(name, if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? }, text(p, "project")?)
+            let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
+            let holder = draft_session(node, token)?;
+            if crate::presence::person_session(node, &holder) {
+                authorize(node, token, method, name)?;
+                node.pool_create(name, policy, text(p, "project")?)
+            } else {
+                node.pool_create_device(name, policy, text(p, "project")?)
+            }
         }
         "pool_leave" => {
             authorize(node, token, method, "*")?;
