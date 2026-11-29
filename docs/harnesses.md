@@ -440,6 +440,10 @@ it is posted as the lead's session, reaches the delegate after its next tool cal
 in the run's `owner.json`; the same words inside any message are defused (`nudge_fence.clean`). A delegate process still running older code is given
 the message under its lead's line. An ended run cannot be steered.
 
+When the node retires a delegate's lead, the run goes on and leads itself (`lead_bridge.ON_YOUR_OWN`): its questions are recorded as open and not
+waited on, and the owner's message reaches it from its own folder. The next main session of the board to look at its inbox takes over every such
+run, and every ended run with committed work no one has graded, and is told in one line (`poolhouse.delegate_lead`).
+
 ### What the lead is told
 
 Besides the question a delegate asks and the message that its run ended, `poolhouse.delegate_notices` sends the lead a message, subject

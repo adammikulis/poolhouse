@@ -7,6 +7,7 @@ board. While it runs it keeps the run's record (`delegate_recorder`) and tells t
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import shutil
 import signal
@@ -140,7 +141,8 @@ def run(name: str) -> int:
                detail="\n".join(each for each in (why, row["detail"]) if each))
     say(f"{state}: {row['turns']} turn(s), {row['seconds']}s")
     _tell(bridge, state, row, "handoff" if rec.card else "status")
-    mine.revoke()
+    with contextlib.suppress(Denied):   # a run whose lead has ended was retired with it
+        mine.revoke()
     if rec.workdir != rec.source and not rec.edit:   # the empty scratch folder of one that only read and had no project
         shutil.rmtree(rec.workdir, ignore_errors=True)
     return 0 if state == "done" else 1

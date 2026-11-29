@@ -44,6 +44,7 @@ from poolhouse import (
     home,
     inplace,
     isolation,
+    lead_bridge,
     lead_mcp,
     opencode,
     opencode_install,
@@ -169,7 +170,7 @@ def brief_of(rec: store.Delegate) -> str:
     remembered = MEMORY_BRIEF.format(lead=rec.lead) if with_memory(rec) else ""
     return REQUIRED_BRIEFING.format(owner=rec.lead) + BRIEF.format(
         lead=rec.lead, tools=", ".join(tools_of(rec.edit, with_memory(rec))), work=work, folder=project if rec.source else "an empty folder",
-        did="did" if rec.edit else "found") + remembered
+        did="did" if rec.edit else "found") + remembered + lead_bridge.OWN_LEAD
 
 
 def work_pass(rec: store.Delegate) -> delegate_review.Pass:

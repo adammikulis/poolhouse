@@ -47,13 +47,21 @@ FULL = 16 * 1024 * 1024
 SPARSE = 24 * 1024 * 1024
 """The bytes past which only what says how the run went is still appended (`KEPT`)."""
 LAST = 32 * 1024 * 1024
-KEPT = ("run", "state", "attempt", "attempt_end", "test", "notice", "end", "steer", "steered")
+KEPT = ("run", "state", "attempt", "attempt_end", "test", "notice", "end", "steer", "steered", "lead", "unanswered", "note")
 SENT = "[poolhouse message {tag}]"
 """The last line of a message the owner sent from the app; seen again in what the run was handed, it shows the message was delivered."""
 SENT_TAG = re.compile(r"\[poolhouse message (owner-[0-9a-f]{12})\]")
 OWNED = "owner.json"
 """The board ids of the messages the app sent for the owner. Only the app writes it, and it alone gives a message the owner's label."""
 HEAVY = ("output", "text")
+LED = "lead.json"
+"""Who took the run over after its lead ended: ``lead``, and the run's ``session`` under it (`poolhouse.delegate_lead`)."""
+ALONE = "alone.json"
+"""What the run was last told of who leads it, so each change is told once."""
+OUTBOX = "outbox.json"
+"""The owner's messages the board could not carry, which the run's bridge hands over itself."""
+CARDS_HARNESS = "cards-runner"
+"""The harness of a card runner's own session, which leads nothing it did not start (`poolhouse.cards_keep`)."""
 PAGE_EVENTS = 500
 PAGE_BYTES = 1_000_000
 _QUOTED = re.compile(r"""(?i)(["'][\w.-]*(?:api[_-]?key|token|secret|passw(?:or)?d|passphrase|authorization)["']\s*:\s*)["'][^"'\n]{8,}["']""")

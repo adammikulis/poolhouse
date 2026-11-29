@@ -16,19 +16,20 @@ __all__ = ["steer"]
 
 
 def steer(name: str, text: str) -> str:
-    """Send the owner's ``text`` to running delegate ``name`` and keep it in its record; the tag its delivery is known by. ValueError, with the
-    reason, when the board did not take it."""
+    """Send the owner's ``text`` to running delegate ``name`` and keep it in its record; the tag its delivery is known by. It needs no live lead."""
     record = delegate_record.held(name, "record.json")
     board, lead = str(record["board"]), str(record["lead"])
     state = default_state()
     tag = f"owner-{secrets.token_hex(6)}"
-    try:
-        session = Session(Client(state), board, credentials.load(state, board, lead), lead)
-        with delegate_record.owner_lock(name):
-            sent = session.post(name, "task", f"{text}\n{delegate_record.SENT.format(tag=tag)}", subject="owner")
-            ids = delegate_record.held(name, delegate_record.OWNED).get("ids", [])
-            files.write_json(delegate_record.folder(name) / delegate_record.OWNED, {"ids": [*ids, sent["id"]]})
-    except (Denied, NodeError) as why:
-        raise ValueError(str(why)) from why
+    to = str(delegate_record.held(name, delegate_record.LED).get("session") or name)
+    with delegate_record.owner_lock(name):
+        try:
+            session = Session(Client(state), board, credentials.load(state, board, lead), lead)
+            sent = session.post(to, "task", f"{text}\n{delegate_record.SENT.format(tag=tag)}", subject="owner")
+            held, key, value = delegate_record.OWNED, "ids", sent["id"]
+        except (Denied, NodeError):   # no live lead's session can carry it: the run's bridge takes it from the run's own folder
+            held, key, value = delegate_record.OUTBOX, "messages", {"tag": tag, "text": text}
+        kept = delegate_record.held(name, held).get(key, [])
+        files.write_json(delegate_record.folder(name) / held, {key: [*kept, value]})
     delegate_record.append(name, "steer", id=tag, text=text)
     return tag

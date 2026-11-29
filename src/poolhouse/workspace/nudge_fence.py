@@ -22,7 +22,7 @@ _TAG = re.compile(r"<(\s*/?\s*)untrusted", re.I)
 _NAME = re.compile(r"[^A-Za-z0-9._/-]")
 
 
-_OWNER = re.compile(r"[\[\uff3b](?=\s*from\s+(?:your|the)\s+owner)", re.IGNORECASE)
+_OWNER = re.compile(r"[\[\uff3b](?=\s*from\s+(?:(?:your|the)\s+owner|poolhouse))", re.IGNORECASE)
 
 
 def clean(text: object) -> str:
