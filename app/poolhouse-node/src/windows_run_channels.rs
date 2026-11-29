@@ -27,25 +27,25 @@ pub struct ChannelGate {
 #[derive(Default)]
 struct GateState {
     stream: Option<Stream>,
+    accepted: bool,
 }
 impl ChannelGate {
-    /// Cancel the run. The return value says whether a channel had already
-    /// been accepted, in which case its owner must close or fence it.
+    /// Fence the accepted channel. If disconnection fails, retain the handle
+    /// and report the error so another call can retry; concurrent calls serialize.
     pub fn cancel(&self) -> io::Result<bool> {
-        let stream = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| io::Error::other("run channel state poisoned"))?;
-            self.cancelled.store(true, Ordering::Release);
-            state.stream.take()
-        };
-        if let Some(stream) = stream {
-            stream.disconnect()?;
-            Ok(true)
-        } else {
-            Ok(false)
+        self.cancel_with(Stream::disconnect)
+    }
+    fn cancel_with(&self, disconnect: impl FnOnce(&Stream) -> io::Result<()>) -> io::Result<bool> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("run channel state poisoned"))?;
+        self.cancelled.store(true, Ordering::Release);
+        if let Some(stream) = state.stream.as_ref() {
+            disconnect(stream)?;
+            state.stream.take();
         }
+        Ok(state.accepted)
     }
     fn claim(&self, stream: &Stream) -> io::Result<()> {
         let duplicate = stream.try_clone()?;
@@ -63,6 +63,7 @@ impl ChannelGate {
             ));
         }
         state.stream = Some(duplicate);
+        state.accepted = true;
         Ok(())
     }
 }
@@ -207,6 +208,49 @@ mod tests {
         let gate = ChannelGate::default();
         gate.claim(&server).unwrap();
         assert!(gate.cancel().unwrap());
+    }
+    #[test]
+    fn failed_disconnect_retains_custody_and_retries() {
+        let (_temp, server, _client) = connected();
+        let gate = ChannelGate::default();
+        gate.claim(&server).unwrap();
+        assert!(gate
+            .cancel_with(|_| Err(io::Error::other("injected disconnect failure")))
+            .is_err());
+        assert!(gate.state.lock().unwrap().stream.is_some());
+        assert!(gate.cancel().unwrap());
+        assert!(gate.cancel().unwrap());
+        assert!(gate.state.lock().unwrap().stream.is_none());
+    }
+    #[test]
+    fn concurrent_cancel_waits_for_disconnect_outcome() {
+        let (_temp, server, _client) = connected();
+        let gate = std::sync::Arc::new(ChannelGate::default());
+        gate.claim(&server).unwrap();
+        let (entered, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let (resume, resume_rx) = std::sync::mpsc::sync_channel(1);
+        let first_gate = gate.clone();
+        let first = std::thread::spawn(move || {
+            first_gate.cancel_with(|_| {
+                entered.send(()).unwrap();
+                resume_rx.recv().unwrap();
+                Err(io::Error::other("injected"))
+            })
+        });
+        entered_rx.recv().unwrap();
+        let (done, done_rx) = std::sync::mpsc::sync_channel(1);
+        let second_gate = gate.clone();
+        let second = std::thread::spawn(move || {
+            let _ = done.send(second_gate.cancel());
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        resume.send(()).unwrap();
+        assert!(first.join().unwrap().is_err());
+        assert!(done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap());
+        second.join().unwrap();
     }
     #[test]
     fn cancellation_disconnects_an_accepted_pipe_and_wakes_a_blocked_read() {
