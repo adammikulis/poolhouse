@@ -110,4 +110,4 @@ def _windows() -> bool:
         kernel.CloseHandle(token)
     if not kernel.IsProcessInJob(me, None, ctypes.byref(in_job)):
         return True
-    return bool(in_container.value) and bool(in_job.value)
+    return bool(in_container.value)   # an AppContainer is a confinement with or without a job: a missing job must not read as unconfined
