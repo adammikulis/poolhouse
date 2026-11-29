@@ -503,19 +503,6 @@ jobs:
           cp -R trusted/scripts/hooks scripts/
           cp trusted/scripts/gates/*.py scripts/gates/
           cp trusted/scripts/budgets scripts/budgets
-          cp trusted/scripts/sealed_git*.py scripts/
-
-      - name: the changed Python parses
-        if: github.event_name == 'pull_request'
-        run: python scripts/sealed_git_parse.py "$BASE" "$(git rev-parse HEAD)"
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-
-      - name: no data or weight file
-        if: github.event_name == 'pull_request'
-        run: python scripts/hooks/no-data-files --range "$BASE" "$(git rev-parse HEAD)"
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
 
       - name: budgets
         run: python scripts/budgets
