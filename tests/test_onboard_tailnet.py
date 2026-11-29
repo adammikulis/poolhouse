@@ -2,6 +2,7 @@
 over a tailnet. No Tailscale is needed: the executable is a script that prints canned output."""
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -146,14 +147,30 @@ def test_a_slow_client_times_out(fake):
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptor polling")
 def test_detection_with_high_numbered_output_fd(fake):
     fake.say(status())
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = 1120  # Leave room for the pipe and selector after opening descriptor 1100.
+    if hard != resource.RLIM_INFINITY and hard < needed:
+        pytest.skip("hard file descriptor limit cannot accommodate a descriptor above 1100")
     held = []
+    raised = soft != resource.RLIM_INFINITY and soft < needed
     try:
-        while not held or held[-1] < 1100:
-            held.append(os.open(os.devnull, os.O_RDONLY))
+        if raised:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+        try:
+            while not held or held[-1] < 1100:
+                held.append(os.open(os.devnull, os.O_RDONLY))
+        except OSError as exc:
+            if exc.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            pytest.skip(f"cannot allocate high-numbered descriptor: {exc}")
         assert tailnet.detect().up
     finally:
         for fd in held:
             os.close(fd)
+        if raised:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX detached descendants")
