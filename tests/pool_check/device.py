@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath
 
@@ -457,22 +458,48 @@ class WslHostedDevice(Device):
 
     system_name = "Linux"
 
-    def __post_init__(self) -> None:
-        made = self.driven(["mktemp", "-d", f"{WSL_TEST_PARENT}/poolhouse-check.XXXXXXXXXXXX"], {}, 120, True)
-        self.home = made.stdout.strip()
-        location = PurePosixPath(self.home)
-        if location.parent != PurePosixPath(WSL_TEST_PARENT) or not re.fullmatch(r"poolhouse-check\.[a-zA-Z0-9]{12}", location.name):
-            raise RuntimeError("WSL did not create a private test directory")
-        self.state_text = f"{self.home}/node"
-        identity = self.run([*self.interpreter(), "-c", "import os,sys; s=os.stat(sys.argv[1],follow_symlinks=False); print(f'{s.st_dev}:{s.st_ino}')", self.home])
-        self._home_identity = identity.stdout.strip()
-        if not re.fullmatch(r"[0-9]+:[0-9]+", self._home_identity):
-            raise RuntimeError("WSL test directory identity is unavailable")
+    _home_identity: str = field(init=False, default="", repr=False)
+    _pending_home: str = field(init=False, default="", repr=False)
+    _node_may_exist: bool = field(init=False, default=False, repr=False)
+    _home_lock: threading.Lock = field(init=False, default_factory=threading.Lock, repr=False)
+
+    def _ensure_home(self) -> None:
+        with self._home_lock:
+            if self.home:
+                return
+            if self._pending_home:
+                raise RuntimeError(f"WSL test directory initialization is unresolved: {self._pending_home}")
+            made = self.driven(["mktemp", "-d", f"{WSL_TEST_PARENT}/poolhouse-check.XXXXXXXXXXXX"], {}, 120, True)
+            home = made.stdout.strip()
+            location = PurePosixPath(home)
+            if location.parent != PurePosixPath(WSL_TEST_PARENT) or not re.fullmatch(r"poolhouse-check\.[a-zA-Z0-9]{12}", location.name):
+                raise RuntimeError("WSL did not create a private test directory")
+            self._pending_home = home
+            identity = self.driven([*self.interpreter(), "-c", "import os,stat,sys; s=os.stat(sys.argv[1],follow_symlinks=False); assert stat.S_ISDIR(s.st_mode); print(f'{s.st_dev}:{s.st_ino}')", home], {}, 120, True).stdout.strip()
+            if not re.fullmatch(r"[0-9]+:[0-9]+", identity):
+                raise RuntimeError("WSL test directory identity is unavailable")
+            self.home = home
+            self._pending_home = ""
+            self._home_identity = identity
+            self.state_text = f"{home}/node"
+
+    def stop_node(self) -> bool:
+        self._ensure_home()
+        done = self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "stop", self.home, self._home_identity,
+                         "expected" if self._node_may_exist else "absent"])
+        lines = done.stdout.strip().splitlines()
+        if not lines or lines[-1] not in ("0", "1"):
+            raise RuntimeError("WSL node stop returned no result")
+        stopped = lines[-1] == "1"
+        if stopped:
+            self._node_may_exist = False
+        return stopped
 
     def driver_argv(self):
         return wsl_argv(self.distro, self.checkout, [*self.interpreter(), f"{self.checkout}/tests/pool_check/driver.py"], {"PYTHONPATH": f"{self.checkout}/src"})
 
     def run(self, argv, env=None, timeout=120, check=True):
+        self._ensure_home()
         return self.driven(argv, {**(env or {}), "POOLHOUSE_HOME": self.home, "POOLHOUSE_CACHE": f"{self.home}/cache",
                                   "HOME": self.home, "XDG_CONFIG_HOME": f"{self.home}/config", "XDG_CACHE_HOME": f"{self.home}/xdg-cache",
                                   "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src"}, timeout, check)
@@ -501,7 +528,9 @@ class WslHostedDevice(Device):
         return f"{ALL_INTERFACES}:{self.port}"
 
     def start_node(self, *more):
+        self._ensure_home()
         args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
+        self._node_may_exist = True
         return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
 
     def kill_node(self):
@@ -512,21 +541,15 @@ class WslHostedDevice(Device):
     def wipe_state(self):
         if not self.stop_node():
             raise RuntimeError("WSL test node did not stop; its state was preserved")
-        script = ("import os,shutil,stat,sys\n"
-                  "fd=os.open(sys.argv[1],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)\n"
-                  "s=os.fstat(fd)\n"
-                  "if f'{s.st_dev}:{s.st_ino}' != sys.argv[2]: raise RuntimeError('WSL test directory changed')\n"
-                  "for n in os.listdir(fd):\n"
-                  " m=os.stat(n,dir_fd=fd,follow_symlinks=False)\n"
-                  " if stat.S_ISDIR(m.st_mode): shutil.rmtree(n,dir_fd=fd)\n"
-                  " else: os.unlink(n,dir_fd=fd)\n")
-        self.run([*self.interpreter(), "-c", script, self.home, self._home_identity])
+        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "clean", self.home, self._home_identity])
 
     def delete_files(self, *names):
-        self.run(["sh", "-c", f"cd {self.state_text} && rm -f {' '.join(names)}"])
+        self._ensure_home()
+        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "files", self.home, self._home_identity, *names])
 
     def delete_tree(self, name):
-        self.run(["rm", "-rf", f"{self.state_text}/{name}"])
+        self._ensure_home()
+        self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "tree", self.home, self._home_identity, name])
 
     def prepare_checkout(self):
         self.run(["sh", "-c", "git rev-parse --git-dir >/dev/null 2>&1 || git init -q ."])

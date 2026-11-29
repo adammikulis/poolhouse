@@ -215,6 +215,16 @@ def test_wsl_hosted_runs_keep_distinct_state_when_one_is_wiped(tmp_path, monkeyp
     monkeypatch.setattr(device, "WSL_TEST_PARENT", str(tmp_path))
 
     def local_driver(self, argv, env, timeout, check):
+        if len(argv) > 1 and argv[1].endswith("/tests/pool_check/wsl_clean.py"):
+            from pool_check import wsl_clean
+            monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+            try:
+                wsl_clean.clean(argv[3], argv[4])
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            except (OSError, RuntimeError) as error:
+                if check:
+                    raise subprocess.CalledProcessError(1, argv) from error
+                return subprocess.CompletedProcess(argv, 1, "", str(error))
         if argv and argv[0].endswith("/.venv/bin/python"):
             argv = [sys.executable, *argv[1:]]
         return subprocess.run(argv, env={"PATH": os.defpath, **env}, capture_output=True, text=True, timeout=timeout, check=check)
@@ -223,6 +233,9 @@ def test_wsl_hosted_runs_keep_distinct_state_when_one_is_wiped(tmp_path, monkeyp
     monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: True)
     first = WslHostedDevice(name="first", port=1)
     second = WslHostedDevice(name="second", port=2)
+    assert first.home == second.home == ""
+    first._ensure_home()
+    second._ensure_home()
     assert first.home != second.home
     assert stat.S_IMODE(Path(first.home).stat().st_mode) == 0o700
     Path(first.home, "only-first").write_text("first")
@@ -251,3 +264,98 @@ def test_wsl_driver_does_not_inherit_distribution_environment():
     driver.distro, driver.checkout, driver.home = "Ubuntu", "/root/poolhouse", "/tmp/private"
     argv = driver.driver_argv()
     assert argv[argv.index("env") + 1] == "-i"
+
+
+def test_wsl_clean_refuses_nested_mount(tmp_path, monkeypatch):
+    import os
+
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "root"
+    root.mkdir()
+    mounted = root / "mount"
+    mounted.mkdir()
+    (mounted / "unowned").write_text("preserve")
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 2 if os.fstat(fd).st_ino == mounted.stat().st_ino else 1)
+    with pytest.raises(RuntimeError, match="contains a mount"):
+        wsl_clean.clean(str(root), f"{info.st_dev}:{info.st_ino}")
+    assert (mounted / "unowned").read_text() == "preserve"
+
+
+def test_wsl_stop_keeps_directory_handle_when_path_changes(tmp_path, monkeypatch):
+    import os
+
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    root.mkdir()
+    (root / "node").mkdir()
+    (root / "node" / "marker").write_text("owned")
+    info = root.stat()
+
+    def pinned_stop(state):
+        fd = int(state.name)
+        root.rename(tmp_path / "moved")
+        root.mkdir()
+        (root / "node").mkdir()
+        (root / "node" / "marker").write_text("unrelated")
+        marker = os.open("marker", os.O_RDONLY, dir_fd=fd)
+        try:
+            assert os.read(marker, 20) == b"owned"
+        finally:
+            os.close(marker)
+        return True
+
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+    monkeypatch.setattr(wsl_clean, "stop_node", pinned_stop)
+    assert wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", [])
+    assert (root / "node" / "marker").read_text() == "unrelated"
+
+
+def test_wsl_stop_rejects_symlinked_node(tmp_path, monkeypatch):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    other = tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    (root / "node").symlink_to(other, target_is_directory=True)
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: pytest.fail("stopped another node"))
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", [])
+
+
+def test_wsl_cleanup_rejects_symlinked_node_and_preserves_other_tree(tmp_path):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    other = tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    (other / "device.json").write_text("preserve")
+    (root / "node").symlink_to(other, target_is_directory=True)
+    info = root.stat()
+    identity = f"{info.st_dev}:{info.st_ino}"
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), identity, "files", ["*.json"])
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), identity, "tree", ["device.json"])
+    assert (other / "device.json").read_text() == "preserve"
+
+
+def test_wsl_stop_preserves_missing_started_node_as_unconfirmed(tmp_path):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    root.mkdir()
+    info = root.stat()
+    identity = f"{info.st_dev}:{info.st_ino}"
+    assert wsl_clean.node_action(str(root), identity, "stop", ["absent"])
+    with pytest.raises(RuntimeError, match="stop is unconfirmed"):
+        wsl_clean.node_action(str(root), identity, "stop", ["expected"])
