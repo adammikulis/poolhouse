@@ -353,8 +353,8 @@ the grant latency of the head of the queue after a release was 17 ms with no oth
 wait is the machine's. What a run controls is how many leases it takes: a worker holds one for its bootstrap and collection, and every
 test takes one. A built wheel is stamped with the commit and the checkout it was built from, so it is not shared between checkouts.
 
-`scripts/test changed --base BRANCH` selects every test reached by the working tree, index,
-committed changes since the merge base, and untracked files. It runs those files through the
-normal owned test job; `--explain` lists the selection without running it. If a changed path
-cannot be mapped, the command stops with the path so the selection can be reviewed. It does
-not trust a shared parse cache. Without `--base`, it uses the development branch.
+`scripts/test changed --base BRANCH` checks the working tree, index, commits since the
+merge base, and untracked files. Static analysis cannot prove complete affected coverage,
+so a nonempty change falls back to the full tier through the normal owned runner and its
+scope rules. `--explain` reports the fallback without running tests. With no changes the
+command runs nothing. Without `--base`, it uses the development branch.

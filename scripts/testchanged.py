@@ -1,4 +1,4 @@
-"""Select all tests reached by a checkout's changes, without a shared parse cache."""
+"""Find checkout changes before falling back to the full test tier."""
 from pathlib import Path
 
 import affected
@@ -23,13 +23,6 @@ def changes(root: Path, base: str):
 
 
 def choice(root: Path, base: str):
-    names, gone, start = changes(root, base)
-    if not names:
-        return [], {}
-    picked = affected.select(root, names, gone, base=start, depth=None, use_memo=False)
-    if picked.unmapped:
-        raise ValueError('No complete test selection for: ' + ', '.join(sorted(picked.unmapped)))
-    files = set(picked.files)
-    if gone or any(name.endswith(('.py', '.rs')) for name in names):
-        files.update('tests/' + name for name in affected.GUARDS if (root / 'tests' / name).is_file())
-    return sorted(files), picked.why
+    """Return a full-tier fallback for changes, because static coverage is not provable."""
+    names, _, _ = changes(root, base)
+    return (None, {}) if names else ([], {})

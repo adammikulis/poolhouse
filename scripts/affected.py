@@ -295,12 +295,10 @@ def helper_dependants(step: set[str], reverse: dict[str, set[str]], seen: set[st
                     queue.append(y)
 
 
-def reach(start: set[str], reverse: dict[str, set[str]], depth: int | None) -> set[str]:
+def reach(start: set[str], reverse: dict[str, set[str]], depth: int) -> set[str]:
     """``start`` and what depends on it within ``depth`` steps; a test file ends a path and a test helper module is no step."""
     seen, frontier = set(start), set(start)
-    steps = 0
-    while frontier and (depth is None or steps < depth):
-        steps += 1
+    for _ in range(depth):
         step = {y for x in frontier for y in reverse.get(x, ()) if y not in seen}
         helper_dependants(step, reverse, seen)
         seen |= step
@@ -341,8 +339,8 @@ def package_dir_modules(rel: str, known: dict[str, str]) -> set[str]:
     return {name for name, path in known.items() if path.startswith(folder)}
 
 
-def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],  # noqa: PLR0913
-                     tests: list[str], depth: int | None = DEPTH) -> None:
+def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],
+                     tests: list[str]) -> None:
     """Select the tests that import, run or name the script ``rel``, through helpers too."""
     why, modules, shared = scripts.script_tests(rel)
     if shared:
@@ -355,19 +353,18 @@ def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, re
     names = {m for m in (module_of(x) for x in modules) if m}
     firm_names = {m for m in (module_of(x) for x in firm_modules) if m}
     for is_firm, group in ((True, firm_names), (False, names - firm_names)):
-        for dependant in sorted(reach(group, reverse, depth)):
+        for dependant in sorted(reach(group, reverse, DEPTH)):
             if dependant.startswith("tests.") and f"tests/{dependant[6:]}.py" in tests:
                 out.add(f"tests/{dependant[6:]}.py", f"{rel} -> a source module that names it", firm=is_firm)
     if not (direct or names or rel.endswith(".py")):
         out.unmap(rel, "no test imports, runs or names it, so nothing says which tests it affects")
 
 
-def users_of_deleted(root: Path, rel: str, raws: dict[str, Raw], reverse: dict[str, set[str]],  # noqa: PLR0913
-                     tests: list[str], depth: int | None = DEPTH) -> set[str]:
+def users_of_deleted(root: Path, rel: str, raws: dict[str, Raw], reverse: dict[str, set[str]], tests: list[str]) -> set[str]:
     """The test files that import a deleted module (or something below it), directly or through one module, or name its path."""
     module = module_of(rel)
     users = {m for m, raw in raws.items() if module and any(w == module or w.startswith(f"{module}.") for w in raw[0])}
-    reached = {f"tests/{d[6:]}.py" for d in reach(users, reverse, depth) if d.startswith("tests.")}
+    reached = {f"tests/{d[6:]}.py" for d in reach(users, reverse, DEPTH) if d.startswith("tests.")}
     return (reached & set(tests)) | set(mentioning(root, rel, tests))
 
 
@@ -433,8 +430,8 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
         out.add(test, because)
 
 
-def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),  # noqa: PLR0913
-           depth: int | None = DEPTH, base: str = "HEAD", *, use_memo: bool = True) -> Selection:
+def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
+           depth: int = DEPTH, base: str = "HEAD") -> Selection:
     """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
@@ -443,7 +440,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     out = Selection()
     known = index(root)
     tests = test_files(root)
-    reverse, raws = reverse_graph(root, known, memo_path(root) if use_memo else None)
+    reverse, raws = reverse_graph(root, known, memo_path(root))
     scripts = None
     for rel in changed:
         name = Path(rel).name
@@ -451,7 +448,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
         script = rel.startswith("scripts/") and not rel.startswith("scripts/gates/")
         if rel in deleted and (module or script):
             out.unmap(rel, "a deleted module: anything may have used it")
-            for test in sorted(users_of_deleted(root, rel, raws, reverse, tests, depth)):
+            for test in sorted(users_of_deleted(root, rel, raws, reverse, tests)):
                 out.add(test, f"{rel} was deleted and the test imports or names it")
         elif rel == "budgets.json":
             if rules.budgets_lowered(root, base):
@@ -472,7 +469,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
         elif script:
             if scripts is None:
                 scripts = rules.ReferenceIndex(rules.corpus(root))
-            add_script_tests(out, scripts, rel, reverse, tests, depth)
+            add_script_tests(out, scripts, rel, reverse, tests)
             if module:
                 for dependant in sorted(reach({module}, reverse, depth)):
                     if dependant.startswith("tests.") and f"tests/{dependant[6:]}.py" in tests:
