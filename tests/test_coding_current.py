@@ -97,6 +97,18 @@ def test_replaced_root_is_refused_at_harness_spawn(coding, tmp_path):
             (tmp_path, "pi", "inspect", str(project), identity))
 
 
+def test_deleting_chat_stops_its_turn_before_removing_history(coding):
+    store, conversation, _ = coding
+    manager = coding_turns.Manager(store)
+    turn = coding_turns.Turn(conversation.id, state="running")
+    called = []
+    turn.cancel = lambda: called.append(store.get(conversation.id) is not None)
+    manager.turns[conversation.id] = turn
+    assert manager.remove(conversation.id)
+    assert called == [True]
+    assert store.get(conversation.id) is None
+
+
 def test_concurrent_policy_change_cannot_cross_publication_guard(coding):
     store, conversation, expected = coding
     attempted, finished = threading.Event(), threading.Event()

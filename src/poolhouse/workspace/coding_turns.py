@@ -175,6 +175,15 @@ class Manager:
             threading.Thread(target=turn.cancel, daemon=True).start()
         return self.status(cid)
 
+    def remove(self, cid: str) -> bool:
+        """Stop an active turn before removing its conversation."""
+        with self.lock:
+            turn = self.turns.get(cid)
+            if turn and turn.state in ("starting", "running", "cancelling"):
+                turn.state = "cancelling"
+                turn.cancel()
+            return self.store.remove(cid)
+
     def _run(self, turn: Turn, conversation, prompt: str, project: str, identity: tuple[int, int] | None = None) -> None:
         settings = conversation.settings
         fingerprint = hashlib.sha256(json.dumps({"model": conversation.model, **settings}, sort_keys=True).encode()).hexdigest()[:24]
@@ -194,7 +203,7 @@ class Manager:
             turn.emit({"state": "starting"})
             harness = settings["harness"]
             if harness == "pi":
-                args = []
+                args = ["--mode", "json", "--print", prompt]
             elif harness == "codex":
                 args = ["exec", "--json", "--color", "never", "--skip-git-repo-check", "-"]
                 if turn.session:

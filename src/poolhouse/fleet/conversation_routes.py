@@ -89,7 +89,8 @@ class ConversationRoutes:
             self.send(200, found.public())
             return True
         if self.method == "DELETE":
-            store.remove(cid)
+            manager = getattr(self.ui, "coding_turns", None)
+            (manager.remove(cid) if manager else store.remove(cid))
             self.send(200, {"removed": cid})
             return True
         if self.method == "POST":

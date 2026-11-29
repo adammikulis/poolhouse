@@ -92,6 +92,8 @@ def test_a_turn_the_owner_starts_runs_on_the_project(harness, tmp_path, monkeypa
     coding_turns.Manager(chats)._run(turn, saved, "inspect the selected repository", str(project))
     [argv] = asked
     assert "--sandbox" not in (argv[:argv.index("--")] if "--" in argv else argv), (turn.error, argv)
+    if harness == "pi":
+        assert argv[-4:] == ["--mode", "json", "--print", "inspect the selected repository"]
 
 
 def test_ordinary_chat_storage_remains_available_without_native_admission(tmp_path):
