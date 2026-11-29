@@ -1,9 +1,11 @@
 """The fence of a test run the launcher makes outside a confined session's box (`isolation.test_run`): its environment and Seatbelt profile.
 
 A box cannot nest a sandbox, bind a loopback port or reach a test node, so the session's tests run outside it, fenced: no credential file or
-keychain service is read, nothing is written outside the run's own folder (its Rust build folder in it), the test broker's and the shader
-cache, no connection leaves this computer, the system is not asked to start a program outside the fence (`WAYS_OUT`) and the GPU is not refused. The environment is an allow-list
-(`PASSED`) with a home of the run's own. All else is allowed, signalling this account's processes and the other system services among it.
+keychain service is read, nothing is written outside the run's own folders (its Rust build folder among them), the test broker's, the shader
+cache, the two files of the machine-wide Seatbelt log lock and names carrying the run's tag in the shared temporary folder (`isolation.test_site`),
+no connection leaves this computer, the system is not asked to start a program outside the fence (`WAYS_OUT`) and the GPU is not refused. The
+environment is an allow-list (`PASSED`) with a home of the run's own. All else is allowed, signalling this account's processes and the other
+system services among it. ``ps``, which the system installs to run as root and so refuses to any sandbox, runs outside it (`LISTS`).
 
 macOS cannot apply a sandbox inside one, so a run is given a ``sandbox-exec`` of its own (`isolation.test_nest`): the one program the profile
 lets start outside it, which applies what it is asked for with every refusal here written after it. Tests that apply sandboxes therefore run
@@ -24,19 +26,29 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from poolhouse import home, secretpaths
-from poolhouse.isolation import test_nest, toolchain
+from poolhouse.isolation import test_nest, test_site, toolchain
 from poolhouse.sandbox import seatbelt
 from poolhouse.sandbox.confinement import NAME_FILTER
 
 __all__ = ["KEYCHAIN", "PASSED", "WAYS_OUT", "Fence", "environment", "marked", "profile", "refusals", "tag", "wrapped"]
 
+MODELS = ("HF_HOME", "HF_HUB_CACHE", "POOLHOUSE_TEST_GGUF", "POOLHOUSE_TEST_LLAMA_SERVER", "LLAMA_CPP_SERVER")
+"""The variables that say where this computer keeps the models and the server real-model tests load: a run reads them and writes none."""
 PASSED = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL", "TERM", "PYENV_ROOT", "PYENV_VERSION", "POOLHOUSE_INSTALL_AT_NEED",
-          "DEVELOPER_DIR", "SDKROOT")
-"""The launcher's variables a run is given, by name: where its programs are, its language, who it runs as, the interpreter a version manager
-picks and the developer tools the machine selected. Every other variable it is given is made here."""
+          "DEVELOPER_DIR", "SDKROOT", *MODELS)
+"""The launcher's variables a run is given, by name: where its programs and models are, its language, who it runs as, the interpreter a version
+manager picks and the developer tools the machine selected. Every other variable it is given is made here."""
 KEYCHAIN = ("com.apple.SecurityServer", "com.apple.securityd", "com.apple.securityd.xpc", "com.apple.secd", "com.apple.security.agent",
             "com.apple.security.authhost", "com.apple.security.keychain-circle", "com.apple.security.octagon")
 """The services through which a program reads or unlocks the keychain."""
+SHARED_TMP = "/private/tmp"
+LOG_LOCKS = ("/private/tmp/poolhouse-seatbelt-log.gate", "/private/tmp/poolhouse-seatbelt-log.lock")
+"""The two files every test run of the computer locks around reading the Seatbelt log (`tests/sandbox_kit.py`): taken, never read."""
+LISTS = "/bin/ps"
+"""The program that lists processes, which macOS installs to run as root: no sandbox starts it, so the fence lets it start outside, where it
+prints what any program of this account may ask."""
+HF_TOKENS = ("token", "stored_tokens")
+"""The files of a Hugging Face home that hold its token, wherever ``HF_HOME`` puts it."""
 AGENT_SOCKETS = ("/private/tmp/com.apple.launchd",)
 """Where launchd keeps the sockets of the SSH and other agents."""
 WAYS_OUT = ("appleevent-send", "job-creation", "lsopen")
@@ -50,23 +62,50 @@ TOKEN = re.compile(r"[0-9A-Za-z-]{1,128}")
 """A token of a session's runs (its launcher's process id and random digits): nothing a rule or a regular expression of one reads."""
 
 
+def remove_tagged(tag: str) -> None:
+    """Remove every name in the shared temporary folder that carries ``tag``, which a run's names alone do."""
+    if not re.fullmatch(r"r[0-9a-f]{8}", tag):
+        raise ValueError("that is no tag of a test run")
+    for each in Path(SHARED_TMP).glob(f"*{tag}*"):
+        if each.is_dir() and not each.is_symlink():
+            shutil.rmtree(each, ignore_errors=True)
+        else:
+            each.unlink(missing_ok=True)
+
+
 class Fence:
     """The folders of one run: ``root`` holds its copies, its home, its temporary folder and its Poolhouse state, and nothing else is written."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.home, self.temp, self.state = root / "home", root / "tmp", root / "state"
+        self.home, self.state, self.site = root / "home", root / "state", root / "site"
+        self.tag = f"r{secrets.token_hex(4)}"
+        """What every name this run makes in the shared temporary folder carries, which no other process's does."""
+        self._temp: Path | None = None
         self.unnested = ""
         """Why the runs have no ``sandbox-exec`` of their own, so that a test applying a sandbox fails; empty while they have one."""
         self._programs: dict[str, Path] = {}
         """The ``sandbox-exec`` built for each token, in a folder of its own that no run writes."""
-        for each in (self.home, self.temp, self.state, self.state / "cache"):
+        for each in (self.home, self.state, self.state / "cache", self.site):
             each.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (self.site / "sitecustomize.py").write_text(Path(test_site.__file__).read_text(encoding="utf-8"), encoding="utf-8")
         for place, real in toolchain.installed().items():   # read and run as from the real home; the profile writes none of them
             link = self.home / place
             link.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             if not link.exists() and not link.is_symlink():
                 link.symlink_to(real, target_is_directory=True)
+
+    @property
+    def temp(self) -> Path:
+        """The run's temporary folder: on macOS a short one in the shared temporary folder, since a Unix socket's path has a small limit and
+        tests make theirs in it; made when first asked for."""
+        if self._temp is None:
+            if sys.platform == "darwin":
+                self._temp = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"pt{os.getpid()}-{self.tag}-", dir=SHARED_TMP)))
+            else:
+                self._temp = self.root / "tmp"
+                self._temp.mkdir(exist_ok=True, mode=0o700)
+        return self._temp
 
     @property
     def slots(self) -> Path:
@@ -91,17 +130,21 @@ class Fence:
                 if any(folder.is_relative_to(each) for each in _written(self)):
                     raise OSError(f"{folder} is in a folder a run writes")
                 rules = test_nest.Rules("\n".join(refusals(self, token)), _unread(), _unwritten(self))
-                self._programs[token] = test_nest.build(folder, self.root, rules)
+                self._programs[token] = test_nest.build(folder, (self.root, self.temp), rules)
             except OSError as why:
                 shutil.rmtree(folder, ignore_errors=True)
                 self.unnested = str(why)
         return self._programs.get(token)
 
     def close(self) -> None:
-        """Remove what was built for the runs outside their own folder."""
+        """Remove what was made for the runs outside their own folder: their programs, their temporary folder and every name carrying their
+        tag in the shared temporary folder."""
         for program in self._programs.values():
             shutil.rmtree(program.parent, ignore_errors=True)
         self._programs = {}
+        if sys.platform == "darwin":
+            remove_tagged(self.tag)
+        self._temp = None
 
 
 def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
@@ -118,7 +161,9 @@ def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
                 "POOLHOUSE_HOME": str(fence.state), "POOLHOUSE_CACHE": str(fence.state / "cache"), "DEV_TEST_SLOTS_DIR": str(fence.slots),
                 "DEV_TEST_REUSE_DIR": str(fence.root / "test-reuse"),   # else beside the broker's folder, which a run does not write
                 "DEV_TEST_CARGO_DIR": str(fence.root / "cargo"), "DEV_TEST_CARGO_SEED": str(fence.cargo),
-                "PYTHONPATH": str(copy / "src"), "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_TEST_RUN": marker,
+                "PYTHONPATH": os.pathsep.join((str(fence.site), str(copy / "src"))), "PYTHONDONTWRITEBYTECODE": "1", "POOLHOUSE_TEST_RUN": marker,
+                test_site.TAG_ENV: fence.tag,
+                "CFFIXED_USER_HOME": str(fence.home),   # the home Apple's frameworks and a browser take, whatever the account's is
                 "xcrun_nocache": "1"})   # Apple's compiler shims keep a cache in the account's temporary folder, which a run does not write
     if program := fence.program(marker):
         out[test_nest.ENV] = str(program)
@@ -134,7 +179,8 @@ def _credentials() -> list[str]:
     person = home.user_home()
     state = home.home().resolve()
     found = [*(str(person / each) for each in secretpaths.HOME_DIRS), *(str(person / each) for each in secretpaths.NAMES if not each.endswith(".json")),
-             *secretpaths.ABSOLUTE, *(str(state / each) for each in secretpaths.STATE_NAMES), *toolchain.tool_credentials()]
+             *secretpaths.ABSOLUTE, *(str(state / each) for each in secretpaths.STATE_NAMES), *toolchain.tool_credentials(),
+             *(str(Path(os.environ["HF_HOME"]).expanduser() / each) for each in HF_TOKENS if os.environ.get("HF_HOME"))]
     return [os.path.realpath(each) for each in found]
 
 
@@ -159,10 +205,11 @@ def marked(pid: int, token: str) -> bool:
 
 
 def _written(fence: Fence, writes: Iterable[str] = ()) -> list[str]:
-    """The folders a run writes: its own, the test broker's, the devices, ``writes`` and, on macOS, the one where Metal keeps compiled shaders."""
+    """The folders and files a run writes: its own, the test broker's, the devices, ``writes`` and, on macOS, the one where Metal keeps
+    compiled shaders and the Seatbelt log's lock files."""
     written = [str(fence.root.resolve()), str(fence.slots), "/dev", *writes]
     if sys.platform == "darwin" and (cache := os.confstr(65538)):   # _CS_DARWIN_USER_CACHE_DIR
-        written.append(os.path.realpath(cache))
+        written += [os.path.realpath(cache), str(fence.temp), *LOG_LOCKS]
     return list(dict.fromkeys(written))
 
 
@@ -174,7 +221,7 @@ def _unread() -> str:
 def _unwritten(fence: Fence, writes: Iterable[str] = ()) -> str:
     """The filter of what a fenced run may not write."""
     allowed = " ".join(f"(require-not (subpath {json.dumps(each)}))" for each in _written(fence, writes))
-    return f"(require-all {allowed})"
+    return f'(require-all {allowed} (require-not (regex #"^{SHARED_TMP}/[^/]*{fence.tag}")))'
 
 
 def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
@@ -197,9 +244,10 @@ def refusals(fence: Fence, token: str, writes: Iterable[str] = ()) -> list[str]:
 
 
 def profile(fence: Fence, token: str, writes: Iterable[str] = (), program: Path | None = None) -> str:
-    """The Seatbelt profile of a fenced run (macOS): everything allowed but what `refusals` names, and ``program``, its ``sandbox-exec``,
-    started outside it."""
-    return "\n".join(("(version 1)", "(allow default)", *refusals(fence, token, writes), *([test_nest.rule(program)] if program else [])))
+    """The Seatbelt profile of a fenced run (macOS): everything allowed but what `refusals` names, with `LISTS` and ``program``, its
+    ``sandbox-exec``, started outside it."""
+    outside = [test_nest.rule(Path(LISTS)), *([test_nest.rule(program)] if program else [])]
+    return "\n".join(("(version 1)", "(allow default)", *refusals(fence, token, writes), *outside))
 
 
 def wrapped(argv: list[str], fence: Fence, token: str) -> list[str]:

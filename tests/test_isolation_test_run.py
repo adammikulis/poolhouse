@@ -8,6 +8,7 @@ from __future__ import annotations
 import ctypes
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,44 @@ def test_a_run_has_a_rust_build_folder_of_its_own_and_never_writes_the_accounts(
     assert list((account / "test-node").iterdir()) == []
 
 
+def test_a_run_writes_in_the_shared_temporary_folder_only_names_of_its_own_and_lists_processes(tmp_path):
+    """Tests make short folders in /tmp by name; a run's carry its tag, and nothing another process keeps there is changed. `ps`, which the
+    system starts in no sandbox, lists processes."""
+    theirs = Path(tempfile.mkdtemp(prefix="ph-theirs-", dir="/private/tmp"))
+    (theirs / "script.sh").write_text("as it was\n")
+    runner = f'''python3 - <<'EOF'
+import os, socket, subprocess, tempfile
+def tried(what):
+    try:
+        what()
+        return "done"
+    except OSError:
+        return "refused"
+made = tempfile.mkdtemp(prefix="ml", dir="/tmp")
+s = socket.socket(socket.AF_UNIX)
+deep = os.path.join(tempfile.mkdtemp(), "a-server-of-the-test")
+print("tagged", tried(lambda: s.bind(deep)), os.path.basename(made).startswith("ml" + os.environ["POOLHOUSE_TEST_TMP_TAG"]))
+print("named", tried(lambda: open(tempfile.NamedTemporaryFile(prefix="n", dir="/tmp").name + "2", "w")))
+print("theirs", tried(lambda: open("{theirs}/script.sh", "a").write("more")))
+print("new", tried(lambda: open("{theirs}/new", "w")))
+print("fixed", tried(lambda: open("/tmp/ml-a-fixed-name-{os.getpid()}", "w")))
+print("ps", subprocess.run(["/bin/ps", "-o", "pid=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip() == str(os.getpid()))
+print("folder", made)
+EOF
+'''
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        said = dict(line.split(" ", 1) for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
+        made = Path(said.pop("folder"))
+        assert said == {"tagged": "done True", "named": "done", "theirs": "refused", "new": "refused", "fixed": "refused", "ps": "True"}, said
+        assert made.is_dir()
+    finally:
+        runs.stop()
+        assert (theirs / "script.sh").read_text() == "as it was\n" and not list(theirs.glob("new"))
+        shutil.rmtree(theirs)
+    assert not made.exists() and not runs.fence.root.exists(), "what the run made there goes when the launch ends"
+
+
 def test_a_question_about_a_submitted_job_is_answered_in_the_copy_it_was_submitted_from(tmp_path):
     """`scripts/test wait JOB` and `result JOB` judge the job's files as they were at the submit, not as the stage has them by then."""
     stage = project(tmp_path, '[ "$1" = submit ] && echo 20261128-141024-d92b && exit 0\necho "$PWD $(cat a.py)"\n', **{"a.py": "before\n"})
@@ -278,6 +317,47 @@ def test_a_run_past_its_time_limit_is_ended_alone_and_leaves_the_sessions_other_
     assert gone(other)
 
 
+def test_a_run_longer_than_a_shell_command_goes_on_and_is_answered_by_its_id(tmp_path, monkeypatch):
+    """A shell command of the box is ended after its limit; a test run takes as long as it takes."""
+    monkeypatch.setattr(test_run, "FOLLOW", 1.0)
+    runner = '[ "$1" = wait ] && echo "the box runner was asked" && exit 9\necho begun\n/bin/sleep 4\necho "== 1 passed in 4.0s =="\n'
+    runs = test_run.Runs(str(project(tmp_path, runner)))
+    try:
+        first = runs(["scripts/test", "all", "tests/test_x.py"])
+        ident = runs.went[-1]
+        assert first["exit"] == test_run.STILL and f"scripts/test wait {ident}" in first["output"] and "begun" in first["output"], first
+        assert runs.ran == [], "nothing is evidence before it has ended"
+        assert runs(["scripts/test", "status", ident])["exit"] == test_run.STILL
+        asked = runs(["scripts/test", "wait", ident, "--timeout", "1"])
+        for _ in range(20):
+            if asked["exit"] != test_run.STILL:
+                break
+            asked = runs(["scripts/test", "wait", ident])
+        assert asked["exit"] == 0 and "1 passed" in asked["output"], asked
+        assert runs(["scripts/test", "result", ident])["output"] == asked["output"]
+        assert [(each.argv, each.exit) for each in runs.ran] == [(("scripts/test", "all", "tests/test_x.py"), 0)], "kept once, as it was asked"
+    finally:
+        runs.stop()
+
+
+def test_a_going_run_that_is_cancelled_ends_and_a_question_takes_no_runs_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(test_run, "FOLLOW", 1.0)
+    monkeypatch.setattr(test_run, "MOST_RUNS", 1)
+    runs = test_run.Runs(str(project(tmp_path, '[ "$1" = status ] && exit 0\necho $$\nexec /bin/sleep 120\n')))
+    try:
+        said = runs(["scripts/test", "all", "tests/test_x.py"])
+        deadline = time.monotonic() + 30
+        while not said["output"].split("ends:\n")[1].split() and time.monotonic() < deadline:
+            said = runs(["scripts/test", "wait", runs.went[-1], "--timeout", "1"])
+        pid = int(said["output"].split("ends:\n")[1].split()[0])
+        began = time.monotonic()
+        assert runs(["scripts/test", "status"])["exit"] == 0 and time.monotonic() - began < 15, "answered while the one run's turn is taken"
+        ended = runs(["scripts/test", "cancel", runs.went[-1]])
+        assert ended["exit"] != test_run.STILL and gone(pid), ended
+    finally:
+        runs.stop()
+
+
 def test_what_a_launch_that_died_left_is_ended_and_removed_by_the_next(tmp_path):
     token = a_dead_launchs_token()
     kept = left_by_a_dead_launch(token, began=time.time())
@@ -328,6 +408,34 @@ def test_a_delegates_record_takes_a_test_run_only_from_what_the_launcher_ran(tmp
     assert "1 failed" in shown and "9 passed" not in shown, shown
 
 
+def test_a_delegates_record_takes_a_run_that_went_past_its_call_when_its_answer_comes(tmp_path, monkeypatch):
+    """The first command answers nothing yet and records no result; the `wait` that gets one records the launcher's, with the files as the
+    first command found them."""
+    monkeypatch.setattr(test_run, "FOLLOW", 1.0)
+    name, command = a_run("child-going"), "python -m pytest tests/x.py"
+    runs = test_run.Runs(str(project(tmp_path, '# a box hands its command over through $POOLHOUSE_TESTS\n/bin/sleep 3\necho "== 2 passed in 3.0s =="\n')))
+    try:
+        going = delegate_recorder.of(name).of_pass(WORK)
+        going.boxed(SimpleNamespace(env={}, untested="", made=SimpleNamespace(lacks="", services=[runs])))
+        files = iter(["as-asked", "changed-since", "changed-since"])
+        going._files = lambda: next(files)
+        delegate_recorder.of(name).add("attempt", phase="work")
+        going.asked("c1", "Bash", {"command": command}, False)
+        said = runs(["scripts/test", "full", "tests/x.py"])
+        ran(delegate_confined.Stream(record=going), command, said["output"], said["exit"], "c1")
+        assert not [each for each in delegate_record.read(name)[0] if each["kind"] == "test"], "a run that goes on is no result"
+        ident = runs.went[-1]
+        asked = f"scripts/test wait {ident}"
+        time.sleep(3)   # the run has ended by the time it is asked for
+        going.asked("c2", "Bash", {"command": asked}, False)
+        answered = runs(asked.split())
+        ran(delegate_confined.Stream(record=going), asked, answered["output"], answered["exit"], "c2")
+    finally:
+        runs.stop()
+    found = [each for each in delegate_record.read(name)[0] if each["kind"] == "test"]
+    assert [(each["exit"], each["passed"], each["files"]) for each in found] == [(0, 2, "as-asked")], found
+
+
 def test_a_runs_results_and_jobs_are_kept_in_the_run_where_the_fence_lets_it_write(tmp_path, monkeypatch):
     """The project's runner keeps its results and background jobs beside the test broker's folder, which a fenced run does not write: without a
     folder of its own it ends before any test."""
@@ -364,5 +472,5 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     made = test_fence.environment(fence, tmp_path / "copy", "m")
     assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
                          "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
-                         test_run.MARKER}, sorted(made)
+                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made

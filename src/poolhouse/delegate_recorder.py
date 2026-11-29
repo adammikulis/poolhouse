@@ -141,8 +141,8 @@ class Pass:
         """The files as each test command found them, by the command."""
         self._runs: test_run.Runs | None = None
         """The launcher's own test runs for this attempt's box (`isolation.test_run`), the evidence of every test run it made."""
-        self._marks: dict[str, int] = {}
-        """How many of those runs there were when each test command was asked."""
+        self._marks: dict[str, tuple[int, int]] = {}
+        """How many of those runs there were, and how many that went past their call, when each test command was asked."""
         self._lock = threading.RLock()
 
     @_never_ends_a_run
@@ -181,7 +181,7 @@ class Pass:
                 if self.ask.phase != "review":
                     self._stamps[command] = self._stamped()
                 if self._runs is not None:
-                    self._marks[command] = len(self._runs.since(0))
+                    self._marks[command] = len(self._runs.since(0)), len(self._runs.went)
         self.recorder.add("call", tool=tool, denied=denied, **told)
         with self._lock:
             if not denied:
@@ -286,7 +286,11 @@ class Pass:
         (`isolation.test_run`); else what the line printed, when that is its tests' own (`_own`). A line naming a test entry point that hands
         every run to the launcher, which made none, records none."""
         mark = self._marks.pop(command, None)
-        made = self._runs.since(mark) if self._runs is not None and mark is not None else []
+        made = self._runs.since(mark[0]) if self._runs is not None and mark is not None else []
+        if not made and mark is not None and (gone := self._runs.went[mark[1]:]):
+            with self.recorder.lock:   # the run goes on past this call: its answer later is of the files as they are now
+                self.recorder.submitted[gone[-1]] = self._stamps.pop(command, "")
+            return
         if made:
             output, exit_status = made[-1].output, made[-1].exit
         elif mark is not None and self._runs.forwards and test_run.ENTRY in command:

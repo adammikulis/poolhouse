@@ -48,13 +48,15 @@ def _array(name: str, value: str) -> str:
     return f"static const char {name}[] = {{{', '.join(str(byte - 256 if byte > 127 else byte) for byte in value.encode())}, 0}};\n"
 
 
-def build(folder: Path, root: Path, rules: Rules, *, flags: tuple[str, ...] = ()) -> Path:
-    """Compile the program into ``folder``: ``root`` is the run's folder, where it reads a profile file from, and ``rules`` the fence. It is
+def build(folder: Path, readable: tuple[Path, Path], rules: Rules, *, flags: tuple[str, ...] = ()) -> Path:
+    """Compile the program into ``folder``: ``readable`` are the run's folder and its temporary one, where it reads a profile file from, and
+    ``rules`` the fence. It is
     signed with the hardened runtime, so no environment variable puts code into it and no process of this account attaches to it. Raises
     `OSError` where it cannot be made, naming what the compiler said."""
     folder = Path(os.path.realpath(folder))
     program, header = folder / NAME, folder / "rules.h"
-    header.write_text("".join(_array(name, value) for name, value in (("SELF", str(program)), ("ROOT", os.path.realpath(root)),
+    root, temporary = (os.path.realpath(each) for each in readable)
+    header.write_text("".join(_array(name, value) for name, value in (("SELF", str(program)), ("ROOT", root), ("TEMP", temporary),
                                                                      ("FOLDER", str(folder)), ("FENCE", rules.after),
                                                                      ("READS", rules.reads), ("WRITES", rules.writes))), encoding="ascii")
     for argv in ([COMPILER, "-O1", "-Wall", "-Wextra", *flags, "-include", str(header), "-o", str(program), str(SOURCE)],

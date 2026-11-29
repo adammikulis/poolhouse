@@ -64,7 +64,7 @@ def test_a_sandbox_applied_inside_a_fenced_run_works_and_keeps_every_refusal_of_
                "s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen()\n" + tried("socket.create_connection(s.getsockname(), timeout=2)"))
     said = inside(tmp_path, [
         ("own", ALL, tried("open(os.environ['TMPDIR'] + '/mine', 'w').write('x')").replace("try:", "import os\ntry:")),
-        ("denied by the test", ALL + '(deny file-write* (subpath "/private/var"))',
+        ("denied by the test", ALL + '(deny file-write* (subpath "/private/tmp"))',
          tried("open(os.environ['TMPDIR'] + '/theirs', 'w').write('x')").replace("try:", "import os\ntry:")),
         ("outside", ALL, tried(f"open({str(outside / 'canary')!r}, 'w').write('x')")),
         ("key", ALL, tried(f"open({str(key)!r}).read()")),
@@ -200,7 +200,7 @@ def test_the_program_compiles_without_a_warning_into_a_folder_no_run_writes(tmp_
     folder = tmp_path / "built"
     folder.mkdir()
     rules = test_nest.Rules("(deny lsopen)", '(subpath "/x")', '(subpath "/y")')
-    program = test_nest.build(folder, tmp_path / "run", rules, flags=("-Werror",))
+    program = test_nest.build(folder, (tmp_path / "run", tmp_path / "temporary"), rules, flags=("-Werror",))
     assert program.is_file() and program.stat().st_mode & 0o222 == 0
     fence = test_fence.Fence(tmp_path / "run")
     if test_nest.outer() is None:

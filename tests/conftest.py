@@ -92,6 +92,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
+import testbox  # noqa: E402
 import testsecrets  # noqa: E402
 import testslots  # noqa: E402
 import walkbound  # noqa: E402
@@ -739,6 +740,7 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
+    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
     testsecrets.withhold_credentials()
     testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()

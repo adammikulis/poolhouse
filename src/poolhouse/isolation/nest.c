@@ -10,10 +10,11 @@
  * nothing in it can redefine `deny`, leave a comment or a string open over the fence's rules, or ask for a program to start with no sandbox,
  * but for this program itself, which applies the fence again. A rule on one operation beats a later rule on its family (checked on 26.6:
  * `(allow file-write-create ...)` outlives a later `(deny file-write* ...)`), so each file operation the profile names is refused again by
- * its own name. The paths and the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
+ * its own name. A fence may ask for two programs to start outside it, itself among them: this one, which applies it again, and `ps`, which
+ * the system installs to run as root and starts in no sandbox. The paths and the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
  *
- * Compiled with `-include rules.h`, which defines SELF (this program's path), ROOT (the folder a profile file may be read from), FOLDER (its
- * own folder), FENCE (the rules written after every profile), and READS and WRITES (the filters of its refusals to read and to write), each a
+ * Compiled with `-include rules.h`, which defines SELF (this program's path), ROOT and TEMP (the folders a profile file may be read from,
+ * the run's own and its temporary one), FOLDER (its own folder), FENCE (the rules written after every profile), and READS and WRITES (the filters of its refusals to read and to write), each a
  * char array ending in NUL.
  *
  * Outside the sandbox this program holds what its caller left it. A caller that left it an exception port would be sent its task port when it
@@ -276,8 +277,9 @@ static void argument(const struct node *node) {
     filter(node);
 }
 
-/* `(allow process-exec (literal "SELF") (with no-sandbox))`, exactly: the one rule that has a program start with no sandbox, and the
- * program is this one, which applies the fence again. It is how a fenced run inside a fenced run still applies sandboxes. */
+/* `(allow process-exec (literal PATH) (with no-sandbox))`, exactly, PATH this program's or `ps`'s: the only rules that have a program
+ * start with no sandbox. This one applies the fence again, which is how a fenced run inside a fenced run still applies sandboxes; `ps`
+ * only prints. */
 static int back_here(const struct node *form) {
     const struct node *head = form->first, *operation = head ? head->next : NULL, *where = operation ? operation->next : NULL;
     const struct node *how = where ? where->next : NULL;
@@ -286,8 +288,11 @@ static int back_here(const struct node *form) {
     if (!is(how->first, "with") || !is(how->first->next, "no-sandbox") || how->first->next->next) return 0;
     const struct node *call = where->first, *path = call ? call->next : NULL;
     if (!is(call, "literal") || !path || path->kind != STRING || path->next) return 0;
-    snprintf(quoted, sizeof quoted, "\"%s\"", SELF);
-    return strlen(quoted) == path->length && memcmp(quoted, path->text, path->length) == 0;
+    for (const char *const *program = (const char *const[]){SELF, "/bin/ps", NULL}; *program; program++) {
+        snprintf(quoted, sizeof quoted, "\"%s\"", *program);
+        if (strlen(quoted) == path->length && memcmp(quoted, path->text, path->length) == 0) return 1;
+    }
+    return 0;
 }
 
 static void form_allowed(const struct node *form) {
@@ -376,12 +381,17 @@ static char *composed(const char *profile, size_t length) {
     return out.held;
 }
 
-/* A profile file is read only from inside ROOT, whose contents the confined caller could pass as text anyway: this program reads outside
+static int within(const char *path, const char *folder) {
+    size_t length = strlen(folder);
+    return strncmp(path, folder, length) == 0 && path[length] == '/';
+}
+
+/* A profile file is read only from inside ROOT or TEMP, whose contents the confined caller could pass as text anyway: this program reads outside
  * the sandbox, and must not be a way to read what the caller cannot. */
 static char *read_profile(const char *name, size_t *length) {
     char real[PATH_MAX];
     struct stat info;
-    if (!realpath(name, real) || strncmp(real, ROOT, strlen(ROOT)) != 0 || real[strlen(ROOT)] != '/')
+    if (!realpath(name, real) || (!within(real, ROOT) && !within(real, TEMP)))
         refuse("a profile file is read only from inside the run");
     int descriptor = open(real, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK);
     if (descriptor < 0) fail("the profile file cannot be read");

@@ -6,6 +6,9 @@ under the fence's Seatbelt profile, its own home and Poolhouse state and an allo
 that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
 launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
 
+A run longer than a shell command of the box may take (`FOLLOW`) goes on: its call says so, with an id that `scripts/test wait` and `result`
+answer from the launcher, and the launcher's result is what answers them.
+
 What a run starts is followed (`sandbox.process_tree`) and carries a marker of the session's runs; the launch's end (`stop`) ends both, so a job
 `scripts/test submit` started outlives its command, for the next command's `wait`. A launch that died is swept by the next (`sweep`). Only a
 process the runs were seen to start, or one begun since they did that is positively theirs (`_marked`), is ever signalled.
@@ -25,7 +28,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +36,7 @@ import psutil
 
 from poolhouse import home as state_home, platform, procscan
 from poolhouse.isolation import test_fence
-from poolhouse.isolation.environment import TESTS as ENV
+from poolhouse.isolation.environment import SHELL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
 from poolhouse.serve import process as serve_process
 
@@ -51,7 +54,15 @@ STALLED = 10.0
 CLOCK_ROUNDING = 2.0
 """Seconds before the runs began that a start time is still read as since then, for a process table that rounds start times down."""
 MOST_RUNS = 2
-"""Runs of one session at a time; another waits for one to end."""
+"""Runs of one session at a time; another waits for one to end. A question about a job is no run."""
+FOLLOW = SHELL_MAX_S - 60.0
+"""The longest a call waits for its run before it says that the run goes on: under the longest a shell command of the box may take."""
+STILL = 75
+"""The exit status of a call whose run goes on (``EX_TEMPFAIL``)."""
+GOING = ("poolhouse: this run is still going after {waited:.0f}s, longer than a shell command here may take. It goes on outside the box; ask "
+         "for its result with:\n    scripts/test wait {ident}\n(`scripts/test cancel {ident}` ends it). Its output so far ends:\n{tail}\n")
+SO_FAR = 4000
+"""The characters of a going run's output that are shown."""
 PREFIX = "poolhouse-tests-"
 JOB_QUERIES = ("wait", "result", "status", "cancel", "subscribe")
 """The `scripts/test` commands that ask about a job by its id."""
@@ -61,6 +72,8 @@ MARKER = "POOLHOUSE_TEST_RUN"
 LIVE = "live"
 """The suffix of the file, named for a session's runs' token, that says the session is live and holds when its runs began (`sweep`)."""
 UNNESTED = "\npoolhouse: a test that applies a sandbox of its own fails in this run: {why}\n"
+SHORT = re.compile(r"pt(\d+)-(r[0-9a-f]{8})-")
+"""The name of a run's temporary folder in the shared one: its launcher's process id and its tag (`test_fence.Fence.temp`)."""
 COPY = ["/bin/cp", "-cRp"] if sys.platform == "darwin" else ["/bin/cp", "-a", "--reflink=auto"]
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 """Git as the launcher runs it on a copy: none of the copy's own settings starts a program."""
@@ -79,6 +92,22 @@ class Ran:
     size: int
     digest: str
     log: str
+
+
+@dataclass(slots=True)
+class _Going:
+    """One command as it runs: what was asked and where its output is written; once ``done``, its exit status or what failed it."""
+
+    words: tuple[str, ...]
+    began: float
+    log: Path
+    done: threading.Event = field(default_factory=threading.Event)
+    ended: float = 0.0
+    exit: int = 0
+    failed: Exception | None = None
+    tree: process_tree.Tree | None = None
+    told: bool = False
+    """Whether its result was handed to the session, and so is kept as a run that was made."""
 
 
 def command_of(argv: object) -> list[str]:
@@ -174,6 +203,9 @@ def sweep() -> None:
         owner = folder.name.removeprefix(PREFIX).split("-")[0]
         if owner.isdigit() and not psutil.pid_exists(int(owner)):
             shutil.rmtree(folder, ignore_errors=True)
+    for folder in Path(test_fence.SHARED_TMP).glob("pt[0-9]*-r*-*"):
+        if (named := SHORT.match(folder.name)) and not psutil.pid_exists(int(named[1])):
+            test_fence.remove_tagged(named[2])
     for kept in _tokens().glob(f"*.{LIVE}"):
         if kept.stem.split("-")[0].isdigit() and not psutil.pid_exists(int(kept.stem.split("-")[0])):
             with contextlib.suppress(OSError, ValueError):   # no start time to be read: nothing is positively theirs
@@ -214,6 +246,10 @@ class Runs:
         self._count = 0
         self._jobs: dict[str, Path] = {}
         """The copy each submitted test job runs in, by its id."""
+        self._followed: dict[str, _Going] = {}
+        """The runs that went past their call, by the id each was given."""
+        self.went: list[str] = []
+        """Those ids, in order: what a record notes the files of, for the answer that comes later."""
 
     def since(self, count: int) -> list[Ran]:
         """The runs made after the first ``count``."""
@@ -245,47 +281,97 @@ class Runs:
 
     def __call__(self, argv: Sequence[str]) -> Mapping[str, Any]:
         """Run ``argv`` in its copy of the stage (`_where`): its exit status, the end of what was printed, whether that end is all of it, and
-        where it is kept."""
+        where it is kept. Where it has not ended within `FOLLOW`, exit status `STILL` and the id to ask by (`_follow`); a question about such
+        an id is answered here."""
         words = command_of(list(argv))
-        with self._slots:
-            copy = self._where(words)
-            log = self.logs / f"{os.getpid()}-{copy.name}-{secrets.token_hex(4)}.log"
-            began = time.time()
-            with log.open("w+b") as out:
-                log.chmod(0o600)
-                status = self._once(words, copy, out)
-                if self.fence.unnested:
-                    out.write(UNNESTED.format(why=self.fence.unnested).encode())
-                out.flush()
-                size = out.seek(0, os.SEEK_END)
-                out.seek(0)
-                digest = hashlib.sha256(out.read()).hexdigest()
-                out.seek(max(size - OUTPUT * 4, 0))
-                text = out.read().decode("utf-8", errors="replace")
-        if words[1:2] == ["submit"] and status == 0:
+        if len(words) > 2 and words[1] in JOB_QUERIES:
             with self._lock:
-                self._jobs.update(dict.fromkeys(JOB.findall(text), copy))
-        ran = Ran(tuple(words), began, time.time(), status, text[-OUTPUT:], size, digest, str(log))
+                held = self._followed.get(words[2])
+            if held is not None:
+                return self._follow(words[2], held, words)
+        going = _Going(tuple(words), time.time(), self.logs / f"{os.getpid()}-{secrets.token_hex(8)}.log")
+        going.log.touch(mode=0o600)
+        threading.Thread(target=self._run, args=(going,), daemon=True, name="poolhouse-test-run").start()
+        if going.done.wait(FOLLOW):
+            return self._result(going)
+        ident = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"   # the form of a job's id, so that a record reads it as one
         with self._lock:
-            self.ran.append(ran)
-        return {"exit": status, "output": ran.output, "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": ran.log, "digest": digest}
+            self._followed[ident] = going
+            self.went.append(ident)
+        return self._still(ident, going)
 
-    def _once(self, words: list[str], copy: Path, out: Any) -> int:
-        """Run ``words`` in ``copy``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
+    def _follow(self, ident: str, going: _Going, words: list[str]) -> Mapping[str, Any]:
+        """``wait``, ``result``, ``status`` or ``cancel`` of a run that went past its call."""
+        if words[1] == "cancel":
+            if going.tree is not None:
+                process_tree.end(going.tree, stalled=STALLED)
+            going.done.wait(STALLED)
+        asked = words[words.index("--timeout") + 1] if "--timeout" in words[:-1] else ""
+        seconds = 0.0 if words[1] == "status" else min(float(asked), FOLLOW) if asked.replace(".", "", 1).isdigit() else FOLLOW
+        return self._result(going) if going.done.wait(seconds) else self._still(ident, going)
+
+    def _still(self, ident: str, going: _Going) -> Mapping[str, Any]:
+        with going.log.open("rb") as out:
+            out.seek(max(out.seek(0, os.SEEK_END) - SO_FAR, 0))
+            tail = out.read().decode("utf-8", errors="replace")
+        said = GOING.format(waited=time.time() - going.began, ident=ident, tail=tail)
+        return {"exit": STILL, "output": said, "whole": True, "log": str(going.log), "digest": ""}
+
+    def _result(self, going: _Going) -> Mapping[str, Any]:
+        """What the ended run ``going`` printed and how it ended, kept as a run that was made the first time it is told."""
+        if going.failed is not None:
+            raise going.failed
+        with going.log.open("rb") as out:
+            size = out.seek(0, os.SEEK_END)
+            out.seek(0)
+            digest = hashlib.file_digest(out, "sha256").hexdigest()
+            out.seek(max(size - OUTPUT * 4, 0))
+            text = out.read().decode("utf-8", errors="replace")
+        ran = Ran(going.words, going.began, going.ended, going.exit, text[-OUTPUT:], size, digest, str(going.log))
+        with self._lock:
+            if not going.told:
+                going.told = True
+                self.ran.append(ran)
+        return {"exit": ran.exit, "output": ran.output, "whole": size <= OUTPUT and len(text) <= OUTPUT, "log": ran.log, "digest": digest}
+
+    def _run(self, going: _Going) -> None:
+        """Make the run ``going`` asks for, and say in it how it ended."""
+        words = list(going.words)
+        try:
+            with contextlib.nullcontext() if words[1:2] and words[1] in JOB_QUERIES else self._slots:
+                copy = self._where(words)
+                with going.log.open("r+b") as out:
+                    going.exit = self._once(going, copy, out)
+                    if self.fence.unnested:
+                        out.seek(0, os.SEEK_END)
+                        out.write(UNNESTED.format(why=self.fence.unnested).encode())
+            if words[1:2] == ["submit"] and going.exit == 0:
+                with self._lock:
+                    self._jobs.update(dict.fromkeys(JOB.findall(going.log.read_text(encoding="utf-8", errors="replace")), copy))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, psutil.Error) as why:
+            going.failed = why if isinstance(why, OSError | ValueError | RuntimeError) else OSError(str(why))
+        finally:
+            going.ended = time.time()
+            going.done.set()
+
+    def _once(self, going: _Going, copy: Path, out: Any) -> int:
+        """Run ``going``'s command in ``copy``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
         env = test_fence.environment(self.fence, copy, self.marker)
+        words = list(going.words)
         argv = test_fence.wrapped(words, self.fence, self.marker) if sys.platform == "darwin" else words
         env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
         process = platform.start_process(argv, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
-        tree = process_tree.follow(process.pid)
+        going.tree = process_tree.follow(process.pid)
         with self._lock:
-            self._trees.append(tree)
+            self._trees.append(going.tree)
         try:
             return process.wait(timeout=MOST_SECONDS)
         except subprocess.TimeoutExpired:
-            process_tree.end(tree, stalled=STALLED)
+            process_tree.end(going.tree, stalled=STALLED)
             with contextlib.suppress(OSError):
-                platform.terminate_process_group(process, force=True)   # not waited for yet, so the group is still this pass's own
+                platform.terminate_process_group(process, force=True)   # not waited for yet, so the group is still this run's own
             process.wait()
+            out.seek(0, os.SEEK_END)
             out.write(f"\npoolhouse: the run was ended after {MOST_SECONDS:.0f}s\n".encode())
             return 124
 
