@@ -22,10 +22,10 @@ FRAME_BYTES = 65536  # same bounded native metadata line limit as codex_native.M
 FRAMES = 16  # at most 1 MiB pending metadata, matching the native hook event's TOTAL bound
 
 
-def _query(command: list[str], identifier: str) -> str:
+def _query(command: list[str], identifier: str, *, cwd: Path | None = None) -> str:
     """Ask only thread/read with includeTurns=false; never start, resume, or invoke a model."""
     replies: queue.Queue = queue.Queue(FRAMES)
-    owner = owned_process.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    owner = owned_process.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd)
     process = owner.process
     def read() -> None:
         with process.stdout:
@@ -92,9 +92,9 @@ def current(identifier: str) -> str:
     if identifier != os.environ.get("CODEX_THREAD_ID"):
         return ""
     try:
-        codex_native.record(identifier)
+        native, _ = codex_native.record(identifier)
         binary = _binary()
-        return _query([binary, "app-server", "--stdio"], identifier) if binary else ""
+        return _query([binary, "app-server", "--stdio"], identifier, cwd=native.parents[4]) if binary else ""
     except (OSError, ValueError, TypeError, queue.Empty):
         return ""
 
