@@ -39,7 +39,7 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
     try:
         with browser_owner.pages() as page:
             page.goto(f'http://127.0.0.1:{server.server_port}/')
-            asset = base64.b64encode(b'document.body.dataset.external="yes"').decode()
+            asset = base64.b64encode(b'document.body.dataset.external="yes"; window.CONFIG="harmless-test-value"').decode()
             page.evaluate('''data => {
                 const chat = {querySelector: selector => document.querySelector(selector)};
                 window.preview = new ChatPreview(chat); preview.render(data);
@@ -51,7 +51,9 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
             from playwright.sync_api import expect
             expect(frame.locator('body')).to_have_attribute('data-external', 'yes')
             expect(frame.locator('body')).to_have_attribute('data-inline', 'yes')
-            assert '/ui/secret' not in seen
+            frame.locator('body').evaluate("() => { location.href = '/leak?value=harmless-test-value' }")
+            page.wait_for_timeout(200)
+            assert '/ui/secret' not in seen and not any(path.startswith('/leak') for path in seen)
             assert page.locator('#preview-frame').get_attribute('sandbox') == 'allow-scripts'
     finally:
         server.shutdown()
