@@ -190,7 +190,7 @@ def landed_as(root: Path, card: cards.Card) -> str:
     branch = devbranch.development_branch(root)
     try:
         done = subprocess.run(["git", "-C", str(root), "show", f"refs/remotes/origin/{branch}:{cards.FOLDER}/{card.id}.toml"],
-                              capture_output=True, text=True, timeout=30, check=False)
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
     return cards.digest(done.stdout) if done.returncode == 0 else ""
