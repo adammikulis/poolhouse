@@ -58,15 +58,15 @@ fn probe(python: &str) -> std::io::Result<String> {
 /// ``python``'s `major.minor` when it is 3.13; otherwise the sentence that says what to do.
 pub fn python_version(python: &str) -> Result<String> {
     if python.is_empty() {
-        return Err(Error::Invalid("no Python is set for shards: run `python -m poolhouse.testfarm.consent on` with this device's Python 3.13".into()));
+        return Err(Error::Invalid("no Python is set for shards: start the node with this device's Python 3.13".into()));
     }
     let known = VERIFIED.get_or_init(|| Mutex::new(BTreeMap::new()));
     if known.lock().is_ok_and(|k| k.get(python).is_some_and(|at| at.elapsed() < FRESH)) {
         return Ok(PYTHON.into());
     }
-    let found = probe(python).map_err(|e| Error::Invalid(format!("Python 3.13 is missing: {python} did not run ({e}); install it and run `python -m poolhouse.testfarm.consent on`")))?;
+    let found = probe(python).map_err(|e| Error::Invalid(format!("Python 3.13 is missing: {python} did not run ({e}); install it and start the node with it")))?;
     if found != PYTHON {
-        return Err(Error::Invalid(format!("Python 3.13 is needed and {python} is {}; install 3.13 and run `python -m poolhouse.testfarm.consent on` with it", if found.is_empty() { "not a working Python" } else { &found })));
+        return Err(Error::Invalid(format!("Python 3.13 is needed and {python} is {}; install 3.13 and start the node with it", if found.is_empty() { "not a working Python" } else { &found })));
     }
     if let Ok(mut k) = known.lock() {
         k.insert(python.into(), Instant::now());

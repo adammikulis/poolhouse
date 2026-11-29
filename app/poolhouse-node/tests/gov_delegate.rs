@@ -128,6 +128,23 @@ fn a_certificate_a_person_vouched_for_stays_vouched_when_a_member_nobody_vouched
 }
 
 #[test]
+fn a_device_that_left_and_came_back_through_open_is_not_vouched_for_by_the_admit_of_its_first_stay() {
+    let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Open);
+    let (member, rejoiner) = (ident(20), ident(21));
+    put_admit(&mut g, &member, &[A]);
+    put_admit(&mut g, &rejoiner, &[A]);
+    assert_eq!(g.devices()[&rejoiner.fingerprint()].by, "join-code");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let mut leave = g.new_act("leave", json!({"fingerprint": rejoiner.fingerprint()}), wall_ms()).unwrap();
+    device_sign(&mut leave, 21);
+    take(&mut g, leave);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    device_admit(&mut g, 20, &rejoiner, "segment");
+    let back = &g.devices()[&rejoiner.fingerprint()];
+    assert_eq!((back.status, back.by.as_str()), (poolhouse_node::membership::Status::Active, "open"), "it is a member again, nobody signed for this stay");
+}
+
+#[test]
 fn a_leave_stands_against_the_admit_of_the_same_millisecond_whichever_id_sorts_first() {
     // the ids are hashes: take a member whose leave sorts before its admit, which must not decide whether it left
     let (_d, mut g, seed, admitted, leave) = (40..90u8)

@@ -6,7 +6,7 @@ import time
 
 from pool_check.device import Device
 from pool_check.report import Skip
-from pool_check.steps_tests import name_interpreter, send
+from pool_check.steps_tests import send
 from pool_check.world import SETTLE_S, World, eventually, everyone_holds
 
 
@@ -70,7 +70,6 @@ def tests_on_the_nat_device_say_what_they_need(world: World) -> str:
     nat = _pool_with_nat(world)
     mac = world.first
     nat.prepare_checkout()
-    name_interpreter(nat)
     began = time.monotonic()
     done = send(mac, nat)
     took = time.monotonic() - began

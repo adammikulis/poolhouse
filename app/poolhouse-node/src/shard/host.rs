@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::consent::{self, Consent};
+use super::consent::{self, Consent, Places};
 use super::spec::{self, Spec};
 use super::{proc, runtime};
 use crate::error::{Error, Result};
@@ -178,7 +178,7 @@ impl Shards {
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
-        let consent = consent::load_or_off(&node.dir).placed(&node.shard_places);
+        let consent = consent::load_or_off(&node.dir);
         let mut reason = String::new();
         let mut python = Value::Null;
         let allowed = consent.reaches(node, fp);
@@ -187,7 +187,7 @@ impl Shards {
         } else if !node.shard_places.boxed {
             reason = consent::UNBOXED.into();
         } else {
-            match consent.usable().and_then(|()| runtime::python_version(&consent.python)) {
+            match node.shard_places.usable().and_then(|()| runtime::python_version(&node.shard_places.python)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
@@ -247,10 +247,10 @@ impl Shards {
     }
 
     fn start(self: &Arc<Shards>, node: &mut Node, fp: &str, req: &Value) -> Result<Value> {
-        let consent = consent::load(&node.dir)?.placed(&node.shard_places);
-        consent.usable()?;
+        let places = node.shard_places.clone();
+        places.usable()?;
         let spec = spec::parse(req)?;
-        let version = runtime::python_version(&consent.python)?;
+        let version = runtime::python_version(&places.python)?;
         let by = label(req);
         let dir = {
             let mut jobs = lock(&self.jobs)?;
@@ -277,7 +277,7 @@ impl Shards {
             }
         })?;
         let lease = self.take_slots(node, &spec)?;
-        let child = match launch(&consent, &spec, &dir) {
+        let child = match launch(&places, &spec, &dir) {
             Ok(c) => c,
             Err(e) => {
                 self.give_back(node, &lease);
@@ -422,18 +422,18 @@ fn outcome(dir: &Path, code: Option<i32>, cancelled: bool) -> (Phase, Option<Val
 }
 
 /// Start the executor in a group of its own: this device's python and checkout, the job's folder.
-fn launch(consent: &Consent, spec: &Spec, dir: &Path) -> Result<std::process::Child> {
+fn launch(places: &Places, spec: &Spec, dir: &Path) -> Result<std::process::Child> {
     let job = json!({"id": spec.id, "tree_sha256": spec.tree_sha256, "tier": spec.tier, "files": spec.files, "timeout_s": spec.timeout_s});
     std::fs::write(dir.join("spec.json"), serde_json::to_vec(&job)?)?;
     let log = crate::sys::private_file(OpenOptions::new().create(true).write(true).truncate(true)).open(dir.join("executor.log"))?;
-    let mut cmd = Command::new(&consent.python);
-    cmd.args(["-E", "-c", BOOT]).arg(Path::new(&consent.repo).join("src")).arg(dir)
+    let mut cmd = Command::new(&places.python);
+    cmd.args(["-E", "-c", BOOT]).arg(Path::new(&places.repo).join("src")).arg(dir)
         .current_dir(dir).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
     for name in DROPPED {
         cmd.env_remove(name);
     }
     proc::group_command(&mut cmd);
-    cmd.spawn().map_err(|e| Error::Invalid(format!("python {} did not start: {e}", consent.python)))
+    cmd.spawn().map_err(|e| Error::Invalid(format!("python {} did not start: {e}", places.python)))
 }
 
 /// A `Map` of the fields of ``req`` that a local caller may pass on (everything but `op` and `by`).

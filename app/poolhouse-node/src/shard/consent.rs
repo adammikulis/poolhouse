@@ -3,7 +3,8 @@
 //! Being a member of the pool is the whole rule: a device takes tests from, and sends tests to, every other member that came in through a
 //! person (`Pool::vouched`), with no grant, no approval and no list. `<state>/shards.json` holds the one thing a person may change on a
 //! device: `off`, which stops the next upload and the next send at once. The file is absent on a device nobody changed: that is `on`. A file
-//! that cannot be read counts as `off`, never as `on`. Changing it is `shard_consent` on the local API, for any registered session.
+//! that cannot be read, or that is of an older shape, counts as `off`, never as `on`, and the next change replaces it. Changing it is
+//! `shard_consent` on the local API, for any registered session. The Python and checkout that run a shard are the starter's alone (`Places`).
 
 use std::path::Path;
 
@@ -50,17 +51,13 @@ impl Mode {
 #[serde(default, deny_unknown_fields)]
 pub struct Consent {
     pub mode: Mode,
-    /// A person's own interpreter for shards: absolute, and Python 3.13. Empty: the one the node was started with (`Places`).
-    pub python: String,
-    /// A person's own checkout, where the executor code comes from (never from a sender). Empty: the one the node was started with.
-    pub repo: String,
     /// Who last changed it (`board/name`) and when.
     pub by: String,
     pub at_ms: u64,
 }
 
-/// The interpreter and checkout the process that started this node named (`--shard-python`, `--shard-repo`): what runs a shard here
-/// unless a person named others. Nothing a peer sends changes them.
+/// The interpreter and checkout the process that started this node named (`--shard-python`, `--shard-repo`): what runs a shard here, and
+/// nothing else does. Neither a peer nor a session of the local API changes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     pub python: String,
@@ -87,26 +84,17 @@ pub fn load_or_off(dir: &Path) -> Consent {
     load(dir).unwrap_or_else(|_| Consent { mode: Mode::Off, ..Consent::default() })
 }
 
-impl Consent {
-    /// This consent with the starter's interpreter and checkout where a person named none.
-    pub fn placed(mut self, places: &Places) -> Consent {
-        if self.python.is_empty() {
-            self.python = places.python.clone();
-        }
-        if self.repo.is_empty() {
-            self.repo = places.repo.clone();
-        }
-        self
-    }
-
+impl Places {
     /// The reason the interpreter and checkout cannot run a shard; Ok when they can be tried.
     pub fn usable(&self) -> Result<()> {
         if self.python.is_empty() || self.repo.is_empty() {
-            return Err(Error::Invalid("this device's node was started with no Python 3.13 and checkout for shards: `python -m poolhouse.testfarm.consent on --python PATH --repo PATH` names them".into()));
+            return Err(Error::Invalid("this device's node was started with no Python 3.13 and checkout for shards: restart it from the checkout whose Python 3.13 should run them".into()));
         }
         check_places(&self.python, &self.repo)
     }
+}
 
+impl Consent {
     /// Whether this device takes the tests of ``fp`` now, and sends tests to it: this device is not opted out, and both it and ``fp`` are members a
     /// person vouched for. A device that joined under policy `open` is not, so it takes nobody's tests and sends none, whoever founded the pool it
     /// joined; and a member that was put out or left is not an active member at all.

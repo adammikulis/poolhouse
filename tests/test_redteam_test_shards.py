@@ -81,7 +81,7 @@ def test_a_path_outside_the_plain_test_files_is_refused(pool, name):
 @pytest.mark.parametrize("files", [[f"tests/test_{n}.py" for n in range(201)], ["tests/test_a.py"] * 2, "tests/test_a.py", None,
                                    [["tests/test_a.py"]], [1], {"tests/test_a.py": 1}])
 def test_a_file_list_that_is_not_a_short_list_of_distinct_names_is_refused(pool, files):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, files=files)
     refused(shards, fp, "shard_start", **request)
@@ -89,7 +89,7 @@ def test_a_file_list_that_is_not_a_short_list_of_distinct_names_is_refused(pool,
 
 
 def test_a_file_that_is_not_in_the_shipped_tree_is_refused(pool):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     data = archive([("tests/test_a.py", tarfile.REGTYPE, b"x = 1\n")])
     result = finished_with_70(shards, fp, uploaded(shards, fp, data, files=["tests/test_missing.py"]))
@@ -99,7 +99,7 @@ def test_a_file_that_is_not_in_the_shipped_tree_is_refused(pool):
 @pytest.mark.parametrize(("bad", "value"), [("id", "short"), ("id", "AB" * 16), ("id", "../" * 10 + "ab"), ("id", "g" * 32), ("id", 7),
                                             ("tree_sha256", "0" * 63), ("tree_sha256", "G" * 64), ("tree_sha256", "A" * 64), ("tree_sha256", None)])
 def test_a_malformed_id_or_digest_is_refused(pool, bad, value):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64)
     refused(shards, fp, "shard_start", **{**request, bad: value})
@@ -119,7 +119,7 @@ def test_extra_fields_are_refused_whatever_they_say(pool, field):
 
 @pytest.mark.parametrize("seconds", [0, -1, 3601, 10**9, True, "60", 1.5, None])
 def test_a_time_limit_outside_the_allowed_range_is_refused(pool, seconds):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, timeout_s=seconds)
     refused(shards, fp, "shard_start", **request)
@@ -153,7 +153,7 @@ def test_a_tree_with_anything_but_plain_shipped_files_is_refused(pool, members):
 
 
 def test_a_tree_that_inflates_past_the_limit_is_refused(pool):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     bomb = archive([("tests/test_a.py", tarfile.REGTYPE, b"\0" * (300 << 20))])
     assert len(bomb) < 1 << 20
@@ -186,7 +186,7 @@ def test_a_replayed_shard_id_is_refused_and_runs_once(pool):
 
 
 def test_a_shard_past_the_running_cap_is_refused(pool):
-    a, b, shards, tree = pool
+    a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     held = [shards.send(fp, tree, "all", ["tests/test_hang.py"], 600) for _ in range(2)]
     until("both to run", 30, lambda: shards.capability(fp)["free"] == 0)

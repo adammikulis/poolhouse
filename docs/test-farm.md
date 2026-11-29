@@ -29,15 +29,16 @@ grant, no typed yes, no accept list. The grants and the lists are deleted, not k
 The one switch is `off`, per device, in `<state>/shards.json` (absent means `on`): `python -m poolhouse.testfarm.consent off`
 stops the next upload and the next send at once, `on` takes it back, `status` shows it and the members whose tests the device takes
 now. Any registered session sets it, a person or an agent, with no approval; it is an audit entry on the pool board. A
-`shards.json` the node cannot read counts as `off`, never as `on`. What ends it with no switch: `member_remove` (the member is
+`shards.json` the node cannot read, or that is of an older shape (it names `enabled` or an accept list), counts as `off`, never as `on`, and
+`consent on` replaces it: there is no migration of an old file. What ends it with no switch: `member_remove` (the member is
 refused at its next request and its running shards are cancelled within about a second), a member that leaves, and a connection the
 node refuses (a certificate the pool record does not hold as active). A device that is not taken can ask whether tests are taken
 (`shard_caps`) and nothing else: `shard_put`, `shard_start`, `shard_status` and `shard_cancel` are refused with `denied`, and the
 refusal is an audit entry on the pool board (at most one a minute for each device).
 
 The Python and checkout that run a shard are the interpreter and checkout of the process that started the node
-(`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13), or a person's own (`consent on --python --repo`).
-A peer cannot set them.
+(`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
+No other device sets them, and no session of this device does.
 
 ### A received run is boxed, or not taken
 
@@ -50,8 +51,14 @@ rest, the GPU included, so the tests run. Every other platform has no fence yet 
 file reads; Linux and WSL have none wired here): such a device does **not** take received runs. Its node says so with one line
 (`this device cannot yet box a received test run, so it takes none ...`), refuses `shard_put` and `shard_start`, and still sends
 its own runs to the devices that box. The node learns it from how it was started: `--shard-boxed` is given only where
-`fleet/shard_box.boxes()` finds the fence. The fence is `isolation.test_fence` of PR #150 (merge it first); until it is in the
-checkout, no device takes a received run.
+`fleet/shard_box.boxes()` finds the fence. The fence is `isolation.test_fence`; a checkout without it takes no received run.
+
+What the executor does around the run (`fleet/shard_run.py`), because the run chooses what is on disk where it writes: the run's copy is a folder of
+its own in the system's temporary place, never under the node's job folder (the fence refuses a run Poolhouse's state, where that folder is); the
+log of the run is ours, kept in the job folder where the run cannot reach it; the one file the run writes that we read (its junit file) is opened
+once without following a link and taken only as a regular file with one name (`shard_result.read_regular`; on Windows a link or a reparse point is
+refused the same way); every process that carries the run's mark, in whatever session it detached into, is ended before that file is read; and a
+run that cannot be boxed is refused by the executor too, so a node that believes it boxes never starts one unfenced.
 
 What a received run can still reach, per platform (the attack pass judges this):
 
@@ -129,7 +136,7 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
 ## Windows, WSL, Linux
 
 Each of those is its own pool device with its own node, certificate and mode; WSL is not the Windows around
-it. The Python used is the one that started the node, or the one the person named with `consent on --python`, and it must be 3.13: otherwise the node says "Python 3.13 is needed and PATH is X" and the
+it. The Python used is the one that started the node, and it must be 3.13: otherwise the node says "Python 3.13 is needed and PATH is X" and the
 sender sees it as a refusal. Files are written byte for byte and the scratch checkout is made with
 `core.autocrlf=false`, so line endings are the sender's. Paths in the tree are POSIX relative names; the device
 joins them with its own separators, and a name with a backslash or a drive is refused.

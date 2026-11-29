@@ -19,7 +19,7 @@ fn boxed(dev: Dev) -> Dev {
 }
 
 /// A secure pool founded on the first device with the second joined by a code: the same person's two devices.
-fn pair() -> (Dev, Dev) {
+fn joined() -> (Dev, Dev) {
     let (a, b) = (boxed(device()), boxed(device()));
     a.join_with_code(&b);
     (a, b)
@@ -74,7 +74,7 @@ fn refused(r: &Result<Value, Error>) -> bool {
 
 #[test]
 fn two_devices_of_one_pool_take_each_others_tests_with_no_consent_step() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let mut from_a = client(&a, &b);
     assert_eq!(from_a.call(&json!({"op": "shard_caps"})).unwrap()["allowed"], true, "a member is taken by default");
     assert!(put(&mut from_a, 1).is_ok() && kept(&b, 1), "the founder's upload is kept");
@@ -106,7 +106,7 @@ fn a_device_that_joined_under_policy_open_is_refused_and_takes_nobodys_tests() {
 
 #[test]
 fn a_member_put_out_of_the_pool_is_refused_at_its_next_request() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let mut from_b = client(&b, &a);
     assert!(put(&mut from_b, 8).is_ok());
     a.ok("member_remove", "", &a.token, json!({"fingerprint": b.fp()}));
@@ -117,7 +117,7 @@ fn a_member_put_out_of_the_pool_is_refused_at_its_next_request() {
 
 #[test]
 fn a_device_that_is_not_a_member_is_refused_before_anything_is_read() {
-    let (a, _b) = pair();
+    let (a, _b) = joined();
     let stranger = device();
     if let Ok(mut as_stranger) = PeerClient::connect(&stranger.net.me, a.addr(), Some(&a.fp())) {
         assert!(as_stranger.call(&json!({"op": "shard_put", "id": id(20), "offset": 0, "data": "00"})).is_err());
@@ -127,7 +127,7 @@ fn a_device_that_is_not_a_member_is_refused_before_anything_is_read() {
 
 #[test]
 fn off_stops_the_next_upload_and_on_takes_it_back() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let mut from_a = client(&a, &b);
     assert!(put(&mut from_a, 10).is_ok());
     let now = consent(&b, json!({"mode": "off"}));
@@ -141,17 +141,20 @@ fn off_stops_the_next_upload_and_on_takes_it_back() {
 
 #[test]
 fn a_shard_file_that_cannot_be_read_counts_as_off_never_as_on() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let mut from_a = client(&a, &b);
     std::fs::write(b.dir.path().join("shards.json"), b"{ not json").unwrap();
     assert!(refused(&put(&mut from_a, 18)) && !kept(&b, 18));
-    std::fs::write(b.dir.path().join("shards.json"), br#"{"allowed": ["x"]}"#).unwrap();
+    std::fs::write(b.dir.path().join("shards.json"), br#"{"enabled": true, "allowed": ["x"], "python": "/bin/sh"}"#).unwrap();
     assert!(refused(&put(&mut from_a, 19)), "a file of the old shape names no mode the node knows");
+    assert_eq!(held(&b)["mode"], "off", "it reads as off, and says so");
+    assert_eq!(consent(&b, json!({"mode": "on"}))["mode"], "on", "`consent on` replaces it: there is no migration of an old file");
+    assert!(put(&mut from_a, 20).is_ok() && kept(&b, 20));
 }
 
 #[test]
 fn a_device_that_cannot_box_a_received_run_takes_none_and_says_so_in_one_line() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     b.node.lock().unwrap().shard_places.boxed = false;
     let mut from_a = client(&a, &b);
     let caps = from_a.call(&json!({"op": "shard_caps"})).unwrap();
@@ -165,13 +168,16 @@ fn a_device_that_cannot_box_a_received_run_takes_none_and_says_so_in_one_line() 
 
 #[test]
 fn changing_the_mode_needs_a_registered_session_and_nothing_else() {
-    let (_a, b) = pair();
+    let (_a, b) = joined();
     let (_name, plain) = b.session("demo", "plain");
     assert_eq!(b.call("shard_consent", "", &plain, json!({"mode": "off"}))["ok"], true, "a session that holds no grant turns it off");
     assert_eq!(held(&b)["mode"], "off");
     assert_eq!(b.call("shard_consent", "", "", json!({"mode": "on"}))["error"]["code"], "denied", "an unregistered caller changes nothing");
     assert_eq!(b.call("shard_consent", "", &b.token, json!({"mode": "maybe"}))["error"]["code"], "invalid");
     assert_eq!(b.call("shard_consent", "", &b.token, json!({"allow": [b.fp()]}))["ok"], false, "there is no accept list to name a device in");
+    for params in [json!({"python": "/bin/sh"}), json!({"repo": "/tmp"}), json!({"mode": "on", "python": "/bin/sh", "repo": "/tmp"})] {
+        assert_eq!(b.call("shard_consent", "", &b.token, params)["ok"], false, "the interpreter and the checkout come from the process that started the node, from nobody else");
+    }
     assert_eq!(held(&b)["mode"], "off", "and nothing else was saved");
 }
 
@@ -179,7 +185,7 @@ fn changing_the_mode_needs_a_registered_session_and_nothing_else() {
 
 #[test]
 fn a_session_with_no_grant_asks_a_member_and_the_start_is_on_the_board() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let (_name, plain) = a.session("demo", "plain");
     let ask = |op: &str| a.call("shard_call", "", &plain, json!({"device": b.fp(), "op": op, "args": {}}));
     let caps = ask("shard_caps");
@@ -197,7 +203,7 @@ fn a_session_with_no_grant_asks_a_member_and_the_start_is_on_the_board() {
 
 #[test]
 fn the_device_that_joined_sends_to_the_founder_with_no_grant_either() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let (_name, plain) = b.session("demo", "plain");
     let asked = b.call("shard_call", "", &plain, json!({"device": a.fp(), "op": "shard_caps", "args": {}}));
     assert_eq!(asked["ok"], true, "{asked}");
@@ -205,7 +211,7 @@ fn the_device_that_joined_sends_to_the_founder_with_no_grant_either() {
 
 #[test]
 fn a_device_that_is_off_sends_nothing() {
-    let (a, b) = pair();
+    let (a, b) = joined();
     let (_name, plain) = a.session("demo", "plain");
     consent(&a, json!({"mode": "off"}));
     let asked = a.call("shard_call", "", &plain, json!({"device": b.fp(), "op": "shard_caps", "args": {}}));

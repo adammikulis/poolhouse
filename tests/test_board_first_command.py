@@ -104,7 +104,7 @@ def test_the_test_shard_commands_ask_for_the_device_session_not_a_project(harnes
     node = ScriptedNode(harness)
     monkeypatch.chdir(harness)
     monkeypatch.setattr(consent, "pool_devices", lambda: [])
-    held = consent.switch("on", python="/py", repo="/repo", client=node)
+    held = consent.switch("on", client=node)
     assert held["mode"] == "on" and node.boards_of("register") == [place.DEVICE]
     shards = testfarm_client.Shards(board_session.device(node))
     assert shards.session.board == place.DEVICE

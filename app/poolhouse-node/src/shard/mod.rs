@@ -35,35 +35,19 @@ pub use host::Shards;
 /// The peer ops a pool member may send.
 pub const OPS: [&str; 5] = ["shard_caps", "shard_put", "shard_start", "shard_status", "shard_cancel"];
 
-/// `shard_consent`: show the state; with `mode` (`on` or `off`), `python` or `repo`, change it and write it to the pool board. Any registered session may
-/// change it: a member takes tests with no grant, so turning a device off needs none either. What it shows is the mode, the interpreter and checkout in
-/// force, and `accepts`: the members whose tests this device takes now.
+/// `shard_consent`: show the state; with `mode` (`on` or `off`), change it and write it to the pool board. Any registered session may change it: a member
+/// takes tests with no grant, so turning a device off needs none either. A `shards.json` that cannot be read, or that is of an older shape, shows as `off`
+/// and the next change replaces it. What it shows is the mode, the interpreter and checkout the node was started with (nothing here sets them), and
+/// `accepts`: the members whose tests this device takes now.
 pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let mut saved = consent::load(&node.dir)?;
-    let named = |k: &str| p.get(k).map(|v| v.as_str().map(String::from).ok_or_else(|| Error::Invalid(format!("{k} is text")))).transpose();
-    let (python, repo) = (named("python")?, named("repo")?);
+    let mut saved = consent::load_or_off(&node.dir);
     let mode = p.get("mode").map(|m| m.as_str().ok_or_else(|| Error::Invalid("mode is on or off".into())).and_then(consent::Mode::parse)).transpose()?;
-    let places_named = python.is_some() || repo.is_some();
-    if mode.is_some() || places_named {
+    if let Some(mode) = mode {
         let who = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed to change test shards".into()))?;
         let by = format!("{}/{}", who.board, who.name);
-        if places_named {
-            let placed = saved.clone().placed(&node.shard_places);
-            let (use_python, use_repo) = (python.clone().unwrap_or(placed.python), repo.clone().unwrap_or(placed.repo));
-            consent::check_places(&use_python, &use_repo)?;
-            runtime::python_version(&use_python)?;
-            if let Some(own) = python {
-                saved.python = own;
-            }
-            if let Some(own) = repo {
-                saved.repo = own;
-            }
-        }
-        saved.mode = mode.unwrap_or(saved.mode);
-        (saved.by, saved.at_ms) = (by.clone(), wall_ms());
+        saved = consent::Consent { mode, by: by.clone(), at_ms: wall_ms() };
         consent::save(&node.dir, &saved)?;
-        let placed = saved.clone().placed(&node.shard_places);
-        node.record_event("shard_consent", saved.mode.word(), &format!("by {by}; python {}; repo {}", placed.python, placed.repo))?;
+        node.record_event("shard_consent", saved.mode.word(), &format!("by {by}"))?;
     }
     let mut accepts = Vec::new();
     for device in node.members.active() {
@@ -71,6 +55,6 @@ pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Res
             accepts.push(device.fingerprint);
         }
     }
-    let placed = saved.clone().placed(&node.shard_places);
-    Ok(json!({"mode": saved.mode.word(), "python": placed.python, "repo": placed.repo, "accepts": accepts, "by": saved.by, "at_ms": saved.at_ms}))
+    let places = &node.shard_places;
+    Ok(json!({"mode": saved.mode.word(), "python": places.python, "repo": places.repo, "accepts": accepts, "by": saved.by, "at_ms": saved.at_ms}))
 }

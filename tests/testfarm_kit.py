@@ -34,6 +34,7 @@ from poolhouse import (
 )
 from poolhouse.board import grants, session as board_session
 from poolhouse.board.client import Client
+from poolhouse.fleet import shard_box
 from poolhouse.testfarm.client import Shards, pool_devices
 
 BOARD = "demo"
@@ -72,8 +73,7 @@ def start(binary: Path, name: str, person: RigPerson) -> Device:
     state.mkdir(mode=0o700)
     wire.plant_key(state, person.key.public.hex(), "phone")
     node_supervise.point(state, binary, node_binary_module.sha256(binary))
-    # `--shard-boxed`: the node takes tests whatever this machine can fence; where it has no fence the executor's tests run their stub runner unfenced
-    node_launch.ensure_node(state, extra=["--listen", "127.0.0.1:0", *wire.PRESENCE, "--shard-boxed"])
+    node_launch.ensure_node(state, extra=["--listen", "127.0.0.1:0", *wire.PRESENCE])
     client = Client(state)
     got = client.call("register", BOARD, "", model="claude-sonnet-5-5", harness="claude-code", session=name)
     return Device(root, state, client, got["token"], got["name"], person)
@@ -82,6 +82,13 @@ def start(binary: Path, name: str, person: RigPerson) -> Device:
 def skip_unless_possible() -> None:
     if sys.version_info[:2] != (3, 13) or os.name == "nt":
         pytest.skip("shards run on Python 3.13, and these node processes are POSIX")
+
+
+def skip_unless_boxed() -> None:
+    """A received run is fenced or refused, and only macOS has the fence: the tests that run a shard on a node run where one can."""
+    skip_unless_possible()
+    if not shard_box.boxes():
+        pytest.skip("a received run is boxed or not taken, and only macOS has the fence")
 
 
 def governed(device: Device) -> None:
@@ -145,8 +152,11 @@ def devices(binary: Path, *names: str, person: RigPerson | None = None) -> Itera
 
 @pytest.fixture
 def pool(node_binary, monkeypatch, tmp_path):  # noqa: F811
-    """Two members; this process is device A's session. Returns (a, b, shards, tree root)."""
-    skip_unless_possible()
+    """Two members; this process is device A's session. Returns (a, b, shards, tree root). The stub runner writes its pids in the shared folder of the
+    test runs (`DEV_TEST_SLOTS_DIR`), the one place besides its own folders that a fenced run may write and a test can read."""
+    skip_unless_boxed()
+    (tmp_path / "slots").mkdir()
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     with devices(node_binary, "a", "b") as (a, b):
         join(a, b)
         for name in STRIPPED:

@@ -29,7 +29,7 @@ from testfarm_kit import (
 from testkit import on_device
 
 from poolhouse import node_launch
-from poolhouse.board import session as board_session
+from poolhouse.board import place, session as board_session
 from poolhouse.fleet import shard_split, shard_tree
 from poolhouse.testfarm import consent, devices
 from poolhouse.testfarm.client import ShardError, Shards, choose
@@ -70,6 +70,7 @@ def test_a_device_of_the_pool_takes_tests_with_nothing_turned_on_and_is_listed_s
     assert caps["accepts"] is True and caps["allowed"] is True, "the node was started with this interpreter and checkout, and A is a member a person vouched for"
     assert not (b.state / "shards.json").exists(), "nobody turned anything on"
     assert go(fp, tree, ["tests/test_a.py"]) == 0
+    capsys.readouterr()
     assert devices.command(["--json"]) == 0
     (row,) = json.loads(capsys.readouterr().out)
     assert row["caps"]["accepts"] is True and row["fingerprint"] == fp
@@ -128,13 +129,14 @@ def test_files_run_on_the_device_in_the_shape_of_a_local_run_and_the_pass_is_reu
     (tree / "tests" / "test_a.py").write_text("def test_one():\n    assert 1 == 1\n", encoding="utf-8")
     assert go(fp, tree, ["tests/test_a.py", "tests/test_b.py"]) == 0
     assert "reused: tests/test_b.py passed on" in capsys.readouterr().out and jobs_on(b) == 3, "only the changed file ran again"
-    page = a.call("read", BOARD, a.token, kind="message", limit=200)["entries"]
+    reader = a.call("register", place.DEVICE, "", model="claude-sonnet-5-5", harness="claude-code", session="reader")["token"]
+    page = a.call("read", place.DEVICE, reader, kind="message", limit=200)["entries"]   # the notice goes to the device's board
     posted = [e["fields"]["body"] for e in page if e["fields"].get("body", "").startswith("test-result device=")]
     assert len(posted) >= 3 and all(f"fp={fp[:16]}" in line and f"platform={sys.platform}" in line for line in posted)
 
 
 def test_a_failing_file_is_reported_with_its_message_and_is_not_kept_as_a_pass(pool, capsys):
-    a, b, _shards, tree = pool
+    a, _b, _shards, tree = pool
     fp = member(a)["fingerprint"]
     assert go(fp, tree, ["tests/test_a.py", "tests/test_fail.py"]) == 1
     assert "FAILED tests/test_fail.py::test_fail::test_one - boom: expected 1" in capsys.readouterr().out
@@ -144,7 +146,7 @@ def test_a_failing_file_is_reported_with_its_message_and_is_not_kept_as_a_pass(p
 
 
 def test_the_gate_and_a_whole_tier_run_there_with_no_file_list(pool, capsys):
-    a, b, _shards, tree = pool
+    a, _b, _shards, tree = pool
     fp = member(a)["fingerprint"]
     assert go(fp, tree, [], tier="gate") == 0 and go(fp, tree, [], tier="full") == 0
     assert "2 passed" in capsys.readouterr().out
@@ -169,10 +171,10 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
 
 
 def test_cancel_ends_the_runner_and_the_child_it_started(pool):
-    a, b, shards, tree = pool
+    a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     shard = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
-    pids = tree.parent / "pids"
+    pids = tree.parent / "slots" / "pids"
     until("the runner to write its pids", 60, pids.exists)
     until("both pids", 5, lambda: len(pids.read_text().split()) == 2)
     runner, child = (int(p) for p in pids.read_text().split())
@@ -185,7 +187,7 @@ def test_cancel_ends_the_runner_and_the_child_it_started(pool):
 
 
 def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
-    a, b, shards, tree = pool
+    a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     held = [shards.send(fp, tree, "all", ["tests/test_hang.py"], 600) for _ in range(2)]
     until("both to run", 30, lambda: shards.capability(fp)["free"] == 0)
@@ -197,7 +199,7 @@ def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
 
 
 def test_a_requester_cannot_name_who_asks_and_only_the_node_ops_exist(pool):
-    a, b, shards, _tree = pool
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     with pytest.raises(ShardError, match="not an argument"):
         shards.call(fp, "shard_caps", by="claude-lead")

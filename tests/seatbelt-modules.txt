@@ -80,3 +80,7 @@ test_net_browser.py
 test_isolation_test_run.py
 test_isolation_test_nest.py
 test_delegate_suite.py
+test_testfarm.py
+test_testfarm_nodes.py
+test_testfarm_fence.py
+test_redteam_test_shards.py

@@ -25,7 +25,15 @@ from testfarm_tree import MARKERS, make_tree
 from testkit import on_device
 
 from poolhouse import features, node_supervise
-from poolhouse.fleet import shard_box, shard_exec, shard_spec, shard_split, shard_tree
+from poolhouse.fleet import (
+    shard_box,
+    shard_exec,
+    shard_result,
+    shard_run,
+    shard_spec,
+    shard_split,
+    shard_tree,
+)
 from poolhouse.testfarm import consent, devices, ledger, report
 from poolhouse.testfarm.client import ShardError
 
@@ -35,7 +43,9 @@ ID = "ab" * 16
 
 def run_executor(folder: Path, env: dict | None = None) -> tuple[int, dict]:
     """Start the executor on ``folder`` the way the node does; its exit status and ``result.json``."""
-    code = "import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet.shard_exec import run; raise SystemExit(run(sys.argv[2]))"
+    # the executor's own tests run a stub runner: where there is no fence they say so, which is the one way an unboxed run starts
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet import shard_box; shard_box.UNFENCED = True; "
+            "from poolhouse.fleet.shard_exec import run; raise SystemExit(run(sys.argv[2]))")
     base = {k: v for k, v in os.environ.items() if k not in MARKERS and k != "PYTHONPATH"}
     done = subprocess.run([sys.executable, "-E", "-c", code, str(ROOT / "src"), str(folder)], env={**base, **(env or {})},
                           capture_output=True, text=True, timeout=120, check=False)
@@ -150,9 +160,11 @@ def test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read(tm
 
 def test_the_time_limit_cancels_the_run(tmp_path):
     began = time.monotonic()
-    code, result = run_executor(job(tmp_path, files=["tests/test_hang.py"], timeout_s=1))
+    slots = tmp_path / "slots"
+    slots.mkdir()
+    code, result = run_executor(job(tmp_path, files=["tests/test_hang.py"], timeout_s=1), {"DEV_TEST_SLOTS_DIR": str(slots)})
     assert code == 124 and result["exit"] == 124 and time.monotonic() - began < 60
-    for pid in (tmp_path / "pids").read_text().split():
+    for pid in (slots / "pids").read_text().split():
         with contextlib.suppress(ProcessLookupError):
             os.kill(int(pid), signal.SIGKILL)  # the node ends the group in real use; here nothing does
 
@@ -299,17 +311,17 @@ def test_the_remote_tests_feature_is_gone_because_a_secure_pool_is_the_switch():
         features.enabled("remote-tests")
 
 
-@pytest.mark.parametrize("words", [[], ["allow"], ["deny"], ["gated"], ["allow", "mac"], ["on", "--from", "mac"], ["off", "--python", "/p"], ["status", "--repo", "/r"],
-                                   ["on", "--python"], ["on", "--python", "--repo"], ["on", "extra"], ["on", "off"], ["--python", "/p"], ["status", "mac"]])
+@pytest.mark.parametrize("words", [[], ["allow"], ["deny"], ["gated"], ["allow", "mac"], ["on", "--from", "mac"], ["off", "--python", "/p"], ["on", "--repo", "/r"],
+                                   ["on", "extra"], ["on", "off"], ["--python", "/p"], ["status", "mac"]])
 def test_the_consent_command_line_refuses_what_it_cannot_read(words, capsys):
     assert consent.options(words) is None and consent.run(words) == 2
     assert "usage:" in capsys.readouterr().out
 
 
 def test_the_consent_command_line_has_only_on_off_and_status():
-    assert consent.options(["on", "--python", "/p", "--repo", "/r", "--json"]) == {"action": "on", "python": "/p", "repo": "/r", "json": "1"}
-    assert consent.options(["off"]) == {"action": "off", "python": "", "repo": "", "json": ""}
-    assert consent.options(["status", "--json"])["json"] == "1"
+    assert consent.options(["on"]) == {"action": "on", "json": ""}
+    assert consent.options(["off"]) == {"action": "off", "json": ""}
+    assert consent.options(["status", "--json"]) == {"action": "status", "json": "1"}
     assert not hasattr(consent, "fingerprints"), "no device is named: being a member of the pool is the rule"
 
 
@@ -331,7 +343,7 @@ class RecordingNode:
 def asked(monkeypatch):
     node = RecordingNode()
     monkeypatch.setattr(consent.board_session, "device", lambda client=None: node)
-    monkeypatch.setattr(consent.node_launch, "default_state", lambda: Path("."))
+    monkeypatch.setattr(consent.node_launch, "default_state", lambda: Path())
     monkeypatch.setattr(consent.person, "acting", lambda state: None)
     monkeypatch.setattr(consent.person_key, "provider", lambda state, acting=None: None)
     monkeypatch.setattr(consent, "Client", lambda state, person=None: None)
@@ -339,15 +351,14 @@ def asked(monkeypatch):
     return node.asked
 
 
-def test_each_word_is_one_call_to_the_node_and_a_person_names_an_interpreter_only_when_they_mean_to(asked, capsys):
-    for words in (["on"], ["off"], ["on", "--python", "/p", "--repo", "/r"], ["status"]):
+def test_each_word_is_one_call_to_the_node_and_none_names_an_interpreter(asked, capsys):
+    for words in (["on"], ["off"], ["status"]):
         assert consent.run(words) == 0
     assert asked == [
         {"method": "shard_consent", "mode": "on"},
         {"method": "shard_consent", "mode": "off"},
-        {"method": "shard_consent", "mode": "on", "python": "/p", "repo": "/r"},
         {"method": "shard_consent"},
-    ], "`on` carries no interpreter of its own: the node takes the one that started it"
+    ], "no word of the command names an interpreter or a checkout: the node takes the ones that started it"
     assert "test shards: on" in capsys.readouterr().out
 
 
@@ -368,8 +379,9 @@ def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on
 def test_a_device_says_it_boxes_a_received_run_only_where_it_has_a_fence(monkeypatch):
     """The node takes no test run from anybody unless it was started with `--shard-boxed`; only macOS has the fence (`isolation.test_fence`)."""
     if sys.platform != "darwin":
-        assert shard_box.boxes() is False and shard_box.open_box(Path(".")) is None
-        assert "--shard-boxed" not in node_supervise.shard_places()
+        assert shard_box.boxes() is False and "--shard-boxed" not in node_supervise.shard_places()
+        with pytest.raises(shard_box.Unboxed, match="cannot box"):
+            shard_box.open_box(Path())
     monkeypatch.setattr(shard_box, "_fence", lambda: object())
     assert shard_box.boxes() is True and "--shard-boxed" in node_supervise.shard_places()
 
@@ -379,3 +391,68 @@ def test_test_devices_help_names_its_arguments(capsys):
         devices.command(["--help"])
     out = capsys.readouterr().out
     assert left.value.code == 0 and "usage: poolhouse test devices" in out and "device" in out and "--json" in out
+
+
+def regular(tmp_path, name="junit.xml", text="<testsuite/>"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_a_file_a_run_wrote_is_read_only_as_one_plain_file(tmp_path):
+    secret = regular(tmp_path, "secret.txt", "an ssh key")
+    assert shard_result.read_regular(regular(tmp_path), 1 << 20) == b"<testsuite/>"
+    assert shard_result.read_regular(tmp_path / "missing.xml", 1 << 20) is None
+    assert shard_result.read_regular(regular(tmp_path, "big.xml", "x" * 100), 10) is None, "more than the most it may be"
+    assert shard_result.read_regular(tmp_path, 1 << 20) is None, "a folder is no file"
+    try:
+        (tmp_path / "link.xml").symlink_to(secret)
+    except OSError:
+        pytest.skip("this account may not make a symbolic link")
+    assert shard_result.read_regular(tmp_path / "link.xml", 1 << 20) is None, "a link to a file of this device's is never followed"
+    result = shard_result.read_junit(tmp_path / "link.xml", ["tests/test_a.py"])
+    assert result["failures"] == [] and result["tests"] == []
+
+
+def test_a_second_name_for_a_file_of_this_device_is_not_read(tmp_path):
+    secret = regular(tmp_path, "secret.txt", "an ssh key")
+    try:
+        os.link(secret, tmp_path / "hard.xml")
+    except OSError:
+        pytest.skip("this volume makes no hard link")
+    assert shard_result.read_regular(tmp_path / "hard.xml", 1 << 20) is None, "a file with two names is another file's too"
+    assert shard_result.read_regular(secret, 1 << 20) is None
+
+
+def test_a_run_that_cannot_be_boxed_is_refused_and_never_started(tmp_path, monkeypatch):
+    """The node believes the device boxes; the executor boxes it or refuses it. `UNFENCED` is the executor's own tests' way, not the node's."""
+    monkeypatch.setattr(shard_box, "UNFENCED", False)
+    monkeypatch.setattr(shard_box, "_fence", lambda: None)
+    started = tmp_path / "started"
+    tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
+    shard = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
+    folder = tmp_path / "job"
+    folder.mkdir()
+    result = shard_run.run_shard(shard, tree, folder, command=lambda tree_dir, tier, files, junit: [sys.executable, "-c", f"open({str(started)!r}, 'w')"])
+    assert result["state"] == "failed" and result["exit"] == 70 and "cannot box" in result["output_tail"]
+    assert not started.exists(), "nothing of the sender's ran"
+
+
+def test_the_scratch_checkout_is_outside_the_job_folder_the_node_keeps_in_its_state(tmp_path, monkeypatch):
+    """The fence refuses a run to read Poolhouse's state, which is where the node keeps the job folder: the run's copy cannot be inside it."""
+    monkeypatch.setattr(shard_box, "UNFENCED", True)
+    seen = {}
+
+    def command(tree_dir, tier, files, junit):
+        seen.update(tree=Path(tree_dir), log=Path(tmp_path / "job" / "output.log"))
+        return [sys.executable, "-c", "print('ran')"]
+
+    tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
+    shard = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
+    folder = tmp_path / "job"
+    folder.mkdir()
+    result = shard_run.run_shard(shard, tree, folder, command=command)
+    assert result["exit"] == 0 and "ran" in result["output_tail"]
+    assert folder not in seen["tree"].parents, "the run's tree is not under the node's job folder"
+    assert not seen["log"].exists(), "and the log is not left behind"
+    assert os.name == "nt" or not seen["tree"].exists(), "nor is the tree (Windows keeps a read-only git folder, and takes no received run)"

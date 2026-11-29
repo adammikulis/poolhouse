@@ -153,28 +153,36 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
 def run_shard(shard: dict, data: bytes, folder: Path,
               command: Callable[[Path, str, list[str], Path], list[str]] = shard_command,
               cancel: threading.Event | None = None) -> dict:
-    """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there."""
-    scratch = Path(tempfile.mkdtemp(prefix="shard-", dir=folder))
+    """Run ``shard`` in a scratch checkout and write ``result.json`` in ``folder``.
+
+    The scratch checkout is a folder of its own in the system's temporary place, never under ``folder`` (the node's state, which the fence refuses
+    to a run to read). The run writes in it and in nothing else: ``output.log`` is ours, kept in ``folder`` beside the result where the run cannot
+    reach it, and what the run wrote (the junit file) is read once, as a plain file (`shard_result.read_regular`), after every process that carries
+    the run's mark was ended. Where the device cannot box the run, it is refused (`shard_box.Unboxed`), never run."""
+    scratch = Path(tempfile.mkdtemp(prefix="poolhouse-shard-"))
+    log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()
     box, junit = None, scratch / "junit.xml"
     try:
-        # The fence of this run, where the device has one. The node takes no run from a device that has none (`consent::UNBOXED`), so a run
-        # with no box is the executor's own tests.
         box = shard_box.open_box(scratch)
         root = box.root if box else scratch
-        tree, junit, log = root / "tree", root / "junit.xml", root / "output.log"
+        tree, junit = root / "tree", root / "junit.xml"
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
                        Limit(shard["timeout_s"], cancel or threading.Event()))
+        if box:
+            box.end()
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
+    except shard_box.Unboxed as exc:
+        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
-                  "state": "failed"}
+        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
         if box:
             box.close()
         shutil.rmtree(scratch, ignore_errors=True)
+        log.unlink(missing_ok=True)
     (folder / RESULT).write_text(json.dumps(result))
     return result
