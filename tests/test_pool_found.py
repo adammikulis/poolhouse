@@ -160,3 +160,21 @@ def test_agent_founds_with_its_session_without_a_person_credential(workspace_nod
     assert (made.name, made.policy, made.epoch, made.already) == ("home", "secure", 1, False)
     assert workspace_node.client.call("person_keys")["keys"] == []
     assert founding.found_here(workspace_node.client, "home", "secure").already
+
+
+def test_agent_command_resolves_its_project_session(workspace_node, tmp_path):
+    agent = workspace_node.member("founder")
+    workspace_node.allow(agent, "source_add")
+    folder = tmp_path / "project"
+    folder.mkdir()
+    workspace_node.client.call("project_add", "", agent.token, id=workspace_node.board, kind="folder", path=str(folder))
+    keys_before = workspace_node.client.call("person_keys")["keys"]
+    done = workspace_node.cli("pool", "found", "home", "--json", who=agent, cwd=folder, env={"POOLHOUSE_BOARD": ""})
+    assert done.returncode == 0 and json.loads(done.stdout)["founded"] is True, done
+    assert workspace_node.client.call("person_keys")["keys"] == keys_before
+
+
+def test_agent_command_without_an_identity_does_not_found(workspace_node):
+    done = workspace_node.cli("pool", "found", "home", "--json")
+    assert done.returncode == 3 and json.loads(done.stdout)["founded"] is False, done
+    assert governance(workspace_node)["mode"] == "unfounded"
