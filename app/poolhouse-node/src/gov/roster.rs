@@ -1,8 +1,8 @@
-//! The members of a pool, folded from the acts: who was admitted, removed or left, and which devices are delegates.
+//! The members of a pool, folded from the acts: who was admitted, removed or left, and which devices are admission signers.
 //!
 //! The roster is a view. It is built from scratch from the acts held and the chain (`chain`), so no row of it is ever believed on
 //! the word of the member that sent it. The first device is admitted by the charter itself (`how: found`), ahead of every act. A removal is a union and is never undone; an admit of a removed certificate is refused;
-//! a `leave` is undone by a later `admit`. A delegate's admits and an open pool's member admits are counted by the order this
+//! a `leave` is undone by a later `admit`. An admission signer's admits and an open pool's member admits are counted by the order this
 //! device first saw them, and those past the rate are refused.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,11 +14,11 @@ use super::act::Act;
 use super::body::{self, Admit, Body, Open};
 use super::chain::{Chain, Seen};
 use super::charter::Class;
-use super::{COMPUTER_HOLD_MS, DAY_MS, DELEGATE_DAYS, DELEGATE_PER_DAY, DELEGATE_PER_HOUR, HOUR_MS, OPEN_PER_HOUR, OPEN_POOL_PER_HOUR, SETTLED};
+use super::{COMPUTER_HOLD_MS, DAY_MS, ADMISSION_SIGNER_DAYS, ADMISSION_SIGNER_PER_DAY, ADMISSION_SIGNER_PER_HOUR, HOUR_MS, OPEN_PER_HOUR, OPEN_POOL_PER_HOUR, SETTLED};
 
 /// A device an admin act lets sign `admit`.
 #[derive(Clone, Debug)]
-pub struct Delegate {
+pub struct AdmissionSigner {
     pub device: String,
     pub ends_ms: i64,
 }
@@ -26,9 +26,9 @@ pub struct Delegate {
 #[derive(Default, Debug)]
 pub struct Roster {
     pub devices: BTreeMap<String, Device>,
-    /// Live delegates by device fingerprint.
-    pub delegates: BTreeMap<String, Delegate>,
-    /// For each device, the spans of awake time (first sight of the act that made it a delegate until it ended or ran out) in which
+    /// Live admission signers by device fingerprint.
+    pub admission_signers: BTreeMap<String, AdmissionSigner>,
+    /// For each device, the spans of awake time (first sight of the act that made it an admission signer until it ended or ran out) in which
     /// an admit it signed counts.
     windows: BTreeMap<String, Vec<(i64, i64)>>,
     /// For each device, the spans of awake time, each with the id of the window act the person's yes made, in which that act lets it admit one device;
@@ -36,7 +36,7 @@ pub struct Roster {
     opened: BTreeMap<String, Vec<(i64, i64, String)>>,
     /// The devices whose window is open now.
     pub open_now: BTreeSet<String>,
-    /// For each device, who signed its admit: `admin KEY`, `delegate FINGERPRINT` or `member FINGERPRINT`.
+    /// For each device, who signed its admit: `admin KEY`, `admission signer FINGERPRINT` or `member FINGERPRINT`.
     pub signed_by: BTreeMap<String, String>,
     /// For each device, the id of the act that admitted it.
     pub admitted_by: BTreeMap<String, String>,
@@ -44,7 +44,7 @@ pub struct Roster {
     pub short: BTreeMap<String, (usize, usize, String)>,
     /// The ids of the admits that stand.
     pub standing: BTreeSet<String>,
-    /// The ids of the delegate acts that carry all their signatures now and whose moment of completion the pool has not yet recorded.
+    /// The ids of the admission signer acts that carry all their signatures now and whose moment of completion the pool has not yet recorded.
     pub validated: BTreeSet<String>,
     /// For each log (board and origin) of a removed device that a removal names, how many of its entries stand: the least any
     /// removal says.
@@ -62,9 +62,9 @@ impl Roster {
         self.opened.values().flatten().map(|(_, until, _)| *until).filter(|until| *until > now).min()
     }
 
-    /// The first awake moment after ``now`` at which a delegate's window begins: a delegate act is held, and the pool is folded again when
+    /// The first awake moment after ``now`` at which an admission signer's window begins: an admission signer act is held, and the pool is folded again when
     /// the hold has run so that the device may admit.
-    pub fn next_delegate_start(&self, now: i64) -> Option<i64> {
+    pub fn next_admission_signer_start(&self, now: i64) -> Option<i64> {
         self.windows.values().flatten().map(|(from, _)| *from).filter(|from| *from > now).min()
     }
 }
@@ -134,19 +134,19 @@ fn removals(chain: &Chain, acts: &BTreeMap<String, Act>, out: &mut Roster) -> BT
     removed
 }
 
-/// How long a `delegate` act waits before the device may admit: seven days, because every key that counts is a `computer` key.
-fn delegate_hold(_chain: &Chain, _id: &str, _act: &Act) -> i64 {
+/// How long a `admission signer` act waits before the device may admit: seven days, because every key that counts is a `computer` key.
+fn admission_signer_hold(_chain: &Chain, _id: &str, _act: &Act) -> i64 {
     COMPUTER_HOLD_MS
 }
 
-/// The span of awake time in which the delegate act first seen at ``at`` counts: from the end of its hold for thirty days, and for a
+/// The span of awake time in which the admission signer act first seen at ``at`` counts: from the end of its hold for thirty days, and for a
 /// settled act (taken inside this device's join, its hold over) from the start for thirty days after ``joined``.
-fn delegate_span(chain: &Chain, id: &str, act: &Act, at: i64, joined: i64) -> (i64, i64) {
+fn admission_signer_span(chain: &Chain, id: &str, act: &Act, at: i64, joined: i64) -> (i64, i64) {
     if at == SETTLED {
-        return (SETTLED, joined.saturating_add(DELEGATE_DAYS * DAY_MS));
+        return (SETTLED, joined.saturating_add(ADMISSION_SIGNER_DAYS * DAY_MS));
     }
-    let from = at.saturating_add(delegate_hold(chain, id, act));
-    (from, from.saturating_add(DELEGATE_DAYS * DAY_MS))
+    let from = at.saturating_add(admission_signer_hold(chain, id, act));
+    (from, from.saturating_add(ADMISSION_SIGNER_DAYS * DAY_MS))
 }
 
 /// The span of awake time in which the window act ``id``, first seen at ``at``, lets its device admit: the length the act says from that first sight (a
@@ -156,12 +156,12 @@ fn window_span(w: &Open, id: &str, at: i64) -> (i64, i64, String) {
     if at == SETTLED { (SETTLED, SETTLED, id.to_string()) } else { (at, at.saturating_add(w.lasts_ms()), id.to_string()) }
 }
 
-/// The delegates: a delegate act waits its hold from the moment it was *complete* on this device (``ready``: its last needed signature arrived),
+/// The admission signers: an admission signer act waits its hold from the moment it was *complete* on this device (``ready``: its last needed signature arrived),
 /// as every other held act does, and not from the first sight of its first signature.
-fn delegates(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64, joined: i64, out: &mut Roster) {
-    // The founding computer's delegate is in the charter the keys accepted: it has no hold, and runs thirty days from when this device joined.
-    if let Some((_, fingerprint)) = chain.epochs.first().filter(|e| e.charter.first.delegate).and_then(|e| e.charter.first.device()) {
-        out.windows.entry(fingerprint).or_default().push((SETTLED, joined.saturating_add(DELEGATE_DAYS * DAY_MS)));
+fn admission_signers(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64, joined: i64, out: &mut Roster) {
+    // The founding computer's admission signer is in the charter the keys accepted: it has no hold, and runs thirty days from when this device joined.
+    if let Some((_, fingerprint)) = chain.epochs.first().filter(|e| e.charter.first.admission_signer).and_then(|e| e.charter.first.device()) {
+        out.windows.entry(fingerprint).or_default().push((SETTLED, joined.saturating_add(ADMISSION_SIGNER_DAYS * DAY_MS)));
     }
     let mut ops: Vec<(i64, u64, &String, &Act)> = acts.iter().filter(|(_, a)| matches!(a.kind.as_str(), "delegate" | "delegate_end" | "window")).map(|(id, a)| (ready.get(id).copied().unwrap_or(now), a.at_ms, id, a)).collect();
     ops.sort_by_key(|(first, at, id, _)| (*first, *at, (*id).clone()));
@@ -173,10 +173,10 @@ fn delegates(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64
             }
         };
         match (body::parse(a), a.kind.as_str()) {
-            (Ok(Body::Delegate(d)), _) => match verdict(id, a, Some(Class::Governance), chain, false) {
+            (Ok(Body::AdmissionSigner(d)), _) => match verdict(id, a, Some(Class::Governance), chain, false) {
                 Verdict::Ok => {
                     complete(out);
-                    out.windows.entry(d.fingerprint).or_default().push(delegate_span(chain, id, a, at, joined));
+                    out.windows.entry(d.fingerprint).or_default().push(admission_signer_span(chain, id, a, at, joined));
                 }
                 Verdict::Short(h, n, why) => drop(out.short.insert(id.clone(), (h, n, why))),
                 Verdict::Void(why) => drop(out.void.insert(id.clone(), why)),
@@ -189,7 +189,7 @@ fn delegates(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64
                 Verdict::Short(h, n, why) => drop(out.short.insert(id.clone(), (h, n, why))),
                 Verdict::Void(why) => drop(out.void.insert(id.clone(), why)),
             },
-            (Ok(Body::DelegateEnd(d)), _) => match verdict(id, a, Some(Class::Routine), chain, true) {
+            (Ok(Body::AdmissionSignerEnd(d)), _) => match verdict(id, a, Some(Class::Routine), chain, true) {
                 Verdict::Ok => {
                     complete(out);
                     out.windows.entry(d.fingerprint).or_default().iter_mut().for_each(|w| w.1 = w.1.min(at));
@@ -202,7 +202,7 @@ fn delegates(chain: &Chain, acts: &BTreeMap<String, Act>, ready: &Seen, now: i64
     }
     for (device, spans) in &out.windows {
         if let Some((_, ends)) = spans.iter().filter(|(from, until)| *from <= now && now < *until).max_by_key(|(_, until)| *until) {
-            out.delegates.insert(device.clone(), Delegate { device: device.clone(), ends_ms: *ends });
+            out.admission_signers.insert(device.clone(), AdmissionSigner { device: device.clone(), ends_ms: *ends });
         }
     }
     let open: Vec<String> = out.opened.iter().filter(|(_, spans)| spans.iter().any(|(from, until, _)| *from <= now && now < *until)).map(|(device, _)| device.clone()).collect();
@@ -226,7 +226,7 @@ fn founding(chain: &Chain) -> Option<Candidate> {
     Some(Candidate { id: genesis.hash.clone(), admit: Admit { cert, name, how: "found".into(), via: String::new() }, fingerprint, der, at_ms: genesis.charter.at_ms, signers: Vec::new() })
 }
 
-/// The admits that stand, given the device that has already been let in: an admin's, then those of a live delegate or (in an open
+/// The admits that stand, given the device that has already been let in: an admin's, then those of a live admission signer or (in an open
 /// pool) of a member, each of which needs its signer to be let in first.
 fn standing<'a>(cands: &'a [Candidate], cx: &Facts, gone: &BTreeSet<String>, limited: &BTreeSet<String>) -> (Vec<&'a Candidate>, BTreeMap<String, String>) {
     let mut ok: Vec<&Candidate> = Vec::new();
@@ -283,7 +283,7 @@ impl Facts {
         self.life.get(device).and_then(|events| events.iter().rev().find(|(s, t, _)| (*s, *t) <= key)).is_none_or(|(_, _, left)| !*left)
     }
 
-    /// How the device ``signer``, taken in as ``active`` has it, may sign the admit ``c``: `member` in an open pool, `delegate`, or `window ACT` by the
+    /// How the device ``signer``, taken in as ``active`` has it, may sign the admit ``c``: `member` in an open pool, `admission signer`, or `window ACT` by the
     /// window act the person's yes made, which lets it admit one device.
     fn admits(&self, signer: &str, c: &Candidate, active: &BTreeSet<String>) -> Option<String> {
         if !active.contains(signer) || !self.member_at(signer, c) {
@@ -292,14 +292,14 @@ impl Facts {
         if self.open && c.admit.via == "segment" {
             Some("member".into())
         } else if c.admit.via.is_empty() {
-            self.delegate_at(signer, &c.id).or_else(|| self.window_at(signer, &c.id))
+            self.admission_signer_at(signer, &c.id).or_else(|| self.window_at(signer, &c.id))
         } else {
             None
         }
     }
 
-    /// Whether ``device`` was a delegate when this device first saw the admit ``id``.
-    fn delegate_at(&self, device: &str, id: &str) -> Option<String> {
+    /// Whether ``device`` was an admission signer when this device first saw the admit ``id``.
+    fn admission_signer_at(&self, device: &str, id: &str) -> Option<String> {
         let at = self.seen.get(id).copied().unwrap_or(0);
         (at == SETTLED || self.windows.get(device).is_some_and(|w| w.iter().any(|(from, until)| *from <= at && at < *until))).then(|| "delegate".into())
     }
@@ -310,7 +310,7 @@ impl Facts {
     }
 
     /// Which window act each admit a device signed spends: in the order this device first saw the admits, each takes the earliest window of its device that
-    /// held that moment and no admit has spent yet. An admit the device's delegate time covers, or an admin signed, spends none.
+    /// held that moment and no admit has spent yet. An admit the device's admission signer time covers, or an admin signed, spends none.
     fn window_acts(&mut self, cands: &[Candidate]) {
         let mut spent: BTreeSet<String> = BTreeSet::new();
         let mut order: Vec<(i64, &Candidate)> = cands.iter().filter(|c| c.admit.via.is_empty() && !self.admin_ok.contains(&c.id) && c.id != self.device_found).map(|c| (self.seen.get(&c.id).copied().unwrap_or(0), c)).collect();
@@ -348,7 +348,7 @@ fn over_rate(ok: &[&Candidate], by: &BTreeMap<String, String>, seen: &Seen, now:
             "members of the pool" => (OPEN_POOL_PER_HOUR, usize::MAX),
             // the person's yes opened one window for one device that proves its code: the first admit that stands spends it
             w if w.starts_with("window") => (1, 1),
-            w if w.starts_with("delegate") => (DELEGATE_PER_HOUR, DELEGATE_PER_DAY),
+            w if w.starts_with("delegate") => (ADMISSION_SIGNER_PER_HOUR, ADMISSION_SIGNER_PER_DAY),
             _ => (OPEN_PER_HOUR, usize::MAX),
         };
         let mut kept: Vec<i64> = Vec::new();
@@ -375,7 +375,7 @@ fn leaves(chain_ok: &BTreeSet<String>, acts: &BTreeMap<String, Act>) -> Vec<(Str
 pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen, &Seen), now: i64, joined: i64) -> Roster {
     let mut out = Roster::default();
     let removed = removals(chain, acts, &mut out);
-    delegates(chain, acts, ready, now, joined, &mut out);
+    admission_signers(chain, acts, ready, now, joined, &mut out);
     let mut cands = candidates(acts);
     let found = founding(chain);
     let found_id = found.as_ref().map(|c| c.id.clone()).unwrap_or_default();
@@ -424,7 +424,7 @@ pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen,
     }
     for c in cands.iter().filter(|c| c.id != found_id) {
         if limited.contains(&c.id) {
-            out.void.insert(c.id.clone(), "it is past the rate a delegate or a member may admit devices, or the one device a window lets in".into());
+            out.void.insert(c.id.clone(), "it is past the rate an admission signer or a member may admit devices, or the one device a window lets in".into());
         } else if gone.contains(&c.fingerprint) {
             out.void.insert(c.id.clone(), "that certificate was removed and does not come back".into());
         } else if !ok.iter().any(|k| k.id == c.id) && !out.short.contains_key(&c.id) && !out.void.contains_key(&c.id) {

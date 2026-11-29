@@ -1,4 +1,4 @@
-//! The delegate and the open pool's member: the device-signed admits, their rates, and what ends them.
+//! The admission_signer and the open pool's member: the device-signed admits, their rates, and what ends them.
 
 mod kit;
 
@@ -21,13 +21,13 @@ fn device_admit(g: &mut GovPool, signer: u8, guest: &Identity, via: &str) -> Ing
     take(g, act)
 }
 
-fn delegate_pool() -> (tempfile::TempDir, GovPool, Identity) {
+fn admission_signer_pool() -> (tempfile::TempDir, GovPool, Identity) {
     let (d, mut g) = pool(&[phone_admin(A, "ann"), kit::gov::weak(B, "ann")], Policy::Secure);
-    let delegate = ident(20);
-    put_admit(&mut g, &delegate, &[A]);
-    put(&mut g, "delegate", json!({"fingerprint": delegate.fingerprint()}), &[A]);
+    let admission_signer = ident(20);
+    put_admit(&mut g, &admission_signer, &[A]);
+    put(&mut g, "delegate", json!({"fingerprint": admission_signer.fingerprint()}), &[A]);
     advance(&mut g, HELD);
-    (d, g, delegate)
+    (d, g, admission_signer)
 }
 
 fn count(g: &GovPool, guests: &[Identity]) -> usize {
@@ -35,9 +35,9 @@ fn count(g: &GovPool, guests: &[Identity]) -> usize {
 }
 
 #[test]
-fn a_delegate_admits_three_an_hour_and_ten_a_day_by_the_order_this_device_first_saw_them() {
-    let (_d, mut g, delegate) = delegate_pool();
-    assert!(g.state().roster.delegates.contains_key(&delegate.fingerprint()));
+fn a_admission_signer_admits_three_an_hour_and_ten_a_day_by_the_order_this_device_first_saw_them() {
+    let (_d, mut g, admission_signer) = admission_signer_pool();
+    assert!(g.state().roster.admission_signers.contains_key(&admission_signer.fingerprint()));
     let guests: Vec<Identity> = (30..46).map(ident).collect();
     for guest in &guests[..4] {
         device_admit(&mut g, 20, guest, "");
@@ -52,48 +52,48 @@ fn a_delegate_admits_three_an_hour_and_ten_a_day_by_the_order_this_device_first_
     assert_eq!(count(&g, &guests[..13]), 10, "ten in a day, and the eleventh is refused");
     advance(&mut g, 25 * HOUR);
     device_admit(&mut g, 20, &guests[14], "");
-    assert!(is_member(&g, &guests[14]), "a day on, the delegate admits again");
+    assert!(is_member(&g, &guests[14]), "a day on, the admission_signer admits again");
 }
 
 #[test]
-fn a_device_that_is_no_delegate_signs_no_admit_and_a_delegate_signs_no_other_act() {
-    let (_d, mut g, _) = delegate_pool();
+fn a_device_that_is_no_admission_signer_signs_no_admit_and_a_admission_signer_signs_no_other_act() {
+    let (_d, mut g, _) = admission_signer_pool();
     let plain = ident(21);
     put_admit(&mut g, &plain, &[A]);
     let guest = ident(31);
     device_admit(&mut g, 21, &guest, "");
-    assert!(!is_member(&g, &guest), "a member that is not a delegate admits nobody in a secure pool");
+    assert!(!is_member(&g, &guest), "a member that is not a admission_signer admits nobody in a secure pool");
     let mut removal = g.new_act("remove", json!({"fingerprint": plain.fingerprint()}), wall_ms()).unwrap();
     device_sign(&mut removal, 20);
-    assert!(matches!(take(&mut g, removal), Ingest::Refused(_)), "a delegate signs `admit` and nothing else");
+    assert!(matches!(take(&mut g, removal), Ingest::Refused(_)), "a admission_signer signs `admit` and nothing else");
     assert!(is_member(&g, &plain));
 }
 
 #[test]
-fn a_delegate_lasts_thirty_days_of_awake_time_and_what_it_admitted_stays() {
-    let (_d, mut g, _) = delegate_pool();
+fn a_admission_signer_lasts_thirty_days_of_awake_time_and_what_it_admitted_stays() {
+    let (_d, mut g, _) = admission_signer_pool();
     let (early, late) = (ident(32), ident(33));
     device_admit(&mut g, 20, &early, "");
     advance(&mut g, 29 * 24 * HOUR);
-    assert!(g.state().roster.delegates.len() == 1, "29 days in, it is still a delegate");
+    assert!(g.state().roster.admission_signers.len() == 1, "29 days in, it is still a admission_signer");
     advance(&mut g, 2 * 24 * HOUR);
-    assert!(g.state().roster.delegates.is_empty(), "31 days in, it is not");
+    assert!(g.state().roster.admission_signers.is_empty(), "31 days in, it is not");
     device_admit(&mut g, 20, &late, "");
-    assert!(is_member(&g, &early), "it admitted this one while it was a delegate");
+    assert!(is_member(&g, &early), "it admitted this one while it was a admission_signer");
     assert!(!is_member(&g, &late));
 }
 
 #[test]
-fn a_weak_key_ends_a_delegate_at_once_and_what_it_admitted_before_stays() {
-    let (_d, mut g, delegate) = delegate_pool();
+fn a_weak_key_ends_a_admission_signer_at_once_and_what_it_admitted_before_stays() {
+    let (_d, mut g, admission_signer) = admission_signer_pool();
     let (before, after) = (ident(34), ident(35));
     device_admit(&mut g, 20, &before, "");
     advance(&mut g, 10);
-    put(&mut g, "delegate_end", json!({"fingerprint": delegate.fingerprint()}), &[B]);
+    put(&mut g, "delegate_end", json!({"fingerprint": admission_signer.fingerprint()}), &[B]);
     advance(&mut g, 10);
     device_admit(&mut g, 20, &after, "");
     assert!(is_member(&g, &before) && !is_member(&g, &after));
-    assert!(g.state().roster.delegates.is_empty());
+    assert!(g.state().roster.admission_signers.is_empty());
 }
 
 #[test]
@@ -228,20 +228,20 @@ fn a_device_that_left_signs_no_admit_after_it_left() {
 }
 
 #[test]
-fn a_delegate_made_by_a_key_that_is_removed_without_its_act_in_the_cut_admits_nobody() {
+fn a_admission_signer_made_by_a_key_that_is_removed_without_its_act_in_the_cut_admits_nobody() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann"), phone_admin(B, "ben"), phone_admin(3, "cy")], Policy::Secure);
-    let delegate = ident(20);
-    put_admit(&mut g, &delegate, &[A]);
-    put(&mut g, "delegate", json!({"fingerprint": delegate.fingerprint()}), &[B, 3]);
+    let admission_signer = ident(20);
+    put_admit(&mut g, &admission_signer, &[A]);
+    put(&mut g, "delegate", json!({"fingerprint": admission_signer.fingerprint()}), &[B, 3]);
     advance(&mut g, HELD);
     let guest = ident(30);
     device_admit(&mut g, 20, &guest, "");
-    assert!(is_member(&g, &guest), "while the delegate act stands");
+    assert!(is_member(&g, &guest), "while the admission_signer act stands");
     put(&mut g, "admin_remove", json!({"key": public(3), "cut": []}), &[A, B]);
     advance(&mut g, HELD);
     assert!(!admins(&g).contains(&public(3)));
-    assert!(!is_member(&g, &guest), "the delegate act lost the signature of the key that was removed, and one person is not enough to make a delegate");
-    assert!(g.state().roster.delegates.is_empty());
+    assert!(!is_member(&g, &guest), "the admission_signer act lost the signature of the key that was removed, and one person is not enough to make a admission_signer");
+    assert!(g.state().roster.admission_signers.is_empty());
 }
 
 /// The seed of a device whose fingerprint sorts below ``fingerprint``.
@@ -256,9 +256,9 @@ fn device_leave(g: &mut GovPool, who: &Identity, signers: &[u8]) -> Ingest {
 }
 
 #[test]
-fn a_member_that_relays_a_delegates_admit_cannot_undo_it_by_adding_its_own_signature() {
-    let (_d, mut g, delegate) = delegate_pool();
-    let plain_seed = seed_below(&delegate.fingerprint());
+fn a_member_that_relays_a_admission_signers_admit_cannot_undo_it_by_adding_its_own_signature() {
+    let (_d, mut g, admission_signer) = admission_signer_pool();
+    let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
     let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
@@ -267,14 +267,14 @@ fn a_member_that_relays_a_delegates_admit_cannot_undo_it_by_adding_its_own_signa
     let mut relayed = act.clone();
     device_sign(&mut relayed, plain_seed);
     assert!(matches!(take(&mut g, relayed), Ingest::Refused(_)), "a device that may not admit adds no signature to an admit");
-    assert!(is_member(&g, &guest), "the delegate's admit stands");
+    assert!(is_member(&g, &guest), "the admission_signer's admit stands");
     assert_eq!(g.acts()[&act.id()].signatures.len(), 1);
 }
 
 #[test]
 fn an_admit_carrying_the_signature_of_a_device_that_may_not_admit_is_refused() {
-    let (_d, mut g, delegate) = delegate_pool();
-    let plain_seed = seed_below(&delegate.fingerprint());
+    let (_d, mut g, admission_signer) = admission_signer_pool();
+    let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
     let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
@@ -317,9 +317,9 @@ fn reopened_with_signature(g: &mut GovPool, id: &str, seed: u8) -> GovPool {
 }
 
 #[test]
-fn an_admit_held_with_a_second_device_signature_still_counts_for_the_delegate_that_signed_it() {
-    let (_d, mut g, delegate) = delegate_pool();
-    let plain_seed = seed_below(&delegate.fingerprint());
+fn an_admit_held_with_a_second_device_signature_still_counts_for_the_admission_signer_that_signed_it() {
+    let (_d, mut g, admission_signer) = admission_signer_pool();
+    let plain_seed = seed_below(&admission_signer.fingerprint());
     put_admit(&mut g, &ident(plain_seed), &[A]);
     let guest = ident(31);
     let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), wall_ms()).unwrap();
@@ -344,19 +344,19 @@ fn a_leave_held_with_a_second_device_signature_is_still_the_leave_of_the_device_
 }
 
 #[test]
-fn a_delegate_end_ends_the_delegate_whatever_time_its_signer_put_on_either_act() {
+fn a_admission_signer_end_ends_the_admission_signer_whatever_time_its_signer_put_on_either_act() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann"), kit::gov::weak(B, "ann")], Policy::Secure);
-    let delegate = ident(20);
-    put_admit(&mut g, &delegate, &[A]);
+    let admission_signer = ident(20);
+    put_admit(&mut g, &admission_signer, &[A]);
     let (epoch, prev) = g.context();
-    let mut ahead = Act::new(&g.id, epoch, "delegate", json!({"fingerprint": delegate.fingerprint()}), wall_ms() + 4 * MINUTE as u64, &prev).unwrap();
+    let mut ahead = Act::new(&g.id, epoch, "delegate", json!({"fingerprint": admission_signer.fingerprint()}), wall_ms() + 4 * MINUTE as u64, &prev).unwrap();
     sign(&mut ahead, A);
     take(&mut g, ahead);
     advance(&mut g, HELD);
-    assert!(g.state().roster.delegates.contains_key(&delegate.fingerprint()));
+    assert!(g.state().roster.admission_signers.contains_key(&admission_signer.fingerprint()));
     advance(&mut g, 10);
-    put(&mut g, "delegate_end", json!({"fingerprint": delegate.fingerprint()}), &[B]);
-    assert!(g.state().roster.delegates.is_empty(), "the end came after the delegate act on this device");
+    put(&mut g, "delegate_end", json!({"fingerprint": admission_signer.fingerprint()}), &[B]);
+    assert!(g.state().roster.admission_signers.is_empty(), "the end came after the admission_signer act on this device");
 }
 
 #[test]

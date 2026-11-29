@@ -8,7 +8,7 @@ from poolhouse.api import pool
 def governed(dispute=None):
     return {"mode": "governed", "name": "home", "epoch": 1, "charter_hash": "a" * 64,
             "admins": [], "floors": {"routine": "computer", "sensitive": "computer", "governance": "computer"}, "approved_from": "this computer", "thresholds": {}, "holds": {}, "pending": None,
-            "dispute": dispute, "waiting_for_signers": [], "delegates": [], "refused": []}
+            "dispute": dispute, "waiting_for_signers": [], "admission_signers": [], "refused": []}
 
 
 @pytest.mark.parametrize("governance", [None, {}, [], {"mode": "unexpected"},
