@@ -70,7 +70,7 @@ def test_every_run_keeps_what_was_asked_where_it_started_and_how_it_came_out_and
     held = delegate_grade.record(name)
     run = held["run"]
     assert (run["task"], run["kind"], run["permissions"], run["commit"], run["state"], run["review_rounds"], run.get("resumes", 3)) \
-        == ("read it", "search", "read-only", commit, "done", 3, 3), run
+        == ("read it", "search", "read-only", commit, "done", None, 3), run
     assert run["tokens"]["input_tokens"] == 30 and run["seconds"] >= 0 and run["publication"]["applied"] == [] and run["review"]["accepted"]
     start = run["start"]
     assert start["commit"] == commit and sorted(start["changed"]) == ["new.py", "source.py"] and start["left_out"] == [".env"], start
@@ -143,8 +143,8 @@ def test_the_self_check_is_on_unless_turned_off_and_bounded(lead_node, detached,
     node, lead, _project = lead_node
     assert delegate.main(["start", "--task", "a"]) == 0 and delegate.main(["start", "--task", "b", "--no-review", "--resumes", "0"]) == 0
     kept = sorted((store.load(n).task, store.load(n).review_rounds, store.load(n).resumes) for n in agent_names(node, lead))
-    assert kept == [("a", 3, 3), ("b", 0, 0)]
-    for words in (["--review-rounds", "0"], ["--review-rounds", "21"], ["--resumes", "21"], ["--kind", "not a word"]):
+    assert kept == [("a", None, None), ("b", 0, 0)]
+    for words in (["--review-rounds", "0"], ["--review-rounds", "-1"], ["--resumes", "-1"], ["--kind", "not a word"]):
         assert delegate.main(["start", "--task", "c", *words]) == 2, words
 
 

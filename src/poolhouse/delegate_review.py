@@ -1,20 +1,13 @@
-"""The self-check of a delegate's work before it is delivered: a reviewer on the same served model, in a fresh session that has none of the worker's
-conversation, is told to assume the work is wrong and prove it. It is given the change, its size and the test runs the launcher saw, so it checks
-what the change can break rather than finding all of it again. A rejection hands its findings and the change to a fix pass and then to the next
-review. Once a review has rejected, each later one is narrower: it checks the earlier findings and what was changed since the work that review was
-given, never the whole change again. The next review goes on in the reviewer's own session, unless that reviewer ran a shell (whose commands can
-write the conversation) or gave a verdict that does not hold: then a new one starts, told the findings. Phases run one after another, on one model
-slot.
+"""The self-check of a delegate's work before delivery: a reviewer on the same served model, in a fresh session with none of the worker's
+conversation, is told to assume the work is wrong and prove it. A rejection hands its findings and the change to a fix pass, then to the next
+review, which is narrower: only the earlier findings and what changed since the rejected work, never the whole change again. No number of steps,
+rounds or time ends this unless the lead named one: rounds go on until one accepts or they make no progress (the same work reviewed twice, or a
+rewritten answer rejected with the same findings), and a pass that goes nowhere (`delegate_resume.stuck`) is asked where it came to.
 
-No number ends this: not of steps, rounds or time, unless the lead named a limit. Rounds go on until a reviewer accepts or they make no progress:
-work is reviewed a second time as it is and still not accepted, or an answer that was rewritten is rejected with the same findings as before. One
-pass is ended on evidence that it goes nowhere (`delegate_resume.stuck`), its own session is then asked where it came to, and every later review of
-such work is told so.
-
-The verdict is the object the reviewer's own last words end with, holding a token made for that one review after the work was done and told to
-that reviewer alone: no text of the task, the project or the worker can hold it. A reviewer that fails, ran no tool before accepting, or ends
-with no such object never accepts. Every round is kept in the run's grading record as a `self-check` entry (`delegate_store.keep`), which is
-never a grade, and is shown from there with the run's status and result.
+The verdict is the object the reviewer's own last words end with, holding a token made for that one review and told to that reviewer alone, so no
+text of the task, the project or the worker can hold it. A reviewer that fails, ran no tool before accepting, or ends with no such object never
+accepts. Every round is kept in the run's grading record as a `self-check` entry (`delegate_store.keep`), which is never a grade, and `result` and
+`status` show it from there.
 """
 
 from __future__ import annotations

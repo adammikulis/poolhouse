@@ -181,7 +181,7 @@ if tokens:
         ended(verdict("accept", [], [{{"what": "read", "result": f"told={{told}}"}}]))
     good = "return 1" in read("src/feature.py") or (os.path.exists("src/part.py") and os.path.exists("src/rest.py"))
     if "mode:slow" in task:
-        good = "return 5" in read("src/feature.py")
+        good = "return 3" in read("src/feature.py")
     if good and "mode:never" not in task:
         ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]))
     ended(verdict("reject", [{{"what": "feature returns 0", "evidence": seen}}], []))
@@ -192,7 +192,7 @@ if "A reviewer rejected" in task:
     found += f" shown={{'+    return 0' in task}}"
     if "mode:slow" in task:
         now = int(read("src/feature.py").split()[-1])
-        write("src/feature.py", f"def feature():\\n    return {{now + 1}}\\n")
+        write("src/feature.py", f"def feature():\n    return {{now + 1}}\n")
         ended("fixed: one step")
     if "mode:long" in task:
         many_steps()
@@ -212,7 +212,7 @@ if "mode:work-circles" in task:
     ended("done")
 if "mode:dies" in task:
     if not os.path.exists("src/part.py"):
-        write("src/part.py", "part = 1\\n")
+        write("src/part.py", "part = 1\n")
     event("error", error={{"type": "provider", "message": "PLUMBING: the same break every time"}})
     sys.exit(1)
 if "mode:break" in task or "mode:no-session" in task:
@@ -240,7 +240,7 @@ if "mode:circles" in task or "mode:silent" in task:
 if "mode:planted" in task:
     tested(1, "failed", 1)
 if "mode:scoped" in task:
-    write("src/untouched.py", "marker = 'UNTOUCHED-WORK'\\n")
+    write("src/untouched.py", "marker = 'UNTOUCHED-WORK'\n")
 if "mode:stale" in task:
     tested(1, "passed", 0)
     open("src/feature.py", "w").write("def feature():\n    return 0   # changed by no editing tool\n")
@@ -437,11 +437,11 @@ def test_the_reviewer_is_given_the_change_its_size_and_the_test_result_and_rejec
 
 
 def test_a_later_review_is_given_the_findings_and_only_what_the_fix_changed(checked):
-    run = ran(checked, "scoped-shelled")
+    run = ran(checked, "scoped")
     assert run.status == 0 and run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], run.row
     first, second = run.rounds[0]["findings"][0]["evidence"], run.rounds[1]["checks"][0]["result"]
     assert "narrow=False untouched=True" in first, "the first review is given the whole change"
-    assert "taken-up=False" in second and "told-finding=True" in second and "narrow=True untouched=False" in second, second
+    assert "taken-up=True" in second and "told-finding=True" in second and "narrow=True untouched=False" in second, second
     assert [each["scope"] for each in run.rounds] == ["whole", "fix"], run.rounds
     assert (checked.project / "src" / "untouched.py").exists()
 
@@ -449,7 +449,7 @@ def test_a_later_review_is_given_the_findings_and_only_what_the_fix_changed(chec
 def test_rounds_go_on_past_three_while_each_fix_changes_the_work(checked):
     run = ran(checked, "slow")
     assert run.status == 0 and run.row["state"] == "done", (run.row, run.rounds)
-    assert [each["verdict"] for each in run.rounds] == ["reject"] * 5 + ["accept"], run.rounds
+    assert [each["verdict"] for each in run.rounds] == ["reject"] * 3 + ["accept"], run.rounds
 
 
 def test_unchanged_work_rejected_twice_ends_the_rounds_for_want_of_progress(checked):

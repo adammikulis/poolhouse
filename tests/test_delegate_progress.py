@@ -9,11 +9,18 @@ import textwrap
 from types import SimpleNamespace
 
 import pytest
+from test_opencode_harness import heard_by, node_runs
 
-from poolhouse import delegate_confined, delegate_resume, delegate_review, delegate_store as store, harness, opencode
+from poolhouse import (
+    delegate_confined,
+    delegate_resume,
+    delegate_review,
+    delegate_store as store,
+    harness,
+    opencode,
+)
 from poolhouse.activity import source_snapshot
 from poolhouse.isolation.environment import SHELL
-from test_opencode_harness import heard_by, node_runs
 
 
 def test_a_verdict_keeps_every_finding_and_every_character_of_it():
