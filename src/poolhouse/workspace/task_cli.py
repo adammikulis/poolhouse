@@ -58,7 +58,7 @@ TABLE = (
      lambda a, s: Tasks(s).assign(a.id, a.worker, a.lease, a.capabilities)),
     ("task-claim", "claim a queued task on an allocation made to you", [flag("id"), flag("allocation_id")],
      lambda a, s: Tasks(s).claim(a.id, a.allocation_id)),
-    ("task-heartbeat", "renew your working task's lease", [flag("id")], lambda a, s: Tasks(s).heartbeat(a.id)),
+    ("task-heartbeat", "renew your working task's lease", [flag("id"), flag("run")], lambda a, s: Tasks(s).heartbeat(a.id, a.run)),
     ("task-checkpoint", "save your working task's checkpoint (JSON or - for stdin)", [flag("id"), flag("payload")],
      lambda a, s: testruns.checkpoint(Tasks(s), a.id, _payload(a))),
     ("task-submit", "submit immutable artifact hashes for review (JSON or -)", [flag("id"), flag("payload")],

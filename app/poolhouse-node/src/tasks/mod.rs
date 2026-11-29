@@ -37,7 +37,8 @@ pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "task_create" => &["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"],
         "task_list" => &[],
-        "task_get" | "task_beat" | "task_watchers" | "task_admit" => &["task"],
+        "task_get" | "task_watchers" | "task_admit" => &["task"],
+        "task_beat" => &["task", "run"],
         "task_watch" => &["task", "on", "who"],
         "task_assign" => &["task", "worker", "lease", "capabilities"],
         "task_claim" => &["task", "assign"],

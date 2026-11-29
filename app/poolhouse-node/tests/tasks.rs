@@ -376,11 +376,11 @@ fn a_missing_capability_or_model_refuses_the_claim_and_a_lease_not_renewed_expir
     assert_eq!(code(&claim(&mut n, &t, &other_model, &c)), "denied");
     let task = id_of(make(&mut n, &t.lead.1, json!({"source_key": "live"})));
     let b = assign(&mut n, &t, &task);
-    ok(claim(&mut n, &t, &task, &b));
+    let run = ok(claim(&mut n, &t, &task, &b))["id"].clone();
     advance(&clock, 60);
-    ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task})));
+    ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run})));
     advance(&clock, 121);
-    let late = req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task}));
+    let late = req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run}));
     assert_eq!(code(&late), "denied");
     assert!(late["error"]["message"].as_str().unwrap().contains("lease expired"));
     let held = get(&mut n, &t.lead.1, &task);
@@ -441,9 +441,9 @@ fn a_wall_time_budget_ends_a_workers_authority() {
     let t = team(&mut n);
     let task = id_of(make(&mut n, &t.lead.1, json!({"limits": {"max_wall_s": 100}})));
     let a = assign(&mut n, &t, &task);
-    ok(claim(&mut n, &t, &task, &a));
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].clone();
     advance(&clock, 90);
-    ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task})));
+    ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run": run})));
     advance(&clock, 20);
     let over = req(&mut n, "task_checkpoint", "demo", &t.kid.1, json!({"task": task, "summary": "late"}));
     assert_eq!((code(&over), over["error"]["message"].as_str().unwrap().contains("wall time")), ("denied".to_string(), true));
@@ -794,4 +794,17 @@ fn expired_but_unsuperseded_run_can_deliver_its_outcome() {
     let event = json!({"task":task,"run":run,"event_id":"outcome-1","operation":"submit","payload":proposal(),"evidence":{}});
     assert_eq!(ok(req(&mut n, "task_event", "demo", &t.kid.1, event))["status"], "applied");
     assert_eq!(get(&mut n, &t.lead.1, &task)["state"], "review");
+}
+
+#[test]
+fn heartbeat_requires_the_current_run() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({})));
+    let a = assign(&mut n, &t, &task);
+    let run = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
+    assert_eq!(code(&req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task}))), "denied");
+    assert_eq!(code(&req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run":"old"}))), "denied");
+    ok(req(&mut n, "task_beat", "demo", &t.kid.1, json!({"task": task, "run":run})));
 }

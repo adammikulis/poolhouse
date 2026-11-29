@@ -328,6 +328,9 @@ fn claim(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
 fn beat(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let (t, _) = working(node, board, &actor, text(p, "task"))?;
+    if t.lease.as_ref().is_none_or(|lease| lease.id != text(p, "run")) {
+        return denied("the heartbeat does not name the current run");
+    }
     let mut renew = Map::new();
     renew.insert("id".into(), json!(t.lease.map(|l| l.id).unwrap_or_default()));
     renew.insert("ttl_s".into(), json!(HEARTBEAT_S));
