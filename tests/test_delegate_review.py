@@ -1,4 +1,4 @@
-"""An agent_tasks checks its own work before delivery, and a run something outside its task broke off is continued.
+"""An agent checks its own work before delivery, and a run something outside its task broke off is continued.
 
 PLUMBING ONLY: no model is served and no OpenCode runs. The folder, the model bridge, the hook, the board and git are real; a marked program
 (`HARNESS`, NOT A MODEL and NOT OPENCODE) stands in the harness's place and plays whichever session its message makes it (the work, a review, a fix
@@ -245,7 +245,7 @@ class Server(kit.Canned):
 
 @pytest.fixture
 def checked(lead_node, detached, monkeypatch, tmp_path):
-    """A lead, a git project and the marked program in the harness's place, run by the agent_tasks's own runner on the project folder. ``plan`` is
+    """A lead, a git project and the marked program in the harness's place, run by the agent's own runner on the project folder. ``plan`` is
     what each lease of the model gives, in order: a running canned server, one that breaks, or "gone" for a model that cannot be taken."""
     node, lead, project = lead_node
     project = project.resolve()

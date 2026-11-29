@@ -1,4 +1,4 @@
-"""An agent_tasks whose lead has ended: it is its own lead and never waits, the owner's message still reaches it, and the next main session of the
+"""An agent whose lead has ended: it is its own lead and never waits, the owner's message still reaches it, and the next main session of the
 board takes it over.
 
 PLUMBING ONLY: the node, its board, the sessions and the records on disk (the test's own state root) are real; no model and no harness ran.

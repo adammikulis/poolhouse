@@ -1,4 +1,4 @@
-"""An agent_tasks, on every computer: it runs on the folder itself as this account's other agent sessions do, with no sandbox, under the tier the lead
+"""An agent, on every computer: it runs on the folder itself as this account's other agent sessions do, with no sandbox, under the tier the lead
 chose and the hook asked before every call. It starts read-only; a higher tier is the lead's own argument and says one warning.
 
 PLUMBING ONLY: no model is served and no OpenCode runs. A marked script stands in OpenCode's place; it reads the config and the plugin the agent_tasks
@@ -183,7 +183,7 @@ def answered_in(row):
 @pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
 def test_a_delegate_and_its_shell_run_as_this_accounts_other_sessions_do_with_no_key_and_under_its_own_name(delegating):
     """On a computer that has a sandbox too: no stage, no box. A program it runs writes where the account may; its shell has the account's home,
-    no key or login, and the agent_tasks's own name for git."""
+    no key or login, and the agent's own name for git."""
     node, lead, project, outside = delegating
     name, row = ran(node, lead, "--task", "mode:shell", "--project", str(project), "--edit")
     found = answered_in(row)
@@ -214,7 +214,7 @@ def test_an_edit_delegate_warns_edits_the_folder_is_blocked_outside_it_and_reach
     notice = "\n".join(e.text for e in node.session(lead).read(limit=100).entries if e.sender == name)
     assert "not every change was made in the folder" in row["detail"] and "2 writes refused by Poolhouse's tool rules" in row["detail"], row
     [ended] = [e.text.split("\n", 1)[1] for e in node.session(lead).read(limit=100).entries
-               if e.sender == name and e.fields.get("subject", "").startswith("agent_tasks ")]
+               if e.sender == name and e.fields.get("subject", "").startswith("agent ")]
     assert ended.startswith("partial: ") and "2 writes refused by Poolhouse's tool rules" in ended, notice
     told = said(capsys)
     assert told.count("warning:") == 1 and "not a boundary" in told and "as this account" in told
@@ -308,7 +308,7 @@ def test_a_path_no_file_can_hold_as_written_is_still_reported_and_the_lead_is_to
     monkeypatch.setattr(agent_task_passes, "KEPT", (*agent_task_passes.KEPT, "POOLHOUSE_STAND_IN_STATE"))
     name, row = ran(node, lead, "--task", "mode:surrogate", "--project", str(project), "--edit", state="unapplied")
     assert row["refused_writes"][0]["path"].endswith(chr(0xFFFD)) and "done " in row["text"], row
-    told = [e.text for e in node.session(lead).read(limit=100).entries if e.sender == name and e.fields.get("subject", "").startswith("agent_tasks ")]
+    told = [e.text for e in node.session(lead).read(limit=100).entries if e.sender == name and e.fields.get("subject", "").startswith("agent ")]
     assert len(told) == 1 and "refused by Poolhouse's tool rules" in told[0], told
 
 
@@ -324,7 +324,7 @@ def test_a_stopped_delegate_reports_what_it_had_come_to_and_who_stopped_it(deleg
     assert started("--task", "mode:linger", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
     asked: list[int] = []
-    # The run goes on in this process, so `stop` is given it as the agent_tasks's: it signals it and finds it still ending.
+    # The run goes on in this process, so `stop` is given it as the agent's: it signals it and finds it still ending.
     monkeypatch.setattr(agent_tasks.jobs, "alive", lambda _kind, home: os.getpid())
     monkeypatch.setattr(agent_tasks.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
 

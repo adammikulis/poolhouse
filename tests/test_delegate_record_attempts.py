@@ -40,7 +40,7 @@ def test_a_run_broken_off_is_recorded_attempt_by_attempt_and_the_lead_is_told_of
     assert events(run.name, "model") and events(run.name, "call")
     subjects = [subject for subject, _text in told(checked, run.name)]
     assert subjects[:2] == ["agent notice: attempt ended in error", "agent notice: restart"], subjects
-    assert subjects[-1].startswith("agent_tasks done"), subjects
+    assert subjects[-1].startswith("agent done"), subjects
     text = "\n".join(text for _subject, text in told(checked, run.name))
     assert "the model server went away" in text, text
     capsys.readouterr()

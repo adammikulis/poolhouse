@@ -73,7 +73,7 @@ while os.getppid() == int(sys.argv[1]) and time.monotonic() < deadline:   # the 
 node_launch.default_state = lambda: Path(%(state)r)
 
 
-def detach(module, argv, **more):   # the agent_tasks's own runner is recorded and not run: nothing leases a model
+def detach(module, argv, **more):   # the agent's own runner is recorded and not run: nothing leases a model
     jobs.record(more["kind"], pid=os.getpid(), argv=argv, log=str(more["log"]), home=more["home"], refuse_if_alive=False)
     return jobs.Detached(pid=os.getpid(), log=more["log"], command=(module, *argv), started="now")
 
@@ -82,7 +82,7 @@ jobs.detach = detach
 host = cards_run.Host(agent_tasks.main, status=lambda: {"claims": {}, "servers": []}, land=lambda _root: [], tell=lambda _root, _news: [],
                       servers=lambda: {8080: {"model": %(model)r, "context": 262144, "parallel": 1}}, live=lambda _entry: True,
                       measuring=lambda: None, busy=lambda _url: False, queued=lambda _url: 0, takes=lambda _model: True, idle_s=0.0)
-placed = ancestry.attest().agent   # asked, as the widening is, before a start registers the card agent_tasks's session from this process
+placed = ancestry.attest().agent   # asked, as the widening is, before a start registers the card agent's session from this process
 step = cards_run.step(Path(%(root)r), host)
 made = [store.load(name) for name in store.names()]
 runner = host.session({"board": %(board)r}, Path(%(root)r)).whoami()
@@ -219,7 +219,7 @@ def test_a_leads_grade_comes_from_its_own_session_and_from_no_other_that_names_i
 
 
 def as_runner(node, monkeypatch, *, running: bool = True):
-    """The runner's own session on the node, made the agent_tasks's lead as the runner is, and with ``running`` the one the commands run in."""
+    """The runner's own session on the node, made the agent's lead as the runner is, and with ``running`` the one the commands run in."""
     runner = node.member("the-runners-session", harness=cards_keep.HARNESS)
     store.save(dataclasses.replace(store.load("run-1"), lead=runner.name))
     if running:

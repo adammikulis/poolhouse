@@ -194,7 +194,7 @@ def test_a_card_is_run_asked_about_reported_graded_and_only_then_remembered(card
     assert "the root module is at the top" not in remembered(root), "nothing is saved before the lead accepts"
     told = [(e.fields.get("type"), e.fields.get("subject", "")) for e in node.session(runner).read(inbox=True, limit=100).entries
             if e.sender == name]
-    assert ("question", "question") in told and ("handoff", "agent_tasks done (review waiting)") in told, told
+    assert ("question", "question") in told and ("handoff", "agent done (review waiting)") in told, told
     said(capsys)
     accepting = ["grade", name, "correct", "--critique", "the file is gone", "--check", "test ! -e junk.txt => exit 0"]
     assert agent_tasks.main(accepting) == 1, "the grade settles the run, then shows what it would save"

@@ -143,7 +143,7 @@ def heard(text: str) -> dict[str, str]:
 
 
 def ran_delegate(world, tmp_path, depth: int) -> tuple[dict[str, str], str, str]:
-    """An agent_tasks run by the real runner as a process of its own: what its command ``depth`` shells down was told, what the runner was told of
+    """An agent run by the real runner as a process of its own: what its command ``depth`` shells down was told, what the runner was told of
     itself, and what a child with the runner's own arguments was told."""
     node, lead, project, _copy, program, bare = world
     patches, script, shells = tmp_path / "patches", tmp_path / "release" / "opencode", tmp_path / "shells.sh"

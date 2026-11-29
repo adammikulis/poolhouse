@@ -73,7 +73,7 @@ class GitHub:
 
 @pytest.fixture
 def accepted(tmp_path, monkeypatch):
-    """A project whose card a lead's checked grade accepted: its ledger, and the agent_tasks's branch at the graded commit."""
+    """A project whose card a lead's checked grade accepted: its ledger, and the agent's branch at the graded commit."""
     root = project(tmp_path / "project")
     card(root, "junk-card")
     (root / "scripts").mkdir()

@@ -1,4 +1,4 @@
-"""An agent_tasks that edits a git project works on a worktree and branch of its own, which the launcher makes, commits to and removes; the session
+"""An agent that edits a git project works on a worktree and branch of its own, which the launcher makes, commits to and removes; the session
 that started it is left the branch to review and is woken when it ends or asks. However the run ends (done, rejected, failed, stopped or killed),
 what it changed is kept on that branch, or stays in the worktree where it cannot be committed.
 
@@ -100,7 +100,7 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     assert not Path(rec.workdir).exists() and rec.workdir not in git(project, "worktree", "list")
     assert checkout(project) == before and not (project / "made.py").exists() and not (project.parent / "hook-ran").exists()
     [told] = [e for e in node.session(lead).read(inbox=True).entries if e.sender == name]
-    assert told.fields["subject"] == "agent_tasks done (review waiting)"
+    assert told.fields["subject"] == "agent done (review waiting)"
     assert f"a review is waiting for you: branch {rec.branch} at {sha}" in told.text and "nothing was merged or pushed" in told.text, told.text
     assert agent_tasks.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
     assert [(each["kind"], each["grader"]) for each in store.graded(name)["grades"]] == [("grade", lead.name)]
@@ -165,7 +165,7 @@ def test_commits_the_delegate_made_itself_are_never_lost(leading, where):
         git(tree, "checkout", "--quiet", "-b", "side")
     (tree / "own.py").write_text("own\n")
     git(tree, "add", "own.py")
-    git(tree, "commit", "--quiet", "--no-verify", "-m", "the agent_tasks's own commit")
+    git(tree, "commit", "--quiet", "--no-verify", "-m", "the agent's own commit")
     if where == "diverged":
         git(tree, "checkout", "--quiet", "--detach", "HEAD~1")
     (tree / "later.py").write_text("later\n")
