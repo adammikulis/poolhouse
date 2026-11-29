@@ -764,10 +764,13 @@ fn stale_run_receipt_survives_restart_and_does_not_change_new_run() {
         ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task":task,"expired":true,"reason":"Expired"})));
         let current = ok(claim(&mut n, &t, &task, &a))["id"].as_str().unwrap().to_string();
         assert_ne!(old, current);
+        let updated = get(&mut n, &t.lead.1, &task)["activity"]["updated_at"].clone();
+        advance(&clock, 1);
         let request = json!({"task":task,"run":old,"event_id":"late-1","operation":"checkpoint","payload":{"summary":"Late"},"evidence":{}});
         let receipt = ok(req(&mut n, "task_event", "demo", &t.kid.1, request.clone()));
         assert_eq!(receipt["status"], "stale");
         assert_eq!(get(&mut n, &t.lead.1, &task)["lease"]["id"], current);
+        assert_eq!(get(&mut n, &t.lead.1, &task)["activity"]["updated_at"], updated);
         (t.kid.1, task, request, receipt)
     };
     let mut n = node(dir.path());

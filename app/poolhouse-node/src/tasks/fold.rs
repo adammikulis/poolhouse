@@ -283,6 +283,7 @@ impl Board {
             "review" => self.review(e),
             "block" => self.block(e),
             "ready" => self.ready(e),
+            "receipt" => {},
             op => {
                 let when = at(e);
                 let Some(t) = self.get(e) else { return };
