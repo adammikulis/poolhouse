@@ -17,6 +17,16 @@ REPO = Path(__file__).resolve().parent.parent
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-n", "2", "tests/test_a.py"]
 
 
+def test_split_run_stops_when_admission_did_not_start_tests(monkeypatch):
+    import testslots_runner as runner
+
+    monkeypatch.setattr(deny, 'passes', lambda *args: [deny.Pass(PYTEST, True), deny.Pass(PYTEST, False)])
+    calls = []
+    monkeypatch.setattr(runner, 'run_once', lambda *args, **kwargs: calls.append(args[0]) or 75)
+    assert runner.run_pytest(PYTEST, env={}) == 75
+    assert len(calls) == 1
+
+
 def expression(command):
     """The -m expression after pytest (not the interpreter's own -m)."""
     rest = command[command.index("pytest") + 1:]
