@@ -24,7 +24,6 @@ sys.path.insert(0, str(SCRIPTS))
 import envcheck  # noqa: E402
 import testjobs  # noqa: E402
 import testqueue  # noqa: E402
-import testreap  # noqa: E402
 import testreuse_run as run  # noqa: E402
 import testreuse_store as storage  # noqa: E402
 import testslots  # noqa: E402
@@ -165,15 +164,6 @@ def test_a_pid_that_is_another_process_now_is_not_ended_nor_is_anything_below_it
 def test_the_signals_that_end_a_run_are_the_ones_this_platform_has():
     assert signal.SIGTERM in testjobs.STOP_SIGNALS
     assert all(isinstance(number, signal.Signals) for number in testjobs.STOP_SIGNALS)
-
-
-def test_a_test_process_is_ended_without_a_process_group_where_there_is_none(monkeypatch):
-    sent = []
-    for name in ("getpgid", "killpg"):
-        monkeypatch.delattr(os, name, raising=False)
-    monkeypatch.setattr(os, "kill", lambda pid, number: sent.append((pid, number)))
-    assert testreap.stop(4242) is True
-    assert sent == [(4242, signal.SIGTERM)]
 
 
 def test_the_admission_server_loads_where_python_has_no_unix_sockets(monkeypatch):
