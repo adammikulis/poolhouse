@@ -10,6 +10,9 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import ClassVar
 
+if __name__ != "__main__":
+    from poolhouse import platform
+
 
 class _BasicLimit(ctypes.Structure):
     _fields_: ClassVar = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
@@ -131,8 +134,6 @@ class OwnedProcess:
 def start(argv, **kwargs):
     """Start a command in a job, returning its process and owned job handle."""
     import msvcrt
-
-    from poolhouse import platform
 
     api = _kernel()
     job = _job(api)
