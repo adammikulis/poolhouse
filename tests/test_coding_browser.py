@@ -122,12 +122,14 @@ def test_reload_of_refused_turn_preserves_existing_conversation(coding_browser):
     page.goto(f"http://127.0.0.1:{served.port}/ui#chat")
     page.get_by_role("link", name=saved.title, exact=True).click()
     expect(page.get_by_label("Tools", exact=True)).to_be_checked()
+    expect(page.locator("#chat-send")).to_be_enabled()
     refused(page, page.get_by_role("textbox", name="Message", exact=True), "wait until cancelled")
     assert served.ui.conversations.get(saved.id).messages == before
     assert served.ui.coding_turns.turns == {}
     page.reload()
     expect(page.get_by_role("button", name="Stop", exact=True)).to_be_hidden()
     expect(page.locator("#chat-messages")).to_contain_text("Existing response")
+    expect(page.locator("#chat-send")).to_be_enabled()
     refused(page, page.get_by_role("textbox", name="Message", exact=True), "continue inspection")
     assert served.ui.conversations.get(saved.id).messages == before
 
