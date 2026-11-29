@@ -10,10 +10,12 @@ pub(crate) fn send_directory(socket: &UnixStream, directory: &File) -> io::Resul
     send_fds(socket, &[directory.as_raw_fd()], b'D')
 }
 fn send_fds(socket: &UnixStream, fds: &[libc::c_int], marker: u8) -> io::Result<()> {
-    if fds.len() > 8 { return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many descriptors")); }
+    if fds.len() > 128 { return Err(io::Error::new(io::ErrorKind::InvalidInput, "too many descriptors")); }
     unsafe {
         let mut byte = marker; let mut iov = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
-        let mut ancillary = [0usize; 32]; let mut msg: libc::msghdr = zeroed();
+        let space = libc::CMSG_SPACE((fds.len() * size_of::<libc::c_int>()) as u32) as usize;
+        let mut ancillary = vec![0usize; (space + size_of::<usize>() - 1) / size_of::<usize>()];
+        let mut msg: libc::msghdr = zeroed();
         msg.msg_iov = &mut iov; msg.msg_iovlen = 1;
         if !fds.is_empty() {
             msg.msg_control = ancillary.as_mut_ptr().cast();
@@ -26,14 +28,21 @@ fn send_fds(socket: &UnixStream, fds: &[libc::c_int], marker: u8) -> io::Result<
         loop { let n = libc::sendmsg(socket.as_raw_fd(), &msg, 0); if n == 1 { return Ok(()); } if n >= 0 { return Err(io::Error::new(io::ErrorKind::WriteZero, "directory transfer incomplete")); } let e = io::Error::last_os_error(); if e.kind() != io::ErrorKind::Interrupted { return Err(e); } }
     }
 }
-/// Must run before helper threads or other child launches exist.
-pub(crate) fn receive_directory(fd: libc::c_int) -> io::Result<File> {
+/// Receive only at startup in a disposable single-thread helper with no children.
+/// Darwin can install descriptors whose numbers are lost on ancillary truncation;
+/// that case exits the entire helper immediately so the kernel closes them.
+///
+/// # Safety
+/// Must never be called in the node, in a multithreaded process, or after child
+/// launch: malformed truncated ancillary data intentionally terminates the caller.
+pub(crate) unsafe fn receive_directory(fd: libc::c_int) -> io::Result<File> {
     unsafe {
         let mut byte = 0u8; let mut iov = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
         let mut ancillary = [0usize; 32]; let mut msg: libc::msghdr = zeroed();
         msg.msg_iov = &mut iov; msg.msg_iovlen = 1;
         msg.msg_control = ancillary.as_mut_ptr().cast(); msg.msg_controllen = size_of_val(&ancillary) as _;
         let n = loop { let n = libc::recvmsg(fd, &mut msg, 0); if n >= 0 { break n; } let e = io::Error::last_os_error(); if e.kind() != io::ErrorKind::Interrupted { return Err(e); } };
+        if msg.msg_flags & libc::MSG_CTRUNC != 0 { libc::_exit(86); }
         let mut owned = Vec::<OwnedFd>::new(); let mut valid = n == 1 && byte == b'D' && msg.msg_flags & libc::MSG_CTRUNC == 0;
         let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
         while !cmsg.is_null() {
@@ -70,7 +79,7 @@ mod tests {
         for descriptors in [vec![], vec![dir.as_raw_fd(), dir.as_raw_fd()], vec![file.as_raw_fd()]] {
             let (sender, receiver) = UnixStream::pair().unwrap();
             send_fds(&sender, &descriptors, b'D').unwrap();
-            assert!(receive_directory(receiver.as_raw_fd()).is_err());
+            assert!(unsafe { receive_directory(receiver.as_raw_fd()) }.is_err());
         }
     }
     #[test]
@@ -78,12 +87,34 @@ mod tests {
         let (sender, receiver) = UnixStream::pair().unwrap();
         let directory = File::open("/tmp").unwrap();
         send_fds(&sender, &[directory.as_raw_fd()], b'X').unwrap();
-        assert!(receive_directory(receiver.as_raw_fd()).is_err());
+        assert!(unsafe { receive_directory(receiver.as_raw_fd()) }.is_err());
     }
     #[test]
     fn received_directory_is_close_on_exec() {
         let dir = File::open("/tmp").unwrap(); let (sender, receiver) = UnixStream::pair().unwrap();
-        send_directory(&sender, &dir).unwrap(); let received = receive_directory(receiver.as_raw_fd()).unwrap();
+        send_directory(&sender, &dir).unwrap(); let received = unsafe { receive_directory(receiver.as_raw_fd()) }.unwrap();
         assert_ne!(unsafe { libc::fcntl(received.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC, 0);
     }
+    #[test]
+    fn truncated_ancillary_terminates_isolated_receiver_without_parent_leak() {
+        const MARKER: &str = "POOLHOUSE_TRUNCATION_FIXTURE";
+        let mode = std::env::var(MARKER).unwrap_or_default();
+        if mode == "worker" {
+            let dir = File::open("/tmp").unwrap(); let (sender, receiver) = UnixStream::pair().unwrap();
+            send_fds(&sender, &vec![dir.as_raw_fd(); 96], b'D').unwrap();
+            let _ = unsafe { receive_directory(receiver.as_raw_fd()) };
+            panic!("truncated receive must terminate its helper");
+        }
+        let run = |mode: &str| std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "macos_fd_transfer::tests::truncated_ancillary_terminates_isolated_receiver_without_parent_leak", "--nocapture"])
+            .env(MARKER, mode).status().unwrap();
+        if mode.is_empty() { assert!(run("coordinator").success()); return; }
+        fn count_fds() -> usize { (0..4096).filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } >= 0).count() }
+        let baseline = count_fds();
+        for _ in 0..10 {
+            assert_eq!(run("worker").code(), Some(86));
+            assert_eq!(count_fds(), baseline);
+        }
+    }
+
 }

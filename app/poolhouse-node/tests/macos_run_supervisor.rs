@@ -229,3 +229,31 @@ fn concurrent_unrelated_launches_do_not_inherit_node_directory_handle() {
     }
     checker.join().unwrap();
 }
+
+#[test]
+fn truncated_rights_terminate_real_helper_and_leave_bystander_alive() {
+    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+    let mut bystander = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let (sender, receiver) = UnixStream::pair().unwrap(); let input: OwnedFd = receiver.into();
+    let mut helper = Command::new(env!("CARGO_BIN_EXE_poolhouse-node")).arg("__owned_run_helper")
+        .stdin(Stdio::from(input)).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let dir = std::fs::File::open("/tmp").unwrap();
+    unsafe {
+        let descriptors = vec![dir.as_raw_fd(); 96];
+        let space = libc::CMSG_SPACE((descriptors.len() * std::mem::size_of::<libc::c_int>()) as u32) as usize;
+        let mut buffer = vec![0usize; (space + std::mem::size_of::<usize>() - 1) / std::mem::size_of::<usize>()];
+        let mut byte = b'D'; let mut iov = libc::iovec { iov_base: (&mut byte as *mut u8).cast(), iov_len: 1 };
+        let mut msg: libc::msghdr = std::mem::zeroed(); msg.msg_iov = &mut iov; msg.msg_iovlen = 1;
+        msg.msg_control = buffer.as_mut_ptr().cast(); msg.msg_controllen = space as _;
+        let header = libc::CMSG_FIRSTHDR(&msg); (*header).cmsg_level = libc::SOL_SOCKET; (*header).cmsg_type = libc::SCM_RIGHTS;
+        (*header).cmsg_len = libc::CMSG_LEN((descriptors.len() * std::mem::size_of::<libc::c_int>()) as u32) as _;
+        std::ptr::copy_nonoverlapping(descriptors.as_ptr(), libc::CMSG_DATA(header).cast(), descriptors.len());
+        assert_eq!(libc::sendmsg(sender.as_raw_fd(), &msg, 0), 1);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop { if let Some(status) = helper.try_wait().unwrap() { break status; } assert!(Instant::now() < deadline); std::thread::sleep(Duration::from_millis(10)); };
+    let alive = bystander.try_wait().unwrap().is_none(); bystander.kill().unwrap(); bystander.wait().unwrap();
+    assert_eq!(status.code(), Some(86)); assert!(alive);
+}

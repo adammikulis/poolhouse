@@ -22,13 +22,27 @@ fn enqueue_completion(tx: &mpsc::SyncSender<(u8, Vec<u8>)>, mut event: (u8, Vec<
     }
 }
 
+/// `recvmsg` on Darwin cannot set CLOEXEC atomically. Only the dedicated
+/// single-thread helper may receive a directory capability; no helper threads
+/// or subprocesses may start until every received fd has CLOEXEC set. This
+/// snapshot checks the startup invariant, but cannot police future native code.
+fn require_single_threaded_helper() -> io::Result<()> {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&info);
+    let got = unsafe { libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size as i32) };
+    if got != size as i32 { return Err(io::Error::other("cannot verify helper thread state")); }
+    if info.pti_threadnum != 1 { return Err(io::Error::other("directory transfer requires single-thread helper")); }
+    Ok(())
+}
+
 /// The helper owns its child and is the sole waiter. stdin and stdout carry only
 /// broker frames after the initial launch request; child stdio is separate.
 /// EOF, a malformed frame, or a broken receiver cancels the run.
 pub fn helper_main() -> io::Result<()> {
+    require_single_threaded_helper()?;
     unsafe { initialize_sole_waiter()?; }
     // Receive the capability before starting helper threads or subprocesses.
-    let cwd = crate::macos_fd_transfer::receive_directory(0)?;
+    let cwd = unsafe { crate::macos_fd_transfer::receive_directory(0)? };
     let mut input = io::stdin();
     let mut header = [0u8; 4]; input.read_exact(&mut header)?;
     let size = u32::from_be_bytes(header) as usize;
@@ -409,6 +423,15 @@ mod tests {
         assert!(result.is_err()); assert_eq!(unreaped_helpers(), baseline + 1);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while retry_unreaped_helpers() > baseline { assert!(std::time::Instant::now() < deadline); std::thread::sleep(std::time::Duration::from_millis(10)); }
+    }
+
+    #[test]
+    fn multithreaded_process_cannot_receive_helper_capability() {
+        let (ready_tx, ready_rx) = mpsc::channel(); let (done_tx, done_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || { ready_tx.send(()).unwrap(); let _ = done_rx.recv(); });
+        ready_rx.recv().unwrap();
+        assert!(require_single_threaded_helper().is_err());
+        done_tx.send(()).unwrap(); worker.join().unwrap();
     }
 
 }
