@@ -89,6 +89,25 @@ _WRITE = (ntsecuritycon.FILE_WRITE_DATA | ntsecuritycon.FILE_APPEND_DATA | ntsec
           | ntsecuritycon.FILE_WRITE_ATTRIBUTES | ntsecuritycon.DELETE | ntsecuritycon.WRITE_DAC
           | ntsecuritycon.WRITE_OWNER | ntsecuritycon.GENERIC_WRITE | ntsecuritycon.GENERIC_ALL) if sys.platform == "win32" else 0
 _SYSTEM_SIDS = ("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
+_OWNER_SIDS = ("S-1-3-0", "S-1-3-4")
+"""CREATOR OWNER and OWNER RIGHTS: stand for the owner of the object, which is the user wherever the owner is checked first (the grant a
+folder made with mode 0o700 holds in Python 3.12 and later)."""
+
+
+def storage_problem(path: Path) -> str:
+    """Describe a folder of a storage's ancestry that another account could swap for its own.
+
+    The Windows form of the ancestry rule (owned by root or the user, no group or other write): a folder owned by the system, the
+    administrators or the installer is the system's own (C:\\, C:\\Users) and only administrators change it, so it is accepted;
+    any other folder must be this account's and no other account may write it (`launcher_problem`)."""
+    try:
+        descriptor = win32security.GetNamedSecurityInfo(
+            str(path), win32security.SE_FILE_OBJECT, win32security.OWNER_SECURITY_INFORMATION)
+        if descriptor.GetSecurityDescriptorOwner() in [win32security.ConvertStringSidToSid(sid) for sid in _SYSTEM_SIDS]:
+            return ""
+    except pywintypes.error:
+        return "Windows ownership or permissions could not be verified"
+    return launcher_problem(path)
 
 
 def launcher_problem(path: Path) -> str:
@@ -106,7 +125,7 @@ def launcher_problem(path: Path) -> str:
         acl = descriptor.GetSecurityDescriptorDacl()
         if acl is None:
             return "has unrestricted Windows access"
-        trusted = [user, *(win32security.ConvertStringSidToSid(sid) for sid in _SYSTEM_SIDS)]
+        trusted = [user, *(win32security.ConvertStringSidToSid(sid) for sid in (*_SYSTEM_SIDS, *_OWNER_SIDS))]
         for index in range(acl.GetAceCount()):
             ace = acl.GetAce(index)
             if ace[0][0] == win32security.ACCESS_ALLOWED_ACE_TYPE and ace[1] & _WRITE and ace[-1] not in trusted:

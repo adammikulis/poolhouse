@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from poolhouse import home
+from poolhouse import home, windows_private
 
 if os.name == "posix":
     import grp
@@ -91,9 +91,13 @@ def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
         raise RuntimeError("source snapshot: storage overlaps protected roots")
     for parent in (base, *base.parents):
         info = parent.stat()
-        sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
-        if ((info.st_dev, info.st_ino) in identities or info.st_uid not in (0, os.getuid())
-                or (info.st_mode & 0o022 and not sticky)):
+        if os.name == "nt":   # no user ids or mode bits: the owner and the grants say who may swap a folder
+            unsafe = (info.st_dev, info.st_ino) in identities or windows_private.storage_problem(parent)
+        else:
+            sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+            unsafe = ((info.st_dev, info.st_ino) in identities or info.st_uid not in (0, os.getuid())
+                      or (info.st_mode & 0o022 and not sticky))
+        if unsafe:
             raise RuntimeError("source snapshot: storage ancestry is foreign, writable or protected")
     return base
 
