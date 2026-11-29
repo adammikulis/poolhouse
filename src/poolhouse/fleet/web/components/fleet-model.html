@@ -387,7 +387,7 @@ studio-view, pool-view, chat-view, models-view, settings-view, fit-view, data-vi
       const setup = await request("/ui/setup");
       if (!current()) return false;
       M.group = setup.group || "";
-      M.inPool = !!setup.needs_sign_in;
+      M.inPool = !!setup.in_pool;
       const launched = (await request("/ui/session")).signed_in;
       if (!current()) return false;
       M.launchOnly = !!document.querySelector("launch-needed")

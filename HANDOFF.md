@@ -13,7 +13,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Cause to fix | Seen | Next |
 |---|---|---|
 | Protections built ahead of features stop the work when they refuse, crash or lack something | A merge guard crashed on a missing library; Windows refused the task queue for lack of a sandbox | Delete protections on the owner's own agents; a check that cannot run says why and stops nothing |
-| Stuck states have no way out | A stale lease held a graphics card; a node catching up refused work; stopping a delegate discarded hours of edits | Every held state has one release that always works, with a test |
+| Stuck states have no way out | A stale lease held a graphics card; a node catching up refused work | Every held state has one release that always works, with a test |
 | Features land without real use | Delegates could not run tests; the test runner did not run on Windows | Done means proven on the installed devices |
 | Changes pile up in parallel and isolated tests count as working | A reviewed sandbox let runs read credential files | Fewer branches at once; live checks decide |
 
@@ -21,7 +21,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 |---|---|---|
 | One command and app button frees the graphics card | `poolhouse-serve down` cannot release a lease only the live broker holds | `src/poolhouse/serve` |
 | Updates need nothing from a person | Find every step that still needs one | `src/poolhouse/build_update.py` |
-| The local model takes a task, runs its tests and delivers | Live proof on the installed build of a delegate and a card with no sandbox; cut self-check steps by cause. A reviewer has no shell and runs no test; under `--permissions guarded` the hook refuses `PYTHONPATH=` prefixes, `python3 -c`, `rm` and `sed -i`; every tier refuses the glob `**/*` as a credential read; on native Windows a delegate's shell still has OpenCode's own home | `src/poolhouse/delegate_review.py`, `delegate_passes.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of a delegate and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*` | `delegate_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
@@ -36,7 +36,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | 3 | Strata engine | Served on a Windows 24 GB card (`unsloth-ud-iq2_xs`, context 262,144, MTP, 64 to 111 tok/s). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp; the Windows measurements are in #180's rows below | #116, `docs/strata.md` |
 | 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Scheduled jobs first need three failing tests settled and an attack pass | #107, `docs/examples/qwen3.8-27b-quants.queue` |
 | 5 | Card runner follow-ups | Start the next card while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the card ready; a lead whose terminal was killed reads as live | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
-| 6 | A delegate is cut off only for want of progress | Live proof on the real model of narrower later reviews and the repeat note (a first review of 640 turns repeated 170 of 399 calls after its compaction; whether the note ends that is unmeasured). Fixed limits still in code cards may not change: a shell command's 180 s default and 600 s most (`SHELL_DEFAULT_S`, `SHELL_MAX_S`), which a card check's wait shares; 120 s for each git call of `delegate_candidate` and `isolation/test_run`; sandboxed test runs' `MOST_SECONDS` (4 h) and `MOST_RUNS`; `FOLDER_BYTES` of a reviewed folder's copy; the 30 s stall of a source capture and a git that waits on a slow disk without processor time. Replace each with evidence of no progress, or record the harm it prevents. A fix pass is not told what the reviewer already ran. The cards hold what the local model can do | `src/poolhouse/delegate_review.py`, `src/poolhouse/isolation/environment.py`, `src/poolhouse/cards_check.py`, `src/poolhouse/delegate_candidate.py` |
+| 6 | A delegate is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `delegate_review.py`, `isolation/environment.py`, `delegate_candidate.py` |
 | 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 | 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. A stopped attempt found: the fit check raises before an adopt-only lease, and `ServerFailed` and `BrokerError` escape the session | `src/poolhouse/harnessing.py` |
 | 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem` (#174, #177 fixed two). Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
@@ -44,8 +44,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | 11 | Failing on development in the person-session red-team tests | Four other failures: a terminal-case helper reads the pty after the child exits; two connect tests' fixture does not share the project; a forged-headers test gets 401, not 403. Also stale: the `[False-False]` expectation and the coverage-map note for `human:fleet/launch_open.py:_open` | `tests/test_redteam_person_session.py`, `docs/redteam/coverage-map.toml` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server beside a running one and assumes 4 characters a token (this tokenizer gives ~2.8), so its 245,000 step exceeds 262,144: reuse the server, take lengths from it, with tests | `src/poolhouse/serve/strata/proof.py` |
 | 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
-| 14 | `poolhouse-delegate` on native Windows | `os.getuid` in `validate_storage`; `whoami` needs a newer runtime. Open: one delegated task answered and its tests run | `activity/source_snapshot.py`, `windows_private.py` |
-| 15 | A Mac node cannot dial a Windows node that dials it | The Mac node's dial to the Windows device fails with `io: No route to host (os error 65)` while `nc` from a Mac shell connects and `poolhouse-node permission` reports Local Network access granted from the shell: likely the node process's own macOS Local Network grant after a rebuild. Find which program holds the grant, make the node report a missing grant by name, with a test | `poolhouse-node permission`, `src/poolhouse/node_permission.py` |
+| 14 | A Mac node cannot dial a Windows node that dials it | The Mac node's dial to the Windows device fails with `io: No route to host (os error 65)` while `nc` from a Mac shell connects and `poolhouse-node permission` reports Local Network access granted from the shell: likely the node process's own macOS Local Network grant after a rebuild. Find which program holds the grant, make the node report a missing grant by name, with a test | `poolhouse-node permission`, `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (active)
 
@@ -60,8 +59,8 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 
 | Item | Next | Where |
 |---|---|---|
-| Access rules for member compute and for a device with no pool | Finish before member compute lands | branch `worktree-agent-ae3737d798aecbad8` |
-| Remote jobs, files and chat between members (on development nothing but tests calls `service_draft` or `service_bind`) | Rest of the tests, pull request | branch `worktree-agent-ae3737d798aecbad8` |
+| Another device's bench jobs (refused to members: the bench starts a model server and writes the measuring store, neither boxed); member jobs on Windows (no box there, so refused) | Box the bench and its model server, then let members measure; the Windows box | `src/poolhouse/fleet/api.py` (`/bench`), `src/poolhouse/isolation/member_jobs.py` |
+| Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
 | Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
 | Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
 | Android app | Join or found a pool from the app, guest and device-uses screens, then a test on a phone | #114, branch `feat/android-node-mode` |
@@ -83,7 +82,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Item | Next | Where |
 |---|---|---|
 | Merge-time checks and a bounded hung test | Second reader for the merged files | #99 |
-| A delegate commits inside its sandbox; generated delegate briefs follow it | Attack pass, review; then rebase the briefs | #101, branch `backup/delegate-briefs` |
 | Tests and uninstalled copies are refused the real state folders | Finish the test run, attack pass; remove the development-linked install just before merging | #104 |
 | `tests/test_trees.py` writes the real node state | On development too: its `ENV`, taken at import, keeps the real home, so `scripts/worktrees` runs host `main-<hash>` boards there; build it per test | `tests/test_trees.py` |
 | Risk-tiered reviews in the merge check, then reviewed branches editing guard code | Pull request and attack pass for the first; the second lands after it | branch `worktree-agent-a46c203791603610b`, branch `backup/guard-rule` |
@@ -132,7 +130,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Functions and one protocol nothing calls in the library | Delete them, one card each | `src/poolhouse` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
-| The `absorb` and `tidy` splits are not carded | A delegate now runs the graph store and node contract tests (its `scripts/test` runs outside its box): card both splits | `src/poolhouse/graph/store.py` |
+| The `absorb` and `tidy` splits are not carded | A delegate now runs the graph store and node contract tests: card both splits | `src/poolhouse/graph/store.py` |
 | `contracts/node/retained-features.json` | Mostly paths of deleted code; no script, source or test reads it, but other files in `contracts/` cite it with a sha256, so deleting it means rewriting those pins | `contracts/node/` |
 | `scripts/sync-dev` | Its own shell fast-forward beside `scripts/primary_sync.py`; merging them changes messages `tests/test_sync_dev.py` asserts and adds a Python dependency to a script for a plain clone | `scripts/sync-dev` |
 | Launcher recovery runs no working-tree source | With no usable runtime the launcher starts `runtime ensure` with the recorded checkout's `src` on `PYTHONPATH`, so whatever branch is checked out there runs unattended; run the published commit or a verified tree instead | `src/poolhouse/runtime.py` |

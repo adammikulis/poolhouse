@@ -174,6 +174,20 @@ class UI:
     def authed(self, cookie_header: str) -> bool:
         return self.sessions.get(parse_cookie(cookie_header)) is not None
 
+    def unsigned(self, cookie_header: str, client_ip: str, host_header: str, token: str) -> tuple[int, str] | None:
+        """The refusal of a request that is not signed in, or None when it may go on. A device in a pool and one in none alike answer only
+        a signed-in window: this computer's own signs in with a launch ticket, so no other program here, a boxed agent or another device's
+        job among them, acts through the page. The one request that goes on unsigned is first-run setup from another machine that presents
+        the setup token (``--setup-from-lan``); a page that answers this machine alone (``gated`` off, `serve_page`) needs no sign-in."""
+        if self.authed(cookie_header):
+            return None
+        if self.founded():
+            return 401, "sign in first"
+        if self.gated and client_ip in LOOPBACK:
+            return 401, "sign in from the Poolhouse window of this computer"
+        why = self.may_setup(client_ip, host_header, token)
+        return (403, why) if why else None
+
     def credentialed(self, cookie_header: str) -> bool:
         """Whether the cookie names a session whose origin the server checked a credential for."""
         session = self.sessions.get(parse_cookie(cookie_header))
@@ -195,7 +209,7 @@ class UI:
         done = bool(self.settings and self.settings.setup_done)
         return {"version": current_version(),
                 "in_pool": founded, "name": self.name, "group": self.group(),
-                "needs_sign_in": founded,
+                "needs_sign_in": founded or self.gated,
                 "needs_setup": not done,
                 "needs_setup_theme": bool(self.settings and not done and self.settings.appearance_initialized is False)}
 
