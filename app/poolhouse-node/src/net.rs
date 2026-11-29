@@ -845,10 +845,22 @@ impl Net {
             node.gov_tick()?;
             let ticket=text("ticket");
             if ticket.is_empty() {
-                if c.method=="add_device" && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
+                let founding_signer = node.members.gov().is_some_and(|g| {
+                    let charter = &g.state().chain.latest().charter;
+                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der)
+                }) && node.can_admit(false).is_ok();
+                if c.method=="add_device" && !founding_signer && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
                     return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
                 }
-                authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                if c.method == "add_device" && founding_signer {
+                    let holder = node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+                    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+                        return Err(Error::Denied("a live session is needed".into()));
+                    }
+                    node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
+                } else {
+                    authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                }
             } else {
                 // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
                 // very operation, which the node checks against the call it received.
