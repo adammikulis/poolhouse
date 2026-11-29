@@ -112,6 +112,14 @@
       try {
         const data = await M.api(route + '?output=' + encodeURIComponent(output));
         if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
+        if (data.ok && Array.isArray(data.folders)) {
+          const choices = new Set(['public', ...data.folders]);
+          this.output.replaceChildren(...[...choices].map(folder => {
+            const option = document.createElement('option'); option.value = folder;
+            option.textContent = folder === 'root' ? 'Project root' : folder.replace(/\/$/, '') + '/'; return option;
+          }));
+          this.output.value = output;
+        }
         if (!data.ok || !data.html) { this.clear(); this.status.textContent = data.error || 'Waiting for index.html in this project.'; return; }
         if (this.conversation !== route + output || this.revision !== data.revision) {
           this.render(data); this.conversation = route + output; this.revision = data.revision;
