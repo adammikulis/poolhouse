@@ -79,7 +79,7 @@ def test_start_registers_the_agent_as_a_subagent_of_the_lead_and_detaches_its_ru
     assert detached == [{"module": "poolhouse.agent_task_run", "argv": [name], "same_interpreter": True}]
     assert name in said(capsys)
     assert Path(rec.workdir).is_dir() and rec.native[1] == "opencode"
-    assert next(agent for agent in lead.agents() if agent.name == name).harness == "opencode"
+    assert next(agent for agent in node.session(lead).agents() if agent.name == name).harness == "opencode"
 
 
 def test_a_start_that_is_still_running_is_returned_not_repeated(lead_node, detached):

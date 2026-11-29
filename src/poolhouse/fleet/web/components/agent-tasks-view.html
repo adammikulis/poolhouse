@@ -216,7 +216,7 @@ agent-tasks-view .agent-event summary { cursor:pointer; color:var(--muted); font
    const why=run.state==='working'?'':run.detail;this.why.textContent=why;this.why.hidden=!why;
    const spent=run.spent||{},prompt=(spent.input_tokens||0)+(spent.cache_read_tokens||0);
    const harnesses={'opencode':'OpenCode','claude-code':'Claude Code','codex':'Codex','pi':'Pi'};
-   const values={Task:run.task,Lead:run.lead,Model:run.model||'Not leased yet','Requested model':run.requested_model,Harness:harnesses[run.harness]||run.harness||'Unknown',Permissions:run.tier,Branch:run.branch,Started:new Date(run.started*1000).toLocaleString(),
+   const values={Task:run.task,Lead:run.lead,Model:run.model||'Unknown','Requested model':run.requested_model,Harness:harnesses[run.harness]||run.harness||'Unknown',Permissions:run.tier,Branch:run.branch,Started:new Date(run.started*1000).toLocaleString(),
     'Time':span(run.seconds),Turns:run.turns||'',Tokens:prompt?`${spent.input_tokens||0} read, ${spent.cache_read_tokens||0} from cache, ${spent.output_tokens||0} written`:'',
     'Prompt reuse':prompt?`${Math.round(100*(spent.cache_read_tokens||0)/prompt)}%`:'',Speed:spent.model_seconds>=0.5&&spent.output_tokens?`${(spent.output_tokens/spent.model_seconds).toFixed(1)} tokens/s of model time`:'',
     Answer:run.answer};

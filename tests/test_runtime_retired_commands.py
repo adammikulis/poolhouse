@@ -51,6 +51,22 @@ def test_a_foreign_file_with_the_retired_command_name_is_preserved(versions):
     assert target.read_bytes() == b"another program owns this file"
 
 
+def test_another_writer_replacing_the_retired_launcher_is_preserved(versions, monkeypatch):
+    directory, target, _old, new = versions
+    real_owned, checks = runtime_launchers.owned, []
+
+    def replaced(path):
+        if path == target:
+            checks.append(path)
+            if len(checks) == 2:
+                path.write_bytes(b"foreign replacement from another writer")
+        real_owned(path)
+
+    monkeypatch.setattr(runtime_launchers, "owned", replaced)
+    runtime_launchers.install(directory, new)
+    assert target.read_bytes() == b"foreign replacement from another writer"
+
+
 def test_installing_into_an_immutable_old_runtime_does_not_retire_it(versions):
     _directory, _target, old, _new = versions
     target = old.python.parent / ("poolhouse-delegate.exe" if os.name == "nt" else "poolhouse-delegate")
