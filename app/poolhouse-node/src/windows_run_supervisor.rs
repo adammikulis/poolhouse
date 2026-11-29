@@ -82,7 +82,8 @@ pub struct CancelHandle {
     gates: Arc<Vec<ChannelGate>>,
 }
 impl CancelHandle {
-    /// Cancellation is requested immediately. It does not claim job teardown.
+    /// Record cancellation before fencing channels. Fencing may wait on the
+    /// operating system; success does not claim job teardown.
     pub fn cancel(&self) -> io::Result<()> {
         {
             let mut state = self
@@ -97,6 +98,7 @@ impl CancelHandle {
             }
             state.phase = Phase::Cancelled;
         }
+        owned_process::schedule_owned_cleanup(self.helper.clone(), self.custody.clone());
         let mut failure = None;
         for gate in self.gates.iter() {
             if let Err(error) = gate.cancel() {
@@ -105,7 +107,6 @@ impl CancelHandle {
                 }
             }
         }
-        owned_process::schedule_owned_cleanup(self.helper.clone(), self.custody.clone());
         match failure {
             Some(error) => Err(error),
             None => Ok(()),
@@ -517,7 +518,28 @@ impl Controller {
 }
 impl Drop for Controller {
     fn drop(&mut self) {
-        let _ = self.cancel.cancel();
+        let needs_cleanup = match self.cancel.shared.lock() {
+            Ok(mut state) if state.phase != Phase::Completed => {
+                state.phase = Phase::Cancelled;
+                true
+            }
+            Ok(_) => false,
+            Err(_) => true,
+        };
+        if !needs_cleanup {
+            return;
+        }
+        owned_process::schedule_owned_cleanup(
+            self.cancel.helper.clone(),
+            self.cancel.custody.clone(),
+        );
+        let cancel = self.cancel.clone();
+        // Job ownership is already retained even if starting this fencing worker fails.
+        let _ = std::thread::Builder::new()
+            .name("windows-run-fence".into())
+            .spawn(move || {
+                let _ = cancel.cancel();
+            });
     }
 }
 fn request_stdin(bytes: &[u8]) -> io::Result<StdinMode> {
