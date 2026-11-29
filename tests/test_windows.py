@@ -186,12 +186,12 @@ class TestProcessGroups:
 
         assert process_group_kwargs() == {"start_new_session": True}
 
-    def test_a_detached_job_also_leaves_the_console_on_windows(self, windows):
-        from poolhouse.platform import CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, detached_kwargs
+    def test_a_detached_job_has_a_console_of_its_own_with_no_window_on_windows(self, windows):
+        from poolhouse.platform import CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, detached_kwargs
 
         assert detached_kwargs() == {
-            "creationflags": CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS}
-        assert DETACHED_PROCESS == 0x8, "Win32's own value, the same everywhere"
+            "creationflags": CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW}
+        assert CREATE_NO_WINDOW == 0x08000000, "Win32's own value, the same everywhere"
 
     def test_a_detached_job_on_posix_is_a_session_of_its_own(self, posix):
         from poolhouse.platform import detached_kwargs
@@ -246,8 +246,8 @@ class TestStopByPid:
 
     def test_a_detached_pid_with_no_console_is_terminated_and_that_is_said(self, windows,
                                                                             monkeypatch):
-        """`poolhouse-bench --detach` starts its child DETACHED_PROCESS, so there is no
-        console for a Ctrl+Break to reach; the bench still has to stop."""
+        """`poolhouse-bench --detach` starts its child CREATE_NO_WINDOW, so its console is not
+        the starter's and a Ctrl+Break cannot reach it; the bench still has to stop."""
         from poolhouse.platform import CTRL_BREAK_EVENT, stop_pid
 
         sent: list[tuple[int, int]] = []

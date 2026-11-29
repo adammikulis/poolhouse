@@ -197,28 +197,40 @@ def only_one(what: str | Path, *, wait: bool = True, timeout: float = 0.0,
 
 
 @contextmanager
-def held(path: str | Path, *, shared: bool = False, check=None) -> Iterator[None]:
+def held(path: str | Path, *, shared: bool = False, check=None, announce=None, note="") -> Iterator[None]:
     """Hold ``path`` exclusively or shared; trusted ``check`` may cancel admission.
 
     It runs before each kernel attempt and after acquisition, inside owned cleanup.
     Raise to cancel; return values are ignored.
     """
     target = Path(path)
+    if shared and note:
+        raise ValueError("a shared lock cannot record an exclusive holder")
     target.parent.mkdir(parents=True, exist_ok=True)
     handle = _open(target, create=True, mode=0o600)
     try:
         if check is not None:
             check()
+        told = False
         while not take(handle, shared=shared):
+            if announce is not None and not told:
+                announce(f"waiting for {target.name}, held by {_holder(handle)}")
+                told = True
             time.sleep(0.005)
             if check is not None:
                 check()
         try:
             if check is not None:
                 check()
+            if note:
+                _write_holder(handle, note)
             yield
         finally:
-            release(handle)
+            try:
+                if note:
+                    os.ftruncate(handle, 0)
+            finally:
+                release(handle)
     finally:
         os.close(handle)
 

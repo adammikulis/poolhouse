@@ -1547,7 +1547,7 @@ def test_detach_on_windows_asks_for_a_detached_process_group(tmp_path, monkeypat
     monkeypatch.setattr(subprocess, "Popen",
                         lambda command, **kw: seen.update(kw) or type("C", (), {"pid": 7})())
     bench.main(["run", "tried", "--detach"])
-    assert seen["creationflags"] == 0x200 | 0x8          # CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+    assert seen["creationflags"] == 0x200 | 0x08000000   # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     assert "start_new_session" not in seen
 
 
