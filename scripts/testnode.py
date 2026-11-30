@@ -99,20 +99,28 @@ def version(name: str, executable: str, arguments: list[str]) -> str:
 def needed(root: Path, files: list[str], facts=None, texts=None) -> bool:
     """Whether a run of ``files`` can start the node binary: one of them, or what they import, names the node kit; true when no file is named.
 
-    ``facts`` is the shared import-facts file: a source whose bytes it holds is not parsed again, and the facts this call
-    computed are written back to it. ``texts`` is the run's test-side files as `testapp.needed` found them, so a
-    runner that asks both checks walks the imports once; without it the names are computed here.
+    ``facts`` is the shared import-facts file: a source whose bytes it holds is not parsed again, and
+    the facts this call computes are written back to it. ``texts`` is the run's test-side files as
+    `testapp.needed` found them, so a runner that asks both checks names the files once; without it
+    the names are computed here, the same way.
     """
     if not files:
         return True
-    import testreuse_key as keys
     from testapp import _test_texts
 
-    names = _test_texts(root, files, facts, keys) if texts is None else texts
+    names = _test_texts(root, files, facts) if texts is None else texts
     if names is None:
         return True
     markers = (*NODE_MARKERS, ENV)
-    return any(marker in keys.text_of(root / name) for name in names for marker in markers)
+    return any(marker in _text(root / name) for name in names for marker in markers)
+
+
+def _text(path: Path) -> str:
+    """A file's text, and nothing when it is not there: a check that cannot read a file builds what it can."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def sources(app: Path, *, existing_only: bool = True, members: tuple[str, ...] = MEMBERS) -> list[str]:

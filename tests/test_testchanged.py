@@ -18,6 +18,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "src")]
 
+import affected  # noqa: E402
 import testchanged  # noqa: E402
 import testscope  # noqa: E402
 from testchanged_choice import chose, explain  # noqa: E402
@@ -117,6 +118,99 @@ def test_a_moved_module_selects_the_test_that_imported_its_old_name(toy):
     assert "tests/test_core.py" in files and "tests/test_layers.py" not in files     # the toy holds no guard files
 
 
+def test_a_side_ahead_of_the_work_is_asked_from_its_fork_not_its_tip(toy):
+    """A side that grew beside the checkout is asked from the fork the work began at, not from its
+    own tip: the diff answers with the checkout's work above the fork, and the side's own commits -
+    which the checkout never carried - lie below the fork, out of the answer. `development` here
+    stands two commits ahead of `work`, which branched from the base; the selection names the
+    branch's one file, not the side's two."""
+    def git(*words):
+        return subprocess.run(("git", "-C", str(toy), *words), check=True, capture_output=True,
+                              text=True, env=_git_env()).stdout.strip()
+    git("checkout", "-qb", "work")
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    git("commit", "-aqm", "raise two")
+    git("checkout", "-q", "development")
+    (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
+    git("commit", "-aqm", "raise one")
+    (toy / "README.md").write_text("notes\n", encoding="utf-8")
+    git("commit", "-aqm", "write notes")
+    git("checkout", "-q", "work")
+    names, _, side = testchanged.changes(toy)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"    # not the two files development moved
+    assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
+
+
+def test_a_sibling_side_is_never_asked_as_a_base(toy):
+    """The answer stays the checkout's own work however the branches are drawn: here a `sibling`
+    moved one file beside `work` from the same base, and the merge brought it into HEAD; the
+    selection still names only `work`'s one file, and no side's drift is added to it."""
+    def git(*words):
+        return subprocess.run(("git", "-C", str(toy), *words), check=True, capture_output=True,
+                              text=True, env=_git_env()).stdout.strip()
+    git("checkout", "-qb", "sibling")
+    (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
+    git("commit", "-aqm", "raise one")
+    git("checkout", "-q", "development")
+    git("merge", "-q", "--no-edit", "sibling")    # the main line, and the work's line, both carry it
+    git("checkout", "-qb", "work")
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    git("commit", "-aqm", "raise two")
+    names, _, side = testchanged.changes(toy)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"    # not the sibling's core.py
+    assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
+
+
+def test_an_unreadable_side_distance_asks_that_side_last(toy, monkeypatch):
+    """A git that answers a side's distance in a shape the runner cannot read never ends the selection.
+
+    `rev-list --left-right --count ...<tip> HEAD` answers `0\t5` - the side's own commits, then HEAD's
+    above the fork - and only the second number is a distance. A number read off such a line (or off
+    any other two-word answer) once crashed the selection with
+    `ValueError: invalid literal for int() with base 10: '2\\t1'`. An unreadable distance ranks the
+    side last, where its answer widens the run rather than losing its tests.
+    """
+    assert testchanged._two_counts("2\t1") == (2, 1)        # a left/right count: both numbers, never one line
+    assert testchanged._two_counts("2\t1\t3") is None        # three fields answer no side
+    assert testchanged._two_counts("not a count") is None
+    real = affected.lines
+
+    def lines(root, *args):
+        if args[:1] == ("rev-list",) and "--count" in args:
+            return ["nonsense", "nonsense"]    # the batch that measures the sides answers a shape that is no count
+        return real(root, *args)
+
+    monkeypatch.setattr(affected, "lines", lines)
+    subprocess.run(("git", "-C", str(toy), "checkout", "-qb", "work"), check=True, env=_git_env(), capture_output=True)
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    subprocess.run(("git", "-C", str(toy), "commit", "-aqm", "raise two"), check=True, env=_git_env(), capture_output=True)
+    names, _, side = testchanged.changes(toy)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"
+    assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
+
+
+def test_a_side_s_own_commit_count_is_never_its_distance(toy):
+    """A side that grew its own commits beside the work is asked from its fork, not ranked by them.
+
+    `development` stands one commit past the fork `work` began from, and `work` one commit of its
+    own. The distance that orders the sides is HEAD's commits above the fork, so `development` is
+    asked first and its own moved file never enters the answer.
+    """
+    def git(*words):
+        return subprocess.run(("git", "-C", str(toy), *words), check=True, capture_output=True,
+                              text=True, env=_git_env()).stdout.strip()
+    git("checkout", "-qb", "work")
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    git("commit", "-aqm", "raise two")
+    git("checkout", "-q", "development")
+    (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
+    git("commit", "-aqm", "raise one")
+    git("checkout", "-q", "work")
+    names, _, side = testchanged.changes(toy)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"
+    assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
+
+
 def test_the_arguments_of_a_chosen_run_name_the_files_not_the_word(toy):
     words = testchanged.arguments(["changed", "-n", "1", "--brief"], ["tests/test_core.py"])
     assert words == ["-n", "1", "tests/test_core.py"]
@@ -161,15 +255,43 @@ def test_the_brief_answer_is_the_choice_or_the_reason():
     assert chose([], "nothing changed") == "nothing changed"
 
 
-def test_a_selection_wider_than_the_tier_takes_the_whole_tier(toy, monkeypatch, capsys):
+def test_a_selection_wider_than_the_tier_is_refused_to_an_agent(toy, monkeypatch, capsys):
     monkeypatch.setattr(testchanged, "LIMIT", 1)
+    monkeypatch.setenv("POOLHOUSE_AGENT", "worker")
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
+    seen = []
+    assert testchanged.run(["changed", "-n", "1"], toy, follow=seen.append) == 4
+    shown = capsys.readouterr()
+    assert "more than 1" in shown.err and "name the test files" in shown.err
+    assert seen == []
+
+
+def test_a_selection_wider_than_the_tier_takes_the_whole_tier_in_a_person_s_terminal(toy, monkeypatch, capsys):
+    monkeypatch.setattr(testchanged, "LIMIT", 1)
+    for name in testscope.AGENT_MARKERS:
+        monkeypatch.delenv(name, raising=False)
     (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
     (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
     seen = []
     assert testchanged.run(["changed", "-n", "1"], toy, follow=seen.append) == 0
-    shown = capsys.readouterr()
-    assert "more than 1" in shown.err
-    assert seen == [["-n", "1"]]
+    assert "more than 1" in capsys.readouterr().err
+    assert seen == [["-n", "1"]]    # the tier, with no file named
+
+
+def test_the_side_is_the_branch_the_history_was_made_from_when_no_development_exists(toy):
+    """A repository whose main line is not named `development` answers the branch its work was made
+    from, not the far main line, which would name the whole tree."""
+    def git(*words):
+        return subprocess.run(("git", "-C", str(toy), *words), check=True, capture_output=True,
+                              text=True, env=_git_env()).stdout.strip()
+    git("branch", "-m", "0.3dev")    # the main line, named nothing that a `development` would name
+    git("checkout", "-qb", "work")
+    (toy / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    git("commit", "-aqm", "raise two")
+    names, _, side = testchanged.changes(toy)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"
+    assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
 
 
 def test_a_chosen_run_hands_the_files_to_the_runner(toy, capsys):

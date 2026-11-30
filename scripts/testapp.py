@@ -23,16 +23,31 @@ ENV = 'DEV_TEST_APP_TESTS'
 def needed(root, files, facts=None, texts=None):
     if not files:
         return True
-    import testreuse_key as keys
-    names = texts if texts is not None else _test_texts(root, files, facts, keys)
-    return names is None or any(ENV in keys.text_of(root / name) for name in names)
+    names = texts if texts is not None else _test_texts(root, files, facts)
+    return names is None or any(ENV in _text(root / name) for name in names)
 
 
-def _test_texts(root, files, facts, keys):
-    """The names under ``tests/`` the run of ``files`` loads - its own file, its conftests and what they import;
-    None when no file is named, which is the whole suite. A file's text is read once, as both checks need it."""
+def _text(path):
+    """A file's text, and nothing when it is not there: a check that cannot read a file builds what it can."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _test_texts(root, files, facts=None):
+    """The names under ``tests/`` the run of ``files`` loads - its own file, its conftests and what they
+    import; None when no file is named, which is the whole suite. A file's text is read once, as both checks need it.
+
+    The names are the run's files and their conftests plus every first-party file those import, to any
+    depth: a test that reaches the native kit through a helper must still ask for the build. The walk
+    reads and parses the run's own text through `testreuse_key`'s import facts, which hold their answers
+    in one file the whole machine shares, so a warm selection parses nothing again.
+    """
     if not files:
         return None
+    import testreuse_key as keys
+
     closures = keys.Closures(root, facts)
     names = {*closures.closure(files)[0], *(c for f in files for c in keys.conftests(root, f))}
     closures.save()

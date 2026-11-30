@@ -32,13 +32,24 @@ and on pull requests; name the test files your change affects`. A person's termi
 markers and is never refused. The main agent owns `quick`, including its cold-map recording and fallbacks that can start
 full runs; a worker runs `scripts/test changed`, which names the files its change reaches by the same rules as the push
 hook (`scripts/affected.py`, no testmon map needed) and runs them as the `all` tier: `--brief` answers with the choice
-alone and `--why` with the rule that named each file, and `--base SIDE` picks the side to diff against. A tree with nothing changed answers one answer per hand: on an agent's run nothing ran is said and the exit is 0, and a
-person's terminal takes the whole tier. When a change no rule can place, or reaches more test files than the run may name, an
-agent's `changed` run is refused with the same line `all` gives and names its files itself; a person's terminal takes
-the whole tier. A worker that
-names files itself names every test file its change touches in one `scripts/test all <files>` command: each further
-command pays the run's fixed cost (startup, collection, queue admission) again, while a shared command reuses the stored
-pass of every file already passed.
+alone and `--why` with the rule that named each file, and `--base SIDE` picks the side to diff against. With no
+`--base`, every branch is asked from its *fork* with HEAD - the last commit the two histories share -
+nearest first, `development` first where one stands among them, so a repository whose main line is named
+nothing a `development` would name (this project's `0.3dev`) still answers its branch's own work, not the drift
+since the main line. What the diff from the fork answers for is the checkout's work alone: its commits, its
+merges and its working copy. A side's own commits - a base standing at the fork, or a sibling branch or a
+remote that moved on and grew *beside* the work past the fork - lie below the fork, out of the answer, so no
+side can trade the checkout's work for its own drift. A side standing
+exactly where the checkout stands has its fork at HEAD and answers nothing; when nothing else answers, the
+working copy's own diff against HEAD does. Distance counts commits between HEAD and the side's fork with it -
+a side's commit count against its own tip is no distance, and ranking sides by it selected a far, wrong side
+and a whole-tree "change" (this replaced that rule). A tree with nothing changed answers one
+answer per hand: on an agent's run nothing ran is said and the exit is 0, and a person's terminal takes the whole
+tier. When a change no rule can place, or reaches more test files than a run may name, an agent's `changed` run is
+refused with the same line `all` gives and names its files itself; a person's terminal, which no tier refuses,
+takes the whole tier. A worker that names files itself names every test file its change touches in one `scripts/test
+all <files>` command: each further command pays the run's fixed cost (startup, collection, queue admission) again,
+while a shared command reuses the stored pass of every file already passed.
 
 `scripts/test <tier>` runs as a background job that the command follows: `submit` prints the job id
 and returns, `status`, `wait`, `result` and `cancel` act on it, and Ctrl-C on a followed run
@@ -111,33 +122,68 @@ earlier state when it has not. A job left `cancelling` for ten seconds is cancel
 
 A run's fixed overhead is its collection, session setup and teardown, the three phases `testphases` prints; the calls
 between workers are not part of it, so an uneven share of slow tests does not read as overhead. The limit is 5 s (AGENTS.md).
-`tests/test_runner_overhead.py` bounds the CPU seconds the runner takes to start and one pytest process takes to start and
-collect, and pins that a selection walks the tree's imports once and that the rules keep each source's parse between calls.
+`tests/test_runner_overhead.py` pins that a run's two build checks walk its imports once and that the rules keep each
+source's parse between calls; `test_testphases.py` and the store's `fixed_s` hold what a run pays inside pytest.
 Measured 2026-10-16 on a 16-core machine at load about 35: a one-file run took 17 s wall, 6.3 s of it inside pytest.
 Contributors found and removed: the `langsmith` pytest plugin imported by every pytest process (`testcommand.UNUSED_PLUGINS`),
 the hook installer that `tests/conftest.py` ran in every xdist worker (now `tests/git_hooks.py`, once, by the controller, and a
 machine-local wrapper counts as installed), and a second selector validation in the job process.
 
-The seconds around the run - choosing the files and reaching pytest - were measured on this machine with other agents
-running tests on it (2026-11-29, at load 2 to 5), over a one-file `scripts/test` run repeated until reuse served it.
-A worker's cost is the sum of its commands: the seconds of each run, the seconds of choosing files between them, and the
-seconds a model spends finding file names. What landed cuts the second and third terms outright and the first to what
-the machine is doing inside pytest:
+The seconds around the run - choosing the files and reaching pytest - were measured on this machine (2026-11-29,
+load 2 to 5) from two sides: the job store's own records of real `scripts/test` runs, and timed calls of the runner's
+own code. A worker's cost is the sum of its commands: the seconds of each run, the seconds of choosing files between
+them, and the seconds a model spends finding file names. What landed cuts the second and third terms outright -
+`scripts/test changed` answers in 2.6 to 8.6 seconds (2.6 s at rest) and the run takes its own answer - and the
+first to what the machine is doing inside pytest and at the broker.
+
+The rows are read from the reuse store's own job records (`~/.cache/test-reuse/fdd89712b9c56a06/jobs/*/` - this
+checkout's scope - each holding `spec.json` and `status.json`), all of them, counted by a script over the folder: a
+run's wall is `finished - started`, its pytest phases are the recorded `fixed_s`, its queue is `queued_s`, and a run
+whose `summary.ran` is 0 answered from stored passes and started no pytest at all.
+
+The `before` column is the 46 passed records of one test file at `-n 0` or `-n 1` that started pytest, kept by
+the store within its three-month window and dated 2026-11-26 to 28 - the days of this shape nearest the landed
+runner: median 19.0 s wall, of which median 14.8 s was spent outside pytest - the runner's
+checks, the broker's admission and the follower - and 4.5 s inside; median queue 0.0 s; the range (4.4 to 511.4 s)
+is the machine being busy, so the median carries the comparison. The `after` column is the 78 records of the same
+shape of 2026-11-29, most of them the `-n 1` run of `tests/test_testphases.py` (~1 s of tests) run again and again
+through the landed runner, with and without `--no-reuse`: median 9.2 s wall, median 5.2 s outside pytest, median
+4.2 s inside, median queue 0.0 s. Taken the way a person reads their own run - the records where the machine was
+quiet (wall 6.6 to 10.9 s, 47 of them) - the median is 8.2 s wall, fixed 3.5 s, queue 0 s; the records past 11 s
+are the machine being busy, the same records that carried 511 s before, and they are counted, not ranged. The
+seconds outside pytest - 14.8 to 5.2, a median saving of about 9.6 s on a one-file run - are what this change
+removed: the second walk of the run's imports the two build checks used to each make, and the work the runner did
+before asking the broker, now under a second; pytest's own phases (median 4.5 s before, 4.2 s after) did not move,
+and nothing here was bought by running less. `scripts/teststore_report.py` prints both columns from the store's
+own records, over the same date windows - the two commands behind the columns above are what it runs - and
+`tests/test_teststore_report.py` pins its figures on a small synthetic store; a person re-runs it with the dates
+of their own machine.
+
+A run whose files are all served from stored passes starts no pytest and takes no permit: the 41 such records of
+2026-11-29 read 1.7 to 3.5 s wall (median 2.0 s). A chosen selection answers in 2.6 to 8.6 s on this checkout
+(`scripts/test changed --brief`, timed 2026-11-29: 2.6 to 2.7 s at rest and 8.6 s while the machine is busy); of
+its git work, measuring every branch against HEAD cost 2.65 s in a `merge-base` and a `rev-list` per branch -
+281 of them, timed against this checkout - and the selection itself now costs 1.8 s here (the diff is this
+checkout's whole tree, so the answer is one refusal line at 2.9 s of wall through the runner). The batched pass
+measures only the sides a repository's branches stand apart on; the rest keep their own fork and are asked one
+`merge-base` each, and a branch of its own - the shape a worker's run answers for - selects in 0.05 to 0.08 s.
+and the rules' scan of the tree (`affected_rules.corpus`, the scan behind `affected.select`) costs 11.4 s cold -
+a full AST parse of all 3,220 sources, which is what every call paid before the memo - and 0.23 to 0.29 s warm.
+A wide selection ends an agent's run with one refusal line on stderr and exit 4; a person's terminal is told
+the same on the log and takes the whole tier.
 
 | what | before | after |
 | --- | --- | --- |
-| wall, one-file run (`scripts/test all tests/test_testphases.py -n 1`, ~1 s of tests, `--no-reuse`) | ~17 s (2026-10-16, load 35; store median fixed 7.4 s of 3,327 job records) | 9.9 s, 11.1 s, 15.6 s on a quiet machine (fixed 3.4-4.3 s, queue 0-0.4 s); 3.0-3.8 s when a stored pass serves the file and no pytest starts |
-| a worker choosing what to run | a model finding file names in its own turns - seconds to minutes of wall, and a file it forgot ran nothing | `scripts/test changed --brief` answers in 0.44-0.57 s on this worktree (1.4 s with a cold parse cache), and the run takes the choice as its own arguments |
-| the rules' scan of the tree, per look at a change (`affected_rules.corpus`, the scan behind `affected.select`) | a full AST parse of all 3,200 sources every call: 17.4 s cold, and a warm call was no faster than the parse | one shared file per parse under the repository's git directory, every worktree of it reading the same parses: 0.31-0.36 s warm, and a cold scan writes what every later call reads |
-| the two build checks of a run (`testapp.needed`, `testnode.needed`) | each walked the run's imports once, twice per run: 0.21 s of walks and store saves per run | one shared walk (`testapp._test_texts`): 0.10 s, pinned by `test_runner_overhead.py`; a run of files that cannot start a native binary asks cargo nothing |
-| the files a worker runs | a model's guessed names, run in one command per file, every command paying its fixed cost again | one `scripts/test changed` run of the files the rules place; reuse makes each unchanged file free (3.0-3.8 s instead of 9.9-15.6 s to answer for it) |
+| wall, one-file run (`scripts/test all tests/test_testphases.py -n 1`, ~1 s of tests), from the store's job records | 46 records 2026-11-26 to 28: median 19.0 s wall, 14.8 s of it outside pytest, 4.5 s inside (the 2026-10-16 note above: 17 s wall at load 35) | 78 records of 2026-11-29 through the landed runner: median 9.2 s wall, 5.2 s outside pytest, 4.2 s inside; the 47 records where the machine was quiet read median 8.2 s (6.6-10.9 s), fixed 3.5 s, queue 0 s; a run all served from stored passes takes no permit and starts no pytest: 1.7-3.5 s wall, median 2.0 s |
+| a worker choosing what to run | a model finding file names in its own turns - seconds to minutes of wall, and a file it forgot ran nothing | `scripts/test changed --brief` answers in 2.6-2.7 s on a quiet machine (8.6 s with the machine busy) and the run takes the choice as its own arguments; the branch measurements that cost 2.65 s of its git work cost 1.8 s here and 0.05-0.08 s on a branch of its own |
+| the rules' scan of the tree, per look at a change (`affected_rules.corpus`, the scan behind `affected.select`) | a full AST parse of all 3,220 sources every call - 11.4 s on this tree | one shared file per parse under the repository's git directory, every worktree of it reading the same parses: 11.4 s cold, 0.23-0.29 s warm on this tree (2026-11-29) |
+| the two build checks of a run (`testapp.needed`, `testnode.needed`) | each walked the run's imports once, twice per run | one shared walk (`testapp._test_texts`), pinned by `test_runner_overhead.py`; a run of files that cannot start a native binary asks cargo nothing |
+| the files a worker runs | a model's guessed names, run in one command per file, every command paying its fixed cost again | one `scripts/test changed` run of the files the rules place; reuse makes each unchanged file free (1.9 s instead of 8-19 s to answer for it) |
 
-Nothing above is a test that got faster: no test was weakened, skipped or deleted, and the `all` tier a chosen run uses
-holds every test of its files, `--slow` included. The pytest process itself still pays what `testphases` prints -
-`scripts/testphases` warns on any run past 5 s of fixed overhead, as the limit in AGENTS.md asks. The one-file run's
-own phases (collection, worker setup, teardown) measured 3.4-4.3 s in these runs; what the runner spends on choosing
-and checking work before it asks the broker for a permit is under a second. A run whose selection is wider pays its
-own files' seconds, not new overhead.
+Nothing above is a test that got faster: no test was weakened, skipped or deleted, and the `all` tier a chosen run
+uses holds every test of its files, `--slow` included. The pytest process itself still pays what `testphases`
+prints - `scripts/testphases` warns on any run past 5 s of fixed overhead, as the limit in AGENTS.md asks. A run
+whose selection is wider pays its own files' seconds, not new overhead.
 
 CPU capacity defaults to the logical CPU count minus one, with a minimum of
 one. `DEV_TEST_RESERVED_CORES` changes that reservation. This reserves capacity;

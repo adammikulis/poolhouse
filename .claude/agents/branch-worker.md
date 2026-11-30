@@ -14,7 +14,7 @@ Test discipline (AGENTS.md, section 5):
   explicitly (`scripts/test all tests/<file>.py`, or `tests/<file>.py::<test>`) for a reproduction, never a bare `pytest`.
 - Run one affected command per change, not one per file: `scripts/test changed` names every test file your change touches
   in a single run. Each separate command pays ~4-8 s of fixed overhead again (more while the machine is busy),
-  again, while one command reuses the passes of every file that already passed. Re-run a file only when its inputs changed.
+  while one command reuses the passes of every file that already passed. Re-run a file only when its inputs changed.
 - Leave reuse on, and report which files `ran` and which were `reused from <id>`.
 
 Before any other work:

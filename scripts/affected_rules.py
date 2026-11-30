@@ -9,11 +9,13 @@ everything; where a rule is unsure it selects more.
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +30,13 @@ BUDGETS = "budgets.json"
 UNKNOWN = object()
 """Means `parse` names no folder of its own and asks the repository for one."""
 _UNWRITABLE: set[str] = set()
-"""The cache folders this process could not write; it stops asking them, since a parse is cheap to do again."""
+"""The cache folders this process could not write; it stops asking them, since a parse is cheap to do again.
+
+The store is keyed by ``MEMO_VERSION`` and the source's text, so a cache of another shape can only miss or
+read as foreign - never answer wrong - and a shared folder several worktrees write can lose one file to
+another's move at any moment. Both cases cost a parse, and the runner's reuse store is told what the loss
+cost, so it reads as a slow scan and not as a silent failure.
+"""
 
 
 @dataclass(frozen=True)
@@ -127,10 +135,18 @@ def _keep(place: Path, source: Source) -> None:
         scratch = place.with_name(f"{place.name}.{os.getpid()}")
         scratch.write_text(body, encoding="utf-8")
         scratch.replace(place)
-    except OSError:
+    except OSError as error:
         _drop(place.parent)
+        _say(f"kept no parse of {place.name}: {error}")
         return
     _prune_when_full(place.parent)
+
+
+def _say(text: str) -> None:
+    """One line on stderr, when a process is here to read it: a scan that keeps no parses runs the parse
+    again, which costs seconds a worker would otherwise see as an unexplained slow selection."""
+    with contextlib.suppress(OSError):    # a run with no place left to say a thing keeps the parse it has
+        print(f"affected_rules: {text}", file=sys.stderr, flush=True)
 
 
 def _drop(folder: Path) -> None:

@@ -12,6 +12,10 @@ place. A worker needs no file names of its own: its diff says which files its ch
 the run is those files, never the whole suite. The selection takes a second or two, and its result
 is what names the job, so a run of it reuses an unchanged file's pass as any named run does.
 
+Without `--base`, every branch is asked against - from its *fork* with HEAD, the last commit the two
+histories share - nearest first, a main line first among them; see `_sides`. A side's own commits
+lie below its fork, out of the answer, so no side's drift is traded for the checkout's work.
+
 A change no rule can place is said plainly: a person's terminal takes the whole tier, an agent is
 refused and told to name files, as `scripts/test all` refuses it too. A tree with nothing changed runs nothing for an
 agent, and takes the tier in a person's terminal, who may always run it.
@@ -20,7 +24,6 @@ Nothing here weakens, skips or deletes a test: it chooses which tests to run.
 
 from __future__ import annotations
 
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -40,42 +43,230 @@ FAR = 1000
 """The most changed files the rules are asked to place: past it the tree itself moved (a merge, a long-diverged branch), and the run takes the whole tier."""
 
 
+WORKING = "its own changes"
+"""The ground a tree's own diff against HEAD stands on, where no side stands below it."""
+
+
 def changes(root: Path, base: str = "") -> tuple[list[str], frozenset[str], str]:
     """(the paths the work changed, those that no longer exist, and who they are diffed against).
 
     ``base`` names the side when given, and the work is then what lies against it, the working copy
     included: a checkout whose HEAD stands where ``base`` stands still shows the changes on top of
     it, which is what `quick --base` diffs too, and answers that nothing is against it only when the
-    trees match it exactly. Without a base the default is what a push is diffed against:
-    `development` (or `main` where there is no `development`) when the branch has commits of its
-    own, else the working copy, where an uncommitted change still shows. A checkout that stands
-    where the side stands has nothing of its own, and the working copy is asked next. The side kept
-    from the last look is told with the answer, for a run that says the reason after the choice.
+    trees match it exactly. Without a base the sides are `_sides`, nearest first - `development`
+    first of all where one exists - and a side answers from its fork with HEAD with the paths the
+    checkout changed above it: its commits, its merges and its working copy, never the side's own
+    commits, which the fork leaves below the answer. When no side answers - none exists, or each
+    stands where the checkout stands, or holds them all above its own commits - the work is the
+    tree's own diff against HEAD, and the nearest side below HEAD is named with it as the ground
+    the tree's work stands on, the working copy where no side stands below.
     """
-    named = False
-    for side in ((base,) if base else ("development" if _live_ref(root, "development") else "main",)):
+    if base:
         try:
-            start = affected.lines(root, "merge-base", side, "HEAD")[0]
-            if not base and start == affected.lines(root, "rev-parse", "HEAD")[0]:
-                # Without a base the answer is about the checkout's own work: a checkout that stands
-                # where the side stands has none, and the working copy is asked next.
-                continue
-            names = _root_paths(root, "diff", "--name-only", "--no-renames", start) | _root_paths(
-                root, "ls-files", "--others", "--exclude-standard")
-            names |= _root_paths(root, "diff", "--name-only", "--no-renames", start, "HEAD")    # committed work: the index no longer shows it
+            start = affected.lines(root, "merge-base", base, "HEAD")[0]
+            names = _work_against(root, start)
+        except (RuntimeError, OSError, IndexError):
+            names = set()
+        LAST_SIDE[0] = base
+        if names:
+            return sorted(names), _gone(root, names), base
+        found, gone = affected.changed_since(root, "HEAD")
+        return found, gone, base    # the side stands where the checkout stands: the tree's own diff answers
+    sides = _sides(root)
+    for fork, name in sides:
+        try:
+            names = _work_against(root, fork)
         except (RuntimeError, OSError, IndexError):
             continue
         if names:
-            LAST_SIDE[0] = side
-            return sorted(names), _gone(root, names), side
-        if base:
-            named = True    # the side is answered for: an empty diff is its answer
-    if base and named:
-        LAST_SIDE[0] = base    # the named side stands where the checkout stands: there is nothing against it
-        return [], frozenset(), LAST_SIDE[0]
-    LAST_SIDE[0] = "its own changes"
+            LAST_SIDE[0] = name
+            return sorted(names), _gone(root, names), name
+    # Every side answered empty: the checkout stands where each side stands, or holds them all
+    # above its own commits. The work is then the tree's own diff against HEAD, and the side to
+    # name with it is the nearest one below HEAD - the ground the tree stands on, whose commits
+    # the diff against HEAD leaves out of the answer. Where no side stands below, none names a
+    # ground, and the working copy is the answer's ground.
+    LAST_SIDE[0] = WORKING
+    for fork, name in sides:
+        try:
+            if not _is_sha(fork):
+                continue    # a side with no fork to measure from names no ground
+            count = affected.lines(root, "rev-list", "--count", f"{fork}..HEAD")
+            if count and count[0].isdigit() and int(count[0]) != 0:
+                LAST_SIDE[0] = name    # the ground the tree stands on: a side with commits below HEAD
+                break
+        except (RuntimeError, OSError):
+            continue    # unsure asks the next side, which is the safe answer for a side it cannot read
     found, gone = affected.changed_since(root, "HEAD")
     return found, gone, LAST_SIDE[0]
+
+
+def _work_against(root: Path, start: str) -> set[str]:
+    """The paths the checkout changed against commit ``start``: its tree, its index and its untracked files."""
+    names = _root_paths(root, "diff", "--name-only", "--no-renames", start) | _root_paths(
+        root, "ls-files", "--others", "--exclude-standard")
+    return names | _root_paths(root, "diff", "--name-only", "--no-renames", start, "HEAD")    # committed work: the index no longer shows it
+
+
+def _sides(root: Path) -> list[tuple[str, str]]:
+    """The sides a work is asked against, nearest first, as (base, side): named branches and the
+    commit each answers from, a main line (`development`, else `main`) first wherever it stands
+    among them.
+
+    A side answers from its *fork* with HEAD - the last commit the two histories share. What lies
+    above the fork - this checkout's commits, its merges and its working copy - is what a diff
+    from the fork answers for. A side whose tip stands at the fork is the base this work grew
+    from, and its tip is its fork. A side that drifted past its fork grew beside this work (a
+    sibling branch, a remote moved on), and a checkout above its fork holds none of the side's
+    commits: a diff from the fork answers with the checkout's work - or nothing - and holds none
+    of the side's own commits, which lie below the fork. The answer from the fork therefore holds
+    the checkout's work alone, and no side's drift belongs in it.
+
+    Distance is HEAD's commit count above the base - the width of the work that base answers for -
+    and the nearest fork is asked first, so a worktree two commits past the main line answers for
+    those two commits, not the drift since. A count of a side's *own* history (what a first cut
+    ranked sides by) is no such width: a branch that diverged long ago and kept moving scores the
+    larger count yet is the farther side, and ranking by it picked a far, wrong side and answered a
+    whole tree for a two-file branch (the mis-selection this rule replaces).
+
+    A side standing exactly where the checkout stands has its fork at HEAD's own commit and
+    answers nothing, and the next side answers; when no side answers, `changes` falls back to the
+    tree's own diff against HEAD. A side keeps its own fork whatever the measuring git answers:
+    a side the batch left unread is asked its own `merge-base`, and one with no base at all is
+    measured from its tip. An unreadable distance then ranks the side last - a side is
+    never dropped for a git that did not answer it, for only a fork of HEAD's own commit answers
+    nothing.
+
+    What the pass reads is what it can tell apart: `rev-list --left-right --cherry-pick
+    --topo-order --count ...<tip> HEAD` counts one history, not one side a line, so a batch whose
+    sides stand apart answers a line a side and a batch that folds - every branch of one main line
+    answering a single line, which is most of a real repository - answers none of them. Those sides
+    are asked one `merge-base` each, which is the per-branch git a first cut made 560 calls of on
+    this checkout's 280 branches - 2.7 s - and the fold is why a branch of its own, where the work
+    answers the rules in 0.05 s, pays nothing for the rest. A wide checkout is the case that needs
+    no sides: its diff answers against the main line, and `changes` stops at the first side that
+    holds files, before the rest are asked.
+    """
+    try:
+        head = affected.lines(root, "rev-parse", "HEAD")[0]
+        rows = affected.lines(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+    except (RuntimeError, OSError, IndexError):
+        return []
+    measured = _distances(root, head, rows)
+    found = []
+    for line in rows:
+        tip, _, name = line.partition(" ")
+        name = _short(name)
+        if not tip or tip == head:
+            continue    # the side stands where the checkout stands: nothing lies against it
+        fork, distance = measured.get(tip, ("", FAR))
+        if not fork:
+            fork = _fork(root, tip, head) or tip    # an unmeasured side keeps its own fork: its tip when no git names a base
+            distance = FAR
+        if fork == head:
+            continue    # the checkout stands at this side's tip, or holds it whole: nothing lies against it
+        found.append((distance, fork, name))
+    found.sort()
+    ordered = [(fork, name) for _, fork, name in found]
+    named = [row for row in ordered if row[1] in ("development", "main")]
+    return named + [row for row in ordered if row[1] not in ("development", "main")]
+
+
+def _distances(root: Path, head: str, rows: list[str]) -> dict[str, tuple[str, int]]:
+    """The (fork, HEAD's commits above it) of every branch tip in ``rows``, from two calls to git.
+
+    `rev-list --left-right --cherry-pick --topo-order --count ...<tip> HEAD` answers every side at
+    once, one line a side in the order the tips were asked: its own commits left of the fork, HEAD's
+    commits above it on the right. The right field is the distance; the left is a side's own history,
+    which is no distance.
+
+    The (fork, distance) of every side a batch answers apart: the pass is cheap because git folds a
+    batch into one answer when the sides share their history, so a batch's two calls -
+    `rev-list --left-right --cherry-pick --topo-order --count ...<tip> HEAD` and
+    `merge-base --octopus` - carry only the sides they proved apart. The rev-list answers a line a
+    side, left of its own commits and right of HEAD's above the fork, only when no side's history
+    stands inside another's: a line that counts a whole batch answers no side apart, and a batch
+    that folds - every branch of one main line, which is most of a real repository - leaves its
+    sides to the one `merge-base` `_sides` asks them. So does a batch whose merge-bases are more
+    than one commit, since `--octopus` names the base of them all and that is no side's own fork.
+    What the batch reads is a side's own history on the left and no distance: only the right field,
+    HEAD's commits above the fork, is read.
+
+    A git that answers the fold in fields that are not two whole numbers must not end the
+    selection. One crashed it - reading a number off the two-field line (`2`, from `2\t1`) raised
+    `ValueError: invalid literal for int() with base 10: '2\\t1'` - so such a line gives no entry,
+    and a side measured by no line at all is asked last, where its answer widens the run rather than
+    losing its tests. A side the batch itself refused waits the same way, and keeps its own fork:
+    an unmeasured side falls back to one `merge-base` in `_sides`, never to HEAD's own commit, which
+    is the one git fact that could drop a side out of the ask for good.
+    """
+    tips = [line.partition(" ")[0] for line in rows if line.partition(" ")[0]]
+    found: dict[str, tuple[str, int]] = {}
+    for place in range(0, len(tips), BATCH):
+        batch = tips[place:place + BATCH]
+        try:
+            answers = affected.lines(root, "rev-list", "--left-right", "--cherry-pick", "--topo-order",
+                                     "--count", *(f"...{tip}" for tip in batch), head)
+        except (RuntimeError, OSError):
+            answers = []    # a git that will not answer the batch: its sides go unmeasured, and unmeasured asks last
+        if len(answers) != len(batch):
+            continue    # the batch folded its sides into one history, or refused it: the fold names no side apart
+        try:
+            forks = affected.lines(root, "merge-base", "--octopus", head, *batch)
+        except (RuntimeError, OSError):
+            continue    # no fork named for the batch: its sides go unmeasured, and unmeasured asks last
+        if len(forks) != 1:
+            continue    # more than one merge-base group in the batch: the fold names no single fork
+        unreadable = []
+        for tip, line in zip(batch, answers, strict=True):
+            counts = _two_counts(line)
+            if counts is None:
+                unreadable.append(line)    # a distance this git does not answer: the side waits its turn
+                continue
+            found[tip] = (forks[0], counts[1])
+        if unreadable and not found:
+            print(f"testchanged: git answered {len(unreadable)} side(s)' distance as {unreadable[0]!r}, "
+                  "not two counts; asking those sides last", file=sys.stderr, flush=True)
+    return found
+
+
+def _fork(root: Path, tip: str, head: str) -> str:
+    """The commit where ``tip`` forks from ``head``, asked one side at a time.
+
+    `changes` and `_sides` call it only for a side the batch left unmeasured - once a side, not a
+    branch a time - so a repository of unreadable batches costs calls, not seconds. A git that
+    answers no base leaves the side measured from its own tip, which asks the next side: a side
+    with no base answers nothing a diff can add.
+    """
+    try:
+        found = next(iter(affected.lines(root, "merge-base", head, tip) or ()), "")
+    except (RuntimeError, OSError):
+        found = ""
+    return found if _is_sha(found) else ""    # a side with no base named is measured from its own tip by `_sides`
+
+
+def _two_counts(line: str) -> tuple[int, int] | None:
+    """The two whole numbers of a `--left-right --count` line, or nothing when it holds others."""
+    words = line.split()
+    try:
+        left, right = (int(word) for word in words)
+    except (ValueError, TypeError):
+        return None
+    return (left, right) if len(words) == 2 else None
+
+
+def _is_sha(word: str) -> bool:
+    """Whether ``word`` is what a git command answers a commit with."""
+    return len(word) == 40 and all(character in "0123456789abcdef" for character in word)
+
+
+def _short(name: str) -> str:
+    """A branch's own name from the ref a listing answers it with."""
+    return name.removeprefix("refs/heads/")
+
+
+BATCH = 200
+"""The branches one `rev-list` call is asked about, so a repository of thousands of branches stays a handful of calls."""
 
 
 def _root_paths(root: Path, *words: str) -> set[str]:
@@ -109,11 +300,6 @@ def _gone(root: Path, names: set[str]) -> frozenset[str]:
 
 LAST_SIDE = ["its own changes"]
 """Who the last `changes` diffed against, whatever side it settled on."""
-
-
-def _live_ref(root: Path, name: str) -> bool:
-    return subprocess.run(("git", "rev-parse", "--verify", "-q", name), cwd=root,
-                          capture_output=True, check=False).returncode == 0
 
 
 def selected(root: Path, *, base: str = "", tell=None) -> tuple[list[str], str]:

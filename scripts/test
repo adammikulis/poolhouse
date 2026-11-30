@@ -692,13 +692,13 @@ def build_node(files: list[str] | None = None) -> int:
     """Build the node binary the tests start, before anything is stamped, and name it for pytest; 4 when it cannot be built.
 
     A selection of named files that cannot start a node builds nothing and asks cargo nothing. The
-    two checks share the walk of the run's imports (`testapp._test_texts`), which costs the run's own
-    file and its conftests, and the file's text is read once for both.
+    two checks share one naming of the run's files (`testapp._test_texts`: its files, their conftests
+    and what those import), held in the shared import-facts file, and a file's text is read once for
+    both.
     """
     try:
-        facts = testreuse_key.import_facts(reuse_store().folder)
-        texts = testapp._test_texts(ROOT, files, facts, testreuse_key)
-        if testapp.needed(ROOT, files, facts, texts=texts):
+        texts = testapp._test_texts(ROOT, files, testreuse_key.import_facts(reuse_store().folder))
+        if testapp.needed(ROOT, files, texts=texts):
             os.environ[testapp.ENV] = str(testapp.ensure(ROOT, admit=lambda: testslots.lease(2, 1, label="app test build"),
                                                        say=lambda text: print(text, file=sys.stderr, flush=True)))
     except (testnode.BuildError, OSError, ValueError) as error:
