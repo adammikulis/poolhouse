@@ -173,6 +173,7 @@ fn windows_path(handle: std::os::windows::io::RawHandle, path: &Path) -> Result<
     let count = unsafe { GetFinalPathNameByHandleW(handle, text.as_mut_ptr(), text.len() as u32, 0) };
     if count == 0 || count as usize >= text.len() { return Err(denied("native metadata final path is unavailable")); }
     let actual = String::from_utf16_lossy(&text[..count as usize]);
+    let normalize = |value: &str| value.trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
     let input: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let needed = unsafe { GetLongPathNameW(input.as_ptr(), std::ptr::null_mut(), 0) };
     if needed == 0 { return Err(std::io::Error::last_os_error().into()); }
@@ -180,7 +181,6 @@ fn windows_path(handle: std::os::windows::io::RawHandle, path: &Path) -> Result<
     let length = unsafe { GetLongPathNameW(input.as_ptr(), long.as_mut_ptr(), needed) };
     if length == 0 || length >= needed { return Err(denied("native metadata path is unavailable")); }
     let expected = String::from_utf16_lossy(&long[..length as usize]);
-    let normalize = |value: &str| value.trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
     if normalize(&actual) != normalize(&expected) { return Err(denied("native metadata path traverses a redirected directory")); }
     Ok(())
 }
