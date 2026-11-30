@@ -294,6 +294,30 @@ def test_the_side_is_the_branch_the_history_was_made_from_when_no_development_ex
     assert testchanged.selected(toy)[0] == ["tests/test_util.py"]
 
 
+def test_a_main_line_seen_only_as_a_remote_ref_is_a_side(toy, tmp_path):
+    """A worker's fresh clone holds the main line as `origin/development` and no local branch: the
+    selection asks that side from its fork, as it asks any other. A remote-tracking ref is not a
+    second checkout to diff a whole tree for; its fork with HEAD answers with the work above it."""
+    def git(*words, cwd=toy):
+        return subprocess.run(("git", "-C", str(cwd), *words), check=True, capture_output=True,
+                              text=True, env=_git_env()).stdout.strip()
+    clone = tmp_path / "clone"
+    subprocess.run(("git", "clone", "-q", str(toy), str(clone)), check=True, capture_output=True,
+                   text=True, env=_git_env())
+    git("config", "user.email", "test@example.com", cwd=clone)    # the clone answers for itself, not for a git identity inherited from the test's own environment
+    git("config", "user.name", "Test", cwd=clone)
+    git("config", "commit.gpgsign", "false", cwd=clone)
+    git("checkout", "-qb", "work", cwd=clone)
+    (clone / "src/poolhouse/util.py").write_text("TWO = 3\n", encoding="utf-8")
+    git("commit", "-aqm", "raise two", cwd=clone)
+    git("branch", "-D", "development", cwd=clone)    # the clone sees the main line only as the remote ref a fetch left
+    assert not [line for line in git("for-each-ref", "refs/heads", cwd=clone).splitlines()
+                if line.endswith("refs/heads/development")]
+    names, _, side = testchanged.changes(clone)
+    assert names == ["src/poolhouse/util.py"], f"{names} against {side}"
+    assert testchanged.selected(clone)[0] == ["tests/test_util.py"]
+
+
 def test_a_chosen_run_hands_the_files_to_the_runner(toy, capsys):
     (toy / "src/poolhouse/core.py").write_text("ONE = 2\n", encoding="utf-8")
     seen = []

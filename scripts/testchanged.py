@@ -145,11 +145,15 @@ def _sides(root: Path) -> list[tuple[str, str]]:
     this checkout's 280 branches - 2.7 s - and the fold is why a branch of its own, where the work
     answers the rules in 0.05 s, pays nothing for the rest. A wide checkout is the case that needs
     no sides: its diff answers against the main line, and `changes` stops at the first side that
-    holds files, before the rest are asked.
+    holds files, before the rest are asked. A remote-tracking ref (`origin/development`) is a side
+    like any other and answers from its fork with HEAD too: a worker's fresh clone sees its main
+    line nowhere else, and a side's *tip* is never the answer - what lies above the fork is the
+    checkout's work, and the side's own commits lie below the fork, out of it.
     """
     try:
         head = affected.lines(root, "rev-parse", "HEAD")[0]
-        rows = affected.lines(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+        rows = affected.lines(root, "for-each-ref", "--format=%(objectname) %(refname)",
+                              "refs/heads", "refs/remotes/origin")
     except (RuntimeError, OSError, IndexError):
         return []
     measured = _distances(root, head, rows)
@@ -168,8 +172,11 @@ def _sides(root: Path) -> list[tuple[str, str]]:
         found.append((distance, fork, name))
     found.sort()
     ordered = [(fork, name) for _, fork, name in found]
-    named = [row for row in ordered if row[1] in ("development", "main")]
-    return named + [row for row in ordered if row[1] not in ("development", "main")]
+
+    def is_main(name: str) -> bool:
+        """Whether ``name`` spells a main line: `development` or `main`, a bare branch or a remote-tracking ref of one."""
+        return name.rpartition("/")[2] in ("development", "main")
+    return [row for row in ordered if is_main(row[1])] + [row for row in ordered if not is_main(row[1])]
 
 
 def _distances(root: Path, head: str, rows: list[str]) -> dict[str, tuple[str, int]]:
