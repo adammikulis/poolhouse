@@ -38,6 +38,14 @@ def counted(monkeypatch):
             super().__init__(root, facts)
             made.append(self)
 
+        def closure(self, rels, modules=()):
+            if not hasattr(self, "walked"):
+                self.walked, self.walked_from = 0, []
+            found = super().closure(rels, modules)
+            self.walked += len(found[0])
+            self.walked_from.append(list(rels))
+            return found
+
     monkeypatch.setattr(keys, "Closures", Watched)
     return made
 
@@ -46,7 +54,9 @@ def test_the_build_checks_share_one_walk_of_the_run(tmp_path, counted):
     """One `testapp.needed` and one `testnode.needed` of one run name its files once, not twice.
 
     The check is on `scripts/test`'s own `build_node`, the only caller that asks both: it names the
-    files once and hands that answer to both checks.
+    files once and hands that answer to both checks. A pin of "one or fewer" would also pass when
+    no walk happened at all, so this pins the walk itself: the checks share one `Closures`, it is
+    asked for the run's own file, and it names at least that file.
     """
     from test_gatescope import load_runner
     runner = load_runner()
@@ -57,7 +67,10 @@ def test_the_build_checks_share_one_walk_of_the_run(tmp_path, counted):
         assert runner.build_node([SMALL]) == 0
     finally:
         runner.testapp.needed, runner.testnode.needed = monkey
-    assert len(counted) <= 1, f"a run that asks both checks named its files {len(counted)} times"
+    assert len(counted) == 1, f"a run that asks both checks made {len(counted)} walks of its imports; the two checks share one"
+    assert counted[0].walked >= 1, "the shared walk named no file: the checks walked nothing, so no walk was shared"
+    assert counted[0].walked_from == [[SMALL]], f"the shared walk was asked for {counted[0].walked_from}, not the run's own file"
+    assert SMALL in counted[0].closure([SMALL])[0]    # the walk really covers the run's file: a shared nothing would not
 
 
 def test_the_shared_answer_names_the_files_the_checks_alone_name(tmp_path):
@@ -77,13 +90,43 @@ def test_no_files_named_is_the_whole_suite(tmp_path):
     assert testnode.needed(REPO, []) is True
 
 
-def test_a_selection_scans_the_tree_once_for_its_choice():
-    """The rules keep each source's parse between calls: a second scan of one tree parses nothing again.
+def test_a_second_selection_pays_nothing_for_parses_the_first_kept(tmp_path):
+    """A selection pays the parse once: the first scan of a tree through a folder of its own costs seconds, the next through that folder costs its stat.
 
     `affected_rules.corpus` is the scan behind `affected.select`, which is behind `scripts/test
-    changed` and the push check. A cold scan of this tree's 3,219 sources measured 11 s and a warm
-    one 0.3 s (2026-11-29): the ratio pins the shared parse cache directly, and a runner that
-    re-parsed the tree per selection pays tens of times the seconds again.
+    changed` and the push check. The timing test below alone would pass if the scan parsed every
+    source each call and simply ran fast; this pins the cache's cause, in the order that shows it:
+    a scan of this tree kept in the test's own empty folder - the cold state, what a first call on a
+    machine pays - costs real seconds, and the same scan through that folder again, once its parses
+    are kept, costs a small part of them. The second scan must also answer with the same parses:
+    reuse may not change what the rules see.
+    """
+    import affected_rules as rules
+    scratch = tmp_path / "tree"
+    scratch.symlink_to(REPO)                   # the same tree, so both scans parse the same sources
+    fresh_folder = tmp_path / "fresh-parses"
+    first = time.monotonic()
+    parsed = rules.corpus(scratch, folder=fresh_folder)    # cold: the folder holds no parse yet
+    parsed_took = time.monotonic() - first
+    second = time.monotonic()
+    kept = rules.corpus(scratch, folder=fresh_folder)      # warm: the parses the first call kept
+    kept_took = time.monotonic() - second
+    assert parsed and parsed.keys() == kept.keys()
+    for rel, source in parsed.items():         # the kept parse answers as the parse it stands for
+        assert kept[rel].segments == source.segments and kept[rel].consts == source.consts
+        assert kept[rel].ends == source.ends and kept[rel].parsed == source.parsed
+    assert parsed_took >= 1.0, f"parsing this tree took {parsed_took:.2f} s, under the second a real parse of its sources costs"
+    assert kept_took < 0.25 * parsed_took + 1.0, (
+        f"the kept scan cost {kept_took:.1f} s against {parsed_took:.1f} s of parsing: the scan parsed the tree again")
+    assert any(fresh_folder.iterdir()), "the scan kept no parses for the next call to share"
+
+
+def test_a_selection_scans_the_tree_once_for_its_choice():
+    """A selection of this tree parses nothing again: the shared folder under its git directory holds the parses.
+
+    This test runs after `test_a_second_selection_pays_nothing_for_parses_the_first_kept`, which
+    proves a cold scan costs seconds and a kept one does not; here the same property is read on the
+    shared folder every selection uses, which its parses were kept in.
     """
     import affected_rules as rules
     rules.corpus(REPO)                        # warm: the tree's parses are kept under its git directory

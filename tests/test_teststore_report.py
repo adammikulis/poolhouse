@@ -44,7 +44,11 @@ def job(  # noqa: PLR0913
 
 
 def day(hour: float = 12.0, *, iso: str) -> float:
-    """A timestamp on the given ISO day, at a fixed hour: the record's own `started` says its date."""
+    """A timestamp on the given ISO day, at a fixed hour: the record's own `started` says its date.
+
+    The only spelling is `day(iso=...)`: the day must be named, so a call that leaves it out cannot
+    stand. `scripts/teststore_report.py` reads a record's day from its `started` seconds directly.
+    """
     return datetime.fromisoformat(f"{iso}T{int(hour):02d}:00:00").timestamp()
 
 

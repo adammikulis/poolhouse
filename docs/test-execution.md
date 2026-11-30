@@ -167,8 +167,9 @@ its git work, measuring every branch against HEAD cost 2.65 s in a `merge-base` 
 checkout's whole tree, so the answer is one refusal line at 2.9 s of wall through the runner). The batched pass
 measures only the sides a repository's branches stand apart on; the rest keep their own fork and are asked one
 `merge-base` each, and a branch of its own - the shape a worker's run answers for - selects in 0.05 to 0.08 s.
-and the rules' scan of the tree (`affected_rules.corpus`, the scan behind `affected.select`) costs 11.4 s cold -
-a full AST parse of all 3,220 sources, which is what every call paid before the memo - and 0.23 to 0.29 s warm.
+and the rules' scan of the tree (`affected_rules.corpus`, the scan behind `affected.select`) costs 6.5 s of CPU cold -
+a full AST parse of all 3,220 sources, which is what every call paid before the memo (the 11.4 s wall an earlier
+reading quoted is the same parse under the machine's load) - and 0.27 s warm.
 A wide selection ends an agent's run with one refusal line on stderr and exit 4; a person's terminal is told
 the same on the log and takes the whole tier.
 
@@ -176,7 +177,7 @@ the same on the log and takes the whole tier.
 | --- | --- | --- |
 | wall, one-file run (`scripts/test all tests/test_testphases.py -n 1`, ~1 s of tests), from the store's job records | 46 records 2026-11-26 to 28: median 19.0 s wall, 14.8 s of it outside pytest, 4.5 s inside (the 2026-10-16 note above: 17 s wall at load 35) | 78 records of 2026-11-29 through the landed runner: median 9.2 s wall, 5.2 s outside pytest, 4.2 s inside; the 47 records where the machine was quiet read median 8.2 s (6.6-10.9 s), fixed 3.5 s, queue 0 s; a run all served from stored passes takes no permit and starts no pytest: 1.7-3.5 s wall, median 2.0 s |
 | a worker choosing what to run | a model finding file names in its own turns - seconds to minutes of wall, and a file it forgot ran nothing | `scripts/test changed --brief` answers in 2.6-2.7 s on a quiet machine (8.6 s with the machine busy) and the run takes the choice as its own arguments; the branch measurements that cost 2.65 s of its git work cost 1.8 s here and 0.05-0.08 s on a branch of its own |
-| the rules' scan of the tree, per look at a change (`affected_rules.corpus`, the scan behind `affected.select`) | a full AST parse of all 3,220 sources every call - 11.4 s on this tree | one shared file per parse under the repository's git directory, every worktree of it reading the same parses: 11.4 s cold, 0.23-0.29 s warm on this tree (2026-11-29) |
+| the rules' scan of the tree, per look at a change (`affected_rules.corpus`, the scan behind `affected.select`) | a full AST parse of all 3,220 sources every call - 6.5 s of CPU per call measured on 2026-11-29 (the 11.4 s wall of an earlier reading is the same parse under the machine's load) | one shared file per parse under the repository's git directory, every worktree of it reading the same parses: the same parse once cold, 0.27 s warm on this tree (2026-11-29) |
 | the two build checks of a run (`testapp.needed`, `testnode.needed`) | each walked the run's imports once, twice per run | one shared walk (`testapp._test_texts`), pinned by `test_runner_overhead.py`; a run of files that cannot start a native binary asks cargo nothing |
 | the files a worker runs | a model's guessed names, run in one command per file, every command paying its fixed cost again | one `scripts/test changed` run of the files the rules place; reuse makes each unchanged file free (1.9 s instead of 8-19 s to answer for it) |
 

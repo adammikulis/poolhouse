@@ -196,10 +196,16 @@ def memo_folder(root: Path | None = None) -> Path:
     return _MEMO_FOLDERS[key]
 
 
-def corpus(root: Path) -> dict[str, Source]:
-    """Every script, tests Python file and source module, scanned."""
+def corpus(root: Path, folder: Path | None = None) -> dict[str, Source]:
+    """Every script, tests Python file and source module, scanned.
+
+    ``folder`` is where the parses are kept (``parse``'s third name); with none the repository
+    ``root``'s own shared folder answers, as every selection does. A pin of the parse's cost passes
+    the folder of its own making, so the cold path - what a first scan of a tree pays - is the path
+    the test drives, never a guess through an unwritable flag.
+    """
     out: dict[str, Source] = {}
-    folder = memo_folder(root)
+    folder = memo_folder(root) if folder is None else folder
     for top, pattern in (("scripts", "*"), ("tests", "*.py"), ("src", "*.py")):
         for path in sorted((root / top).rglob(pattern)):
             if not path.is_file() or SKIP & set(path.parts) or path.stat().st_size > LIMIT:
