@@ -110,7 +110,7 @@ def test_the_removal_failure_says_who_holds_the_entry_and_reads_the_fields_the_n
 
 def test_a_command_in_wsl_carries_its_environment_because_wsl_passes_none():
     argv = wsl_argv("Ubuntu-24.04", "/root/poolhouse", ["python", "x.py"], {"POOLHOUSE_HOME": "/tmp/pcw", "A": "b"})
-    assert argv == ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/root/poolhouse", "--", "env", "POOLHOUSE_HOME=/tmp/pcw", "A=b", "python", "x.py"]
+    assert argv == ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/root/poolhouse", "--", "env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", "POOLHOUSE_HOME=/tmp/pcw", "A=b", "python", "x.py"]
 
 
 def test_every_command_of_a_driven_device_is_a_child_of_one_process_so_a_token_can_spend_its_grants_in_all_of_them():
@@ -200,3 +200,235 @@ def test_the_rig_plays_the_person_so_a_session_with_no_grant_is_refused_and_a_re
 def test_a_linux_container_joins_and_a_device_behind_nat_runs_tests(node_binary):
     done = run_script("--devices", "2", "--wsl", "--binary", str(node_binary), "--only", "join-secure", "--only", "nat-tests", timeout=1800)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_wsl_hosted_runs_keep_distinct_state_when_one_is_wiped(tmp_path, monkeypatch):
+    import os
+    import stat
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from pool_check import device
+    from pool_check.device import WslHostedDevice
+
+    monkeypatch.setattr(device, "WSL_TEST_PARENT", str(tmp_path))
+
+    def local_driver(self, argv, env, timeout, check):
+        if len(argv) > 1 and argv[1].endswith("/tests/pool_check/wsl_clean.py"):
+            from pool_check import wsl_clean
+            monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+            try:
+                wsl_clean.clean(argv[3], argv[4])
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            except (OSError, RuntimeError) as error:
+                if check:
+                    raise subprocess.CalledProcessError(1, argv) from error
+                return subprocess.CompletedProcess(argv, 1, "", str(error))
+        if argv and argv[0].endswith("/.venv/bin/python"):
+            argv = [sys.executable, *argv[1:]]
+        return subprocess.run(argv, env={"PATH": os.defpath, **env}, capture_output=True, text=True, timeout=timeout, check=check)
+
+    monkeypatch.setattr(WslHostedDevice, "driven", local_driver)
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: True)
+    first = WslHostedDevice(name="first", port=1)
+    second = WslHostedDevice(name="second", port=2)
+    assert first.home == second.home == ""
+    first._ensure_home()
+    second._ensure_home()
+    assert first.home != second.home
+    assert stat.S_IMODE(Path(first.home).stat().st_mode) == 0o700
+    Path(first.home, "only-first").write_text("first")
+    Path(second.home, "only-second").write_text("second")
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: False)
+    import pytest
+    with pytest.raises(RuntimeError, match="did not stop"):
+        first.wipe_state()
+    assert Path(first.home, "only-first").read_text() == "first"
+    monkeypatch.setattr(WslHostedDevice, "stop_node", lambda self: True)
+    first.wipe_state()
+    assert not Path(first.home, "only-first").exists()
+    assert Path(second.home, "only-second").read_text() == "second"
+    moved = Path(first.home + "-moved")
+    Path(first.home).rename(moved)
+    Path(first.home).mkdir()
+    Path(first.home, "unowned").write_text("preserve")
+    with pytest.raises(subprocess.CalledProcessError):
+        first.wipe_state()
+    assert Path(first.home, "unowned").read_text() == "preserve"
+
+
+def test_wsl_driver_does_not_inherit_distribution_environment():
+    from pool_check.device import WslHostedDevice
+    driver = WslHostedDevice.__new__(WslHostedDevice)
+    driver.distro, driver.checkout, driver.home = "Ubuntu", "/root/poolhouse", "/tmp/private"
+    argv = driver.driver_argv()
+    assert argv[argv.index("env") + 1] == "-i"
+
+
+def test_wsl_clean_refuses_nested_mount(tmp_path, monkeypatch):
+    import os
+
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "root"
+    root.mkdir()
+    mounted = root / "mount"
+    mounted.mkdir()
+    (mounted / "unowned").write_text("preserve")
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 2 if os.fstat(fd).st_ino == mounted.stat().st_ino else 1)
+    with pytest.raises(RuntimeError, match="contains a mount"):
+        wsl_clean.clean(str(root), f"{info.st_dev}:{info.st_ino}")
+    assert (mounted / "unowned").read_text() == "preserve"
+
+
+def test_wsl_stop_keeps_directory_handle_when_path_changes(tmp_path, monkeypatch):
+    import os
+
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    root.mkdir()
+    (root / "node").mkdir()
+    (root / "node" / "marker").write_text("owned")
+    info = root.stat()
+
+    def pinned_stop(state):
+        fd = int(state.name)
+        root.rename(tmp_path / "moved")
+        root.mkdir()
+        (root / "node").mkdir()
+        (root / "node" / "marker").write_text("unrelated")
+        marker = os.open("marker", os.O_RDONLY, dir_fd=fd)
+        try:
+            assert os.read(marker, 20) == b"owned"
+        finally:
+            os.close(marker)
+        return True
+
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+    monkeypatch.setattr(wsl_clean, "stop_node", pinned_stop)
+    monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+    monkeypatch.setattr(wsl_clean, "supervised", lambda _state: False)
+    assert wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", [])
+    assert (root / "node" / "marker").read_text() == "unrelated"
+
+
+def test_wsl_stop_rejects_symlinked_node(tmp_path, monkeypatch):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    other = tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    (root / "node").symlink_to(other, target_is_directory=True)
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: pytest.fail("stopped another node"))
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", [])
+
+
+def test_wsl_cleanup_rejects_symlinked_node_and_preserves_other_tree(tmp_path):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    other = tmp_path / "other"
+    root.mkdir()
+    other.mkdir()
+    (other / "device.json").write_text("preserve")
+    (root / "node").symlink_to(other, target_is_directory=True)
+    info = root.stat()
+    identity = f"{info.st_dev}:{info.st_ino}"
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), identity, "files", ["*.json"])
+    with pytest.raises(OSError):
+        wsl_clean.node_action(str(root), identity, "tree", ["device.json"])
+    assert (other / "device.json").read_text() == "preserve"
+
+
+def test_wsl_stop_preserves_missing_started_node_as_unconfirmed(tmp_path):
+    import pytest
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    root.mkdir()
+    info = root.stat()
+    identity = f"{info.st_dev}:{info.st_ino}"
+    assert wsl_clean.node_action(str(root), identity, "stop", ["absent"])
+    with pytest.raises(RuntimeError, match="stop is unconfirmed"):
+        wsl_clean.node_action(str(root), identity, "stop", ["expected"])
+
+
+def test_wsl_stop_refuses_live_supervisor(tmp_path, monkeypatch):
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    (root / "node").mkdir(parents=True)
+    info = root.stat()
+    monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+    monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: True)
+    monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+    monkeypatch.setattr(wsl_clean, "supervised", lambda _state: True)
+    assert not wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", ["expected"])
+
+
+def test_wsl_start_waits_for_stop_to_finish(monkeypatch):
+    import subprocess
+    import threading
+
+    from pool_check.device import WslHostedDevice
+
+    device = WslHostedDevice(name="wsl", port=1)
+    device.home, device._home_identity = "/tmp/owned", "1:2"
+    device.state_text = "/tmp/owned/node"
+    entered = threading.Event()
+    release = threading.Event()
+    started = threading.Event()
+
+    def run(_argv, **_kwargs):
+        entered.set()
+        assert release.wait(5)
+        return subprocess.CompletedProcess([], 0, "1\n", "")
+
+    def wire(*_argv, **_kwargs):
+        started.set()
+        return {"result": {}}
+
+    monkeypatch.setattr(device, "run", run)
+    monkeypatch.setattr(device, "wire", wire)
+    stopper = threading.Thread(target=device.stop_node)
+    starter = threading.Thread(target=device.start_node)
+    stopper.start()
+    assert entered.wait(5)
+    starter.start()
+    assert not started.wait(.1)
+    release.set()
+    stopper.join(5)
+    starter.join(5)
+    assert not stopper.is_alive() and not starter.is_alive()
+    assert started.is_set() and device._node_may_exist
+
+
+def test_wsl_stop_does_not_claim_exit_of_live_unresponsive_node(tmp_path, monkeypatch):
+    import subprocess
+
+    from pool_check import wsl_clean
+
+    root = tmp_path / "owned"
+    (root / "node").mkdir(parents=True)
+    info = root.stat()
+    process = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        monkeypatch.setattr(wsl_clean, "mount_id", lambda fd: 1)
+        monkeypatch.setattr(wsl_clean, "stop_node", lambda _state: True)
+        monkeypatch.setattr(wsl_clean, "node_health", lambda _state: None)
+        monkeypatch.setattr(wsl_clean, "supervised", lambda _state: False)
+        assert process.poll() is None
+        assert not wsl_clean.node_action(str(root), f"{info.st_dev}:{info.st_ino}", "stop", ["expected"])
+    finally:
+        process.kill()
+        process.wait()
