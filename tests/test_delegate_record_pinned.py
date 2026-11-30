@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import test_opencode_pinned as pinned
 
-from poolhouse import delegate_record
+from poolhouse import agent_task_record
 
-pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit", "tests.confined_kit"]
 release, served, delegated = pinned.release, pinned.served, pinned.delegated
 
 
@@ -22,8 +22,8 @@ def test_the_record_of_a_run_on_the_pinned_release_holds_each_command_its_exit_s
                          ("shell", {"command": "python3 -m unittest test_plumbing"}),
                          ("shell", {"command": "python3 -m unittest nothing_of_that_name"}),
                          ("read", {"path": "test_plumbing.py"})], "--edit")
-    [name] = delegate_record.names()
-    events = delegate_record.read(name)[0]
+    [name] = agent_task_record.names()
+    events = agent_task_record.read(name)[0]
     results = [each for each in events if each["kind"] == "result"]
     assert [each["tool"] for each in results] == ["write", "shell", "shell", "shell", "read"], (events, ran.log[-4000:])
     assert (results[1]["command"], results[1]["exit"]) == ("cat test_plumbing.py OUT-MARK", 1), results[1]
@@ -37,6 +37,6 @@ def test_the_record_of_a_run_on_the_pinned_release_holds_each_command_its_exit_s
     for kind in ("run", "model", "attempt", "step", "call", "text", "usage", "attempt_end", "notice", "end"):
         assert kind in kinds, (kind, kinds)
     assert any(pinned.SAID in each.get("text", "") for each in events if each["kind"] == "text")
-    seen = delegate_record.view(name)
+    seen = agent_task_record.view(name)
     assert seen["tests"]["errors"] == 1 and "(looks like setup)" in seen["tests_said"] and seen["spent"], seen
     assert [each["about"] for each in events if each["kind"] == "notice" and each["about"] == "test setup"] == ["test setup"]

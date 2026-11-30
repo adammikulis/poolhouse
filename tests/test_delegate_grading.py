@@ -16,22 +16,22 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from delegate_kit import agent_names, said, started
+from agent_task_kit import agent_names, said, started
 
 from poolhouse import (
-    delegate,
-    delegate_grade,
-    delegate_passes,
-    delegate_resume,
-    delegate_review,
-    delegate_run,
-    delegate_store as store,
+    agent_task_grade,
+    agent_task_passes,
+    agent_task_resume,
+    agent_task_review,
+    agent_task_run,
+    agent_task_store as store,
+    agent_tasks,
     harness,
     lead_bridge,
 )
 from tests import isolation_kit as kit
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 
 
@@ -41,14 +41,14 @@ def checked_once(rec, _bridge, _mine):
                                 "critique": "", "findings": [], "checks": [{"what": CANNED, "result": "PLUMBING"}], "verified": True,
                                 "survived": None, "seconds": 0.1, "tokens": {}})
     return harness.Answer(text=f"{CANNED} done", spent=harness.Usage(turns=2, input_tokens=30, output_tokens=5),
-                          review=delegate_review.Outcome(True, 1, 3))
+                          review=agent_task_review.Outcome(True, 1, 3))
 
 
 def finished(node, lead, monkeypatch, *words):
-    monkeypatch.setattr(delegate_run, "converse", checked_once)
+    monkeypatch.setattr(agent_task_run, "converse", checked_once)
     assert started(*words, checked=True) == 0
     [name] = [each for each in agent_names(node, lead) if store.load(each) and not store.result(each)]
-    assert delegate_run.run(name) == 0, store.result(name)
+    assert agent_task_run.run(name) == 0, store.result(name)
     return name
 
 
@@ -65,8 +65,8 @@ def test_every_run_keeps_what_was_asked_where_it_started_and_how_it_came_out_and
     (project / "new.py").write_text("new = 1\n")
     (project / ".env").write_text("PLUMBING_SECRET=never-kept\n")
     name = finished(node, lead, monkeypatch, "--task", "read it", "--project", str(project), "--kind", "search")
-    assert delegate.main(["stop", name]) == 0
-    held = delegate_grade.record(name)
+    assert agent_tasks.main(["stop", name]) == 0
+    held = agent_task_grade.record(name)
     run = held["run"]
     assert (run["task"], run["kind"], run["permissions"], run["commit"], run["state"], run["review_rounds"], run.get("resumes", 3)) \
         == ("read it", "search", "read-only", commit, "done", None, 3), run
@@ -83,16 +83,16 @@ def test_a_grade_is_another_sessions_unverified_without_a_check_and_the_summary_
     first = finished(node, lead, monkeypatch, "--task", "one")
     second = finished(node, lead, monkeypatch, "--task", "two")
     capsys.readouterr()
-    assert delegate.main(["summary", "--json"]) == 0
+    assert agent_tasks.main(["summary", "--json"]) == 0
     [row] = json.loads(said(capsys))
     assert (row["runs"], row["self_checked"], row["self_accepted"], row["graded"], row["success"]) == (2, 2, 2, 0, None), row
     same = node.member("same-model", model=Path(store.load(first).model).name.removesuffix(".gguf"), harness="poolhouse-agent")
-    assert delegate.main(["grade", first, "correct", "--critique", "mine", "--check", "x => y", "--as", same.name]) == 2
+    assert agent_tasks.main(["grade", first, "correct", "--critique", "mine", "--check", "x => y", "--as", same.name]) == 2
     assert "own model" in said(capsys)
-    assert delegate.main(["grade", first, "correct", "--critique", "no check was run"]) == 0
+    assert agent_tasks.main(["grade", first, "correct", "--critique", "no check was run"]) == 0
     assert "unverified" in said(capsys)
-    assert delegate.main(["grade", second, "partly", "--critique", "half of it", "--check", "pytest => 1 failed", "--survived", "50"]) == 0
-    assert delegate.main(["summary"]) == 0
+    assert agent_tasks.main(["grade", second, "partly", "--critique", "half of it", "--check", "pytest => 1 failed", "--survived", "50"]) == 0
+    assert agent_tasks.main(["summary"]) == 0
     shown = said(capsys)
     assert "self-check accepted 2 of 2" in shown and "checked grades by others 1" in shown and "success 0%" in shown and "unchecked only 1" in shown
     grades = store.graded(second)["grades"]
@@ -100,7 +100,7 @@ def test_a_grade_is_another_sessions_unverified_without_a_check_and_the_summary_
         ("self-check", "self-check", "accept", True), ("grade", lead.name, "partly", True)], grades
     assert grades[1]["checks"] == [{"what": "pytest", "result": "1 failed"}] and grades[1]["survived"] == 50
     assert set(grades[0]) == set(grades[1]), "one shape for both"
-    assert delegate.main(["record", second]) == 0
+    assert agent_tasks.main(["record", second]) == 0
     assert "<untrusted-" in said(capsys)
 
 
@@ -113,8 +113,8 @@ def test_neither_the_runs_session_nor_one_it_started_nor_its_model_grades_it():
     agents = [agent("lead", model="claude"), agent("run-1", "lead", "local"), agent("child", "run-1", "claude"), agent("twin", "lead", "LOCAL-q4"),
               agent("alias", "lead", "local"), agent("other", "lead", "another-model")]
     for graders in (["run-1"], ["child"], ["twin"], ["alias"], ["lead", "run-1"], ["other", "twin"], ["run-1.review1.0"]):
-        assert delegate_grade.self_grade(run, graders, agents), graders
-    assert delegate_grade.self_grade(run, ["lead", "other"], agents) == ""
+        assert agent_task_grade.self_grade(run, graders, agents), graders
+    assert agent_task_grade.self_grade(run, ["lead", "other"], agents) == ""
 
 
 def test_a_run_made_before_runs_had_a_grading_record_still_reads_and_can_be_graded(lead_node, detached, capsys):
@@ -132,19 +132,19 @@ def test_a_run_made_before_runs_had_a_grading_record_still_reads_and_can_be_grad
     store.set_status(name, "done")
     assert (store.load(name).review_rounds, store.load(name).resumes) == (0, 0)
     for words in (["status", name], ["result", name], ["grade", name, "correct", "--critique", "fine", "--check", "read => ok"], ["summary"]):
-        assert delegate.main(words) == 0, words
+        assert agent_tasks.main(words) == 0, words
     shown = said(capsys)
     assert "success 100%" in shown and "self-check accepted 0 of 0" in shown
-    assert delegate_grade.record(name)["run"]["kind"] == "read"
+    assert agent_task_grade.record(name)["run"]["kind"] == "read"
 
 
 def test_the_self_check_is_on_unless_turned_off_and_bounded(lead_node, detached, capsys):
     node, lead, _project = lead_node
-    assert delegate.main(["start", "--task", "a"]) == 0 and delegate.main(["start", "--task", "b", "--no-review", "--resumes", "0"]) == 0
+    assert agent_tasks.main(["start", "--task", "a"]) == 0 and agent_tasks.main(["start", "--task", "b", "--no-review", "--resumes", "0"]) == 0
     kept = sorted((store.load(n).task, store.load(n).review_rounds, store.load(n).resumes) for n in agent_names(node, lead))
     assert kept == [("a", None, None), ("b", 0, 0)]
     for words in (["--review-rounds", "0"], ["--review-rounds", "-1"], ["--resumes", "-1"], ["--kind", "not a word"]):
-        assert delegate.main(["start", "--task", "c", *words]) == 2, words
+        assert agent_tasks.main(["start", "--task", "c", *words]) == 2, words
 
 
 STAND_IN = r'''#!{python}
@@ -195,16 +195,16 @@ def test_a_review_reads_a_copy_and_rejected_changes_stay_in_the_folder_with_a_pa
     def leased(_model, _say):
         yield "http://127.0.0.1:9", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
-    monkeypatch.setattr(delegate_passes, "leased", leased)
-    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: str(script))
-    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
+    monkeypatch.setattr(agent_task_passes, "leased", leased)
+    monkeypatch.setattr(agent_task_passes.harnessing, "binary_for", lambda _name, **_: str(script))
+    monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     before = signal.getsignal(signal.SIGTERM)
     try:
         assert started("--task", "add made.py", "--project", str(project), "--edit", "--review-rounds", "1", checked=True) == 0
         [name] = agent_names(node, lead)
-        assert delegate_run.run(name) == 1
+        assert agent_task_run.run(name) == 1
     finally:
         signal.signal(signal.SIGTERM, before)
     row = store.result(name)

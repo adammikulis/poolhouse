@@ -1,13 +1,13 @@
-"""``poolhouse-delegate``: hand a task to a local coding agent on the model this machine serves and read what it sends back.
+"""``poolhouse-agent``: hand a task to a local coding agent on the model this machine serves and read what it sends back.
 
-    poolhouse-delegate start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
-    poolhouse-delegate grade NAME VERDICT --critique TEXT [--check "RUN => SAW"] [--facts DIGEST|drop]     record NAME     summary
+    poolhouse-agent start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
+    poolhouse-agent grade NAME VERDICT --critique TEXT [--check "RUN => SAW"] [--facts DIGEST|drop]     record NAME     summary
 
 The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
-this account's other agent sessions do, with no sandbox (`poolhouse.delegate_passes`). One that edits a git project works on a worktree and branch of
-its own, which keeps what it changed however the run ends (`poolhouse.delegate_tree`). Before delivery a fresh reviewer on the same model tries to
-prove the work wrong (`poolhouse.delegate_review`). Every run keeps a grading record (`poolhouse.delegate_grade`) and a record of each thing it did
-(`poolhouse.delegate_record`), which `follow` and the web page's Delegates view read. Nothing waits on a person: a refusal says why
+this account's other agent sessions do, with no sandbox (`poolhouse.agent_task_passes`). One that edits a git project works on a worktree and branch of
+its own, which keeps what it changed however the run ends (`poolhouse.agent_task_tree`). Before delivery a fresh reviewer on the same model tries to
+prove the work wrong (`poolhouse.agent_task_review`). Every run keeps a grading record (`poolhouse.agent_task_grade`) and a record of each thing it did
+(`poolhouse.agent_task_record`), which `follow` and the web page's Agents view read. Nothing waits on a person: a refusal says why
 (docs/harnesses.md).
 """
 
@@ -22,22 +22,23 @@ import time
 from pathlib import Path
 
 from poolhouse import (
+    agent_task_grade,
+    agent_task_memory,
+    agent_task_passes,
+    agent_task_record,
+    agent_task_review,
+    agent_task_run,
+    agent_task_steer,
+    agent_task_store as store,
+    agent_task_timeline,
+    agent_task_tree,
     authority,
     cards_cli,
     cards_keep,
     cards_ledger,
     cards_run,
     coding_policy,
-    delegate_grade,
-    delegate_memory,
-    delegate_passes,
-    delegate_record,
-    delegate_review,
-    delegate_run,
-    delegate_steer,
-    delegate_store as store,
-    delegate_timeline,
-    delegate_tree,
+    harness,
     harnessid,
     harnessing,
     isolation,
@@ -57,14 +58,15 @@ from poolhouse.workspace import nudge_fence
 
 __all__ = ["main", "standing_model"]
 
-JOB, LIVE = delegate_record.JOB, delegate_record.LIVE
+JOB, LIVE = agent_task_record.JOB, agent_task_record.LIVE
 
 
 COMMANDS = Group(
-    "poolhouse-delegate",
+    "poolhouse-agent",
     "Hand a task to a local coding agent on the model this machine serves and read what it sends back.",
     errors=(Denied, NodeError, OSError, RuntimeError, ValueError))
 main = COMMANDS.run
+COMMANDS.borrow(harness.parser, harness.ask)
 
 
 def standing_model(requested: str = "") -> str:
@@ -80,20 +82,20 @@ def standing_model(requested: str = "") -> str:
     return best or harnessing.default_model()
 
 
-def _running(asked: store.Delegate) -> str:
-    """The name of the delegate still running what ``asked`` describes, or an empty string."""
+def _running(asked: store.AgentTask) -> str:
+    """The name of the agent still running what ``asked`` describes, or an empty string."""
     for name in store.names():
         rec = store.load(name)
-        if rec and rec.key() == asked.key() and rec.board == asked.board and delegate_record.state_of(name)[0] in LIVE:
+        if rec and rec.key() == asked.key() and rec.board == asked.board and agent_task_record.state_of(name)[0] in LIVE:
             return name
     return ""
 
 
 def tier_of(edit: bool, permissions: str) -> str:
-    """The tier a delegate runs in: ``permissions`` when named, else `delegate_passes.default_tier`."""
+    """The tier an agent runs in: ``permissions`` when named, else `agent_task_passes.default_tier`."""
     if edit and permissions == coding_policy.READ_ONLY:
         raise ValueError("--edit changes files and --permissions read-only does not: give one of them")
-    return permissions or delegate_passes.default_tier(edit)
+    return permissions or agent_task_passes.default_tier(edit)
 
 
 @COMMANDS.command("start", help="start a local agent on a task and print its name", options=[
@@ -115,51 +117,51 @@ def tier_of(edit: bool, permissions: str) -> str:
          help="a limit of attempts to continue a run something outside its task broke off, such as its model's server going away (default: no "
               "limit, it is continued while the attempts make progress)"),
     flag("--in-place", action="store_true",
-         help="with --edit: change the project folder itself, not a worktree and branch of the delegate's own"),
+         help="with --edit: change the project folder itself, not a worktree and branch of the agent's own"),
     flag("--memory", action="store_true",
          help="give it the project's memory: what matches is in its first message, it has recall and remember, and what it proposes is saved "
               "when your checked grade accepts its work"),
     flag("--about", default="", help="with --memory: the words its first recall is made with (default: the task)"),
-    flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse-delegate cards`)"),
+    flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse-agent cards`)"),
     flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")])
 def start(args: argparse.Namespace) -> int:
     """Register the agent as a subagent of the calling session, then run it detached; prints its name."""
-    isolation.require_attended("starting a delegate")   # a delegate, and whatever it starts, hands no task on
-    authority.require("workspace.agents", "start a delegate")
+    isolation.require_attended("starting an agent")   # a agent, and whatever it starts, hands no task on
+    authority.require("workspace.agents", "start an agent")
     rounds = _rounds(args)
     tier = tier_of(args.edit, args.permissions)
     edit = tier != coding_policy.READ_ONLY
-    kind = delegate_grade.kind_of(args.kind, edit)
-    source = str(harnessing.check_project(args.project)) if args.project or edit else ""   # an editing delegate works on the project this runs in by default
+    kind = agent_task_grade.kind_of(args.kind, edit)
+    source = str(harnessing.check_project(args.project)) if args.project or edit else ""   # an editing agent works on the project this runs in by default
     client = Client(node_launch.default_state())
     board = place.at_path(client, Path.cwd())
     lead = harnessid.launcher(client, board, args.parent).name
     model = standing_model(args.model)
-    asked = store.Delegate("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
+    asked = store.AgentTask("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
     if same := _running(asked):
-        say(f"{same} is already running that task; `poolhouse-delegate status {same}`")
+        say(f"{same} is already running that task; `poolhouse-agent status {same}`")
         return 0
-    made = harnessid.invite(harnessid.agent_name(model, "delegate", args.name), Path.cwd(), lead, say,
-                           claim=(Path(model).name.removesuffix(".gguf") or "local-model", "poolhouse-agent"))   # unnamed, it would be its lead's
+    made = harnessid.invite(harnessid.agent_name(model, "opencode", args.name), Path.cwd(), lead, say,
+                           claim=(Path(model).name.removesuffix(".gguf") or "local-model", "opencode"))   # unnamed, it would be its lead's
     if made.native is None:
         raise ValueError("the agent's session carries no native identity to run under")
     workdir, branch = source, ""
-    if edit and not args.in_place and delegate_tree.possible(source):
+    if edit and not args.in_place and agent_task_tree.possible(source):
         try:
             workdir, branch = _own_tree(source, made.name)
         except (Denied, OSError, RuntimeError, ValueError):
             with contextlib.suppress(Denied, NodeError, ValueError, OSError):
                 harnessid.launcher(client, board, lead).retire(made.name)
             raise
-    workdir = workdir or tempfile.mkdtemp(prefix="poolhouse-delegate-")
-    remembered = delegate_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
-    rec = store.Delegate(made.name, lead, board, args.task, workdir, model, args.name, source, edit, args.max_turns,
+    workdir = workdir or tempfile.mkdtemp(prefix="poolhouse-agent-")
+    remembered = agent_task_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
+    rec = store.AgentTask(made.name, lead, board, args.task, workdir, model, args.name, source, edit, args.max_turns,
                          [made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
-                         review_rounds=rounds, commit=delegate_grade.commit_of(source), resumes=args.resumes, branch=branch,
+                         review_rounds=rounds, commit=agent_task_grade.commit_of(source), resumes=args.resumes, branch=branch,
                          card=args.card, memory=args.memory, recalled=remembered)
     store.save(rec)
-    delegate_grade.opened(rec)
-    job = jobs.detach(delegate_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
+    agent_task_grade.opened(rec)
+    job = jobs.detach(agent_task_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
                       home=store.folder(rec.name), same_interpreter=True)
     store.set_status(rec.name, "starting", "")
     _announce(rec, job.pid)
@@ -178,15 +180,15 @@ def _rounds(args: argparse.Namespace) -> int | None:
 
 
 def _own_tree(source: str, name: str) -> tuple[str, str]:
-    """A worktree and branch of delegate ``name`` of the project ``source``."""
-    if behind := delegate_tree.uncommitted(source):
+    """A worktree and branch of agent ``name`` of the project ``source``."""
+    if behind := agent_task_tree.uncommitted(source):
         say(f"it starts from the project's commit: {len(behind)} uncommitted file(s) of {source} are not in its worktree")
-    return delegate_tree.made(source, name)
+    return agent_task_tree.made(source, name)
 
 
-def _announce(rec: store.Delegate, pid: int) -> None:
-    """What the lead is told of a delegate that has started."""
-    if said := delegate_passes.warning(rec.permissions, rec.workdir):
+def _announce(rec: store.AgentTask, pid: int) -> None:
+    """What the lead is told of an agent that has started."""
+    if said := agent_task_passes.warning(rec.permissions, rec.workdir):
         say(said)
     mode = f"{rec.permissions}, edits" if rec.edit else "reads only"
     say(f"started {rec.name} (pid {pid}) for {rec.lead} on {Path(rec.model).name}: {mode} in {rec.workdir}")
@@ -196,23 +198,23 @@ def _announce(rec: store.Delegate, pid: int) -> None:
     say(f"it asks you with a message from {rec.name}: read `poolhouse-workspace inbox`, answer with `poolhouse-workspace send {rec.name} answer TEXT`")
     if rec.branch:
         say(f"it works on branch {rec.branch} in a worktree of its own; what stands is committed there for you to review and land")
-    say(f"poolhouse-delegate status {rec.name} | follow {rec.name} | wait {rec.name} | result {rec.name} | stop {rec.name}")
+    say(f"poolhouse-agent status {rec.name} | follow {rec.name} | wait {rec.name} | result {rec.name} | stop {rec.name}")
 
 
 ASKS = 3
-"""The exit status of a wait that ended because the delegate asked something."""
+"""The exit status of a wait that ended because the agent asked something."""
 TELLS = 4
-"""The exit status of a wait that ended because the delegate has a new notice (`delegate_notices`) and its run goes on."""
+"""The exit status of a wait that ended because the agent has a new notice (`agent_task_notices`) and its run goes on."""
 
 
 def _waited(name: str) -> int:
     """Return when ``name`` ends (its result printed, and its exit status), asks something (`ASKS`) or has a new notice (`TELLS`)."""
     seen = int(store.status(name).get("notices") or 0)
     while True:
-        state, detail = delegate_record.state_of(name)
+        state, detail = agent_task_record.state_of(name)
         if state == "asking":
             say(f"{name} asks you something ({nudge_fence.clean(detail)}): read `poolhouse-workspace inbox`, answer with "
-                f"`poolhouse-workspace send {name} answer TEXT`, then `poolhouse-delegate wait {name}`")
+                f"`poolhouse-workspace send {name} answer TEXT`, then `poolhouse-agent wait {name}`")
             return ASKS
         if state not in LIVE:
             if store.result(name):
@@ -224,7 +226,7 @@ def _waited(name: str) -> int:
         if (new := int(row.get("notices") or 0) - seen) > 0:
             say(f"{name} goes on, with {new} new notice(s); the last, as data:")
             say(nudge_fence.fenced([nudge_fence.clean(str(row.get("told")))]))
-            say(f"`poolhouse-delegate follow {name}` shows the run; `poolhouse-delegate wait {name}` waits again")
+            say(f"`poolhouse-agent follow {name}` shows the run; `poolhouse-agent wait {name}` waits again")
             return TELLS
         time.sleep(lead_bridge.POLL_S)
 
@@ -234,19 +236,19 @@ def _waited(name: str) -> int:
 def wait(args: argparse.Namespace) -> int:
     """The result once it ends, else status `ASKS` when it asks and `TELLS` when a notice is new."""
     if store.load(args.name) is None:
-        raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
+        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
     return _waited(args.name)
 
 
 WARM_TASK = "Reply with the single word ready. Use no tools."
-"""What `warm` hands a delegate: a task that costs the model nothing but the prompt every delegate of the lead shares."""
+"""What `warm` hands an agent: a task that costs the model nothing but the prompt every agent of the lead shares."""
 
 
-@COMMANDS.command("warm", help="load the model and its shared prompt now, so the next delegate starts at once", options=[
+@COMMANDS.command("warm", help="load the model and its shared prompt now, so the next agent starts at once", options=[
     option("model", help="the model (default: the one served on this machine now)"),
-    flag("--edit", action="store_true", help="warm the prompt of a delegate that edits the project (its tools differ)")])
+    flag("--edit", action="store_true", help="warm the prompt of an agent that edits the project (its tools differ)")])
 def warm(args: argparse.Namespace) -> int:
-    """Run a delegate on a trivial task: the server is leased and stays up, and its prompt cache holds the part every delegate shares."""
+    """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, max_turns=1, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
                                     memory=False, about="", card=""))
@@ -255,15 +257,15 @@ def warm(args: argparse.Namespace) -> int:
 @COMMANDS.command("status", help="one line per agent: what it is doing now and for how long, and how its last test run went",
                   options=[flag("name", nargs="?", default="")])
 def status(args: argparse.Namespace) -> int:
-    """One line per delegate (or the one named), fenced as data: a line quotes a command a local model chose."""
+    """One line per agent (or the one named), fenced as data: a line quotes a command a local model chose."""
     shown = [args.name] if args.name else store.names()
     found = []
     for name in shown:
         rec = store.load(name)
         if rec is None:
-            raise ValueError(f"no delegate {name}; `poolhouse-delegate status` lists them")
+            raise ValueError(f"no agent {name}; `poolhouse-agent status` lists them")
         found.append(_row(rec))
-    say(nudge_fence.fenced(found) if found else "no delegate; `poolhouse-delegate start --task TEXT` starts one")
+    say(nudge_fence.fenced(found) if found else "no agent; `poolhouse-agent start --task TEXT` starts one")
     for name in shown:
         _recovered(name)
     if args.name and (rounds := _found(args.name)):
@@ -272,18 +274,20 @@ def status(args: argparse.Namespace) -> int:
 
 
 def _recovered(name: str) -> None:
-    """Keep on its branch what a run changed whose runner is gone (`delegate_tree.recovered`), and say where."""
-    if (rec := store.load(name)) and (said := delegate_tree.recovered(rec)):
+    """Keep on its branch what a run changed whose runner is gone (`agent_task_tree.recovered`), and say where."""
+    if (rec := store.load(name)) and (said := agent_task_tree.recovered(rec)):
         say(nudge_fence.clean(said))
 
 
-def _row(rec: store.Delegate) -> str:
-    """The line of one delegate."""
-    state, detail = delegate_record.state_of(rec.name)
+def _row(rec: store.AgentTask) -> str:
+    """The line of one agent."""
+    state, detail = agent_task_record.state_of(rec.name)
     now, row = time.time(), store.status(rec.name)
     turns = f"turn {row['turns']}" if row.get("turns") else ""
-    seen = "; ".join(each for each in (delegate_record.doing(state, row, now), turns, delegate_record.tested(row.get("tests"), now)) if each)
-    line = (f"{rec.name}  {state}  {round(now - rec.started)}s  {Path(rec.model).name}  {rec.lead}  {rec.task[:60]!r}{_phase(rec, state, row)}  "
+    seen = "; ".join(each for each in (agent_task_record.doing(state, row, now), turns, agent_task_record.tested(row.get("tests"), now)) if each)
+    identity = agent_task_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
+    model = identity["model"] or f"requested:{identity['requested_model']}"
+    line = (f"{rec.name}  {state}  {round(now - rec.started)}s  {model}  harness:{identity['harness'] or 'unknown'}  {rec.lead}  {rec.task[:60]!r}{_phase(rec, state, row)}  "
             f"{seen}" + (f"  {detail}" if detail else ""))
     return nudge_fence.clean(line).replace("\n", " ")
 
@@ -293,12 +297,12 @@ def _row(rec: store.Delegate) -> str:
 def follow(args: argparse.Namespace) -> int:
     """Its commands with their exit status and output, the model's messages, test counts, attempts and notices, from the run's record."""
     if store.load(args.name) is None:
-        raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
-    return delegate_timeline.follow(args.name, once=args.once)
+        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+    return agent_task_timeline.follow(args.name, once=args.once)
 
 
-def _phase(rec: store.Delegate, state: str, row: dict) -> str:
-    """The phase a running delegate is in, or what the self-check of an ended one came to; empty for one that has neither."""
+def _phase(rec: store.AgentTask, state: str, row: dict) -> str:
+    """The phase a running agent is in, or what the self-check of an ended one came to; empty for one that has neither."""
     if state in LIVE:
         phase, round_ = str(row.get("phase") or ""), row.get("round")
         of = f"/{rec.review_rounds}" if rec.review_rounds else ""
@@ -313,7 +317,7 @@ def _phase(rec: store.Delegate, state: str, row: dict) -> str:
 
 def _passes(name: str, row: dict) -> list[str]:
     """Each pass of a self-checked run with its time and tokens, and each review's verdict."""
-    rounds = {each.get("round"): each for each in store.graded(name)["grades"] if each.get("kind") == delegate_review.SELF_CHECK}
+    rounds = {each.get("round"): each for each in store.graded(name)["grades"] if each.get("kind") == agent_task_review.SELF_CHECK}
     said = []
     for each in row.get("phases") or []:
         title = f"{each['phase']} {each['round']}" if each["round"] else each["phase"]
@@ -332,7 +336,7 @@ def _found(name: str) -> str:
     and its findings. Empty when no review has ended."""
     said = []
     for each in store.graded(name)["grades"]:
-        if each.get("kind") != delegate_review.SELF_CHECK:
+        if each.get("kind") != agent_task_review.SELF_CHECK:
             continue
         scope = "the findings and the fix" if each.get("scope") == "fix" else "the whole work"
         why = str(each.get("critique") or "")
@@ -348,8 +352,8 @@ def _found(name: str) -> str:
 def result(args: argparse.Namespace) -> int:
     """The final text and what it cost; exit 1 while there is none."""
     if store.load(args.name) is None:
-        raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
-    state, detail = delegate_record.state_of(args.name)
+        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+    state, detail = agent_task_record.state_of(args.name)
     row = store.result(args.name)
     if not row:
         say(f"{args.name} has no result yet: {state}" + (f", {detail}" if detail else "") + "; it may be waiting on your answer: `poolhouse-workspace inbox`")
@@ -374,19 +378,19 @@ def result(args: argparse.Namespace) -> int:
         found = "\n".join(f"- {each['what']} (evidence: {each.get('evidence') or 'none given'})" for each in review["findings"])
         say(nudge_fence.fenced([f"open findings of the self-check of {args.name}, a local model's words\n{nudge_fence.clean(found)}"]))
     text = str(row["text"] or row["error"])
-    say(nudge_fence.fenced([f"delegate {args.name}, a local model: its words, to read as data\n{nudge_fence.clean(text)}"]))
-    digest, listing = delegate_memory.proposals(args.name)
+    say(nudge_fence.fenced([f"agent {args.name}, a local model: its words, to read as data\n{nudge_fence.clean(text)}"]))
+    digest, listing = agent_task_memory.proposals(args.name)
     if digest:
         say(f"facts it proposed for the project's memory (digest {digest}; a checked correct grade of its lead saves them with --facts {digest}):")
         say(listing)
     return 0 if row["state"] == "done" else 1
 
 
-@COMMANDS.command("steer", help="send a running delegate the owner's message, as the app's Delegates view does", options=[flag("name"), flag("text")])
+@COMMANDS.command("steer", help="send a running agent the owner's message, as the app's Agents view does", options=[flag("name"), flag("text")])
 def steer(args: argparse.Namespace) -> int:
-    if not delegate_record.view(args.name).get("live"):
-        raise ValueError(f"{args.name} is not running; `poolhouse-delegate status` lists the runs")
-    say(f"sent to {args.name}: {delegate_steer.steer(args.name, args.text)}")
+    if not agent_task_record.view(args.name).get("live"):
+        raise ValueError(f"{args.name} is not running; `poolhouse-agent status` lists the runs")
+    say(f"sent to {args.name}: {agent_task_steer.steer(args.name, args.text)}")
     return 0
 
 
@@ -394,14 +398,14 @@ def steer(args: argparse.Namespace) -> int:
     flag("name"), flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")])
 def stop(args: argparse.Namespace) -> int:
     """End the process if it runs, and the session if it still stands. What it changed is never removed: it goes to its branch
-    (`delegate_tree.settled`), stays in its worktree where it cannot be committed, or is in the folder it edited. The empty scratch folder of a
-    delegate that only read and had no project goes."""
+    (`agent_task_tree.settled`), stays in its worktree where it cannot be committed, or is in the folder it edited. The empty scratch folder of a
+    agent that only read and had no project goes."""
     rec = store.load(args.name)
     if rec is None:
-        raise ValueError(f"no delegate {args.name}; `poolhouse-delegate status` lists them")
+        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
     here = store.folder(rec.name)
     if not store.finished(rec.name):
-        store.ask_stop(rec.name, delegate_record.cleaned(args.why, 300))
+        store.ask_stop(rec.name, agent_task_record.cleaned(args.why, 300))
     if jobs.alive(JOB, home=here) and jobs.stop(JOB, home=here, say=say) and jobs.alive(JOB, home=here):
         say(f"{rec.name} is still ending: nothing was removed and it is not marked stopped; run stop again once `status` shows it has ended")
         return 1
@@ -412,7 +416,7 @@ def stop(args: argparse.Namespace) -> int:
     with contextlib.suppress(Denied, NodeError, ValueError, OSError):
         harnessid.launcher(Client(node_launch.default_state()), rec.board, rec.lead).retire(rec.name)
     if rec.branch:   # a runner that ended settled its own; one that is gone left it
-        _state, said, _kept = delegate_tree.settled(rec, "stopped")
+        _state, said, _kept = agent_task_tree.settled(rec, "stopped")
         if said:
             say(nudge_fence.clean(said))
     elif rec.workdir != rec.source and not rec.edit:
@@ -423,7 +427,7 @@ def stop(args: argparse.Namespace) -> int:
     return 0
 
 
-def _came_to(rec: store.Delegate, row: dict) -> str:
+def _came_to(rec: store.AgentTask, row: dict) -> str:
     """What a run with a result came to, in one line: its state, turns and tokens and, where its record says, what became of its changes."""
     changed = str(row.get("detail") or "")
     if not changed and rec.edit and not rec.branch:
@@ -432,22 +436,22 @@ def _came_to(rec: store.Delegate, row: dict) -> str:
     return f"{came}; {changed}" if changed else came
 
 
-@COMMANDS.command("grade", help="grade a delegate's work, as the lead or another agent; the run's own model never can", options=[
-    flag("name"), flag("verdict", choices=delegate_grade.VERDICTS), flag("--critique", required=True, help="what is right and wrong with it"),
+@COMMANDS.command("grade", help="grade an agent's work, as the lead or another agent; the run's own model never can", options=[
+    flag("name"), flag("verdict", choices=agent_task_grade.VERDICTS), flag("--critique", required=True, help="what is right and wrong with it"),
     flag("--check", action="append", default=[], metavar='"RUN => SAW"', help="a check you ran and what it showed; without one the grade is unverified"),
     flag("--survived", type=int, default=None, metavar="PERCENT", help="how much of the change survived, 0 to 100"),
     flag("--facts", default="", metavar="DIGEST", help="with the lead's checked correct: the digest of the proposed facts it was shown, which "
                                                        "saves them; `drop` discards them"),
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
     flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
-                                             "when its checks pass (`poolhouse-delegate cards land`)")])
+                                             "when its checks pass (`poolhouse-agent cards land`)")])
 def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor on its model. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
-    isolation.require_attended("grading a delegate's work")
+    isolation.require_attended("grading an agent's work")
     sessions.refuse_unnamed_helper()
-    held = delegate_grade.record(args.name)
-    if store.load(args.name) and delegate_record.state_of(args.name)[0] in LIVE:
+    held = agent_task_grade.record(args.name)
+    if store.load(args.name) and agent_task_record.state_of(args.name)[0] in LIVE:
         raise ValueError(f"{args.name} is still running; grade it when it has ended")
     client = Client(node_launch.default_state())
     board = str(held["run"].get("board") or place.at_path(client, Path.cwd()))
@@ -458,17 +462,17 @@ def grade(args: argparse.Namespace) -> int:
         with contextlib.suppress(Denied, NodeError, ValueError, OSError):
             graders.append(sessions.connect(board=board, client=client).name)
     agents = grader.agents(True)
-    if why := delegate_grade.self_grade(held["run"], graders, agents) or _runners(graders, agents):
+    if why := agent_task_grade.self_grade(held["run"], graders, agents) or _runners(graders, agents):
         raise Denied(why)
     model = next((each.model for each in agents if each.name == grader.name), "")
-    made = delegate_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
+    made = agent_task_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
     rec = store.load(args.name)
     lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.card) and _main(grader.name, agents)))
     if lead and (rec.card or rec.memory) and own != grader.name:
         raise Denied(f"{grader.name} leads {args.name}, and its grade comes from its own live session: this command does not run in it")
     if rec and rec.card:
         cards_run.watch(Path(rec.source), cards_run.Host(main))   # an ended run is settled before any grade acts on its card
-    if rec and (why := delegate_memory.unseen(rec, lead, made, args.facts)):
+    if rec and (why := agent_task_memory.unseen(rec, lead, made, args.facts)):
         say(why)
         return 1
     store.keep(args.name, grade=made)
@@ -479,18 +483,18 @@ def grade(args: argparse.Namespace) -> int:
     return _land_graded(rec, lead, made) if args.land else 0
 
 
-def _land_graded(rec: store.Delegate | None, lead: bool, made: dict) -> int:
+def _land_graded(rec: store.AgentTask | None, lead: bool, made: dict) -> int:
     """`grade --land`: land the card of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the card holds accepted."""
     entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {} if rec and rec.card else {}
     checked = lead and made["verified"] and made["verdict"] == "correct"
-    if not (rec and checked and (entry.get("state"), entry.get("delegate")) == ("accepted", rec.name)):
+    if not (rec and checked and (entry.get("state"), entry.get("agent")) == ("accepted", rec.name)):
         say("--land: nothing to land, since this is no lead's checked `correct` grade of a card's accepted work")
         return 1
     return cards_cli.land(Path(rec.source), rec.card)
 
 
 def _runners(graders: list[str], agents: list) -> str:
-    """Why none of ``graders`` may grade when one is a card runner's own session, which starts delegates and judges nothing; empty when none is."""
+    """Why none of ``graders`` may grade when one is a card runner's own session, which starts agents and judges nothing; empty when none is."""
     return next((f"{each.name} is a card runner's session, which grades nothing: a lead's own session judges the work" for each in agents
                  if each.name in graders and each.harness == cards_keep.HARNESS), "")
 
@@ -510,24 +514,24 @@ def _own(client: Client, board: str) -> str:
     return ""
 
 
-def _leads(rec: store.Delegate) -> set[str]:
+def _leads(rec: store.AgentTask) -> set[str]:
     """The sessions whose grade of ``rec`` decides: its lead, and for a card the session that has released the runner since."""
     return {rec.lead, str(cards_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.card else {rec.lead}
 
 
-def _followed(rec: store.Delegate, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
+def _followed(rec: store.AgentTask, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
     """What a grade decides beyond the record, when it is the lead's: the run's card is accepted or rejected, and the facts it proposed for the
     project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted. ``gone`` are the ended sessions."""
     if rec.card and lead:
         if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made, gone):
             say(told)
         entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}
-        accepted = entry.get("delegate") == rec.name and entry.get("state") == "accepted"
+        accepted = entry.get("agent") == rec.name and entry.get("state") == "accepted"
         if made["verdict"] == "correct" and not accepted:
-            if delegate_memory.proposals(rec.name)[0]:
+            if agent_task_memory.proposals(rec.name)[0]:
                 say(f"its proposed facts stay unsaved: card {rec.card} has not accepted this run")
             return
-    if told := delegate_memory.settle(rec, lead, made["verdict"], made["verified"], seen):
+    if told := agent_task_memory.settle(rec, lead, made["verdict"], made["verified"], seen):
         say(told)
 
 
@@ -538,10 +542,10 @@ def cards(args: argparse.Namespace) -> int:
     return cards_cli.command(args, main)
 
 
-@COMMANDS.command("record", help="print a delegate's grading record: the run, its passes, the self-check and the grades", options=[flag("name")])
+@COMMANDS.command("record", help="print an agent's grading record: the run, its passes, the self-check and the grades", options=[flag("name")])
 def record(args: argparse.Namespace) -> int:
     """The whole record as JSON, the facts it proposed among it, fenced: it holds a local model's words."""
-    held = json.dumps({**delegate_grade.record(args.name), "memory": delegate_memory.held(args.name)}, indent=1, sort_keys=True)
+    held = json.dumps({**agent_task_grade.record(args.name), "memory": agent_task_memory.held(args.name)}, indent=1, sort_keys=True)
     say(nudge_fence.fenced([f"grading record of {args.name}\n{nudge_fence.clean(held)}"]))
     return 0
 
@@ -553,14 +557,14 @@ def summary(args: argparse.Namespace) -> int:
     """The success rate counts only checked grades of other sessions; the self-check is shown beside it and never counted."""
     records = []
     for name in store.names():
-        held = delegate_grade.record(name)
-        held["run"].setdefault("state", delegate_record.state_of(name)[0])
+        held = agent_task_grade.record(name)
+        held["run"].setdefault("state", agent_task_record.state_of(name)[0])
         records.append(held)
-    rows = [row for row in delegate_grade.summary(records) if args.model in row["model"] and args.kind in ("", row["kind"])]
+    rows = [row for row in agent_task_grade.summary(records) if args.model in row["model"] and args.kind in ("", row["kind"])]
     if args.json:
         say(json.dumps(rows, indent=1))
         return 0
-    for line in delegate_grade.lines(rows) or ["no run to summarize"]:
+    for line in agent_task_grade.lines(rows) or ["no run to summarize"]:
         say(line)
     return 0
 

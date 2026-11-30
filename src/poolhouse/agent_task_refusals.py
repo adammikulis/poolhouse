@@ -1,4 +1,4 @@
-"""The writes a delegate's run was refused, decided from what the runner sees: what its hook answered each call and the harness's own tool
+"""The writes an agent's run was refused, decided from what the runner sees: what its hook answered each call and the harness's own tool
 events, never the model's words.
 
 What a call writes is read by the guard's own parser (`guard.unboxed.written`). Refused by Poolhouse's tool rules (`RULES`): a call that writes

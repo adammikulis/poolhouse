@@ -1,4 +1,4 @@
-"""A delegate's record as lines a terminal or a lead reads (``poolhouse-delegate follow``). What a delegate said is printed inside a fence, as data:
+"""An agent's record as lines a terminal or a lead reads (``poolhouse-agent follow``). What an agent said is printed inside a fence, as data:
 a line of the runner's begins with the time, and each line of a message or of output begins with ``|``."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import delegate_record
+from poolhouse import agent_task_record
 from poolhouse.log import say
 from poolhouse.workspace import nudge_fence
 
@@ -57,12 +57,12 @@ def _said(event: Mapping[str, Any]) -> tuple[str, list[str]]:
     if kind == "result":
         came = event.get("status")
         came = f"exit {event['exit']}" if event.get("exit") is not None else came
-        took = f" after {delegate_record.span(event['seconds'])}" if isinstance(event.get("seconds"), (int, float)) else ""
+        took = f" after {agent_task_record.span(event['seconds'])}" if isinstance(event.get("seconds"), (int, float)) else ""
         shown = event.get("tool") == "shell" or event.get("status") == "error"
         return f"done {event.get('tool')}: {_about(event)} -> {came}{took}", _quoted(event.get("output")) if shown else []
     if kind == "test":
         verdict = "passed" if event.get("ok") else "FAILED"
-        return f"tests {verdict}: {delegate_record.counts(event)}", _quoted(event.get("setup"))
+        return f"tests {verdict}: {agent_task_record.counts(event)}", _quoted(event.get("setup"))
     if kind == "usage":
         reuse = f", {event['reuse_percent']}% of the prompt reused" if event.get("reuse_percent") is not None else ""
         speed = f", {event['tokens_per_second']} tokens/s" if event.get("tokens_per_second") is not None else ""
@@ -78,7 +78,7 @@ def _said(event: Mapping[str, Any]) -> tuple[str, list[str]]:
     if kind == "error":
         return f"error: {_line(event.get('why'))}", []
     if kind == "attempt_end":
-        took = delegate_record.span(float(event.get("seconds") or 0))
+        took = agent_task_record.span(float(event.get("seconds") or 0))
         why = event.get("interrupted") or event.get("why")
         came = f"interrupted: {_line(why)}" if event.get("interrupted") else f"error: {_line(why)}" if why else "finished"
         return f"ended: {named}, after {took}, {event.get('turns')} turn(s): {came}", []
@@ -86,7 +86,7 @@ def _said(event: Mapping[str, Any]) -> tuple[str, list[str]]:
         sent = "told the lead" if event.get("delivered") else "could not tell the lead"
         return f"{sent} ({event.get('about')})", _quoted(event.get("why"))
     if kind == "end":
-        return f"run ended {event.get('state')} after {delegate_record.span(float(event.get('seconds') or 0))}", _quoted(event.get("detail"))
+        return f"run ended {event.get('state')} after {agent_task_record.span(float(event.get('seconds') or 0))}", _quoted(event.get("detail"))
     return str(kind), []
 
 
@@ -104,8 +104,8 @@ def follow(name: str, *, once: bool = False, out: Callable[[str], None] = say) -
     """Print the record of ``name`` from its start and, while it runs, each event as it is added (``once``: only what there is now)."""
     after, quiet = 0, time.monotonic()
     while True:
-        live = delegate_record.state_of(name)[0] in delegate_record.LIVE   # before the read, so an end written meanwhile is read
-        events, after, more = delegate_record.read(name, after)
+        live = agent_task_record.state_of(name)[0] in agent_task_record.LIVE   # before the read, so an end written meanwhile is read
+        events, after, more = agent_task_record.read(name, after)
         if events:
             quiet = time.monotonic()
             out(nudge_fence.fenced([nudge_fence.clean("\n".join(each for event in events for each in lines(event)))]))
@@ -115,9 +115,9 @@ def follow(name: str, *, once: bool = False, out: Callable[[str], None] = say) -
             break
         if time.monotonic() - quiet >= STILL_S:
             quiet = time.monotonic()
-            out(nudge_fence.fenced([nudge_fence.clean(f"still: {delegate_record.view(name).get('doing')}")]))
+            out(nudge_fence.fenced([nudge_fence.clean(f"still: {agent_task_record.view(name).get('doing')}")]))
         time.sleep(LOOK_S)
-    seen = delegate_record.view(name)
+    seen = agent_task_record.view(name)
     tail = "; ".join(each for each in (seen.get("doing"), seen.get("tests_said")) if each)
     out(nudge_fence.fenced([nudge_fence.clean(f"{name} {seen.get('state')}: {tail}")]))
     return 0

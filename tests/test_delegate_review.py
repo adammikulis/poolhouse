@@ -1,4 +1,4 @@
-"""A delegate checks its own work before delivery, and a run something outside its task broke off is continued.
+"""An agent checks its own work before delivery, and a run something outside its task broke off is continued.
 
 PLUMBING ONLY: no model is served and no OpenCode runs. The folder, the model bridge, the hook, the board and git are real; a marked program
 (`HARNESS`, NOT A MODEL and NOT OPENCODE) stands in the harness's place and plays whichever session its message makes it (the work, a review, a fix
@@ -17,23 +17,23 @@ from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
-from delegate_kit import agent_names, said, started
+from agent_task_kit import agent_names, said, started
 
 from poolhouse import (
-    delegate,
-    delegate_passes,
-    delegate_record,
-    delegate_resume,
-    delegate_review,
-    delegate_run,
-    delegate_store as store,
-    delegate_stream,
+    agent_task_passes,
+    agent_task_record,
+    agent_task_resume,
+    agent_task_review,
+    agent_task_run,
+    agent_task_store as store,
+    agent_task_stream,
+    agent_tasks,
     harness,
     lead_bridge,
 )
 from tests import isolation_kit as kit
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 HARNESS = r'''#!{python}
 # PLUMBING ONLY: NOT A MODEL and NOT OPENCODE. It stands in the harness's place and plays the session its message makes it, by fixed rules; it asks
@@ -245,7 +245,7 @@ class Server(kit.Canned):
 
 @pytest.fixture
 def checked(lead_node, detached, monkeypatch, tmp_path):
-    """A lead, a git project and the marked program in the harness's place, run by the delegate's own runner on the project folder. ``plan`` is
+    """A lead, a git project and the marked program in the harness's place, run by the agent's own runner on the project folder. ``plan`` is
     what each lease of the model gives, in order: a running canned server, one that breaks, or "gone" for a model that cannot be taken."""
     node, lead, project = lead_node
     project = project.resolve()
@@ -270,9 +270,9 @@ def checked(lead_node, detached, monkeypatch, tmp_path):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         yield f"http://127.0.0.1:{server.server_port}", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
-    monkeypatch.setattr(delegate_passes, "leased", leased)
-    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: str(script.resolve()))
-    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
+    monkeypatch.setattr(agent_task_passes, "leased", leased)
+    monkeypatch.setattr(agent_task_passes.harnessing, "binary_for", lambda _name, **_: str(script.resolve()))
+    monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     before = signal.getsignal(signal.SIGTERM)
@@ -285,10 +285,10 @@ def checked(lead_node, detached, monkeypatch, tmp_path):
 
 
 def ran(world, mode, *words):
-    """One edit delegate with its self-check, run to its end."""
+    """One edit agent_tasks with its self-check, run to its end."""
     assert started("--task", f"mode:{mode} add the feature", "--project", str(world.project), "--edit", *words, checked=True) == 0
     [name] = agent_names(world.node, world.lead)
-    status = delegate_run.run(name)
+    status = agent_task_run.run(name)
     row = store.result(name)
     rounds = [each for each in store.graded(name)["grades"] if each["kind"] == "self-check"]
     passes = [(each["phase"], each["round"], each["attempt"]) for each in row.get("phases", [])]
@@ -310,11 +310,11 @@ def test_a_rejected_edit_is_fixed_and_done_only_once_a_reviewer_accepts_it(check
     assert (run.row["turns"], run.row["input_tokens"]) == (4, 40) and all(each["input_tokens"] == 10 for each in run.row["phases"])
     assert "taken-up=True" in run.rounds[1]["checks"][0]["result"], "the second round goes on in the reviewer's own session"
     capsys.readouterr()
-    assert delegate.main(["result", run.name]) == 0
+    assert agent_tasks.main(["result", run.name]) == 0
     shown = said(capsys)
     assert "accepted in round 2" in shown and "review 1: reject, 1 finding(s)" in shown and "fix 1;" in shown
     assert "- feature returns 0" in shown, "an accepted run still shows what the rejected round found"
-    assert delegate.main(["status", run.name]) == 0
+    assert agent_tasks.main(["status", run.name]) == 0
     status = said(capsys)
     assert "review 1: reject" in status and "- feature returns 0" in status and "review 2: accept" in status, status
 
@@ -329,10 +329,10 @@ def test_work_no_reviewer_accepts_ends_rejected_keeps_a_patch_and_says_so_with_t
     told = "\n".join(e.text for e in checked.node.session(checked.lead).read(limit=100).entries if e.sender == run.name)
     assert "rejected: " in told and "open finding: feature returns 0" in told, told
     capsys.readouterr()
-    assert delegate.main(["result", run.name]) == 1
+    assert agent_tasks.main(["result", run.name]) == 1
     shown = said(capsys)
     assert "not accepted after 2 of 2 round(s)" in shown and "- feature returns 0" in shown
-    assert delegate.main(["status", run.name]) == 0
+    assert agent_tasks.main(["status", run.name]) == 0
     assert "self-check not accepted, 1 open finding(s), round 2/2" in said(capsys)
 
 
@@ -400,10 +400,10 @@ def test_a_conversation_is_carried_as_plain_files_only_and_nothing_outside_it_is
     (held / "link").symlink_to(outside / "secret")
     (held / "folder-link").symlink_to(outside)
     os.link(outside / "secret", held / "hard")
-    assert delegate_resume.carry_conversation(held, tmp_path / "copy")
+    assert agent_task_resume.carry_conversation(held, tmp_path / "copy")
     assert sorted(p.relative_to(tmp_path / "copy").as_posix() for p in (tmp_path / "copy").rglob("*")) == ["deep", "deep/talk.db"]
     (tmp_path / "linked").symlink_to(outside)
-    assert not delegate_resume.carry_conversation(tmp_path / "linked", tmp_path / "other") and not (tmp_path / "other").exists()
+    assert not agent_task_resume.carry_conversation(tmp_path / "linked", tmp_path / "other") and not (tmp_path / "other").exists()
 
 
 def test_the_reviewer_is_given_the_change_its_size_and_the_test_result_and_rejects_a_planted_defect(checked):
@@ -448,7 +448,7 @@ def test_no_count_of_steps_ends_a_review_or_a_fix(checked):
 
 @pytest.mark.parametrize("mode", ["circles", "silent"])
 def test_a_review_that_goes_nowhere_is_ended_and_asked_for_its_verdict_in_the_same_session(checked, monkeypatch, mode):
-    monkeypatch.setattr(delegate_stream, "NO_PROGRESS_S", 15.0)
+    monkeypatch.setattr(agent_task_stream, "NO_PROGRESS_S", 15.0)
     run = ran(checked, mode)
     assert run.status == 0 and run.row["state"] == "done", (run.row, run.rounds)
     assert run.passes == [("work", 0, 0), ("review", 1, 0), ("review", 1, 1)], run.row
@@ -505,8 +505,8 @@ def test_a_verdict_at_odds_with_its_findings_is_not_asked_again_and_a_new_review
 
 def test_a_reviewer_reads_only_and_its_brief_says_so(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    rec = store.Delegate("canned-delegate", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
-    asked = delegate_review.review(rec, 1, ("", "", ""), 8192, delegate_review.Before())
+    rec = store.AgentTask("canned-agent_tasks", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
+    asked = agent_task_review.review(rec, 1, ("", "", ""), 8192, agent_task_review.Before())
     assert (asked.tools, asked.tier) == (("read", "glob", "grep"), "read-only")
     flat = " ".join(asked.brief.split())
     assert "You have no shell" in flat and "in one step" in flat and "sandbox" not in flat, flat
@@ -517,15 +517,15 @@ def part(path, output="lines", tool="read", **state):
 
 
 def test_only_calls_that_bring_nothing_new_are_going_in_circles():
-    circles = delegate_resume.Circles()
+    circles = agent_task_resume.Circles()
     for number in range(100):   # the same call with a result that differs each time is progress
         circles.take(part("a", f"line {number}"))
     for _ in range(2):   # many files read, and read once more, as after a compaction
-        for number in range(3 * delegate_resume.REPEATS):
+        for number in range(3 * agent_task_resume.REPEATS):
             circles.take(part(f"file{number}"))
     assert circles.why == ""
     circles.take(part("new"))
-    for _ in range(delegate_resume.REPEATS - 1):
+    for _ in range(agent_task_resume.REPEATS - 1):
         circles.take(part("new"))
     assert circles.why == ""
     circles.take(part("new"))
@@ -533,7 +533,7 @@ def test_only_calls_that_bring_nothing_new_are_going_in_circles():
 
 
 def test_a_failing_edit_and_test_that_repeat_but_for_their_timings_end_as_circles():
-    circles = delegate_resume.Circles()
+    circles = agent_task_resume.Circles()
     for number in range(3000):
         circles.take(part("src/a.py", "", "edit", status="error", error="Could not find oldString in the file"))
         printed = (f"/var/folders/xy/T/tmp{number}abc/run.xml\n== 1 failed in 0.{number}s (0:00:{number % 60:02d}) ==\n"
@@ -542,18 +542,18 @@ def test_a_failing_edit_and_test_that_repeat_but_for_their_timings_end_as_circle
                                                  "input": {"command": "pytest -q", "description": f"try {number}"}}})
         if circles.why:
             break
-    assert "went in circles" in circles.why and number <= delegate_resume.REPEATS, number
+    assert "went in circles" in circles.why and number <= agent_task_resume.REPEATS, number
 
 
 def test_looking_at_a_test_job_that_has_not_ended_is_never_going_in_circles():
-    circles = delegate_resume.Circles()
+    circles = agent_task_resume.Circles()
     poll = {"tool": "shell", "state": {"status": "completed", "input": {"command": "scripts/test wait 20261128-141024-d92b --timeout 500"},
                                        "output": "20261128-141024-d92b  running    all tests/test_a.py  owner -"}}
-    for _ in range(10 * delegate_resume.REPEATS):
+    for _ in range(10 * agent_task_resume.REPEATS):
         circles.take(poll)
     assert circles.why == ""
     done = {**poll, "state": {**poll["state"], "output": "20261128-141024-d92b  done  all tests/test_a.py  exit 1"}}
-    for _ in range(delegate_resume.REPEATS + 1):
+    for _ in range(agent_task_resume.REPEATS + 1):
         circles.take(done)
     assert "went in circles" in circles.why, "a job that has ended and is asked after again and again is a circle"
 
@@ -562,30 +562,30 @@ def test_a_held_conversation_changed_after_it_was_kept_is_not_taken_up(tmp_path)
     data, held = tmp_path / "data", tmp_path / "talk" / "review" / "data"
     (data / "storage").mkdir(parents=True)
     (data / "storage" / "session.json").write_text('{"said": "PLUMBING: a held conversation"}')
-    ran = delegate_review.Ran(harness.Answer("done", harness.Usage()), 0)
-    delegate_resume.hold(held, data, ran, lambda _said: None)
-    assert delegate_resume.intact(held)
+    ran = agent_task_review.Ran(harness.Answer("done", harness.Usage()), 0)
+    agent_task_resume.hold(held, data, ran, lambda _said: None)
+    assert agent_task_resume.intact(held)
     (held / "storage" / "session.json").write_text('{"said": "written by a test run outside the box"}')
-    assert not delegate_resume.intact(held) and not delegate_resume.intact(tmp_path / "never-held")
+    assert not agent_task_resume.intact(held) and not agent_task_resume.intact(tmp_path / "never-held")
 
 
 def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_as_it_found_them(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    name, command = "canned-delegate", "scripts/test all tests/test_feature.py"
-    delegate_record.append(name, "attempt", phase="work")
-    delegate_record.append(name, "result", tool="shell", status="completed", command=command, output="E assert 0 == 1\n== 1 failed in 0.1s ==")
-    delegate_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="",
+    name, command = "canned-agent_tasks", "scripts/test all tests/test_feature.py"
+    agent_task_record.append(name, "attempt", phase="work")
+    agent_task_record.append(name, "result", tool="shell", status="completed", command=command, output="E assert 0 == 1\n== 1 failed in 0.1s ==")
+    agent_task_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="",
                            files="aaaa1111")
-    shown = delegate_review.tested(name, "aaaa1111")
+    shown = agent_task_review.tested(name, "aaaa1111")
     assert command in shown and "exit 1" in shown and "1 failed" in shown and "assert 0 == 1" in shown, shown
     assert "changed since" not in shown and "not known" not in shown, shown
-    assert "the files have changed since this run" in delegate_review.tested(name, "bbbb2222")
-    unknown = delegate_review.tested(name, "")
+    assert "the files have changed since this run" in agent_task_review.tested(name, "bbbb2222")
+    unknown = agent_task_review.tested(name, "")
     assert "is not known" in unknown and "changed since" not in unknown, unknown
-    delegate_record.append(name, "attempt", phase="review")
-    delegate_record.append(name, "test", command="scripts/test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
-    assert "other.py" not in delegate_review.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
-    assert delegate_review.tested("canned-none", "") == ""
+    agent_task_record.append(name, "attempt", phase="review")
+    agent_task_record.append(name, "test", command="scripts/test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
+    assert "other.py" not in agent_task_review.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
+    assert agent_task_review.tested("canned-none", "") == ""
 
 
 def verdict(**row):
@@ -593,12 +593,12 @@ def verdict(**row):
 
 
 def test_only_the_closing_object_holding_this_reviews_token_is_a_verdict():
-    accepted, why = delegate_review.verdict_of(f"{CANNED} I looked.\n```json\n{verdict()}\n```\n", "tok")
+    accepted, why = agent_task_review.verdict_of(f"{CANNED} I looked.\n```json\n{verdict()}\n```\n", "tok")
     assert accepted["verdict"] == "accept" and why == ""
-    rejected = delegate_review.verdict_of(verdict(verdict="reject", findings=["x is wrong"], checks=[]), "tok")[0]
+    rejected = agent_task_review.verdict_of(verdict(verdict="reject", findings=["x is wrong"], checks=[]), "tok")[0]
     assert rejected["findings"] == [{"what": "x is wrong", "evidence": ""}]
     for text in ("looks fine, accept", verdict(review="another"), verdict() + "\nbut I did not finish", f"[{verdict()}]",
                  json.dumps({"quoted": json.loads(verdict())}), verdict(findings=["still broken"]), verdict(checks=[]),
                  verdict(verdict="reject"), verdict(verdict="maybe"), verdict(findings="none"), "{" * 5000):
-        assert delegate_review.verdict_of(text, "tok")[0] is None, text[:80]
-    assert delegate_review.verdict_of(verdict(review=""), "")[0] is None
+        assert agent_task_review.verdict_of(text, "tok")[0] is None, text[:80]
+    assert agent_task_review.verdict_of(verdict(review=""), "")[0] is None

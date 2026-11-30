@@ -16,14 +16,14 @@ from cards_kit import card, committed, git, project, work
 from test_cards_run import Computer, ended, release
 
 from poolhouse import (
+    agent_task_grade,
+    agent_task_record,
+    agent_task_store as store,
+    agent_tasks,
     cards_cli,
     cards_land,
     cards_ledger,
     cards_run,
-    delegate,
-    delegate_grade,
-    delegate_record,
-    delegate_store as store,
 )
 
 
@@ -73,22 +73,22 @@ class GitHub:
 
 @pytest.fixture
 def accepted(tmp_path, monkeypatch):
-    """A project whose card a lead's checked grade accepted: its ledger, and the delegate's branch at the graded commit."""
+    """A project whose card a lead's checked grade accepted: its ledger, and the agent's branch at the graded commit."""
     root = project(tmp_path / "project")
     card(root, "junk-card")
     (root / "scripts").mkdir()
     (root / "scripts" / "lead-review").write_text("# the project's review command\n", encoding="utf-8")
     (root / "scripts" / "primary_sync.py").write_text("# the project's sync\n", encoding="utf-8")
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
-    monkeypatch.setattr(delegate_record.jobs, "alive", lambda _kind, home: 4242)
+    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: 4242)
     committed(root)
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())
     commit = ended("run-1")
-    git(root, "branch", "delegate/run-1", commit)
+    git(root, "branch", "agent/run-1", commit)
     cards_run.step(root, computer.host())
-    made = delegate_grade.entry(("a-lead", "claude"), "correct", "the file is gone", ["test ! -e junk.txt => exit 0"], None)
+    made = agent_task_grade.entry(("a-lead", "claude"), "correct", "the file is gone", ["test ! -e junk.txt => exit 0"], None)
     store.keep("run-1", grade=made)
     assert "accepted" in cards_ledger.graded(root, "junk-card", "run-1", made)
     return root, commit
@@ -104,7 +104,7 @@ def test_land_pushes_opens_records_the_review_of_the_graded_commit_and_merges_on
     github.head = commit
     said = cards_land.propose(root, "junk-card", "a-lead", call=github)
     assert "pull request 7 is open and reviewed" in said
-    assert ["git", "push", "origin", "refs/heads/delegate/run-1:refs/heads/delegate/run-1"] in github.asked
+    assert ["git", "push", "origin", "refs/heads/agent/run-1:refs/heads/agent/run-1"] in github.asked
     [create] = [words for words in github.asked if words[1:3] == ["pr", "create"]]
     assert create[create.index("--base") + 1] == "dev" and "Author-agent: run-1" in create[create.index("--body") + 1]
     [review] = [words for words in github.asked if words[0] == sys.executable]
@@ -141,7 +141,7 @@ def test_a_failed_check_a_moved_head_or_a_closed_request_lands_nothing_and_waits
 def test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed(accepted):
     root, commit = accepted
     github = GitHub()
-    git(root, "branch", "-f", "delegate/run-1", work(root, commit, {"more.txt": "more"}))
+    git(root, "branch", "-f", "agent/run-1", work(root, commit, {"more.txt": "more"}))
     with pytest.raises(ValueError, match="a new commit needs a new grade"):
         cards_land.propose(root, "junk-card", "a-lead", call=github)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state="review"))
@@ -201,8 +201,8 @@ def proposed(root: Path, commit: str, checks: str = "pass") -> GitHub:
 
 
 def graded(root: Path, grader: str, verdict: str, *, name: str = "run-1", checked: bool = True, **more) -> str:
-    """What a lead's grade of delegate ``name`` is kept as, and what it does to the card."""
-    made = delegate_grade.entry((grader, "claude"), verdict, "as it was read", ["test ! -e junk.txt => exit 0"] if checked else [], None)
+    """What a lead's grade of agent_tasks ``name`` is kept as, and what it does to the card."""
+    made = agent_task_grade.entry((grader, "claude"), verdict, "as it was read", ["test ! -e junk.txt => exit 0"] if checked else [], None)
     store.keep(name, grade=made)
     return cards_ledger.graded(root, "junk-card", name, made, **more)
 
@@ -216,7 +216,7 @@ def held(root: Path) -> None:
 
 
 def retried(root: Path) -> None:
-    assert delegate.main(["cards", "retry", "junk-card", "--project", str(root)]) == 0
+    assert agent_tasks.main(["cards", "retry", "junk-card", "--project", str(root)]) == 0
 
 
 def dropped(root: Path) -> None:
@@ -250,12 +250,12 @@ def test_a_retried_card_lands_its_new_work_and_never_the_pull_request_it_discard
     assert landing(root) == {} and "pull request 7" in capsys.readouterr().out, "the lead is told of the request left open"
     second_run(root)
     new = ended("run-2")
-    git(root, "branch", "delegate/run-2", new)
+    git(root, "branch", "agent/run-2", new)
     cards_run.step(root, Computer().host())
     assert "accepted" in graded(root, "a-lead", "correct", name="run-2")
     github.checks[0]["bucket"] = "pass"
     assert cards_cli.land(root, "junk-card", sleep=once(lambda: None), call=github) == 0
-    assert ["git", "push", "origin", "refs/heads/delegate/run-2:refs/heads/delegate/run-2"] in github.asked
+    assert ["git", "push", "origin", "refs/heads/agent/run-2:refs/heads/agent/run-2"] in github.asked
     assert [(words[3], words[-1]) for words in merges(github)] == [("8", new)] and new != old
 
 
@@ -267,13 +267,13 @@ def test_a_new_run_of_a_card_starts_with_no_landing_of_the_work_before_it(accept
     assert not entry(root).get("landing")
 
 
-@pytest.mark.parametrize("change", [{"commit": "e" * 40}, {"delegate": "run-9"}], ids=["another commit", "another delegate"])
+@pytest.mark.parametrize("change", [{"commit": "e" * 40}, {"agent_tasks": "run-9"}], ids=["another commit", "another agent_tasks"])
 def test_only_the_landing_of_the_work_the_card_holds_now_is_merged(accepted, change):
     root, commit = accepted
     github = proposed(root, commit)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(change))
     assert cards_land.advance(root, call=github) == [] and merges(github) == []
-    assert any("accepted; `poolhouse-delegate cards land junk-card`" in line for line in cards_run.needs(root)), cards_run.needs(root)
+    assert any("accepted; `poolhouse-agent cards land junk-card`" in line for line in cards_run.needs(root)), cards_run.needs(root)
 
 
 @pytest.mark.parametrize(("verdict", "checked"), [("wrong", True), ("partly", False)])

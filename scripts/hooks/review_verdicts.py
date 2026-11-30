@@ -1,7 +1,7 @@
 """Whether a shell command records a review verdict, read from the text of what it would run.
 
 A verdict is the landing review of a commit (`scripts/lead-review`, `land-review`), the independent review of a task (`task-review`),
-the grade of a delegate's work, a pull request review that approves or asks for changes, or a status or review written through
+the grade of an agent's work, a pull request review that approves or asks for changes, or a status or review written through
 `gh api`. A program is known by its name wherever it stands in a command, past any wrapper or keyword; only a command that reads or
 prints text (`READS_TEXT`) may name one without running it, and quoted text stays one word, so prose about a review is none unless
 a command hands it on to be run (`handed`, or a pipe into a shell). The command is split by the shell reader of the loaded rules
@@ -175,9 +175,9 @@ def reviews_with_gh(args: list[str]) -> bool:
 
 
 def grades(words: list[str]) -> bool:
-    """Whether ``words`` run the delegate program's `grade`."""
+    """Whether ``words`` run the agent program's `grade`."""
     for i, word in enumerate(words):
-        delegate = name(word) in ("poolhouse-delegate", "poolhouse.delegate") or (
+        delegate = name(word) in ("poolhouse-agent", "poolhouse.agent_tasks") or (
             word == "delegate" and i > 0 and name(words[i - 1]) == "poolhouse")
         if delegate and [a for a in words[i + 1:] if not a.startswith("-")][:1] == ["grade"]:
             return True

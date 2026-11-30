@@ -1,4 +1,4 @@
-"""Taking a delegate's pass up again in its own conversation: one that something outside its task broke off (its model's server gone or restarted,
+"""Taking an agent's pass up again in its own conversation: one that something outside its task broke off (its model's server gone or restarted,
 a crash of the harness, a connection lost while the device slept), one ended because it went nowhere, and a review that ended without a verdict.
 
 The pass's changes stay in the held work and its conversation is carried into the next attempt, which starts once the model answers again; the model
@@ -7,7 +7,7 @@ The attempts are bounded by the run's `resumes` and share the pass's limit of tu
 pass that cannot be continued failed and says why: nothing of an interrupted run is published.
 
 A pass is never ended for the steps it has taken, only on evidence: it showed no progress, or its tool calls go round (`Circles`). Its session is
-then asked, once, where it came to (`delegate_review.last_words`), what it had changed stays, and its answer says that it was ended
+then asked, once, where it came to (`agent_task_review.last_words`), what it had changed stays, and its answer says that it was ended
 (`harness.Answer.ended`).
 """
 
@@ -28,7 +28,13 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
-from poolhouse import claude, client, delegate_review, delegate_store as store, delegate_testrun
+from poolhouse import (
+    agent_task_review,
+    agent_task_store as store,
+    agent_task_testrun,
+    claude,
+    client,
+)
 from poolhouse.errors import Denied
 from poolhouse.log import say as log
 from poolhouse.workspace import nudge_fence
@@ -37,7 +43,7 @@ __all__ = ["REPEATS", "Circles", "Model", "answers", "broke", "carried_on", "car
            "keeps", "stuck", "waited"]
 
 STALLED = "showed no progress"
-"""The words of the launcher's own end of a run that went silent (`delegate_stream.follow`)."""
+"""The words of the launcher's own end of a run that went silent (`agent_task_stream.follow`)."""
 CIRCLING = "went in circles"
 """The words of its end of a run whose tool calls go round (`Circles`)."""
 REPEATS = 8
@@ -103,7 +109,7 @@ class Circles:
             asked = {key: value for key, value in asked.items() if key != "description"}
         told = [state.get(key) for key in ("status", "output", "error")]
         if part.get("tool") in ("shell", "bash") and isinstance(asked, dict) and \
-                delegate_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
+                agent_task_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
             return   # a look at a test job that has not ended tells nothing new until it ends: no circle, and no end of a stretch
         if part.get("tool") in ("shell", "bash"):
             told = [TIMED.sub("#", each) if isinstance(each, str) else each for each in told]
@@ -118,26 +124,26 @@ class Circles:
             self.why = f"the run {CIRCLING}: one tool call came back {REPEATS} times, told the same, with nothing new between, so it was ended"
 
 
-def stuck(ran: delegate_review.Ran) -> str:
+def stuck(ran: agent_task_review.Ran) -> str:
     """Why the launcher ended the run ``ran`` for going nowhere, while nothing outside the task broke it off; empty for any other end."""
     why = ran.answer.why if ran.answer.is_error and not ran.broke else ""
     ours = why.startswith(tuple(f"RuntimeError: the run {each}" for each in (STALLED, CIRCLING)))
     return why.removeprefix("RuntimeError: ") if ours else ""
 
 
-def keeps(ask: delegate_review.Pass, ran: delegate_review.Ran) -> bool:
+def keeps(ask: agent_task_review.Pass, ran: agent_task_review.Ran) -> bool:
     """Whether the conversation of the run ``ran`` of the pass ``ask`` is held for a later session: a review's always, since the next round goes on
     in it, and any other's when it was broken off or goes nowhere."""
     return ask.phase == "review" or bool(ran.broke or stuck(ran))
 
 
-def held_at(scratch: Path, ask: delegate_review.Pass) -> Path:
+def held_at(scratch: Path, ask: agent_task_review.Pass) -> Path:
     """The folder under ``scratch`` that holds the conversation of the pass ``ask``: a reviewer's apart from the one that does the work, so
     neither is given the other's."""
     return scratch / ("review" if ask.phase == "review" else "work") / "data"
 
 
-def hold(held: Path, data: Path, ran: delegate_review.Ran, say: Callable[[str], None]) -> delegate_review.Ran:
+def hold(held: Path, data: Path, ran: agent_task_review.Ran, say: Callable[[str], None]) -> agent_task_review.Ran:
     """Hold in ``held``, in place of what it held, the conversation the run ``ran`` left in ``data``. The run as it came to: one whose
     conversation could not be held names no session, so none is taken up in its place."""
     shutil.rmtree(held, ignore_errors=True)
@@ -147,7 +153,7 @@ def hold(held: Path, data: Path, ran: delegate_review.Ran, say: Callable[[str], 
     except OSError as why:
         say(f"the conversation could not be held: {why}")
         answer = dataclasses.replace(ran.answer, spent=dataclasses.replace(ran.answer.spent, session_id=""))
-        return delegate_review.Ran(answer, ran.calls, ran.broke)
+        return agent_task_review.Ran(answer, ran.calls, ran.broke)
     return ran
 
 
@@ -206,7 +212,7 @@ class Model:
 
     def again(self) -> None:
         """Give the lease up and take the model again: a server that is up is taken as it stands, else one is started, which a session card's
-        delegate never does (`delegate_passes.leased`)."""
+        agent never does (`agent_task_passes.leased`)."""
         self.__exit__(None, None, None)
         self.__enter__()
 
@@ -248,20 +254,20 @@ def carry_conversation(source: Path, into: Path) -> bool:
     return copied
 
 
-def _not_taken_up(ran: delegate_review.Ran) -> bool:
+def _not_taken_up(ran: agent_task_review.Ran) -> bool:
     """Whether a continuation that ran no step shows that the harness cannot take the conversation up, so the next starts a new one: the harness
     itself failed (`broke`). An error of the model's (the harness's `provider.` errors: busy, gone) and a pass that could not be started say nothing
     of the conversation, which the next attempt takes up again."""
     return ran.broke.startswith(HARNESS_FAILED) and not ran.answer.spent.subtype.startswith("provider.")
 
 
-def _given_up(ran: delegate_review.Ran, why: str) -> delegate_review.Ran:
+def _given_up(ran: agent_task_review.Ran, why: str) -> agent_task_review.Ran:
     said = f"interrupted: {ran.broke}; not continued: {why}"
-    return delegate_review.Ran(dataclasses.replace(ran.answer, is_error=True, why=said), ran.calls)
+    return agent_task_review.Ran(dataclasses.replace(ran.answer, is_error=True, why=said), ran.calls)
 
 
-def carried_on(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_review.Ran,
-               attempt: Callable[[delegate_review.Pass], delegate_review.Ran], wait: Callable[[], str]) -> delegate_review.Ran:
+def carried_on(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_task_review.Ran,
+               attempt: Callable[[agent_task_review.Pass], agent_task_review.Ran], wait: Callable[[], str]) -> agent_task_review.Ran:
     """What the pass ``ask``, whose first run came to ``ran``, comes to: continued while it is broken off from outside (`_continued`), and then,
     where it went nowhere or a review gave no verdict, its own session asked once for what it came to. A conversation that a review was to take up
     and cannot be gives way to a new one."""
@@ -270,7 +276,7 @@ def carried_on(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
         ran = attempt(ask)
     ran, number, turns = _continued(rec, ask, ran, attempt, wait)
     why, session = stuck(ran), ran.answer.spent.session_id
-    words = delegate_review.last_words(ask, ran, why)
+    words = agent_task_review.last_words(ask, ran, why)
     left = None if ask.max_turns is None else ask.max_turns - turns
     if not words or not session or (left is not None and left <= 0):
         return ran
@@ -282,12 +288,12 @@ def carried_on(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
     answer = dataclasses.replace(last.answer, ended=why) if why and ask.phase != "review" else last.answer
     if why and ask.phase == "work" and rec.review_rounds == 0:   # nothing would judge it: where it is, is said, and the run has still failed
         answer = dataclasses.replace(answer, is_error=True, why=why)
-    return delegate_review.Ran(answer, calls, last.broke)
+    return agent_task_review.Ran(answer, calls, last.broke)
 
 
-def _continued(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_review.Ran,
-               attempt: Callable[[delegate_review.Pass], delegate_review.Ran],
-               wait: Callable[[], str]) -> tuple[delegate_review.Ran, int, int]:
+def _continued(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_task_review.Ran,
+               attempt: Callable[[agent_task_review.Pass], agent_task_review.Ran],
+               wait: Callable[[], str]) -> tuple[agent_task_review.Ran, int, int]:
     """While the pass ``ask``, whose run came to ``ran``, is broken off from outside, ``wait`` for the model and run ``attempt`` on its
     continuation, until two attempts in a row come to the same break with the same tool calls and words (no progress), or the run's `resumes` are
     used where the lead named a number; what it comes to, the number of the last attempt and the turns they took."""
@@ -298,7 +304,7 @@ def _continued(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
     previous: tuple[object, ...] | None = None
     for number in itertools.count(1):
         if rec.resumes is not None and number > rec.resumes:
-            return _given_up(delegate_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last, turns
+            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last, turns
         if ask.max_turns is not None and turns >= ask.max_turns:
             return _given_up(ran, f"its limit of {ask.max_turns} turn(s) is used up"), last, turns
         store.set_status(rec.name, "loading", f"interrupted: {ran.broke}; attempt {number} to continue")
@@ -321,10 +327,10 @@ def _continued(rec: store.Delegate, ask: delegate_review.Pass, ran: delegate_rev
         else:
             session = ran.answer.spent.session_id or session
         if not ran.broke:
-            return delegate_review.Ran(ran.answer, calls), last, turns
+            return agent_task_review.Ran(ran.answer, calls), last, turns
         came = (ran.broke, ran.calls, ran.answer.text)
         if came == previous:
             why = "no progress: two attempts in a row broke off the same way, with the same tool calls and words"
-            return _given_up(delegate_review.Ran(ran.answer, calls, ran.broke), why), last, turns
+            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), why), last, turns
         previous = came
     raise AssertionError("unreachable: the attempts are counted without end")

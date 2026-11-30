@@ -1,10 +1,10 @@
-"""What the writes of a delegate's run come to (`delegate_refusals.Writes`) when the hook denies one call and lets a later one through."""
+"""What the writes of an agent's run come to (`agent_task_refusals.Writes`) when the hook denies one call and lets a later one through."""
 
 from __future__ import annotations
 
 import pytest
 
-from poolhouse.delegate_refusals import Writes, writes
+from poolhouse.agent_task_refusals import Writes, writes
 
 
 @pytest.fixture

@@ -1,8 +1,8 @@
-"""A delegate's project memory: what it is told once at the start, what its `recall` tool answers while it runs, and the facts its `remember` tool
+"""An agent's project memory: what it is told once at the start, what its `recall` tool answers while it runs, and the facts its `remember` tool
 proposes, which are saved only when its lead's checked grade accepts the work.
 
-The store is the project's own (`poolhouse.memory`, project scope only, never the person's), opened by the start, the delegate's lead server
-(`poolhouse.lead_mcp`) and the grading command. A proposal waits in the delegate's folder, passes the checks every fact passes, and is saved marked
+The store is the project's own (`poolhouse.memory`, project scope only, never the person's), opened by the start, the agent's lead server
+(`poolhouse.lead_mcp`) and the grading command. A proposal waits in the agent's folder, passes the checks every fact passes, and is saved marked
 agent-observed, naming the card and the commit. A grade saves exactly the proposals its lead was shown, named by their digest (`proposals`).
 Nobody is asked.
 """
@@ -17,7 +17,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_store as store, files, lock
+from poolhouse import agent_task_store as store, files, lock
 from poolhouse.memory import project as projects
 from poolhouse.memory.facts import Refused
 from poolhouse.memory.store import Setup, Store, Tampered
@@ -29,7 +29,7 @@ __all__ = ["DROP", "LIMIT", "NOTHING", "held", "opened", "proposals", "propose",
 
 FILE = "memory.json"
 LIMIT = 5
-"""The facts one delegate may propose."""
+"""The facts one agent may propose."""
 NOTHING = "Nothing remembered about this project matches."
 UNREAD = "The project's memory could not be read."
 PROPOSED = "Proposed: it is saved only if your lead's review accepts this work."
@@ -43,7 +43,7 @@ FAILED = (OSError, RuntimeError, ValueError, ImportError)
 
 
 def held(name: str) -> dict[str, Any]:
-    """What delegate ``name`` was told and asked of the memory: the ids ``recalled`` at its start, the ``recalls`` it made, the facts it
+    """What agent ``name`` was told and asked of the memory: the ids ``recalled`` at its start, the ``recalls`` it made, the facts it
     ``proposed``, and once graded what was ``saved`` (None until then)."""
     found = files.read_json(store.folder(name) / FILE, {})
     found = found if isinstance(found, dict) else {}
@@ -61,7 +61,7 @@ def _edited(name: str) -> Iterator[dict[str, Any]]:
 
 
 def _store(source: str) -> Store | None:
-    """The memory of the project at ``source``; None for a delegate given no project."""
+    """The memory of the project at ``source``; None for an agent given no project."""
     found = projects.detect(explicit=Path(source)) if source else None
     return Store(setup=Setup(project=found)) if found else None
 
@@ -81,7 +81,7 @@ def _looked(source: str, query: str) -> tuple[str, list[str]]:
 
 
 def opened(name: str, source: str, query: str) -> str:
-    """What delegate ``name`` is told once, at the start of its task: the facts that answer ``query``, fenced as data; empty when none does."""
+    """What agent ``name`` is told once, at the start of its task: the facts that answer ``query``, fenced as data; empty when none does."""
     text, ids = _looked(source, query)
     with _edited(name) as found:
         found["recalled"] = ids
@@ -131,7 +131,7 @@ def _saved(source: str, facts: list[str], about: list[str]) -> tuple[list[str], 
 
 
 def proposals(name: str) -> tuple[str, str]:
-    """``(digest, listing)`` of the facts delegate ``name`` proposed that are neither saved nor discarded: what a lead names to save exactly
+    """``(digest, listing)`` of the facts agent ``name`` proposed that are neither saved nor discarded: what a lead names to save exactly
     these, and every one of them fenced as data; both empty when none waits."""
     found = held(name)
     if not found["proposed"] or found["saved"] is not None:
@@ -140,7 +140,7 @@ def proposals(name: str) -> tuple[str, str]:
     return digest, nudge_fence.fenced([f"{at}. {nudge_fence.clean(fact)}" for at, fact in enumerate(found["proposed"], 1)])
 
 
-def unseen(rec: store.Delegate, from_lead: bool, grade: Mapping[str, Any], seen: str) -> str:
+def unseen(rec: store.AgentTask, from_lead: bool, grade: Mapping[str, Any], seen: str) -> str:
     """Why a ``grade`` that would save what ``rec`` proposed is not taken yet, with every proposal shown: its lead's checked `correct` names the
     digest of what it was shown (``seen``), or `DROP`. Empty for a grade that saves nothing or names it."""
     digest, listing = proposals(rec.name)
@@ -150,7 +150,7 @@ def unseen(rec: store.Delegate, from_lead: bool, grade: Mapping[str, Any], seen:
             f"--facts {digest} to save them, or --facts {DROP} to discard them")
 
 
-def settle(rec: store.Delegate, from_lead: bool, verdict: str, verified: bool, seen: str = "") -> str:
+def settle(rec: store.AgentTask, from_lead: bool, verdict: str, verified: bool, seen: str = "") -> str:
     """What a grade of ``verdict`` does to the facts ``rec`` proposed, as a sentence; empty when there is nothing to say. Only a lead's grade
     (``from_lead``) counts: a checked `correct` that names the digest of the proposals (``seen``, `proposals`) saves them, `DROP` or any lower
     verdict discards them, and one without a check or without the digest leaves them waiting."""
@@ -168,7 +168,7 @@ def settle(rec: store.Delegate, from_lead: bool, verdict: str, verified: bool, s
         why = "the work was not accepted" if verdict in REJECTS else "its lead dropped them"
         return f"{count} proposed fact(s) discarded: {why}"
     if seen != proposals(rec.name)[0]:
-        return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse-delegate result {rec.name}`"
+        return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse-agent result {rec.name}`"
     commit = str((store.result(rec.name).get("tree") or {}).get("commit") or "")[:12]
     about = [f"task:{rec.card or rec.name}", *([f"task:commit {commit}"] if commit else [])]
     try:

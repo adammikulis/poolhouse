@@ -12,10 +12,10 @@ import pytest
 from test_opencode_harness import heard_by, node_runs
 
 from poolhouse import (
-    delegate_passes,
-    delegate_resume,
-    delegate_review,
-    delegate_store as store,
+    agent_task_passes,
+    agent_task_resume,
+    agent_task_review,
+    agent_task_store as store,
     harness,
     opencode,
     runtime,
@@ -28,7 +28,7 @@ def test_a_verdict_keeps_every_finding_and_every_character_of_it():
     long = "e" * 3000
     findings = [{"what": f"finding {number}", "evidence": long} for number in range(30)]
     said = f'{{"review": "t", "verdict": "reject", "findings": {findings!r}, "checks": []}}'.replace("'", '"')
-    verdict, why = delegate_review.verdict_of(said, "t")
+    verdict, why = agent_task_review.verdict_of(said, "t")
     assert not why and len(verdict["findings"]) == 30 and verdict["findings"][-1]["evidence"] == long
 
 
@@ -43,17 +43,17 @@ def test_a_model_that_cannot_be_taken_is_waited_for_however_long_it_takes(monkey
     def sleep(_seconds):
         clock[0] += 10_000.0
 
-    monkeypatch.setattr(delegate_resume.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(delegate_resume.time, "sleep", sleep)
-    monkeypatch.setattr(delegate_resume, "answers", lambda _url: len(tries) >= 5)
+    monkeypatch.setattr(agent_task_resume.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(agent_task_resume.time, "sleep", sleep)
+    monkeypatch.setattr(agent_task_resume, "answers", lambda _url: len(tries) >= 5)
     said: list[str] = []
-    assert delegate_resume.waited(SimpleNamespace(url="http://127.0.0.1:1", again=again), said.append) == ""
+    assert agent_task_resume.waited(SimpleNamespace(url="http://127.0.0.1:1", again=again), said.append) == ""
     assert len(tries) == 5 and len(said) == 1, "the same reason is said once"
 
 
 def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progress(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    rec = store.Delegate("canned-delegate", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
+    rec = store.AgentTask("canned-delegate", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
     store.save(rec)
     ran: list[str] = []
 
@@ -78,16 +78,16 @@ def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progr
             if ask.phase == "review":
                 text = (f'{{"review": "{ask.token}", "verdict": "reject", '
                         '"findings": [{"what": "PLUMBING same finding", "evidence": "x"}], "checks": []}')
-            return delegate_review.Ran(harness.Answer(text, harness.Usage()), 1)
+            return agent_task_review.Ran(harness.Answer(text, harness.Usage()), 1)
 
-    _answer, outcome = delegate_review.looped(rec, Bench(), delegate_passes.work_pass(rec), harness.Answer("PLUMBING first", harness.Usage()))
+    _answer, outcome = agent_task_review.looped(rec, Bench(), agent_task_passes.work_pass(rec), harness.Answer("PLUMBING first", harness.Usage()))
     assert ran == ["review", "fix", "review"] and not outcome.accepted and "no progress" in outcome.why, (ran, outcome)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
 def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     command = "echo === && echo --include=*.none"
-    argv = runtime.module_argv("poolhouse.delegate_shell", tmp_path, "30", SHELL, command)
+    argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, "30", SHELL, command)
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=60,
                           check=False)
     assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
@@ -170,7 +170,7 @@ console.log(JSON.stringify([
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the test uses a POSIX shell command")
-def test_a_delegate_shell_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
+def test_a_agent_task_shell_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
     import time
 
     import psutil
@@ -179,7 +179,7 @@ def test_a_delegate_shell_stops_its_background_child_and_preserves_an_unrelated_
     bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
         command = f"sleep 120 & echo $! > {marker}; exit 0"
-        argv = runtime.module_argv("poolhouse.delegate_shell", tmp_path, "30", "/bin/sh", command)
+        argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, "30", "/bin/sh", command)
         done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False)
         assert done.returncode == 0, done.stderr
         child = int(marker.read_text())
