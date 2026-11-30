@@ -145,41 +145,47 @@ The `before` column is the 46 passed records of one test file at `-n 0` or `-n 1
 the store within its three-month window and dated 2026-11-26 to 28 - the days of this shape nearest the landed
 runner: median 19.0 s wall, of which median 14.8 s was spent outside pytest - the runner's
 checks, the broker's admission and the follower - and 4.5 s inside; median queue 0.0 s; the range (4.4 to 511.4 s)
-is the machine being busy, so the median carries the comparison. The `after` column is the 78 records of the same
+is the machine being busy, so the median carries the comparison. The `after` column is the 82 records of the same
 shape of 2026-11-29, most of them the `-n 1` run of `tests/test_testphases.py` (~1 s of tests) run again and again
-through the landed runner, with and without `--no-reuse`: median 9.2 s wall, median 5.2 s outside pytest, median
-4.2 s inside, median queue 0.0 s. Taken the way a person reads their own run - the records where the machine was
-quiet (wall 6.6 to 10.9 s, 47 of them) - the median is 8.2 s wall, fixed 3.5 s, queue 0 s; the records past 11 s
+through the landed runner, with and without `--no-reuse`: median 9.0 s wall, median 5.0 s outside pytest, median
+4.1 s inside, median queue 0.0 s. Taken the way a person reads their own run - the records where the machine was
+quiet (wall 6.6 to 10.9 s, 51 of them) - the median is 8.2 s wall, fixed 3.5 s, queue 0 s; the records past 11 s
 are the machine being busy, the same records that carried 511 s before, and they are counted, not ranged. The
-seconds outside pytest - 14.8 to 5.2, a median saving of about 9.6 s on a one-file run - are what this change
+seconds outside pytest - 14.8 to 5.0, a median saving of about 9.8 s on a one-file run - are what this change
 removed: the second walk of the run's imports the two build checks used to each make, and the work the runner did
-before asking the broker, now under a second; pytest's own phases (median 4.5 s before, 4.2 s after) did not move,
-and nothing here was bought by running less. `scripts/teststore_report.py` prints both columns from the store's
-own records, over the same date windows - the two commands behind the columns above are what it runs - and
-`tests/test_teststore_report.py` pins its figures on a small synthetic store; a person re-runs it with the dates
-of their own machine.
+before asking the broker, now under a second; pytest's own phases (median 4.5 s before, 4.1 s after) did not move,
+and nothing here was bought by running less. Both columns are what `scripts/teststore_report.py` prints from the
+store's own records over the date windows named in its own two commands (run on this machine 2026-11-29, and its
+figures stand today's, 82 records and 51 quiet ones):
+`python3 scripts/teststore_report.py ~/.cache/test-reuse/fdd89712b9c56a06 2026-11-26 2026-11-28 10.9`, then the same
+command with `2026-11-29 2026-11-29`. `tests/test_teststore_report.py` pins its figures on a small synthetic store;
+a person re-runs it with the dates of their own machine.
 
-A run whose files are all served from stored passes starts no pytest and takes no permit: the 41 such records of
-2026-11-29 read 1.7 to 3.5 s wall (median 2.0 s). A chosen selection answers in 2.6 to 8.6 s on this checkout
-(`scripts/test changed --brief`, timed 2026-11-29: 2.6 to 2.7 s at rest and 8.6 s while the machine is busy); of
-its git work, measuring every branch against HEAD cost 2.65 s in a `merge-base` and a `rev-list` per branch -
-281 of them, timed against this checkout - and the selection itself now costs 1.8 s here (the diff is this
-checkout's whole tree, so the answer is one refusal line at 2.9 s of wall through the runner). The batched pass
-measures only the sides a repository's branches stand apart on; the rest keep their own fork and are asked one
-`merge-base` each, and a branch of its own - the shape a worker's run answers for - selects in 0.05 to 0.08 s.
+A run whose files are all served from stored passes starts no pytest and takes no permit: the 44 such records of
+2026-11-29 read 1.5 to 3.5 s wall (median 2.0 s), and the timed run beside these notes answered in 2.9 s. A chosen
+selection answers in 2.4 to 2.8 s on this checkout (`scripts/test changed --brief --base <side>`, timed 2026-11-29;
+8.6 s was an earlier reading with the machine busy); of its git work, measuring every branch against HEAD cost 2.7 s
+in a `merge-base` and a `rev-list` per branch - 280 of them, timed against this checkout - and the selection itself
+now costs 1.1 to 1.8 s here, a refusal line's wall of 2.3 to 2.8 s through the runner when the change is this
+checkout's wide tree. The batched pass measures only the sides a repository's branches stand apart on; the rest
+keep their own fork and are asked one `merge-base` each, and a branch of its own - the shape a worker's run answers
+for - selects in 0.05 to 0.08 s.
 and the rules' scan of the tree (`affected_rules.corpus`, the scan behind `affected.select`) costs 6.5 s of CPU cold -
 a full AST parse of all 3,220 sources, which is what every call paid before the memo (the 11.4 s wall an earlier
 reading quoted is the same parse under the machine's load) - and 0.27 s warm.
 A wide selection ends an agent's run with one refusal line on stderr and exit 4; a person's terminal is told
-the same on the log and takes the whole tier.
+the same on the log and takes the whole tier. A main line the checkout sees only as `origin/<name>` - a worker's
+fresh clone, and this layout - is asked from its fork like any other side; before that fix a 21-file branch read
+as 1,378 files against a side 933 commits below HEAD, and a clone with no local main line selected nothing to run
+(`tests/test_testchanged.py::test_a_main_line_seen_only_as_a_remote_ref_is_a_side`).
 
 | what | before | after |
 | --- | --- | --- |
-| wall, one-file run (`scripts/test all tests/test_testphases.py -n 1`, ~1 s of tests), from the store's job records | 46 records 2026-11-26 to 28: median 19.0 s wall, 14.8 s of it outside pytest, 4.5 s inside (the 2026-10-16 note above: 17 s wall at load 35) | 78 records of 2026-11-29 through the landed runner: median 9.2 s wall, 5.2 s outside pytest, 4.2 s inside; the 47 records where the machine was quiet read median 8.2 s (6.6-10.9 s), fixed 3.5 s, queue 0 s; a run all served from stored passes takes no permit and starts no pytest: 1.7-3.5 s wall, median 2.0 s |
-| a worker choosing what to run | a model finding file names in its own turns - seconds to minutes of wall, and a file it forgot ran nothing | `scripts/test changed --brief` answers in 2.6-2.7 s on a quiet machine (8.6 s with the machine busy) and the run takes the choice as its own arguments; the branch measurements that cost 2.65 s of its git work cost 1.8 s here and 0.05-0.08 s on a branch of its own |
+| wall, one-file run (`scripts/test all tests/test_testphases.py -n 1`, ~1 s of tests), from the store's job records | 46 records 2026-11-26 to 28: median 19.0 s wall, 14.8 s of it outside pytest, 4.5 s inside (the 2026-10-16 note above: 17 s wall at load 35) | 82 records of 2026-11-29 through the landed runner: median 9.0 s wall, 5.0 s outside pytest, 4.1 s inside; the 51 records where the machine was quiet read median 8.2 s (6.6-10.9 s), fixed 3.5 s, queue 0 s; a run all served from stored passes takes no permit and starts no pytest: 1.5-3.5 s wall, median 2.0 s |
+| a worker choosing what to run | a model finding file names in its own turns - seconds to minutes of wall, and a file it forgot ran nothing | `scripts/test changed --brief` answers in 2.4-2.8 s on a quiet machine (8.6 s with the machine busy) and the run takes the choice as its own arguments; the branch measurements that cost 2.7 s of its git work cost 1.1-1.8 s here and 0.05-0.08 s on a branch of its own |
 | the rules' scan of the tree, per look at a change (`affected_rules.corpus`, the scan behind `affected.select`) | a full AST parse of all 3,220 sources every call - 6.5 s of CPU per call measured on 2026-11-29 (the 11.4 s wall of an earlier reading is the same parse under the machine's load) | one shared file per parse under the repository's git directory, every worktree of it reading the same parses: the same parse once cold, 0.27 s warm on this tree (2026-11-29) |
 | the two build checks of a run (`testapp.needed`, `testnode.needed`) | each walked the run's imports once, twice per run | one shared walk (`testapp._test_texts`), pinned by `test_runner_overhead.py`; a run of files that cannot start a native binary asks cargo nothing |
-| the files a worker runs | a model's guessed names, run in one command per file, every command paying its fixed cost again | one `scripts/test changed` run of the files the rules place; reuse makes each unchanged file free (1.9 s instead of 8-19 s to answer for it) |
+| the files a worker runs, from the same store's 2026-11-29 records | one command per file, every command paying its fixed cost again; the same shape's 2-file sequential runs of 2026-11-26 to 28 read a median of 34.8 s (4 records) | one run of the files the rules place: 2 files median 13.3 s (123 records), 3 files 23.7 s (36), 4 files 32.0 s (26), 5 files 34.8 s (24), 8 files 57.4 s (8) - the run pays its files' seconds once, and reuse answers an unchanged file in about 2 s instead of 8 to 19 |
 
 Nothing above is a test that got faster: no test was weakened, skipped or deleted, and the `all` tier a chosen run
 uses holds every test of its files, `--slow` included. The pytest process itself still pays what `testphases`
