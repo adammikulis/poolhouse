@@ -253,8 +253,8 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `add_device` | token with the grant `add_device`, or the person's own session with the `ticket` of its yes (and `window`, the act this computer's key signed under it) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
 | `join_pool` | token with the grant `join_pool`, or the person's own session with the `ticket` of its yes | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
 | `sync_now` | token with the grant `sync_now` | | `{reached}` |
-| `shard_call` | token with the grant `shard_call` | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, and refuses `op`/`by` in `args` |
-| `shard_consent` | (token with the grant `shard_consent` to change) | `enabled`, `python`, `repo` | `{enabled, python, repo, by, at_ms}`; turning it on or off writes an audit entry to the pool board; shards are off until a person turns them on at that device |
+| `shard_call` | a registered token; no grant | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, refuses `op`/`by` in `args`, and refuses a device that is not a member a person let in or when this device is off |
+| `shard_consent` | a registered token to change; none to read | `mode` (`on` or `off`), `python`, `repo` | `{mode, python, repo, accepts, by, at_ms}`; a change writes an audit entry to the pool board; the default is `on`: a device takes tests from, and sends them to, every member a person let in, and `accepts` lists those it takes tests from now |
 
 | `lease_acquire`, `lease_renew`, `lease_release`, `lease_list`, `lease_wait` | board, token | see "Leases" | a lease |
 | `grant_issue`, `grant_revoke` | board, any session (it only carries the request) | the signed grant or revocation, see "Standing grants" | `{gid, action, until_ms, entry}` / `{gid, revoked, entry}` |
@@ -443,7 +443,7 @@ allows nothing. What gates a signature is the custody of the key: the operating-
 ("Key custody" below says exactly what that does and does not protect).
 
 **The registry.** The actions in `grants::spec::ACTIONS` are `member_remove`, `add_device`, `join_pool`, `board_share`,
-`sync_now`, `shard_call`, `shard_consent`, `device_trust`, `task_authority`, `note_verify`, `quarantine_release`,
+`sync_now`, `device_trust`, `task_authority`, `note_verify`, `quarantine_release`,
 `file_delete`, `link_read`, `link_write`, `link_remove`, `source_add`, `pool_create`, `pool_leave`, `admin_manage` and `service_bind`. Anything else is `invalid` to grant. A `service_bind` grant names one exact `service:<digest>` resource, the receiving device fingerprint and one use; it authorizes the compute certificate and endpoint shown by `service_draft`. A fresh proof of the same service private key renews the current approved capability across restarts, with a new live generation. **The floors** are refused by name, at issue, in the fold and at every
 use, whoever signed: `push_main`, `merge_main`, `release_main`, `tag_release`, `force_push`, `act_as_person`, `agent_is_human`,
 `keystore`, `second_gpu`, `forge`, `grant_issue`, `grant_revoke`, `person_enroll` and `sudo`. Pushing `main` stays with the
@@ -460,7 +460,7 @@ each use needs an independent review behind it, which no call site supplies yet,
 is Ed25519 over `poolhouse/grant/v1` and a line break, then the canonical JSON of the body without `sig` (including `op` and
 `board`); bodies are plain ASCII so Rust and Python canonicalise alike. `at_ms` must be within five minutes of the node's clock
 when it is issued, so a captured request cannot be replayed later, and a repeated `gid` is refused. A grant with `uses` on an action
-another device may use (`task_authority`, `note_verify`, `sync_now`, `shard_call`) names the one device it is used on, so its count is
+another device may use (`task_authority`, `note_verify`, `sync_now`) names the one device it is used on, so its count is
 kept where it is spent.
 
 **Who may sign.** On a device in no pool, any key enrolled in `persons.json`. On a device in a pool (founded or joined; leaving keeps it so) the
@@ -599,12 +599,12 @@ other users, bound to a lineage ("Identity").
 board, this device (or `*`), a resource the pattern covers, a session or class the grant names (a class never covers a subagent
 unless `main` is false), before `until_ms`, with uses left, not revoked. `holds` asks without spending. An entry written on
 another device counts only when that device is on this device's device trust list and still a member, the signature verifies
-against a key enrolled here, and the action may travel: `task_authority`, `note_verify`, `sync_now` and `shard_call`. The rest (the
-pool actions, `device_trust`, `shard_consent`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
+against a key enrolled here, and the action may travel: `task_authority`, `note_verify` and `sync_now`. The rest (the
+pool actions, `device_trust`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
 A revocation or a use from a device this one does not trust changes nothing.
 
 **Where it is checked.** `member_remove` (resource: the fingerprint), `add_device`, `join_pool` (the
-host), `sync_now`, `shard_call` (the device), `shard_consent`, `pool_create` (the title), `pool_leave` and `admin_manage` (the kind of act, or
+host), `sync_now`, `pool_create` (the title), `pool_leave` and `admin_manage` (the kind of act, or
 `cosign`) before they run; a grant lets a session ask, and an admin's signature is what makes a governing act true for everyone; `device_trust` (the fingerprint), besides having no parent; `task_authority` (the task, or `mode`)
 wherever a session with no parent acts for the person (assign, review in strict mode, block, recover, set the mode, record a
 landing), spent only where it is what lets the call through; `note_verify` (the note), `quarantine_release` (the held id) and
@@ -630,21 +630,21 @@ written under its name); a process an agent started, or one with no terminal, is
 **The first-run bundle.** `grants-setup` goes to the lead's own sessions, named at setup: `--session NAME` (repeat for several), or
 picked from the list of the board's main sessions it prints, where the model and harness are what each session says about itself.
 It enrols the person's key if the node holds none and signs one grant per action and session on this device, 30 days each:
-`task_authority`, `shard_call`, and `note_verify` for the session's subagents too. The
-exact list is the one question, answered by a typed `yes` on the terminal. Nothing else: the pool actions, `shard_consent`, `sync_now`,
+`task_authority` and `note_verify` for the session's subagents too. The
+exact list is the one question, answered by a typed `yes` on the terminal. Nothing else: the pool actions, `sync_now`,
 `device_trust`, `board_share`, `quarantine_release`, `file_delete`, `link_read`, `link_write`, `link_remove` and `source_add` stay with the person's own
-commands (`poolhouse-workspace grant shard_consent --to NAME --until 30d`, each its own typed `yes`). Each is revoked
+commands (`poolhouse-workspace grant sync_now --to NAME --until 30d`, each its own typed `yes`). Each is revoked
 by its id. A class grant stays in the registry but is refused by `grants-setup --family` and `grant --class` unless the person passes
 `--i-understand-registration-is-open`: it is held by every session that says it is of the family, which is any process.
 
 **What the lead's lineage can do with the bundle.** For 30 days, the lead's main session and everything that runs from its terminal
 and process tree (its subagents, its tools, any process the harness starts, and any process in them that reads the token file) can:
 `task_authority` (act for the person on tasks: assign,
-review in strict mode, set the enforcement mode, record a landing), `shard_call` (send a test run, its files and its start to another device of
-the pool that allowed this one, and read and cancel it: `shard_put`, `shard_start`, `shard_status`, `shard_cancel`, `shard_caps`) and
+review in strict mode, set the enforcement mode, record a landing) and
 `note_verify` (record that a note's command was run, which sets the note's trust). The subagents of the lead hold `note_verify` only.
-The lead's lineage cannot do what the bundle leaves out: it cannot turn test shards on, or name which devices may run its tests
-here (`shard_consent`, the most sensitive grant, since it lets code from another device run here), cannot ask for a sync (`sync_now`),
+Test shards need no grant: any registered session sends a test run to a member of the pool a person let in, and a person turns that off
+for a device with `python -m poolhouse.testfarm.consent off` (docs/test-farm.md). The lead's lineage cannot do what the bundle leaves out:
+it cannot ask for a sync (`sync_now`),
 and cannot touch the pool, device trust, quarantine, files, links or places without a grant of a person's own.
 
 **What the grants protect against, and what they do not.** A grant names one session. A token is a bearer secret, kept in a file

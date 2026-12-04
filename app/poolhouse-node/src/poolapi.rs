@@ -39,7 +39,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
         "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],
         "shard_call" => &["device", "op", "args"],
-        "shard_consent" => &["enabled", "python", "repo", "allow", "deny"],
+        "shard_consent" => &["mode"],
         _ => return None,
     })
 }
@@ -110,7 +110,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "member_remove" => {
             let fingerprint = text(p, "fingerprint")?;
-            let who = authorize(node, token, method, fingerprint)?;
+            authorize(node, token, method, fingerprint)?;
             if !valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("a device is named by its fingerprint, 64 hex digits".into()));
             }
@@ -118,9 +118,6 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
                 return Err(Error::Denied("a device does not revoke itself; leave by removing its state".into()));
             }
             let device = node.remove_device(fingerprint)?;
-            if crate::shard::consent::forget(&node.dir, fingerprint)? {
-                node.record_event("shard_allow", fingerprint, &format!("removed: put out of the pool by {}/{}", who.board, who.name))?;
-            }
             Ok(json!({"fingerprint": device.fingerprint, "status": device.status}))
         }
         "board_share" => crate::sharing::call(node, token, p),

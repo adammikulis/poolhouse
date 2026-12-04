@@ -27,20 +27,19 @@ from testfarm_tree import make_tree
 from testkit import on_device
 
 from poolhouse import (
-    features,
     node_binary as node_binary_module,
     node_health,
     node_launch,
     node_supervise,
 )
-from poolhouse.board import grants, session as board_session
+from poolhouse.board import grants, place, session as board_session
 from poolhouse.board.client import Client
+from poolhouse.fleet import shard_box
 from poolhouse.testfarm.client import Shards, pool_devices
 
 BOARD = "demo"
-ROOT = Path(__file__).resolve().parents[1]
-POOL_ACTIONS = ("add_device", "join_pool", "member_remove", "sync_now", "shard_call", "shard_consent")
-"""What a test device's session does in a pool: the pool calls and the shard calls. In a governed pool each is a standing grant that an approval of the pool's admin key wrote."""
+POOL_ACTIONS = ("add_device", "join_pool", "member_remove", "sync_now")
+"""What a test device's session does in a pool: the pool calls. In a governed pool each is a standing grant that an approval of the pool's admin key wrote; test shards need none."""
 LASTS_MS = 6 * 3_600_000
 CARRIERS = itertools.count(1)
 """Names the sessions that carry an approval; one answers one request."""
@@ -55,6 +54,9 @@ class Device:
     name: str = ""
     person: RigPerson | None = None
     """The test person who granted this device's session what it may do."""
+    device_token: str = ""
+    """A session of this device on the device's own board (`place.DEVICE`): the board the test runner posts its `test-result` notices to, which is
+    where `scripts/test --on` finds its session when it is run from no project."""
 
     def call(self, method: str, board: str = "", token: str = "", **params):
         return self.client.call(method, board, token, **params)
@@ -83,6 +85,13 @@ def start(binary: Path, name: str, person: RigPerson) -> Device:
 def skip_unless_possible() -> None:
     if sys.version_info[:2] != (3, 13) or os.name == "nt":
         pytest.skip("shards run on Python 3.13, and these node processes are POSIX")
+
+
+def skip_unless_boxed() -> None:
+    """A received run is fenced or refused, and only macOS has the fence: the tests that run a shard on a node run where one can."""
+    skip_unless_possible()
+    if not shard_box.boxes():
+        pytest.skip("a received run is boxed or not taken, and only macOS has the fence")
 
 
 def governed(device: Device) -> None:
@@ -146,17 +155,21 @@ def devices(binary: Path, *names: str, person: RigPerson | None = None) -> Itera
 
 @pytest.fixture
 def pool(node_binary, monkeypatch, tmp_path):  # noqa: F811
-    """Two members; this process is device A's session. Returns (a, b, shards, tree root)."""
-    skip_unless_possible()
+    """Two members; this process is device A's session. Returns (a, b, shards, tree root). The stub runner writes its pids in the shared folder of the
+    test runs (`DEV_TEST_SLOTS_DIR`), the one place besides its own folders that a fenced run may write and a test can read."""
+    skip_unless_boxed()
+    (tmp_path / "slots").mkdir()
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     with devices(node_binary, "a", "b") as (a, b):
         join(a, b)
         for name in STRIPPED:
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
         monkeypatch.setenv("POOLHOUSE_BOARD", BOARD)
-        monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.token)
+        monkeypatch.chdir(tmp_path)   # no project is here, so the runner's session is the device's (`board.session.device`), not the checkout's project board
+        a.device_token = a.call("register", place.DEVICE, "", model="claude-sonnet-5-5", harness="claude-code", session="a-device")["token"]
+        monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.device_token)   # the runner's session (`board.session.device`) is on the device's board, and its token must be too
         monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(tmp_path / "reuse"))
-        features.switch("remote-tests", True)  # this machine (device A's root) has the experimental feature on
         tree = make_tree(tmp_path / "tree", tmp_path / "pids")
         yield a, b, Shards(board_session.Session(a.client, BOARD, a.token)), tree
 
@@ -176,12 +189,6 @@ def joiner(node_binary, pool):  # noqa: F811
     skip_unless_possible()
     with devices(node_binary, "d", person=pool[0].person) as (d,):
         yield d
-
-
-def enable(b: Device) -> None:
-    """Turn shards on at ``b`` the way its person would: this interpreter, this checkout, taking tests from its one pool member."""
-    (asker,) = pool_devices(b.state)
-    b.call("shard_consent", token=b.token, enabled=True, python=sys.executable, repo=str(ROOT), allow=[asker["fingerprint"]])
 
 
 def member(a: Device) -> dict:

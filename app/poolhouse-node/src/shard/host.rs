@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::consent::{self, Consent};
+use super::consent::{self, Consent, Places};
 use super::spec::{self, Spec};
 use super::{proc, runtime};
 use crate::error::{Error, Result};
@@ -34,9 +34,8 @@ pub const MOST_KEPT: usize = 40;
 pub const CHUNK: usize = 256 << 10;
 pub const MOST_RESULT: u64 = 900 << 10;
 const STALE_UPLOAD: Duration = Duration::from_secs(600);
-/// Seconds past its time limit a run is left before the node ends it itself.
+/// Seconds past the shard time limit before requesting cancellation.
 const GRACE_S: u64 = 120;
-const KILL_AFTER: Duration = Duration::from_secs(45);
 const SHARDS: &str = "shards";
 /// What the holder name of a shard's lease starts with.
 const HOLDER: &str = "shard-";
@@ -57,6 +56,7 @@ const DROPPED: [&str; 19] = ["CLAUDECODE", "AI_AGENT", "CLAUDE_CODE_ENTRYPOINT",
 enum Phase {
     Uploading,
     Running,
+    Unresolved,
     Done,
     Failed,
     Cancelled,
@@ -67,6 +67,7 @@ impl Phase {
         match self {
             Phase::Uploading => "uploading",
             Phase::Running => "running",
+            Phase::Unresolved => "unresolved",
             Phase::Done => "done",
             Phase::Failed => "failed",
             Phase::Cancelled => "cancelled",
@@ -74,7 +75,7 @@ impl Phase {
     }
 
     fn open(self) -> bool {
-        matches!(self, Phase::Uploading | Phase::Running)
+        matches!(self, Phase::Uploading | Phase::Running | Phase::Unresolved)
     }
 }
 
@@ -127,11 +128,18 @@ fn unknown() -> Error {
     Error::Invalid("no such shard".into())
 }
 
+/// Why this device does not take the tests of a device, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`).
+fn not_taken(consent: &Consent) -> String {
+    match consent.mode {
+        consent::Mode::Off => "test shards are off on this device; its person turns them back on with `python -m poolhouse.testfarm.consent on`".into(),
+        consent::Mode::On => "this device takes tests only from members of its pool that a person let in (a device that joined under policy open is not one), and you are not one here".into(),
+    }
+}
+
 impl Shards {
-    /// The host for ``node``; shards a node left behind when it stopped are removed.
+    /// The host for ``node``; prior shard directories remain available for recovery.
     pub fn new(node: Arc<Mutex<Node>>, dir: &Path, stop: Arc<AtomicBool>) -> Result<Arc<Shards>> {
         let root = dir.join(SHARDS);
-        let _ = std::fs::remove_dir_all(&root);
         crate::fsutil::private_dir(&root)?;
         let live_workers=super::worker::LiveWorkers::new(node.clone())?;
         Ok(Arc::new(Shards { node, live_workers, root, stop, jobs: Mutex::new(BTreeMap::new()), refused: Mutex::new(BTreeMap::new()) }))
@@ -144,7 +152,7 @@ impl Shards {
         }
         match op {
             "shard_caps" => only(req, &[]).and_then(|()| self.caps(node, fp)),
-            "shard_put" => only(req, &["id", "offset", "data"]).and_then(|()| self.put(node, fp, req)),
+            "shard_put" => only(req, &["id", "offset", "data"]).and_then(|()| self.put(fp, req)),
             "shard_start" => self.start(node, fp, req),
             "shard_status" => only(req, &["id"]).and_then(|()| self.status(fp, req)),
             "shard_cancel" => only(req, &["id"]).and_then(|()| self.cancel(fp, req)),
@@ -152,56 +160,43 @@ impl Shards {
         }
     }
 
-    /// A member that is not on the allowed list asks nothing but `shard_caps`; the refusal is on the pool board,
+    /// A device this one does not take tests from asks nothing but `shard_caps` (`Consent::reaches`); the refusal is on the pool board,
     /// at most once a minute for each device.
     fn allowed(&self, node: &mut Node, fp: &str, op: &str) -> Result<()> {
-        let consent = consent::load(&node.dir).unwrap_or_default();
-        if consent.allowed.iter().any(|a| a == fp) {
+        let consent = consent::load_or_off(&node.dir);
+        let member = consent.reaches(node, fp);
+        if member {
             return Ok(());
         }
         let due = lock(&self.refused)?.get(fp).is_none_or(|at| at.elapsed() > Duration::from_secs(60));
         if due {
             lock(&self.refused)?.insert(fp.into(), Instant::now());
             let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
-            node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not on the allowed list", &fp[..8]))?;
+            node.record_event("shard_refused", fp, &format!("{op} from {name} {}: not taken here ({})", &fp[..8], consent.mode.word()))?;
         }
-        if !consent.enabled {
-            return Err(Error::Denied("test shards are off on this device; its person turns them on".into()));
-        }
-        Err(Error::Denied("this device does not take tests from you; its person allows a device with `python -m poolhouse.testfarm.consent allow DEVICE`".into()))
+        Err(Error::Denied(not_taken(&consent)))
     }
 
     fn caps(&self, node: &Node, fp: &str) -> Result<Value> {
-        let consent = consent::load(&node.dir).unwrap_or_default();
+        let consent = consent::load_or_off(&node.dir);
         let mut reason = String::new();
         let mut python = Value::Null;
-        let allowed = consent.allowed.iter().any(|a| a == fp);
-        if !consent.enabled {
-            reason = "test shards are off on this device; its person turns them on (python -m poolhouse.testfarm.consent on)".into();
-        } else if !allowed {
-            reason = "this device does not take tests from you; its person allows you with `python -m poolhouse.testfarm.consent allow DEVICE`".into();
+        let allowed = consent.reaches(node, fp);
+        if !allowed {
+            reason = not_taken(&consent);
         } else {
-            match runtime::python_version(&consent.python) {
+            match node.shard_places.usable().and_then(|()| runtime::python_version(&node.shard_places.python)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
         }
-        let running = lock(&self.jobs)?.values().filter(|j| j.phase == Phase::Running).count();
+        let running = lock(&self.jobs)?.values().filter(|j| matches!(j.phase, Phase::Running | Phase::Unresolved)).count();
         let name = node.members.get(&node.cert.fingerprint()).map(|d| d.name.clone()).unwrap_or_default();
         Ok(json!({"accepts": reason.is_empty(), "reason": reason, "platform": runtime::platform(), "python": python, "name": name, "allowed": allowed,
                   "fingerprint": node.cert.fingerprint(), "active": running, "most_active": MOST_RUNNING, "free": MOST_RUNNING.saturating_sub(running)}))
     }
 
-    fn enabled(&self, node: &Node) -> Result<Consent> {
-        let consent = consent::load(&node.dir)?;
-        if !consent.enabled {
-            return Err(Error::Denied("test shards are off on this device; its person turns them on".into()));
-        }
-        Ok(consent)
-    }
-
-    fn put(&self, node: &Node, fp: &str, req: &Value) -> Result<Value> {
-        self.enabled(node)?;
+    fn put(&self, fp: &str, req: &Value) -> Result<Value> {
         let id = field(req, "id")?;
         let offset = req.get("offset").and_then(Value::as_u64).ok_or_else(|| Error::Invalid("offset is a whole number".into()))?;
         let data = unhex(field(req, "data")?).filter(|d| !d.is_empty() && d.len() <= CHUNK).ok_or_else(|| Error::Invalid(format!("data is 1 to {CHUNK} bytes of hex")))?;
@@ -250,13 +245,14 @@ impl Shards {
     }
 
     fn start(self: &Arc<Shards>, node: &mut Node, fp: &str, req: &Value) -> Result<Value> {
-        let consent = self.enabled(node)?;
+        let places = node.shard_places.clone();
+        places.usable()?;
         let spec = spec::parse(req)?;
-        let version = runtime::python_version(&consent.python)?;
+        let version = runtime::python_version(&places.python)?;
         let by = label(req);
         let dir = {
             let mut jobs = lock(&self.jobs)?;
-            if jobs.values().filter(|j| j.phase == Phase::Running).count() >= MOST_RUNNING {
+            if jobs.values().filter(|j| matches!(j.phase, Phase::Running | Phase::Unresolved)).count() >= MOST_RUNNING {
                 return Err(crate::limits::refuse("as many shards as may run are already running here", MOST_RUNNING, "MOST_RUNNING", "shard/host.rs"));
             }
             let job = jobs.get_mut(&spec.id).filter(|j| j.owner == fp).ok_or_else(unknown)?;
@@ -271,7 +267,7 @@ impl Shards {
             job.dir.clone()
         };
         // The watcher is started before what it watches, so a device with no thread for it starts no shard.
-        let (hand, handed) = std::sync::mpsc::channel::<(std::process::Child, String, String)>();
+        let (hand, handed) = std::sync::mpsc::channel::<(proc::OwnedExecutor, String, String)>();
         let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
         std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
             if let Ok((child, owner, lease)) = handed.recv() {
@@ -279,7 +275,7 @@ impl Shards {
             }
         })?;
         let lease = self.take_slots(node, &spec)?;
-        let child = match launch(&consent, &spec, &dir) {
+        let child = match launch(&places, &spec, &dir) {
             Ok(c) => c,
             Err(e) => {
                 self.give_back(node, &lease);
@@ -325,56 +321,56 @@ impl Shards {
         }
     }
 
-    fn watch(&self, id: &str, (mut child, owner): (std::process::Child, String), lease: &str, allowed_s: u64) {
+    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64) {
         let mut ticks = 0u32;
-        let pid = child.id();
         let deadline = Instant::now() + Duration::from_secs(allowed_s);
         let mut asked: Option<Instant> = None;
         let mut cancelled = false;
         let code = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
-                Ok(None) => {}
-                Err(_) => break None,
+                Ok(None) | Err(_) => {}
             }
             ticks += 1;
             cancelled = cancelled || (ticks % 10 == 0 && !self.still_allowed(&owner)) || self.stop.load(Ordering::SeqCst) || lock(&self.jobs).map_or(true, |j| j.get(id).is_none_or(|x| x.cancel));
             if cancelled || Instant::now() > deadline {
+                cancelled = true;
                 match asked {
                     None => {
-                        proc::terminate(pid);
+                        let _ = child.cancel();
                         asked = Some(Instant::now());
                     }
-                    Some(at) if at.elapsed() > KILL_AFTER => proc::kill_group(pid),
                     Some(_) => {}
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        proc::kill_group(pid);
-        let _ = child.wait();
         self.finish(id, code, cancelled, lease);
     }
 
     fn finish(&self, id: &str, code: Option<i32>, cancelled: bool, lease: &str) {
-        let dir = self.root.join(id);
-        let (phase, result, error) = outcome(&dir, code, cancelled);
-        let _ = std::fs::remove_file(dir.join("tree.tgz"));
-        let owner = lock(&self.jobs).ok().and_then(|mut jobs| jobs.get_mut(id).map(|j| {
-            (j.phase, j.result, j.error) = (phase, result, error.clone());
-            j.owner.clone()
-        })).unwrap_or_default();
+        let Some((phase, owner, dir)) = lock(&self.jobs).ok().and_then(|mut jobs| {
+            jobs.get_mut(id).map(|job| {
+                let (phase, result, error) = outcome(&job.dir, code, cancelled || job.cancel);
+                job.phase = phase;
+                job.result = result;
+                job.error = error;
+                (phase, job.owner.clone(), job.dir.clone())
+            })
+        }) else { return };
+        if phase != Phase::Unresolved { let _ = std::fs::remove_file(dir.join("tree.tgz")); }
         if let Ok(mut node) = self.node.lock() {
-            self.give_back(&mut node, lease);
+            if phase != Phase::Unresolved { self.give_back(&mut node, lease); }
             let who = node.members.get(&owner).map(|d| d.name.clone()).unwrap_or_default();
             let _ = node.record_event("shard_done", id, &format!("{} for {who}: exit {}", phase.word(), code.map_or(-1, i64::from)));
         }
     }
 
-    /// Whether the sender of a running shard is still on the allowed list (taking it off ends its runs).
+    /// Whether this device still takes the tests of the sender of a running shard: turning shards off, or the sender leaving or being put out of the
+    /// pool, ends its runs.
     fn still_allowed(&self, owner: &str) -> bool {
-        let dir = self.root.parent().map(Path::to_path_buf).unwrap_or_default();
-        consent::load(&dir).is_ok_and(|c| c.allowed.iter().any(|a| a == owner))
+        let Ok(node) = self.node.lock() else { return false };
+        consent::load_or_off(&node.dir).reaches(&node, owner)
     }
 
     fn status(&self, fp: &str, req: &Value) -> Result<Value> {
@@ -413,7 +409,7 @@ impl Shards {
 /// How a finished executor ended: its result when it wrote one that fits, else why it did not.
 fn outcome(dir: &Path, code: Option<i32>, cancelled: bool) -> (Phase, Option<Value>, String) {
     if cancelled {
-        return (Phase::Cancelled, None, "cancelled by the sender or because the node stopped".into());
+        return (Phase::Unresolved, None, "cancellation requested; descendant custody is unconfirmed".into());
     }
     match runtime::read_result(dir) {
         Ok(Some(result)) => (Phase::Done, Some(result), String::new()),
@@ -422,19 +418,18 @@ fn outcome(dir: &Path, code: Option<i32>, cancelled: bool) -> (Phase, Option<Val
     }
 }
 
-/// Start the executor in a group of its own: this device's python and checkout, the job's folder.
-fn launch(consent: &Consent, spec: &Spec, dir: &Path) -> Result<std::process::Child> {
+/// Start the executor with a private cancellation channel.
+fn launch(places: &Places, spec: &Spec, dir: &Path) -> Result<proc::OwnedExecutor> {
     let job = json!({"id": spec.id, "tree_sha256": spec.tree_sha256, "tier": spec.tier, "files": spec.files, "timeout_s": spec.timeout_s});
     std::fs::write(dir.join("spec.json"), serde_json::to_vec(&job)?)?;
     let log = crate::sys::private_file(OpenOptions::new().create(true).write(true).truncate(true)).open(dir.join("executor.log"))?;
-    let mut cmd = Command::new(&consent.python);
-    cmd.args(["-E", "-c", BOOT]).arg(Path::new(&consent.repo).join("src")).arg(dir)
-        .current_dir(dir).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    let mut cmd = Command::new(&places.python);
+    cmd.args(["-E", "-c", BOOT]).arg(Path::new(&places.repo).join("src")).arg(dir)
+        .current_dir(dir).stdout(log.try_clone()?).stderr(log);
     for name in DROPPED {
         cmd.env_remove(name);
     }
-    proc::group_command(&mut cmd);
-    cmd.spawn().map_err(|e| Error::Invalid(format!("python {} did not start: {e}", consent.python)))
+    proc::OwnedExecutor::spawn(&mut cmd).map_err(|e| Error::Invalid(format!("python {} did not start: {e}", places.python)))
 }
 
 /// A `Map` of the fields of ``req`` that a local caller may pass on (everything but `op` and `by`).
@@ -442,5 +437,59 @@ pub fn passable(args: &Map<String, Value>) -> Result<()> {
     match args.keys().find(|k| matches!(k.as_str(), "op" | "by")) {
         Some(k) => Err(Error::Denied(format!("`{k}` is not an argument: the node says which device and session ask"))),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod custody_tests {
+    use super::*;
+
+    #[test]
+    fn cancelled_executor_is_not_reported_as_confirmed_stopped() {
+        let temp = tempfile::tempdir().unwrap();
+        let (phase, _, _) = outcome(temp.path(), Some(0), true);
+        assert_eq!(phase, Phase::Unresolved);
+    }
+
+    #[test]
+    fn cancelled_run_retains_lease_and_artifact_until_custody_is_resolved() {
+        use crate::lease::table::Foreign;
+        let temp = tempfile::tempdir().unwrap();
+        let node = Arc::new(Mutex::new(Node::open(temp.path()).unwrap()));
+        let host = Shards::new(node.clone(), temp.path(), Arc::new(AtomicBool::new(false))).unwrap();
+        let id = "a".repeat(32);
+        let dir = host.root.join(&id);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("tree.tgz"), b"retained work").unwrap();
+        let lease = "shard-fixture-lease";
+        {
+            let mut node = node.lock().unwrap();
+            node.leases.clock = Box::new(|| 1000);
+            let request = Request { board: POOL_BOARD.into(), name: "shard-aaaaaaaa".into(),
+                resources: vec![Resource::CpuSlots { device: LOCAL.into(), count: 1 }],
+                class: Class::Interactive, estimate_s: None, ttl_s: Some(60), pid: 0,
+                remote: true, local: true, wait: true, tag: String::new(), quiet: false };
+            node.leases.enqueue(1000, &request, (lease.into(), 0)).unwrap();
+            node.leases.tick(&Foreign::new()).unwrap();
+            assert_eq!(node.leases.table.find(lease).unwrap().state, State::Held);
+        }
+        host.jobs.lock().unwrap().insert(id.clone(), Job { owner: String::new(), phase: Phase::Running,
+            dir: dir.clone(), got: 0, hasher: Sha256::new(), cancel: true, touched: Instant::now(),
+            result: None, error: String::new(), created_ms: 0 });
+        host.finish(&id, Some(0), false, lease);
+        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Unresolved);
+        assert_eq!(node.lock().unwrap().leases.table.find(lease).unwrap().state, State::Held);
+        assert_eq!(std::fs::read(dir.join("tree.tgz")).unwrap(), b"retained work");
+    }
+
+    #[test]
+    fn restart_preserves_existing_shard_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = temp.path().join("shards").join("previous");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("output.log"), b"unfinished work").unwrap();
+        let node = Arc::new(Mutex::new(Node::open(temp.path()).unwrap()));
+        let _host = Shards::new(node, temp.path(), Arc::new(AtomicBool::new(false))).unwrap();
+        assert_eq!(std::fs::read(old.join("output.log")).unwrap(), b"unfinished work");
     }
 }

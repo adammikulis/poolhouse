@@ -104,6 +104,12 @@ fn set_build(node: &mut poolhouse_node::node::Node, args: &[String]) -> Result<(
     Ok(())
 }
 
+/// The interpreter and checkout chosen by the process starting this node for received tests.
+fn set_shard_places(node: &mut poolhouse_node::node::Node, args: &[String]) {
+    let word = |name: &str| flag(args, name).map(|v| v.chars().take(500).collect::<String>()).unwrap_or_default();
+    node.shard_places = poolhouse_node::shard::consent::Places { python: word("--shard-python"), repo: word("--shard-repo") };
+}
+
 /// Where the node listens for phones: `--phone ADDR`, else the address `phone.json` in the state directory holds (a person's command
 /// writes it); None when neither names one.
 fn phone_listen(state: &Path, args: &[String]) -> Result<Option<SocketAddr>, String> {
@@ -181,6 +187,7 @@ fn run(state: &Path, args: &[String]) -> Result<(), String> {
     let mut server = Server::bind_with(state, supplied_key(args)?.as_ref()).map_err(|e| e.to_string())?;
     let shared = server.node();
     set_build(&mut *shared.lock().map_err(|e| e.to_string())?, args)?;
+    set_shard_places(&mut *shared.lock().map_err(|e| e.to_string())?, args);
     if let Some(listen) = phone {
         shared.lock().map_err(|e| e.to_string())?.pusher = Box::new(poolhouse_node::phone::push::Web::start(state));
         poolhouse_node::phone::http::start(shared.clone(), listen).map_err(|e| e.to_string())?;

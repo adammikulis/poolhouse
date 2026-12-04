@@ -53,7 +53,7 @@ class ScriptedNode:
             self.sessions[(board, params["session"])] = name
             return {"name": name, "token": f"token-of-{name}", "parent": "", "created": True}
         if method == "shard_consent":
-            return {"enabled": True, "allowed": [], "python": params.get("python", ""), "repo": params.get("repo", "")}
+            return {"mode": "on", "allowed": [], "python": params.get("python", ""), "repo": params.get("repo", "")}
         raise AssertionError(f"unscripted call {method}")
 
     def methods(self) -> list[str]:
@@ -104,8 +104,8 @@ def test_the_test_shard_commands_ask_for_the_device_session_not_a_project(harnes
     node = ScriptedNode(harness)
     monkeypatch.chdir(harness)
     monkeypatch.setattr(consent, "pool_devices", lambda: [])
-    held = consent.switch("on", python="/py", repo="/repo", client=node)
-    assert held["enabled"] is True and node.boards_of("register") == [place.DEVICE]
+    held = consent.switch("on", client=node)
+    assert held["mode"] == "on" and node.boards_of("register") == [place.DEVICE]
     shards = testfarm_client.Shards(board_session.device(node))
     assert shards.session.board == place.DEVICE
 

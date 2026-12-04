@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,16 +14,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import psutil
-
 from poolhouse.credentials import child_environment
-from poolhouse.platform import start_grouped, terminate_process_group
+from poolhouse.owned_process import start
 
-from . import shard_result, shard_tree
+from . import shard_box, shard_result, shard_tree
 
 GRACE_S = 30.0
 CUT_S = 2.0
-"""How long a cancelled run's output is waited for: a child it left behind may hold the pipe open, and the node ends it."""
+"""How long to wait for output after a cancelled run."""
 POLL_S = 1.0
 MOST_LOG = 64 << 20
 """The output a runner may write before it is cancelled: a runaway test must not fill the disk."""
@@ -51,7 +47,14 @@ def environment(base: Path) -> dict[str, str]:
     env = child_environment()
     for name in DROPPED:
         env.pop(name, None)
-    env.update({"POOLHOUSE_HOME": str(base / "home"), 
+    private_home = base / "home"
+    private_home.mkdir(parents=True, exist_ok=True)
+    for name in ("SSH_AUTH_SOCK", "GPG_AGENT_INFO", "HOMEDRIVE", "HOMEPATH"):
+        env.pop(name, None)
+    env.update({"POOLHOUSE_HOME": str(base / "state"), "HOME": str(private_home),
+                "USERPROFILE": str(private_home), "APPDATA": str(private_home), "LOCALAPPDATA": str(private_home),
+                "XDG_CONFIG_HOME": str(private_home), "XDG_CACHE_HOME": str(private_home),
+                "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
                 "PYTHONDONTWRITEBYTECODE": "1"})
     return env
 
@@ -61,47 +64,13 @@ def checkout(data: bytes, digest: str, tree: Path) -> None:
     shard_tree.unpack(data, digest, tree)
     quiet = ["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
     for step in ([*quiet, "init", "-q"], [*quiet, "add", "--all"], COMMIT):
-        subprocess.run(step, cwd=tree, check=True, capture_output=True, env=child_environment())
+        subprocess.run(step, cwd=tree, check=True, capture_output=True, env=environment(tree.parent))
 
 
 def cpu_seconds() -> float:
     """CPU seconds spent so far by this process's finished children."""
     times = os.times()
     return times.children_user + times.children_system
-
-
-def note(pid: int, seen: dict[int, psutil.Process]) -> None:
-    """Remember the processes below ``pid`` now, so that those it leaves behind can be ended."""
-    with contextlib.suppress(psutil.Error):
-        for child in psutil.Process(pid).children(recursive=True):
-            seen[child.pid] = child
-
-
-def end(seen: dict[int, psutil.Process]) -> None:
-    """End the remembered processes that still run."""
-    for child in seen.values():
-        with contextlib.suppress(psutil.Error, ValueError):
-            if child.is_running():
-                child.kill()
-
-
-def stop(proc: subprocess.Popen) -> None:
-    """Cancel a runner that overran: an interrupt first, so it cancels its job, then all of it.
-
-    The runner shares this process's group, which the node leads, so the node's own kill of that
-    group ends whatever this leaves behind."""
-    if sys.platform != "win32":
-        proc.send_signal(signal.SIGINT)
-        try:
-            proc.wait(GRACE_S)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-    try:
-        terminate_process_group(proc, force=True)
-    except OSError:
-        proc.kill()
-    proc.wait()
 
 
 def keep_output(pipe, out, flooded: threading.Event) -> None:
@@ -125,27 +94,30 @@ class Limit:
 
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
-    """Run ``argv``; its exit status, or 124 when the time limit or the output limit cancelled it, 130 when ``limit.cancel`` was set."""
+    """Run ``argv`` under an owned handle; return 124 on limit, 130 on cancellation."""
     flooded = threading.Event()
     with log.open("wb") as out:
-        proc = start_grouped(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL)
+        proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                     stdin=subprocess.DEVNULL)
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
-        code, seen = None, {}
-        while code is None:
-            try:
-                code = proc.wait(max(0.0, min(POLL_S, deadline - time.monotonic())))
-            except subprocess.TimeoutExpired:
-                note(proc.pid, seen)
+        code = None
+        try:
+            while code is None:
+                code = proc.poll()
+                if code is not None:
+                    break
                 if limit.cancel.is_set():
-                    stop(proc)
+                    proc.cancel()
                     code = 130
                 elif time.monotonic() >= deadline or flooded.is_set():
-                    stop(proc)
+                    proc.cancel()
                     code = 124
-        end(seen)
+                else:
+                    time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+        finally:
+            proc.close()
         reader.join(CUT_S if code in (124, 130) else GRACE_S)
         return 124 if flooded.is_set() else code
 
@@ -153,20 +125,31 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
 def run_shard(shard: dict, data: bytes, folder: Path,
               command: Callable[[Path, str, list[str], Path], list[str]] = shard_command,
               cancel: threading.Event | None = None) -> dict:
-    """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there."""
-    scratch = Path(tempfile.mkdtemp(prefix="shard-", dir=folder))
+    """Run ``shard`` in a scratch checkout and write ``result.json`` in ``folder``.
+
+    The checkout and home are in a temporary folder outside the node's state. The macOS fence limits what a test may access;
+    other platforms execute the invited member's code as this device's user. Results are read as regular files.
+    """
+    scratch = Path(tempfile.mkdtemp(prefix="poolhouse-shard-"))
+    log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()
-    tree, junit, log = scratch / "tree", scratch / "junit.xml", scratch / "output.log"
+    box, junit = None, scratch / "junit.xml"
     try:
+        box = shard_box.open_box(scratch)
+        root = box.root if box else scratch
+        tree, junit = root / "tree", root / "junit.xml"
         checkout(data, shard["tree_sha256"], tree)
-        code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
+        argv = command(tree, shard["tier"], shard["files"], junit)
+        code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
                        Limit(shard["timeout_s"], cancel or threading.Event()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
-                  "state": "failed"}
+        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
+        if box:
+            box.close()
         shutil.rmtree(scratch, ignore_errors=True)
+        log.unlink(missing_ok=True)
     (folder / RESULT).write_text(json.dumps(result))
     return result

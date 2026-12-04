@@ -1,44 +1,48 @@
-//! The executor's process group: start it as the leader of one, ask it to stop, kill all of it.
-//!
-//! The test runner and every worker it starts stay in the executor's group, so one kill ends the
-//! whole run. Unix signals the group; Windows asks `taskkill /T` for the tree.
+//! Retained executor and its cooperative cancellation channel.
 
-use std::process::Command;
+use std::io::{self, Write};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 
-#[cfg(unix)]
-pub fn group_command(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0);
+/// A shard executor and the control pipe connected to that executor.
+pub struct OwnedExecutor { child: Child, control: Option<ChildStdin> }
+impl OwnedExecutor {
+    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+        command.stdin(Stdio::piped());
+        let mut child = command.spawn()?;
+        let control = child.stdin.take().ok_or_else(|| io::Error::other("executor control unavailable"))?;
+        Ok(Self { child, control: Some(control) })
+    }
+    /// Request cancellation through the retained executor's pipe.
+    pub fn cancel(&mut self) -> io::Result<()> {
+        if let Some(mut control) = self.control.take() { control.write_all(b"cancel\n")?; }
+        Ok(())
+    }
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.child.try_wait() }
 }
 
-#[cfg(windows)]
-pub fn group_command(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-}
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
 
-/// Ask the executor (not its children) to stop: it interrupts its runner, then ends the group.
-#[cfg(unix)]
-pub fn terminate(pid: u32) {
-    // SAFETY: kill(2) with a pid this node started and a signal number; it touches no memory.
-    unsafe { libc::kill(pid as i32, libc::SIGTERM) };
-}
-
-#[cfg(windows)]
-pub fn terminate(pid: u32) {
-    let _ = Command::new("taskkill").args(["/PID", &pid.to_string()]).output();
-}
-
-/// End the executor, its runner and everything they started.
-#[cfg(unix)]
-pub fn kill_group(pid: u32) {
-    // SAFETY: a negative pid names the process group the executor leads; no memory is touched.
-    unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
-}
-
-#[cfg(windows)]
-pub fn kill_group(pid: u32) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output();
+    #[test]
+    fn cancellation_uses_the_owned_control_channel_and_leaves_a_bystander_alive() {
+        let mut bystander = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "IFS= read -r line; test \"$line\" = cancel"]).stdin(Stdio::piped());
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        run.cancel().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = run.try_wait().unwrap() { break status; }
+            assert!(Instant::now() < deadline, "owned executor did not observe cancellation");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let alive = bystander.try_wait().unwrap().is_none();
+        bystander.kill().unwrap();
+        bystander.wait().unwrap();
+        assert!(status.success());
+        assert!(alive, "an unrelated process was signalled");
+    }
 }
