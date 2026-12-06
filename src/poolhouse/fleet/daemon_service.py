@@ -30,7 +30,7 @@ from .autostart_backends import Backend, backend_for, run
 from .autostart_manifest import DAEMON_PORT, ROLE_INFO
 from .runtime_paths import default_root
 
-__all__ = ["Service", "Timing", "hand_back", "started_by_unit", "unit_for"]
+__all__ = ["Replaced", "Service", "Timing", "hand_back", "started_by_unit", "unit_for"]
 
 ROLE = "pool-daemon"
 UNIT_PLATFORMS = ("darwin", "win32")
@@ -81,36 +81,66 @@ class Service:
         return row[6] == TASK_RUNNING if len(row) > 6 else None
 
 
-def started_by_unit(launch: list[str] | None) -> bool:
-    """Whether the daemon that recorded this launch command (`daemon_control.launch_of`) was started by the unit: its launcher and its
-    port and nothing else, which is all the unit passes."""
-    return (isinstance(launch, list) and len(launch) >= 2 and all(isinstance(word, str) for word in launch)
-            and launch[-1] == f"--port={DAEMON_PORT}" and "-m" not in launch
-            and re.split(r"[\\/]", launch[-2])[-1].removesuffix(".exe") == ROLE_INFO[ROLE]["launcher"])
+class Replaced(NamedTuple):
+    """The daemon about to be replaced, as far as it can be told: where it runs, how it recorded that it was started (``launch``,
+    `daemon_control.launch_of`; None when no record can be read, as on Windows, where the daemon is in WSL), and ``flags``, what the
+    replacement would be started with (given only where there is no record to read)."""
+
+    port: int
+    root: Path
+    launch: list[str] | None
+    flags: list[str] | None = None
 
 
-def _label(chosen: str) -> str | None:
-    """The label of the unit this home's install ledger names for the daemon on ``chosen``; None for a ledger that names none, or that
-    is not what `autostart apply` writes (a malformed ledger owns nothing: it is never a reason to stop a replacement)."""
+def _program(word: str) -> str:
+    return re.split(r"[\\/]", word)[-1].removesuffix(".exe")
+
+
+def started_by_unit(replaced: Replaced, argv: list[str]) -> bool:
+    """Whether the daemon was started by the unit whose recorded ``argv`` (its launcher, then its options: the port, and any `--slots`,
+    `--label` or `--report`) is given: its recorded launch is that launcher and exactly those options, which the launcher runs as
+    `python -I -c "...from poolhouse.cli.daemon import main..." <options>`, or the launcher itself. A daemon started by hand (a module
+    run, other options) is not: the unit would start it with options it never had. Where there is no record (Windows), the options
+    the replacement is to start with must be the unit's."""
+    wanted = argv[1:]
+    launch = replaced.launch
+    if launch is None:
+        return replaced.flags is not None and sorted(replaced.flags) == sorted(wanted)
+    if not isinstance(launch, list) or not all(isinstance(word, str) for word in launch):
+        return False
+    if "-c" in launch:
+        i = launch.index("-c")
+        code = f"import sys;sys.argv[0]={ROLE_INFO[ROLE]['launcher']!r};from poolhouse.cli.daemon import main;sys.exit(main())"
+        return launch[i + 1:i + 2] == [code] and launch[i + 2:] == wanted and "-m" not in launch[:i]
+    n = len(argv)
+    return len(launch) >= n and _program(launch[-n]) == _program(argv[0]) and launch[-n + 1:] == wanted and "-m" not in launch[:-n]
+
+
+def _unit(chosen: str) -> tuple[str, list[str]] | None:
+    """The label and recorded argv of the unit this home's install ledger names for the daemon on ``chosen``; None for a ledger that
+    names none, or that is not what `autostart apply` writes (a malformed ledger owns nothing: it is never a reason to stop a
+    replacement)."""
     try:
         row = autostart_ledger.read()["installed"].get(ROLE)
-        label = ROLE_INFO[ROLE]["label"]
-        return label if row["scope"] == "user" and row["platform"] == chosen and row["role"]["label"] == label else None
+        label, argv = ROLE_INFO[ROLE]["label"], list(row["role"]["argv"])
+        named = row["scope"] == "user" and row["platform"] == chosen and row["role"]["label"] == label
+        listed = len(argv) >= 2 and all(isinstance(word, str) for word in argv) and f"--port={DAEMON_PORT}" in argv
+        return (label, argv) if named and listed else None
     except (AttributeError, KeyError, TypeError, ValueError, OSError):  # whatever shape the file has, it names no unit
         return None
 
 
-def unit_for(port: int, root: Path, launch: list[str] | None, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
-    """The unit this home installed to start the daemon of ``root`` on ``port``, when it is loaded and started the daemon that recorded
-    ``launch``; None for a daemon the unit does not start (another port or state root, one started by hand, a machine or home with no
-    login install). Asked before the daemon is told to stop, so a refusal leaves nothing half done."""
+def unit_for(replaced: Replaced, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
+    """The unit this home installed to start the daemon ``replaced``, when it is loaded and started that daemon; None for a daemon the
+    unit does not start (another port or state root, one started by hand, a machine or home with no login install). Asked before the
+    daemon is told to stop, so a refusal leaves nothing half done."""
     chosen = platform or sys.platform
-    if chosen not in UNIT_PLATFORMS or port != DAEMON_PORT or root.resolve() != default_root().resolve() or not started_by_unit(launch):
+    if chosen not in UNIT_PLATFORMS or replaced.port != DAEMON_PORT or replaced.root.resolve() != default_root().resolve():
         return None
-    if (label := _label(chosen)) is None:
+    if (unit := _unit(chosen)) is None or not started_by_unit(replaced, unit[1]):
         return None
     backend = backend_for(chosen, "user", runner or run)
-    return Service(backend, label) if backend.runner(backend.unit_probe(label))[0] == 0 else None
+    return Service(backend, unit[0]) if backend.runner(backend.unit_probe(unit[0]))[0] == 0 else None
 
 
 def hand_back(service: Service, probe: Callable[[], dict | None]) -> dict | None:

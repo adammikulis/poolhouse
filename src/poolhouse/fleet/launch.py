@@ -20,7 +20,7 @@ from poolhouse.log import say, warn
 
 from . import launch_health, launch_open, wsl_network, wsl_registration, wsl_startup
 from .daemon_control import ControlError, launch_of, request_replacement
-from .daemon_service import Service, hand_back, unit_for
+from .daemon_service import Replaced, Service, hand_back, unit_for
 from .handover import claim, finish
 from .onboard.lan import can_bind, primary_ip
 from .runtime_paths import default_root
@@ -192,7 +192,8 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
     None comes back, for the caller to start it. Elsewhere the successor is started and proved here (`handover`), so the exit status
     says whether a daemon answers."""
     previous = launch_of(_root(rest), known.port)
-    service = unit_for(known.port, _root(rest), previous)  # before the daemon is told to stop: a refusal then leaves nothing half done
+    flags = [f"--port={known.port}", *rest] if sys.platform == "win32" else None  # no record to read: the daemon is in WSL
+    service = unit_for(Replaced(known.port, _root(rest), previous, flags))  # before the daemon is told to stop: a refusal leaves nothing half done
     try:
         if sys.platform == "win32":
             replace_running(rest, known.port, running, expected, restart="preserve")
@@ -214,13 +215,18 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
 
 
 def _handed_back(service: Service | None, port: int) -> int | None:
-    """On Windows, an exit status when the logon task started the daemon that replaced the stopped one; None when the caller starts it."""
+    """On Windows, an exit status when the logon task started the daemon that replaced the stopped one; None when the caller starts it:
+    there is no task, the task refused, or it started the daemon and the daemon ended again, each time, without answering (a task that
+    cannot run it is no reason to leave nothing: this launcher, which has the daemon's arguments, is the one that starts it)."""
     if service is None:
         return None
     try:
         health = hand_back(service, lambda: _health(port))
     except spawned.StartFailed as exc:
         warn(str(exc))
+        if exc.kind == "exited":
+            warn("starting the daemon from here")
+            return None
         return 1
     if health is None:
         warn(f"{service.label} did not start the daemon; starting it from here")
