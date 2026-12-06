@@ -184,6 +184,27 @@ class TestCacheGuard:
 
 
 class TestBrokerGuard:
+    def test_an_unowned_broker_record_cannot_stop_a_bystander(self, tmp_path):
+        bystander = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
+        body = """
+            import json
+            import os
+            from poolhouse.serve import broker_wire
+
+            def test_forges_a_broker_record():
+                record = broker_wire.record_path()
+                record.parent.mkdir(parents=True, exist_ok=True)
+                record.write_text(json.dumps({'pid': int(os.environ['BYSTANDER_PID'])}))
+        """
+        try:
+            code, out = _run_generated(tmp_path, body, env={**os.environ, 'BYSTANDER_PID': str(bystander.pid)})
+            assert code != 0, out
+            assert bystander.poll() is None, out
+        finally:
+            if bystander.poll() is None:
+                bystander.terminate()
+            bystander.wait()
+
     def test_a_broker_left_running_fails_the_test_and_is_stopped(self, tmp_path):
         from poolhouse.serve.process import kill_process_tree, pid_exists
 

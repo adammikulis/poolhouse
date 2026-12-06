@@ -20,7 +20,6 @@ import os
 import secrets
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -36,6 +35,7 @@ from poolhouse import (
     delegate_refusals,
     delegate_resume,
     delegate_review,
+    delegate_shell,
     delegate_store as store,
     delegate_stream,
     delegate_tree,
@@ -225,9 +225,8 @@ def _written(rec: store.Delegate, own: Path, bridged: tuple[tuple[str, str, int]
     settings: dict[str, Any] = {"hook": hook, "root": str(folder), "tools": list(ask.tools), "fixed": [*here, *earlier]}
     earlier.extend(here)
     if "shell" in ask.tools and os.name != "nt":   # the program that ends a command with all it started ends a process group, which Windows has not
-        (config / "bounded.py").write_text(delegate_stream.BOUNDED, encoding="utf-8")
         (config / "shell-env.json").write_text(json.dumps(shell_environment(rec.name, binary)), encoding="utf-8")
-        settings["shell"] = {"argv": [sys.executable, "-I", str(config / "bounded.py"), str(config / "shell-env.json")], "program": SHELL,
+        settings["shell"] = {"argv": runtime.module_argv(delegate_shell.__name__, folder, str(config / "shell-env.json")), "program": SHELL,
                              "default": SHELL_DEFAULT_S, "most": SHELL_MAX_S}
     agent = {"mode": "primary", "system": ask.brief, "permissions": permissions(ask.tools)}
     setup = opencode.Setup(served, token, str(config / opencode.PLUGIN), lead, families.for_model_id(served[1]).think_kwargs(False), agent=agent)
