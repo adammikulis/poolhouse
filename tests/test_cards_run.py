@@ -691,6 +691,7 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
     ended("run-1")
     kind, _text = cards_run.watch(root, computer.host())
     assert kind == "settled" and states(root)["junk-card"] == "review" and cards_run.watch(root, computer.host()) is None
+    assert cards_ledger.read(root)["ran"] == {"at": computer.host().clock(), "card": "junk-card", "state": "review"}, "the check of local compute reads it"
 
 
 def test_a_card_added_or_changed_since_the_release_waits_for_the_next_one(root):

@@ -941,6 +941,16 @@ Owner's standing choices; do not ask again.
 
 Detail for each, with the reasons: docs/agent-rules.md, "Models".
 
+### Local compute works on this repository
+
+Owner's standing order (2026-12-06): "we should be using my local compute constantly to improve our code". It is carried out by code, not by anyone remembering it.
+
+- The owner's local compute, the card model (`poolhouse.cards_run.CARD_MODEL`), works on this repository's code constantly through the job queue: `docs/cards`, run by `poolhouse-agent cards run`, whose runner survives the end of every session and a reboot.
+- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes cards from HANDOFF.md before the queue runs low, and releases it.
+- A local job ends on a branch for a lead's review. A lead never lands local work unreviewed.
+- A lead keeps the model loaded and fed, and reports its state (loaded, working, held, or why not) without being asked. The owner is never the one to ask whether the model is up.
+- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when cards are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no card has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
+
 ### Driving a browser
 
 A headed browser opens where `POOLHOUSE_WINDOW_POSITION` says (`X,Y`; set in `.claude/settings.json`);
