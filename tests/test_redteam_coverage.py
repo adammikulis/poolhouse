@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
+import subprocess
 import sys
 from functools import cache
 from pathlib import Path
@@ -22,6 +24,40 @@ def coverage():
     sys.modules["redteam_coverage"] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_tool_inventory_uses_no_account_memory_or_keystore(tmp_path, monkeypatch):
+    from poolhouse import keystore
+    from poolhouse.memory import Memory
+
+    account = tmp_path / "account"
+    monkeypatch.setenv("POOLHOUSE_HOME", str(account))
+    monkeypatch.setenv("POOLHOUSE_CACHE", str(account / "cache"))
+    monkeypatch.setattr(keystore, "default", lambda: pytest.fail("inventory opened the OS keystore"))
+    original = Memory.open.__func__
+
+    def open_isolated(cls, **kwargs):
+        assert kwargs.get("user_path") is not None
+        assert kwargs.get("project_path") is not None
+        assert kwargs.get("setup") is not None and kwargs["setup"].keys is not None
+        return original(cls, **kwargs)
+
+    monkeypatch.setattr(Memory, "open", classmethod(open_isolated))
+    found = {}
+    coverage().find_tools(found)
+    assert any(key.startswith("chat-tool:") for key in found)
+    assert not account.exists()
+
+
+def test_tool_inventory_subprocess_leaves_inherited_state_untouched(tmp_path):
+    account = tmp_path / "account"
+    env = {**os.environ, "HOME": str(tmp_path), "POOLHOUSE_HOME": str(account), "POOLHOUSE_CACHE": str(account / "cache"),
+           "POOLHOUSE_MEMORY_PROFILE": "not a valid profile"}
+    code = ("import sys; sys.path.insert(0, 'scripts'); import redteam_coverage as c; "
+            "found = {}; c.find_tools(found); assert any(k.startswith('chat-tool:') for k in found)")
+    result = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 0, result.stderr
+    assert not account.exists()
 
 
 def test_class_method_references_match_the_exact_ast_class(tmp_path, monkeypatch):

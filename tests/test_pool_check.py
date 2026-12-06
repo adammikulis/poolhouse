@@ -7,9 +7,11 @@ too (Docker Desktop, or any Docker). Neither is in a default tier: they are slow
 from __future__ import annotations
 
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pool_check import dock, rig
@@ -26,6 +28,32 @@ pytest_plugins = ("node_kit",)  # the node_binary fixture the slow tests use
 
 def run_script(*argv: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SCRIPT), *argv], capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def test_pool_check_uses_temporary_state_even_when_roots_are_inherited(tmp_path, monkeypatch):
+    seen = {}
+    account = tmp_path / "account"
+    monkeypatch.setenv("POOLHOUSE_HOME", str(account))
+    monkeypatch.setenv("POOLHOUSE_CACHE", str(account / "cache"))
+    monkeypatch.setenv("POOLHOUSE_JOBS_HOME", str(account / "jobs"))
+    monkeypatch.setenv("POOLHOUSE_TRAIN_HOME", str(account / "train"))
+
+    def check():
+        seen.update(os.environ)
+        return 0
+
+    monkeypatch.setattr(rig, "main", check)
+    original = dict(os.environ)
+    with patch.dict(os.environ, clear=True), pytest.raises(SystemExit) as result:
+        os.environ.update(original)
+        runpy.run_path(str(SCRIPT), run_name="__main__")
+    assert dict(os.environ) == original
+    assert result.value.code == 0
+    scratch = Path(seen["POOLHOUSE_HOME"])
+    assert scratch != account and Path(seen["POOLHOUSE_CACHE"]).is_relative_to(scratch)
+    assert "POOLHOUSE_JOBS_HOME" not in seen
+    assert "POOLHOUSE_TRAIN_HOME" not in seen
+    assert not scratch.exists() and not account.exists()
 
 
 def test_a_step_that_fails_is_reported_with_its_own_output_and_one_that_cannot_run_says_why():
