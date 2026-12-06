@@ -22,7 +22,7 @@ fn sample(addr: &str) -> (Beacon, ed25519_dalek::SigningKey) {
 }
 
 fn cfg_with(beacon: poolhouse_node::beacon::BeaconConfig) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon), sync_every: None, project: None, loopback_is_segment: true }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon), sync_every: None, project: None, loopback_is_segment: true, spare_ports: Vec::new() }
 }
 
 #[test]

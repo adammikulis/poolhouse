@@ -5,7 +5,9 @@
 //! the beacon on, `--beacon-send ADDR` (repeatable) says where to send it (the multicast
 //! group in production, a peer in tests), `--advertise IP` the address it carries,
 //! `--allow-loopback` lets a test advertise loopback. A node on a network swaps pool records and boards with its members every
-//! 20 seconds (`net::SYNC_EVERY`); `--sync-ms N` sets another interval.
+//! 20 seconds (`net::SYNC_EVERY`); `--sync-ms N` sets another interval. When another program holds the port `--lan` names, the node takes
+//! a spare one (7460 to 7469; `--spare-port N`, repeatable, names others for `--listen`). A network or phone listener that cannot start
+//! is reported (`node.log`, and `pool_status` `listen_error` for the network) and the node still serves this device's own programs.
 //!
 //! Nobody is asked for the first person key or the first phone (`poolhouse_node::presence`): there is no option that makes the node
 //! put a question to a person.
@@ -33,6 +35,8 @@ use serde_json::json;
 /// What `--lan` stands for: listen on every interface and beacon to the multicast group.
 const LAN_LISTEN: &str = "0.0.0.0:7447";
 const LAN_BEACON_PORT: u16 = 7448;
+/// Where `--lan` listens when another program holds `LAN_LISTEN`'s port. `node_join.SPARE_PORTS` names the same ones.
+const LAN_SPARE_PORTS: std::ops::RangeInclusive<u16> = 7460..=7469;
 
 fn state_dir(args: &[String]) -> PathBuf {
     match flag(args, "--state") {
@@ -85,7 +89,13 @@ fn net_config(args: &[String]) -> Result<Option<NetConfig>, String> {
     let sync_every = flag(args, "--sync-ms").map(|n| n.parse::<u64>().map(Duration::from_millis).map_err(|e| e.to_string())).transpose()?.or(Some(SYNC_EVERY));
     let project = if beacon.is_some() && !args.iter().any(|a| a == "--no-project") { project_key(args)? } else { None };
     let loopback_is_segment = args.iter().any(|a| a == "--allow-loopback");
-    Ok(Some(NetConfig { listen: addr(listen)?, beacon, sync_every, project, loopback_is_segment }))
+    let mut spare_ports = args.windows(2).filter(|w| w[0] == "--spare-port")
+        .map(|w| w[1].parse::<u16>().map_err(|e| format!("--spare-port {}: {e}", w[1]))).collect::<Result<Vec<_>, _>>()?;
+    // An address the caller named with `--listen` is the only one tried, unless `--spare-port` names others.
+    if flag(args, "--listen").is_none() {
+        spare_ports.extend(LAN_SPARE_PORTS);
+    }
+    Ok(Some(NetConfig { listen: addr(listen)?, beacon, sync_every, project, loopback_is_segment, spare_ports }))
 }
 
 /// The build this node advertises: `--build-id`, `--build-seq`, `--wire-version` and `--pinned` over the environment.
@@ -183,11 +193,18 @@ fn run(state: &Path, args: &[String]) -> Result<(), String> {
     set_build(&mut *shared.lock().map_err(|e| e.to_string())?, args)?;
     if let Some(listen) = phone {
         shared.lock().map_err(|e| e.to_string())?.pusher = Box::new(poolhouse_node::phone::push::Web::start(state));
-        poolhouse_node::phone::http::start(shared.clone(), listen).map_err(|e| e.to_string())?;
+        if let Err(e) = poolhouse_node::phone::http::start(shared.clone(), listen) {
+            eprintln!("poolhouse-node: no phone can connect, this device still serves its own programs: {listen}: {e}");
+        }
     }
     if let Some(config) = config {
-        let net = Net::start(server.node(), config).map_err(|e| e.to_string())?;
-        server = server.attach(net);
+        match Net::start(server.node(), config) {
+            Ok(net) => server = server.attach(net),
+            Err(e) => {
+                eprintln!("poolhouse-node: the network is off, this device still serves its own programs: {e}");
+                shared.lock().map_err(|e| e.to_string())?.facts.listen_error = e.to_string();
+            }
+        }
     }
     server.serve().map_err(|e| e.to_string())
 }
