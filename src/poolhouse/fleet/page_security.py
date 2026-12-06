@@ -8,14 +8,14 @@ remote image, font, frame, stylesheet, script or connection, no form posted anyw
 
 CONTENT_SECURITY_POLICY = "; ".join((
     "default-src 'none'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline' blob:",
+    "style-src 'self' 'unsafe-inline' blob:",
     "img-src 'self' data: blob:",
     "media-src 'self' data: blob:",
-    "font-src 'self' data:",
+    "font-src 'self' data: blob:",
     "connect-src 'self'",
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    "frame-src blob:",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

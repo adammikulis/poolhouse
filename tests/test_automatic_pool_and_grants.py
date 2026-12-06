@@ -14,7 +14,7 @@ from node_kit import PASSPHRASE
 from test_computer_key import KS
 
 from poolhouse import caller, keystore
-from poolhouse.board import founding, grants as board_grants
+from poolhouse.board import founding, grants as board_grants, session as board_session
 
 pytest_plugins = ["node_kit"]
 AGENT = {"CLAUDECODE": "1", "POOLHOUSE_SIGNING_PASSPHRASE": PASSPHRASE}
@@ -29,6 +29,9 @@ def test_an_agent_founds_a_pool_with_no_phone_no_prompt_and_no_terminal(workspac
     monkeypatch.setattr(keystore, "default", lambda: KS)
     assert caller.marked(), "an agent runs this process"
     assert workspace_node.client.call("pool_status")["governance"]["mode"] == "unfounded"
+    session = workspace_node.session(workspace_node.member("founder"))
+    monkeypatch.setattr(board_session, "device", lambda client=None, **kwargs: session)
+    monkeypatch.setattr(board_session, "connect", lambda **kwargs: session)
     made = founding.found_here(workspace_node.client, "home", "secure")
     assert (made.name, made.already) == ("home", False)
     gov = workspace_node.client.call("pool_status")["governance"]

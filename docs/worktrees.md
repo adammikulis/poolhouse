@@ -7,7 +7,7 @@ Code: `src/poolhouse/trees.py`, `gitstate.py`, `branches.py`, `leftovers.py`, `t
 
 | state | meaning |
 | --- | --- |
-| landed | clean, and every commit is in the development branch (origin's, else the local one): `git cherry` shows no patch the branch lacks and no merge commit is outside it |
+| landed | clean, and every commit is in the development branch history; equivalent patches alone do not establish this |
 | new | clean, and its branch (HEAD when detached) has no history beyond its creation: a tree nobody has committed in yet |
 | work | anything else: a commit development lacks, a changed or untracked file, an ignored file that is not rebuildable, an edit the index hides, a merge or rebase in progress, a tree git cannot read |
 
@@ -43,7 +43,7 @@ ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is 
 ## The tidy
 
 Nobody tidies by hand. `poolhouse.tidy` fetches origin, removes the trees that are due and deletes the branches
-development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local delegate,
+development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent task,
 a `gh pr merge` command of a Claude session and a `git merge` or `git pull` (the `post-merge` hook): only on the person's
 machine and in a repository whose hooks are installed (log: `<git-common-dir>/poolhouse-tidy.log`).
 `scripts/worktrees sweep` runs the same tidy in the foreground.
@@ -60,8 +60,8 @@ another commit or the subagent starts again. The harness's lock (`claude agent a
 the finished tree it names; any other lock of a live process keeps its tree. A process a test left in a tree (pytest's
 variables or folders, and no test run owning it) is stopped first; no other process is.
 
-A branch is deleted when development holds all of it: it has every commit (as itself or as the same patch) and merging
-the branch would change nothing. That covers local branches and branches of `origin`. These stay: `main`, `master`, the
+A branch is deleted when development holds all of it: every commit of it is in development's history (a patch
+development holds only as another commit does not count, as for a tree). That covers local branches and branches of `origin`. These stay: `main`, `master`, the
 development branch, `backup/`, `promote/`, `release/` and version branches, a branch checked out in a tree or claimed, a
 local branch made less than a day ago with no history, a remote branch with an open pull request (and every remote
 branch when `gh` cannot list them), and anything with work development lacks. A remote branch is deleted only by that

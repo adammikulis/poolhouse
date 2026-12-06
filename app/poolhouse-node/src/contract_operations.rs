@@ -1,4 +1,4 @@
-// Generated proposal. No dispatch or authority is implemented. Schema 26c35ab9ca0928c4fa235f6c602ff6ee33aa403c3f5168299cbe0a5b753bb2cb
+// Generated proposal. No dispatch or authority is implemented. Schema e8a3d23f42b0bee99b433eca239240ed467d759a6bef892c2f8b03e8df950dec
 use super::contract::*;
 
 pub trait Operation { type Request; type Response; type Error; const NAME: &'static str; }

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import secrets
 import shlex
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,10 +24,10 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
-from poolhouse import gate, sealing, sentinel, serverkeys
+from poolhouse import sealing, sentinel
 from poolhouse.files import promote
 from poolhouse.graph.guard import MAX_BODY
-from poolhouse.http import _open
+from poolhouse.hub import remote
 from poolhouse.macauth import Verdict
 from poolhouse.sentinel.adapters import watch_authenticator
 from poolhouse.speech import service as speech
@@ -37,6 +39,7 @@ from . import (
     callers,
     commands,
     device_auth,
+    member_view,
     projects as project_routes,
     studio_device_routes,
     studio_library,
@@ -53,7 +56,7 @@ from .files import (
     Fetcher,
     file_digest,
     remember_digest,
-    safe_relpath,
+    stream_digest,
 )
 from .framing import (
     MOST_BODY,
@@ -65,8 +68,9 @@ from .framing import (
     read_body,
     requested_range,
 )
+from .infer_proxy import InferProxy
 from .jobs import DaemonError, JobRunner
-from .measuring import BenchHost, Job as BenchJob, Refused
+from .measuring import SHIPPED, BenchHost, Job as BenchJob, Refused
 from .models import Models
 from .service_guard import ServiceGuard
 from .service_pool import Pool, default as default_pool
@@ -74,16 +78,6 @@ from .serving import Hosting, NoRoom, ServeSettings, Serving
 from .ui import routes as ui_routes
 from .weights import ModelError
 
-INFER_CHUNK = 1 << 13
-INFER_TIMEOUT = 600.0
-READ_ONLY = ("/slots", "/props", "/metrics", "/models", "/health")
-"""Model-server paths the proxy only reads: a write to ``/slots`` saves or erases a cache."""
-PROXIED = re.compile(r"/(v1/[A-Za-z0-9/_.-]*|completions?|chat/completions|tokenize|detokenize|"
-                     r"embeddings?|infill|apply-template|props|health|models|metrics|slots)"
-                     r"(\?[^\s#]*)?")
-"""The paths of a model server the proxy passes on; nothing else, and no way up out of them."""
-CONTROLS = ("/v1/load", "/v1/unload", "/v1/vram")
-"""Routes under ``/v1`` that change a model server itself (Strata's), which the proxy never passes on: a member uses the model."""
 AGENT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -126,6 +120,9 @@ class Daemon:
     """Which compute services the node authorizes; by default the live node's."""
     command: Callable[[list[str]], list[str]] = commands.allowed
     """Which argv a ``POST /jobs`` may run, and in what form; raises ValueError to refuse."""
+    member_jobs: Any = None
+    """`poolhouse.isolation.member_jobs`, handed in by the daemon's command: the box another device's job runs in. None runs no other
+    device's job."""
 
 
 def _count(text: str, fallback: int, most: int = 1_000_000) -> int:
@@ -142,6 +139,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
     bench, hosting, decide = daemon.bench, daemon.hosting, daemon.decide
     ui_from_lan = daemon.ui_from_lan
     command = daemon.command
+    member_jobs = daemon.member_jobs
     roster = daemon.members or default_pool()
 
     def secrets_now() -> set[str]:
@@ -153,7 +151,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                             roster, lambda auth: watch_authenticator(auth, sentinel.armed(), Verdict),
                             identity=daemon.service_identity)
 
-    class Handler(ServiceGuard, Limited, BaseHTTPRequestHandler):
+    class Handler(InferProxy, ServiceGuard, Limited, BaseHTTPRequestHandler):
         server_version = "poolhouse-traind/0.1"
 
         def log_message(self, fmt: str, *args: Any) -> None:  # quieter
@@ -196,9 +194,10 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(body)
 
         def _send_file(self, target: Path, start: int = 0,
-                       end: int | None = None) -> None:
-            """Send a file without ever holding more than FILE_CHUNK of it."""
-            size = target.stat().st_size
+                       end: int | None = None, *, handle: Any = None) -> None:
+            """Send a file without ever holding more than FILE_CHUNK of it; from ``handle`` when it is already open, which is then
+            read and never ``target`` again."""
+            size = os.fstat(handle.fileno()).st_size if handle is not None else target.stat().st_size
             if start and start >= size:
                 self._send(416, {"error": "range beyond end of file",
                                  "size": size},
@@ -211,14 +210,14 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header(DIGEST_HEADER, file_digest(target))
+            self.send_header(DIGEST_HEADER, file_digest(target) if handle is None else stream_digest(handle))
             if ranged:
                 self.send_header("Content-Range", f"bytes {start}-{last}/{size}")
             self.end_headers()
             if self.command == "HEAD":
                 return
             remaining = length
-            with target.open("rb") as fh:
+            with nullcontext(handle) if handle is not None else target.open("rb") as fh:
                 fh.seek(start)
                 while remaining > 0:
                     self._service_current()
@@ -232,6 +231,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     remaining -= len(chunk)
 
         _screen = screen
+        _serving = serving
         _roster = roster
         _service_secrets = staticmethod(secrets_now)
 
@@ -246,102 +246,14 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
 
         # -- routes --
 
-        # -- inference proxy --
-        def _proxy(self, body: bytes | None) -> bool:
-            """Forward /infer/* to a model server on this machine's loopback.
+        def _requester(self) -> str:
+            """The member whose request this is, or "" for the owner of this daemon. Set by `_guard`."""
+            return "" if self._owner_service else self._member
 
-            The model server stays on 127.0.0.1. This route is the only LAN-exposed
-            one, and it already requires the bearer token.
-            """
-            if serving is None or not (self.path == "/infer" or self.path.startswith(
-                    ("/infer/", "/infer?"))):
-                return False
-            if not self._guard(body):
-                return True
-            body = self._unsealed(body)
-            if body is None:
-                return True
-            rest = self.path[len("/infer"):] or "/"
-            rest = "/" + rest if rest.startswith("?") else rest
-            route = rest.split("?")[0]
-            if (not PROXIED.fullmatch(rest) or ".." in route.split("/") or route.rstrip("/") in CONTROLS
-                    or (route.startswith(READ_ONLY) and self.command not in ("GET", "HEAD"))):
-                self._send(403, {"error": "that path is not one the proxy passes on"})
-                return True
-            parsed = urllib.parse.urlparse(rest)
-            model = urllib.parse.parse_qs(parsed.query).get("poolhouse_model", [""])[0]
-            port = serving.port_for(model)
-            if port is None:
-                self._send(503, {"error": "no model server is running on this machine"})
-                return True
-
-            upstream = urllib.request.Request(
-                f"http://127.0.0.1:{port}{rest}", data=body or None, method=self.command)
-            if leased := serverkeys.for_url(upstream.full_url):
-                upstream.add_header("Authorization", f"Bearer {leased}")
-            for name, value in self.headers.items():
-                if name.lower() in ("authorization", "host", "content-length",
-                                    "connection", "x-poolhouse-ui"):
-                    continue
-                upstream.add_header(name, value)
-            if body:
-                upstream.add_header("Content-Length", str(len(body)))
-
-            where = f"http://127.0.0.1:{port}{rest}"
-            try:
-                with gate.turn(where) if gate.is_generation(where) else nullcontext():
-                    return self._forward(upstream)
-            except gate.QueueTimeout as exc:
-                self._send(429, {"error": str(exc)})
-                return True
-
-        def _forward(self, upstream: urllib.request.Request) -> bool:
-            """Relay ``upstream`` to the caller as it is generated."""
-            try:
-                def destination(url):
-                    if url != upstream.full_url:
-                        raise urllib.error.URLError("the model proxy cannot redirect")
-                    return url
-                response = _open(upstream, INFER_TIMEOUT, destination)
-            except urllib.error.HTTPError as exc:
-                raw = exc.read()
-                self._send(exc.code, None, raw=raw,
-                           content_type=exc.headers.get("Content-Type",
-                                                        "application/json"))
-                return True
-            except (urllib.error.URLError, OSError) as exc:
-                self._send(502, {"error": f"the model server did not answer: {exc}"})
-                return True
-
-            kind = response.headers.get("Content-Type", "application/json")
-            opening = self._sealing()
-            if opening is not None and opening[2] and "event-stream" not in kind:
-                with response:
-                    self._send(response.status, None, raw=response.read(), content_type=kind)
-                return True
-            self.send_response(response.status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Connection", "close")
-            self.end_headers()
-            # read1, not read: read(n) blocks until it has n bytes, and a token is
-            # tens of bytes, so the whole completion would arrive at once.
-            read = getattr(response, "read1", response.read)
-            try:
-                while True:
-                    self._service_current()
-                    block = read(INFER_CHUNK)
-                    self._service_current()
-                    if not block:
-                        break
-                    self.wfile.write(block)
-                    self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-                # The caller hung up. Closing the upstream is what tells llama.cpp to
-                # stop generating; without it the card keeps working for nobody.
-                pass
-            finally:
-                response.close()
-            return True
+        def _job(self, job_id: str):
+            """The job ``job_id`` when the requester may see it, else None."""
+            job = runner.jobs.get(job_id)
+            return job if job is not None and member_view.owns(job.by, self._requester()) else None
 
         def _ui(self) -> bool:
             if ui is None or not self.path.startswith("/ui"):
@@ -381,15 +293,17 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return
             if project_routes.answer(self, daemon.projects, parsed):
                 return
-            if studio_device_routes.answer(self, ui, path) or studio_library.answer(self, ui, path):
+            if studio_device_routes.answer(self, ui, path, boxes=member_jobs) or studio_library.answer(self, ui, path):
                 return
             if path == "/health":
                 status = runner.status()
+                status["running"] = [ident for ident in status["running"] if self._job(ident) is not None]
                 sched = schedule.public() if schedule is not None else None
                 if sched is not None and not sched["available"]:
                     status = {**status, "free": 0}
                 root = getattr(daemon.ui, "root", None)
-                proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root else ""
+                # The proof is this daemon's signature under its owner's secret, so another device is given none.
+                proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root and not self._requester() else ""
                 self._send(200, {"ok": True, "name": self._name(), **({"proof": proof} if proof else {}),
                                  **status, **report(),
                                  **({"availability": sched} if sched else {}),
@@ -402,12 +316,16 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return self._read_jobs(path, q)
             return self._read_files(path)
 
+        def _models(self):
+            """The model store as this request's sender sees it (`fleet.model_sharing`)."""
+            return models.for_another_device(files_root) if models is not None and self._requester() else models
+
         def _read_models(self, path):
             if path == "/models":
                 if models is None:
                     self._send(501, {"error": "no model store on this daemon"})
                     return
-                self._send(200, {"models": models.inventory(),
+                self._send(200, {"models": self._models().inventory(),
                                  "free_gb": models.free_gb(),
                                  "store": str(models.store)})
                 return
@@ -416,7 +334,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     self._send(501, {"error": "no model store on this daemon"})
                     return
                 wanted = urllib.parse.unquote(path[len("/models/"):])
-                found = models.find(wanted) or models.find_draft(wanted)
+                found = self._models().named(wanted) or self._models().find_draft(wanted)
                 if found is None:
                     self._send(404, {"error": f"no model called {wanted!r}"})
                     return
@@ -436,7 +354,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 self._send(200, schedule.public())
                 return
             if path == "/jobs":
-                self._send(200, {"jobs": runner.snapshot()})
+                self._send(200, {"jobs": [job for job in runner.snapshot()
+                                          if member_view.owns(job["by"], self._requester())]})
                 return
             if path == "/speech/providers":
                 self._send(200, speech.providers())
@@ -446,25 +365,15 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     self._send(501, {"error": "this daemon takes no bench jobs"})
                     return
                 self._send(200, {"ok": True, "name": self._name(), **bench.report(),
-                                 "jobs": bench.snapshot()})
+                                 "jobs": [job for job in bench.snapshot()
+                                          if member_view.owns(job["by"], self._requester())]})
                 return
             if path == "/bench/export":
-                if bench is None:
-                    self._send(501, {"error": "this daemon takes no bench jobs"})
-                    return
-                try:
-                    out = bench.export(since=q.get("since", [""])[0],
-                                       job=q.get("job", [""])[0],
-                                       full=q.get("full", ["0"])[0] not in ("", "0"),
-                                       anyway=q.get("anyway", ["0"])[0] not in ("", "0"))
-                except DaemonError as e:
-                    self._send(400, {"error": str(e)})
-                    return
-                self._send(200, {**out, "host": self._name()})
+                self._read_export(q)
                 return
             m = re.match(r"^/jobs/([^/]+)(/log|/metrics)?$", path)
             if m:
-                job = runner.jobs.get(m.group(1))
+                job = self._job(m.group(1))
                 if job is None:
                     self._send(404, {"error": "unknown job"})
                     return
@@ -491,6 +400,28 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return
             self._send(404, {"error": "no such route"})
 
+        def _read_export(self, q):
+            """``GET /bench/export``. A member reads what its own bench job kept: the runs from its start to its end."""
+            if bench is None:
+                self._send(501, {"error": "this daemon takes no bench jobs"})
+                return
+            named, member = q.get("job", [""])[0], self._requester()
+            asked = self._job(named) if named else None
+            if member and (asked is None or not asked.started_at):
+                self._send(404, {"error": "name a bench job of yours that has started"})
+                return
+            try:
+                out = bench.export(since="" if member else q.get("since", [""])[0], job=named,
+                                   full=q.get("full", ["0"])[0] not in ("", "0"),
+                                   anyway=q.get("anyway", ["0"])[0] not in ("", "0"))
+            except DaemonError as e:
+                self._send(400, {"error": str(e)})
+                return
+            if member and asked.finished_at:
+                until = time.strftime("%FT%T", time.localtime(asked.finished_at))
+                out["runs"] = [run for run in out["runs"] if str(run.get("at", ""))[:len(until)] <= until]
+            self._send(200, {**out, "host": self._name()})
+
         def _read_files(self, path):
             m = re.match(r"^/fetch/([^/]+)$", path)
             if m:
@@ -498,7 +429,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     self._send(501, {"error": "device-to-device fetch is not enabled"})
                     return
                 fetch = fetcher.fetches.get(m.group(1))
-                if fetch is None:
+                if fetch is None or not member_view.owns(fetch.by, self._requester()):
                     self._send(404, {"error": "unknown fetch"})
                     return
                 self._send(200, fetch.public())
@@ -507,13 +438,14 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if fetcher is None:
                     self._send(501, {"error": "device-to-device fetch is not enabled"})
                     return
-                self._send(200, {"fetches": [f.public() for f in
-                                             list(fetcher.fetches.values())],
+                self._send(200, {"fetches": [f.public() for f in list(fetcher.fetches.values())
+                                             if member_view.owns(f.by, self._requester())],
                                  **fetcher.status()})
                 return
             if path.startswith("/files/"):
+                relpath, member = path[len("/files/"):], self._requester()
                 try:
-                    target = safe_relpath(files_root, path[len("/files/"):])
+                    target = member_view.file_path(files_root, runner.jobs, relpath, member)
                 except DaemonError as e:
                     self._send(400, {"error": str(e)})
                     return
@@ -524,6 +456,15 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     start, end = requested_range(self.headers.get("Range", ""))
                 except Malformed as bad:
                     self._send(bad.status, {"error": bad.message})
+                    return
+                if member and member_view.in_home(relpath) and member_view.linkless():
+                    try:
+                        handle = member_view.open_mine(files_root, member, relpath)
+                    except DaemonError:
+                        self._send(404, {"error": "not found"})
+                        return
+                    with handle:
+                        self._send_file(target, start, end, handle=handle)
                     return
                 self._send_file(target, start, end)
                 return
@@ -566,7 +507,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             body = self._unsealed(body)
             if body is None:
                 return
-            if studio_device_routes.answer(self, ui, self.path.split("?")[0], body) or studio_library.answer(self, ui, self.path.split("?")[0], body):
+            if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_jobs) or studio_library.answer(self, ui, self.path.split("?")[0], body):
                 return
             try:
                 self._route_post(body or b"{}")
@@ -597,6 +538,9 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return
             m = re.match(r"^/jobs/([^/]+)/stop$", parsed.path)
             if m:
+                if self._job(m.group(1)) is None:
+                    self._send(404, {"error": "unknown job"})
+                    return
                 try:
                     job = runner.stop(m.group(1))
                 except DaemonError as e:
@@ -619,6 +563,25 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 self._send(200, as_json(heard))
                 return
 
+        def _submit(self, name, argv, files=()):
+            """Queue ``argv`` as the sender's job and answer it: in the owner's files for the owner, and for another device in its own folder
+            inside the box (`isolation.member_jobs`), the ``files`` it shipped (flag, filename, text) written into the job's output."""
+            member = self._requester()
+            mine, confine, job_id = member_view.home(files_root, member), None, None
+            folder, placed = str(mine), []
+            if member:
+                why = member_jobs.unavailable() if member_jobs is not None else "this device runs no other device's job"
+                if why:
+                    self._send(503, {"error": why})
+                    return
+                shared = files_root / member_view.SHARED
+                # The owner's token, the other members' files and the measuring store, wherever ``--root`` puts them.
+                hidden = (runner.root, files_root, *((bench.home,) if bench is not None else ()))
+                confine = lambda made: member_jobs.confine(mine, made, shared=shared, hidden=hidden)  # noqa: E731
+                job_id, folder, placed = member_view.new_job(files_root, member, files)
+            job = runner.submit(name, command([*argv, *placed]), folder, by=submitter(self), confine=confine, job_id=job_id)
+            self._send(201, job.public())
+
         def _post_jobs(self, body, parsed):
             if parsed.path == "/jobs":
                 try:
@@ -629,36 +592,46 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     argv = req.get("argv")
                     if isinstance(argv, str):
                         argv = shlex.split(argv)
-                    job = runner.label(runner.submit(req.get("name", ""), command(argv or []),
-                                                     str(files_root)), submitter(self))
+                    self._submit(req.get("name", ""), argv or [])
                 except (DaemonError, ValueError) as e:
                     self._send(400, {"error": str(e)})
-                    return
-                self._send(201, job.public())
                 return
             if parsed.path == "/bench":
                 if bench is None:
                     self._send(501, {"error": "this daemon takes no bench jobs"})
                     return
                 try:
-                    job = bench.submit(BenchJob.from_request(self._object(body)))
+                    asked = BenchJob.from_request(self._object(body))
+                    if self._requester():
+                        # Another device's benchmark is its job: boxed, in its own folder, with a measuring store of its own.
+                        bench.admit(asked)
+                        self._submit(asked.name, ["python", "-m", "poolhouse.bench", *asked.argv],
+                                     [(flag, SHIPPED[flag], text) for flag, text in asked.files.items()])
+                        return
+                    job = bench.submit(asked)
                 except Refused as e:
-                    self._send(409, {"error": str(e), "refused": e.kind})
+                    # The reason a measuring lock gives names the job that holds it, which may be another's.
+                    why = f"{self._name()} is measuring already" if e.kind == "lock" and self._requester() else str(e)
+                    self._send(409, {"error": why, "refused": e.kind})
                     return
                 except (DaemonError, ValueError) as e:
                     self._send(400, {"error": str(e)})
                     return
+                if held := bench.runner.jobs.get(job.id):
+                    job.by = bench.runner.label(held, submitter(self)).by
                 self._send(201, job.public())
                 return
             if parsed.path == "/models/get":
+                req = self._object(body)
                 if models is None:
                     self._send(501, {"error": "no model store on this daemon"})
                     return
-                req = self._object(body)
                 try:
-                    got = models.ensure(str(req.get("name") or ""),
-                                        source=str(req.get("source") or ""),
-                                        autodownload=bool(req.get("autodownload", True)))
+                    # Another device's download carries no token of this computer's (`hub.remote.anonymous`).
+                    with remote.anonymous() if self._requester() else nullcontext():
+                        got = self._models().ensure(str(req.get("name") or ""),
+                                                    source=str(req.get("source") or ""),
+                                                    autodownload=bool(req.get("autodownload", True)))
                 except (ModelError, ValueError) as e:
                     self._send(400, {"error": str(e)})
                     return
@@ -677,7 +650,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                         minutes = req.get("minutes")
                         schedule.pause(minutes=float(minutes) if minutes else None,
                                        reason=str(req.get("reason") or ""))
-                        if on_paused == "stop":
+                        if on_paused == "stop" and not self._requester():   # another device's pause ends nobody's running work
                             runner.stop_running()
                     elif action == "resume":
                         schedule.resume()
@@ -719,9 +692,15 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     relpath = str(req.get("relpath") or "")
                     if not source or not relpath:
                         raise DaemonError("both 'member' and 'relpath' are required")
-                    fetch = fetcher.start(source=source, relpath=relpath,
-                                          to=str(req.get("to") or relpath),
-                                          sha256=str(req.get("sha256") or ""))
+                    to, member = str(req.get("to") or relpath), self._requester()
+                    if member:
+                        # This device fetches as itself, so for a member it reads only what the source shares with every member.
+                        if not relpath.startswith(member_view.SHARED + "/"):
+                            raise DaemonError("a member has this device fetch only from a source's shared folder")
+                        member_view.file_path(files_root, runner.jobs, to, member, write=True)
+                        to = f"{member_view.MEMBERS}/{member}/{to}"
+                    fetch = fetcher.start(source=source, relpath=relpath, to=to,
+                                          sha256=str(req.get("sha256") or ""), by=member)
                 except (DaemonError, ValueError) as e:
                     self._send(400, {"error": str(e)})
                     return
@@ -744,7 +723,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if not wanted:
                     self._send(400, {"error": "name the model"})
                     return
-                found = models.find(wanted)
+                found = self._models().named(wanted)
                 if found is None:
                     self._send(404, {"error": f"no model called {wanted!r} on this "
                                               f"machine"})
@@ -780,14 +759,22 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if body is None:
                 return
             parsed = urllib.parse.urlparse(self.path)
-            if studio_device_routes.answer(self, ui, parsed.path, body):
+            if studio_device_routes.answer(self, ui, parsed.path, body, member_jobs):
                 return
             if not parsed.path.startswith("/files/"):
                 self._send(404, {"error": "no such route"})
                 return
+            relpath, member = parsed.path[len("/files/"):], self._requester()
+            complete = self.headers.get("X-Poolhouse-Complete", "1") == "1"
+            want = self.headers.get(DIGEST_HEADER, "").strip().lower()
             try:
-                target = safe_relpath(files_root, parsed.path[len("/files/"):])
+                target = member_view.file_path(files_root, runner.jobs, relpath, member, write=True)
                 offset, _ = content_range(self.headers.get("Content-Range", ""), len(body))
+                if member and member_view.linkless():   # a member's home, written without following a link a job planted
+                    status, answer, headers = member_view.upload(files_root, member, relpath, body, offset=offset, complete=complete,
+                                                                 want=want)
+                    self._send(status, answer, headers=headers)
+                    return
             except DaemonError as e:
                 self._send(400, {"error": str(e)})
                 return
@@ -807,8 +794,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 if offset:
                     fh.seek(offset)
                 fh.write(body)
-            if self.headers.get("X-Poolhouse-Complete", "1") == "1":
-                want = self.headers.get(DIGEST_HEADER, "").strip().lower()
+            if complete:
                 got = file_digest(partial) if want else ""
                 if want and not secrets.compare_digest(got, want):
                     partial.unlink(missing_ok=True)

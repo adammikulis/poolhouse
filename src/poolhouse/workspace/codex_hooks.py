@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -15,8 +16,8 @@ from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import (
     board_cli,
-    codex_native,
     device_metadata,
+    hook_event,
     limits,
     notification_context,
     nudge,
@@ -26,16 +27,35 @@ from poolhouse.workspace.nudge import warning
 
 EVENTS = tuple(event for event, _, _ in agent_hooks.CODEX_EVENTS)
 WAIT = 3.0
-LIMIT = 65536
+UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 
 def native_id(value: object) -> str:
-    if not isinstance(value, str) or not codex_native.UUID.fullmatch(value):
+    if not isinstance(value, str) or not UUID.fullmatch(value):
         raise ValueError('native session identifier is missing or invalid')
     return value
 
 
-def own(node: client.Client, board: str, identifier: str, expected: str = '', parent: str = '') -> session.Session:
+def registered_name(node: client.Client, board: str, identifier: str) -> str:
+    """The name the node gave this native Codex session, or empty when it has none."""
+    try:
+        return str(node.call('session_lookup', board, harness='codex', session=identifier)['name'])
+    except Denied:
+        return ''
+
+
+def belongs(actor: session.Session, root: str) -> None:
+    """Refuse an ambient child whose parent chain, as the node registered it from the native records, does not reach the event's root."""
+    parents = {who.name: who.parent for who in actor.agents(True)}
+    cursor = actor.name
+    for _ in range(8):
+        cursor = parents.get(cursor, '')
+        if cursor and cursor == root:
+            return
+    raise ValueError('native child lineage does not reach the event session within eight parents')
+
+
+def own(node: client.Client, board: str, identifier: str, expected: str = '') -> session.Session:
     name = str(node.call("session_lookup", board, harness="codex", session=identifier)["name"])
     if not name:
         raise ValueError('native session has no authenticated workspace registration')
@@ -43,11 +63,8 @@ def own(node: client.Client, board: str, identifier: str, expected: str = '', pa
         raise ValueError('assigned session does not own this Codex registration')
 
     def renew() -> str:
-        """The native session registered again (a subagent by its parent) when the node no longer knows its token."""
-        native = session.Native('', 'codex', identifier)
-        if parent:
-            return own(node, board, parent).register(native).token
-        return session.register(node, board, native).token
+        """Renew only this actor; the node derives native parentage without any parent credential."""
+        return session.register_native(node, board, session.Native('', 'codex', identifier, inherit_model=False)).token
     found = session.Session(node, board, credentials.load(node.state, board, name), name, renew=renew)
     identity = found.whoami()
     if identity.name != name or identity.harness != 'codex' or identity.retired:
@@ -67,26 +84,22 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
     if stage == 'SubagentStart':
         if child is None:
             raise ValueError('subagent start has no native child identifier')
-        parent_id = codex_native.parent(event)
-        if event.get('parent_agent_id') and native_id(event['parent_agent_id']) != parent_id:
-            raise ValueError('native parent event conflicts with the actual child header')
-        if parent_id == child:
-            raise ValueError('a subagent cannot spawn itself')
-        if assigned and parent_id == identifier:
-            parent = assigned_session(node, board, assigned, identifier)
-        else:
-            parent = own(node, board, parent_id)
-        parent.register(session.Native(str(event.get('model') or ''), 'codex', child))
-        actor = own(node, board, child, parent=parent_id)
+        claimed = native_id(event['parent_agent_id']) if event.get('parent_agent_id') else ''
+        # The node reads the child's own record: its parent, its process lineage and any parent this event claims are checked there.
+        made = session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', child, inherit_model=False), claimed)
+        if assigned and made.parent and made.parent == registered_name(node, board, identifier):
+            assigned_session(node, board, assigned, identifier)
+        actor = own(node, board, child)
     elif child:
-        actor = own(node, board, child, parent=identifier)
+        actor = own(node, board, child)
     elif assigned:
         actor = assigned_session(node, board, assigned, identifier)
     elif stage == 'SessionStart':
-        session.register(node, board, session.Native(str(event.get('model') or ''), 'codex', identifier))
+        session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', identifier, inherit_model=False))
         actor = own(node, board, identifier)
     else:
         actor = own(node, board, identifier)
+    session.record_model(actor, child or identifier)
     return actor
 
 
@@ -110,8 +123,8 @@ def context(event: dict, assigned: str, node: client.Client | None = None) -> tu
         if ambient and ambient != identifier:
             if stage == 'SessionStart' or (child and child != ambient):
                 raise ValueError('native hook event conflicts with the actual thread context')
-            codex_native.belongs(event, ambient)
             child = native_id(ambient)
+            belongs(own(node, board, child), registered_name(node, board, identifier))
         elif not ambient and not child and stage != 'SessionStart':
             raise ValueError('native notification context is ambiguous; no parent identity used')
     actor = actor_for(event, node, board, child, assigned)
@@ -161,12 +174,9 @@ def completion(event: dict, assigned: str = '', *, node: client.Client | None = 
 
 def run(args: argparse.Namespace) -> int:
     try:
-        payload = sys.stdin.read(LIMIT + 1)
-        if len(payload) > LIMIT:
-            raise ValueError('native hook event exceeds 64 KiB')
-        event = json.loads(payload)
-        if not isinstance(event, dict):
-            raise ValueError('native hook event must be an object')
+        event = hook_event.read(sys.stdin)
+        if event is None:
+            raise ValueError('native hook event is empty')
         if args.worker:
             output = completion(event, args.assigned) if args.completion else handle(event, args.assigned,
                                                                                  emit=lambda text: say(text, flush=True))
@@ -178,7 +188,7 @@ def run(args: argparse.Namespace) -> int:
             if args.assigned:
                 command += ['--assigned', args.assigned]
             deadline = 2.0 if event.get('hook_event_name') == 'SessionEnd' else WAIT
-            done = subprocess.run(command, input=payload, capture_output=True, text=True, timeout=deadline, check=False)
+            done = subprocess.run(command, input=json.dumps(event), capture_output=True, text=True, timeout=deadline, check=False)
             if done.stderr:
                 warning(done.stderr)
             if done.returncode:

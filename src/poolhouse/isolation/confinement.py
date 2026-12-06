@@ -39,6 +39,7 @@ from poolhouse.isolation import (
     preflight,
     prompt_watch,
     session_verbs,
+    test_run,
     toolchain,
 )
 from poolhouse.isolation.attestation import attest
@@ -49,7 +50,7 @@ from poolhouse.isolation.grants import Grant
 from poolhouse.isolation.model_bridge import Lease, ModelBridge
 from poolhouse.isolation.notices import HEAD, Notice
 from poolhouse.isolation.ports import PortBridge
-from poolhouse.isolation.profile import Profile, build, search_path
+from poolhouse.isolation.profile import Profile, build, granted_reads, search_path
 from poolhouse.isolation.proof import Proof, Services, run as run_proof
 from poolhouse.isolation.publication import Refusal
 from poolhouse.isolation.refusals import IsolationFailed
@@ -429,7 +430,11 @@ def _services(plan: Plan, session: Session, parts: Parts) -> tuple[ModelBridge, 
     answer = plan.decide(str(session.stage.physical))
     root = tempfile.mkdtemp(prefix="pp-", dir="/tmp")
     parts.scratch.append(root)
-    bridge = SessionBridge(Handlers(decide, plan.workspace, activity.record, _events, plan.verbs), Terms(plan.lease.window), root=root,
+    tests = None
+    if plan.policy.writable:   # a session that edits has its test commands run outside the box, on a copy of its stage (`isolation.test_run`)
+        tests = test_run.Runs(str(session.stage.physical), reads=(*session.reads, *granted_reads(plan.grants)))   # what its box reads
+        parts.stack.append(tests)
+    bridge = SessionBridge(Handlers(decide, plan.workspace, activity.record, _events, plan.verbs, tests), Terms(plan.lease.window), root=root,
                            admit=parts.admission)
     bridge.start()
     parts.stack.append(bridge)
@@ -535,7 +540,8 @@ def prepare(plan: Plan) -> Confinement:
                     tuple(window.ports) if window else (), window.path if window else "", temp, _withheld(plan.upstream))
         env = environment(Inputs(plan.harness, str(agent_home), search_path(spec, plan.grants), context.base_url, model.token, plan.lease.alias,
                                  plan.lease.window, plan.interactive, {}, plan.extras, (*shims, *session.sources),
-                                 window.setting if window else "", temp))
+                                 window.setting if window else "", temp,
+                                 json.dumps(context.client_argv("test")) if plan.policy.writable else ""))
         bounds = plan.bounds or derive(stage)
         parts.watch = None if bounds is None else Watch(bounds, (stage, str(agent_home), *([temp] if temp else [])))
         profile = build(spec, plan.grants, env, None if bounds is None else bounds.limits())

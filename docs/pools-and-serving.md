@@ -595,13 +595,23 @@ heard of the removal still syncs with it, and it used to take the entries the re
 ### 1.17 The agent's founding path, as built (2026-10-11), and what remains
 
 `ph.pool.found(name, policy)` and `poolhouse-workspace pool found [NAME] [--policy open|secure]` (`src/poolhouse/board/founding.py`) are the Python
-client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`. The agent drafts the charter on the node, the person's key signs
+client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`. A draft is open to the live session of a vouched pool member, and only the
+device's own session gets a card or a key the node makes for this computer: an agent's draft carries `card: null` and a `{"computer": true}` key is refused to it.
+The agent drafts the charter on the node, the person's key signs
 the acceptance and the first `admit` of this device outside the node, and the node takes them back; the node holds no key and the agent signs
 nothing. Order of what it asks of the person: (1) a linked phone is asked for the `pool_create` grant on its card (one tap; the card's number is
 told to the agent for its person); (2) with no phone, the first key goes in after the person says yes to the node's own question (the operating
 system's prompt on the real home), and that key signs the grant. A device already in a founded pool answers "This device is already in the pool
 X" and changes nothing. Every refusal is a `Refusal` (an `ph.Denied`): one sentence of at most 160 characters, what is needed, where the person
 taps and what the agent does next. The node writes the `pool_created` event to the pool board's audit.
+
+**An agent founds a pool of its own session.** `ph.pool.found` in an agent's process and `poolhouse-workspace pool found` call `pool_create` with the agent's own
+token; the node makes this device the pool's admission signer (charter `device_founder`), asks nobody, and makes no key for a person. The agent then opens join
+windows with `add_device` (the node checks that the caller is a live main session registered from the process tree it runs in, never a subagent or task worker, and writes `admission_window` to the audit), and the devices that join are admitted by
+the signer. The agent signs no governance act: until the local person claims ownership (`ph.pool.claim_owner`, with a key held in the OS keystore for this pool)
+the pool has no admin key and `pool_status` says `owner_claim`. A stranger admitted by an `open` pool gets none of this, and an agent's `op_draft`, `pool_draft`
+and `pool_draft_found` carry no card for a person's yes and refuse a key asked for with `computer`. A person's own process (the app's page, a terminal of theirs) still founds
+with a key this computer makes and holds.
 
 **What remains, exactly.** A pool needs a strong admin key (1.3). The node takes a charter whose admin key is a phone's P-256 key (`alg: p256`,
 signatures in strict DER with `s` in the lower half of the group, an acceptance that names the charter it follows) and derives the key as strong when a
@@ -1237,6 +1247,36 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   pools' calls.
 * Hard floors hold: one thing on the GPU at a time (the `gpu` lease), agents are never people, no `act_as_person`, no second GPU
   grant, and a model call cannot reach a person's credential.
+
+### 7.6.1 What another member can do on this device's daemon, as built
+
+* The daemon keeps its compute service bound to its node (`board.service_binding.Keeper`) while it listens beyond loopback, so the
+  other devices reach it at the certificate the node vouches for. A device in no pool binds nothing.
+* A member sees only its own jobs, transfers and files, and the `shared` folder the owner fills; `/slots` is cut to capacity numbers.
+* Nothing waits for an approval or an allow list: an invited member runs jobs, benchmarks and Studio nodes, pauses and reserves the
+  device, names a Hugging Face download source, a speech provider and a decision backend, and links public pictures into a model call.
+  A member admitted as `open` (no code, nobody's approval) is given no compute binding and no authorization. A remote binding carries
+  the compute key's own proof of possession.
+* Keys stay out of reach by a box, never by an approval. Everything another device runs (`POST /jobs`, `/bench`, a Studio node) starts in
+  the deny-by-default box of `isolation.member_jobs`: it reads the system's libraries, the interpreter, Poolhouse's code and what that
+  work was given (a job: the member's folder and `shared`; a node: its staged resources and the runtime), writes its own output folder
+  alone, uses the GPU, and has no network, no shared memory made outside it, no keychain service and no agent socket. It starts with
+  `-P`, in that output folder, which no upload writes. Where no box can be made (Windows today) no such work runs. Every process it
+  started ends with it. A queued member job is not started again after a restart.
+* A download another device asks for carries no Hugging Face token of this computer's.
+* Another device is listed and sent only files that begin as weights by their own header, held inside the model folder they are in, and
+  nothing under the daemon's files root. A request names a model by a name the device holds, never by a path.
+* A member's model call carries its media inside itself: a public web link is fetched here into the request (private, loopback and
+  link-local addresses are refused, and no credential is sent); a path is refused. A member is given no proof that a process is this
+  device's own daemon.
+* The daemon, which is not boxed, opens a member's files and a worker's result without following a link and writes nothing into `out`
+  but a new job's own folders. An upload or a fetch into `out` is refused however the folder is spelled (`./out`, `Out`).
+* The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no
+  other program here acts through it. First-run setup from another machine still needs the setup token (`--setup-from-lan`).
+* Not closed: a boxed benchmark or node has no network, so it reaches no model server or other device (`poolhouse.fleet.calibration`
+  finds no member); a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
+  per-member erase is not built); a member can pause the device, fill the disk with files or the processor with its jobs; a process forked
+  twice faster than the kernel reports it, or one of a job that runs across a daemon restart, can outlive its job, still boxed.
 
 ### 7.7 Routing goes only to devices that were really admitted
 

@@ -27,7 +27,7 @@ mod stop;
 pub use acl::{owner_only, private_dir};
 pub use account::account_home;
 pub use pipe::{connect, peer, Listener, Stream};
-pub use proc::process_info;
+pub use proc::{process_ancestors, process_info};
 pub use stop::{signal_stop, stop_event_name, watch_stop};
 
 pub(in crate::sys) use acl::current_principal;
@@ -36,7 +36,7 @@ pub(in crate::sys) use pipe::endpoint_of;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_LOCK_VIOLATION: u32 = 33;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-const DETACHED_PROCESS: u32 = 0x0000_0008;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The byte the Python side's `poolhouse.lock` locks too, far past any text a person reads.
 const LOCKED_BYTE: u32 = 1 << 30;
 
@@ -163,9 +163,10 @@ pub fn lock(path: &Path) -> Result<Lock> {
     lock_file(path, true).map(|l| l.expect("a blocking lock is held when it returns"))
 }
 
-/// Start ``command`` with no console and in a group of its own, so it outlives this process and a Ctrl+C here.
+/// Start ``command`` with a console of its own that has no window, in a group of its own, so it outlives this process and a Ctrl+C here.
+/// A process with no console at all would give every program it runs a new one, which Windows Terminal shows as a window that takes focus.
 pub fn spawn_detached(command: &mut Command) -> std::io::Result<std::process::Child> {
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS).spawn()
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW).spawn()
 }
 
 /// The key of the absolute path of ``state`` (see `key_of`).

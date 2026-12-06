@@ -99,7 +99,7 @@ impl Node {
 
     /// Draft the card for the operation ``op`` of ``args`` for the person's session ``by``: the sentence the prompt shows and the bytes a yes
     /// is for. `card_why` says why there is no card when the prompt could not show the operation whole.
-    pub fn op_draft(&mut self, by: &str, op: &str, args: &Value) -> Result<Value> {
+    pub fn op_draft(&mut self, by: Option<&str>, op: &str, args: &Value) -> Result<Value> {
         let args = args.as_object().ok_or_else(|| Error::Invalid("args is the params of the operation".into()))?;
         if self.facts.listen.is_none() {
             return Err(Error::Invalid("this node's network is not running: a person turns it on first".into()));
@@ -107,17 +107,18 @@ impl Node {
         let (pool, name) = self.pool_words();
         let done = describe(op, &pool, &name, args)?;
         // A window is also the person's yes to this device admitting what proves its code: the act the person's key signs under the same ticket, so no
-        // delegate, signer or wait is needed for the one device a window lets in.
+        // admission signer, signer or wait is needed for the one device a window lets in.
         let window = match (op, self.members.gov()) {
             ("add_device", Some(g)) => Some(g.new_act("window", json!({"fingerprint": self.cert.fingerprint(), "secs": lasts_s(args)}), crate::poolops::wall_ms())?),
             _ => None,
         };
         let mut payloads = vec![done.bytes.clone()];
         payloads.extend(window.iter().map(|act| act.sign_bytes()));
-        let card = self.firsts.cards.add(by, Draft { sentence: &done.sentence, payloads: &payloads, founding: None, generated: None }, self.now_ms());
+        let card = by.map(|by| self.firsts.cards.add(by, Draft { sentence: &done.sentence, payloads: &payloads, founding: None, generated: None }, self.now_ms()));
         let (card_id, card_why) = match card {
-            Ok(id) => (Value::String(id), Value::Null),
-            Err(why) => (Value::Null, Value::String(why.into())),
+            Some(Ok(id)) => (Value::String(id), Value::Null),
+            Some(Err(why)) => (Value::Null, Value::String(why.into())),
+            None => (Value::Null, Value::String(crate::gov::ops::NO_CARD_FOR_AN_AGENT.into())),
         };
         let window = window.map(|act| json!({"sign_bytes": crate::fsutil::hex(&act.sign_bytes()), "act": act}));
         Ok(json!({"card": card_id, "card_why": card_why, "sentence": done.sentence, "window": window}))

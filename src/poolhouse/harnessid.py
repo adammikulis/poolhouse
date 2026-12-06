@@ -91,7 +91,7 @@ def invite(name: str, project_dir: Path, parent: str, say: Callable[[str], None]
         client = Client(node_launch.default_state())
         board = place.at_path(client, Path(project_dir))
         lead = launcher(client, board, parent)
-        native = sessions.Native("", claim[1] or "harness", f"{name}-{uuid.uuid4().hex[:8]}")
+        native = sessions.Native(claim[0], claim[1] or "harness", f"{name}-{uuid.uuid4().hex[:8]}")
         made = lead.register(native)
     except (NodeError, OSError, ValueError) as why:
         say(f"workspace connection refused: {why}")

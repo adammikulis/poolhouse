@@ -18,6 +18,7 @@ from poolhouse import errors, jsonl, node_pool
 from poolhouse.home import machine_id
 from poolhouse.http import Options, Server, ServerError, open_stream
 from poolhouse.optional import module
+from poolhouse.serve import freeing
 
 from . import pausing, roster, service_pool
 from .launch_secret import LaunchSecret
@@ -38,6 +39,8 @@ FALLBACK_ROOM = 24 * 1024 ** 3
 """What the fit view is drawn for when nothing said how much room this machine has."""
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+STOP_WAIT_S = 10.0
+"""How long the page's Stop and "Free the graphics card" wait for each `up` holder to end before they go on."""
 DISCOVER_CACHE_S = 3.0
 """Long enough that three panels refreshing do not each ask every member's health, short enough that a new member shows."""
 POOL_CACHE_S = 2.0
@@ -65,7 +68,7 @@ def _scraped(source: str) -> dict[str, Any]:
         with open_stream(source, options=Options(timeout=SCRAPE_TIMEOUT_S)) as got:
             raw = got.read(1_000_000)
         return {"serving": True, "metrics": json.loads(raw or b"{}")}
-    except (ServerError, OSError, ValueError) as exc:
+    except (ServerError, OSError, ValueError, RecursionError) as exc:
         return {"serving": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
 
 
@@ -174,6 +177,20 @@ class UI:
     def authed(self, cookie_header: str) -> bool:
         return self.sessions.get(parse_cookie(cookie_header)) is not None
 
+    def unsigned(self, cookie_header: str, client_ip: str, host_header: str, token: str) -> tuple[int, str] | None:
+        """The refusal of a request that is not signed in, or None when it may go on. A device in a pool and one in none alike answer only
+        a signed-in window: this computer's own signs in with a launch ticket, so no other program here, a boxed agent or another device's
+        job among them, acts through the page. The one request that goes on unsigned is first-run setup from another machine that presents
+        the setup token (``--setup-from-lan``); a page that answers this machine alone (``gated`` off, `serve_page`) needs no sign-in."""
+        if self.authed(cookie_header):
+            return None
+        if self.founded():
+            return 401, "sign in first"
+        if self.gated and client_ip in LOOPBACK:
+            return 401, "sign in from the Poolhouse window of this computer"
+        why = self.may_setup(client_ip, host_header, token)
+        return (403, why) if why else None
+
     def credentialed(self, cookie_header: str) -> bool:
         """Whether the cookie names a session whose origin the server checked a credential for."""
         session = self.sessions.get(parse_cookie(cookie_header))
@@ -195,7 +212,7 @@ class UI:
         done = bool(self.settings and self.settings.setup_done)
         return {"version": current_version(),
                 "in_pool": founded, "name": self.name, "group": self.group(),
-                "needs_sign_in": founded,
+                "needs_sign_in": founded or self.gated,
                 "needs_setup": not done,
                 "needs_setup_theme": bool(self.settings and not done and self.settings.appearance_initialized is False)}
 
@@ -316,9 +333,16 @@ class UI:
             raise PermissionError('Sign in again before starting this model.')
         return self._hosting().start(model.path, replace(settings, name=model.name, current=current))
 
-    def stop_serving(self, port: int) -> None:
-        """Stop a model server this machine started."""
-        self._hosting().stop(port)
+    def stop_serving(self, port: int = 0) -> list[str]:
+        """Free the card, as ``poolhouse-serve down`` does: end the leases on the server on ``port``, or on every server of this machine,
+        whoever holds them, and stop the servers. Returns what was freed, and what could not be."""
+        hosting = self._hosting()
+        # the page's request waits for each `up` holder at most STOP_WAIT_S, then up to `stopping.END_WAIT_S` for each server to end
+        freed = freeing.free(str(port or ""), root=hosting.root, manager=hosting.manager, wait_s=STOP_WAIT_S)
+        for held in {one.port for one in freed} | {port}:   # the handles and registry entries this process kept go with the servers
+            if held:
+                hosting.stop(held)
+        return [line for one in freed for line in (*one.lines, *one.warnings)]
 
     # -- the fleet, and a sweep over it ----------------------------------
     def fleet(self) -> dict[str, Any]:

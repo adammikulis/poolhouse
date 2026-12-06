@@ -67,7 +67,7 @@ def save(graph: GraphStore, conversation: Conversation) -> None:
                                  "policy_revision": conversation.policy_revision,
                                  "settings": conversation.settings}})
     _relation(graph, source, "uses-model", "model", conversation.model)
-    _relation(graph, source, "in-project", "project", conversation.settings["project"])
+    _relation(graph, source, "in-project", "project", conversation.settings["project_id"])
 
 
 def _relation(graph: GraphStore, source: str, relation: str, kind: str, name: str) -> None:

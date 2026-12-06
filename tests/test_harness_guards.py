@@ -7,6 +7,7 @@ import json
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from harness_support import HOOKS, ROOT, ZERO, bind, commit, environment, git, repository, tip
@@ -112,7 +113,8 @@ OTHERS = ["poolhouse-workspace mint someone --role human", "cat ~/.poolhouse/per
           "python3 -c 'from poolhouse.workspace.harness_ancestry import bind'",
           "python3 -c 'from poolhouse.workspace import harness_ancestry'", "python3 -m poolhouse.workspace.harness_ancestry",
           f"python3 {HOOKS}/claude-harness-bind < /tmp/event.json", f"{HOOKS}/claude-harness-bind",
-          "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1"]
+          "CLAUDE_CONFIG_DIR=~/.claude python3 -c 1", 'CLAUDE_CONFIG_DIR="$HOME" claude -p x',
+          f"CLAUDE_CONFIG_DIR={Path.home().as_posix()}/.claude/ claude", "CLAUDE_CONFIG_DIR=$HOME/.poolhouse/person claude"]
 
 
 @pytest.mark.parametrize("command", [
@@ -191,12 +193,34 @@ def test_nothing_writes_the_person_folder_through_a_path_a_link_or_a_moved_root(
 
 
 @pytest.mark.parametrize("path", ["src/poolhouse/workspace/harness_ancestry.py", "scripts/hooks/claude-harness-bind",
-                                  "scripts/hooks/harness-ancestry"])
-def test_the_code_that_records_the_harness_is_not_an_agents_to_edit(tmp_path, path):
-    for env in ({}, {"POOLHOUSE_GUARD": "off", **AGENT}):
-        done = edit(ROOT / path, tmp_path / "state", **env)
-        assert done.returncode == 2 and "no switch opens this rule" in done.stderr, (path, env)
-    assert edit(ROOT / "src/poolhouse/workspace/notes.py", tmp_path / "state", **AGENT).returncode == 0
+                                  "scripts/hooks/harness-ancestry", "src/poolhouse/credentials/__init__.py",
+                                  "scripts/release-key", "scripts/dev-branch-rule"])
+def test_source_files_are_an_agents_to_edit_since_review_covers_them(tmp_path, path):
+    done = edit(ROOT / path, tmp_path / "state", **AGENT)
+    assert done.returncode == 0, (path, done.stderr)
+    assert edit(ROOT / ".git" / "config", tmp_path / "state", **AGENT).returncode == 2
+
+
+@pytest.mark.parametrize("command", [
+    "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1", "CLAUDE_CONFIG_DIR=$TMPDIR/claude scripts/test all tests/test_bash_guard.py",
+    "git push origin fix/main-menu", "git push -u origin docs/main-page", "git push origin main:work",
+    "git fetch origin 0.9dev:refs/remotes/origin/0.9dev", "git fetch origin pull/7/head:refs/remotes/pr/7",
+    "git fetch origin work:maintenance"])
+def test_ordinary_work_that_only_resembles_a_protected_one_runs(tmp_path, command):
+    done = bash(command, tmp_path / "state", **AGENT)
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "git push origin main", "git push origin HEAD:main", "git push origin HEAD:refs/heads/main",
+    "git push origin HEAD:{main,}", "git push origin HEAD:refs/heads/{main,x}", "git push origin HEAD:{x,main}",
+    "git push origin {refs/heads/main,x}", "git push origin HEAD:main\\\n", "git push origin HEAD:main\\\n --quiet",
+    "git fetch origin x:main", "git fetch origin x:refs/heads/main", "git fetch origin x:refs/remotes/origin/main",
+    "git fetch origin x:refs/tags/v9", "git fetch . HEAD:refs/heads/promote/2026-10-09", "git pull origin x:release-please",
+    "git update-ref refs/remotes/origin/0.9dev HEAD"])
+def test_main_releases_and_tags_stay_refused_in_one_line(tmp_path, command):
+    done = bash(command, tmp_path / "state", cwd=tmp_path, **AGENT)
+    assert done.returncode == 2 and len(done.stderr.strip().splitlines()) == 1, done.stderr
 
 
 def test_an_ordinary_file_and_the_soft_switch_still_work(tmp_path):

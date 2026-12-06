@@ -41,11 +41,6 @@ class Findings:
     labels: dict[str, int] = field(default_factory=dict)
     kinds: dict[str, int] = field(default_factory=dict)
 
-    def raise_for_errors(self) -> None:
-        """Raise `DataError` listing every error."""
-        if self.errors:
-            raise DataError("; ".join(self.errors))
-
 
 def load(path: Path | str) -> list[Case]:
     """The cases in a JSONL file, refusing a file over `MAX_FILE_BYTES` or `MAX_CASES` and

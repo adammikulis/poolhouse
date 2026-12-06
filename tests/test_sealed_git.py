@@ -9,6 +9,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -56,6 +57,15 @@ def test_python_that_does_not_parse_is_found_under_a_name_git_would_quote(world)
     refused = push(world, tree, sha, {})
     assert refused.returncode != 0 and "does not parse" in refused.stderr and "no-data-files" not in refused.stderr, refused.stderr
     assert world.proj.origin_head() != sha
+
+
+def test_checkout_cannot_shadow_the_push_checks_python_parser(tmp_path):
+    scripts = tmp_path / "scripts"
+    shutil.copytree(ROOT / "scripts", scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / "ast.py").write_text("raise SystemExit(37)\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, str(scripts / "hooks" / "pushed"), DEV], input="", cwd=tmp_path,
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
 
 
 def test_a_file_under_a_name_git_would_quote_is_pushed_when_it_is_ordinary_and_refused_when_it_is_data(world):

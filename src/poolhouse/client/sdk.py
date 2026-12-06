@@ -8,7 +8,6 @@ from contextlib import suppress
 from typing import Any
 
 import httpx2
-from agents import OpenAIChatCompletionsModel
 from openai import AsyncOpenAI
 
 from poolhouse.http import Cancellation, Options, ServerError, cancel_scope, open_stream
@@ -130,8 +129,3 @@ def local_client(target: Any, model: str, *, token: str = "", timeout: float | N
                        max_retries=0, timeout=timeout, http_client=httpx2.AsyncClient(transport=transport,
                                                                   trust_env=False))
 
-
-def local_model(target: Any, model: str, *, token: str = "",
-                timeout: float | None = None) -> OpenAIChatCompletionsModel:
-    """Create an SDK model backed by the selected maintained HTTP transport."""
-    return OpenAIChatCompletionsModel(model, local_client(target, model, token=token, timeout=timeout))

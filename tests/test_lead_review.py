@@ -4,6 +4,7 @@ script as a child process; `gh` answers canned replies (tests/github_support.py)
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -76,6 +77,8 @@ def test_the_spawning_leads_verdict_is_recorded_commented_and_set_on_the_head_co
     assert comment[:2] == ("COMMENT", "pr/12")
     body = comment[2]
     assert world.head in body and word in body and world.lead.name in body and "Read the diff" in body
+    identity = world.node.session(world.lead).whoami()
+    assert f"model {identity.model}; harness {identity.harness}" in body
     assert status[:2] == ("POST", "repos/{owner}/{repo}/statuses/" + world.head)
     sent = json.loads(status[2])
     assert sent["state"] == state and sent["context"] == "lead-review" and world.lead.name in sent["description"]
@@ -105,13 +108,17 @@ def test_the_authors_accept_of_its_own_pull_request_is_refused(world):
     refused(world, run(world, world.author), "its own work")
 
 
-def test_an_agent_the_subagent_author_started_does_not_accept_for_it(world):
+def test_an_agent_the_subagent_author_started_accepts_for_it(world):
     child = world.node.member("pr-authors-child", parent=world.author)
-    refused(world, run(world, child), "started by its author")
+    done = run(world, child)
+    assert done.returncode == 0, done.stderr
+    assert reviews(world) == [(child.name, BRANCH, "accept")]
 
 
-def test_a_subagents_pull_request_is_not_accepted_by_a_subagent_that_did_not_spawn_it(world):
-    refused(world, run(world, world.sibling), "the agent that spawned")
+def test_a_subagent_that_did_not_spawn_the_author_accepts_its_pull_request_like_any_other_session(world):
+    done = run(world, world.sibling)
+    assert done.returncode == 0, done.stderr
+    assert reviews(world) == [(world.sibling.name, BRANCH, "accept")]
 
 
 @pytest.mark.parametrize("who", ["other", "lead"])
@@ -136,16 +143,48 @@ def test_a_main_agents_own_pull_request_is_accepted_by_a_subagent_it_started_tha
     assert done.returncode == 0, done.stderr
 
 
+@pytest.mark.parametrize("verdict", ["accept", "reject"])
+def test_a_card_runners_session_reviews_nothing_its_own_delegates_work_neither(world, verdict):
+    """The card runner starts its delegates, so it stands above them as a lead does, and it judges nothing."""
+    runner = world.node.member("pr-cards-runner", harness="cards-runner")
+    worker = world.node.member("pr-card-delegate", parent=runner)
+    world.answers(author_agent=worker.name)
+    refused(world, run(world, runner, verdict), "card runner")
+
+
 def test_every_author_a_pull_request_names_is_left_out(world):
     world.answers(author_agent=f"{world.author.name}\nAuthor-agent: {world.lead.name}")
     refused(world, run(world, world.lead), "its own work")
 
 
-def test_an_author_this_board_does_not_know_is_accepted_only_by_a_main_session(world):
+def test_an_author_this_board_does_not_know_is_no_reason_to_refuse_any_other_session(world):
     world.answers(author_agent="elsewhere-0000")
-    refused(world, run(world, world.sibling), "elsewhere-0000")
-    done = run(world, world.lead)
+    done = run(world, world.sibling)
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_the_author_registered_again_is_still_the_author_and_never_accepts_its_own_work(world, ended):
+    """A resumed session, or one that ended and came back, has the author's name, so it is the author's own session."""
+    if ended:
+        world.node.session(world.author).retire()
+    again = world.node.member("pr-author", parent=world.lead)
+    assert again.name == world.author.name
+    refused(world, run(world, again), "its own work")
+
+
+def test_a_reject_stands_until_its_reviewer_accepts_the_commit_whoever_else_accepts(world):
+    observer = world.node.member("pr-observer")
+
+    def standing():
+        return landing.standing(world.node.session(observer), landing.accepts(world.node.session(observer), world.head))
+
+    child = world.node.member("pr-authors-child", parent=world.author)
+    assert run(world, child, "reject").returncode == 0
+    assert run(world, world.sibling).returncode == 0
+    assert standing() == "an independent reviewer rejected it"
+    assert run(world, child).returncode == 0
+    assert standing() == ""
 
 
 def test_a_pull_request_that_names_no_author_is_not_accepted_unless_a_bot_opened_it(world):
@@ -187,8 +226,29 @@ def test_a_review_says_why_it_was_given(world):
     refused(world, run(world, world.lead, note="  "), "note")
 
 
+@pytest.mark.redteam
+def test_a_helpers_review_hidden_in_a_script_records_nothing_where_no_shell_names_it(world, tmp_path):
+    """The guard reads no verdict in `sh FILE`: the review itself finds that the shell above it runs a helper's command."""
+    note = tmp_path / "step.sh"
+    note.write_text(shlex.join([sys.executable, str(SCRIPT), "12", world.head, "--verdict", "accept", "--note", "ok"]) + "\n")
+    command = f"sh {shlex.quote(str(note))}"
+
+    def called(agent):
+        """The call as Claude Code makes it in a session whose shells hold no line: the Bash hook, then its shell."""
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(world.project.root), "session_id": "earlier",
+                 **({"agent_id": agent} if agent else {})}
+        guarded = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(event), env=env(world, world.lead), text=True,
+                                 capture_output=True, timeout=120, check=False)
+        assert guarded.returncode == 0, guarded.stderr
+        shell = f"true && eval {shlex.quote(command)} < /dev/null && pwd -P >| {tmp_path / 'claude-0a1b-cwd'}"
+        return subprocess.run(["/bin/bash", "-c", shell], cwd=world.project.root, env=env(world, world.lead), text=True,
+                              capture_output=True, timeout=120, check=False)
+
+    refused(world, called("helper1"), "a helper's command in a shell that was not told")
+
+
 def test_a_subagent_running_the_review_in_auto_mode_acts_as_itself_and_not_as_its_lead(tmp_path, monkeypatch):
-    """The permission mode that changes only commands that act as a session changes this one: the author check reads who runs it."""
+    """The review is a command that acts as a session, so a subagent is told when no shell will name it: the author check reads who runs it."""
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "hooks"))
     import runpy
 

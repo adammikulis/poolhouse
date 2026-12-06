@@ -33,7 +33,7 @@ from types import ModuleType
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from poolhouse import lazy, lock, safelaunch
+from poolhouse import lazy, lock, native_libs, safelaunch
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
 
@@ -317,7 +317,13 @@ def ensure(extra: str, *modules: str, python: Path | None = None,
 
 
 def module(name: str, extra: str) -> ModuleType:
-    """The module ``name``, the extra ``extra`` installed first when it is not here. Raises `Unavailable`."""
+    """The module ``name``, the extra ``extra`` installed first when it is not here. Raises `Unavailable`.
+
+    On Windows, DLLs its wheel imports and does not carry (OpenSSL 3 for ladybug) are made loadable first (`native_libs`)."""
+    try:
+        native_libs.prepare(name)
+    except OSError as exc:  # the import below then fails with the loader's own words about the DLL
+        warn(f"{name}: its Windows libraries could not be put in place ({exc})")
     try:
         return importlib.import_module(name)
     except ModuleNotFoundError as exc:

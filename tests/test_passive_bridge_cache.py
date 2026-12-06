@@ -76,7 +76,7 @@ def test_swift_metadata_is_targeted_sanitized_and_cannot_fall_back_to_unknown(wo
         else:
             value = '/fixed/public-sdk' if command[-1] == '--show-sdk-path' else sdk[0]
         return subprocess.CompletedProcess(command, 0, value, '')
-    monkeypatch.setattr(testswift.subprocess, 'run', metadata)
+    monkeypatch.setattr(testswift.testprocess, 'run', metadata)
     first = testswift.identity(app)
     sdk[0] = '26A2'
     assert testswift.identity(app) != first

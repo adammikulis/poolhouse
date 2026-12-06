@@ -11,10 +11,11 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from poolhouse import agent_task_record, agent_task_steer
 from poolhouse.board import client
 from poolhouse.board.session import Agent, Entry, Session
 from poolhouse.workspace import board_mentions, board_pages, filecli, inbound, plain
-from poolhouse.workspace.agent_display import describe
+from poolhouse.workspace.agent_display import describe, label
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import Refused
 
@@ -75,7 +76,7 @@ def _plain(log: Log, who: Mapping[str, Agent], row: dict[str, Any], me: str) -> 
              "personal_thread": log.personal_thread(e, me), "reply_to": log.of(str(e.fields.get("reply_id", ""))), "mentions": [me] if board_mentions.mentions(e.text, me) else [],
              "subject": plain.line(str(e.fields.get("subject", "")), SUBJECT_CHARS), "body": body,
              "held": inbound.judge(e)[2], "truncated": cut, "model": agent.model if agent else "",
-             "model_state": agent.model_state if agent else ""}
+             "model_state": agent.model_state if agent else "", "harness": agent.harness if agent else ""}
     meta = e.fields.get("file")
     if isinstance(meta, dict):
         found["file"] = {k: meta[k] for k in ("id", "name", "size", "type", "text")}
@@ -110,12 +111,21 @@ def boards(s: Session) -> dict[str, Any]:
     return {"me": s.name, "view_scope": s.board, "boards": out}
 
 
+LIVE_S = 900.0
+"""How long after it was last heard from an agent still counts as running."""
+
+
 def agents(s: Session) -> dict[str, Any]:
-    """The sessions of the board other than the person's, as the page lists them."""
-    return {"owner_id": s.name, "agents": [
-        {"id": a.name, "role": "human" if a.person else "agent", "device": "", "display_name": describe(a)["display_name"],
-         "session_kind": describe(a)["session_kind"], "parent": a.parent}
-        for a in s.agents()[:200] if a.name != s.name]}
+    """The sessions of the board other than the person's, newest first: ``agents`` has not retired (``live`` says it was heard from lately),
+    ``history`` has."""
+    now = time.time()
+    found = sorted((a for a in s.agents(retired=True) if a.name != s.name), key=lambda a: -a.seen_ms)
+    rows = [{"id": a.name, "role": "human" if a.person else "agent", "device": "", "display_name": describe(a)["display_name"],
+             "session_kind": describe(a)["session_kind"], "parent": a.parent, "model": a.model, "harness": a.harness, "label": label(a),
+             "seen": a.seen_ms / 1000, "live": not a.retired and now - a.seen_ms / 1000 <= LIVE_S} for a in found]
+    ended = {a.name for a in found if a.retired}
+    return {"owner_id": s.name, "agents": [r for r in rows if r["id"] not in ended][:200],
+            "history": [r for r in rows if r["id"] in ended][:200]}
 
 
 def _who(s: Session) -> dict[str, Agent]:
@@ -229,6 +239,13 @@ def post(s: Session, doc: dict[str, Any]) -> dict[str, Any]:
     if to.startswith("#") and to != GENERAL and not next((r["member"] for r in s.rooms() if r["name"] == to), False):
         s.room("join", to)
     replied, root = _reply(s, to, doc.get("reply_to", 0))
+    if agent_task_record.NAME.fullmatch(to) and agent_task_record.view(to, whole=False).get("live"):
+        # This page is the app's signed-in one, so a running agent hears the owner's message as theirs. It goes first: a run that cannot be
+        # reached fails the call before anything is posted, and the retry then sends nothing twice.
+        try:
+            agent_task_steer.from_person(to, doc["body"])
+        except (KeyError, client.NodeError) as why:
+            raise ValueError("this run cannot be reached now, so nothing was sent; try again") from why
     sent = s.post(to, kind, doc["body"], subject=doc.get("subject", ""), reply_id=replied)
     number = Log(s.read_all(by=s.name, kind="message")).of(str(sent["id"]))
     return {"seq": number, "to": to, "thread": root or number}

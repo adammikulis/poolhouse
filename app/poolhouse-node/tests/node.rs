@@ -8,15 +8,16 @@ use serde_json::json;
 use tempfile::tempdir;
 
 #[test]
-fn a_name_is_family_and_six_hex_of_the_session_digest_and_stable() {
+fn a_name_is_neutral_and_six_hex_of_the_native_session_digest_and_stable() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let (name, _) = session(&mut n, "demo", "sess-1");
-    assert_eq!(name, format!("claude-{}", &digest("claude-code", "sess-1")[..6]));
+    assert_eq!(name, format!("agent-{}", &digest("claude-code", "sess-1")[..6]));
     let again = ok(req(&mut n, "register", "demo", "", json!({"model": "claude-sonnet-5-5", "harness": "claude-code", "session": "sess-1"})));
     assert_eq!((again["name"].as_str().unwrap(), again["created"].clone()), (name.as_str(), json!(false)));
     let other = ok(req(&mut n, "register", "demo", "", json!({"model": "gpt-5", "harness": "codex", "session": "sess-1"})));
-    assert!(other["name"].as_str().unwrap().starts_with("chatgpt-"));
+    assert_eq!(other["name"], format!("agent-{}", &digest("codex", "sess-1")[..6]));
+    assert_ne!(other["name"], name, "the native harness remains part of the identity digest");
 }
 
 #[test]
@@ -25,11 +26,11 @@ fn a_colliding_short_name_extends_by_two_characters() {
     let full = digest("claude-code", "sess-1");
     let board_dir = dir.path().join("boards").join("demo");
     std::fs::create_dir_all(&board_dir).unwrap();
-    let taken = format!("claude-{}", &full[..6]);
+    let taken = format!("agent-{}", &full[..6]);
     std::fs::write(board_dir.join("names.json"), json!({taken: {"digest": "other", "family": "claude", "parent": "", "model": "", "model_state": "unknown", "harness": "", "retired": false, "seen_ms": 0}}).to_string()).unwrap();
     let mut n = node(dir.path());
     let (name, _) = session(&mut n, "demo", "sess-1");
-    assert_eq!(name, format!("claude-{}", &full[..8]));
+    assert_eq!(name, format!("agent-{}", &full[..8]));
 }
 
 #[test]

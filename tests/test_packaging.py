@@ -286,20 +286,65 @@ def test_the_name_of_a_download_says_which_release_it_is():
 
 
 # -- the version -------------------------------------------------------
-def test_release_please_is_pointed_at_every_file_that_holds_the_version():
+def _release_config() -> dict:
     import json
+
+    return json.loads((REPO / "release-please-config.json").read_text())["packages"]["."]
+
+
+def _crates_on_the_release_version() -> set[str]:
+    """The workspace crates whose Cargo.toml line release-please bumps."""
+    import tomllib
+
+    return {tomllib.loads(p.read_text())["package"]["name"]
+            for p in REPO.glob("app/*/Cargo.toml")
+            if "x-release-please-version" in p.read_text()}
+
+
+def test_release_please_is_pointed_at_every_file_that_holds_the_version():
     import re
 
-    config = json.loads((REPO / "release-please-config.json").read_text())
-    listed = {e["path"] for e in config["packages"]["."]["extra-files"]}
-    carry = {str(p.relative_to(REPO)) for p in (REPO.glob("pyproject.toml"))}
-    carry |= {"app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml"}
+    entries = {e["path"]: e for e in _release_config()["extra-files"]}
+    carry = {"pyproject.toml", "app/src-tauri/Cargo.toml", "app/poolhouse-node/Cargo.toml"}
 
-    assert listed == carry, f"registered: {listed}; carrying: {carry}"
+    assert set(entries) == carry | {"app/Cargo.lock"}
     for path in sorted(carry):
         text = (REPO / path).read_text()
         assert "x-release-please-version" in text, f"{path} has no line to bump"
-    del re
+    # Cargo rewrites its lock and drops comments, so the lock is bumped by path, not marker.
+    # release-please's TOML reader wraps each value, hence `@.name.value`.
+    lock = entries["app/Cargo.lock"]
+    assert lock["type"] == "toml"
+    assert set(re.findall(r"@\.name\.value=='([^']+)'", lock["jsonpath"])) \
+        == _crates_on_the_release_version()
+
+
+def test_a_forced_release_version_is_one_not_yet_released():
+    """`release-as` pins every release it is left in for. It may only name a version ahead
+    of the manifest, and the 0.3.0 prereleases must be followed by exactly 0.3.0."""
+    import json
+
+    from packaging.version import Version
+
+    released = json.loads((REPO / ".release-please-manifest.json").read_text())["."]
+    forced = _release_config().get("release-as")
+    if released.startswith("0.3.0-"):
+        assert forced == "0.3.0", "release-please would compute 0.4.0-dev.1"
+    if forced is not None:
+        assert Version(forced) > Version(released), (
+            f"release-as {forced} is already released; remove it from release-please-config.json")
+
+
+def test_the_cargo_lock_is_on_the_version_in_the_manifest():
+    """packaging/build.py builds with --locked, which refuses a lock behind Cargo.toml."""
+    import json
+    import tomllib
+
+    want = json.loads((REPO / ".release-please-manifest.json").read_text())["."]
+    crates = _crates_on_the_release_version()
+    locked = {p["name"]: p["version"] for p in tomllib.loads(
+        (REPO / "app" / "Cargo.lock").read_text())["package"] if p["name"] in crates}
+    assert locked == dict.fromkeys(crates, want)
 
 
 def test_the_package_is_on_the_version_in_the_manifest():

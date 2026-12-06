@@ -26,10 +26,10 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
 
 - Never commit or push `main` without the owner's explicit instruction. Nothing waits for the owner to select anything: the
   guard decides at once. An agent may merge into `main` (`gh pr merge`) or push it only when the commit it would
-  publish has a standing independent land-review accept on the board (`poolhouse-workspace land-review`) and the checkout is clean
+  publish has a standing land-review accept on the board (by a session other than its authors) (`poolhouse-workspace land-review`) and the checkout is clean
   (`poolhouse.workspace.release_check`, called by `scripts/hooks/claude-bash-guard` and `poolhouse.worktreerules`); otherwise the
-  command is refused immediately with the reason. A merge into the development branch is judged by the pull request's own
-  head commit instead (section 4, "Landing"). Pushing a work branch needs no accept.
+  command is refused immediately with the reason. A merge of a pull request into the development branch is left to GitHub,
+  which requires its review and checks (section 4, "Landing"). Pushing a work branch needs no accept.
 - Two commands change what protects the repository and the release: `scripts/release-key` and
   `scripts/github-protection-apply --apply`. They are refused to an agent at once, with the reason (`caller.refuse_agent`: any
   agent marker in the environment); a terminal of your own runs them with no question asked. A person typing `! cmd` inside Claude
@@ -41,8 +41,8 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
 - Never push with force, delete a remote ref by hand, or push `--all` or tags.
 - `scripts/hooks/pre-push` lets an agent push a branch forward and `main`, never a tag or a rewrite, and a deletion only
   from `scripts/close-work` and the tidy, of a branch development holds (docs/worktrees.md); it lets the owner's own push
-  through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing independent
-  land-review accept on that exact commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
+  through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing land-review accept, by a session other than its authors, on that exact
+  commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
   process; a terminal is neither.
 
 ### Tests never reach the real machine
@@ -130,10 +130,21 @@ capabilities, not only the feature.
 
 ### Review scope
 
-**Every change to the development branch is reviewed on its pull request.** The agent that spawned the author reviews it,
-comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4, "Landing"); a
-new commit needs a new review. A main agent's own pull request is reviewed by an agent that did not write it. No agent
-accepts its own work, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
+**Every change to the development branch is reviewed on its pull request.** The agent that spawned the author reviews it by
+default, and any other session may instead: a subagent of the author, a sibling, another agent of the same model, whatever its
+model, harness or place in the tree of who started whom, since a different session is a different context window (a different
+KV cache). It comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4,
+"Landing"); a new commit needs a new review. The author's own session never reviews its work, however it comes back (the same
+name, resumed, or ended and registered again); a reject by any reviewer stands until that reviewer accepts the rejected commit.
+"Independent" in this document, in `scripts/lead-review` and in the messages of `poolhouse.workspace.landing` means that and only that: a
+session other than the author's own, with its own context window. It says nothing of how much better or differently the reviewer
+judges. The automatic review gate for `main` and promotions (`poolhouse.workspace.release_check`) asks the same node question and so
+counts any such session too; the owner's exact authorization for `main`, tags and releases is unchanged. Authorship is judged when a review is
+written (the node refuses a session that held a claim on the branch it names or on any local branch of the project that carries the commit), and a
+review that was written stands, a reject included, whatever its reviewer claims later. That guarantee needs a local branch that carries the commit:
+where the project is on this device and none does (git failed, or `worktrees sweep` deleted the branch), no accept counts for `main` or a promotion and
+the refusal says so; a reject still stands. A board with no git project on this device is judged by the branch named alone. The by-commit rule stops honest or accidental self-review, not a deliberate evasion: an author that makes `git branch unclaimed <sha>` and deletes its claimed branch can still have its own review written and counted (a durable record of which session claimed a commit, taken when the claim is made, is the follow-up).
+Nobody merges their own pull request, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 
 Any other review is advice: an agent may post `poolhouse-workspace land-review BRANCH SHA --verdict accept` or
@@ -160,11 +171,14 @@ automatically and at once: nothing prompts, asks a phone or waits.
   open to everyone; loosening one (`person` to `delegated`) is refused to an agent with the reason and runs directly for a
   process with no agent marker. Each flip is audited (who, gates, from, to).
 - Default preset `dev`: every delegable gate delegated, enforcement `open`. `prod` leaves workspace setup, model
-  recording and local agent verbs delegated, makes every other gate `person`, enforcement `strict`.
+  recording and local agent verbs delegated, makes every other gate `person`, enforcement `strict`. The `runtime.deploy` gate covers
+  `poolhouse runtime pin` and `unpin` and, with `runtime.deploy-unmerged`, `ensure --allow-unmerged`; it does not stand in front of
+  `ensure` of a published tip, `restart-host` or the first source repository, so a held gate does not stop an agent from those
+  (docs/runtime-deploy-attack.md); a `rollback` from an agent-started process needs a live lead session the node authenticates.
   `POOLHOUSE_AUTHORITY_FLOOR=person` reads every gate as `person`; it only tightens, and the test suite sets it.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
-  (`poolhouse open`), the release key and the repository's protection settings, and the grants that end another device's place in
+  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, and the grants that end another device's place in
   the pool, change who governs it, widen which devices it counts or release what a scan failed (`person_key.AGENT_REFUSED`).
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
@@ -312,7 +326,7 @@ which, in one line, at once, and do every part that is not blocked.
   defect: it reaches the lead, the requester or the subagent through an existing channel, with the exact fix command. A
   subagent's identity ends when its report is delivered, so a reviewer records its verdict before it reports.
 - **A rule needs a trigger.** A rule, hook, script or gate that nothing calls does not exist. A mechanism is added or
-  relied on only with its trigger named (a hook, a runner step, the heartbeat, session start), checked to be installed
+  relied on only with its trigger named (a hook, a runner step, session start), checked to be installed
   and running, and pinned by a test. A note alone does not stop a repeated mistake: where a mechanical check exists the
   rule says where it lives, and where none does, building it is part of the fix. `tests/test_wiring.py` covers code with
   no caller, not obligations with no trigger.
@@ -469,8 +483,8 @@ human").
   a token or runs a command per session: launchers and authenticated commands establish it. A subagent runs every
   workspace command with `--agent NAME` (the Bash guard refuses one that omits it) and every subagent prompt carries
   "You are the subagent NAME, spawned by PARENT. Run workspace commands with `--agent NAME`." Subagent briefs use the
-  actual parent identity. A main session runs them as itself, with no `--agent`; its name (family plus six characters,
-  for example `claude-6e1a2f`) comes from the SessionStart hook, and a shared harness name is refused. Commands:
+  actual parent identity. A main session runs them as itself, with no `--agent`; its neutral name (`agent-` plus six characters,
+  for example `agent-6e1a2f`) comes from its native registration, and a shared harness name is refused. Commands:
   `announce KIND TEXT`, `inbox`, `send TO KIND TEXT`, `thread SEQ`, `claim KIND KEY`, `who KIND KEY`.
 - **Nobody acts as someone else.** Every agent, helper and person is its own identity and posts, claims and is recorded
   as itself; no agent borrows its parent's, a person's or another agent's name, credential or authority, or selects
@@ -527,12 +541,18 @@ names the worktree rule and gives it a branch; a subagent told to commit nothing
 named files before it reports (staged-and-uncommitted is the state that leaks), and reports the branch, the commits and
 the suite result on that branch.
 
-- **Delegate by capability and difficulty:** the brief names the exact model/runtime and the required outcome, chosen
+- **Assign work by capability and difficulty:** the brief names the exact model/runtime and the required outcome, chosen
   from required capabilities, measured evidence, context, latency, availability and cost; no fixed vendor model name
   decides who may edit; a model without demonstrated capability gets a bounded trial with independent review. Limits
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
+- **No sandbox around a local-model agent or card.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse-agent` run and a card run, on every
+  platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
+  and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
+  hook refuses what docs/harnesses.md ("An agent") lists, code that ends processes ends only what the run started, and
+  a stopped, failed or killed run keeps its changes. Work another device sends stays boxed.
 - Managed workers perform only their assigned task and report through their parent; they gain no workspace permissions
   and do not take over publication or the update.
 
@@ -612,7 +632,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
    tests with `scripts/test all <files>`, commit by named files.
 2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>` with an
    `Author-agent: <your name>` line in the description. Never merge your own. The pre-push hook guards refs only.
-3. **Review.** The agent that spawned the author reads the diff and records its verdict on that commit:
+3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
    reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`
@@ -669,8 +689,8 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   behaviour it drops. A feature is not landed until a person can reach it in the interface.
 - A conflict resolution does not weaken an authority, locality or verification check by accident; a weakening the owner
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
-  authority test is refused by `scripts/hooks/weakened-assertions` (commit-msg hook and CI) unless the commit message
-  carries a `Reviewed-by-second:` line.
+  authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
+  reports) unless a commit message of the pull request carries a `Reviewed-by-second:` line.
 - Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup
@@ -829,9 +849,13 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
   worse than not mentioning it.
 - Six checks refuse a change; the main agent runs them once for the consolidated batch. A branch that lowers a number
   runs `scripts/budgets --update` and commits the file (`--update` refuses to raise; `tests/test_budgets.py` fails when
-  a number rises or falls unrecorded). `scripts/hooks/budgets-only-fall` refuses a staged `budgets.json` whose numbers
-  rose, whatever wrote it: an agent is refused outright, and `POOLHOUSE_BUDGET_RISE=yes` is for the owner's own commit;
-  `ci.yml` runs the same check with `--against` the pull request's base.
+  a number rises or falls unrecorded). A commit is never stopped for a quality check: the pre-commit and commit-msg hooks
+  report a new budgeted site (`scripts/hooks/budgets`), a `budgets.json` number that rose
+  (`scripts/hooks/budgets-only-fall`) and a guard, authority or red-team test that lost strength
+  (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
+  required check on the development branch, runs `scripts/budgets` over the tree and all three with `--against` the pull
+  request's base. A data file, a real person's name and an agent's commit on `main` or a development branch where
+  `scripts/hooks/primary-only` refuses it still stop a commit.
 - The size gates carry no number: `deep-files` (900 lines of Python) and `deep-components` (500 lines of the HTML,
   JavaScript and CSS a page is assembled from) are `HARD = True`, take no line in `budgets.json` and fail on a single
   finding; a file over the limit is a file to split, never an allowance to record. `mutation-survivors: 0`
@@ -891,9 +915,9 @@ Owner's standing choices; do not ask again.
 - **Live tests and demos use the newest Qwen family** (Qwen3.8; look at what
   `poolhouse-models list` and the Hugging Face cache hold and name the exact id in the report). Large-model tests use
   the owner's coding model, `Qwen3.8-Flash-Next-UD-IQ2_XS` at 256k context with its n-gram table on SSD (2026-11-25, on
-  the 128 GB machine: wired need 56.8 GiB, resident set 48 GiB; `poolhouse-delegate start --model
+  the 128 GB machine: wired need 56.8 GiB, resident set 48 GiB; `poolhouse-agent start --model
   Qwen3.8-Flash-Next-UD-IQ2_XS` solved a read-only review task correctly in 104 s, 49 s of it on the model, where the
-  27B took 91 s and was also correct). It is the default of `poolhouse-delegate`, `poolhouse-codex`, `poolhouse-claude`
+  27B took 91 s and was also correct). It is the default of `poolhouse-agent`, `poolhouse-codex`, `poolhouse-claude`
   and the pi harness whenever it is installed and `suggest.largest_fit` rates it green at 262,144 tokens on the
   machine (`harnessing.default_model()`); otherwise the default is the dense Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf`
   from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on Unsloth's V3.1 benchmarks, as the order quotes

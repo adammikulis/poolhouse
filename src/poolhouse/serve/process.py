@@ -317,6 +317,17 @@ def working_directories(skip: frozenset[int] = frozenset()) -> list[str | None]:
     return found
 
 
+def begun_since(since: float) -> list[psutil.Process]:
+    """The processes of this account that began at ``since`` (seconds since the epoch) or later, this one aside: what ran before a caller started
+    anything is never what it started. One whose start or user cannot be read is left out; none where processes have no user id (Windows)."""
+    user = getattr(os, "getuid", None)
+    if user is None:
+        return []
+    return [proc for proc, info in readable(["create_time", "uids"])
+            if proc.pid != os.getpid() and info.get("uids") is not None and info["uids"].real == user()
+            and (info.get("create_time") or 0.0) >= since]
+
+
 def command_lines() -> list[tuple[int, float, tuple[str, ...]]]:
     """Every readable process as (pid, start time in epoch seconds, command line), this one excluded; none where the computer will not
     list them (inside a sandbox)."""

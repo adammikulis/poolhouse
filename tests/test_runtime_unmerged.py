@@ -8,6 +8,7 @@ from git_world import Project, git
 from poolhouse import (
     authority,
     node_binary,
+    node_launch,
     node_supervise,
     runtime,
     runtime_cli,
@@ -17,7 +18,7 @@ from poolhouse import (
     runtime_unmerged,
     worktreerules,
 )
-from poolhouse.board import place, session as board_session
+from poolhouse.board import credentials, place, session as board_session
 from poolhouse.board.client import Denied
 from poolhouse.fleet import runtime_wheel
 from poolhouse.workspace import landing
@@ -149,7 +150,7 @@ def test_a_session_other_than_the_named_actor_cannot_use_the_approval(reviewed, 
         runtime_unmerged.approve(project.root, sha, branch)
 
 
-def test_a_session_started_by_the_claim_holder_does_not_make_a_review_stand(reviewed):
+def test_a_session_started_by_the_claim_holder_makes_a_review_stand_and_the_claim_holder_itself_does_not(reviewed):
     project, node, _, _, _, _ = reviewed
     author = node.member("source-author")
     helper = node.member("author-helper", parent=author)
@@ -157,9 +158,11 @@ def test_a_session_started_by_the_claim_holder_does_not_make_a_review_stand(revi
     sha = git(project.root, "rev-parse", "helped")
     node.session(author).claim("branch", "helped")
     with pytest.raises(Denied):
-        landing.review(node.session(helper), "helped", sha, "accept")
+        landing.review(node.session(author), "helped", sha, "accept")
     with pytest.raises(runtime_source.DeployError, match="standing independent"):
         runtime_unmerged.approve(project.root, sha, "helped")
+    landing.review(node.session(helper), "helped", sha, "accept")
+    assert runtime_unmerged.approve(project.root, sha, "helped").branch == "helped"
 
 
 def test_offline_node_cannot_reuse_approval(reviewed):
@@ -215,6 +218,20 @@ def test_cli_builds_a_typed_exact_reviewed_plan(reviewed):
 def test_cli_rejects_unknown_refs_and_other_actors(reviewed, extra, reason):
     with pytest.raises(runtime_source.DeployError, match=reason):
         runtime_cli.plan_from(cli_args(reviewed, *extra))
+
+
+def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_before_a_reviewed_deploy_is_planned(reviewed, monkeypatch):
+    _, node, lead, _, sha, _ = reviewed
+    credentials.forget(node.state, node.board, lead.name)
+    monkeypatch.setenv("POOLHOUSE_SESSION_ID", lead.session)
+    monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
+    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    args = cli_args(reviewed, "--no-update")
+    planned = []
+    monkeypatch.setattr(runtime_cli, "_run", lambda _args, plan: planned.append(plan) or runtime_deploy.Outcome("switched", plan.commit))
+    assert runtime_cli._ensure(args) == 0
+    [plan] = planned
+    assert plan.agent == plan.allow_unmerged.actor == lead.name and plan.allow_unmerged.commit == sha
 
 
 def test_cli_rejects_background_reviewed_deployment(reviewed):

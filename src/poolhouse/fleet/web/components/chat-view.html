@@ -9,6 +9,7 @@
       <section class="conversation-group"><h2>Team channels</h2><div id="conversation-channels" role="status">Connecting to workspace…</div></section>
       <section class="conversation-group"><h2>Direct messages</h2><div id="conversation-direct"></div></section>
       <section class="conversation-group"><h2 id="conversation-directory-label">Workspace agents</h2><div id="conversation-directory" aria-labelledby="conversation-directory-label"></div></section>
+      <details class="conversation-group" id="conversation-history" hidden><summary></summary><div></div></details>
       <section class="conversation-group"><h2>Device-local conversations</h2><div id="chat-list"></div></section>
       <section class="conversation-group"><h2>Running models</h2><div id="conversation-models"></div><button id="conversation-choose-model" class="conversation-library ghost" type="button">Choose a model</button></section>
       <details class="conversation-coordination" id="conversation-local-agents" data-advanced><summary>Device agents</summary><div id="conversation-agents"></div></details>
@@ -16,13 +17,13 @@
     <div id="conversation-team" hidden></div>
     <div class="talk" id="conversation-model">
       <header class="chat-toolbar"><div class="conversation-title"><span class="conversation-avatar" aria-hidden="true">✦</span><div><h1 id="chat-title">New conversation</h1><span class="chat-status" id="chat-status">Model chat</span></div></div>
-        <div class="conversation-actions"><label for="chat-tools"><input type="checkbox" id="chat-tools"> Tools</label><button class="ghost" id="conversation-details" aria-expanded="false" aria-controls="chat-options">Options</button></div></header>
+        <div class="conversation-actions"><button class="ghost" id="preview-toggle" type="button" aria-expanded="false" aria-controls="html-preview">Preview</button><label for="chat-tools"><input type="checkbox" id="chat-tools"> Tools</label><button class="ghost" id="conversation-details" aria-expanded="false" aria-controls="chat-options">Options</button></div></header>
       <div class="pickrow" id="chat-pickrow" hidden>
         <span>Model</span><button class="ghost chat-model-current" id="chat-model-button" aria-haspopup="dialog">Choose a model</button>
         <select id="model" aria-label="Selected model" hidden></select>
       </div>
       <div class="chat-coding-fields" data-coding hidden>
-        <label for="chat-project">Project directory</label><input id="chat-project" placeholder="/path/to/project">
+        <label for="chat-project">Coding project</label><select id="chat-project"><option value="">Choose a project</option></select><button type="button" class="ghost" id="chat-project-browse">Choose a folder…</button><span id="chat-project-note" role="status"></span>
         <div class="chat-coding-pair"><div><label for="chat-harness">Tool runtime</label><select id="chat-harness"></select></div>
           <div><label for="chat-role">Tool permissions</label><select id="chat-role"></select></div></div>
         <p class="hint">The selected agent works in this directory using your model and the permissions above.</p>
@@ -41,6 +42,7 @@
           <label for="chat-draft">Draft model / MTP head</label><input id="chat-draft" value="auto" placeholder="auto, none, or /path/to/head.gguf">
           <p class="hint">Auto uses a matching head when available. Use none to disable, or an explicit installed head path.</p></div>
       </details>
+      <section class="html-preview" id="html-preview" hidden aria-label="Live HTML preview"><header><strong>Public site preview</strong><label for="preview-output">Site folder</label><select id="preview-output"><option value="public">public/</option><option value="dist">dist/</option><option value="build">build/</option><option value="root">Project root</option></select><span id="preview-status" role="status">Choose a folder containing public site files.</span><button class="ghost" id="preview-refresh" type="button">Refresh</button></header><iframe id="preview-frame" title="Live HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></section>
       <div class="messages" id="chat-messages" aria-label="Chat messages" role="log"></div>
       <div id="chat-note" role="status"></div>
       <details id="chat-activity" class="aside" hidden><summary>Tool activity and session details</summary><pre id="chat-activity-output"></pre></details>
@@ -50,6 +52,7 @@
       </poolhouse-composer>
       <div class="chat-hint">Saved on this machine</div>
     </div>
+    <task-panel></task-panel>
   </main>
   <dialog id="chat-model-dialog" aria-labelledby="chat-model-heading">
     <h2 id="chat-model-heading">Choose a model or workspace agent</h2>
@@ -115,6 +118,7 @@
       this.outputTokens.onchange = () => this.saveSettings();
       this.creation = new M.ChatCreation(this);
       this.coding = new window.ChatCoding(this);
+      this.preview = new window.ChatPreview(this);
       this.modelPicker = new window.ChatModelPicker(this);
       this.newChat.onclick = () => {
         M.go("chat");

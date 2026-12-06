@@ -46,7 +46,7 @@ impl Client {
         if !token.is_empty() {
             request["token"] = json!(token);
         }
-        if method == "register" {
+        if matches!(method, "register" | "register_native") {
             let challenge = self.send(&json!({"v": API_VERSION, "id": 1, "method": "root_challenge", "params": {}}))?;
             let nonce = challenge["nonce"].as_str().ok_or_else(|| Error::Invalid("root challenge has no nonce".into()))?;
             #[cfg(unix)]

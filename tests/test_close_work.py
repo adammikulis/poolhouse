@@ -11,9 +11,9 @@ import subprocess
 import sys
 
 import pytest
-from close_work_kit import DEV, ENV, REPO, Project, commit, end, gone, orphan, stand_ins
+from close_work_kit import DEV, ENV, REPO, Project, commit, end, git, gone, orphan, stand_ins
 
-from poolhouse import delegate_tree, tidy, trees
+from poolhouse import agent_task_tree, tidy, trees
 from poolhouse.workspace import codex_hooks
 
 HOOKS = REPO / "scripts" / "hooks"
@@ -162,7 +162,7 @@ def test_a_subagents_start_takes_the_finished_mark_away(project, stubs, started,
 
 
 def test_a_merge_command_starts_the_tidy_and_other_commands_do_not(project, stubs, started, monkeypatch):
-    module = hook("claude-tool-milestones", monkeypatch)
+    module = hook("claude-tree-merged", monkeypatch)
     for command in ("git status", "gh pr merge 7 --merge"):
         event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(project.root)}
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
@@ -175,11 +175,11 @@ def test_a_codex_stop_starts_the_tidy(project, started):
     assert codex_hooks.completion(event) == {} and started == [str(project.root)]
 
 
-def test_the_end_of_a_local_delegate_starts_the_tidy(project, started):
-    folder, branch = delegate_tree.made(str(project.root), "claude-aaaaaa")
-    record = type("Record", (), {"name": "claude-aaaaaa", "workdir": folder, "source": str(project.root), "branch": branch,
-                                 "sandboxed": True, "task": "t", "lead": "lead"})()
-    delegate_tree.settled(record, "failed", ())
+def test_the_end_of_a_local_agent_task_starts_the_tidy(project, started):
+    folder, branch = agent_task_tree.made(str(project.root), "agent-aaaaaa")
+    record = type("Record", (), {"name": "agent-aaaaaa", "workdir": folder, "source": str(project.root), "branch": branch,
+                                 "commit": git(project.root, "rev-parse", "HEAD"), "task": "t", "lead": "lead"})()
+    agent_task_tree.settled(record, "failed")
     assert started == [str(project.root)]
 
 

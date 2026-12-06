@@ -1,7 +1,7 @@
 """A branch whose every change development holds, and its removal: locally, and the one its merge left on the remote.
 
-`development_holds` is the one proof: development has every commit of the branch (as itself or as the same patch) and merging
-it into development would change nothing. A protected name is never deleted, and a remote branch with an open pull request stays. `delete_remote`
+`development_holds` is the one proof: every commit of the branch is in development's history (a patch development holds
+only as another commit does not count, as for a worktree in ``trees``). A protected name is never deleted, and a remote branch with an open pull request stays. `delete_remote`
 pushes the deletion with ``DELETE_ENV`` set, and ``scripts/hooks/pre-push`` asks `push_refusal` for the same proof before it lets
 that one deletion through.
 """
@@ -41,25 +41,17 @@ def landed_tip(root: Path | str, primary_head: str) -> tuple[str, str]:
 
 
 def unlanded(root: Path | str, tip: str, ref: str) -> int:
-    """Commits of ``ref`` that development lacks: patches it does not hold, and merges it does not contain."""
-    plus = sum(1 for line in git(root, "cherry", tip, ref).splitlines() if line.startswith("+"))
-    return plus + int(git(root, "rev-list", "--merges", "--count", f"{tip}..{ref}"))
+    """Commits of ``ref`` outside development's history. A patch development holds only as another commit is not landed."""
+    return int(git(root, "rev-list", "--count", f"{tip}..{ref}"))
 
 
 def development_holds(root: Path | str, tip: str, ref: str) -> str:
-    """Why development (``tip``) does not hold all of ``ref``; empty when it has every commit of it and merging it changes nothing."""
+    """Why development (``tip``) does not hold all of ``ref``; empty when every commit of it is in development's history."""
     try:
-        if not int(git(root, "rev-list", "--count", f"{tip}..{ref}")):
-            return ""
         count = unlanded(root, tip, ref)
-        if count:
-            return f"it has {count} {'commit' if count == 1 else 'commits'} development lacks"
-        merged = git(root, "merge-tree", "--write-tree", "--no-messages", tip, ref).split()[0]
-        if merged != git(root, "rev-parse", f"{tip}^{{tree}}"):
-            return "merging it into development would change development"
-    except (RuntimeError, IndexError) as error:
+    except RuntimeError as error:
         return f"it could not be proved to be in development ({error})"
-    return ""
+    return f"it has {count} {'commit' if count == 1 else 'commits'} development lacks" if count else ""
 
 
 def protected(name: str, dev: str) -> str:

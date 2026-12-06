@@ -200,6 +200,19 @@ def test_a_branch_whose_change_development_took_back_is_kept(project, stubs):
     assert "reverted" in project.branches() and "reverted" in project.remote_branches(), said
 
 
+def test_a_branch_development_holds_only_as_a_patch_is_kept_and_its_deletion_refused(project, stubs):
+    path = project.tree("picked")
+    tip = commit(path, "feature")
+    commit(project.root, "advance")
+    git(project.root, "cherry-pick", tip)
+    git(project.root, "push", "-q", "origin", DEV, "picked")
+    git(project.root, "worktree", "remove", str(path))
+    said = ran(project, now=time.time() + LATER * 48)
+    assert "picked" in project.branches() and "picked" in project.remote_branches(), said
+    head = git(project.root, "rev-parse", "origin/picked")
+    assert "development lacks" in branches.remote_refusal(project.root, "picked", head, open_prs=lambda _root: set())
+
+
 def push_hook(project) -> None:
     hook = project.root / ".git" / "hooks" / "pre-push"
     hook.parent.mkdir(exist_ok=True)

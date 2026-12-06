@@ -256,7 +256,12 @@ def test_a_proof_has_no_flag_variable_or_argument_that_skips_it(monkeypatch):
     source = "".join(path.read_text() for path in package.glob("*.py"))
     for word in ("AllowUnsandboxed", "SKIP_PROOF", "NO_PROOF", "unsandboxed="):
         assert word not in source, word
-    assert [path.name for path in package.glob("*.py") if "os.environ" in path.read_text()] == ["probe.py"], "no variable of the launcher decides"
+    assert sorted(path.name for path in package.glob("*.py") if "os.environ" in path.read_text()) == ["probe.py", "test_fence.py"], \
+        "no variable of the launcher decides"
+    passed_on = (package / "test_fence.py").read_text()
+    assert passed_on.count("os.environ") == 3 and "{name: os.environ[name] for name in PASSED if name in os.environ}" in passed_on \
+        and 'os.environ.get("DEV_TEST_SLOTS_DIR")' in passed_on, \
+        "a run outside the box is given only the launcher's variables named one by one, beside the test broker's folder"
     for name in ("POOLHOUSE_UNSANDBOXED", "POOLHOUSE_SKIP_PROOF", "POOLHOUSE_ISOLATION", "POOLHOUSE_ALLOW_UNSANDBOXED"):
         monkeypatch.setenv(name, "1")
     assert subprocess.DEVNULL and not (set(inspect.signature(proof.run).parameters) & {"skip", "unsandboxed", "allow"})

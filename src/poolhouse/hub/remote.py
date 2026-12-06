@@ -9,7 +9,9 @@ from __future__ import annotations
 import os
 import re
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from poolhouse import credentials, errors, http, net
@@ -17,6 +19,7 @@ from poolhouse.httpguard import Refused
 from poolhouse.hub.naming import _SHARD, QUANT, aside
 from poolhouse.hub.publishers import namespace
 from poolhouse.net.untrusted import clean_text
+from poolhouse.scopedflag import bound
 
 DEFAULT_ENDPOINT = "https://huggingface.co"
 
@@ -42,8 +45,21 @@ def endpoint() -> str:
     return (os.environ.get("HF_ENDPOINT") or DEFAULT_ENDPOINT).rstrip("/")
 
 
+_ANONYMOUS: ContextVar[bool] = ContextVar("hub_anonymous", default=False)
+
+
+@contextmanager
+def anonymous() -> Iterator[None]:
+    """Every request to the hub made inside carries no token: what another device asked for is fetched as anybody could fetch it, never
+    as the account whose token this computer holds."""
+    with bound(_ANONYMOUS, True):
+        yield
+
+
 def token() -> str:
     """The Hugging Face access token from poolhouse's credential sources."""
+    if _ANONYMOUS.get():
+        return ""
     for name in TOKEN_VARIABLES:
         if os.environ.get(name):
             return os.environ[name].strip()

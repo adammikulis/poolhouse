@@ -10,18 +10,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import node_launch
-from poolhouse.board import credentials, person, person_key, session
+from poolhouse import agent_task_lead, node_launch
+from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
 from poolhouse.command import flag
 from poolhouse.errors import Denied
 from poolhouse.isolation.refusals import IsolationRefused
 from poolhouse.log import say, warn
+from poolhouse.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace import (
     agent_display,
     agent_filter,
     attention,
+    hook_event,
     inbound,
     limits,
     notification_context,
@@ -31,7 +33,6 @@ from poolhouse.workspace import (
     worktree_lifecycle,
 )
 from poolhouse.workspace.cli_options import FOR_AGENT, READ
-from poolhouse.workspace.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import Refused, fence, refusals
 
@@ -94,9 +95,11 @@ def connect(args: argparse.Namespace, *, notification: bool = False) -> Session 
         board = notification_context.existing_board(node, Path.cwd())
         if not board:
             return None
-        return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
+        with session.only_existing():
+            return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
     node = Client(state, person=person_key.provider(state, acting=person.acting(state)))
-    return session.connect(token_file=args.token_file, agent=args.agent, board=args.board, client=node)
+    board = place.resolve(node, Path.cwd(), args.board)  # the first command in a repository the node does not hold yet registers it as a project
+    return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
 
 
 def narrowed(s: Session, result: Any, named: str) -> Any:
@@ -176,13 +179,13 @@ def whoami(args: argparse.Namespace, s: Session) -> Any:
     """Who the token says you are; --model and --harness record what you say you run on."""
     a = s.whoami(clean_model(args.model) if args.model else "", clean_harness(args.harness))
     return {"id": a.name, "parent": a.parent, "board": s.board, "model": safe(a.model) or "unknown", "model_state": a.model_state,
-            "harness": a.harness}
+            "harness": a.harness, "provisional": a.provisional}
 
 
 def agents(args: argparse.Namespace, s: Session) -> Any:
     """Every live identity with its model, harness and whether it is a main session or a subagent."""
     return [{"id": a.name, "role": "agent", "parent": a.parent, "model": safe(a.model), "model_state": a.model_state,
-             "harness": a.harness, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
+             "harness": a.harness, "provisional": a.provisional, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
              **agent_display.describe(a)}
             for a in s.agents()]
 
@@ -338,7 +341,12 @@ def digest(args: argparse.Namespace, s: Session) -> Any:
 
 
 def waiting(s: Session) -> dict[str, Any]:
-    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read."""
+    """What waits unread, as `nudge.Waiting` takes it; nothing is marked read. A main session first takes over the agents whose lead has ended
+    (`poolhouse.agent_task_lead`), so their notices are in what it is shown."""
+    try:
+        agent_task_lead.take_over(s)
+    except (Denied, NodeError, OSError, ValueError) as why:
+        sys.stderr.write(f"poolhouse: agent tasks could not be taken over now: {type(why).__name__}\n")
     entries = s.read(s.cursor("inbox"), inbox=True, limit=nudge.PAGE).entries
     return waiting_entries(entries, s.name, s.clock())
 
@@ -370,9 +378,8 @@ def brief(args: argparse.Namespace, s: Session) -> Any:
 def nudging(args: argparse.Namespace) -> int:
     """One line summarising what waits (nothing when nothing does); with --hook, the JSON a harness hook expects."""
     try:
-        stdin = sys.stdin.read(65537) if args.hook == "stop" and not sys.stdin.isatty() else ""
-        if len(stdin) > 65536:
-            raise ValueError("native hook event exceeds 64 KiB")
+        event = hook_event.read(sys.stdin) if args.hook == "stop" and not sys.stdin.isatty() else None
+        stdin = "" if event is None else json.dumps(event)
         actor = connect(args, notification=bool(args.hook))
         if actor is None:
             return 0
@@ -412,7 +419,7 @@ TABLE: tuple[tuple[str, str, list[Any], Handler], ...] = (
     ("announce", "one terse line for everyone's roll-up: joined, milestone, done or blocked", [
         flag("kind", choices=ANNOUNCE_KINDS), flag("text", help="one line, up to 200 characters")], announce),
     ("inbox", "unread direct messages, fenced as data", [
-        *READ, FOR_AGENT, flag("--children", action="store_true", help="only messages from your delegates")], inbox),
+        *READ, FOR_AGENT, flag("--children", action="store_true", help="only messages from your agents")], inbox),
     ("attention", "what is unanswered for you and how many announcements are new; nothing when neither", [], attend),
     ("digest", "what is new since you last looked; --status for your subagents, their claims and what you owe", [
         FOR_AGENT, flag("--ack", action="store_true"), flag("--thread", default="", help="a thread by its number: its first message and newest replies"),

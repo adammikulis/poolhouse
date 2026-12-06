@@ -79,6 +79,20 @@ poolhouse-serve status
 poolhouse-serve down Qwen3.8-27B
 ```
 
+**`down` frees the card.** `poolhouse-serve down [LEASE|PORT|MODEL]` and the app's Stop and "Free the graphics card" buttons are one
+function, `serve.freeing.free`: it ends every lease on the servers it names (nothing named is every server of this machine),
+whoever holds each one (a hold of `up`, a process that took a lease from the broker itself, or only a record) and whether or not
+the holder still runs, stops the server through the broker, and says each lease it freed with its holder's pid
+(`freed lease 1a2b3c4d of pid 4242 (the app), whose process had ended`). It reaches this machine's broker, records and holds and
+nothing else: a lease of the lease table that is no server here is not touched. A server is said to be stopped only once its
+process has ended; one left running, by a refusal of the broker's, is said to be running, with why, and the command exits non-zero.
+A person's `down` (and the app) cuts off a holder that still runs, and a request that never ends. An agent's `down` never takes a
+server from under a holder that still runs or a request in progress, and never signals the holder of an `up` it did not take (one
+asked under its own name from its own worktree and branch is its own): it leaves them, names who holds them, and exits 1; a holder
+whose process has ended never counts as one. The app's request waits at most 10 s for each `up` holder to end and `stopping.END_WAIT_S`
+for each server, one after another. `public.down`, which `cards_keep` uses, stays the library's release of one's own lease (the server
+stops when no other lease uses it), not this one.
+
 **A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
 coding harnesses and `plan` ask one function, `serve.suggest.largest_fit(model, machine=None, *, slots=1, kv, draft)`, and it
 answers per slot: the model's trained window (read off the GGUF header) as the ceiling, and as the floor the memory the
@@ -900,6 +914,10 @@ needing a GPU lease from the owner: a real `--n-cpu-moe` load on a CUDA card, de
 speed on any machine class above, compute buffers at 128k, the router's expert skew.
 
 #### The n-gram table
+
+`poolhouse-serve status` measures, on a running server whose model's header names such a table, how much of it the server
+maps from the file (macOS) and how much of it is in memory now (macOS, and any system with `mincore`), beside the table's
+size. What cannot be measured, as on Windows, it says is unmeasured.
 
 A fresh token reads sixteen rows of Flash-Next's 320M-row table (2-gram and 3-gram, eight
 heads each), so 4,096 tokens read about 54,000 distinct pages.

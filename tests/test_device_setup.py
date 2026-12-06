@@ -92,6 +92,8 @@ def test_no_flag_is_needed_to_make_the_changes_and_nothing_is_asked(monkeypatch,
     added = []
     monkeypatch.setattr(device_host, "add_firewall", lambda: added.append(1))
     monkeypatch.setattr(device_host, "firewall_missing", lambda: True)
+    monkeypatch.setattr(device_setup, "binary_of", lambda needs, repo: Path("/n"))
+    monkeypatch.setattr(device_setup.node_join_check, "walk", lambda check: True)
     monkeypatch.setattr("builtins.input", lambda _prompt="": pytest.fail("nothing is asked"))
     assert device_setup.main([]) == 1
     assert added == [1], "the change was made with no yes given"
@@ -133,13 +135,37 @@ def test_a_device_without_rust_is_told_to_install_it_and_nothing_installs_a_tool
     assert calls == []
 
 
-def test_a_firewall_rule_that_could_not_be_added_is_not_ready_with_the_reason(monkeypatch, capsys):
+def _everything_else_works(monkeypatch, ran):
+    """The steps that need no administrator, recorded as they run."""
+    monkeypatch.setattr(device_setup, "binary_of", lambda needs, repo: ran.append("binary") or Path("/n"))
+    monkeypatch.setattr(device_setup.node_join, "consent", lambda *a: ran.append("consent"))
+    monkeypatch.setattr(device_setup.node_join_check, "walk", lambda check: ran.append("walk") or True)
+    monkeypatch.setattr(device_setup.node_join_check, "summary", lambda check: "READY: this device and 1 other(s) share pool p.")
+
+
+def test_firewall_rules_that_need_an_administrator_leave_every_other_step_done_and_are_named_last_with_the_exact_command(monkeypatch, capsys):
+    ran = []
+    _everything_else_works(monkeypatch, ran)
     monkeypatch.setattr(device_setup, "survey", lambda repo: needs(kind="windows", firewall_missing=True))
-    monkeypatch.setattr(device_host, "add_firewall", lambda: None)
+    monkeypatch.setattr(device_host, "add_firewall", lambda: (_ for _ in ()).throw(PermissionError(device_host.NOT_ELEVATED)))
     monkeypatch.setattr(device_host, "firewall_missing", lambda: True)
     assert device_setup.main([]) == 1
-    said = capsys.readouterr().err
-    assert "NOT READY" in said and device_host.NOT_ELEVATED in said
+    assert ran == ["binary", "consent", "walk"], "the node was built and started and the join checked before the one step that waits"
+    said = capsys.readouterr()
+    last = (said.out + said.err).strip().splitlines()[-1]
+    assert "administrator" in last and device_host.rules_script() in last, "the last line is that one step, with the exact command"
+    assert "READY: this device" not in said.out.splitlines()[-1], "a device that still lacks that step is not called ready"
+
+
+def test_rules_added_by_an_administrators_shell_leave_nothing_for_anybody(monkeypatch, capsys):
+    ran = []
+    _everything_else_works(monkeypatch, ran)
+    monkeypatch.setattr(device_setup, "survey", lambda repo: needs(kind="windows", firewall_missing=True))
+    monkeypatch.setattr(device_host, "add_firewall", lambda: ran.append("rules"))
+    monkeypatch.setattr(device_host, "firewall_missing", lambda: False)
+    assert device_setup.main([]) == 0
+    assert ran == ["rules", "binary", "consent", "walk"]
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("READY")
 
 
 def test_joining_without_a_code_is_refused_before_the_node_is_asked(monkeypatch, capsys):

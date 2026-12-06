@@ -6,9 +6,10 @@ Design of the sandbox of a coding agent: isolation the operating system enforces
 `poolhouse.coding.launch_coding_agent`) runs the harness on the project folder itself, with the person's own settings, MCP servers
 and network (docs/harnesses.md, "In place"), on every platform and in any folder. This design is what `--sandbox` (`sandbox=True`)
 asks for, and what a coding turn started in the browser (it is reached through Poolhouse's web surface), the workspace's own coding
-workers and every delegate on a platform that has a sandbox run in; where that sandbox cannot be used (a nested one, a missing tool, a
-failed probe) they are refused. Only a delegate on a platform with no sandbox runs on the folder itself, in the tier its lead chose,
-`read-only` unless named, behind the blocks of docs/harnesses.md ("A delegate"), which are not a boundary. In the rest of this document a
+workers run in; where that sandbox cannot be used (a nested one, a missing tool, a failed probe) they are refused. A delegate
+(`poolhouse-agent`) and a session card are not launches of this design: on every platform they run on the folder itself, with no sandbox
+(the owner: "ugh omg get rid of the effing sandbox"), behind the blocks of docs/harnesses.md ("A delegate"), which are not a boundary. In
+the rest of this document a
 launch means a sandboxed one: a platform that cannot enforce what is claimed refuses it, with the exact reason, and no sandboxed
 run starts unisolated. The capability report and the launch itself say what a computer can confine. The
 non-author attack pass of AGENTS.md section 1 is `docs/design-isolated-launcher-breakit.md`; section 14.3 names the section that
@@ -378,16 +379,6 @@ Facts found by running the harnesses under the existing profile on this Mac (5.6
   (`secretpaths.tree_hit`) or is neither linked nor read. The walk does not enter `site-packages` or a nested `node_modules`: a
   credential file there is readable by the box, which can put what it reads only into its answer, its messages to its lead and the
   source it publishes.
-- **A delegate** (`poolhouse-delegate`) on a platform with a sandbox is OpenCode in this profile, whether it edits or only reads, so
-  it starts only where the launcher can confine. Its OpenCode permissions deny every action but its own tools, and Poolhouse's plugin offers the model only
-  those; a delegate that only reads is permitted no shell and no editing tool, and its stage is read-only. A run whose plugin never
-  reached the parent fails and publishes nothing. That word comes from inside the box, so it shows a plugin that did not load and
-  is no boundary: the profile and publication are. A process the box detaches can send such frames and so hold off the no-progress
-  limit; `poolhouse-delegate stop` ends the run, which keeps what it had changed as a patch.
-- **A delegate's shell** runs in this profile with no further grant: on macOS the open box of 5.2 (the shell, like the harness, holds
-  the model bridge's token), elsewhere no network but the model bridge's port, the session bridge's socket and the socket OpenCode's
-  own server listens on; and no nested sandbox. The plugin runs each command under a program that ends it at its timeout. Its hooks are judged by their text
-  alone (`harnesshook.confined_pre`), so nothing a hook or a tool result holds is run outside the box.
 
 ### 3.5 Headless and interactive
 
@@ -1182,13 +1173,13 @@ reported to no one: only a refused publication is reported to the launching sess
 refused for every caller: a credential location, an ancestor of the state root or of the person's home, a control name, a
 special file.
 
-**What an agent with nobody at it is refused.** A delegate and a local agent of a board read outside content unattended. A process the operating system's process
+**What an agent with nobody at it is refused.** An agent task and a local agent of a board read outside content unattended. A process the operating system's process
 table shows below the runner of one (`ancestry.UNATTENDED`: the delegate runner and the two local-agent runners), at any depth, is refused a coding agent from a
-launcher, `poolhouse-delegate start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
+launcher, `poolhouse-agent start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
 project and the writing of a project policy (`ancestry.require_attended`), whatever sessions the node finds above it and whatever its environment says. The evidence
 is the command line of each process above the caller (`ancestry.unattended`). The runner is not one it started: it launches the agent it was made to run. I17 also
-refuses a confined process every widening, registration, removal and policy write, wherever it is in the tree. **The gap:** outside a sandbox (a delegate on a
-computer with none, such as Windows; a process of a local agent that runs unconfined) a process whose parent has already ended has no runner above it: a double fork,
+refuses a confined process every widening, registration, removal and policy write, wherever it is in the tree. **The gap:** outside a sandbox (a delegate;
+a process of a local agent that runs unconfined) a process whose parent has already ended has no runner above it: a double fork,
 or a background command of a shell that then ends, gives it the system's first process for a parent on macOS and Linux, and on Windows its parent id names an ended
 process. With the agent markers dropped it reads as a terminal and passes what a terminal passes, the `person` gate and the policy write included. Such an agent also
 has the account's rights: it can edit the state files or call the node's project verbs itself. Without a sandbox this check covers the process tree as it stands and
@@ -1215,8 +1206,8 @@ places in no session (an agent in the owner's sandbox that runs the launcher out
 confined caller and one shown below an unattended runner are refused at once, for every widening argument together: `--read`,
 `--toolchain`, `--allow-net`, `--workspace in-place`, `--project` and `--protect`. A marked agent placed in no session also
 registers and removes no project. It can still start an agent where the start asks this gate nothing: a run in place, a sandboxed
-run with the default reach in the registered project of its working directory (`poolhouse-delegate start --edit` there included),
-a local agent on a board it holds a session of, and, on a computer with no sandbox, a delegate on any folder it names.
+run with the default reach in the registered project of its working directory, a local agent on a board it holds a session of,
+and a delegate on any folder it names.
 `POOLHOUSE_AUTHORITY_FLOOR=person` (the `prod` preset) reads the gate as `person`, which refuses every agent every widening and
 passes only a terminal outside any agent. Nothing prompts and nothing waits in either reading.
 
