@@ -46,6 +46,7 @@ fn a_member_can_prepare_an_operation_without_a_person_card() {
     let result = owner.call("op_draft", "", &token, json!({"op":"add_device", "args":{}}));
     assert_eq!(result["ok"], true, "a member may inspect the operation: {result}");
     assert!(result["result"]["card"].is_null(), "an agent does not create a person's approval card");
+    assert!(result["result"]["card_why"].as_str().is_some_and(|why| why.contains("person's own session")), "and the draft says why it has none: {result}");
     let propose = owner.call("pool_propose", "", &token, json!({"kind":"remove", "body":{}}));
     assert_eq!(propose["error"]["code"], "denied", "draft access does not grant governance signing");
     let cosign = owner.call("pool_cosign", "", &token, json!({"act":"missing"}));

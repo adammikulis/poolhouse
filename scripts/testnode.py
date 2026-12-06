@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -259,23 +260,65 @@ def node_folder(cache: Path | None = None) -> Path:
     return (cache or cargo_root()) / FOLDER
 
 
+SCRIPT_WRAPPER = '#!/bin/sh\nexec "$@"\n'
+PROGRAM_WRAPPER = """fn main() {
+    let mut arguments = std::env::args_os().skip(1);
+    let compiler = arguments.next().expect("cargo names the compiler first");
+    let status = std::process::Command::new(compiler).args(arguments).status().expect("the compiler starts");
+    std::process::exit(status.code().unwrap_or(1));
+}
+"""
+"""The wrapper as a program, for Windows: it runs no script, and a batch file does not pass the compiler's quoted arguments on unchanged."""
+
+
+def wrapper_path(workspace: Path) -> Path:
+    """The compiler wrapper of the staged workspace ``workspace``."""
+    return workspace / ('rustc-workspace.exe' if os.name == 'nt' else 'rustc-workspace')
+
+
 def workspace_wrapper(workspace: Path) -> None:
     """Pin workspace artifact hashes to this content-keyed staging directory."""
     if any(name in os.environ for name in ('RUSTC_WORKSPACE_WRAPPER', 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER')):
         raise BuildError('Native tests require their maintained workspace compiler wrapper, without environment overrides')
-    wrapper = workspace / 'rustc-workspace'
+    windows = os.name == 'nt'
+    wrapper = wrapper_path(workspace)
+    source = wrapper.with_suffix('.rs') if windows else wrapper
+    receipt = wrapper.with_suffix('.sha256')
     configuration = workspace / '.cargo' / 'config.toml'
-    if any(path.is_symlink() for path in (wrapper, configuration, configuration.parent)):
+    paths = (wrapper, source, receipt, configuration, configuration.parent)
+    if any(path.is_symlink() for path in paths):
         raise BuildError('Native compiler controls cannot contain links')
-    controls = ((wrapper, '#!/bin/sh\nexec "$@"\n', 0o700),
+    if any(path.exists() and not path.is_file() for path in paths[:-1]):
+        raise BuildError('Native compiler controls must be regular files')
+    controls = ((source, PROGRAM_WRAPPER if windows else SCRIPT_WRAPPER, 0o700),
                 (configuration, '[build]\nrustc-workspace-wrapper = ' + json.dumps(str(wrapper)) + '\nincremental = false\n', 0o600))
+    rewritten = set()
     for path, content, mode in controls:
-        if path.exists() and not path.is_file():
-            raise BuildError('Native compiler controls must be regular files')
-        if not path.exists() or path.read_text() != content or path.stat().st_mode & 0o777 != mode:
+        # Windows keeps no permission bits to compare.
+        if not path.exists() or path.read_text() != content or (not windows and path.stat().st_mode & 0o777 != mode):
             with writing(path) as temporary:
                 temporary.write_text(content)
                 temporary.chmod(mode)
+            rewritten.add(path)
+    # A wrapper that is still as it was built is left alone: another run's cargo may be executing it.
+    if windows and (source in rewritten or not wrapper.is_file() or not receipt.is_file() or receipt.read_text() != digest(wrapper)):
+        compile_wrapper(source, wrapper)
+        with writing(receipt) as temporary:
+            temporary.write_text(digest(wrapper))
+
+
+def compile_wrapper(source: Path, wrapper: Path) -> None:
+    """Build the program ``wrapper`` from ``source``, replacing it only once the whole program is written."""
+    with tempfile.TemporaryDirectory(prefix='wrapper-', dir=wrapper.parent) as work:
+        made = Path(work) / wrapper.name
+        try:
+            done = subprocess.run([tool('rustc'), '--edition', '2021', '-o', str(made), str(source)], capture_output=True,
+                                  text=True, timeout=BUILD_TIMEOUT_S, env=account_environment(), check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise BuildError(f"The workspace compiler wrapper was not built: {error}") from error
+        if done.returncode or not made.is_file():
+            raise BuildError(f"The workspace compiler wrapper was not built:\n{done.stderr.strip()[-2000:]}")
+        made.replace(wrapper)
 
 
 def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str = "") -> SharedBuild:

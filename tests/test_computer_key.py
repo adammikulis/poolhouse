@@ -153,23 +153,22 @@ def test_a_session_that_does_not_hold_the_persons_secret_is_not_the_persons_sess
     assert (workspace_node.state / "person" / "ui.secret").stat().st_mode & 0o077 == 0, "only the account reads it"
 
 
-def test_a_main_session_an_agent_started_is_given_a_card_at_once_and_a_subagent_is_given_none(workspace_node):
+def test_an_agent_session_main_or_sub_is_given_no_person_key_and_no_card(workspace_node):
     node = workspace_node
     main = agent_session(node)
     sub = agent_session(node, "pool-subagent", parent=main)
     computer = [{"computer": True, "person": "owner", "label": "a key"}]
     held = [{"key": "5866666666666666666666666666666666666666666666666666666666666666", "person": "owner", "label": "a key"}]
-    drafted = node.client.call("pool_draft_found", "", main.token, title="home", policy="secure", project="", keys=computer)
-    asked = node.client.call("presence_ask", "", main.token, purpose="pool_key", card=drafted["card"], terminal="")
-    assert asked["state"] == "confirmed" and asked["presence"] == "auto" and asked["seed"], "a live main session is answered at once, with no terminal"
-    with pytest.raises(board_client.Denied, match="person's own session"):
-        node.client.call("pool_draft_found", "", sub.token, title="home", policy="secure", project="", keys=computer)
-    draft = node.client.call("pool_draft_found", "", sub.token, title="home", policy="secure", project="", keys=held)
-    assert draft["card"] is None and "person's own session" in draft["card_why"], "a subagent is given the charter and no card"
-    with pytest.raises(board_client.Denied, match="person's own session"):
-        node.client.call("presence_ask", "", sub.token, purpose="pool_key", card="a" * 64, terminal="")
-    with pytest.raises(board_client.Denied, match="person's own session"):
-        node.client.call("presence_ask", "", main.token, purpose="key", public="ab" * 32, terminal="")
+    for agent in (main, sub):
+        with pytest.raises(board_client.Denied, match="person's own session"):
+            node.client.call("pool_draft_found", "", agent.token, title="home", policy="secure", project="", keys=computer)
+        draft = node.client.call("pool_draft_found", "", agent.token, title="home", policy="secure", project="", keys=held)
+        assert draft["card"] is None and "person's own session" in draft["card_why"], "an agent is given the charter and no card"
+        with pytest.raises((board_client.Denied, board_client.Invalid)):  # no card was drafted for it, and a subagent may not even ask
+            node.client.call("presence_ask", "", agent.token, purpose="pool_key", card="a" * 64, terminal="")
+        with pytest.raises(board_client.Denied, match="person's own session"):
+            node.client.call("presence_ask", "", agent.token, purpose="key", public="ab" * 32, terminal="")
+    assert node.client.call("person_keys")["keys"] == [], "no agent made a person's key"
 
 
 def test_a_ticket_is_good_for_the_session_it_was_given_to_alone(workspace_node):
@@ -260,17 +259,16 @@ def test_a_change_is_refused_with_one_sentence_where_no_key_of_this_computer_gov
     assert refused.value.needs == "device" and refused.value.then == "stop"
 
 
-def test_a_process_that_cannot_read_the_secret_founds_the_pool_as_a_main_session_of_its_own(workspace_node, monkeypatch):
+def test_a_process_that_cannot_read_the_secret_is_refused_the_persons_key_and_founds_nothing_with_it(workspace_node, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setattr(keystore, "default", lambda: KS)
     secret = workspace_node.state / "person" / "ui.secret"
     away = secret.with_suffix(".away")
     secret.rename(away)
     try:
-        made = founding.found_here(workspace_node.client, "home", "secure")
+        with pytest.raises(Refusal, match="person's own session"):
+            founding.found_here(workspace_node.client, "home", "secure")
     finally:
         away.rename(secret)
-    assert (made.name, made.already) == ("home", False)
-    gov = workspace_node.client.call("pool_status")["governance"]
-    assert gov["mode"] == "governed" and len(gov["admins"]) == 1, "the node asked nobody and made the pool for the main session that asked"
-    assert (workspace_node.state / "person" / "pools").is_dir(), "and the key it made is kept here"
+    assert workspace_node.client.call("pool_status")["governance"]["mode"] == "unfounded"
+    assert workspace_node.client.call("person_keys")["keys"] == [] and not (workspace_node.state / "person" / "pools").exists()

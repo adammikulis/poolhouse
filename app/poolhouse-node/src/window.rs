@@ -118,7 +118,7 @@ impl Node {
         let (card_id, card_why) = match card {
             Some(Ok(id)) => (Value::String(id), Value::Null),
             Some(Err(why)) => (Value::Null, Value::String(why.into())),
-            None => (Value::Null, Value::Null),
+            None => (Value::Null, Value::String(crate::gov::ops::NO_CARD_FOR_AN_AGENT.into())),
         };
         let window = window.map(|act| json!({"sign_bytes": crate::fsutil::hex(&act.sign_bytes()), "act": act}));
         Ok(json!({"card": card_id, "card_why": card_why, "sentence": done.sentence, "window": window}))
