@@ -379,7 +379,8 @@ def relaunch(*, delay_s: float = 1.5, stop: bool = True) -> bool:
 # -- what an update must never walk over ------------------------------------------------
 def in_the_way(*, jobs: Callable[[], bool] | None = None,
                measuring: Callable[[], bool] | None = None,
-               leases: Callable[[], bool] | None = None) -> str:
+               leases: Callable[[], bool] | None = None,
+               models: str = "a model is loaded") -> str:
     """Why an update has to wait, or "" when nothing is in its way.
 
     Three things, and any one of them is enough: a training job, a benchmark measuring
@@ -387,11 +388,12 @@ def in_the_way(*, jobs: Callable[[], bool] | None = None,
     keyboard counts), and a model server this machine holds a lease on. Replacing the code
     under any of them turns a measurement into a mixture of two builds, or drops a served
     model mid-answer. A check that raises counts as busy: not being able to tell is not a
-    reason to go ahead.
+    reason to go ahead. ``models`` is how the third is worded when ``leases`` means less than a
+    model being loaded (a restart that leaves model servers running waits only for one answering).
     """
     for why, look in (("a job is running", jobs),
                       ("a benchmark is measuring", measuring),
-                      ("a model is loaded", leases)):
+                      (models, leases)):
         if look is None:
             continue
         try:
@@ -408,7 +410,7 @@ def quiet(**checks: Callable[[], bool] | None) -> Callable[[], bool]:
 
 
 # -- what this machine says about how it updates ----------------------------------------
-LAST: dict[str, Any] = {"tracking": "off", "checked_at": 0.0, "error": "", "commit": ""}
+LAST: dict[str, Any] = {"tracking": "off", "checked_at": 0.0, "error": "", "commit": "", "following": ""}
 """The last look either loop took, for ``/health`` and so ``poolhouse-pool status`` can
 show a member's mode and when it last asked. Written by the loops, read by `state`."""
 
@@ -459,14 +461,16 @@ def state() -> dict[str, Any]:
 
     ``tracking`` is a branch name, ``releases``, or ``off``; ``update_checked_at`` is when
     that was last looked at, so a screen can print "main, 4m ago" rather than a
-    claim nobody checked.
+    claim nobody checked. ``following`` is where this process stands against the runtime
+    `ensure` selected: on it, moving onto it, or what it waits for first (`follow_runtime`).
     """
     commit = _installed_commit()
     return {"version": current_version(), "commit": commit,
             "commit_age_s": commit_age_s(commit),
             "tracking": str(LAST.get("tracking") or "off"),
             "update_checked_at": float(LAST.get("checked_at") or 0.0),
-            "update_error": str(LAST.get("error") or "")}
+            "update_error": str(LAST.get("error") or ""),
+            "following": str(LAST.get("following") or "")}
 
 
 # -- following a branch -----------------------------------------------------------------
@@ -744,12 +748,20 @@ def selected_commit() -> str:
         return ""
 
 
-def follow_runtime(*, idle: Callable[[], bool], schedule: UpdateSchedule = _FOLLOW_SCHEDULE,
+def _following(chosen: str, behind: bool, why: str) -> str:
+    if not behind:
+        return "on the selected runtime"
+    return f"moves to {chosen[:7]} when nothing is running: {why}" if why else f"moving to {chosen[:7]}"
+
+
+def follow_runtime(*, in_the_way: Callable[[], str], schedule: UpdateSchedule = _FOLLOW_SCHEDULE,
                    admission: Callable[..., contextlib.AbstractContextManager[Any]] = contextlib.nullcontext
                    ) -> threading.Thread | None:
-    """Restart this process onto the selected runtime when it is behind it and nothing is in the way.
+    """Restart this process onto the selected runtime when it is behind it and nothing is running, and say where it stands.
 
-    Returns None when no runtime is selected.
+    ``in_the_way`` is why the process cannot be replaced now, or "" (`in_the_way`); a process that waits says what for in
+    ``following`` (`state`), and moves on the first look that finds nothing in the way, with no one asked. Returns None when
+    no runtime is selected.
     """
     if not selected_commit():
         return None
@@ -761,10 +773,14 @@ def follow_runtime(*, idle: Callable[[], bool], schedule: UpdateSchedule = _FOLL
             seen += 1
             try:
                 chosen = selected_commit()
-                def current(chosen=chosen) -> bool:
-                    return selected_commit() == chosen and bool(chosen) and not _same(chosen, _installed_commit()) and idle()
+                behind = bool(chosen) and not _same(chosen, _installed_commit())
+                why = in_the_way() if behind else ""
+                note(following=_following(chosen, behind, why))
 
-                if current():
+                def current(chosen=chosen) -> bool:
+                    return selected_commit() == chosen and bool(chosen) and not _same(chosen, _installed_commit()) and not in_the_way()
+
+                if behind and not why and current():
                     with admission(current):
                         if current():
                             note(commit=chosen)

@@ -278,11 +278,11 @@ class DaemonRuntime:
             leases=lambda: bool(self.serving.live()),
         )
         self.managed_alignment.start(self.runner, self.nothing_running, self.update_admission)
-        updating.follow_runtime(idle=self.nothing_running, admission=self.code_update_admission)
+        self.control = create_control(self)
+        updating.follow_runtime(in_the_way=self.control.in_the_way, admission=lambda ready: self.update_admission())
         uploads.watch(self.announcer(lambda: self.projects.boards()) if self.announcer else None)
         for keeper in self.keepers:
             keeper()
-        self.control = create_control(self)
         self.tracked = str(getattr(self.settings, "track_branch", "") or "").strip()
         self.tracked_from = str(getattr(self.settings, "track_repo", "") or "") or updating.GIT_URL
         self.checkout = updating.checkout_here() if self.tracked else None

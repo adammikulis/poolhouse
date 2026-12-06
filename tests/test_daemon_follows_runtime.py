@@ -1,0 +1,151 @@
+"""A running host moves onto the runtime `ensure` selected by itself, when nothing is running, and says where it stands.
+
+Nothing here restarts a real service: the loop's restart is replaced, the host is a bare `DaemonRuntime` and the model server
+is a plumbing-only stand-in that answers one probe (it is not a model and generates nothing).
+"""
+
+import http.server
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from poolhouse import runtime_cli, runtime_deploy, runtime_host
+from poolhouse.fleet import updates
+from poolhouse.fleet.daemon import DaemonRuntime
+
+OLD, NEW = "1" * 40, "2" * 40
+
+
+class PlumbingOnlySlots(http.server.BaseHTTPRequestHandler):
+    """PLUMBING ONLY, not a model: answers the one `/slots` probe a host asks of a served port, with whatever `busy` says."""
+
+    busy = False
+
+    def do_GET(self):
+        body = json.dumps([{"is_processing": type(self).busy}]).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        return
+
+
+@pytest.fixture
+def slots():
+    PlumbingOnlySlots.busy = False
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PlumbingOnlySlots)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+def a_host(tmp_path, port, *, busy=False, queued=0):
+    """A bare host with one model server loaded and every other kind of work absent."""
+    served = SimpleNamespace(port=port)
+    record = tmp_path / "serving.json"
+    record.write_text(json.dumps([{"port": port}]))
+    host = object.__new__(DaemonRuntime)
+    host.root, host.port = tmp_path, 8770
+    host.settings = SimpleNamespace(track_branch="", track_repo="", auto_update=False, setup_done=True)
+    host.httpd = SimpleNamespace(shutdown=lambda: None)
+    host.runner = SimpleNamespace(status=lambda: {"busy": busy, "queued": queued})
+    host.downloads = SimpleNamespace(active=lambda: [])
+    host.interface = None
+    host.web = False
+    host.initial_setup = False
+    host.bench_host = SimpleNamespace(measuring=lambda: False)
+    host.serving = SimpleNamespace(path=record, all=lambda: [served], live=lambda: [served])
+    host.environment = SimpleNamespace()
+    host.managed_alignment = SimpleNamespace(start=lambda *a: None)
+    host.announcer = None
+    host.keepers = ()
+    return host
+
+
+def captured_follow(monkeypatch, host):
+    """What the host hands `follow_runtime` when it starts its update loops."""
+    seen = {}
+    monkeypatch.setattr(updates, "follow_runtime", lambda **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(updates, "watch", lambda **kwargs: None)
+    monkeypatch.setattr("poolhouse.hub.uploads.watch", lambda notice: None)
+    host.updates()
+    return seen
+
+
+def test_a_model_that_is_loaded_but_idle_does_not_hold_the_host_back(tmp_path, monkeypatch, slots):
+    host = a_host(tmp_path, slots)
+    gate = captured_follow(monkeypatch, host)["in_the_way"]
+    assert gate() == "", "a model server is its own process: the job-preserving restart leaves it running"
+    PlumbingOnlySlots.busy = True
+    assert gate() != "", "a model answering a request is in the way"
+
+
+def test_a_running_job_holds_the_host_back_and_is_named(tmp_path, monkeypatch, slots):
+    gate = captured_follow(monkeypatch, a_host(tmp_path, slots, busy=True))["in_the_way"]
+    assert gate() == "a job is running"
+
+
+def test_a_queued_job_holds_the_host_back(tmp_path, monkeypatch, slots):
+    gate = captured_follow(monkeypatch, a_host(tmp_path, slots, queued=2))["in_the_way"]
+    assert gate() == "a job is running"
+
+
+def test_the_host_follows_under_its_own_install_lock_and_no_model_drain(tmp_path, monkeypatch, slots):
+    """The selected runtime is a new tree beside the old: following replaces nothing under a model, so it never drains the warm
+    broker the way a wheel installed over the running code must."""
+    seen = captured_follow(monkeypatch, a_host(tmp_path, slots))
+    with seen["admission"](lambda: True):
+        pass
+
+
+def test_the_loop_says_why_it_waits_and_moves_at_once_when_nothing_is_running(tmp_path, monkeypatch):
+    selected, restarts, why = [NEW], [], ["a job is running"]
+    monkeypatch.setattr(updates, "selected_commit", lambda: selected[0])
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(selected[0]) or "launcher")
+    thread = updates.follow_runtime(in_the_way=lambda: why[0], schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0))
+    deadline = time.monotonic() + 5
+    while "a job is running" not in updates.state()["following"] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    waiting = updates.state()["following"]
+    assert NEW[:7] in waiting and "a job is running" in waiting and not restarts
+    why[0] = ""
+    thread.join(10)
+    assert restarts == [NEW] and NEW[:7] in updates.state()["following"]
+    assert "a job is running" not in updates.state()["following"]
+
+
+def test_a_host_on_the_selected_runtime_says_so(monkeypatch):
+    monkeypatch.setattr(updates, "selected_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    updates.follow_runtime(in_the_way=lambda: "", schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, rounds=1)).join(5)
+    assert updates.state()["following"] == "on the selected runtime"
+
+
+def test_the_host_line_says_where_the_host_stands():
+    assert "not running" in runtime_host.line(None, NEW, 8770)
+    assert "next start" in runtime_host.line(None, NEW, 8770)
+    assert "the selected runtime" in runtime_host.line({"commit": NEW}, NEW, 8770)
+    waiting = runtime_host.line({"commit": OLD, "following": f"moves to {NEW[:7]} when nothing is running: a job is running"}, NEW, 8770)
+    assert OLD[:7] in waiting and "a job is running" in waiting and "restart-host" not in waiting
+    assert OLD[:7] in runtime_host.line({"commit": OLD}, NEW, 8770)
+
+
+def test_ensure_ends_by_saying_where_the_host_stands(monkeypatch):
+    monkeypatch.setattr(runtime_host, "status", lambda port, root: f"host         {OLD[:7]} on port {port}; moves when idle")
+    done = runtime_cli._with_host(runtime_deploy.Outcome("switched", NEW, "built"))
+    assert done.action == "switched" and done.commit == NEW
+    assert "built" in done.detail and "moves when idle" in done.detail
+
+
+def test_a_port_no_host_of_this_state_root_holds_is_not_asked(tmp_path):
+    """No launcher control record, no probe: the line never reads another process's answer on the port."""
+    line = runtime_host.status(8770, tmp_path)
+    assert "not running" in line and "8770" in line

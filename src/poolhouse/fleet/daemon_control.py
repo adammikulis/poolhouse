@@ -11,7 +11,7 @@ import stat
 import sys
 import threading
 import time
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 
 from poolhouse import macauth, sealing
@@ -82,6 +82,15 @@ def _record(root: Path, port: int) -> dict:
     if not isinstance(value, dict) or value.get('port') != port or value.get('version') != 1:
         raise ControlError('Daemon launcher control record is invalid.')
     return value
+
+
+def controlled(root: Path, port: int) -> bool:
+    """Whether a daemon of this state root published launcher control on ``port``: the one a status may ask, and the only one a restart can."""
+    try:
+        _record(root, port)
+    except ControlError:
+        return False
+    return True
 
 
 def launch_of(root: Path, port: int) -> list[str] | None:
@@ -188,6 +197,7 @@ class Control:
         self.auth = macauth.Authenticator(lambda: [self.capability])
         self.idle, self.admission, self.shutdown = idle, admission, shutdown
         self.restart_safe = None
+        self.in_the_way = lambda: ''
         self.lock = threading.Lock()
         self.held = contextlib.ExitStack()
         self.stopping = False
@@ -312,8 +322,10 @@ def protected(method, control):
     return handle
 
 
-def create(runtime):
-    """Publish launcher control for a configured daemon runtime."""
+def in_the_way(runtime):
+    """Why the daemon cannot be replaced now, as a call that answers "" when nothing is running: a job running or queued, setup or a
+    download, a benchmark measuring, or a model answering a request. A model server loaded and idle is no work of the daemon's: it is its
+    own process, and a job-preserving replacement leaves it running."""
     def models_busy():
         try:
             with runtime.serving.path.open('rb') as stream:
@@ -334,13 +346,18 @@ def create(runtime):
                 return True
         return any(busy_now(f'http://127.0.0.1:{server.port}') is not False for server in served)
 
-    idle = updates.quiet(
-        jobs=lambda: runtime.background_busy() or bool(runtime.runner.status()['queued']),
-        measuring=lambda: bool(runtime.bench_host.measuring()),
-        leases=models_busy,
-    )
-    control = Control(runtime.root, runtime.port, idle,
+    return partial(updates.in_the_way,
+                   jobs=lambda: runtime.background_busy() or bool(runtime.runner.status()['queued']),
+                   measuring=lambda: bool(runtime.bench_host.measuring()),
+                   leases=models_busy, models='a model is answering a request')
+
+
+def create(runtime):
+    """Publish launcher control for a configured daemon runtime."""
+    waiting = in_the_way(runtime)
+    control = Control(runtime.root, runtime.port, lambda: not waiting(),
                       runtime.update_admission, lambda: runtime.httpd.shutdown())
+    control.in_the_way = waiting
     control.restart_safe = lambda: _preserve(runtime)
     return control
 
