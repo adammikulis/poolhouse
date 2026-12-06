@@ -322,7 +322,7 @@ def module(name: str, extra: str) -> ModuleType:
     On Windows, DLLs its wheel imports and does not carry (OpenSSL 3 for ladybug) are made loadable first (`native_libs`)."""
     try:
         native_libs.prepare(name)
-    except Exception as exc:  # the import below then fails with the loader's own words about the DLL
+    except OSError as exc:  # the import below then fails with the loader's own words about the DLL
         warn(f"{name}: its Windows libraries could not be put in place ({exc})")
     try:
         return importlib.import_module(name)

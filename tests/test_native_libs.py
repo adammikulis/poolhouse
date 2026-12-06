@@ -75,7 +75,7 @@ def test_with_no_openssl_installed_pythons_own_is_copied_under_the_names_the_whe
     assert (got / "libcrypto-3-x64.dll").read_bytes() == b"MZ crypto"
     assert (got / "libssl-3-x64.dll").read_bytes() == b"MZ ssl"
     assert (got / "libcrypto-3.dll").read_bytes() == b"MZ crypto"   # libssl imports libcrypto by Python's own name
-    assert not list(got.glob("*.part"))
+    assert sorted(p.name for p in got.iterdir()) == ["libcrypto-3-x64.dll", "libcrypto-3.dll", "libssl-3-x64.dll", "libssl-3.dll"]   # no temporary left
 
 
 def test_the_copy_follows_a_python_that_changed_its_openssl(added, tmp_path):
@@ -87,7 +87,7 @@ def test_the_copy_follows_a_python_that_changed_its_openssl(added, tmp_path):
 
 
 def test_a_python_without_openssl_and_no_install_is_told_why(added, tmp_path):
-    with pytest.raises(OSError, match="no libcrypto-3.dll"):
+    with pytest.raises(OSError, match=r"no libcrypto-3\.dll"):
         native_libs.prepare("ladybug", platform="win32", roots=(tmp_path / "none",), prefix=tmp_path / "bare")
 
 

@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import files, home
 
 __all__ = ["NEEDS", "directory", "prepare", "python_copy"]
 
@@ -64,9 +64,8 @@ def python_copy(*, prefix: Path | None = None) -> Path:
         for name in dict.fromkeys((wanted, source.name)):
             target = into / name
             if not target.is_file() or target.stat().st_size != source.stat().st_size:
-                staged = target.with_name(target.name + ".part")
-                shutil.copyfile(source, staged)
-                os.replace(staged, target)
+                with files.writing(target) as staged:
+                    shutil.copyfile(source, staged)
     return into
 
 
