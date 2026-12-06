@@ -65,7 +65,7 @@ delivers either to a session's commands.
 |---|---|---|
 | Claude Code main session | SessionStart hook: `session.register` writes the token file; `persist_session` exports `POOLHOUSE_WORKSPACE_AGENT=<name>` through `CLAUDE_ENV_FILE` | `connect()` loads the file named by that variable |
 | Claude Code subagent | SubagentStart hook runs `spawn` as the spawner's session (`workspace_hook.parent_environment`); the child's token file is written beside the others | the line `persist_session` appends to `CLAUDE_ENV_FILE` (`scripts/hooks/shell_identity.py`) exports `POOLHOUSE_SUBAGENT`, `POOLHOUSE_WORKSPACE_AGENT` and unsets `POOLHOUSE_WORKSPACE_TOKEN` in the call's shell; `connect()` loads the file of the name the node gives that native id |
-| Codex main and subagent | `codex-hook` registers; parentage is read from the Codex session header (`codex_native.parent`) | the hook tells the model `--agent NAME`; `connect(agent=name)` loads the file |
+| Codex main and subagent | `codex-hook` registers; parentage is read by the node from the Codex session record (`codex_native.rs`) | the hook tells the model `--agent NAME`; `connect(agent=name)` loads the file |
 | Local model, `poolhouse-claude`, `poolhouse-codex` | `harnessid.invite`: the launching session registers a child with its own token | the child process passes `--agent NAME` and loads the file |
 | Program, the person's CLI and app | `register` with no token; one session per terminal, named from `terminal_id()` (a `psutil` walk to the terminal's shell) | the file of that name |
 

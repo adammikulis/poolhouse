@@ -360,7 +360,22 @@ A notification hook prints nothing and exits 0 when nothing is unread. If the wo
 register it, start a daemon or mutate project state. Explicit authorization and task completion remain separate.
 Workspace harness hooks are optional and per project. Poolhouse never writes a user's global settings (`~/.claude`,
 `~/.codex` or the folders `CLAUDE_CONFIG_DIR` and `CODEX_HOME` name), nothing installs the hooks unasked, and no check
-fails or says anything because they are absent. To ask for them in one project, use
+fails or says anything because they are absent. The first explicit workspace command registers a Codex main session when
+its own rollout record (the first line of `sessions/YYYY/MM/DD/rollout-*-<id>.jsonl` under the caller's `CODEX_HOME`, else
+`~/.codex`) names a recognized root source and the node's root proof and the calling process lineage hold: that session is
+established, with the same standing as any other main session, review included. A fresh native child registers on first
+use too: the node reads its parent from the child's record and requires that registered parent to be live on the same
+board and share its actual OS process lineage. No parent token is read or passed by the child. Only a parent inferred
+from a record is provisional: it can do ordinary work but cannot assert independent-review standing until its
+authenticated parent session registers it, and a child of a provisional parent stays provisional. The node alone reads
+these records, from the caller's Codex home (bound into the registration proof, never the node's own environment), in the
+day folders of the creation date and the days either side of it, because Codex names a folder by the local date. The
+model a thread runs is read from the same record by the node (the last `turn_context` row of its first mebibyte) and
+claimed like any model; Poolhouse starts no Codex process for it and writes nothing into the Codex home. Existing explicit
+registrations retain their established behavior.
+Missing or unknown metadata never creates an identity, and a child never becomes a main session. Native registration uses a separate, connection-bound proof domain, which the node's root key signs: a process that is denied that key (a sandboxed one) cannot register a main session, and a session the launcher assigned does not need to. Read-only identity checks and automatic
+notifications create no session. Node authentication, process lineage and grants apply to every operation.
+To ask for optional notifications in one project, use
 `poolhouse-workspace install-hooks --project DIR [--only claude-code|codex]`. It writes `DIR/.claude/settings.local.json`
 and `DIR/.codex/config.toml`, preserving unrelated settings, and refuses the home folder, a folder that holds it, and a
 link that leaves the project. Codex reads a project's `.codex/config.toml` only for a project it trusts. `hook-snippet`
