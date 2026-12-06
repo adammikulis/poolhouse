@@ -108,13 +108,17 @@ def test_the_authors_accept_of_its_own_pull_request_is_refused(world):
     refused(world, run(world, world.author), "its own work")
 
 
-def test_an_agent_the_subagent_author_started_does_not_accept_for_it(world):
+def test_an_agent_the_subagent_author_started_accepts_for_it(world):
     child = world.node.member("pr-authors-child", parent=world.author)
-    refused(world, run(world, child), "started by its author")
+    done = run(world, child)
+    assert done.returncode == 0, done.stderr
+    assert reviews(world) == [(child.name, BRANCH, "accept")]
 
 
-def test_a_subagents_pull_request_is_not_accepted_by_a_subagent_that_did_not_spawn_it(world):
-    refused(world, run(world, world.sibling), "the agent that spawned")
+def test_a_subagent_that_did_not_spawn_the_author_accepts_its_pull_request_like_any_other_session(world):
+    done = run(world, world.sibling)
+    assert done.returncode == 0, done.stderr
+    assert reviews(world) == [(world.sibling.name, BRANCH, "accept")]
 
 
 @pytest.mark.parametrize("who", ["other", "lead"])
@@ -153,11 +157,34 @@ def test_every_author_a_pull_request_names_is_left_out(world):
     refused(world, run(world, world.lead), "its own work")
 
 
-def test_an_author_this_board_does_not_know_is_accepted_only_by_a_main_session(world):
+def test_an_author_this_board_does_not_know_is_no_reason_to_refuse_any_other_session(world):
     world.answers(author_agent="elsewhere-0000")
-    refused(world, run(world, world.sibling), "elsewhere-0000")
-    done = run(world, world.lead)
+    done = run(world, world.sibling)
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_the_author_registered_again_is_still_the_author_and_never_accepts_its_own_work(world, ended):
+    """A resumed session, or one that ended and came back, has the author's name, so it is the author's own session."""
+    if ended:
+        world.node.session(world.author).retire()
+    again = world.node.member("pr-author", parent=world.lead)
+    assert again.name == world.author.name
+    refused(world, run(world, again), "its own work")
+
+
+def test_a_reject_stands_until_its_reviewer_accepts_the_commit_whoever_else_accepts(world):
+    observer = world.node.member("pr-observer")
+
+    def standing():
+        return landing.standing(world.node.session(observer), landing.accepts(world.node.session(observer), world.head))
+
+    child = world.node.member("pr-authors-child", parent=world.author)
+    assert run(world, child, "reject").returncode == 0
+    assert run(world, world.sibling).returncode == 0
+    assert standing() == "an independent reviewer rejected it"
+    assert run(world, child).returncode == 0
+    assert standing() == ""
 
 
 def test_a_pull_request_that_names_no_author_is_not_accepted_unless_a_bot_opened_it(world):

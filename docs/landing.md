@@ -16,8 +16,9 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 
 ## Review of a pull request
 
-The agent that spawned the author reviews the change; a main agent's own pull request is reviewed by an agent that did
-not write it. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
+The agent that spawned the author reviews the change by default, and any session other than the authors may instead: a
+subagent of the author, a sibling, or another agent of the same model, whatever its model, harness or place in the tree of
+who started whom, because a different session is a different context window. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
 `lead-review` status:
 
 ```sh
@@ -25,8 +26,11 @@ scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and
 ```
 
 It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
-nothing for an author the description names, for an agent that a subagent author started, or from a subagent that is not
-above a subagent author (a main session may review any subagent's work); a pull request that names no author is accepted
+nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
+registered again), and nothing from a card runner's session; every other session may accept. The node adds the same rule
+for the commit, judged when the review is written: a session that ever held the claim on the branch named, or on any local branch of
+the board's git project that carries the commit, does not review it, whatever branch name its review gives; a review that was written
+stands whatever its reviewer claims afterwards. For `main` and promotions the accept counts only while a local branch carries the commit. A pull request that names no author is accepted
 only when a bot opened it. It then records the `land-review` verdict on the board, posts the note as a comment on the pull
 request (the repository is public) and sets the `lead-review` commit status on that commit. After an accept it prints:
 
@@ -41,7 +45,7 @@ rule asks for a pull request and the `gates`, `privacy`, `licenses` and `lead-re
 applies it, to the branch it names), and `--match-head-commit` makes GitHub refuse a head that moved. No agent skips a
 required check: `gh pr merge --admin` and a write to the merge API are refused. Any other
 `gh pr merge`, a pull request into another branch and one `gh` cannot read keep the rule for `main`: a standing
-independent `land-review` accept of the checkout's commit and a clean checkout; where `gh` could not read the pull
+`land-review` accept of the checkout's commit by a session other than its authors, and a clean checkout; where `gh` could not read the pull
 request, the refusal gives its error. If `gh` reports that it could not delete
 the local branch because a worktree holds it, the merge is done: run `scripts/worktrees sweep`, then the same command again.
 

@@ -527,7 +527,7 @@ that differed from that commit when it started (copied under `start/`, credentia
 and one list of entries in one shape: every self-check round (`kind` `self-check`) beside the grades others add (`kind` `grade`).
 
 - `grade` takes a verdict, a critique, the checks run (a grade with none is `unverified`) and how much of the change survived. The run's own session,
-  one it started and any session on the run's own model are refused; a session with no recorded model is not.
+  and one it started are refused; any other session may grade, whatever its model, since a different session is a different context window.
 - `summary` counts, by model and task kind (warming runs aside): runs and how they ended, how many the self-check accepted, the latest checked grade
   of each run, runs with only unchecked grades, the mean time and the success rate (`correct` of checked grades; the self-check never counts).
 - To replay a run: check its commit out in a folder of its own, copy `start/` over it, remove the names the record lists as deleted, and `start` the
