@@ -6,6 +6,7 @@
 //! (docs/test-farm.md, "What a run cannot do to the device").
 
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
@@ -18,10 +19,22 @@ pub const MOST_PROCESSES: u32 = 1024;
 #[cfg(any(windows, test))]
 pub fn memory_cap(physical: u64) -> u64 { physical / 2 }
 
+/// What the executor writes in the job folder, once its run exists: the process group of the run, which the executor started in a session of its
+/// own. The node reads it only to end that group when it has to end the executor by force.
+pub const RUN_GROUP: &str = "run.group";
+
 /// A shard executor, the control pipe connected to it and the group (Job) that holds it and what it starts.
 pub struct OwnedExecutor {
     child: Child,
     control: Option<ChildStdin>,
+    /// The executor was reaped: its number no longer names its group, so nothing is signalled by it.
+    reaped: bool,
+    status: Option<ExitStatus>,
+    /// The group of the run that was ended by force, to see that it is gone.
+    run: Option<i32>,
+    /// The run's group is not known to this node (the executor said only that a run was starting, or the group named is none of a run's), so that
+    /// nothing says the run is gone.
+    unproven: bool,
     #[cfg(windows)]
     job: win::Job,
 }
@@ -49,7 +62,7 @@ impl OwnedExecutor {
                 return Err(io::Error::other("executor control unavailable"));
             }
         };
-        Ok(Self { child, control: Some(control), #[cfg(windows)] job })
+        Ok(Self { child, control: Some(control), reaped: false, status: None, run: None, unproven: false, #[cfg(windows)] job })
     }
 
     /// Request cancellation through the retained executor's pipe.
@@ -58,28 +71,101 @@ impl OwnedExecutor {
         Ok(())
     }
 
-    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> { self.child.try_wait() }
-
-    /// End the executor and everything in its group (its Job), and wait for the executor itself, which this handle alone reaps.
-    pub fn kill_group(&mut self) -> io::Result<()> {
+    /// Whether the executor has ended, WITHOUT reaping it on POSIX (`waitid` with `WNOWAIT`): an ended executor stays a zombie until `kill_group` or
+    /// `wait` reaps it, so its number, which is its group's, is not given to another process while the node still means to signal the group.
+    pub fn exited(&mut self) -> io::Result<bool> {
+        if self.reaped { return Ok(true); }
         #[cfg(unix)]
         {
-            // The executor leads the group, so its process number is the group's, and the system does not give that number to another process while a
-            // member of the group lives: signalling it after the executor ended reaches what it left and nothing else.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: `info` is a zeroed structure of the type `waitid` fills; the pid is this handle's own child.
+            let rc = unsafe { libc::waitid(libc::P_PID, self.child.id() as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+            if rc != 0 { return Err(io::Error::last_os_error()); }
+            #[cfg(target_os = "linux")]
+            // SAFETY: the structure was filled by `waitid`.
+            let seen = unsafe { info.si_pid() };
+            #[cfg(not(target_os = "linux"))]
+            let seen = info.si_pid;
+            Ok(seen != 0)
+        }
+        #[cfg(not(unix))]
+        self.try_wait().map(|status| status.is_some())
+    }
+
+    /// Reaps the executor when it has ended.
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let status = self.child.try_wait()?;
+        if status.is_some() {
+            self.reaped = true;
+            self.status = status;
+        }
+        Ok(status)
+    }
+
+    /// The exit code of the executor, once it was reaped.
+    pub fn code(&self) -> Option<i32> { self.status.and_then(|status| status.code()) }
+
+    /// End the executor and everything in its group (its Job), then reap the executor, which this handle alone does. An executor that was reaped
+    /// already is not signalled: its number no longer names its group (another process may have it now), and the system keeps a group's number
+    /// from being given away only while the group has a member or an unreaped leader. A caller that means to sweep the group of an ended
+    /// executor learns of the end with `exited` and calls this before anything reaps it.
+    pub fn kill_group(&mut self) -> io::Result<()> {
+        if !self.reaped {
+            #[cfg(unix)]
             signal_group(self.child.id() as i32, libc::SIGKILL)?;
         }
         #[cfg(windows)]
         self.job.terminate()?;
-        self.child.wait().map(|_| ())
+        if !self.reaped {
+            let status = self.child.wait()?;
+            self.reaped = true;
+            self.status = Some(status);
+        }
+        Ok(())
     }
 
-    /// Whether nothing of the executor's group is left: no member on POSIX (a group of zombies counts as left until their parent reaps them), no
-    /// active process in the Job on Windows. Waits up to ``within`` for what was just signalled to go.
+    /// End the group of the run, which the executor wrote in ``dir`` (`RUN_GROUP`) and started in a session of its own, while the executor is not yet
+    /// reaped: the run's leader is the executor's child, so its number is held by it, or by its zombie, until the executor lets go. On Windows the
+    /// Job holds the run too, so this does nothing. A group that is this node's own, the executor's, or not a session of its own is no run's and is
+    /// not signalled. Returns the group when it was signalled.
+    pub fn kill_run(&mut self, dir: &Path) -> io::Result<Option<i32>> {
+        #[cfg(unix)]
+        {
+            if self.reaped { return Ok(None); }
+            let group = match read_run_group(dir) {
+                RunGroup::None => return Ok(None),
+                RunGroup::Unknown => {
+                    self.unproven = true;
+                    return Ok(None);
+                }
+                RunGroup::Is(group) => group,
+            };
+            // SAFETY: plain system calls with integers.
+            let (mine, pid) = unsafe { (libc::getpgrp(), libc::getpid()) };
+            let leads = unsafe { libc::getpgid(group) };
+            if leads < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                return Ok(None); // no such group any more: the run ended on its own
+            }
+            let session = unsafe { libc::getsid(group) };
+            if group <= 1 || group == mine || group == pid || group == self.child.id() as i32 || leads != group || session != group {
+                self.unproven = true; // not a run's own session: it is not signalled, and nothing says the run is gone
+                return Ok(None);
+            }
+            signal_group(group, libc::SIGKILL)?;
+            self.run = Some(group);
+            Ok(Some(group))
+        }
+        #[cfg(not(unix))]
+        { let _ = dir; Ok(None) }
+    }
+
+    /// Whether nothing of the executor's group and of the run it was made to end is left: no member on POSIX (a group of zombies counts as left until
+    /// their parent reaps them), no active process in the Job on Windows. Waits up to ``within`` for what was just signalled to go.
     pub fn group_gone(&mut self, within: Duration) -> bool {
         let until = Instant::now() + within;
         loop {
             #[cfg(unix)]
-            let gone = group_empty(self.child.id() as i32);
+            let gone = !self.unproven && group_empty(self.child.id() as i32) && self.run.is_none_or(group_empty);
             #[cfg(windows)]
             let gone = self.job.active() == Some(0);
             if gone { return true; }
@@ -89,12 +175,33 @@ impl OwnedExecutor {
     }
 }
 
+/// What the job folder says of the run's group.
+#[cfg(unix)]
+enum RunGroup {
+    /// Nothing: the executor never began a run.
+    None,
+    /// A run began and its group is not said (the executor says `starting` first), or what is said is no group.
+    Unknown,
+    Is(i32),
+}
+
+#[cfg(unix)]
+fn read_run_group(dir: &Path) -> RunGroup {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(dir.join(RUN_GROUP)) else { return RunGroup::None };
+    let mut text = String::new();
+    if file.take(24).read_to_string(&mut text).is_err() { return RunGroup::Unknown; }
+    text.trim().parse().map_or(RunGroup::Unknown, RunGroup::Is)
+}
+
 #[cfg(unix)]
 fn signal_group(group: i32, signal: i32) -> io::Result<()> {
     // SAFETY: `killpg` takes two integers and reads no memory of ours.
     if unsafe { libc::killpg(group, signal) } == 0 { return Ok(()); }
     let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ESRCH) { Ok(()) } else { Err(error) }
+    // No such group: nothing to end. A group of this node's own children that answers `EPERM` is one that holds only zombies (macOS refuses a signal to
+    // a zombie), which are ended already and gone once their parent reaps them: not a refusal of ours.
+    if matches!(error.raw_os_error(), Some(libc::ESRCH | libc::EPERM)) { Ok(()) } else { Err(error) }
 }
 
 #[cfg(unix)]
@@ -221,6 +328,24 @@ mod tests {
         bystander.kill().unwrap();
         bystander.wait().unwrap();
         assert!(alive, "an unrelated process was signalled");
+    }
+
+    #[test]
+    fn an_ended_executor_is_seen_without_being_reaped_so_its_group_number_is_held_until_the_sweep() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 300 & exit 0"]);
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !run.exited().unwrap() {
+            assert!(Instant::now() < deadline, "the executor did not end");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // SAFETY: signal 0 only asks whether the process exists; a zombie that was not reaped exists.
+        assert_eq!(unsafe { libc::kill(run.child.id() as i32, 0) }, 0, "the ended executor was reaped by looking at it: its number could be given away");
+        assert!(!run.group_gone(Duration::from_millis(30)), "its group still holds what it left");
+        run.kill_group().unwrap();
+        assert!(run.group_gone(Duration::from_secs(5)), "swept");
+        assert!(run.code().is_some(), "and reaped by the sweep, with its exit code");
     }
 
     #[test]

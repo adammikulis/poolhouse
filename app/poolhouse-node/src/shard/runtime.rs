@@ -74,17 +74,44 @@ pub fn python_version(python: &str) -> Result<String> {
     Ok(found)
 }
 
+/// What the answer of `fence_ready` depends on besides the Python and the checkout it names: whether the system's `sandbox-exec` is there and when the
+/// two files that apply the fence were written. A changed one asks again at once.
+type FenceStamp = (bool, Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+type FenceAnswers = BTreeMap<(String, String), (Instant, FenceStamp, std::result::Result<(), String>)>;
+static FENCES: OnceLock<Mutex<FenceAnswers>> = OnceLock::new();
+
+fn fence_stamp(repo: &str) -> FenceStamp {
+    let written = |path: &str| std::fs::metadata(Path::new(repo).join(path)).and_then(|m| m.modified()).ok();
+    (Path::new("/usr/bin/sandbox-exec").exists(), written("src/poolhouse/isolation/test_fence.py"), written("src/poolhouse/fleet/shard_box.py"))
+}
+
 /// Asks `shard_box` whether a received run can start on this device: macOS fences a received run and starts none it cannot fence, every other
 /// platform has no fence to apply. The one answer that `shard_caps` advertises and `shard_start` obeys, so a device never says it takes tests it
-/// then refuses to start. Only a macOS device spawns Python for it.
+/// then refuses to start. Only a macOS device spawns Python for it, and it does so once for what the answer depends on (the Python, the checkout,
+/// `sandbox-exec`, the two files that apply the fence) and then again after `FRESH`: `shard_caps` is asked often, and the node's lock is held.
 pub fn fence_ready(python: &str, repo: &str) -> Result<()> {
     if std::env::consts::OS != "macos" {
         return Ok(());
     }
+    let (key, stamp) = ((python.to_string(), repo.to_string()), fence_stamp(repo));
+    let known = FENCES.get_or_init(|| Mutex::new(BTreeMap::new()));
+    if let Some((at, then, answer)) = known.lock().ok().and_then(|k| k.get(&key).cloned()) {
+        if at.elapsed() < FRESH && then == stamp {
+            return answer.map_err(Error::Invalid);
+        }
+    }
+    let answer = ask_fence(python, repo);
+    if let Ok(mut k) = known.lock() {
+        k.insert(key, (Instant::now(), stamp, answer.clone()));
+    }
+    answer.map_err(Error::Invalid)
+}
+
+fn ask_fence(python: &str, repo: &str) -> std::result::Result<(), String> {
     const ASK: &str = "import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet import shard_box; raise SystemExit(0 if (shard_box.boxes() or not shard_box.needs_fence()) else 3)";
     let mut child = Command::new(python).args(["-E", "-c", ASK]).arg(Path::new(repo).join("src"))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
-        .map_err(|e| Error::Invalid(format!("the fence of test runs could not be asked: {python} did not run ({e})")))?;
+        .map_err(|e| format!("the fence of test runs could not be asked: {python} did not run ({e})"))?;
     let end = Instant::now() + PROBE_LIMIT;
     let status = loop {
         match child.try_wait() {
@@ -92,16 +119,16 @@ pub fn fence_ready(python: &str, repo: &str) -> Result<()> {
             Ok(None) if Instant::now() > end => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Error::Invalid("the fence of test runs did not answer in 10 seconds".into()));
+                return Err("the fence of test runs did not answer in 10 seconds".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(Error::Invalid(format!("the fence of test runs could not be asked: {e}"))),
+            Err(e) => return Err(format!("the fence of test runs could not be asked: {e}")),
         }
     };
     if status.success() {
         Ok(())
     } else {
-        Err(Error::Invalid("this Mac takes a received test only inside the fence of test runs, and the fence cannot be applied here: /usr/bin/sandbox-exec and this checkout's poolhouse.isolation.test_fence are both needed".into()))
+        Err("this Mac takes a received test only inside the fence of test runs, and the fence cannot be applied here: /usr/bin/sandbox-exec and this checkout's poolhouse.isolation.test_fence are both needed".into())
     }
 }
 

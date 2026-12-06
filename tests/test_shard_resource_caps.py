@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,13 +26,15 @@ DISK = ("import pathlib, time\n"
         "time.sleep(60)\n")
 
 
-def run(tmp_path: Path, program: str, caps: shard_limits.Caps, *args: str, seconds: int = 60) -> tuple[int, str, float]:
+def run(tmp_path: Path, program: str, caps: shard_limits.Caps, *args: str, **more: Any) -> tuple[int, str, float]:
+    """Run ``program`` as a run; ``more``: `seconds`, `cancel` (an event), `scratch` (a folder) and `group_file`."""
     tree = tmp_path / "tree"
     tree.mkdir(exist_ok=True)
     log = tmp_path / "output.log"
     began = time.monotonic()
-    code = shard_run.execute([sys.executable, "-c", program, *args], tree, {"PATH": "/usr/bin:/bin"}, log,
-                             shard_run.Limit(seconds, threading.Event(), caps, tmp_path))
+    limit = shard_run.Limit(more.get("seconds", 60), more.get("cancel") or threading.Event(), caps, more.get("scratch") or tmp_path, None,
+                            more.get("group_file"))
+    code = shard_run.execute([sys.executable, "-c", program, *args], tree, {"PATH": "/usr/bin:/bin"}, log, limit)
     return code, log.read_text(errors="replace"), time.monotonic() - began
 
 
@@ -79,3 +82,64 @@ def test_the_reading_counts_the_processes_and_the_memory_of_one_tree():
     here = shard_limits.group_usage(os.getpid())
     assert here is not None and here[0] >= 1 and here[1] > 0, here
     assert shard_limits.group_usage(2**22 + 1) == (0, 0), "a process nobody runs has no tree"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows executor is held by a Job object whose caps the node sets (shard/proc.rs)")
+def test_the_run_says_where_its_own_session_is_for_the_node_that_must_end_it_by_force(tmp_path):
+    group = tmp_path / "run.group"
+    group.write_text("starting")
+    seen: list[tuple[int, bool]] = []
+
+    def look() -> None:
+        until = time.monotonic() + 20
+        while time.monotonic() < until:
+            text = group.read_text()
+            if text.isdigit():
+                pid = int(text)
+                seen.append((pid, os.getsid(pid) == pid and os.getpgid(pid) == pid))  # while the run goes: a live leader of a session of its own
+                return
+            time.sleep(0.02)
+
+    looking = threading.Thread(target=look)
+    looking.start()
+    code, output, _ = run(tmp_path, "import time; time.sleep(1.5)", shard_limits.Caps(), group_file=group)
+    looking.join()
+    assert code == 0, output
+    assert len(seen) == 1 and seen[0][1], f"the group was not said while the run went, or is not a session of its own: {seen}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the walk is the same on Windows; the files are made here the POSIX way")
+def test_a_run_that_leaves_very_many_files_does_not_delay_its_cancel_or_its_time_limit(tmp_path, monkeypatch):
+    """A real folder of files, walked by the real walk on a disk that answers slowly (each folder takes a fifth of a second to list, as one on a
+    stalled network disk or with millions of entries does): the cancel of the run is not made to wait for the walk."""
+    scratch = tmp_path / "many"
+    for number in range(15):
+        folder = scratch / f"d{number}"
+        folder.mkdir(parents=True)
+        for file in range(200):
+            (folder / f"f{file}").touch()
+    listing = os.scandir
+
+    def slow(path):
+        time.sleep(0.2)
+        return listing(path)
+
+    monkeypatch.setattr(shard_limits.os, "scandir", slow)
+    began = time.monotonic()
+    shard_limits.tree_bytes(scratch)
+    walk = time.monotonic() - began
+    assert walk >= 3.0, f"the folder takes {walk:.2f}s to walk"
+    cancel = threading.Event()
+    cancel.set()
+    code, _, took = run(tmp_path, "import time; time.sleep(60)", shard_limits.Caps(disk=1 << 40), cancel=cancel, scratch=scratch)
+    assert code == 130
+    assert took < walk / 2, f"the cancel waited {took:.2f}s for a folder that takes {walk:.2f}s to walk"
+
+
+def test_a_folder_with_more_files_than_a_run_may_leave_is_over_the_cap_whatever_they_weigh(tmp_path):
+    scratch = tmp_path / "files"
+    scratch.mkdir()
+    for number in range(40):
+        (scratch / f"f{number}").touch()
+    assert shard_limits.measure(scratch, most_files=10)[1] > 10, "the count stops past the cap, over it already"
+    assert shard_limits.measure(scratch, most_files=1000) == (0, 40) or shard_limits.measure(scratch, most_files=1000)[1] == 40

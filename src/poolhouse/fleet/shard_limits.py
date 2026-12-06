@@ -11,17 +11,21 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
 
-__all__ = ["LIMITED", "MOST_PROCESSES", "POLL_S", "Caps", "Watch", "caps_for", "tree_bytes"]
+__all__ = ["LIMITED", "MOST_FILES", "MOST_PROCESSES", "POLL_S", "Caps", "Watch", "caps_for", "measure", "tree_bytes"]
 
 LIMITED = 125
 """The exit status of a run that was ended for going over a cap (124 is the time limit, 130 a cancellation)."""
 POLL_S = 1.0
 """How often a run's group and scratch folder are read: a runaway fills a disk or a process table in more than a second only when it is slow."""
+MOST_FILES = 1_000_000
+"""The files a run may leave in its scratch folder: a tree of at most 24 MiB packed is a few thousand files and a build a few hundred thousand; more is a runaway
+(and each one costs an inode, which a disk has a fixed number of)."""
 MOST_PROCESSES = 1024
 """The processes a run may have at once, the same number as the node's Job on Windows (`MOST_PROCESSES` in `shard/proc.rs`). This repository's runner with
 a worker for every core of a large machine starts a few hundred; macOS refuses a user more than 2,666 (`kern.maxprocperuid`). More than this is a fork loop."""
@@ -51,11 +55,12 @@ def caps_for(scratch: Path) -> Caps:
     return Caps(processes=MOST_PROCESSES, memory=physical_memory() // 2, disk=free // 2)
 
 
-def tree_bytes(folder: Path) -> int:
-    """The bytes the files under ``folder`` hold (links are not followed; a file that goes while this looks counts for nothing)."""
-    total = 0
+def measure(folder: Path, most_files: int, stop: threading.Event | None = None) -> tuple[int, int]:
+    """The bytes the files under ``folder`` hold and how many files there are (links are not followed; a file that goes while this looks counts for
+    nothing). It stops counting past ``most_files`` files, which is over every cap already, and when ``stop`` is set."""
+    total = files = 0
     stack = [str(folder)]
-    while stack:
+    while stack and files <= most_files and not (stop and stop.is_set()):
         try:
             with os.scandir(stack.pop()) as entries:
                 for entry in entries:
@@ -65,11 +70,17 @@ def tree_bytes(folder: Path) -> int:
                         else:
                             found = entry.stat(follow_symlinks=False)
                             total += getattr(found, "st_blocks", 0) * 512 or found.st_size  # what the disk holds for it, where it says
+                            files += 1
                     except OSError:
                         continue
         except OSError:
             continue
-    return total
+    return total, files
+
+
+def tree_bytes(folder: Path) -> int:
+    """The bytes the files under ``folder`` hold."""
+    return measure(folder, sys.maxsize)[0]
 
 
 def group_usage(leader: int) -> tuple[int, int] | None:
@@ -93,19 +104,41 @@ def group_usage(leader: int) -> tuple[int, int] | None:
 
 
 class Watch:
-    """One run's caps, read at most once in ``POLL_S``; `breach` is the sentence that says which cap the run is over, or None."""
+    """One run's caps, read at most once in ``POLL_S``; `breach` is the sentence that says which cap the run is over, or None.
+
+    The scratch folder is walked in a thread of its own, one walk at a time, and `breach` reads what the last walk found: a run that writes millions
+    of files makes the walk long and never makes the loop that watches the run (its cancel, its time limit) wait for it. Call `close` when the run is over."""
 
     def __init__(self, caps: Caps, group: int, scratch: Path, clock) -> None:
         self.caps, self.group, self.scratch, self.clock = caps, group, scratch, clock
         self.next = 0.0
+        self.used = self.files = 0
+        self.stop = threading.Event()
+        self.walk: threading.Thread | None = None
+
+    def close(self) -> None:
+        """The run is over: a walk that is still going stops."""
+        self.stop.set()
+
+    def _walk(self) -> None:
+        self.used, self.files = measure(self.scratch, MOST_FILES, self.stop)
+
+    def _measure(self) -> None:
+        if self.walk is None or not self.walk.is_alive():
+            self.walk = threading.Thread(target=self._walk, name="shard-scratch-walk", daemon=True)
+            self.walk.start()
 
     def breach(self) -> str | None:
         now = self.clock()
         if now < self.next:
             return None
         self.next = now + POLL_S
-        if self.caps.disk and (used := tree_bytes(self.scratch)) > self.caps.disk:
-            return f"the run's scratch folder holds {used >> 20} MiB, over the {self.caps.disk >> 20} MiB it may"
+        if self.caps.disk:
+            self._measure()
+            if self.files > MOST_FILES:
+                return f"the run's scratch folder holds more than {MOST_FILES} files"
+            if self.used > self.caps.disk:
+                return f"the run's scratch folder holds {self.used >> 20} MiB, over the {self.caps.disk >> 20} MiB it may"
         if sys.platform == "win32" or not (self.caps.processes or self.caps.memory):
             return None
         usage = group_usage(self.group)

@@ -284,7 +284,7 @@ impl Shards {
         let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
         std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
             if let Ok((child, owner, lease)) = handed.recv() {
-                host.watch(&id, (child, owner), &lease, allowed_s, KILL_AFTER);
+                host.watch(&id, (child, owner), &lease, allowed_s, KILL_AFTER, GONE_WITHIN);
             }
         })?;
         let lease = self.take_slots(node, &spec)?;
@@ -333,18 +333,18 @@ impl Shards {
         }
     }
 
-    /// Follow one executor to its end: ask it to cancel when told to (or past its time), end its group when it has not ended ``kill_after`` later, then
-    /// end whatever it left in the group and say whether the group is gone.
-    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64, kill_after: Duration) {
+    /// Follow one executor to its end: ask it to cancel when told to (or past its time), end the run's group and then the executor's when it has not
+    /// ended ``kill_after`` later, then sweep what the executor left in its group and say whether everything is gone.
+    ///
+    /// The end of the executor is seen without reaping it (`exited`), so that its number, which is its group's, is held until the sweep has been
+    /// made: signalling a number after it was reaped could reach another process's group.
+    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64, kill_after: Duration, gone_within: Duration) {
+        let dir = lock(&self.jobs).ok().and_then(|jobs| jobs.get(id).map(|job| job.dir.clone()));
         let mut ticks = 0u32;
         let deadline = Instant::now() + Duration::from_secs(allowed_s);
         let mut asked: Option<Instant> = None;
         let mut cancelled = false;
-        let code = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.code(),
-                Ok(None) | Err(_) => {}
-            }
+        while !matches!(child.exited(), Ok(true)) {
             ticks += 1;
             cancelled = cancelled || (ticks % 10 == 0 && !self.still_allowed(&owner)) || self.stop.load(Ordering::SeqCst) || lock(&self.jobs).map_or(true, |j| j.get(id).is_none_or(|x| x.cancel));
             if cancelled || Instant::now() > deadline {
@@ -355,7 +355,11 @@ impl Shards {
                         asked = Some(Instant::now());
                     }
                     Some(at) if at.elapsed() > kill_after => {
-                        // A hung executor does not read its control pipe: end it through the group this node owns.
+                        // A hung executor does not read its control pipe. The run is in a session of its own, which the executor started and a kill of
+                        // the executor's group does not reach: end the run's group while the executor still holds its number, then the executor's.
+                        if let Some(dir) = &dir {
+                            let _ = child.kill_run(dir);
+                        }
                         let _ = child.kill_group();
                         asked = Some(Instant::now());
                     }
@@ -363,11 +367,11 @@ impl Shards {
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
-        };
-        // The executor ended its own run's group before it exited; what is left in the executor's group is what a test left behind it.
+        }
+        // What is left in the executor's group is what a test left behind it; the executor is not reaped yet, so the number is still its group's.
         let signalled = child.kill_group().is_ok();
-        let gone = signalled && child.group_gone(GONE_WITHIN);
-        self.finish(id, code, cancelled, gone, lease);
+        let gone = signalled && child.group_gone(gone_within);
+        self.finish(id, child.code(), cancelled, gone, lease);
     }
 
     /// Settle a shard whose executor ended. ``gone``: nothing of its group is left, so its slots and tree are given back; otherwise it stays
@@ -560,12 +564,81 @@ mod custody_tests {
         command.args(["-c", "sleep 300 & sleep 300"]).current_dir(&dir);
         let executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
         let began = Instant::now();
-        host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500));
+        host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500), Duration::from_millis(800));
         assert!(began.elapsed() < Duration::from_secs(20), "the watch ended the hung executor: {:?}", began.elapsed());
         let jobs = host.jobs.lock().unwrap();
         assert_eq!(jobs.get(&id).unwrap().phase, Phase::Cancelled, "{}", jobs.get(&id).unwrap().error);
         assert!(!dir.join("tree.tgz").exists());
         assert!(node.lock().unwrap().leases.table.find("shard-fixture-hung").is_none_or(|l| l.state != State::Held), "its slots are given back");
+    }
+
+    /// A real executor that starts a run in a session of its own, says where it is (`run.group`, as the real executor does) and then hangs.
+    #[cfg(unix)]
+    const HUNG_WITH_A_RUN: &str = "import os, subprocess, sys, time\n\
+        run = subprocess.Popen(['sleep', '317'], start_new_session=True)\n\
+        open(os.path.join(sys.argv[1], 'run.group'), 'w').write(str(run.pid))\n\
+        time.sleep(300)\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_executors_run_in_its_own_session_is_ended_with_it_and_the_shard_is_gone_only_then() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "d".repeat(32);
+        let (node, host, dir) = running(temp.path(), &id, "shard-fixture-run");
+        let mut command = Command::new("python3");
+        command.args(["-c", HUNG_WITH_A_RUN]).arg(&dir).current_dir(&dir);
+        let executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let run = loop {
+            if let Some(group) = std::fs::read_to_string(dir.join(proc::RUN_GROUP)).ok().and_then(|t| t.trim().parse::<i32>().ok()) { break group; }
+            assert!(Instant::now() < until, "the run never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // SAFETY: signal 0 only asks whether a member of the group exists.
+        let alive = |group: i32| unsafe { libc::killpg(group, 0) == 0 };
+        assert!(alive(run), "the run is going, in a session of its own");
+        host.watch(&id, (executor, String::new()), "shard-fixture-run", 3600, Duration::from_millis(500), Duration::from_millis(800));
+        let until = Instant::now() + Duration::from_secs(10);
+        while alive(run) && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(!alive(run), "the run's own session is still there after the shard was called gone");
+        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Cancelled);
+        assert!(node.lock().unwrap().leases.table.find("shard-fixture-run").is_none_or(|l| l.state != State::Held));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_executor_whose_run_is_not_known_to_the_node_stays_unresolved_with_its_slots() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "e".repeat(32);
+        let (node, host, dir) = running(temp.path(), &id, "shard-fixture-unknown");
+        // It said that a run was starting, and hangs before it says which group.
+        let mut command = Command::new("python3");
+        command.args(["-c", "import os, sys, time\nopen(os.path.join(sys.argv[1], 'run.group'), 'w').write('starting')\ntime.sleep(300)\n"]).arg(&dir).current_dir(&dir);
+        let executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while !dir.join(proc::RUN_GROUP).exists() {
+            assert!(Instant::now() < until, "the executor never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        host.watch(&id, (executor, String::new()), "shard-fixture-unknown", 3600, Duration::from_millis(300), Duration::from_millis(800));
+        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Unresolved, "nothing says the run is gone");
+        assert_eq!(node.lock().unwrap().leases.table.find("shard-fixture-unknown").unwrap().state, State::Held);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_that_is_not_a_sessions_own_or_is_this_nodes_is_never_signalled_as_a_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 5"]);
+        let mut executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
+        // SAFETY: plain system calls with integers.
+        let (mine, other) = unsafe { (libc::getpgrp(), libc::getppid()) };
+        for group in [mine, other, 1, 0, -5] {
+            std::fs::write(temp.path().join(proc::RUN_GROUP), group.to_string()).unwrap();
+            assert_eq!(executor.kill_run(temp.path()).unwrap(), None, "group {group} is no run of ours");
+        }
+        executor.kill_group().unwrap();
     }
 
     #[test]

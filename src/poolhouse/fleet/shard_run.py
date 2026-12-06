@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import select
@@ -15,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from poolhouse import files
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
@@ -111,7 +113,16 @@ class Limit:
     caps: shard_limits.Caps = field(default_factory=shard_limits.Caps)
     scratch: Path | None = None
     started: Callable[[int], object] | None = None
+    group_file: Path | None = None
+    """Where the run's process group is said (POSIX): the node ends that group if it has to end this executor by force."""
     """Told the runner's process id once it runs, never before (`member_watch` samples what is below it)."""
+
+
+def tell_group(path: Path, group: int) -> None:
+    """Write the process group of the run where the node reads it, whole or not at all. It has said `starting` since before the run began (`run_shard`),
+    so a node that finds that and no group knows the run's group is not known to it, and does not call the run gone."""
+    with contextlib.suppress(OSError):
+        files.write_text(path, str(group))
 
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
@@ -120,6 +131,8 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
     with log.open("wb") as out:
         proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      stdin=subprocess.DEVNULL)
+        if limit.group_file and sys.platform != "win32":
+            tell_group(limit.group_file, proc.pid)
         if limit.started:
             limit.started(proc.pid)
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded, stop), daemon=True)
@@ -147,6 +160,7 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
                     time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         finally:
             proc.close()
+            watch.close()
         reader.join(CUT_S)
         if reader.is_alive():
             stop.set()
@@ -170,6 +184,9 @@ def run_shard(shard: dict, data: bytes, folder: Path,
     log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()
     box, junit, output = None, scratch / "junit.xml", ""
+    group_file = folder / "run.group"
+    if sys.platform != "win32":
+        group_file.write_text("starting")  # the node reads this only when it must end this executor by force
     try:
         box = shard_box.open_box(scratch)
         root = box.root if box else scratch
@@ -178,7 +195,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start))
+                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start, group_file))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

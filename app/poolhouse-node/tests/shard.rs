@@ -21,7 +21,7 @@ use tempfile::TempDir;
 
 const STUB: &str = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then echo "${STUB_VERSION:-3.13}"; exit 0; fi
-if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
+if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then echo asked >> "$(dirname "$0")/fence-asked"; [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
 dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
@@ -368,10 +368,24 @@ fn a_run_that_leaves_no_result_is_failed_with_the_executors_own_words() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn asking_what_a_shard_takes_again_and_again_asks_the_fence_once() {
+    let rig = rig();
+    for _ in 0..6 {
+        assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], true);
+    }
+    let asked = std::fs::read_to_string(rig.tools.path().join("fence-asked")).unwrap_or_default();
+    assert_eq!(asked.lines().count(), 1, "the fence is asked once for what the answer depends on, not on every question: {asked:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_mac_that_cannot_apply_the_fence_neither_advertises_nor_starts_a_run() {
     let rig = rig();
     assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], true);
     std::fs::write(rig.tools.path().join("no-fence"), "").unwrap();
+    // The answer is kept while what it depends on is the same: the fence module being written again asks again.
+    std::fs::create_dir_all(rig.tools.path().join("repo/src/poolhouse/isolation")).unwrap();
+    std::fs::write(rig.tools.path().join("repo/src/poolhouse/isolation/test_fence.py"), "# the fence module changed\n").unwrap();
     let caps = rig.ok("shard_caps", json!({}));
     assert_eq!(caps["accepts"], false, "{caps}");
     assert!(caps["reason"].as_str().unwrap().contains("fence"), "{caps}");
