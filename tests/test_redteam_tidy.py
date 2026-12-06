@@ -46,7 +46,7 @@ def test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and
 
 
 def test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name(tmp_path, monkeypatch):
-    kept, claimed, *rest = HOSTILE
+    kept, claimed = HOSTILE[:2]
     stand_ins(tmp_path / "bin", monkeypatch, open_prs=(kept,), claims=({"kind": "branch", "key": claimed, "owner": "agent-aaaaaa"},))
     project = Project(tmp_path)
     merged(project)
