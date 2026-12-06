@@ -1,30 +1,28 @@
 title = "hub/memory.py and the mcp version read catch the exceptions they mean"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
-Problem. The `broad-excepts` gate (budgets.json: 147) counts `except Exception`. Four of them are narrowable to what the call can raise, and keep what
-the code does today:
+Problem. The `broad-excepts` gate (budgets.json: 147) counts `except Exception`. Four of them can name what the call raises, and keep what the code does today:
 - src/poolhouse/hub/memory.py:53 (`total_memory`): `import psutil` then `int(psutil.virtual_memory().total)`, else `return 0`.
 - src/poolhouse/hub/memory.py:63 (`free_memory`): the same call for `.available`, else `pass` and the platform's own answer below it.
 - src/poolhouse/hub/memory.py:90 (`machine_room`): `subprocess.run(["sysctl", "-n", "hw.memsize"], ..., timeout=5)`, then `int(...)`, else `return 0`.
 - src/poolhouse/mcp.py:515 (`_version`): `from importlib.metadata import version; return version("poolhouse")`, else `return "0"`.
-The two handlers above them in memory.py (lines 36 and 44) already name `(AttributeError, OSError, ValueError)`. The other handler of mcp.py at 528 (the tool
-call: "the error is the answer") stays `except Exception`: it is meant to be broad.
+The two handlers above them in memory.py (lines 36 and 44) already name `(AttributeError, OSError, ValueError)`. The other handler of mcp.py, at 528 (the tool call:
+"the error is the answer"), stays `except Exception` with its `# noqa: BLE001`: it is meant to be broad.
 
 Rules.
-1. Replace each of the four with the exceptions its try body can raise, found by reading the call (psutil's own source or docs for `psutil.Error` and what
-   `virtual_memory` raises, `subprocess.run`'s docs for `OSError` and `subprocess.SubprocessError` (a timeout is `subprocess.TimeoutExpired`), the
-   `int()` of text as `ValueError`, and `importlib.metadata.PackageNotFoundError` for a package that is not installed). For the psutil sites the import
-   is inside the `try`, so `ImportError` is one of them. Each handler's tuple holds only names of this list: `ImportError`, `OSError`, `ValueError`,
-   `AttributeError`, `TypeError`, `psutil.Error`, `subprocess.SubprocessError`, `subprocess.TimeoutExpired`, `PackageNotFoundError`; the `_version` handler
-   catches `PackageNotFoundError` alone.
-2. Each handler body stays what it is (`return 0`, `pass`, `return "0"`): no `raise`, no logging, no new branch. The text after `# noqa: BLE001 -` stays
-   as a plain comment (`# a machine that will not say has no total`), and the `noqa: BLE001` mark goes: the file has no `BLE001` any more.
-3. Keep the number of handlers in each file (memory.py has 5, mcp.py has 6) and add no import statement inside a function: the gate counts them (memory.py
-   has one, mcp.py has nine, and neither may have more). If `psutil.Error` or `PackageNotFoundError` needs a name that is not imported, import it at the
-   top of the file; `psutil` is imported inside the function today and stays so (the try covers its import).
+1. Replace each of the four with the exceptions its try body can raise, found by reading the call. For the handlers at memory.py:53 and 63 the tuple is exactly
+   `(ImportError, OSError, ValueError, AttributeError, TypeError)`: `import psutil` stays inside the `try`, so `ImportError` is the case "no psutil here", and
+   `psutil.virtual_memory` can fail with an `OSError`. Do not name `psutil.Error` there: where the import fails the name `psutil` is unbound, and evaluating the handler's
+   tuple raises `UnboundLocalError` and breaks the fallback (name it only if `import psutil` moves to the top of the file, which is another job). For memory.py:90 use
+   `(OSError, ValueError, subprocess.SubprocessError)` (a timeout is a `subprocess.TimeoutExpired`, a `SubprocessError`; `int()` of text is a `ValueError`). The `_version`
+   handler catches `PackageNotFoundError` alone, imported at the top of mcp.py with `from importlib.metadata import PackageNotFoundError` (the `version` import stays where it is).
+2. Each handler body stays what it is (`return 0`, `pass`, `return "0"`): no `raise`, no logging, no new branch. The text after `# noqa: BLE001 -` stays as a plain
+   comment (`# a machine that will not say has no total`) and the mark goes. When you are done memory.py holds no `BLE001`, and mcp.py holds exactly one, on the tool call's handler.
+3. Keep the number of handlers in each file (memory.py has 5, mcp.py has 6) and add no import statement inside a function: the gate counts them (memory.py has one, mcp.py has
+   nine, and neither may have more). Do not add an import of `psutil` at the top of memory.py.
 4. Change no existing test. Change no other file than the three in `write` (budgets.json is lowered by your lead when it lands: it is not yours).
 
-Outcome. Write tests/test_narrowed_excepts_memory.py first and watch it fail. It holds these two tests (copy them as they are):
+Outcome. Write tests/test_narrowed_excepts_memory.py first and watch both its tests fail. It holds exactly this (copy it as it is; tests/test_card_rules_more.py pins it):
 
     from pathlib import Path
     import sys
@@ -32,31 +30,34 @@ Outcome. Write tests/test_narrowed_excepts_memory.py first and watch it fail. It
     ROOT = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(ROOT / "scripts"))
 
-    from gates import broad_excepts  # noqa: E402
+    from gates import broad_excepts
 
 
     def broad_in(name):
         return [f.line for f in broad_excepts.find(ROOT) if str(f.path).replace("\\\\", "/").endswith(name)]
 
 
-    def test_hub_memory_has_no_broad_except():
+    def test_hub_memory_has_no_broad_except_and_no_mark_for_one():
         assert broad_in("poolhouse/hub/memory.py") == []
+        assert "BLE001" not in (ROOT / "src" / "poolhouse" / "hub" / "memory.py").read_text(encoding="utf-8")
 
 
-    def test_mcp_keeps_only_the_tool_call_handler_broad():
+    def test_mcp_keeps_only_the_tool_call_handler_broad_and_its_one_mark():
         assert len(broad_in("poolhouse/mcp.py")) == 1
+        assert (ROOT / "src" / "poolhouse" / "mcp.py").read_text(encoding="utf-8").count("BLE001") == 1
 
-tests/test_card_rules_more.py in the check holds the rules above (five handlers in memory.py, each narrowed one naming only the listed exceptions and none raising,
-the tool call's handler still `Exception`, the import counts) and passes now and after. tests/test_startup_models.py and tests/test_serve_lease_provenance.py, which
-read the memory a model may take, and tests/test_board_messages.py, which reads the version through `mcp`, pass before and after: a narrowing changes no result they
-read. Say in your report that those are exempt from fail first (the two new tests are not).
+tests/test_card_rules_more.py in the check holds the rules above (five handlers in memory.py, each narrowed one naming only the listed exceptions and none raising, `psutil.Error` named
+nowhere while `psutil` is imported inside the try, a `BLE001` mark only on a broad handler, the `_version` handler catching `PackageNotFoundError` alone once it is narrowed, the tool
+call's handler still `Exception`, the import counts) and passes now and after. tests/test_startup_models.py and tests/test_serve_lease_provenance.py, which read the memory a model may take,
+and tests/test_board_messages.py, which reads the version through `mcp`, pass before and after: a narrowing changes no result they read. Say in your report that those are exempt from fail
+first (the two new tests are not).
 
-After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+After you. Your lead (not you) reads your branch, grades it, lowers `broad-excepts` in budgets.json by 4 in the landing change, and lands it by pull request; you push nothing and
+open no pull request. The row of HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["src/poolhouse/hub/memory.py:1-100", "src/poolhouse/mcp.py:505-532"]
 write = ["src/poolhouse/hub/memory.py", "src/poolhouse/mcp.py", "tests/test_narrowed_excepts_memory.py"]
 creates = ["tests/test_narrowed_excepts_memory.py"]
-check = "scripts/test all tests/test_narrowed_excepts_memory.py tests/test_startup_models.py tests/test_serve_lease_provenance.py tests/test_board_messages.py tests/test_card_rules_more.py::test_hub_memory_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_card_rules_more.py::test_the_mcp_tool_call_handler_stays_broad_and_the_module_keeps_its_six_handlers"
+check = "scripts/test all tests/test_narrowed_excepts_memory.py tests/test_startup_models.py tests/test_serve_lease_provenance.py tests/test_board_messages.py tests/test_card_rules_more.py::test_hub_memory_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_card_rules_more.py::test_the_mcp_version_handler_names_one_exception_the_tool_call_handler_stays_broad_and_the_module_keeps_its_six_handlers tests/test_card_rules_more.py::test_the_memory_and_mcp_test_is_the_one_the_task_gives"
 step = 1
 memory = false

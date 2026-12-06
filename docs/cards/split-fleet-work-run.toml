@@ -1,5 +1,5 @@
 title = "Split fleet/work.py run into a small class of steps"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
 Problem. `run` in src/poolhouse/fleet/work.py (line 66 to the end, 212) has 118 statements, over the 80 the `long-functions` gate allows. It is one
 function around shared state (`results`, `pending`, `strikes`, `cooldown`, `lock`, `stop`, `live`, `admits`, `emit`) with three closures inside it:
@@ -19,9 +19,13 @@ Rules.
    least one), the same stop of live jobs on an interrupt, and `rates.save()` still runs last under `contextlib.suppress(OSError)`.
 4. Keep the three broad handlers (`BaseException` and two `Exception`) exactly as many as they are, each `Exception` one with its `# noqa: BLE001`;
    add no other. Import rule (AGENTS.md): add no import statement inside a function (the file has none).
-5. Change no existing test: tests/test_fleet_work.py (32 tests, real daemons) is pinned by a digest. Change no other file than the two in `write`.
+5. The keywords of each event stay as they are: `start` (unit, member, attempt), `done` (unit, member, seconds, rate), `fail` (unit, member, state, error),
+   `quarantine` (member, seconds, strikes), `unplaceable` (unit, reasons); `daemon=True`, the thread name `fanout-NAME-I`, `contextlib.suppress(OSError)` and the one
+   `rates.save()` after every `.join(` stay in the file. Tests pin all of these. The stop of live units on an interrupt (the `BaseException` handler) has no machine check:
+   your lead reads it, so keep it as it is and say in your report where it now is.
+6. Change no existing test: tests/test_fleet_work.py (32 tests, real daemons) is pinned by a digest. Change no other file than the two in `write`.
 
-Outcome. Write tests/test_fleet_work_split.py first and watch it fail. It holds this one test (copy it as it is):
+Outcome. Write tests/test_fleet_work_split.py first and watch it fail. It holds exactly this (copy it as it is; tests/test_card_rules_more.py pins it):
 
     from pathlib import Path
     import sys
@@ -29,22 +33,21 @@ Outcome. Write tests/test_fleet_work_split.py first and watch it fail. It holds 
     ROOT = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(ROOT / "scripts"))
 
-    from gates import long_functions  # noqa: E402
+    from gates import long_functions
 
 
     def test_fleet_work_has_no_function_over_80_statements():
         found = [(str(f.path), f.line) for f in long_functions.find(ROOT) if str(f.path).replace("\\\\", "/").endswith("fleet/work.py")]
         assert found == []
 
-tests/test_fleet_work.py passes unchanged. A pure refactor otherwise: say in your report that those tests are exempt from fail first (the split test
-is not).
+tests/test_fleet_work.py passes unchanged. A pure refactor otherwise: say in your report that those tests are exempt from fail first (the split test is not).
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["src/poolhouse/fleet/work.py"]
 write = ["src/poolhouse/fleet/work.py", "tests/test_fleet_work_split.py"]
 creates = ["tests/test_fleet_work_split.py"]
-check = "scripts/test all tests/test_fleet_work_split.py tests/test_fleet_work.py tests/test_card_rules_more.py::test_fleet_work_run_keeps_its_signature_and_the_module_its_names tests/test_card_rules_more.py::test_fleet_work_says_the_same_five_things_and_adds_no_import_inside_a_function tests/test_card_rules_more.py::test_fleet_work_keeps_its_three_broad_handlers_with_their_marks_and_adds_none tests/test_card_rules_more.py::test_the_fleet_work_tests_are_the_ones_that_were_written"
+check = "scripts/test all tests/test_fleet_work_split.py tests/test_fleet_work.py tests/test_card_rules_more.py::test_fleet_work_run_keeps_its_signature_and_the_module_its_names tests/test_card_rules_more.py::test_fleet_work_says_the_same_five_things_with_the_same_keywords_and_adds_no_import_inside_a_function tests/test_card_rules_more.py::test_fleet_work_keeps_its_threads_its_stop_and_the_save_after_the_joins tests/test_card_rules_more.py::test_fleet_work_keeps_its_three_broad_handlers_with_their_marks_and_adds_none tests/test_card_rules_more.py::test_the_fleet_work_tests_are_the_ones_that_were_written tests/test_card_rules_more.py::test_the_fleet_work_split_test_is_the_one_the_task_gives"
 step = 1
 memory = false

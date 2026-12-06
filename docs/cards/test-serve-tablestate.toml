@@ -1,5 +1,5 @@
 title = "tests/test_serve_tablestate.py tests what status says of a model's lookup table"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
 Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse-serve status` says of a served model's lookup table: `_within` (line 33)
 counts the bytes of a range that a set of runs covers, once where they overlap; `measure` (line 61) reads the table's tensors off the GGUF header and
@@ -21,21 +21,23 @@ Rules.
    tests: do not skip the rest.
 2. Import only from `poolhouse.serve.tablestate`, `poolhouse.serve.tensors` where a test needs the role, `gguf` and the standard library; a leading
    underscore name (`_within`) may be imported by a test of this module.
-3. Real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class or function whose name begins `fake` or `Fake`. Files come from
-   `tmp_path`. Each test name says the behaviour, and no two share a name. Add no import inside a function.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case). Files come from
+   `tmp_path`. Each test name says the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
 4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
 
-Outcome. `scripts/test all tests/test_serve_tablestate.py` passes, and so does the rule test in the check, which fails now only because the file is
+Outcome. tests/test_card_rules_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_serve_tablestate.py` passes, and so does the rule test in the check, which fails now only because the file is
 not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>:
 tests of unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back. A test you cannot make fail
 by any edit asserts nothing: rewrite it.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["src/poolhouse/serve/tablestate.py", "src/poolhouse/serve/tensors.py", "src/poolhouse/units.py"]
 write = ["tests/test_serve_tablestate.py"]
 creates = ["tests/test_serve_tablestate.py"]
-check = "scripts/test all tests/test_serve_tablestate.py tests/test_card_rules_more.py::test_table_state_tests_name_every_function_and_the_table"
+check = "scripts/test all tests/test_serve_tablestate.py tests/test_card_rules_more.py::test_table_state_tests_name_every_function_and_the_table tests/test_card_rules_more.py::test_table_state_tests_fail_when_the_module_is_changed"
 step = 1
 memory = false

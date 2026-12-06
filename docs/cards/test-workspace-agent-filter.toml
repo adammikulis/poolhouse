@@ -1,5 +1,5 @@
 title = "tests/test_workspace_agent_filter.py tests the --for-agent filter"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
 Problem. src/poolhouse/workspace/agent_filter.py (49 lines) is what `--for-agent NAME` does to a read command: `resolve` (line 14) turns a typed
 name or prefix into one agent or raises `poolhouse.errors.Denied`, `mentions` (line 29) says whether a name is a whole value anywhere inside a
@@ -17,21 +17,23 @@ Rules.
    (a list of strings, an empty list, a number) left as it is; an object with a `rows` attribute is narrowed through its rows, and one without is
    returned as it is.
 2. Import only from `poolhouse.workspace.agent_filter`, `poolhouse.errors` and the standard library.
-3. Real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class or function whose name begins `fake` or `Fake` (a small class with
-   a `rows` attribute, named for what it is, is fine). Each test name says the behaviour, and no two share a name. Add no import inside a function.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case) (a small class with
+   a `rows` attribute, named for what it is, is fine). Each test name says the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
 4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
 
-Outcome. `scripts/test all tests/test_workspace_agent_filter.py` passes, and so does the rule test in the check, which fails now only because the
+Outcome. tests/test_card_rules_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_workspace_agent_filter.py` passes, and so does the rule test in the check, which fails now only because the
 file is not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt:
 <test id>: tests of unchanged code` in your report, and name the one edit of the module (a flipped comparison, a dropped branch) that you made, saw
 it go red and put back. A test you cannot make fail by any edit asserts nothing: rewrite it.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["src/poolhouse/workspace/agent_filter.py", "src/poolhouse/errors.py"]
 write = ["tests/test_workspace_agent_filter.py"]
 creates = ["tests/test_workspace_agent_filter.py"]
-check = "scripts/test all tests/test_workspace_agent_filter.py tests/test_card_rules_more.py::test_agent_filter_tests_name_all_three_functions_and_the_refusal"
+check = "scripts/test all tests/test_workspace_agent_filter.py tests/test_card_rules_more.py::test_agent_filter_tests_name_all_three_functions_and_the_refusal tests/test_card_rules_more.py::test_agent_filter_tests_fail_when_the_module_is_changed"
 step = 1
 memory = false

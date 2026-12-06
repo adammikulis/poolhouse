@@ -1,5 +1,5 @@
 title = "docs/service.md names the files and branches that are in the tree now"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
 Problem. docs/service.md still describes `work_dimensions` as living only on unlanded branches, and names two tests that do not exist:
 - line 18: "`model_work_attribution` and `work_dimensions` exist only on unlanded branches (commits `133dd374`, `03d09c55`; `feat/board-history-pages` and
@@ -18,7 +18,7 @@ say what is implemented, and do not invent what is not.
 
 Rules.
 1. Edit docs/service.md, and write only the test file the outcome names. Change each of these places so it says what the tree holds: `work_dimensions` is implemented (the row's second cell
-   begins `Yes.`, as the other implemented rows do), the tests named are files that exist, and the two commit hashes and the branch list are gone from the
+   begins `Yes.`, as the other implemented rows do, and the words "on those commits" and the branch name `feat/board-history-pages` are gone), the tests named are files that exist, and the two commit hashes and the branch list are gone from the
    file; the word "unlanded" appears nowhere in it (case-insensitive).
 2. Keep every other row, section heading and sentence as they are, including the `[code]`, `[docs]` and `[plan]` marks, the "Verified completion
    credit" and "Work reputation" rows and `## 1. Product definition`. Where a sentence of the paragraph at line 16 to 19 names things still on
@@ -27,7 +27,7 @@ Rules.
    you read: another that is gone is fixed the same way and named in your report.
 4. No other document or file changes (docs/earned-trust.md also says `work_dimensions` is unlanded: that is another job, name it in your report).
 
-Outcome. Write tests/test_service_note_current.py first and watch both its tests fail. It holds these two tests (copy them as they are):
+Outcome. Write tests/test_service_note_current.py first and watch both its tests fail. It holds exactly this (copy it as it is; tests/test_card_rules_more.py pins it):
 
     import re
     from pathlib import Path
@@ -48,18 +48,20 @@ Outcome. Write tests/test_service_note_current.py first and watch both its tests
     def test_the_service_note_says_work_dimensions_landed():
         assert "unlanded" not in TEXT.lower()
         assert "133dd374" not in TEXT and "03d09c55" not in TEXT
+        assert "on those commits" not in TEXT and "feat/board-history-pages" not in TEXT
         [row] = [line for line in TEXT.splitlines() if line.startswith("| Actor and model-runtime views |")]
         assert "workspace/work_dimensions.py" in row and "**Unlanded.**" not in row
+        assert row.split("|")[3].strip().startswith("Yes.")
 
-tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows in the check passes now and after, and so does
-tests/test_documents_name_current_files.py. No code changes: the fail-first lines are the two new tests, run before your edit.
+tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows in the check passes now and after, and so does tests/test_documents_name_current_files.py. No code
+changes: the fail-first lines are the two new tests, run before your edit.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["docs/service.md:12-22", "docs/service.md:128-145", "docs/service.md:348-356", "src/poolhouse/workspace/work_dimensions.py:1-12"]
 write = ["docs/service.md", "tests/test_service_note_current.py"]
 creates = ["tests/test_service_note_current.py"]
-check = "scripts/test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows"
+check = "scripts/test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows tests/test_card_rules_more.py::test_the_service_note_test_is_the_one_the_task_gives"
 step = 1
 memory = false

@@ -1,5 +1,5 @@
 title = "tests/test_fleet_request_fields.py tests how a route reads its JSON body"
-row = "The local model's cards never run dry"
+row = "The local model's jobs never run dry"
 task = """
 Problem. src/poolhouse/fleet/request_fields.py (33 lines) is how fleet routes read a request: `object_body` (line 8) reads `Content-Length` bytes
 from the handler's `rfile` and returns the JSON object (at most 10,000,000 bytes), `field` (line 18) takes a value of exactly one type (so `True`
@@ -20,21 +20,23 @@ Rules.
    `ValueError('Invalid selection fields')`; a length over 65,536 raises `Invalid selection request size`; a key given twice raises (read
    poolhouse.json_objects `unique_object` for what it raises).
 2. Import only from `poolhouse.fleet.request_fields` and the standard library.
-3. Real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class or function whose name begins `fake` or `Fake`. Each test name says
-   the behaviour, and no two share a name. Add no import inside a function.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case). Each test name says
+   the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
 4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
 
-Outcome. `scripts/test all tests/test_fleet_request_fields.py` passes, and so does the rule test in the check, which fails now only because the file
+Outcome. tests/test_card_rules_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_fleet_request_fields.py` passes, and so does the rule test in the check, which fails now only because the file
 is not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>:
 tests of unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back. A test you cannot make fail
 by any edit asserts nothing: rewrite it.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
 read = ["src/poolhouse/fleet/request_fields.py", "src/poolhouse/json_objects.py"]
 write = ["tests/test_fleet_request_fields.py"]
 creates = ["tests/test_fleet_request_fields.py"]
-check = "scripts/test all tests/test_fleet_request_fields.py tests/test_card_rules_more.py::test_request_fields_tests_name_every_function"
+check = "scripts/test all tests/test_fleet_request_fields.py tests/test_card_rules_more.py::test_request_fields_tests_name_every_function tests/test_card_rules_more.py::test_request_fields_tests_fail_when_the_module_is_changed"
 step = 1
 memory = false
