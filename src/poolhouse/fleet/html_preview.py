@@ -19,13 +19,19 @@ TYPES = {'.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.jpeg
 MAX_FILE = 16 * 1024 * 1024  # Bound memory per request; enough for ordinary web assets.
 
 
-DEVICE_NAME = re.compile(r'(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?', re.I)  # Windows opens these as devices, not files, whatever the extension.
+DEVICE_NAME = re.compile(r'(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³])', re.I)
+
+
+def _device(part: str) -> bool:
+    """Whether Windows opens ``part`` as a device, not a file: its name before the first dot, without the spaces before that dot (con .js is con),
+    whatever the extension. The superscript digits and the console names count as well."""
+    return DEVICE_NAME.fullmatch(part.partition('.')[0].rstrip(' ')) is not None
 
 
 def allowed(name: str) -> tuple[str, ...]:
     parts = tuple(name.split('/'))
     if (not parts or any(not p or p in ('.', '..') or p.startswith('.') or p.endswith(('.', ' ')) or '\\' in p or ':' in p or '\x00' in p
-                         or DEVICE_NAME.fullmatch(p)
+                         or _device(p)
                          or re.search(r'(secret|credential|password|private|token|apikey|api-key)', p, re.I) for p in parts)
             or Path(parts[-1]).suffix.lower() not in TYPES):
         raise ValueError('not a preview asset')

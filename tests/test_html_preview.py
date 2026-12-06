@@ -160,14 +160,17 @@ def test_a_script_of_one_repeated_word_cannot_hold_the_daemon_and_real_imports_a
     assert {asset['path'] for asset in shown['assets']} == {'game.js', 'loop.js', 'a.js', 'b.js', 'c.js', 'd.js', 'e.js'}
 
 
-@pytest.mark.parametrize('name', ['con.js', 'CON.css', 'nul.css', 'dir/com1.png', 'aux.min.js', 'lpt9.html', 'dir./a.js', 'dir /a.js'])
+@pytest.mark.parametrize('name', ['con.js', 'CON.css', 'nul.css', 'dir/com1.png', 'aux.min.js', 'lpt9.html', 'dir./a.js', 'dir /a.js',
+                                  'con .js', 'nul  .css', 'dir/prn . .png', 'com¹.js', 'LPT².png', 'dir/com³.css', 'conin$.js', 'CONOUT$.css',
+                                  'conin$ .js'])
 def test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets(name):
+    """Only the name is matched: the hang a device name causes is Windows', which this test cannot run on macOS or Linux."""
     from poolhouse.fleet.html_preview import allowed
     with pytest.raises(ValueError):
         allowed(name)
 
 
-@pytest.mark.parametrize('name', ['console.js', 'confetti.png', 'icon.png', 'a/nullable.css'])
+@pytest.mark.parametrize('name', ['console.js', 'confetti.png', 'icon.png', 'a/nullable.css', 'com10.js', 'com⁴.js', 'price$.js', 'coninx.js', 'a b.js'])
 def test_ordinary_names_that_start_like_a_device_are_preview_assets(name):
     from poolhouse.fleet.html_preview import allowed
     assert allowed(name)[-1] == name.rsplit('/', 1)[-1]
