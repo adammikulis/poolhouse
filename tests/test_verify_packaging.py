@@ -30,7 +30,7 @@ def test_current_package_contract():
 @pytest.mark.parametrize('before,after', [
     ('"cryptography>=50",', ''),
     ('"cryptography>=50",', '"cryptography>=49",'),
-    ('"ladybug>=0.20.4,<0.21",', '"ladybug>=0.20.4",'),
+    ('"ladybug>=0.20.4,<0.24",', '"ladybug>=0.20.4",'),
     ("sys_platform == 'win32'", "sys_platform != 'darwin'"),
     ('"psutil>=7.2.2",', '"psutil>=7.2.2; python_version < \'3.14\'",'),
     ('"cryptography>=50",', '"cryptography>=50", "cryptography>=50",'),
@@ -50,7 +50,7 @@ def test_invalid_contract_is_refused(tmp_path, before, after):
 def test_equivalent_requirement_spellings(tmp_path):
     root = fixture(tmp_path, '"cryptography>=50",', '"Cryptography >= 50.0",')
     path = root / 'pyproject.toml'
-    path.write_text(path.read_text().replace('ladybug>=0.20.4,<0.21', 'Ladybug <0.21, >=0.20.4'))
+    path.write_text(path.read_text().replace('ladybug>=0.20.4,<0.24', 'Ladybug <0.24, >=0.20.4'))
     assert 'cryptography' in MODULE.verify(root)
 
 
