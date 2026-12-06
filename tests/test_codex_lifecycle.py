@@ -518,7 +518,8 @@ def test_a_native_root_its_record_and_root_proof_establish_stands_as_a_main_sess
     assert not actor.whoami().provisional
 
 
-def test_provisional_parent_cannot_launder_a_child_into_independent_review(node, monkeypatch):
+def test_a_child_with_an_inferred_parent_reviews_and_counts_like_any_other_session(node, monkeypatch):
+    """Provisional says only that its parent was read from a record: a review needs a different session, and this is one."""
     root = session.connect(client=node.client)
     monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
     child = session.connect(client=node.client)
@@ -526,9 +527,11 @@ def test_provisional_parent_cannot_launder_a_child_into_independent_review(node,
     made = child.register(session.Native('', 'codex', IDS['new-child']))
     grandchild = session.Session(node.client, node.board, made.token, made.name)
     assert grandchild.whoami().parent == child.name and grandchild.whoami().provisional
+    sha = 'a' * 40
     for actor in (child, grandchild):
-        with pytest.raises(session.Denied, match='provisional'):
-            actor.call('land_review', branch='review/scratch', sha='a' * 40, verdict='accept')
+        assert actor.call('land_review', branch='review/scratch', sha=sha, verdict='accept')['verdict'] == 'accept'
+    counted = root.call('land_accepts', branch='review/scratch', sha=sha)['reviews']
+    assert sorted(r['by'] for r in counted) == sorted([child.name, grandchild.name])
 
 
 def test_only_an_established_authenticated_parent_can_confirm_inferred_child_parentage(node, monkeypatch):

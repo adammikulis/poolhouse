@@ -95,7 +95,7 @@ class Agent:
     person: bool = False
     """Whether the node marked this as the person's own session (`register_person`); no claim sets it."""
     provisional: bool = False
-    """Whether inferred parentage is insufficient evidence of independent review standing."""
+    """Whether the parent was read from native metadata and not proven by the parent's own token; it gates nothing."""
 
 
 @dataclass(frozen=True, slots=True)
