@@ -40,6 +40,7 @@ def test_coding_project_rejects_expired_session(tmp_path, monkeypatch):
 def test_windows_git_path_separator_is_accepted_for_selected_project(tmp_path, monkeypatch):
     import os
     import threading
+
     from poolhouse.fleet import projects
 
     if os.name != 'nt':

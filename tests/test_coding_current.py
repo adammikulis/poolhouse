@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
+from typing import ClassVar
 
 import pytest
 
@@ -190,16 +191,16 @@ def test_parent_refuses_launch_after_session_revocation(coding, tmp_path):
         def join(self, timeout):
             pass
     class Authority:
-        responses = []
+        responses: ClassVar[list] = []
         def send(self, value):
             self.responses.append(value)
         def close(self):
             pass
     turn = coding_turns.Turn(conversation.id, process=Process())
-    def revoked(_project, _revision):
+    def revoked():
         raise PermissionError("session revoked")
     authority = Authority()
-    coding_turns.Manager(store)._collect(turn, messages, authority, revoked, "a" * 32, 0, tmp_path, (0, 0))
+    coding_turns.Manager(store)._collect(turn, messages, authority, revoked)
     assert authority.responses == [False]
 
 
@@ -215,16 +216,14 @@ def test_cancelling_turn_cannot_authorize_launch(coding, tmp_path):
         def join(self, timeout):
             pass
     class Authority:
-        responses = []
+        responses: ClassVar[list] = []
         def send(self, value):
             self.responses.append(value)
         def close(self):
             pass
-    info = tmp_path.stat()
     turn = coding_turns.Turn(conversation.id, state="cancelling", process=Process())
     authority = Authority()
-    coding_turns.Manager(store)._collect(turn, messages, authority, lambda *_: tmp_path, "a" * 32, 0,
-                                         tmp_path, (info.st_dev, info.st_ino))
+    coding_turns.Manager(store)._collect(turn, messages, authority, lambda: True)
     assert authority.responses == [False]
 
 

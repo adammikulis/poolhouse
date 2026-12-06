@@ -87,6 +87,14 @@ def checked_project(resolve: Callable[[str, int], Path], ident: str, revision: i
     return folder, (info.st_dev, info.st_ino)
 
 
+def same_folder(project: str, identity: tuple[int, int]) -> None:
+    """Refuse a project folder that is no longer the one chosen (replaced, moved or linked elsewhere)."""
+    folder = Path(project)
+    info = folder.stat()
+    if folder.resolve(strict=True) != folder or (info.st_dev, info.st_ino) != identity:
+        raise ValueError("The selected project changed. Choose it again.")
+
+
 class Manager:
     def __init__(self, conversations) -> None:
         self.store = conversations
@@ -131,8 +139,12 @@ class Manager:
             messages = context.Queue(maxsize=128)
             parent_authority, child_authority = context.Pipe()
             turn.cancellation = context.Event()
-            latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
-            if latest != folder or latest_identity != identity:
+
+            def unchanged() -> bool:
+                latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
+                return latest == folder and latest_identity == identity
+
+            if not unchanged():
                 raise ValueError("The selected project changed. Choose it again.")
             parent = self._parent(str(folder))
             agent_prompt = prompt + ("\n\nPlace the browser-facing HTML, styles, scripts and assets in public/ for the live preview. Keep private files outside public/." if preview else "")
@@ -142,10 +154,10 @@ class Manager:
             self.turns[cid] = turn
             self.store.append(cid, "user", prompt)
             process.start()
-            threading.Thread(target=self._collect, args=(turn, messages, parent_authority, project, settings["project_id"], conversation.policy_revision, folder, identity), daemon=True).start()
+            threading.Thread(target=self._collect, args=(turn, messages, parent_authority, unchanged), daemon=True).start()
         return turn
 
-    def _collect(self, turn, messages, authority, resolve, project_id, revision, folder, identity) -> None:
+    def _collect(self, turn, messages, authority, unchanged) -> None:
         while True:
             try:
                 payload = messages.get(timeout=.2)
@@ -160,9 +172,7 @@ class Manager:
             if payload.get("authorize_launch") is True:
                 allowed = False
                 try:
-                    latest, latest_identity = checked_project(resolve, project_id, revision)
-                    allowed = (latest == folder and latest_identity == identity and turn.state != "cancelling"
-                               and not turn.cancelled.is_set())
+                    allowed = unchanged() and turn.state != "cancelling" and not turn.cancelled.is_set()
                 except (OSError, ValueError, RuntimeError, errors.Error):
                     pass
                 finally:
@@ -238,7 +248,7 @@ class Manager:
                     args += ["--resume", turn.session]
             args = self._arguments(harness, args)
             # The signed-in owner's coding session uses the selected folder directly.
-            launch_options = {}
+            launch_options = {"protected_paths": self._protected_paths(home), "sandbox": True} if self._sandboxed() else {}
             if harness != "pi" and (extras := self._extras(harness)):
                 launch_options["extras"] = extras
             if harness == "pi":
@@ -304,6 +314,21 @@ class Manager:
         if payload:
             turn.emit(payload)
 
+    def _sandboxed(self) -> bool:
+        """The signed-in owner's own coding turn works on the selected folder itself; a task worker, which nobody watches, stays confined (TaskManager)."""
+        return False
+
+    @staticmethod
+    def _authorized(turn) -> bool:
+        """Ask the parent to recheck the signed-in session, conversation policy and project just before the launch; False once the turn was cancelled."""
+        turn.emit({"authorize_launch": True})
+        while not turn.launch_authority.poll(.2):
+            if turn.cancelled.is_set():
+                return False
+        if turn.launch_authority.recv() is not True:
+            raise ValueError("The coding session or selected project changed. Choose it again.")
+        return not turn.cancelled.is_set()
+
     def _process(self, turn, confinement, context) -> int:
         """Start the harness in ``confinement`` for one turn: the conversation's saved history is copied into the harness's config folder in the
         agent home before it starts, and what it wrote comes back after, so a native session resumes. The harness gets pipes, never a terminal."""
@@ -320,20 +345,10 @@ class Manager:
             self._relocate(config / "projects", confinement.cwd)
         if turn.cancelled.is_set():
             return 0
-        if turn.launch_authority is not None:
-            turn.emit({"authorize_launch": True})
-            while not turn.launch_authority.poll(.2):
-                if turn.cancelled.is_set():
-                    return 0
-            if turn.launch_authority.recv() is not True:
-                raise ValueError("The coding session or selected project changed. Choose it again.")
-            if turn.cancelled.is_set():
-                return 0
+        if turn.launch_authority is not None and not self._authorized(turn):
+            return 0
         if identity is not None:
-            selected = Path(folder)
-            info = selected.stat()
-            if selected.resolve(strict=True) != selected or (info.st_dev, info.st_ino) != identity:
-                raise ValueError("The selected project changed. Choose it again.")
+            same_folder(folder, identity)
         with (home / "stderr.log").open("wb") as errors:
             process = confinement.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             turn.process = process
@@ -395,10 +410,7 @@ def worker(root, cid, conversation, prompt, execution) -> None:
         raise InterruptedError("The coding turn was cancelled")
     signal.signal(signal.SIGTERM, stop)
     try:
-        folder = Path(project)
-        info = folder.stat()
-        if folder.resolve(strict=True) != folder or (info.st_dev, info.st_ino) != identity:
-            raise ValueError("The selected project changed. Choose it again.")
+        same_folder(project, identity)
         manager = Manager(Conversations(root))
         manager._parent = lambda _project: parent
         manager._run(turn, conversation, prompt, project, identity)
