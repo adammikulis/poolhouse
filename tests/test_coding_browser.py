@@ -68,6 +68,32 @@ def refused(page, composer, prompt):
     expect(page.get_by_role("button", name="Stop", exact=True)).to_be_hidden()
 
 
+def test_the_chat_previews_the_selected_projects_site_live_inside_an_isolated_frame(coding_browser):
+    from playwright.sync_api import expect
+
+    served, page, project = coding_browser
+    site = project / "public"
+    site.mkdir()
+    (site / "index.html").write_text('<body><script src="app.js"></script></body>', encoding="utf-8")
+    script = ('try { parent.document.title; document.body.dataset.parent = "read"; } catch (error) { document.body.dataset.parent = "blocked"; }'
+              'try { document.cookie; document.body.dataset.cookie = "read"; } catch (error) { document.body.dataset.cookie = "blocked"; }'
+              'document.body.dataset.ran = "{round}";')
+    (site / "app.js").write_text(script.replace("{round}", "first"), encoding="utf-8")
+    page.goto(f"http://127.0.0.1:{served.port}/ui#chat")
+    page.get_by_label("Tools", exact=True).check()
+    page.get_by_label("Coding project", exact=True).select_option(identity(project))
+    page.get_by_role("button", name="Preview", exact=True).click()
+    body = page.frame_locator("#preview-frame").locator("body")
+    expect(body).to_have_attribute("data-ran", "first")
+    expect(body).to_have_attribute("data-parent", "blocked")
+    expect(body).to_have_attribute("data-cookie", "blocked")
+    assert page.locator("#preview-frame").get_attribute("sandbox") == "allow-scripts"
+    (site / "app.js").write_text(script.replace("{round}", "second"), encoding="utf-8")   # the agent edits the page; the preview follows
+    expect(body).to_have_attribute("data-ran", "second")
+    page.get_by_role("button", name="Preview", exact=True).click()
+    expect(page.locator("#html-preview")).to_be_hidden()
+
+
 def test_coding_settings_persist_without_recording_a_refused_turn(coding_browser):
     from playwright.sync_api import expect
 

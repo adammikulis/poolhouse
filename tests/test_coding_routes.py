@@ -128,6 +128,11 @@ def test_preview_snapshot_is_the_selected_projects_page_for_the_signed_in_page_o
                     server.call(path, headers={**window, "Origin": "https://evil.invalid"})):
         assert refused[0] in (401, 403) and "html" not in refused[1], refused
     assert server.call(path + "?output=../..", headers=window)[0] != 200
+    by_project = f"/ui/projects/{conversation.settings['project_id']}/preview"   # the chat before it has a conversation asks here
+    assert server.call(by_project, headers=window)[1]["assets"] == shown["assets"]
+    for refused in (server.call(by_project, cookie="", headers=window), server.call(by_project, headers={"Sec-Fetch-Site": "cross-site"}),
+                    server.call(by_project, cookie="", headers={"Sec-Fetch-Site": "cross-site"})):
+        assert refused[0] in (401, 403, 409) and "html" not in refused[1], refused
 
 
 def test_preview_snapshot_of_a_conversation_that_does_not_exist_is_refused(coding_api):
