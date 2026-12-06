@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -55,29 +56,41 @@ def entrypoints(chosen: runtime.Runtime) -> dict[str, str]:
     return validate_entries(entries)
 
 
-_LAUNCHER_HEAD = b"#!/usr/bin/env -S python3 -I -S\n"
-_LAUNCHER_REFUSAL = b"no usable poolhouse runtime; recovery started if a source checkout is recorded"
-_LAUNCHER_TAIL = re.compile(
-    rb"os\.execve\(python, \[python, '-I', \*\[(?:'-m', '(?P<module>poolhouse(?:\.[a-z_][a-z0-9_]*)*)'"
-    rb"|'-c', \"import sys;sys\.argv\[0\]='[a-z0-9-]+';from (?P<target>poolhouse(?:\.[a-z_][a-z0-9_]*)+) import "
-    rb"(?P<function>[a-z_][a-z0-9_]*);sys\.exit\((?P=function)\(\)\)\")\], \*sys\.argv\[1:\]\], env\)\n?\Z")
+_NAME = re.compile(r"poolhouse(?:-[a-z0-9-]+)?")
+_PYTHON = re.compile(rb"^python = ('[^'\n]*')$", re.M)
+_TAIL = re.compile(
+    rb"os\.execve\(python, \[python, '-I', \*\[(?:'-m', '(?P<module>[a-z_.0-9]+)'"
+    rb"|'-c', \"import sys;sys\.argv\[0\]='[a-z0-9-]+';from (?P<target>[a-z_.0-9]+) import (?P<function>[a-z_0-9]+);"
+    rb"sys\.exit\((?P=function)\(\)\)\")\], \*sys\.argv\[1:\]\], env\)\n?\Z")
+_EARLIER = ((b"'--background']", b"'--background', '--now']"),)
+"""Bodies a template of an earlier build wrote differ from the current one by these substitutions (current text, earlier text)."""
 
 
 def managed_target(path: Path) -> str | None:
-    """The `module:function` a Poolhouse launcher file runs, whichever template wrote it; None for any other file."""
+    """The `module:function` a Poolhouse launcher file runs; None for any other file. The whole file must be the bytes a template wrote
+    for that command (the current one, or an earlier one's), so an edited launcher, a file that only mentions one and a name
+    that is no command's are never taken for one."""
+    if not _NAME.fullmatch(path.name):
+        return None
     try:
         owned(path)
         with path.open("rb") as stream:
             body = stream.read(65537)
     except OSError:
         return None
-    if len(body) > 65536 or not body.startswith(_LAUNCHER_HEAD) or _LAUNCHER_REFUSAL not in body:
+    python, tail = _PYTHON.search(body), _TAIL.search(body[-1024:])
+    if len(body) > 65536 or python is None or tail is None:
         return None
-    found = _LAUNCHER_TAIL.search(body[-1024:])
-    if found is None:
+    module, target, function = (tail[name].decode() if tail[name] else "" for name in ("module", "target", "function"))
+    try:
+        interpreter = Path(ast.literal_eval(python[1].decode()))
+        for follow in (False, True):
+            current = runtime.launcher_text(path, target or module, function, interpreter, follow_selection=follow)
+            if body in (current, *(current.replace(now, before) for now, before in _EARLIER)):
+                return f"{target}:{function}" if target else f"{module}:"
+    except (ValueError, SyntaxError):
         return None
-    module, target, function = (found[name].decode() if found[name] else "" for name in ("module", "target", "function"))
-    return f"{target}:{function}" if target else f"{module}:"
+    return None
 
 
 def retired_entries(entries: dict[str, str], directory: Path | None = None) -> tuple[runtime.Runtime | None, dict[str, str]]:
@@ -92,7 +105,7 @@ def retired_entries(entries: dict[str, str], directory: Path | None = None) -> t
     elif directory is not None and directory.is_dir():
         for path in sorted(directory.iterdir()):
             value = managed_target(path)
-            if value is not None and path.name not in entries:
+            if value is not None and path.name.casefold() not in {name.casefold() for name in entries}:
                 retired[path.name] = value
     return previous, retired
 
