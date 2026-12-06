@@ -186,10 +186,22 @@ fn windows_path(handle: std::os::windows::io::RawHandle, path: &Path) -> Result<
 }
 
 #[cfg(windows)]
+fn token_information(token: windows_sys::Win32::Foundation::HANDLE, class: windows_sys::Win32::Security::TOKEN_INFORMATION_CLASS) -> Result<Vec<u64>> {
+    use windows_sys::Win32::Security::GetTokenInformation;
+    let mut need = 0u32;
+    // SAFETY: the first call only asks the buffer length.
+    unsafe { GetTokenInformation(token, class, std::ptr::null_mut(), 0, &mut need); }
+    let mut buffer = vec![0u64; (need as usize).div_ceil(8).max(1)];
+    // SAFETY: the aligned buffer holds need bytes.
+    if unsafe { GetTokenInformation(token, class, buffer.as_mut_ptr().cast(), need, &mut need) } == 0 { return Err(std::io::Error::last_os_error().into()); }
+    Ok(buffer)
+}
+
+#[cfg(windows)]
 fn windows_permissions(handle: std::os::windows::io::RawHandle) -> Result<()> {
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, GENERIC_ALL, GENERIC_WRITE, HANDLE};
     use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
-    use windows_sys::Win32::Security::{CreateWellKnownSid, EqualSid, GetAce, GetTokenInformation, ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid};
+    use windows_sys::Win32::Security::{CreateWellKnownSid, EqualSid, GetAce, ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid};
     use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FILE_WRITE_EA, WRITE_DAC, WRITE_OWNER};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     struct Token(HANDLE);
@@ -200,19 +212,20 @@ fn windows_permissions(handle: std::os::windows::io::RawHandle) -> Result<()> {
     // SAFETY: the current-process pseudo handle needs no closing; token receives an owned handle.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 { return Err(std::io::Error::last_os_error().into()); }
     let token = Token(token);
-    let mut need = 0u32;
-    // SAFETY: the first call only asks the buffer length.
-    unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &mut need); }
-    let mut user = vec![0u64; (need as usize).div_ceil(8).max(1)];
-    // SAFETY: the aligned buffer holds need bytes and remains live through every SID comparison below.
-    if unsafe { GetTokenInformation(token.0, TokenUser, user.as_mut_ptr().cast(), need, &mut need) } == 0 { return Err(std::io::Error::last_os_error().into()); }
+    // Both SIDs point into these aligned buffers, which stay live through every comparison below.
+    let user = token_information(token.0, TokenUser)?;
     let user_sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    let default_owner = token_information(token.0, TokenOwner)?;
+    let default_owner_sid = unsafe { (*default_owner.as_ptr().cast::<TOKEN_OWNER>()).Owner };
     let (mut owner, mut acl, mut descriptor): (PSID, *mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
     // SAFETY: the open file handle is valid and every out-pointer is initialized; the descriptor owns the returned SID and ACL.
     let error = unsafe { GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &mut owner, std::ptr::null_mut(), &mut acl, std::ptr::null_mut(), &mut descriptor) };
     if error != 0 { return Err(std::io::Error::from_raw_os_error(error as i32).into()); }
     let _descriptor = Descriptor(descriptor);
-    if owner.is_null() || acl.is_null() || unsafe { EqualSid(owner, user_sid) } == 0 { return Err(denied("native metadata must be owned by this account with an access list")); }
+    // What an account creates belongs to its token's default owner: the user, or the Administrators group for an elevated administrator
+    // (as on a CI runner), a group the write check below already trusts. Another account's files belong to neither.
+    let ours = !owner.is_null() && (unsafe { EqualSid(owner, user_sid) } != 0 || unsafe { EqualSid(owner, default_owner_sid) } != 0);
+    if !ours || acl.is_null() { return Err(denied("native metadata must be owned by this account with an access list")); }
     let mut trusted = Vec::new();
     for kind in [WinLocalSystemSid, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid] {
         // SECURITY_MAX_SID_SIZE is 68 bytes; u64 storage keeps the SID naturally aligned.
