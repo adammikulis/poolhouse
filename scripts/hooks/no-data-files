@@ -41,8 +41,10 @@ def _git(*args: str) -> str:
 
 def sizes(objects: list[str]) -> dict[str, int]:
     """The size of each object, asked of one git process: one process for each takes minutes on Windows."""
-    found = {name: int(_git("cat-file", "-s", name).strip()) for name in objects if "\n" in name}
-    lines = [name for name in dict.fromkeys(objects) if "\n" not in name]
+    # git cuts a batch line at a newline and drops a carriage return before it, which would measure another object: such a name is asked alone.
+    alone = {name for name in objects if "\n" in name or name.endswith("\r")}
+    found = {name: int(_git("cat-file", "-s", name).strip()) for name in alone}
+    lines = [name for name in dict.fromkeys(objects) if name not in alone]
     done = subprocess.run(["git", "cat-file", "--batch-check=%(objectsize)"], input="".join(f"{name}\n" for name in lines),
                           capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=False)
     answers = done.stdout.splitlines()

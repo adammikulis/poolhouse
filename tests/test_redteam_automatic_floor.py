@@ -102,7 +102,7 @@ def run_command(tmp_path: Path, target: tuple[str, str, list[str]], *, agent: bo
         done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=TIMEOUT_S)
         done.elapsed = time.monotonic() - began  # type: ignore[attr-defined]
         return done
-    pty = pytest.importorskip("pty", reason="this platform has no pseudo-terminal", exc_type=ImportError)
+    import pty  # Windows has none, and only the terminal case asks for one
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-c", code], env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
