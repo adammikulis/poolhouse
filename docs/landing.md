@@ -11,8 +11,8 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 4. **Merge.** The reviewer waits for the required checks and runs the printed command.
    A session card's accepted work takes steps 2 to 4 in one command, `poolhouse-agent cards land ID`, which a lead runs after its grade and the
    card runner finishes with no session open (docs/cards/README.md).
-5. **Clean up.** `git fetch origin`, then `scripts/worktrees sweep`, which removes the landed worktree and branch and
-   fast-forwards the primary checkout (docs/worktrees.md).
+5. **Close.** The author ends with `scripts/close-work`; after the merge the tidy removes the finished worktree and its
+   local and remote branches by itself (docs/worktrees.md).
 
 ## Review of a pull request
 
@@ -35,7 +35,7 @@ only when a bot opened it. It then records the `land-review` verdict on the boar
 request (the repository is public) and sets the `lead-review` commit status on that commit. After an accept it prints:
 
 ```sh
-gh pr merge <PR> --merge --delete-branch --match-head-commit <SHA>
+gh pr merge <PR> --merge --match-head-commit <SHA>
 ```
 
 The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that command, alone on its line but for a leading
@@ -46,8 +46,8 @@ applies it, to the branch it names), and `--match-head-commit` makes GitHub refu
 required check: `gh pr merge --admin` and a write to the merge API are refused. Any other
 `gh pr merge`, a pull request into another branch and one `gh` cannot read keep the rule for `main`: a standing
 `land-review` accept of the checkout's commit by a session other than its authors, and a clean checkout; where `gh` could not read the pull
-request, the refusal gives its error. If `gh` reports that it could not delete
-the local branch because a worktree holds it, the merge is done: run `scripts/worktrees sweep`, then the same command again.
+request, the refusal gives its error. The command names no `--delete-branch` (`gh` fails on a branch a worktree holds): the tidy it starts removes
+the finished tree and both branches.
 
 **What the status is not.** Every agent uses the owner's GitHub sign-in, so GitHub cannot take a formal approval and
 nothing there stops an agent from setting a status by hand, which the process forbids; the authors are the names the
@@ -65,9 +65,10 @@ refused, and the refusal names the interpreter, the modules it lacks and where a
 
 ## The push hook
 
-`scripts/hooks/pre-push` is a fast ref guard. An agent can push a branch forward. A push to `main` passes only with a
-standing review (docs/agent-policy.md, "The owner's `main`"); tags, other refs, deletions, unknown commit objects and
-non-fast-forward updates refuse. Every input record is checked, including a forbidden ref accompanying an otherwise valid
+`scripts/hooks/pre-push` is a fast ref guard. An agent can push a branch forward, and a branch development holds is
+deleted through `scripts/close-work` and the tidy alone (docs/worktrees.md, "The tidy"). A push to `main` passes only with a
+standing review (docs/agent-policy.md, "The owner's `main`"); tags, other refs, every other deletion, unknown commit
+objects and non-fast-forward updates refuse. Every input record is checked, including a forbidden ref accompanying an otherwise valid
 push. That the development branch takes work only by pull request is for a rule GitHub holds on that branch to enforce,
 not for the hook.
 

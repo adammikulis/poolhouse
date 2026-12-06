@@ -116,7 +116,7 @@ def test_land_pushes_opens_records_the_review_of_the_graded_commit_and_merges_on
     [moved] = cards_land.advance(root, call=github)
     assert moved.startswith("card junk-card: pull request 7 merged") and landing(root)["merged"] == "f" * 40
     [merge] = [words for words in github.asked if words[1:3] == ["pr", "merge"]]
-    assert merge == ["gh", "pr", "merge", "7", "--merge", "--delete-branch", "--match-head-commit", commit], "the exact command, never --admin"
+    assert merge == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", commit], "the exact command, never --admin"
     sync = [words for words in github.asked if words[0] == sys.executable and words[1].endswith("primary_sync.py")]
     assert sync == [[sys.executable, str(root / "scripts" / "primary_sync.py"), "--dev", "dev", "--sha", "f" * 40]]
     assert cards_land.advance(root, call=github) == [], "a merged card is done"
