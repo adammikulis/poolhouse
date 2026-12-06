@@ -131,16 +131,62 @@ def test_a_commit_development_lacks_makes_the_tree_work_until_development_holds_
     assert sweep(main) == ["work"] and not path.exists()
 
 
-def test_a_commit_development_holds_as_a_patch_is_landed_and_close_says_the_branch_stayed(main):
+def test_a_commit_development_holds_only_as_a_patch_is_kept(main):
     path = tree(main, "picked")
     commit(path, "f1")
     commit(main, "advance")
     git(main, "cherry-pick", "picked")
     assert git(main, "merge-base", "dev", "picked") != git(main, "rev-parse", "picked")
-    assert standing(main)["picked"]["landed"]
-    done = trees.close(main, path, ("landed", ""))
-    assert not path.exists() and "branch_kept" in done
-    assert git(main, "branch", "--list", "picked")
+    assert not standing(main)["picked"]["landed"]
+    assert sweep(main) == [] and path.exists()
+    with pytest.raises(trees.Refused):
+        trees.close(main, path, ("landed", ""))
+
+
+def test_listing_never_runs_a_configured_merge_driver(main):
+    (main / ".gitattributes").write_text("base merge=probe\n")
+    git(main, "add", ".gitattributes")
+    git(main, "commit", "-qm", "attributes", "--no-verify")
+    path = tree(main, "driver")
+    (path / "base").write_text("branch change\n")
+    git(path, "commit", "-qam", "change", "--no-verify")
+    commit(main, "advance")
+    git(main, "cherry-pick", "driver")
+    (main / "base").write_text("different development change\n")
+    git(main, "commit", "-qam", "later change", "--no-verify")
+    marker = main.parent / "driver-ran"
+    git(main, "config", "merge.probe.driver", f"touch {marker}; exit 0")
+    row = standing(main)["driver"]
+    assert not marker.exists()
+    assert not row["landed"] and row["unlanded"] > 0 and path.exists()
+
+
+@pytest.mark.parametrize("override", ["replace", "graft"])
+def test_history_overrides_cannot_make_unlanded_work_look_landed(main, override):
+    path = tree(main, "hidden-work")
+    commit(path, "unique")
+    commit(main, "development")
+    dev, work = git(main, "rev-parse", "dev"), git(main, "rev-parse", "hidden-work")
+    if override == "replace":
+        git(main, "replace", "--graft", dev, work)
+    else:
+        (main / ".git" / "info" / "grafts").write_text(f"{dev} {work}\n")
+    assert git(main, "rev-list", "--count", "dev..hidden-work") == "0"
+    row = standing(main)["hidden-work"]
+    assert row["unlanded"] > 0 and not row["landed"]
+    assert sweep(main) == [] and path.exists()
+
+
+def test_a_reverted_patch_does_not_make_the_original_tree_landed(main):
+    path = tree(main, "reverted")
+    commit(path, "f1")
+    commit(main, "advance")
+    git(main, "cherry-pick", "reverted")
+    git(main, "revert", "--no-edit", "HEAD")
+    assert git(main, "cherry", "dev", "reverted").startswith("-")
+    row = standing(main)["reverted"]
+    assert row["unlanded"] == 1 and not row["landed"]
+    assert sweep(main) == [] and path.exists()
 
 
 def test_a_merge_development_lacks_is_unlanded_even_when_every_patch_is_in(main):

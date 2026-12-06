@@ -9,14 +9,14 @@ is not restated here except where the detail adds to it; where the two meet, AGE
 ### Identity and registration
 
 - A subagent's workspace access comes with starting it: no invite, no paste, no token. The SubagentStart hook
-  registers it with `spawn`; the board gives it a unique name (family plus six characters of its agent id), records
+  registers it with `spawn`; the board gives it a unique name (`agent-` plus six characters of its native identity hash), records
   the session that started it as its parent and gives it its own token. It runs every workspace command with
   `--agent NAME`, and the Bash guard refuses a workspace command that omits it (docs/workspace.md, "Subagents").
 - Every subagent prompt carries: "You are the subagent NAME, spawned by PARENT. Run workspace commands with
   `--agent NAME`." `poolhouse-workspace brief --agent NAME` prints the long form.
-- A main session's name is its model family plus the six-character suffix of its session identity (for example
-  `claude-6e1a2f`). The SessionStart hook assigns it, registers the session on the node and exports it to its
-  commands, so a main session runs workspace commands as itself, with no `--agent`. A shared harness name is refused
+- A main session's name is `agent-` plus the six-character suffix of its native session identity hash (for example
+  `agent-6e1a2f`). The launcher or an authenticated workspace command registers the session on the node,
+  so a main session runs workspace commands as itself, with no hook or `--agent`. A shared harness name is refused
   with a message naming the session's own id. The lead is joined to the Poolhouse workspace under its own name
   (docs/workspace.md, "Session names").
 - Commands: `announce KIND TEXT`, `inbox`, `send TO KIND TEXT`, `thread SEQ`, `claim KIND KEY`, `who KIND KEY`.
@@ -42,7 +42,7 @@ model/GPU work retains its authoritative broker allocation. Repeated cleanup mus
 
 ### Delegation, accounts and limits
 
-- **Delegate by capability and difficulty.** Select an available model and harness using the work's required
+- **Assign work by capability and difficulty.** Select an available model and harness using the work's required
   capabilities, measured benchmark/task evidence, context needs, latency, resource availability and expected cost.
   The brief names the exact model/runtime and the required outcome. Keep independent review and name exact runtime
   provenance. Read-only lookup, routine implementation and architecture/security diagnosis have different
@@ -69,7 +69,7 @@ model/GPU work retains its authoritative broker allocation. Repeated cleanup mus
   inherit their authenticated parent's device and label that provenance as inherited, never as independent hardware
   verification. Keep unavailable fields unknown and request correction from the owning agent; do not infer device
   facts from model, harness or display name, or add manual credential steps to development mode.
-- Use distinct readable model-family names with a stable six-character suffix derived from the complete session
+- Use distinct readable neutral `agent-` names with a stable six-character suffix derived from the complete session
   identity, extended on collision. The suffix is presentation, not authority. Keep the exact model identifier and
   harness separate: ChatGPT is a model family, Codex is a harness, and Qwen may use Codex. Mark subagents explicitly
   and preserve their parent linkage; transient helpers do not become coordinators through naming or model labels.
@@ -125,7 +125,7 @@ gate.
   throughout merges and cleanup; report the resulting commit and final upstream state.
 - **Keep landing short.** Throughput is limited by unmerged work, not typing speed. Branches are cut from
   current development, stay under ten commits, and become a pull request the moment they are ready and verified. A ready
-  pull request never waits for a day, an hour or another task: the agent that spawned its author reviews and merges it.
+  pull request never waits for a day, an hour or another task: a session other than its authors reviews and merges it (by default the agent that spawned its author).
   Land a stack bottom-up, one layer at a time. Past the branch notes (more than 30 commits ahead or 20
   behind development; `scripts/worktrees` `NOTE_AHEAD` = 30; AGENTS.md, "Branch hygiene and landing"), split a branch into
   separately landing batches instead of carrying it. Run `git cherry <dev> <branch>` before porting and

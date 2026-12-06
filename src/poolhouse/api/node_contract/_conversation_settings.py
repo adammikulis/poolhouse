@@ -181,7 +181,6 @@ _register(ConversationPatchOutputTokens)
 @dataclass(frozen=True)
 class ConversationSettings(_Record):
     temperature: ConversationTemperature
-    project: ConversationHint
     project_id: ConversationRequestedProjectId
     role: ConversationRoleLabel
     permissions: ConversationPermissions
@@ -193,7 +192,6 @@ class ConversationSettings(_Record):
     draft: ConversationHint
     max_output_tokens: ConversationOutputTokens
     _fields: ClassVar[dict[str, str]] = {'temperature': 'ConversationTemperature',
- 'project': 'ConversationHint',
  'project_id': 'ConversationRequestedProjectId',
  'role': 'ConversationRoleLabel',
  'permissions': 'ConversationPermissions',
@@ -212,7 +210,6 @@ _register(ConversationSettings)
 @dataclass(frozen=True)
 class ConversationSettingsPatch(_Record):
     temperature: ConversationPatchTemperature
-    project: ConversationPatchHint
     project_id: ConversationPatchRequestedProjectId
     role: ConversationPatchRoleLabel
     permissions: ConversationPatchPermissions
@@ -224,7 +221,6 @@ class ConversationSettingsPatch(_Record):
     draft: ConversationPatchHint
     max_output_tokens: ConversationPatchOutputTokens
     _fields: ClassVar[dict[str, str]] = {'temperature': 'ConversationPatchTemperature',
- 'project': 'ConversationPatchHint',
  'project_id': 'ConversationPatchRequestedProjectId',
  'role': 'ConversationPatchRoleLabel',
  'permissions': 'ConversationPatchPermissions',

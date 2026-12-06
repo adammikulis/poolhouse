@@ -161,7 +161,7 @@ fn what_a_session_says_about_its_own_model_and_harness_is_made_harmless_and_show
     let said = ok(rig.call("register", "demo", "", json!({"model": "gpt-5.1:high", "harness": "codex", "session": "s-2"})));
     let (name, token) = (said["name"].as_str().unwrap().to_string(), said["token"].as_str().unwrap().to_string());
     let who = ok(rig.ask("demo", &token, json!([ask("sync_now", "*")]), json!({})))["text"].as_str().unwrap().lines().find(|l| l.starts_with("WHO:")).unwrap().to_string();
-    assert!(who.contains(&format!("{name}, which says it is gpt-5.1-high in codex (unverified)")), "an id is kept as the node writes it: {who}");
+    assert!(who.contains(&format!("{name}, which says it is gpt-5.1:high in codex (unverified)")), "an id is kept as the node writes it: {who}");
 
     let (name, token) = rig.session("demo", "agent-checked");
     rig.node.lock().unwrap().host("demo").unwrap().names.verify_model(&name, "claude-sonnet-5-5").unwrap();

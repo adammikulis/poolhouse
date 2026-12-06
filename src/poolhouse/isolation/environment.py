@@ -24,7 +24,7 @@ startup file the profile does not read without a word."""
 SHELL_DEFAULT_S = IDLE_SECONDS
 """Seconds a shell command of a confined session may run when it names no timeout: the project's one request timeout (`serving.IDLE_SECONDS`)."""
 SHELL_MAX_S = 600.0
-"""The longest timeout a shell command may ask for: Claude Code's own default maximum, set here so the delegate's no-progress limit knows it."""
+"""The longest timeout a shell command may ask for: Claude Code's own default maximum, set here so the agent's no-progress limit knows it."""
 SHELL_BOUNDS = {
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "BASH_DEFAULT_TIMEOUT_MS": str(int(SHELL_DEFAULT_S * 1000)),
@@ -38,9 +38,11 @@ bridge allows a frame it is about a quarter of the window, and one command canno
 ALWAYS = ("PATH", "HOME", "TMPDIR", "TMPPREFIX", "SHELL","LANG", "POOLHOUSE_AGENT", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_NOSYSTEM")
 """Set for every harness. ``POOLHOUSE_AGENT`` marks the tools the harness runs; no person check relies on it (3.5). ``GIT_CONFIG_NOSYSTEM``
 keeps git from the system's configuration: Homebrew's lies in its `etc`, which no session reads, and git ends with an error when it cannot."""
-DERIVED = ("PYTHONPATH", WINDOW_PORTS)
+TESTS = "POOLHOUSE_TESTS"
+DERIVED = ("PYTHONPATH", WINDOW_PORTS, TESTS)
 """Set only where the launcher derives the value from what it made, and never from anyone's environment: ``PYTHONPATH`` names the launch's own
-``sitecustomize`` and the working copy's source ahead of a linked environment's installed packages, and the other the box's window of ports."""
+``sitecustomize`` and the working copy's source ahead of a linked environment's installed packages, the next the box's window of ports, and
+``POOLHOUSE_TESTS`` the command that has the launcher run a test command outside the box (`isolation.test_run`)."""
 INTERACTIVE = ("TERM", "COLORTERM", "NO_COLOR")
 """Taken from the person's terminal, and only in an interactive launch."""
 MODEL_VARS = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -99,6 +101,8 @@ class Inputs:
     """The setting of the box's window of loopback ports (`isolation.ports.PortBridge.setting`)."""
     temp: str = ""
     """The session's ``TMPDIR`` (`Spec.temp`); empty where the agent home's holds the temporary files."""
+    tests: str = ""
+    """The client's command line, as JSON, to which a test command is appended to have the launcher run it outside the box; empty for none."""
 
 
 def allowed(harness: str, interactive: bool = False) -> frozenset[str]:
@@ -148,6 +152,8 @@ def environment(inputs: Inputs) -> dict[str, str]:
         made["PYTHONPATH"] = os.pathsep.join(inputs.sources)
     if inputs.window:
         made[WINDOW_PORTS] = inputs.window
+    if inputs.tests:
+        made[TESTS] = inputs.tests
     if inputs.interactive:
         made.update({name: inputs.terminal[name] for name in INTERACTIVE if inputs.terminal.get(name)})
     made.update({"claude": _claude, "codex": _codex, "pi": _pi, "opencode": _opencode}[inputs.harness](inputs))

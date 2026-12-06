@@ -9,7 +9,12 @@ not by the pull request triggering it.
 from __future__ import annotations
 
 import ast
+import base64
+import json
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -211,11 +216,59 @@ def test_a_redteam_run_cancels_only_a_superseded_pull_request_run():
 def test_release_please_tests_the_branch_it_opened():
     job = PLEASE["jobs"]["release-pr"]
     assert job["if"] == "needs.propose.outputs.pr_branch != ''", "no pull request, no run"
-    assert job["permissions"] == {"actions": "write", "contents": "read"}
+    assert job["permissions"] == {"actions": "write", "contents": "write"}
     script = "\n".join(str(step.get("run", "")) for step in job["steps"])
     assert 'gh workflow run ci.yml --ref "$BRANCH"' in script
     assert 'gh workflow run release-dry-run.yml --ref "$BRANCH"' in script
-    assert job["steps"][0]["env"]["BRANCH"] == "${{ needs.propose.outputs.pr_branch }}"
+    for step in job["steps"]:
+        assert step["env"]["BRANCH"] == "${{ needs.propose.outputs.pr_branch }}"
+
+
+FAKE_GH = '''#!/bin/sh
+# `gh api` over the files in $FAKE_BRANCH; a PUT's arguments are recorded in $FAKE_BRANCH/put.
+case "$*" in
+  *"-X PUT"*) printf '%s\n' "$@" > "$FAKE_BRANCH/put" ;;
+  *"--jq .sha"*) echo 0123abc ;;
+  *release-please-manifest.json*) cat "$FAKE_BRANCH/.release-please-manifest.json" ;;
+  *release-please-config.json*) cat "$FAKE_BRANCH/release-please-config.json" ;;
+  *) exit 64 ;;
+esac
+'''
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the step is written for bash")
+@pytest.mark.parametrize("version, forced, dropped", [
+    ("0.3.0", "0.3.0", True),
+    ("0.3.0-dev.1", "0.3.0", False),
+    ("0.3.0", None, False),
+])
+def test_the_release_branch_drops_the_release_as_it_satisfies(tmp_path, version, forced, dropped):
+    # Merging the release pull request is what removes the one-time `release-as`.
+    steps = PLEASE["jobs"]["release-pr"]["steps"]
+    drop = [i for i, step in enumerate(steps) if "release-as" in step.get("run", "")]
+    dispatch = [i for i, step in enumerate(steps) if "gh workflow run" in step.get("run", "")]
+    assert drop and drop[0] < dispatch[0], "the tests must run on the commit that drops it"
+
+    package = {"package-name": "poolhouse"} | ({"release-as": forced} if forced else {})
+    (tmp_path / "release-please-config.json").write_text(json.dumps({"packages": {".": package}}))
+    (tmp_path / ".release-please-manifest.json").write_text(json.dumps({".": version}))
+    gh = tmp_path / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", steps[drop[0]]["run"]], cwd=tmp_path,
+        capture_output=True, text=True,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+             "FAKE_BRANCH": str(tmp_path), "GH_REPO": "owner/repo", "BRANCH": "release-branch"})
+    assert done.returncode == 0, done.stderr
+
+    put = tmp_path / "put"
+    assert put.exists() == dropped
+    if dropped:
+        fields = dict(line.split("=", 1) for line in put.read_text().splitlines() if "=" in line)
+        assert fields["branch"] == "release-branch" and fields["sha"] == "0123abc"
+        written = json.loads(base64.b64decode(fields["content"]))
+        assert written == {"packages": {".": {"package-name": "poolhouse"}}}
 
 
 def test_the_release_branch_is_read_from_the_action_and_not_guessed():

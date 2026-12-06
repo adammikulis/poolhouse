@@ -8,6 +8,7 @@
     ".": {
       "package-name": "poolhouse",
       "changelog-path": "CHANGELOG.md",
+      "release-as": "0.3.0",
       "extra-files": [
         {
           "type": "generic",
@@ -20,6 +21,11 @@
         {
           "type": "generic",
           "path": "app/poolhouse-node/Cargo.toml"
+        },
+        {
+          "type": "toml",
+          "path": "app/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='poolhouse-app' || @.name.value=='poolhouse-node')].version"
         }
       ]
     }

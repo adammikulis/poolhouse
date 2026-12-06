@@ -86,9 +86,8 @@ def removal_content(path: Path) -> str:
 
 
 def unlanded(path: Path, tip: str, ref: str) -> int:
-    """Commits of ``ref`` that development lacks: patches it does not hold, and merges it does not contain."""
-    plus = sum(1 for line in git(path, "cherry", tip, ref).splitlines() if line.startswith("+"))
-    return plus + int(git(path, "rev-list", "--merges", "--count", f"{tip}..{ref}"))
+    """Count commits of ``ref`` outside development's history, including patch-equivalent commits."""
+    return int(git(path, "rev-list", "--count", f"{tip}..{ref}"))
 
 
 def fresh(path: Path, branch: str) -> bool:

@@ -3,13 +3,11 @@ and as the stdio MCP server of every harness.
 
     python -I -m poolhouse.isolation.client --socket PATH --pid PID hook pre|post|stop     (the event on standard input)
     python -I -m poolhouse.isolation.client --socket PATH --pid PID workspace ask --question TEXT | note --text TEXT
-    python -I -m poolhouse.isolation.client --socket PATH --pid PID grant [KIND [SUBJECT]]
-    python -I -m poolhouse.isolation.client --socket PATH --pid PID mcp
+    python -I -m poolhouse.isolation.client --socket PATH --pid PID grant [KIND [SUBJECT]] | test COMMAND [WORD...] | mcp
 
-Standard library only, and it imports nothing of Poolhouse, so it runs as a file too (``python -I client.py ...``) under a profile that reads
-nothing of the library. The socket path and the launcher's process id are written into the command by the launcher; no token exists, and none
-is read from the environment or typed. On connecting, the client asks the operating system whose process listens on the socket and sends
-nothing unless that is the launcher (docs/design-isolated-launcher.md, 7). Nothing here waits for a person or reads a terminal.
+Standard library only, so it runs as a file too (``python -I client.py ...``) under a profile that reads nothing of the library. The socket
+path and the launcher's process id are written into the command by the launcher; no token exists. The client sends nothing unless the process
+listening on the socket is the launcher (docs/design-isolated-launcher.md, 7). ``test`` has the launcher run COMMAND outside the box.
 """
 
 from __future__ import annotations
@@ -84,7 +82,9 @@ def _options(words: list[str]) -> tuple[str, int, list[str]]:
     """The socket, the launcher's pid and the words that are left."""
     path, pid, rest, at = "", -1, [], 0
     while at < len(words):
-        if words[at] == "--socket" and at + 1 < len(words):
+        if rest[:1] == ["test"]:   # a test command's own words are its, whatever they are
+            rest, at = rest + words[at:], len(words)
+        elif words[at] == "--socket" and at + 1 < len(words):
             path, at = words[at + 1], at + 2
         elif words[at] == "--pid" and at + 1 < len(words) and words[at + 1].isdigit():
             pid, at = int(words[at + 1]), at + 2
@@ -134,6 +134,21 @@ def _workspace(sock: socket.socket, verb: str, words: list[str], streams: Stream
         return REFUSED
     streams.out.write(json.dumps(answer["result"], indent=1, default=str) + "\n")
     return 0
+
+
+def _test(sock: socket.socket, argv: list[str], streams: Streams) -> int:
+    """One test command, run by the launcher outside the box: what it printed to standard output, and its exit status as this command's."""
+    answer = call(sock, {"verb": "test", "argv": argv})
+    result = answer.get("result")
+    if not isinstance(result, dict):
+        streams.err.write(f"poolhouse: {answer.get('refused') or answer.get('error', 'Refused.')}\n")
+        return REFUSED
+    streams.out.write(str(result.get("output", "")))
+    if not result.get("whole", True):
+        streams.out.write("\npoolhouse: only the end of the run's output is shown.\n")
+    streams.out.flush()
+    status = result.get("exit")
+    return status if isinstance(status, int) and 0 <= status < 256 else 1
 
 
 def tool(name: str, description: str, argument: str, hint: str) -> dict[str, Any]:
@@ -216,6 +231,8 @@ def run(argv: list[str] | None = None, stdin: TextIO | None = None, stdout: Text
                 return _hook(sock, rest[1], streams)
             if rest[0] == "workspace" and len(rest) >= 2:
                 return _workspace(sock, rest[1], rest[2:], streams)
+            if rest[0] == "test" and len(rest) >= 2:
+                return _test(sock, rest[1:], streams)
             if rest[0] == "grant":
                 answer = call(sock, {"verb": "grant", "kind": rest[1] if len(rest) > 1 else "", "subject": " ".join(rest[2:])})
                 streams.err.write(f"{answer.get('refused', 'Refused.')}\n")

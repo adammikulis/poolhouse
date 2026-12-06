@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import home, maintenance
+from poolhouse import home, maintenance, private_path
 from poolhouse.lock import Busy
 
 
@@ -15,6 +15,16 @@ from poolhouse.lock import Busy
 def barrier(tmp_path, monkeypatch):
     monkeypatch.setattr(home, 'state', lambda *parts: tmp_path.joinpath(*parts))
     return tmp_path
+
+
+def test_a_fresh_managed_code_folder_is_private_to_this_account(barrier):
+    # On Windows a folder made with mode 0o700 is granted to the system and administrators as well: the first admission on a
+    # device refused its own folder, so no Python engine (Strata) could start there.
+    folder = barrier / 'managed-code'
+    assert not folder.exists()
+    with maintenance.read():
+        pass
+    assert private_path.problem(folder) == ''
 
 
 def test_nested_reader_and_writer_verification_are_reentrant(barrier):

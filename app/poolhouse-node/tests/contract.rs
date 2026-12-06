@@ -280,3 +280,16 @@ fn domain_sets_reject_duplicates_and_approval_queue_can_be_empty() {
     snapshot["approved"] = json!(true);
     assert!(serde_json::from_value::<ApprovalWatchSnapshot>(snapshot).is_err());
 }
+
+#[test]
+fn conversation_settings_have_no_raw_project_path() {
+    let empty = |kind: &str| json!({"kind": kind, "value": {}});
+    let settings = json!({"temperature": empty("server_default"), "project_id": "", "role": "",
+        "permissions": empty("read_only"), "execution_mode": empty("execute"), "effort": empty("off"),
+        "max_effort": empty("high"), "harness": "", "context": "0", "draft": "", "max_output_tokens": empty("server_default")});
+    let decoded: ConversationSettings = serde_json::from_value(settings.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&decoded).unwrap(), settings);
+    let mut old = settings;
+    old["project"] = json!("");
+    assert!(serde_json::from_value::<ConversationSettings>(old).is_err());
+}

@@ -147,6 +147,11 @@ path = ["docs/agent-roles.md", "docs/agent.md", "docs/assistant-security.md", "d
 words = ["pair"]
 reason = "a pair of values or tools in prose about models, serving, tests and tools"
 
+[[allow]]
+path = ["src/poolhouse/fleet/web/components/chat-preview.html", "tests/test_chat_preview_browser.py"]
+words = ["peer"]
+reason = "the browser's WebRTC names (RTCPeerConnection and its prefixed forms), which the preview frame removes and its test uses"
+
 [[token]]
 token = "object_pairs_hook"
 reason = "the json module's own argument name"
@@ -242,3 +247,8 @@ reason = "quotes Claude Code's own messaging field value `turnOrigin = peer`"
 path = ["src/poolhouse/coordination/verify.py"]
 words = ["cluster"]
 reason = "literal Kubernetes kubeconfig wire-schema keys; Poolhouse objects remain pools"
+
+[[allow]]
+path = ["src/poolhouse/fleet/tailnet.py", "tests/test_onboard_tailnet.py"]
+words = ["peer"]
+reason = "Tailscale status uses this literal key for other devices."

@@ -94,7 +94,7 @@ def build(checkout: Path, commit: str, stage: Path, *, timeout: float, target: T
     return _candidate_prepare(found[0], commit, checkout, timeout=timeout, target=target)
 
 
-CANDIDATE = """import hashlib,json,sys,tempfile
+CANDIDATE = """import hashlib,json,os,sys,tempfile
 from pathlib import Path
 wheel=Path(sys.argv[1]).resolve(strict=True)
 payload=json.load(sys.stdin)
@@ -109,7 +109,7 @@ from poolhouse.fleet import runtime_wheel
 def isolated():
  for name,module in tuple(sys.modules.items()):
   if name=='poolhouse' or name.startswith('poolhouse.'):
-   assert str(getattr(module,'__file__','')).startswith(str(frozen)+'/poolhouse/'), 'Candidate imported caller code'
+   assert str(getattr(module,'__file__','')).startswith(str(frozen)+os.sep+'poolhouse'+os.sep), 'Candidate imported caller code'
 isolated()
 result=runtime_wheel.candidate_prepare(payload)
 isolated()

@@ -44,6 +44,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+if os.environ.get("POOLHOUSE_TESTS"):
+    # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a copy of the
+    # working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
+    _client = json.loads(os.environ["POOLHOUSE_TESTS"])
+    os.execv(_client[0], [*_client, "scripts/test", *sys.argv[1:]])
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -65,8 +71,8 @@ import testjobs
 import testnode
 import testphases
 import testprelude
+import testprocess
 import testqueue
-import testreap
 import testreuse_key
 import testreuse_run
 import testreuse_store
@@ -81,11 +87,24 @@ import testtime
 from poolhouse import sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
-from poolhouse.activity.gate import Run, read_counts, record_run, tree_hash
+from poolhouse.lock import pid_alive
+from poolhouse.platform import process_group_kwargs, quit_signals
+from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.tasks import Tasks
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def tree_hash(root: Path) -> str:
+    code = ('import sys; sys.path.insert(0, sys.argv[1]); '
+            'from poolhouse.activity.gate import tree_hash; print(tree_hash(sys.argv[2]))')
+    with tempfile.TemporaryDirectory(prefix='poolhouse-test-tree-') as directory:
+        result = testprocess.run([sys.executable, '-I', '-c', code, str(Path(__file__).resolve().parent.parent / 'src'), str(root)],
+                                 cwd=directory)
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 BASE = development_branch(ROOT)
 DATAFILE = ".testmondata"
 FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
@@ -239,8 +258,7 @@ def execute_run(command, environment, tier, record: OutputRecord):
         report_run(record, "test: the explicit node selector matched no tests")
         status = 4
     if tree_hash(ROOT) != executed_tree:
-        moved = subprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT,
-                               capture_output=True, text=True, check=False).stdout.split("\n")
+        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
         report_run(record, "test: source tree changed during the run; the result does not describe the tree "
                    "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
         status = 4
@@ -321,6 +339,41 @@ def clean(status: int) -> int:
     return 0 if status == 5 else status
 
 
+def full_tier_reasons(picked: affected.Selection) -> list[str]:
+    """Why ``quick`` cannot tell what the change reaches and runs the full tier; empty when it can."""
+    why = [f"{p}: {picked.reasons.get(p, 'nothing says which tests it affects')}" for p in picked.unmapped]
+    if testmon_missing():
+        return ["pytest-testmon is not installed (pip install -e '.[test]')", *why]
+    if not (ROOT / DATAFILE).exists() and picked.unmapped:
+        return [f"no {DATAFILE} in this checkout yet and a changed path maps to nothing", *why]
+    return why
+
+
+def explain(base: str) -> int:
+    """Print what ``quick`` would select against ``base`` and why. Nothing is run, built or queued."""
+    try:
+        changed, deleted = affected.changed_since(ROOT, base)
+    except (RuntimeError, IndexError) as exc:
+        print(f"quick: cannot diff against {base} ({exc}); quick would run the full tier; nothing was run")
+        return 0
+    if not changed:
+        print(f"quick: nothing differs from {base}; nothing was run")
+        return 0
+    picked = affected.select(ROOT, changed, deleted, base=base)
+    why = full_tier_reasons(picked)
+    for line in why:
+        print(f"quick: {line}")
+    for test, reasons in sorted(picked.why.items()):
+        print(f"quick: {test}  <- {'; '.join(sorted(set(reasons))[:3])}")
+    if why:
+        print("quick: quick would run the full tier; nothing was run")
+    else:
+        mapped = "and every other test whose recorded execution touches a changed line" if (ROOT / DATAFILE).exists() else \
+            f"and build {DATAFILE} in the background"
+        print(f"quick: quick would run the {len(picked.files)} test file(s) importing or naming a changed module, {mapped}; nothing was run")
+    return 0
+
+
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
     """Run the tests a change reaches: testmon's recorded map, plus the import graph.
 
@@ -337,22 +390,15 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         print(f"quick: nothing differs from {args.base}; running nothing")
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
-    why = [f"{p}: {picked.reasons.get(p, 'nothing says which tests it affects')}" for p in picked.unmapped]
-    if testmon_missing():
-        why = ["pytest-testmon is not installed (pip install -e '.[test]')", *why]
-    elif not (ROOT / DATAFILE).exists() and not picked.unmapped:
+    if not (testmon_missing() or (ROOT / DATAFILE).exists() or picked.unmapped):
         return first_quick(args, picked, tier, rest)
-    elif not (ROOT / DATAFILE).exists():
-        why = [f"no {DATAFILE} in this checkout yet and a changed path maps to nothing", *why]
+    why = full_tier_reasons(picked)
     if why:
         for line in why[:8]:
             print(f"quick: {line}")
         print("quick: running the full tier")
         record = [] if testmon_missing() else ["--testmon-noselect"]
         return run(pytest_command(args.workers, *record, *tier, *rest), testmon_env(), "quick")
-    if args.explain:
-        for test, reasons in sorted(picked.why.items()):
-            print(f"quick: {test}  <- {'; '.join(sorted(set(reasons))[:3])}")
     direct = sorted(picked.files)
     status = 0
     if direct:
@@ -383,15 +429,15 @@ def start_recording() -> None:
     lock = ROOT / f"{DATAFILE}.building"
     try:
         pid = int(lock.read_text(encoding="utf-8").split()[0])
-        os.kill(pid, 0)
-        print(f"quick: the map is already being built (pid {pid})")
-        return
+        if pid_alive(pid):
+            print(f"quick: the map is already being built (pid {pid})")
+            return
     except (OSError, ValueError, IndexError):
         pass
     log = ROOT / f"{DATAFILE}.log"
     child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "record"], cwd=ROOT,
                              stdin=subprocess.DEVNULL, stdout=log.open("ab"), stderr=subprocess.STDOUT,
-                             start_new_session=True)
+                             **process_group_kwargs())
     lock.write_text(f"{child.pid}\n", encoding="utf-8")
     print(f"quick: building the map in pid {child.pid}, log {log.name}")
 
@@ -447,8 +493,7 @@ STALE_HINTS = {"command reference": "docs/commands.md is stale: run `scripts/ref
 def script_status(name: str, command: list[str]) -> int:
     """Run a check script and show its whole output as one block, so a lane running beside pytest does not interleave."""
     clean_env = {k: v for k, v in os.environ.items() if k not in ("DEV_TEST_REUSE_RECORD", "DEV_TEST_REUSE_ROOT")}
-    done = subprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, check=False,
-                          capture_output=True, text=True, env=clean_env)
+    done = testprocess.run(testslots_policy.lower_priority(command, testslots_policy.BACKGROUND), cwd=ROOT, env=clean_env)
     text = (done.stdout + done.stderr).rstrip()
     if text:
         print(f"gate: {name} output\n{text}", flush=True)
@@ -568,15 +613,21 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     me = {"pid": os.getpid(), "started": testreuse_store.process_start(os.getpid())}
     if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
-        jobs.write(job, "status.json", {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
+        jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
         return 4
     jobs.mark_running(job, me)
-    jobs.record_tree(job, tree_hash(ROOT))
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    jobs.watch_follower(job)
+    for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
+        signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    control = None
+    cancellation = testslots.CHECK_CANCELLED.set(testjobs.check_cancelled)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:
+        if jobs.read(job).get("state") == "cancelling":
+            raise KeyboardInterrupt
+        control = jobs.watch_control(job)
+        jobs.watch_follower(job)
+        jobs.record_tree(job, tree_hash(ROOT))
         code = main([*spec["argv"], *flags])
         state = "done"
     except KeyboardInterrupt:
@@ -584,13 +635,16 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
     except SystemExit as stop:
         state, code = "done", stop.code if isinstance(stop.code, int) else 1
     finally:
+        testslots.CHECK_CANCELLED.reset(cancellation)
+        if control is not None:
+            control.close()
         report = REUSE.get("report")
         status = {"state": state, "exit": code, "finished": time.time(), **me,
                   **({"tree": tree_hash(ROOT)} if state == "done" and code == 0 else {}),
                   "queued_s": round(testslots_runner.QUEUED["seconds"], 1),
                   **(testphases.record(REUSE["phases"]) if REUSE.get("phases") else {}),
                   "summary": report.summary() if report else {}, **({"notes": REUSE["notes"]} if REUSE.get("notes") else {})}
-        jobs.write(job, "status.json", status)
+        jobs.finish(job, status)
         REUSE["events"].job_done(job, spec, status)
     return code
 
@@ -694,12 +748,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default=BASE, help="branch quick diffs against")
     parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
     parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    parser.add_argument("--explain", action="store_true", help="quick: say what selected what")
+    parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
     parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
     parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
+    if args.tier == "quick" and args.explain:
+        return explain(args.base)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_JOB"):
@@ -736,7 +792,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"test: {error}", file=sys.stderr)
             return 4
     if not os.environ.get("DEV_TEST_JOB"):
-        testreap.reap_all(say=lambda text: print(text, file=sys.stderr, flush=True))
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))

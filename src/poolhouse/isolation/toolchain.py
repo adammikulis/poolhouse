@@ -143,8 +143,8 @@ HOME_TOOLS = (".pyenv", ".local/bin", ".local/lib", ".local/share/uv", ".local/s
 """Where version managers, package managers and test tools keep the programs, libraries, browsers and downloaded models they installed, under
 the home folder (each tool's documented layout): an open box reads and runs them, writes none, and finds each at the same place under its own
 home."""
-TOOL_CREDENTIALS = (".bun/.npmrc", ".volta/.npmrc", ".nvm/.npmrc", ".pyenv/.netrc")
-"""The files inside `HOME_TOOLS` that hold a registry's token."""
+TOOL_CREDENTIALS = (".bun/.npmrc", ".volta/.npmrc", ".nvm/.npmrc", ".pyenv/.netrc", ".local/share/uv/credentials")
+"""The files and folders inside `HOME_TOOLS` that hold a registry's token."""
 
 
 def user_temporary() -> str:
@@ -162,9 +162,9 @@ def private_trees() -> tuple[str, ...]:
     return tuple(dict.fromkeys((*system, *(each for each in own if each != "/"), *_managed_versions())))
 
 
-def installed() -> dict[str, str]:
-    """The folders of `HOME_TOOLS` this account has: each by its place under the home folder, with its real path."""
-    found = ((each, home.user_home() / each) for each in HOME_TOOLS)
+def installed(person: Path | None = None) -> dict[str, str]:
+    """The folders of `HOME_TOOLS` under the home folder ``person`` (the account's by default): each by its place there, with its real path."""
+    found = ((each, (person or home.user_home()) / each) for each in HOME_TOOLS)
     return {each: os.path.realpath(path) for each, path in found if path.is_dir()}
 
 
@@ -189,10 +189,11 @@ def _names(folder: Path) -> list[str]:
         return []
 
 
-def tool_credentials() -> tuple[str, ...]:
-    """The files of `TOOL_CREDENTIALS` this account has, as the paths they resolve to."""
-    found = (home.user_home() / each for each in TOOL_CREDENTIALS)
-    return tuple(dict.fromkeys(os.path.realpath(each) for each in found if each.is_file()))
+def tool_credentials(person: Path | None = None) -> tuple[str, ...]:
+    """What of `TOOL_CREDENTIALS` the home folder ``person`` (the account's by default) has, as the paths they resolve to."""
+    found = ((person or home.user_home()) / each for each in TOOL_CREDENTIALS)
+    # one this process may not even look at, as inside a fenced test run, is not listed: what refuses that already holds here
+    return tuple(dict.fromkeys(os.path.realpath(each) for each in found if os.path.exists(each)))  # noqa: PTH110 - Path.exists raises there
 
 
 PREFIXES = ("/opt/homebrew", "/usr/local")

@@ -8,6 +8,7 @@ is short, and picks the port.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 from poolhouse import hub
@@ -16,7 +17,7 @@ from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.holding import Hold
 
-__all__ = ["Served", "down", "status", "up"]
+__all__ = ["Served", "down", "held", "status", "up"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,22 +52,26 @@ def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,
     request is refused, saying what would fit. ``mmproj="auto"`` asks for pictures (prompt reuse is then off), a path or
     ``hf:`` reference names a projector and ``"none"`` serves text only; left empty, the shipped one is loaded if it fits.
     """
+    return held(model, (context, parallel), holding.Terms(wait_s=600.0, wait=wait, reason=reason), mmproj)
+
+
+def held(model: str, size: tuple[int, int], terms: holding.Terms, mmproj: str = "") -> Served:
+    """`up` with every one of the hold's ``terms`` (its idle time too), ``size`` as ``(context, parallel)`` and the vision projector ``mmproj``
+    asked for (as in `up`); the weight is worked out here."""
     found = str(hub.located(model) or model)
     asked = ServerSpec(model=found)
-    spec_in = ServerSpec(model=found, context=context or asked.context, parallel=parallel or asked.parallel, mmproj=mmproj or None)
+    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, mmproj=mmproj or None)
     manager = ops.manager_for()
     spec = fitted(ops.resolve_spec(spec_in, manager=manager).spec)[0]
     weight = holding.check_fits(spec, ask=model)
-    held = holding.up(spec, manager=manager, say=lambda _line: None,
-                      terms=holding.Terms(wait_s=600.0, wait=wait, weight=weight, reason=reason))
-    return _served(held)
+    return _served(holding.up(spec, manager=manager, say=lambda _line: None, terms=dataclasses.replace(terms, weight=weight)))
 
 
 def down(target: str) -> list[str]:
     """Release the lease named by ``target``: a lease id, a port, or part of a model name. The server stops when
     no other lease uses it. Returns the ids released (none when nothing matched)."""
     found = [h for h in holding.holds() if h.id == target] or holding.target(target)
-    return [released.id for released, _said in holding.down(found, manager=ops.manager_for())]
+    return [released.id for released, *_ in holding.down(found, manager=ops.manager_for())]
 
 
 def status() -> list[Served]:

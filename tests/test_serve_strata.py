@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import delegate_review, harnessing, ownership, secretpaths, serverkeys
+from poolhouse import agent_task_review, harnessing, ownership, secretpaths, serverkeys
 from poolhouse.serve import (
     admission,
     broker,
@@ -433,7 +433,7 @@ class TestSessions:
         assert ap.parse_args(["--engine", "strata"]).engine == "strata" and ap.parse_args([]).engine == ""
 
     def test_a_delegates_record_names_the_engine(self):
-        got = delegate_review.served("/models/set.gguf", "set", Serving(model="/models/set.gguf", engine="strata"))
+        got = agent_task_review.served("/models/set.gguf", "set", Serving(model="/models/set.gguf", engine="strata"))
         assert got["settings"]["engine"] == "strata"
 
 

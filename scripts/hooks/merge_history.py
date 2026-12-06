@@ -20,7 +20,7 @@ MARKER_SIZE = 32 + secrets.randbelow(64)
 """How long the conflict markers of a merge made here are: drawn for each run, so no line a file already holds reads as one."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Merged:
     """A commit holding the tree git merged, and the paths it could not merge, which hold conflict hunks with their base."""
 

@@ -199,7 +199,7 @@ fn models_are_claimed_listed_and_a_verified_one_is_not_overwritten() {
     let said = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "x\ny \"z\" \u{202e}", "harness": "claude-code"})));
     assert_eq!((said["name"].as_str().unwrap(), said["identity"]["model"].clone()), (other.as_str(), json!("claude-sonnet-5-5")), "a model that is not an id is not kept");
     let colon = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "gpt-5.1:high", "harness": "claude-code"})));
-    assert_eq!(colon["identity"]["model"], "gpt-5.1-high", "an id is kept with its odd characters as hyphens");
+    assert_eq!(colon["identity"]["model"], "gpt-5.1:high", "a valid model id is retained exactly");
     let trimmed = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "  spaced-model \t", "harness": "claude-code"})));
     assert_eq!(trimmed["identity"]["model"], "spaced-model", "the space around it is not part of it");
     let entries = ok(req(&mut n, "read", "demo", &token, json!({"kind": "identity"})));
@@ -212,10 +212,11 @@ fn a_subagent_that_names_no_model_inherits_its_parents_and_a_claim_replaces_it()
     let mut n = node(dir.path());
     let (_, lt) = session(&mut n, "demo", "lead");
     let made = ok(req(&mut n, "register", "demo", &lt, json!({"model": "", "harness": "claude-code", "session": "kid"})));
-    assert!(made["name"].as_str().unwrap().starts_with("claude-"), "the family comes from the parent's model: {made}");
+    assert!(made["name"].as_str().unwrap().starts_with("agent-"), "an inherited model keeps a neutral identity: {made}");
     let kid = made["token"].as_str().unwrap().to_string();
     let listed = |n: &mut poolhouse_node::node::Node| ok(req(n, "agents", "demo", &lt, json!({})))["agents"].as_array().unwrap().iter().find(|a| a["parent"] != "").cloned().unwrap();
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-sonnet-5-5"), json!("inherited")));
+    assert_eq!(listed(&mut n)["family"], "claude", "the family comes from the inherited model");
     ok(req(&mut n, "whoami", "demo", &kid, json!({"model": "claude-haiku-5-5"})));
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-haiku-5-5"), json!("claimed")));
     let lone = ok(req(&mut n, "register", "demo", "", json!({"model": "", "harness": "claude-code", "session": "nomodel"})));
@@ -237,4 +238,23 @@ fn agents_show_parent_last_seen_and_a_session_lookup_finds_a_name_without_a_toke
     assert_eq!(code(&req(&mut n, "session_lookup", "demo", "", json!({"harness": "claude-code", "session": "nobody"}))), "denied");
     assert_eq!(code(&req(&mut n, "session_lookup", "nope", "", json!({"harness": "claude-code", "session": "kid"}))), "denied");
     assert_eq!(code(&req(&mut n, "agents", "demo", "not-a-token", json!({}))), "denied");
+}
+
+#[test]
+fn explicit_unknown_model_is_not_inherited_from_a_successor_lead() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let lead = ok(req(&mut n, "register", "demo", "", json!({"model":"gpt-6", "harness":"codex", "session":"successor"})));
+    let token = lead["token"].as_str().unwrap();
+    let child = ok(req(&mut n, "register", "demo", token, json!({"model":"", "harness":"opencode", "session":"unknown-task", "inherit_model":false})));
+    let own = ok(req(&mut n, "whoami", "demo", child["token"].as_str().unwrap(), json!({})));
+    assert_eq!(own["identity"]["model"], "");
+    assert_eq!(own["identity"]["model_state"], "unknown");
+    assert_eq!(own["identity"]["harness"], "opencode");
+    assert_eq!(own["identity"]["parent"], lead["name"]);
+    let inherited = ok(req(&mut n, "register", "demo", token, json!({"model":"", "harness":"codex", "session":"inherited-task"})));
+    let inherited = ok(req(&mut n, "whoami", "demo", inherited["token"].as_str().unwrap(), json!({})));
+    assert_eq!(inherited["identity"]["model"], "gpt-6");
+    assert_eq!(inherited["identity"]["model_state"], "inherited");
+    assert_eq!(code(&req(&mut n, "register", "demo", token, json!({"model":"", "harness":"opencode", "session":"invalid-flag", "inherit_model":"false"}))), "invalid");
 }

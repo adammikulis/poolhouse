@@ -42,6 +42,7 @@ from poolhouse.board.client import NodeError
 from poolhouse.briefing import REQUIRED_BRIEFING
 from poolhouse.client import is_healthy, refuses_key
 from poolhouse.errors import Denied
+from poolhouse.guest.store import is_guest_endpoint
 from poolhouse.http import shown
 from poolhouse.hub.naming import DENSE_27B
 from poolhouse.hub.probe import MachineMemory
@@ -118,7 +119,7 @@ REPORT_CAP = 2**31 - 1
 
 
 def default_model(machine: MachineMemory | None = None) -> str:
-    """The model a coding session or delegate takes when none is named: `PREFERRED_MODEL` when it is installed and
+    """The model a coding session or agent takes when none is named: `PREFERRED_MODEL` when it is installed and
     ``suggest.largest_fit`` rates it green at its full `PREFERRED_WINDOW` on ``machine`` (this one by default), else the first of
     `hub.naming.DENSE_27B` that is installed, else `DEFAULT_MODEL`."""
     for one in hub.installed_find(PREFERRED_MODEL, hub.discover(formats=("gguf",))):
@@ -199,7 +200,7 @@ def window_of(base_url: str) -> int:
 
 def binary_for(name: str, *, pinned: bool = False) -> str:
     """The installed harness executable: the one on PATH, else the maintained Claude SDK's bundled CLI or the OpenCode release this install keeps
-    (`opencode_install.VERSION`). ``pinned`` (a sandboxed run and a delegate, whose files are written against that release) takes the kept
+    (`opencode_install.VERSION`). ``pinned`` (a sandboxed run and an agent, whose files are written against that release) takes the kept
     OpenCode and nothing on PATH."""
     if name == "opencode" and pinned:
         return opencode_install.kept()
@@ -263,11 +264,11 @@ class Want:
     no_profile: bool = False
     draft: str = "auto"
     keep: bool = False
-    """Leave a server this session started up when it ends, so the next session takes it warm (a delegate's)."""
+    """Leave a server this session started up when it ends, so the next session takes it warm (an agent's)."""
     engine: str = ""
     """Another engine than llama.cpp to serve with (`poolhouse.serve.engines`)."""
     adopt_only: bool = False
-    """Take a server already up as it stands and never start, grow or replace one (a session card's delegate)."""
+    """Take a server already up as it stands and never start, grow or replace one (a session card's agent)."""
 
 
 MIN_WINDOW = 65_536
@@ -281,7 +282,7 @@ def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], N
     asked = want.ctx // max(1, want.slots) if want.ctx else 0
     for port in sorted(records, key=lambda p: (p != want.port, p)):
         entry = records[port]
-        if (entry.get("embedding") or not admission.live(entry)
+        if (entry.get("embedding") or entry.get("private") or not admission.live(entry)
                 or not model_matches(str(entry.get("model") or ""), found)):
             continue
         up = f"the server already up on port {port}"
@@ -324,7 +325,7 @@ def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], N
 
 
 def takes_up(model: str) -> bool:
-    """Whether a delegate on ``model`` would take a server already up as it stands, so that it starts none."""
+    """Whether an agent on ``model`` would take a server already up as it stands, so that it starts none."""
     found = str(hub.located(model, loose=True) or model)
     return adopted(found, Want(keep=True), chat_template.written_beside(found), lambda _line: None) is not None
 
@@ -346,11 +347,11 @@ def _same_file(recorded: object, patched: Path) -> bool:
 def prompt_cache_mb(kv_bytes: int, total: int, left: int) -> int | None:
     """The prompt cache (``--cache-ram``, in MiB) of a coding session's server, whose conversations may fill a KV cache of ``kv_bytes`` on a machine
     of ``total`` bytes with ``left`` bytes of the memory servers are admitted against once this one and those already up are counted: room for two
-    conversations, at most a quarter of the machine and half of what is left, the rest being for later servers; None where llama-server's default
-    holds as much. A conversation another request pushes off its slot is put there, and one that does not fit is read again from its start. Its
+    conversations, at most a quarter of the machine and what is left less a sixteenth of the machine, kept for later servers; None where
+    llama-server's default holds as much. A conversation another request pushes off its slot is put there, and one that does not fit is read again from its start. Its
     saved state is about twice its KV cache (the draft head's copy beside it): 45 KiB a token were measured where the estimate of the KV cache
     alone was 25."""
-    held = min(4 * kv_bytes, total // 4, max(left, 0) // 2) // wired.MIB
+    held = min(4 * kv_bytes, total // 4, max(left - total // 16, 0)) // wired.MIB
     return held if held > wired.CACHE_RAM_MB else None
 
 
@@ -432,7 +433,8 @@ def config_for(found: str, want: Want, say: Callable[[str], None]):
                         extra_args=("-ub", str(fit.batch)))
     say(f"  {each:,} tokens a slot, {settings['cache_type']} KV cache")
     made = dataclasses.replace(config.serving, **settings)
-    if made.cache_ram_mb is None and (held := conversation_cache_mb(found, made)):
+    said = "LLAMA_ARG_CACHE_RAM" in os.environ or any(flag in made.extra_args for flag in ("--cache-ram", "-cram"))
+    if made.cache_ram_mb is None and not said and (held := conversation_cache_mb(found, made)):
         made = dataclasses.replace(made, cache_ram_mb=held)
         say(f"  a prompt cache of up to {held:,} MiB, so another request does not push this conversation out of it")
     return dataclasses.replace(config, serving=made)
@@ -511,7 +513,7 @@ def session_files(cwd: Path | None) -> SessionFiles:
 
 
 def check_project(project: str, *, sandbox: bool = True) -> Path:
-    """The coding root, checked before any model workload is admitted. A run in place works in any folder; a sandboxed one (and a delegate) only
+    """The coding root, checked before any model workload is admitted. A run in place works in any folder; a sandboxed one (and an agent) only
     in one that holds neither the state root, credentials nor Poolhouse's own runtime."""
     root = Path(project or Path.cwd()).resolve(strict=True)
     if not root.is_dir():
@@ -623,6 +625,9 @@ def checked(args: argparse.Namespace, name: str, say: Callable[[str], None], *, 
         say("error: --on names a server already running; do not name a model as well")
         return False
     args.asked, args.permissions = args.permissions or "", args.permissions or coding_policy.GUARDED
+    if args.on and not args.sandbox and is_guest_endpoint(args.on):
+        args.sandbox = True   # replies there come from another person's computer: their tool calls run only in the sandbox
+        say("--on is a guest connection to someone else's computer, so this run is sandboxed")
     try:
         coding_policy.Policy(args.permissions, args.execution_mode)
         asked, args.project = args.project, str(check_project(args.project, sandbox=args.sandbox))

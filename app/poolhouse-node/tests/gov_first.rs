@@ -158,13 +158,13 @@ fn the_first_device_is_part_of_the_anchor_and_of_what_each_key_accepted() {
 fn a_first_device_that_is_not_the_certificate_of_an_ed25519_device_is_no_charter() {
     let own = ident(FIRST).der;
     let with = |first: First| charter_of(&[phone_admin(A, "ann")], Policy::Secure, Unit::Person, wall_ms(), first).check_founding().unwrap_err().to_string();
-    assert!(with(First { cert: "zz".into(), name: "x".into(), delegate: false }).contains("first device"), "not hex");
-    assert!(with(First { cert: hex(&own[..own.len() - 1]), name: "x".into(), delegate: false }).contains("first device"), "a cut certificate");
-    assert!(with(First { cert: hex(&ecdsa_cert()), name: "x".into(), delegate: false }).contains("Ed25519"), "a certificate of another kind of key");
-    assert!(with(First { cert: hex(&own).to_uppercase(), name: "x".into(), delegate: false }).contains("first device"), "one device is one spelling");
-    assert!(with(First { cert: hex(&own), name: String::new(), delegate: false }).contains("name"), "no name");
-    assert!(with(First { cert: hex(&own), name: "n".repeat(41), delegate: false }).contains("name"), "a long name");
-    assert!(with(First { cert: hex(&own), name: "a\nb".into(), delegate: false }).contains("name"), "a control character");
+    assert!(with(First { cert: "zz".into(), name: "x".into(), admission_signer: false }).contains("first device"), "not hex");
+    assert!(with(First { cert: hex(&own[..own.len() - 1]), name: "x".into(), admission_signer: false }).contains("first device"), "a cut certificate");
+    assert!(with(First { cert: hex(&ecdsa_cert()), name: "x".into(), admission_signer: false }).contains("Ed25519"), "a certificate of another kind of key");
+    assert!(with(First { cert: hex(&own).to_uppercase(), name: "x".into(), admission_signer: false }).contains("first device"), "one device is one spelling");
+    assert!(with(First { cert: hex(&own), name: String::new(), admission_signer: false }).contains("name"), "no name");
+    assert!(with(First { cert: hex(&own), name: "n".repeat(41), admission_signer: false }).contains("name"), "a long name");
+    assert!(with(First { cert: hex(&own), name: "a\nb".into(), admission_signer: false }).contains("name"), "a control character");
     assert!(charter_of(&[phone_admin(A, "ann")], Policy::Secure, Unit::Person, wall_ms(), first_of(&own)).check_founding().is_ok());
 }
 
@@ -293,7 +293,7 @@ fn a_device_the_first_device_does_not_admit_is_no_member_because_of_it() {
     let mut act = admit(&g, &laptop, &[]);
     device_sign(&mut act, FIRST);
     let kept = take(&mut g, act);
-    assert!(matches!(kept, Ingest::Refused(_)), "the first device is a member, not a delegate: {kept:?}");
+    assert!(matches!(kept, Ingest::Refused(_)), "the first device is a member, not a admission_signer: {kept:?}");
     assert!(!is_member(&g, &laptop));
     assert!(is_member(&g, &first), "and it is still the pool's first member");
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -38,6 +39,21 @@ def test_a_changed_lock_file_gets_its_own_target(site, tmp_path):  # noqa: F811
     lock = site.root / "app" / "Cargo.lock"
     lock.write_text(lock.read_text() + "\n# another resolution\n")
     assert testnode.shared_build(site.root / "app", root=root).target != before.target
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a copy-on-write clone of a folder is APFS's")
+def test_a_shared_build_in_a_folder_of_ones_own_starts_from_the_seeds_target(site, tmp_path, monkeypatch):  # noqa: F811
+    seed, mine = tmp_path / "seed", tmp_path / "mine"
+    monkeypatch.delenv(testnode.SEED_ENV, raising=False)
+    monkeypatch.setenv(testnode.CARGO_ENV, str(seed))
+    first = testnode.shared_build(site.root / "app")
+    (first.target / "made").write_text("by an earlier build")
+    monkeypatch.setenv(testnode.CARGO_ENV, str(mine))
+    monkeypatch.setenv(testnode.SEED_ENV, str(seed))
+    second = testnode.shared_build(site.root / "app")
+    assert second.target.is_relative_to(mine) and (second.target / "made").read_text() == "by an earlier build"
+    (second.target / "made").write_text("by this run")
+    assert (first.target / "made").read_text() == "by an earlier build"
 
 
 def test_the_folder_is_outside_the_checkout_and_the_poolhouse_roots_and_the_reuse_plugin_allows_it(monkeypatch, tmp_path):
@@ -107,8 +123,23 @@ def test_workspace_wrapper_overrides_are_refused_before_compilation(site, tmp_pa
 
 def test_source_keyed_compiler_controls_reject_links(site, tmp_path):  # noqa: F811
     build = testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
-    wrapper = build.staged.parent / 'rustc-workspace'
+    wrapper = testnode.wrapper_path(build.staged.parent)
     wrapper.unlink()
-    wrapper.symlink_to(site.source)
+    try:
+        wrapper.symlink_to(site.source)
+    except OSError as error:
+        pytest.skip(f'this account may not make symbolic links: {error}')
     with pytest.raises(testnode.BuildError, match='cannot contain links'):
         testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+
+
+def test_the_wrapper_runs_here_passes_arguments_unchanged_and_is_not_rebuilt(site, tmp_path):  # noqa: F811
+    build = testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+    wrapper = testnode.wrapper_path(build.staged.parent)
+    built = wrapper.stat().st_mtime_ns
+    # Cargo hands the wrapper the compiler first; a quoted `--check-cfg` value is what a batch file would mangle.
+    said = subprocess.run([str(wrapper), sys.executable, '-c', 'import sys; print(sys.argv[1]); sys.exit(3)',
+                           'cfg(feature, values("a b", "c%d"))'], capture_output=True, text=True, timeout=60, check=False)
+    assert (said.stdout.strip(), said.returncode) == ('cfg(feature, values("a b", "c%d"))', 3), said.stderr
+    testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+    assert wrapper.stat().st_mtime_ns == built

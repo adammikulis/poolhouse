@@ -1,7 +1,6 @@
 """The Claude Agent SDK on a model this machine serves -- the harness, inside poolhouse.
 
-Adam: "do we just include the harness library itself? ... in poolhouse I mean, integrate
-it." The SDK (`claude-agent-sdk`, in every full install through the ``claude`` extra) drives the same Claude Code binary
+The SDK (`claude-agent-sdk`, in every full install through the ``claude`` extra) drives the same Claude Code binary
 `poolhouse.claude` launches, and reads the same environment, so this is the same lease and
 the same wiring with a Python face: :func:`session` leases the model in the settings it scored best with
 and yields a :class:`Harness` whose :meth:`Harness.ask` runs one agentic task and returns
@@ -22,20 +21,26 @@ import argparse
 import asyncio
 import sys
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import harnessing, hub, provision
+from poolhouse import harnessing, hub, inplace, provision
+from poolhouse.board import session as board_session
+from poolhouse.board.client import Client, NodeError
 from poolhouse.claude import DEFAULT_PORT, DEFAULT_SLOTS, alias_of, environment
 from poolhouse.guard import start
 from poolhouse.guard.hooks import sdk_guard, sdk_hooks
-from poolhouse.log import say
+from poolhouse.log import say, warn
 from poolhouse.workspace.localprofile import parse_ctx
 
 __all__ = ["Answer", "Harness", "Usage", "environment", "main", "session"]
+
+HARNESS = "claude-code"
+"""The actual executor used by this SDK integration, independently of the served model."""
 
 
 def confined_bash() -> dict[str, Any]:
@@ -68,9 +73,13 @@ class Usage:
     seconds: float = 0.0
     session_id: str = ""
     subtype: str = ""
+    model: str = ""
+    harness: str = ""
 
     def said(self) -> str:
-        return (f"{self.turns} turn(s) in {self.seconds:.1f}s; {self.input_tokens} read "
+        attribution = (f"model {self.model or 'unknown'}; harness {self.harness or 'unknown'}; "
+                       f"session {self.session_id or 'unknown'}; ") if self.model or self.harness else ""
+        return (f"{attribution}{self.turns} turn(s) in {self.seconds:.1f}s; {self.input_tokens} read "
                 f"({self.cache_read_tokens} from cache), {self.output_tokens} written")
 
 
@@ -82,18 +91,17 @@ class Answer:
     is_error: bool = False
     why: str = ""
     """Why a run that is an error ended, when the harness said."""
-    published: Any = None
-    """For a run in the confinement, what its publications came to (`isolation.workspace.Published`); None for a run that publishes nothing."""
     tried: bool = False
     """Whether the run called a tool that changes files."""
-    untested: str = ""
-    """For a delegate in the confinement, why the preflight could not start the project's tests there; empty when it could, or had none."""
     refused_writes: tuple[Any, ...] = ()
-    """For a delegate that edits, the writes it was refused (`delegate_refusals.Refused`)."""
+    """For an agent that edits, the writes it was refused (`agent_task_refusals.Refused`)."""
     wrote: bool = False
-    """For a delegate with no sandbox, whether any writing call went through."""
+    """For an agent, whether any writing call went through."""
     review: Any = None
-    """For a delegate whose work was self-checked, what that came to (`delegate_review.Outcome`); None for one that was not."""
+    """For an agent whose work was self-checked, what that came to (`agent_task_review.Outcome`); None for one that was not."""
+    ended: str = ""
+    """Why an agent's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
+    may be unfinished."""
 
 
 class Harness:
@@ -118,7 +126,7 @@ class Harness:
         return sdk().ClaudeAgentOptions(model=self.alias, **{
             **merged, "hooks": hooks,
             "sandbox": merged.get("sandbox") or confined_bash(),
-            "env": {**self.env, **dict(merged.get("env") or {})}})
+            "env": _child_environment(self.env, dict(merged.get("env") or {}))})
 
     async def stream(self, prompt: str, **over: Any) -> AsyncIterator[Any]:
         """The SDK's messages for ``prompt``, as they arrive."""
@@ -129,7 +137,7 @@ class Harness:
         began = time.time()
         texts: list[str] = []
         kept: list[Any] = []
-        usage = Usage()
+        usage = Usage(model=self.alias, harness=HARNESS)
         why = ""
         try:
             async for message in self.stream(prompt, **over):
@@ -141,12 +149,13 @@ class Harness:
                         if isinstance(text, str):
                             texts.append(text)
                 elif name == "ResultMessage":
-                    usage = _usage_of(message)
+                    usage = _usage_of(message, model=self.alias, harness=HARNESS)
                     if getattr(message, "result", None) and not texts:
                         texts.append(str(message.result))
         except sdk().ResultError as ended:   # the run ended with an error result (a turn limit, say): what had arrived is the answer's
             why = f"{type(ended).__name__}: {ended.subtype or ''} {ended}".strip()
         usage.seconds = round(time.time() - began, 2)
+        _record_session(usage, over.get("cwd") or self.options.get("cwd"))
         return Answer(text="\n".join(texts).strip(), spent=usage, messages=kept, why=why,
                       is_error=bool(why) or (bool(getattr(kept[-1], "is_error", False)) if kept else False))
 
@@ -155,7 +164,42 @@ class Harness:
         return asyncio.run(self.ask_async(prompt, **over))
 
 
-def _usage_of(message: Any) -> Usage:
+def _child_environment(leased: Mapping[str, str], extra: Mapping[str, str]) -> dict[str, str]:
+    """SDK env merges over the parent: explicitly clear inherited actor selectors and cloud credentials.
+
+    A foreground SDK subprocess is a new Claude Code session, not the caller's Codex/Claude/OpenCode identity.
+    Its served model endpoint also remains the leased endpoint when callers add ordinary environment values.
+    """
+    return {**extra, **leased, **dict.fromkeys(inplace.IDENTITY, ""), "ANTHROPIC_API_KEY": ""}
+
+
+def _record_session(usage: Usage, cwd: Any = None) -> None:
+    """Record only the native session the SDK actually returned, under this caller's authenticated session.
+
+    Attribution cannot make an otherwise standalone SDK/model invocation require a project or a node.
+    A run with no board session to record under (no node, project or session) keeps its metadata in the result and says
+    nothing; only a caller that has a session is told its record failed. No caller identity is handed to the SDK child.
+    """
+    try:
+        uuid.UUID(usage.session_id)
+    except ValueError:
+        return
+    where = Path(cwd) if cwd else Path.cwd()
+    try:
+        parent = board_session.connect(cwd=where, client=Client(autostart=False))
+    except (NodeError, OSError, ValueError):
+        return
+    try:
+        if board_session.find(usage.harness, usage.session_id, cwd=where, client=parent.client):
+            return  # a resumed or concurrent native session retains its existing lifecycle and identity
+        child = parent.register(board_session.Native(usage.model, usage.harness, usage.session_id, inherit_model=False))
+        if child.created:
+            parent.retire(child.name)
+    except (NodeError, OSError, ValueError) as error:
+        warn(f"SDK session metadata could not be recorded: {error}")
+
+
+def _usage_of(message: Any, *, model: str = "", harness: str = "") -> Usage:
     raw = getattr(message, "usage", None) or {}
     get = (lambda k: raw.get(k)) if isinstance(raw, Mapping) else (lambda k: getattr(raw, k, None))
     return Usage(input_tokens=int(get("input_tokens") or 0),
@@ -165,7 +209,7 @@ def _usage_of(message: Any) -> Usage:
                  turns=int(getattr(message, "num_turns", 0) or 0),
                  seconds=float(getattr(message, "duration_ms", 0) or 0) / 1000.0,
                  session_id=str(getattr(message, "session_id", "") or ""),
-                 subtype=str(getattr(message, "subtype", "") or ""))
+                 subtype=str(getattr(message, "subtype", "") or ""), model=model, harness=harness)
 
 
 @contextmanager
@@ -208,11 +252,11 @@ def session(model: str, *, want: harnessing.Want | None = None, offline: bool = 
         yield agent
 
 
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
-        prog="poolhouse-agent",
-        description="One agentic task through the Claude Agent SDK on a model this machine "
-                    "serves, in the settings it scored best with; prints what it said and what it spent.")
+def parser(subparsers: Any = None) -> argparse.ArgumentParser:
+    description = ("One agentic task through the Claude Agent SDK on a model this machine "
+                   "serves, in the settings it scored best with; prints what it said and what it spent.")
+    ap = (subparsers.add_parser("ask", help="run one foreground task", description=description)
+          if subparsers is not None else argparse.ArgumentParser(prog="poolhouse agent ask", description=description))
     ap.add_argument("prompt")
     ap.add_argument("--model", required=True)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -237,7 +281,11 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+    return ask(parser().parse_args(list(sys.argv[1:] if argv is None else argv)))
+
+
+def ask(args: argparse.Namespace) -> int:
+    """Run the foreground task from the agent command's shared parser."""
     options: dict[str, Any] = {}
     if args.cwd:
         options["cwd"] = args.cwd

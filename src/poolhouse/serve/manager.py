@@ -36,6 +36,7 @@ from poolhouse.serve import (
     ledger,
     llamacpp_provider,
     mtp,
+    private,
     projector,
     provenance,
     quant_guard,
@@ -355,10 +356,10 @@ class ServerManager(Admitting, Projecting):
     def _permitted(self, spec: ServerSpec, escalate: bool) -> ServerSpec:
         """``spec`` as it will be started, or `ServerFailed` when the port was just given up
         on or a limit on this machine refuses the lease."""
-        spec = reusing_installed(spec)
+        spec = private.sealed(reusing_installed(spec))
         if spec.chat_template_file and self.backend_for(spec).renders_late_system:
             spec = replace(spec, chat_template_file=None)
-        if escalate:
+        if escalate and not spec.private:   # escalating saves slots to disk, which a private server never does
             # llama.cpp's slot-save file carries the cache's stream count, and a restore
             # raises "n_stream mismatch" the moment that count differs from the file's --
             # which a change in slot count always does unless every stream is one shared
@@ -371,11 +372,9 @@ class ServerManager(Admitting, Projecting):
 
         if why := guarded.blocked(spec.model):
             raise guarded.SentinelRefused(why)
-        now = time.monotonic()
-        until = self._unavailable_until.get(spec.port, 0.0)
-        if now < until:
+        if left := self.cooling(spec.port):
             raise ServerFailed(
-                f"port {spec.port} was marked unavailable {until - now:.1f}s ago; "
+                f"port {spec.port} was marked unavailable {left:.1f}s ago; "
                 "not retrying yet (negative cache)"
             )
 
@@ -383,6 +382,10 @@ class ServerManager(Admitting, Projecting):
         if refused:
             raise ServerFailed(refused)
         return spec
+
+    def cooling(self, port: int) -> float:
+        """The seconds until a start on ``port`` is tried again after one failed there; 0 when it may be now."""
+        return max(0.0, self._unavailable_until.get(port, 0.0) - time.monotonic())
 
     def _with_mtp(self, spec: ServerSpec, escalate: bool) -> tuple[ServerSpec, mtp.Plan]:
         """``spec`` with the MTP head it is served with by default, and the plan that chose it.
@@ -455,10 +458,11 @@ class ServerManager(Admitting, Projecting):
     def _slots_shortfall(self, spec: ServerSpec) -> ServerSpec | None:
         """The settings actually running on ``spec.port``, if the only way they disagree with
         ``spec`` is holding fewer slots than asked. ``None`` for any other disagreement,
-        or for nothing answering at all -- an escalation is a repair for one specific
-        mismatch, not a second way to adopt."""
+        another engine among them, or for nothing answering at all -- an escalation is a
+        repair for one specific mismatch, not a second way to adopt."""
         base_url = f"http://{DEFAULT_HOST}:{spec.port}"
-        if projector.unlike(spec, self._load().get(str(spec.port)) or {}) or not is_healthy(base_url, timeout=1.0):
+        other = admission.engine_difference(spec.engine, self._load().get(str(spec.port)) or {})
+        if other or projector.unlike(spec, self._load().get(str(spec.port)) or {}) or not is_healthy(base_url, timeout=1.0):
             return None   # a server somebody holds is never relaunched to add or take away its pictures
         models = reported_models(base_url)
         params = serving_params(base_url)
@@ -620,7 +624,7 @@ class ServerManager(Admitting, Projecting):
         pid = self._recorded_pid(spec.port)
         emit(on_event, "stopping", port=spec.port, pid=pid)
         inuse.stopped(spec.port, pid, f"relaunched with {new_slots} slot(s), its live conversations saved first", asker=caller.label)
-        stopping.stop_server(self.children, spec.port, pid)
+        stopping.stop_server(self.children, spec.port, self._proven(spec.port, pid))
         self._forget(spec.port)
 
         # kv_unified keeps the cache's stream count at 1 across the relaunch; any other
@@ -659,8 +663,10 @@ class ServerManager(Admitting, Projecting):
             return
         if why:
             inuse.stopped(info.port, info.pid, why)
-        stopping.stop_server(self.children, info.port, info.pid, proc=info.process, grace_s=grace_s)
+        stopping.stop_server(self.children, info.port, self._proven(info.port, info.pid), proc=info.process, grace_s=grace_s)
         self._forget(info.port)
+        if info.pid and not self._proven(info.port, info.pid):   # ended, or never that process
+            self.drop_record(info.port, info.pid)
 
     def detach(self, info: ServerInfo) -> None:
         """Record the server under its own pid, held by nobody, until it is taken down."""
@@ -688,7 +694,7 @@ class ServerManager(Admitting, Projecting):
                 stopped.append(info.pid)
         for entry in list(self._mine.values()):
             pid = entry.get("pid")
-            if isinstance(pid, int) and pid_exists(pid):
+            if isinstance(pid, int) and same_process(entry):
                 inuse.stopped(int(entry.get("port") or 0), pid, "the manager that started it is closing")
                 stopped += [one.pid for one in stopping.stop_server(self.children, int(entry.get("port") or 0), pid,
                                                                  grace_s=grace_s)]
@@ -807,9 +813,13 @@ class ServerManager(Admitting, Projecting):
         return limits.refusal(running=running, slots=max(1, int(spec.parallel or 1)))
 
     def reclaim(self, port: int) -> bool:
-        """Free ``port`` if one of our servers is holding it."""
+        """Free ``port`` if one of our servers is holding it. A record whose process is no longer the server it was written
+        for is forgotten, and that process is left alone."""
         recorded = self._recorded_pid(port)
-        if recorded and pid_exists(recorded):
+        if recorded and not self._proven(port, recorded):
+            self.drop_record(port, recorded)
+            recorded = None
+        if recorded:
             inuse.stopped(port, recorded, "sentinel holds what it serves, or its port was reclaimed")
         return reclaim_port(port, recorded_pids=[recorded] if recorded else None)
 

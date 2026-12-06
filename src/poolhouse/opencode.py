@@ -9,7 +9,7 @@ read. The provider is the bridge's URL with its token, minted for the launch; Op
 downloads) is switched off, and its server listens on a Unix socket on macOS, where the box binds no address (`through_socket`). A plugin written
 read-only in a folder of its own asks the parent's classifier over the session bridge before each tool call and after it, as Pi's extension does.
 OpenCode starts without a plugin it cannot load and says so only in a warning of its server, so the server's warnings go to the run's error output (a
-delegate's log), and a run whose plugin never reported publishes nothing.
+agent's log), and a run whose plugin never reported publishes nothing.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from poolhouse import (
+    agent_task_testrun,
     coding_policy,
     harness_js,
     harnessing,
@@ -55,7 +56,7 @@ PLUGIN = "bin/poolhouse-plugin"
 reads its `ENTRY`. It lies under ``bin``, which the box holds read-only as a whole, so a run cannot put a second entry beside ours."""
 ENTRY = "index.js"
 BRIEF = "poolhouse-brief.md"
-UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged; nothing more it changed is published"
+UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged"
 
 
 COMPACTION = {"background": False}
@@ -111,12 +112,16 @@ def config(setup: Setup) -> str:
 def plugin(settings: dict[str, Any]) -> str:
     """OpenCode plugin applying poolhouse's tool classifier. ``settings["hook"]`` is the client command that asks the parent; a tool call it
     refuses, or cannot ask about, throws, which OpenCode returns to the model as the tool's error. It tells the parent it is loaded before the first
-    request to the model, and adds to a tool's result what the lead sent. Where the settings give them: ``tools`` are the only tools offered to the
+    request to the model, and adds to a tool's result what the lead sent and, when the same call (a separator echoed or a count of lines asked aside)
+    brings back what it already brought back in the session, that it did: a model whose older results were summarised away runs them again. A look at
+    a test job that has not ended (`agent_task_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
     model; ``fixed`` lists ``[text, replacement]``, each text taken out of the system prompt and the tools' descriptions, so every run starts with the same
     prompt. Both shape a step's request and a compaction's alike (this release asks each through a hook of its own), so a summary is asked with the
     prompt the server has already read; ``shell`` (``argv`` of a program that ends a command at its timeout, the ``program`` it runs the command with, and the ``default`` and
     ``most`` seconds) is what every shell command runs under, never in the background."""
-    return harness_js.prelude(settings) + r'''const fileTools = ["read", "edit", "write"];
+    polls = (f"const jobAsked = new RegExp({json.dumps(agent_task_testrun.JOB_COMMAND.pattern)});\n"
+             f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n")
+    return harness_js.prelude(settings) + polls + r'''const fileTools = ["read", "edit", "write"];
 const quoted = (word) => "'" + String(word).replaceAll("'", "'\\''") + "'";
 const stable = (text) => (cfg.fixed || []).reduce((out, [from, to]) => out.replaceAll(from, to), text);
 function bounded(input) {
@@ -131,7 +136,36 @@ function added(result, said) {
   const content = typeof base.content === "string" ? [{type: "text", text: base.content}] : Array.isArray(base.content) ? base.content : own;
   return {...base, content: [...content, {type: "text", text: said}]};
 }
+const asking = new Map(), came = new Map();
+const marks = /^\s*(END|=+|-+)\s*$/;
+function asked(event) {
+  const input = event.input && typeof event.input === "object" ? {...event.input} : {};
+  delete input.description;
+  delete input.timeout;
+  if (typeof input.command === "string") input.command = input.command.replace(/^cd [^;&|]+ && /, "")
+    .replace(/\s*(;|&&)\s*echo [\w=-]+(?=\s*(;|&&|$))/g, "").replace(/(-[ABC] |head -n? ?-?)\d+/g, "$1N").trim();
+  return JSON.stringify([event.tool, input]);
+}
+function polling(command, shown) {
+  const verb = jobAsked.exec(command)?.[1];
+  return (verb === "wait" || verb === "status") && jobGoing.test(shown);
+}
+function again(event) {
+  const [key, command] = asking.get(event.id) || [];
+  asking.delete(event.id);
+  if (key === undefined) return "";
+  const held = event.status === "error" ? event.error?.message : event.result?.content ?? event.result?.output ?? event.result;
+  const text = Array.isArray(held) ? held.map((part) => typeof part?.text === "string" ? part.text : JSON.stringify(part)).join("\n") : held;
+  const shown = typeof text === "string" ? text : JSON.stringify(text ?? "");
+  if (polling(command, shown)) return "";
+  const mark = key + "\0" + shown.split("\n").filter((line) => !marks.test(line)).join("\n").trim();
+  const times = (came.get(mark) || 0) + 1;
+  came.set(mark, times);
+  return times < 2 ? "" : "poolhouse: this call came back with this same result before; that makes " + times +
+    " times in this session. Nothing new is in it: use what it showed and go on.";
+}
 function before(event) {
+  asking.set(event.id, [asked(event), event.tool === "shell" ? String(event.input?.command || "") : ""]);
   const input = event.input && typeof event.input === "object" ? event.input : {};
   const args = {...input};
   if (fileTools.includes(event.tool) && args.path && !args.file_path) args.file_path = args.path;
@@ -144,7 +178,7 @@ function before(event) {
 function after(event) {
   const result = call("post", {tool_use_id: event.id});
   if (result.failed) throw new Error("poolhouse: mutation checkpoint failed; stopped");
-  const said = result.hookSpecificOutput?.additionalContext;
+  const said = [result.hookSpecificOutput?.additionalContext, again(event)].filter(Boolean).join("\n\n");
   if (!said) return;
   if (event.status === "error") event.error.message = event.error.message + "\n\n" + said;
   else event.result = added(event.result, said);

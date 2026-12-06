@@ -47,7 +47,7 @@ class PoolRoutes:
             return self._guarded(self._status)
         changes = {("POST", "/ui/pool/found"): self._found, ("POST", "/ui/pool/add-device"): self._add_device,
                    ("POST", "/ui/pool/join"): self._join, ("POST", "/ui/pool/remove-device"): self._remove,
-                   ("POST", "/ui/pool/share"): self._share,
+                   ("POST", "/ui/pool/share"): self._share, ("POST", "/ui/pool/claim-owner"): self._claim_owner,
                    ("DELETE", "/ui/pool"): self._leave}
         if act := changes.get((self.method, self.path)):
             return self._by_a_window(act)
@@ -102,6 +102,9 @@ class PoolRoutes:
         self.ui.name_node()
         made = self.ui.pool_actions.found(name, policy)
         return {"pool": asdict(made.pool), "already": made.already, "say": made.say}
+
+    def _claim_owner(self) -> dict[str, Any]:
+        return self.ui.pool_actions.claim_owner()
 
     def _add_device(self) -> dict[str, Any]:
         return dict(self.ui.pool_actions.add_device(_whole(self.body(), "ttl_s", 300, 30, 3600)))

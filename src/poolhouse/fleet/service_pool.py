@@ -121,6 +121,12 @@ class Pool:
             raise PermissionError("The compute service is not bound to this local node.")
         return current
 
+    def own_device(self, fingerprint: str) -> bool:
+        """Whether the compute service ``fingerprint`` is this device's own: its work runs as this user, any other device's in a box."""
+        asker = self.authorize(fingerprint).device
+        status = self._call("pool_status")
+        return isinstance(status, dict) and asker == status.get("fingerprint")
+
     def groups_of(self, fingerprint: str) -> frozenset[str]:
         return frozenset({self.authorize(fingerprint).pool})
 

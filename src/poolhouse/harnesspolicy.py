@@ -24,12 +24,12 @@ from poolhouse.interventions import Call
 __all__ = ["CATALOG", "LEAD_TOOLS", "SHELL_TOOLS", "Decision", "confined_decision", "decide", "workspace_authority"]
 
 LEAD_TOOLS = ("mcp__lead__ask", "mcp__lead__note")
-"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only delegate's are `poolhouse.delegate_run`): a message to the one
+"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only agent's are `poolhouse.agent_task_run`): a message to the one
 session that started it, and the wait for its reply."""
 
 CATALOG: dict[str, str] = {
     **dict.fromkeys(LEAD_TOOLS, "safe"),
-    **dict.fromkeys(("mcp__lead__recall", "mcp__lead__remember"), "safe"),   # a delegate's project memory: the parent answers, and only proposes
+    **dict.fromkeys(("mcp__lead__recall", "mcp__lead__remember"), "safe"),   # an agent's project memory: the parent answers, and only proposes
     **dict.fromkeys(("Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "TaskList", "TaskGet",
                      "ToolSearch", "BashOutput", "read_file", "list_dir", "grep_files", "update_plan"), "safe"),
     **dict.fromkeys(("mcp__workspace__workspace_inbox", "mcp__workspace__workspace_thread",

@@ -13,7 +13,6 @@ import testslots_rpc
 from testkit.kernel_endpoint import AdmissionUnreachable
 
 UNADMITTED_STATUS = 4
-NOT_STARTED_STATUS = 75
 _waited = [0.0]
 _expired = []
 WAIT_PROPERTY = "admission_wait"
@@ -171,4 +170,4 @@ class Controller:
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self, session, exitstatus) -> None:
         if self.refused and session.exitstatus == pytest.ExitCode.OK:
-            session.exitstatus = NOT_STARTED_STATUS
+            session.exitstatus = testslots.NOT_STARTED_STATUS

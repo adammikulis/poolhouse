@@ -69,7 +69,7 @@ def test_studio_answers_no_node_list_or_check_to_a_request_it_does_not_authorize
 def test_settings_update_preserves_title_and_messages(conversation_api):
     served = conversation_api
     status, made, _ = served.call("/ui/conversations", method="POST", body={"operation_id": "a" * 32, "title": "Code review", "model": "small",
-                                 "settings": {"project": "/tmp/example", "effort": "low"}})
+                                 "settings": {"project_id": "a" * 32, "effort": "low"}})
     assert status == 201
     served.ui.conversations.append(made["id"], "user", "Review this code")
     status, updated, _ = served.call(f"/ui/conversations/{made['id']}", method="POST",
@@ -77,9 +77,30 @@ def test_settings_update_preserves_title_and_messages(conversation_api):
     assert status == 200
     assert updated["title"] == "Code review"
     assert updated["model"] == "large"
-    assert updated["settings"]["project"] == "/tmp/example"
+    assert updated["settings"]["project_id"] == "a" * 32
     assert updated["settings"]["temperature"] == .4
     assert updated["messages"][0]["content"] == "Review this code"
+
+
+def test_the_settings_a_daemon_returns_are_exactly_the_node_contracts_fields(conversation_api):
+    """The node contract's settings record rejects an unknown field and needs every declared one: what the daemon sends and takes is that set."""
+    from poolhouse.api import node_contract as contract
+
+    served = conversation_api
+    status, made, _ = served.call("/ui/conversations", method="POST", body={"operation_id": "c" * 32, "title": "Contract", "model": "small"})
+    assert status == 201
+    status, saved, _ = served.call(f"/ui/conversations/{made['id']}")
+    assert status == 200
+    status, listed, _ = served.call("/ui/conversations")
+    assert status == 200 and [row["id"] for row in listed["conversations"]] == [made["id"]]
+    status, defaults, _ = served.call("/ui/conversations/defaults")
+    assert status == 200
+    declared = set(contract.ConversationSettings._fields)
+    assert declared == set(contract.ConversationSettingsPatch._fields)
+    for seen in (made["settings"], saved["settings"], listed["conversations"][0]["settings"], defaults["settings"]):
+        assert set(seen) == declared
+    status, refused, _ = served.call(f"/ui/conversations/{made['id']}", method="POST", body={"settings": {"project": "/tmp/example"}})
+    assert status == 400, refused
 
 
 def test_defaults_endpoint_exposes_the_persisted_settings_source(conversation_api):

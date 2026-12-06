@@ -99,6 +99,7 @@ def test_setup_wsl_dev_writes_its_environment_in_state_and_changes_no_shell_file
     ]
 
     install_args = uv_log.read_text()
+    assert f"-e {repo}[wsl-dev] " in install_args, "no copy of the checkout is left in an environment, wherever it is"
     assert "build>=1.2" in install_args
     assert "cuda-toolkit[nvcc]==13.0.3" in install_args
     assert "--index-url https://download.pytorch.org/whl/cu130 torchaudio==2.11.0+cu130" in install_args

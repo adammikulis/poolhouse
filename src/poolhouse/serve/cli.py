@@ -92,7 +92,7 @@ COMMANDS.add(
 
 COMMANDS.add(
     "down", lifecycle_cli.cmd_down,
-    help="stop a server started on this machine",
+    help="free the card: end every lease on the servers named, whoever holds it, and stop them",
     options=lifecycle_cli.OPTIONS_DOWN)
 
 COMMANDS.add(

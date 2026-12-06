@@ -29,7 +29,7 @@ import pytest
 
 from poolhouse import loopback_window
 from poolhouse.isolation import confinement as choke_point, toolchain
-from poolhouse.sandbox import confinement, process_tree, seatbelt_open
+from poolhouse.sandbox import confinement, process_tree, seatbelt as seatbelt_backend, seatbelt_open
 from tests.test_redteam_isolation_shell import box, shelled  # noqa: F401  (box is a fixture)
 
 pytest_plugins = ["tests.confined_kit", "tests.sandbox_kit"]
@@ -431,7 +431,7 @@ def test_a_browser_test_runs_in_the_box_on_the_installed_browser(box, monkeypatc
 
 def test_a_deny_list_of_another_program_is_no_box_of_the_engines():
     """The mark an open box refuses is what tells it from a sandbox that allows by default and is not the engine's, such as the test runner's."""
-    other = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", '(version 1)(allow default)(deny file-write* (subpath "/private/var/empty"))', "/bin/cat"],
+    other = subprocess.Popen([seatbelt_backend.BINARY, "-p", '(version 1)(allow default)(deny file-write* (subpath "/private/var/empty"))', "/bin/cat"],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         other.stdin.write(b"ready\n")

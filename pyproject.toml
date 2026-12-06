@@ -29,7 +29,7 @@ license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 # poolhouse.installed reads the pins with Requirement, SpecifierSet and Version.
 dependencies = [
     "cryptography>=50",
-    "ladybug>=0.20.4,<0.21",
+    "ladybug>=0.20.4,<0.24",
     "packaging>=24.2",
     "psutil>=7.2.2",
     "pywin32; sys_platform == 'win32'",
@@ -52,7 +52,7 @@ test = [
     "pytest-xdist>=3.8.0", "pytest-timeout>=2.3", "pytest-testmon>=2.2", "pyyaml>=6.0", "defusedxml>=0.7",
 ]
 
-# `poolhouse.harness` (`poolhouse-agent`): the SDK bundles the Claude Code binary it drives, about 170 MB
+# `poolhouse.harness` (`poolhouse-agent ask`): the SDK bundles the Claude Code binary it drives, about 170 MB
 # per platform wheel. It is in `installed.STANDARD`, so every runtime and installer carries it.
 claude = ["claude-agent-sdk>=0.2.152"]
 arrays = ["numpy>=1.24"]
@@ -103,7 +103,7 @@ decide-pointer = ["poolhouse[decide]", "torch>=2.14", "transformers>=5.17", "pef
                   "huggingface_hub>=1.32"]
 # an embedded property graph: one file on disk, native Cypher, no server.
 # tests/test_graph_engine_contract.py is what a bump is measured against
-store = ["ladybug>=0.20.4,<0.21"]
+store = ["ladybug>=0.20.4,<0.24"]
 # a browser that remembers who you are; needs `playwright install chromium` too
 scrape = ["playwright>=1.48"]
 # searching the web beside the graph: ddgs is keyless and rate-limited, SearXNG is not
@@ -148,7 +148,7 @@ standard = ["lm-eval[ifeval]>=0.4"]
 # `python -m poolhouse.redteam`: attacks on this library's own model-facing surfaces, sent through
 # PyRIT: about 110 packages and 550 MB, installed in a virtualenv of its own.
 redteam = ["poolhouse[web,pdf,testing]", "pyrit>=1.1,<2"]
-agents = ["openai-agents>=0.24,<0.25", "openai>=3,<4", "httpx2>=2.12,<3"]
+agents = ["openai-agents>=0.24,<0.27", "openai>=3,<4", "httpx2>=2.12,<3"]
 pi = ["nodejs-wheel==24.19.0"]
 all = [
     "poolhouse[agents,train,gguf,graph,store,scrape,vision,pdf,testing,telemetry,plot,fleet-tls,fleet-update,fleet-onboard]",
@@ -193,10 +193,8 @@ poolhouse-workspace = "poolhouse.workspace.cli:main"
 poolhouse-claude = "poolhouse.claude:main"
 poolhouse-codex = "poolhouse.codex:launch"
 poolhouse-opencode = "poolhouse.opencode:launch"
-# one agentic task on the same lease; the workspace names its local harness `poolhouse-agent`
-poolhouse-agent = "poolhouse.harness:main"
-# a lead session hands a task to a local agent on that lease, which can message the lead; `start`, `status`, `result`, `stop`
-poolhouse-delegate = "poolhouse.delegate:main"
+# Foreground tasks (`ask`) and agents working on a task (`start`, `status`, `result`, `stop`).
+poolhouse-agent = "poolhouse.agent_tasks:main"
 # a conversation with a served model that operates poolhouse, asking before it changes anything;
 # the chat policy recognises the commands it may run by these names
 poolhouse-chat = "poolhouse.chat:main"
@@ -360,6 +358,8 @@ combine-as-imports = true
 # counts differently on every machine.
 [tool.pyright]
 include = ["src/poolhouse"]
+# The same answer on every host: a Windows host would otherwise call the names of Unix-only modules undefined.
+pythonPlatform = "Linux"
 executionEnvironments = [
     { root = "tests", extraPaths = ["src", "tests", "scripts", "scripts/hooks"] },
     { root = ".", extraPaths = ["src", "scripts", "scripts/hooks"] },

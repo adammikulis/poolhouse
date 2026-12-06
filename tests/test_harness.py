@@ -104,7 +104,8 @@ def test_session_leases_the_best_settings_and_the_command_prints_the_answer(fake
                                             "--context", "256k", "--allow", "Read",
                                             "--max-turns", "2"]) == 0
     out = capsys.readouterr()
-    assert "It is a lattice." in out.out and "spent: 2 turn(s)" in out.out
+    assert "It is a lattice." in out.out
+    assert "spent: model kestrel-8B; harness claude-code; session s1; 2 turn(s)" in out.out
     assert "renders it instead (kestrel-8B.jinja)" in out.out
     assert seen["lease"]["port"] == 8899 and seen["lease"]["cache_type_k"] == "q8_0"
     assert seen["lease"]["context"] == 262144
