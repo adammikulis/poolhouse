@@ -1692,6 +1692,14 @@ tests = ["tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_c
 note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]
+match = ["keystore:sentinel/member_work.py:<module>"]
+status = "covered"
+count = 1
+tests = ["tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+         "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has"]
+note = "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
+
+[[group]]
 match = ["keystore:installed.py:<module>"]
 status = "covered"
 count = 1

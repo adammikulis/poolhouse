@@ -1,11 +1,11 @@
 {
  "surfaces": 931,
  "by_status": {
-  "covered": 607,
+  "covered": 608,
   "partial": 177,
   "uncovered": 51,
   "n/a": 95,
-  "unmapped": 1
+  "unmapped": 0
  },
  "by_kind": {
   "chat-tool": {
@@ -58,11 +58,11 @@
    "unmapped": 0
   },
   "keystore": {
-   "covered": 5,
+   "covered": 6,
    "partial": 0,
    "uncovered": 0,
    "n/a": 0,
-   "unmapped": 1
+   "unmapped": 0
   },
   "listener": {
    "covered": 7,
@@ -4854,9 +4854,12 @@
    "source": "sentinel/member_work.py:<module>",
    "trust": "the process environment and the files on disk",
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
-   "status": "unmapped",
-   "tests": [],
-   "note": ""
+   "status": "covered",
+   "tests": [
+    "tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+    "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has"
+   ],
+   "note": "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
   },
   {
    "id": "listener:board/service_binding.py:Keeper.check",

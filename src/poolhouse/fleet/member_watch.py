@@ -16,6 +16,7 @@ import sys
 import tarfile
 import threading
 import time
+import zlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -25,6 +26,7 @@ from typing import Any
 import psutil
 
 from poolhouse import activity, home, sentinel
+from poolhouse.keystore import KeystoreError
 from poolhouse.log import warn
 from poolhouse.safetext import escape
 from poolhouse.sentinel import member_work
@@ -48,15 +50,19 @@ RUN_SIGHT = frozenset({"process", "open file", "connection", "decoy file"})
 LIVE = ("queued", "launching", "preparing", "running")
 CODE = frozenset({".py", ".pyi", ".sh", ".bash", ".zsh", ".command", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ts", ".rb",
                   ".pl", ".toml", ".cfg", ".ini", ".mk", ".plist"})
+FAILURES = (OSError, ValueError, RuntimeError, TypeError, LookupError, AttributeError, ArithmeticError, EOFError, ImportError, MemoryError,
+            psutil.Error, tarfile.TarError, zlib.error, KeystoreError)
+"""What watching may fail with: what its calls raise (a thread that cannot start is a RuntimeError, a refused keystore a KeystoreError).
+It is said once and the work goes on."""
 _SAID = threading.Event()
 
 
 def _guard(what: Callable[..., Any], *args: object, default: Any = None) -> Any:
-    """Call ``what``; whatever goes wrong in watching is said once and ``default`` is returned, so that no watching can fail the work it
-    looks at. Every entry from a path that does the work goes through here."""
+    """Call ``what``; a failure of watching is said once and ``default`` is returned, so that no watching fails the work it looks at.
+    Every entry from a path that does the work goes through here."""
     try:
         return what(*args)
-    except Exception as exc:  # noqa: BLE001 - watching is never allowed to fail the work, whatever it fails with
+    except FAILURES as exc:
         if not _SAID.is_set():
             _SAID.set()
             warn(f"watching a member's work failed ({type(exc).__name__}); the work itself is not affected")
