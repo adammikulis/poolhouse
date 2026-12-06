@@ -26,16 +26,16 @@ def test_a_worker_holding_its_slot_is_allocated_and_a_changed_configuration_or_l
         task_worker._verified(board.runner, {**seen, 'allocation_id': 'another'})
 
 
-def test_only_the_parent_assigns_and_only_a_lease_the_worker_holds_is_assigned(board):  # noqa: F811
+def test_only_a_lease_the_worker_holds_is_assigned_and_any_session_of_the_board_assigns(board):  # noqa: F811
     task = board.board.create({**board.spec, 'source_key': 'another'})['id']
     slot = localslot.held(board.child, board.worker_id)['id']
-    with pytest.raises(Denied, match='parent'):
-        board.work.assign(task, board.worker_id, slot, ['coding'])
     other = board.node.member('other-worker', parent=board.lead)
     foreign = board.session(other).call('lease_acquire', resources=[{'type': 'model_slot', 'model': 'other-model'}], ttl_s=5000)
     with pytest.raises(Denied, match='active managed grant'):
         board.board.assign(task, board.worker_id, foreign['id'], ['coding'])
     assert board.board.assign(task, board.worker_id, slot, ['coding'])['lease_id'] == slot
+    second = board.board.create({**board.spec, 'source_key': 'a third'})['id']
+    assert board.work.assign(second, board.worker_id, slot, ['coding'])['lease_id'] == slot, 'no task role stands before an assignment'
 
 
 def test_a_released_slot_ends_the_allocation_and_the_worker_cannot_claim(board):  # noqa: F811

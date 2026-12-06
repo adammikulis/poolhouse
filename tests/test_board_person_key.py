@@ -115,7 +115,7 @@ def test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_anything_i
 def test_policy_refuses_an_agent_exactly_the_grants_that_end_a_place_in_the_pool_change_who_governs_it_or_get_its_boards_or_release_what_failed_a_scan():
     assert set(person_key.AGENT_REFUSED) == {"member_remove", "admin_manage", "device_trust", "board_share", "quarantine_release"}
     assert all(person_key.agent_refusal(action) for action in person_key.AGENT_REFUSED)
-    for action in ("sync_now", "pool_leave", "note_verify", "task_authority", "add_device", "file_delete"):
+    for action in ("sync_now", "shard_consent", "note_verify", "task_authority", "add_device", "file_delete"):
         assert person_key.agent_refusal(action) == "", action
 
 
@@ -135,7 +135,7 @@ def test_a_process_with_no_agent_marker_has_the_same_grants_signed_at_once_and_a
     lead, plain = team.member("lead"), team.member("plain")
     team.keep_person_key(lead)
     with pytest.raises(Denied) as refused:
-        team.client.call("pool_leave", "", plain.token)
+        team.client.call("shard_consent", "", plain.token, enabled=False)
     for action in sorted(person_key.AGENT_REFUSED):
         token = person_key.provider(team.state)(plain.token, {**refused.value.grant, "action": action})
         assert token == plain.token, f"{action} is signed at once for a process with no agent marker"
@@ -151,14 +151,13 @@ def test_the_grant_an_agent_may_have_is_signed_for_it_at_once_and_a_node_spends_
     team.keep_person_key(lead)
     monkeypatch.setenv("CLAUDECODE", "1")
     team.client.person = person_key.provider(team.state)
-    with pytest.raises(Denied, match="not in a pool"):
-        team.client.call("pool_leave", "", plain.token)  # allowed by policy, signed, spent: the node then answers the call itself
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "pool_leave"] == ["use", "issue"]
+    team.client.call("shard_consent", "", plain.token, enabled=False)  # allowed by policy, signed, spent: the node then does the call itself
+    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
     team.client.person = None
     with pytest.raises(Denied) as again:
-        team.client.call("pool_leave", "", plain.token)
-    assert again.value.grant["action"] == "pool_leave", "the one use is spent: a second call is refused again, naming the grant"
-    assert [r["who"] for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "pool_leave"] == [caller.who()]
+        team.client.call("shard_consent", "", plain.token, enabled=False)
+    assert again.value.grant["action"] == "shard_consent", "the one use is spent: a second call is refused again, naming the grant"
+    assert [r["who"] for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "shard_consent"] == [caller.who()]
     assert "agent CLAUDECODE" in caller.who()
 
 
@@ -167,11 +166,10 @@ def test_the_key_a_node_does_not_hold_yet_is_made_and_enrolled_by_the_first_gran
     plain = team.member("plain")
     assert grants.listing(team.session(plain)).persons == [] and not person_key.kept(team.state)
     team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
-    with pytest.raises(Denied, match="not in a pool"):
-        team.client.call("pool_leave", "", plain.token)  # refused for want of a grant, the key made and enrolled, the grant signed and spent: the node then answers
+    team.client.call("shard_consent", "", plain.token, enabled=False)  # refused for want of a grant, the key made and enrolled, the grant signed and spent: the node then does the call
     held = grants.listing(team.session(plain))
     assert person_key.kept(team.state) and held.persons == [grants.fingerprint(person_key.keys(team.state).public)], "the device's own key is the node's first key"
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "pool_leave"] == ["use", "issue"]
+    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
 
 
 def test_a_phone_key_enrolled_first_leaves_the_devices_own_key_to_be_enrolled_by_the_first_grant_a_command_needs(workspace_node):
@@ -181,11 +179,10 @@ def test_a_phone_key_enrolled_first_leaves_the_devices_own_key_to_be_enrolled_by
     enrol_as_phone_key(team, phone)
     assert grants.listing(team.session(plain)).persons == [grants.fingerprint(phone.public)] and not person_key.kept(team.state)
     team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
-    with pytest.raises(Denied, match="not in a pool"):
-        team.client.call("pool_leave", "", plain.token)  # no phone tap: the key was made and enrolled beside the phone's, the grant signed and spent
+    team.client.call("shard_consent", "", plain.token, enabled=False)  # no phone tap: the key was made and enrolled beside the phone's, the grant signed and spent
     mine = grants.fingerprint(person_key.keys(team.state).public)
     assert sorted(grants.listing(team.session(plain)).persons) == sorted([grants.fingerprint(phone.public), mine])
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "pool_leave"] == ["use", "issue"]
+    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
 
 
 def test_a_node_that_holds_another_key_is_given_no_second_first_key_by_a_command_and_the_refusal_says_so(workspace_node):
@@ -196,8 +193,8 @@ def test_a_node_that_holds_another_key_is_given_no_second_first_key_by_a_command
         person_key.enrolled(team.client, team.session(plain))
     team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
     with pytest.raises(Denied) as refused:
-        team.client.call("pool_leave", "", plain.token)
-    assert refused.value.grant["action"] == "pool_leave", "nothing was signed: the node's refusal stands and names the grant"
+        team.client.call("shard_consent", "", plain.token, enabled=False)
+    assert refused.value.grant["action"] == "shard_consent", "nothing was signed: the node's refusal stands and names the grant"
     assert grants.log(team.session(plain)) == []
 
 

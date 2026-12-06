@@ -12,7 +12,6 @@ import pytest
 from taskboard_kit import board as _board_fixture
 
 from poolhouse import authority, caller, home
-from poolhouse.board.tasks import Tasks
 from poolhouse.caller import AgentRefused
 from poolhouse.workspace import authority_cli
 
@@ -168,7 +167,7 @@ def test_a_lead_agent_cannot_loosen_through_the_workspace_command(board, monkeyp
         with pytest.raises(AgentRefused, match="never widen"):
             authority_cli.run(call, board.parent)
     assert authority.state_of("sentinel.quarantine", "alpha") == authority.PERSON
-    assert Tasks(board.parent).mode()["mode"] == "strict"
+    assert {row["state"] for row in authority.show("alpha")["gates"]} >= {authority.PERSON}, "the refused calls left what prod set"
     assert len(refusals()) == 2
 
 
@@ -176,7 +175,7 @@ def test_a_process_with_no_agent_marker_loosens_through_the_workspace_command(bo
     authority_cli.run(cli("preset", "prod", project="alpha"), board.parent)
     authority_cli.run(cli("preset", "dev", project="alpha"), board.parent)
     assert authority.state_of("sentinel.quarantine", "alpha") == authority.DELEGATED
-    assert Tasks(board.parent).mode()["mode"] == "open"
+    assert {row["state"] for row in authority.show("alpha")["gates"]} == {authority.DELEGATED}
     assert not refusals()
 
 
