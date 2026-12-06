@@ -272,7 +272,7 @@ def picture(size: int) -> str:
 
 
 def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_beside_it_keeps_its_own_limit(bridged, relayed, fetching):
-    shot, wave = picture(3 << 20), base64.b64encode(b"RIFF\0\0\0\0WAVE" + os.urandom(1 << 20)).decode()
+    shot, wave = picture(3 << 20), base64.b64encode(b"RIFF\0\0\0\0WAVEfmt " + os.urandom(1 << 20)).decode()
     parts = [{"type": "image_url", "image_url": {"url": shot}}, {"type": "input_audio", "input_audio": {"data": wave, "format": "wav"}}]
     body = {"model": ALIAS, "messages": [{"role": "user", "content": parts}]}
     answer = talk(bridged.port, asked("POST", CHAT, bridged.token, json.dumps(body).encode()), patience=20)
@@ -357,7 +357,7 @@ def gif(width: int, height: int) -> bytes:
 
 
 def bmp(width: int, height: int) -> bytes:
-    return b"BM" + bytes(16) + width.to_bytes(4, "little") + (-height).to_bytes(4, "little", signed=True) + bytes(20)
+    return b"BM" + bytes(12) + (40).to_bytes(4, "little") + width.to_bytes(4, "little") + (-height).to_bytes(4, "little", signed=True) + bytes(20)
 
 
 def webp(width: int, height: int) -> bytes:
@@ -515,7 +515,7 @@ CARRIERS = {
 """Each way a request carries a sound, a video or a file as its own bytes, as a function of the bytes."""
 UNREADABLE_TO_THE_BOUND = {"psd": b"8BPS\x00\x01", "tga": bytes(18), "pnm": b"P6\n8 8\n255\n", "hdr": b"#?RADIANCE\n", "text": b"#EXTM3U\nhttp://x/\n",
                            "tiff": b"II*\x00\x08\x00\x00\x00"}
-WAV, MP4, PDF = b"RIFF\0\0\0\0WAVE", b"\0\0\0\x18ftypisom", b"%PDF-1.7\n"
+WAV, MP4, PDF = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0", b"\0\0\0\x18ftypisom", b"%PDF-1.7\n"
 
 
 @pytest.mark.parametrize("carrier", CARRIERS)
@@ -531,7 +531,7 @@ def test_no_carrier_lets_through_bytes_it_cannot_positively_identify(carrier, na
 def test_a_sound_carrier_takes_a_sound_and_nothing_else(carrier):
     from poolhouse.media import inline
 
-    for sound in (WAV, b"ID3\x04", b"fLaC\0\0\0\x22", b"OggS\0\x02", b"\0\0\0\x20ftypM4A \0\0\0\0", b"\xff\xfb\x90\x00"):
+    for sound in (WAV, b"ID3\x04\0\0\0\0\0\x10", b"fLaC\0\0\0\x22", b"\xff\xfb\x90\x00"):
         assert inline.inline_bytes(CARRIERS[carrier](sound)) > 0
     for other in (png(8, 8), MP4, PDF):
         with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
@@ -542,7 +542,7 @@ def test_a_sound_carrier_takes_a_sound_and_nothing_else(carrier):
 def test_a_video_carrier_takes_a_video_and_nothing_else(carrier):
     from poolhouse.media import inline
 
-    for video in (MP4, b"\0\0\0\x08moov", b"\x1a\x45\xdf\xa3\x01", b"RIFF\0\0\0\0AVI LIST"):
+    for video in (MP4, b"\0\0\0\x1cftypqt  ", b"\x1a\x45\xdf\xa3\x93\x42\x82\x88matroska", b"\x1a\x45\xdf\xa3\x93\x42\x82\x84webm", b"RIFF\0\0\0\0AVI LIST"):
         assert inline.inline_bytes(CARRIERS[carrier](video)) > 0
     for other in (png(8, 8), WAV, PDF):
         with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
@@ -579,3 +579,68 @@ def test_the_guest_path_refuses_the_same_bytes_in_every_carrier():
     for carrier in CARRIERS.values():
         with pytest.raises(ValueError, match="PNG, JPEG, GIF, BMP or WebP"):
             clean("/v1/chat/completions", json.dumps(carrier(UNREADABLE_TO_THE_BOUND["psd"])).encode(), 100)
+
+
+def tga_saying(words: bytes, brand: bytes, kind: int = 2) -> bytes:
+    """A TGA that stb_image decodes (it skips bytes 3 to 11) with ``words`` where an MP4 keeps its box name, and a size field that reads as its type."""
+    return b"\0\0" + bytes([kind]) + b"\0" + words + brand + (1000).to_bytes(2, "little") + (1000).to_bytes(2, "little") + b"\x18\x00"
+
+
+POLYGLOTS = {f"{name} {brand.decode().strip()} type {kind}": tga_saying(words, brand, kind)
+             for name, words in (("ftyp", b"ftyp"),) for brand in (b"isom", b"M4A ", b"mp42") for kind in (2, 10)}
+POLYGLOTS["moov"] = tga_saying(b"moov", b"\0\0\0\0")
+POLYGLOTS["mdat"] = tga_saying(b"mdat", b"\0\0\0\0")
+
+
+@pytest.mark.parametrize("carrier", CARRIERS)
+@pytest.mark.parametrize("name", POLYGLOTS)
+def test_a_tga_that_says_ftyp_where_an_mp4_does_is_no_video_no_sound_and_no_file(carrier, name):
+    from poolhouse.media import inline
+
+    assert inline._tga(POLYGLOTS[name]), "the fixture is a TGA to stb_image"
+    with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+        inline.inline_bytes(CARRIERS[carrier](POLYGLOTS[name]))
+
+
+def test_the_guest_path_refuses_a_tga_that_says_ftyp_in_every_carrier():
+    from poolhouse.guest.requests import clean
+
+    for carrier in CARRIERS.values():
+        for found in POLYGLOTS.values():
+            with pytest.raises(ValueError, match="PNG, JPEG, GIF, BMP or WebP"):
+                clean("/v1/chat/completions", json.dumps(carrier(found)).encode(), 100)
+
+
+NOT_QUITE = {
+    "wav with no chunk": (b"RIFF\0\0\0\0WAVE\0\0\0\0", "input_audio"),
+    "wave in a riff that is no wave": (b"RIFF\0\0\0\0WAVXfmt ", "input_audio"),
+    "ogg": (b"OggS\0\x02" + bytes(20), "input_audio"),
+    "m4a": (b"\0\0\0\x20ftypM4A " + bytes(20), "input_audio"),
+    "id3 with a size that is no size": (b"ID3\x04\0\0\xff\xff\xff\xff\xff", "input_audio"),
+    "an mpeg frame with a reserved layer": (b"\xff\xf9\x90\x00", "input_audio"),
+    "an mpeg frame with an invalid bitrate": (b"\xff\xfb\xf0\x00", "input_audio"),
+    "flac with no streaminfo": (b"fLaC\x01\0\0\x10", "input_audio"),
+    "mp4 with a bare moov": (b"\0\0\0\x08moov" + bytes(20), "video_url"),
+    "mp4 with an unknown brand": (b"\0\0\0\x18ftypxxxx" + bytes(20), "video_url"),
+    "mp4 whose size is two hundred and fifty-six": (b"\0\0\x01\0ftypisom" + bytes(20), "video_url"),
+    "ebml with no document type": (b"\x1a\x45\xdf\xa3\x93\x42\x82\x88" + bytes(40), "video_url"),
+    "avi with no list": (b"RIFF\0\0\0\0AVI JUNK" + bytes(20), "video_url"),
+    "a pdf of a version that is none": (b"%PDF-9.9\n", "file"),
+}
+
+
+@pytest.mark.parametrize("name", NOT_QUITE)
+def test_a_format_is_accepted_only_by_all_of_its_magic_bytes(name):
+    from poolhouse.media import inline
+
+    found, carrier = NOT_QUITE[name]
+    with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+        inline.inline_bytes(CARRIERS[carrier](found))
+
+
+def test_a_picture_is_accepted_only_by_all_of_its_magic_bytes():
+    from poolhouse.media import inline
+
+    for found in (b"\x89PNG\r\n\x1a\n" + bytes(40), b"\xff\xd8\x00\xc0" + bytes(40), b"BM" + bytes(12) + (7).to_bytes(4, "little") + bytes(40)):
+        with pytest.raises(inline.Refused):
+            inline.inline_bytes(pictured(found))

@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 import threading
 
 from poolhouse.json_objects import unique_object
@@ -48,7 +49,7 @@ PIXELS_TOTAL = 1 << 28
 """The most pixels the pictures of one request may declare together (268 million: four of the largest): the sum, not each, is what a server holds
 decoded while it reads the request. Chosen, with no measurement."""
 TOTAL_REFUSAL = "The pictures of one request may have at most 268 million pixels together (four of 8192 by 8192)."
-FORMAT_REFUSAL = ("A picture must be a PNG, JPEG, GIF, BMP or WebP, a sound a WAV, MP3, FLAC, Ogg or M4A, a video an MP4, MOV, WebM, Matroska or AVI and a "
+FORMAT_REFUSAL = ("A picture must be a PNG, JPEG, GIF, BMP or WebP, a sound a WAV, MP3 or FLAC, a video an MP4, MOV, WebM, Matroska or AVI and a "
                   "file a PDF or one of these, and the bytes must be what the part that carries them says: a model server decodes any other format, "
                   "some of which expand far past their size, and takes whatever it cannot read for a video.")
 CONTAINERS = 1 << 20
@@ -216,7 +217,7 @@ def _text(text: str, field: str, owner: str, tally: list[int]) -> int:
 
 def _sized(text: str, expected: str) -> int:
     """The pixels ``text`` (a `data:` URL or base64) declares when it is a picture, 0 for a sound, video or PDF; `Refused` when its first bytes are not
-    positively a PNG, JPEG, GIF, BMP or WebP, a WAV, MP3, FLAC, Ogg or M4A sound, an MP4, MOV, WebM, Matroska or AVI video or a PDF (nothing else
+    positively a PNG, JPEG, GIF, BMP or WebP, a WAV, MP3 or FLAC sound, an MP4, MOV, WebM, Matroska or AVI video or a PDF (nothing else
     is let through, whatever it is said to be), are not what the part that carries them ``expected`` ('' for any), or declare more than `PIXELS`."""
     body = text.partition(",")[2] if text.startswith("data:") else text
     chunk = "".join(body[: HEAD * 4 // 3 + 8].split())
@@ -237,33 +238,92 @@ def _sized(text: str, expected: str) -> int:
 
 
 def _medium(head: bytes) -> str:
-    """``audio``, ``video`` or ``document`` when the first bytes ``head`` are positively a WAV, MP3, FLAC, Ogg or M4A, an MP4, MOV, WebM, Matroska
-    or AVI, or a PDF; '' for any other bytes (a picture is `_declared`)."""
-    riff = head.startswith(b"RIFF")
-    if (riff and head[8:12] == b"WAVE") or head.startswith((b"ID3", b"fLaC", b"OggS")) or (head[:1] == b"\xff" and len(head) > 1 and head[1] & 0xE0 == 0xE0):
+    """``audio``, ``video`` or ``document`` when ALL of the magic bytes of the first bytes ``head`` are those of a WAV, MP3 or FLAC (the sounds llama.cpp
+    tells by their first bytes: it hands anything else to the picture decoders and then to ffmpeg as a video), an MP4 or MOV, a WebM or Matroska, an
+    AVI, or a PDF; '' for any other bytes (a picture is `_declared`), and for a TGA, which has no magic (`_tga`)."""
+    if _tga(head):
+        return ""
+    if _wav(head) or _id3(head) or _mp3(head) or _flac(head):
         return "audio"
-    if head[4:8] == b"ftyp":
-        return "audio" if head[8:12] in (b"M4A ", b"M4B ", b"M4P ") else "video"
-    if head[4:8] in (b"moov", b"mdat", b"wide", b"free", b"skip") or head.startswith(b"\x1a\x45\xdf\xa3") or (riff and head[8:12] == b"AVI "):
+    if _mp4(head) or _matroska(head) or (head.startswith(b"RIFF") and head[8:16] == b"AVI LIST"):
         return "video"
-    return "document" if head.startswith(b"%PDF-") else ""
+    return "document" if re.match(rb"%PDF-[12]\.\d", head) else ""
+
+
+def _tga(head: bytes) -> bool:
+    """Whether the first 18 bytes pass stb_image's test for a TGA (`stbi__tga_test`): the one format it decodes with no magic, which skips bytes 3 to 11
+    and so lets any words stand at offset 4. A run-length TGA expands about 100 times, so no part that is not a picture may pass it."""
+    if len(head) < 18 or head[1] > 1:
+        return False
+    kind, bits = head[2], head[16]
+    mapped = head[1] == 1
+    if mapped and not (kind in (1, 9) and head[7] in (8, 15, 16, 24, 32) and bits in (8, 16)):
+        return False
+    if not mapped and not (kind in (2, 3, 10, 11) and bits in (8, 15, 16, 24, 32)):
+        return False
+    return int.from_bytes(head[12:14], "little") > 0 and int.from_bytes(head[14:16], "little") > 0
+
+
+def _wav(head: bytes) -> bool:
+    return head.startswith(b"RIFF") and head[8:12] == b"WAVE" and re.fullmatch(rb"[ -~]{4}", head[12:16]) is not None   # then a chunk: `fmt `, `JUNK`, `LIST`
+
+
+def _id3(head: bytes) -> bool:
+    """An ID3v2 tag: the version, the flags and the four size bytes, each of which keeps its top bit clear."""
+    return head.startswith(b"ID3") and len(head) >= 10 and head[3] in (2, 3, 4) and head[4] != 0xFF and all(byte < 0x80 for byte in head[6:10])
+
+
+def _mp3(head: bytes) -> bool:
+    """An MPEG audio frame header: the sync word, a version and a layer that are not reserved, and a bitrate and a sample rate that are not invalid."""
+    if len(head) < 4 or head[0] != 0xFF or head[1] & 0xE0 != 0xE0:
+        return False
+    return (head[1] >> 3) & 3 != 1 and (head[1] >> 1) & 3 != 0 and head[2] >> 4 != 0xF and (head[2] >> 2) & 3 != 3
+
+
+def _flac(head: bytes) -> bool:
+    """``fLaC`` and then the STREAMINFO block every FLAC starts with: type 0, 34 bytes long."""
+    return head.startswith(b"fLaC") and head[4] & 0x7F == 0 and head[5:8] == b"\x00\x00\x22"
+
+
+MP4_BRANDS = frozenset({b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"dash", b"M4V ", b"qt  "})
+"""The brands of an MP4 or MOV a model server decodes as a video; `M4A ` is a sound llama.cpp does not read as one."""
+
+
+def _mp4(head: bytes) -> bool:
+    """An ISO base media file: a first box ``ftyp`` of a size that fits a brand (16 to 255 bytes) and a known brand."""
+    return len(head) >= 16 and head[:3] == b"\0\0\0" and head[3] >= 16 and head[4:8] == b"ftyp" and head[8:12] in MP4_BRANDS
+
+
+def _matroska(head: bytes) -> bool:
+    """The EBML id, a size that starts with a bit set, and the document type ``webm`` or ``matroska`` among the first bytes."""
+    return head.startswith(b"\x1a\x45\xdf\xa3") and len(head) > 8 and head[4] != 0 and (b"webm" in head[5:64] or b"matroska" in head[5:64])
 
 
 def _declared(head: bytes) -> tuple[int, int] | None:
     """The (width, height) the first bytes ``head`` of a PNG, JPEG, GIF, BMP or WebP declare; None for any other bytes, and (0, 0) for one of these
     whose size cannot be read."""
     unreadable = (0, 0)
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) if len(head) >= 24 else unreadable
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):   # then the header chunk every PNG starts with: 13 bytes long
+        return (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) if len(head) >= 24 and head[8:16] == b"\0\0\0\rIHDR" else unreadable
     if head.startswith((b"GIF87a", b"GIF89a")):
         return (int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")) if len(head) >= 10 else unreadable
     if head.startswith(b"BM"):
-        return (abs(int.from_bytes(head[18:22], "little", signed=True)), abs(int.from_bytes(head[22:26], "little", signed=True))) if len(head) >= 26 else unreadable
+        return _bmp(head)
     if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
         return _webp(head)
-    if head.startswith(b"\xff\xd8"):
+    if head.startswith(b"\xff\xd8\xff"):
         return _jpeg(head)
     return None
+
+
+def _bmp(head: bytes) -> tuple[int, int]:
+    """The size of a BMP by the header its size field names: the 12-byte one counts in sixteen bits, the others in thirty-two; (0, 0) for any other size."""
+    size = int.from_bytes(head[14:18], "little")
+    if size == 12 and len(head) >= 22:
+        return int.from_bytes(head[18:20], "little"), int.from_bytes(head[20:22], "little")
+    if size in (40, 52, 56, 64, 108, 124) and len(head) >= 26:
+        return abs(int.from_bytes(head[18:22], "little", signed=True)), abs(int.from_bytes(head[22:26], "little", signed=True))
+    return 0, 0
 
 
 def _webp(head: bytes) -> tuple[int, int]:
