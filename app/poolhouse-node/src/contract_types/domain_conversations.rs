@@ -653,7 +653,6 @@ pub enum ConversationPatchOutputTokens {
 #[serde(deny_unknown_fields)]
 pub struct ConversationSettings {
     pub temperature: ConversationTemperature,
-    pub project: ConversationHint,
     pub project_id: ConversationRequestedProjectId,
     pub role: ConversationRoleLabel,
     pub permissions: ConversationPermissions,
@@ -679,7 +678,6 @@ pub struct ConversationDefaultsView {
 #[serde(deny_unknown_fields)]
 pub struct ConversationSettingsPatch {
     pub temperature: ConversationPatchTemperature,
-    pub project: ConversationPatchHint,
     pub project_id: ConversationPatchRequestedProjectId,
     pub role: ConversationPatchRoleLabel,
     pub permissions: ConversationPatchPermissions,
