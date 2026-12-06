@@ -146,7 +146,8 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
             let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
             let holder = draft_session(node, token)?;
-            if crate::presence::person_session(node, &holder) {
+            // A node that holds a signer (a rig, a phone's approval) founds with it under the grant; one with none founds an agent's pool as its own admission signer.
+            if node.signer.is_some() || crate::presence::person_session(node, &holder) {
                 authorize(node, token, method, name)?;
                 node.pool_create(name, policy, text(p, "project")?)
             } else {
