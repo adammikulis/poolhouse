@@ -581,3 +581,14 @@ def test_the_run_folders_the_executor_names_are_the_run_s_own_even_outside_the_j
     shard.own(tmp_path / "later")
     assert shard._watch.here.own(str(tmp_path / "later" / "x"))
     shard.ended("")
+
+
+def test_the_received_record_is_written_by_its_caller_and_not_left_to_a_thread_the_end_of_the_process_can_cut(shared_keys, monkeypatch):
+    from poolhouse.fleet import member_watch
+
+    monkeypatch.setattr(member_watch.Watch, "background", lambda self, *args: pytest.fail("a record left to a thread is lost at exit"))
+    calls = []
+    monkeypatch.setattr(member_watch.Watch, "_log", lambda self, outcome, **meta: calls.append((outcome, meta)))
+    watch = member_watch.Watch(member_watch.Sender(PRINT, "canary-laptop"), "test shard", [home.home() / "run"])
+    watch.received("scripts/test all tests/test_x.py", built_here=True)
+    assert calls == [("received", {"command": "scripts/test all tests/test_x.py"})]

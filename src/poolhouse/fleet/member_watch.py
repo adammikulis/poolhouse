@@ -137,7 +137,7 @@ class Watch:
         what it had checked (a shard's tier and file names), so it is shown as it is and not masked as a sender's command is."""
         what = escape(what, member_work.MOST_LINE) if built_here else member_work.redacted_line(what)
         self._event("work.received", {"command": what})
-        self.background(lambda: self._log("received", command=what))
+        _guard(lambda: self._log("received", command=what))  # by the caller, which is a thread beside the work: one left to a thread of its own is lost when the process ends
 
     # -- findings ----------------------------------------------------------------------
     def _report(self, category: str, command: str, where: str) -> None:
