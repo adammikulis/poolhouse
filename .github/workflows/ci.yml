@@ -536,6 +536,8 @@ jobs:
             tests/test_budget_ratchet.py \
             tests/test_onboard_human.py \
             tests/test_cli_reference.py \
+            tests/test_documented_env_vars.py \
+            tests/test_net_no_bypass.py \
             tests/test_wiring.py
 
       - name: the base commit's gate over this tree

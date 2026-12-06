@@ -34,6 +34,10 @@ PIPELINE = ("net/",)
 ALLOWED: dict[str, str] = {
     "http.py": "the client for model servers on this machine and network; urllib lives here",
     "httpguard.py": "the guarded connection the pipeline is built on",
+    "branches.py": "the checkout's own `origin`, the repository the person develops: it deletes one landed branch at the sha it recorded "
+                   "(`--force-with-lease`); the remote is a constant of the module and no URL reaches it from a caller",
+    "tidy.py": "the checkout's own `origin`: `fetch --prune` and `ls-remote --heads` to see which branches landed; nothing fetched is "
+               "read as content, and no URL reaches it from a caller",
     "build_update.py": "its one hand-run git fetch is from an origin that is a directory on this machine "
                        "(Path(url).is_dir()); every other origin goes through fleet/updates.check_remote "
                        "and its git_in, which runs net/git and its host policy",

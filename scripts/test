@@ -7,7 +7,7 @@
     scripts/test slow      only the tests marked slow
     scripts/test all       everything, slow included: what CI runs
     scripts/test gate      the structural checks a merge is gated on (budgets, red-team coverage,
-                           command reference, layers, human floors): a minute or two
+                           command reference, layers, human floors, the net scan, the switch table): a minute or two
     scripts/test record    build this checkout's testmon map in the foreground (quick starts it
                            in the background by itself the first time)
     scripts/test ratchet   compare the last full run's wall and CPU time with tests/full-tier-time.json
@@ -482,7 +482,8 @@ def gate_steps(workers: int, rest: list[str]) -> list[tuple[str, list[str]]]:
                                              "tests/test_budget_ratchet.py",
                                              "tests/test_redteam_automatic_floor.py",
                                              "tests/test_onboard_human.py",
-                                             "tests/test_cli_reference.py", *rest)]),
+                                             "tests/test_cli_reference.py", "tests/test_documented_env_vars.py",
+                                             "tests/test_net_no_bypass.py", *rest)]),
     ]
 
 
