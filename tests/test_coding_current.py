@@ -273,3 +273,28 @@ def test_turn_receipt_preserves_durable_workspace_and_tool_results(coding, monke
         saved = transaction.get_doc(f"coding:{conversation.id}")
     assert {key: saved[key] for key in retained} == retained
     assert saved["state"] == "completed"
+
+
+def test_a_long_prompt_reaches_pi_on_stdin_and_never_on_the_command_line(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    prompt = "x" * 150000
+    record = tmp_path / "seen.json"
+    program = ("import json, sys; data = sys.stdin.buffer.read(); "
+               f"open({str(record)!r}, 'w').write(json.dumps({{'stdin': len(data), 'argv': sys.argv}}))")
+
+    class Confinement:
+        config = None
+        cwd = str(tmp_path)
+
+        def popen(self, **options):
+            return subprocess.Popen([sys.executable, "-c", program], **options)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    status = coding_turns.Manager(None)._process(coding_turns.Turn("chat"), Confinement(), (home, "pi", prompt, str(tmp_path), None))
+    seen = json.loads(record.read_text())
+    assert status == 0 and seen["stdin"] == len(prompt)
+    assert all(prompt not in argument for argument in seen["argv"])

@@ -237,7 +237,7 @@ class Manager:
             turn.emit({"state": "starting"})
             harness = settings["harness"]
             if harness == "pi":
-                args = ["--mode", "json", "--print", prompt]
+                args = ["--mode", "json", "--print"]  # the prompt goes in on stdin: a command line holds about 32k on Windows and shows in the process list
             elif harness == "codex":
                 args = ["exec", "--json", "--color", "never", "--skip-git-repo-check", "-"]
                 if turn.session:
@@ -355,11 +355,8 @@ class Manager:
             turn.state = "running"
             turn.emit({"state": turn.state})
             try:
-                if harness == "pi":
-                    process.stdin.close()
-                else:
-                    process.stdin.write(prompt.encode())
-                    process.stdin.close()
+                process.stdin.write(prompt.encode())
+                process.stdin.close()
                 while line := process.stdout.readline(MAX_EVENT + 1):
                     if len(line) > MAX_EVENT:
                         raise RuntimeError("the harness emitted an oversized event")

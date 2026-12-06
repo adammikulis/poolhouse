@@ -93,7 +93,7 @@ def test_a_turn_the_owner_starts_runs_on_the_project(harness, tmp_path, monkeypa
     [argv] = asked
     assert "--sandbox" not in (argv[:argv.index("--")] if "--" in argv else argv), (turn.error, argv)
     if harness == "pi":
-        assert argv[-4:] == ["--mode", "json", "--print", "inspect the selected repository"]
+        assert argv[-3:] == ["--mode", "json", "--print"] and "inspect the selected repository" not in argv
 
 
 def test_ordinary_chat_storage_remains_available_without_native_admission(tmp_path):
