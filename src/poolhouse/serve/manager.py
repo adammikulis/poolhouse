@@ -408,8 +408,8 @@ class ServerManager(Admitting, Projecting):
                 chosen = mtp.Plan(note=f"MTP off: {refused}", loud=True)
         return mtp.applied(spec, chosen), chosen
 
-    def _launch(self, spec: ServerSpec, *, timeout: float, on_event: Event | None = None,
-                anyway: bool = False, reuse: bool = False, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
+    def _launched(self, spec: ServerSpec, *, timeout: float, given: projector.Asked, on_event: Event | None = None,  # noqa: PLR0913 - `_launch` adds `given`
+                  anyway: bool = False, reuse: bool = False, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
         """Start ``spec``, telling ``on_event`` when the load begins and ends. Answers the server and the spec it
         started with, which names another draft head, or none, where the one asked for would not do (`draftstart`).
 
@@ -425,27 +425,19 @@ class ServerManager(Admitting, Projecting):
                 f"{measurement_said(held)}. Loading a second model onto it would spoil "
                 f"that measurement and this one. Wait for it to finish, stop it with "
                 f"'python -m poolhouse.bench stop', or pass --anyway to load beside it.")
-        asked, spare = spec, starting.pop("spare", False)
-        spec, picked = self._projected(spec)
         def verify(part: object) -> None:
             guarded.verify(part, state_file=self.state_file, stop=self.reclaim)
 
         for part in guarded.parts_of(spec):
             if part:
                 verify(part)
-        emit(on_event, "loading", port=spec.port, model=Path(str(spec.model)).name,
-              slots=max(1, int(spec.parallel or 1)))
+        emit(on_event, "loading", port=spec.port, model=Path(str(spec.model)).name, slots=max(1, int(spec.parallel or 1)))
         start = draftstart.Start(spec, self.backend_for(spec), verify=verify, say=self.say or logger.warning)
         admitted = self._admitted(start.first.spec, on_event=on_event, reuse=reuse, load_s=timeout,
-                                  asked=projector.counted_as(asked, projector.Chosen(spec, picked), spare),
-                                  shared=projector.counted_as(asked, projector.Chosen(start.first.spec, picked), spare))
+                                  **self._counted(given, spec, start.first.spec))
         if isinstance(admitted, ServerInfo):
             return admitted, spec
-        try:
-            info, served = start.run(lambda backend, tried: self._started(backend, tried, admitted, picked, timeout=timeout, **starting))
-        except projector.Fetched as got:   # chosen, verified and admitted again with the model's file, as any model on this machine
-            self._forget(spec.port)
-            return self._launch(replace(asked, model=got.model), timeout=timeout, on_event=on_event, anyway=anyway, reuse=reuse, spare=spare, **starting)
+        info, served = start.run(lambda backend, tried: self._started(backend, tried, admitted, given.picked, timeout=timeout, **starting))
         emit(on_event, "ready", port=served.port, load_s=info.load_s, warmup_s=info.warmup_s)
         uploads.serving(served.model, served.draft or "", say=self.say or logger.warning)
         return info, served
@@ -456,9 +448,8 @@ class ServerManager(Admitting, Projecting):
         another engine among them, or for nothing answering at all -- an escalation is a
         repair for one specific mismatch, not a second way to adopt."""
         base_url = f"http://{DEFAULT_HOST}:{spec.port}"
-        other = admission.engine_difference(spec.engine, self._load().get(str(spec.port)) or {})
-        if other or projector.unlike(spec, self._load().get(str(spec.port)) or {}) or not is_healthy(base_url, timeout=1.0):
-            return None   # a server somebody holds is never relaunched to add or take away its pictures
+        if self._differs(spec) or not is_healthy(base_url, timeout=1.0):
+            return None
         models = reported_models(base_url)
         params = serving_params(base_url)
         loaded_file = params.model if params else None

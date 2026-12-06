@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from poolhouse.ownership import recorded_servers
-from poolhouse.serve import guarded, projector
+from poolhouse.serve import admission, guarded, projector
 from poolhouse.serve.backend import (
     Lease,
     ServerBackend,
@@ -32,6 +32,33 @@ class Projecting:
     say: Callable[[str], None] | None
     if TYPE_CHECKING:
         def reclaim(self, port: int) -> bool: ...
+
+    if TYPE_CHECKING:
+        def _forget(self, port: int, *, grace_s: float = 5.0) -> None: ...
+        def _launched(self, spec: ServerSpec, **given: Any) -> tuple[ServerInfo, ServerSpec]: ...
+        def _load(self) -> dict: ...
+
+    def _launch(self, spec: ServerSpec, *, timeout: float, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
+        """Start ``spec`` (`_launched`) with the projector it is given, and again with the one chosen for the model's own file when this start has
+        just fetched the model and the model ships one."""
+        spare = starting.pop("spare", False)
+        projected, picked = self._projected(spec)
+        try:
+            return self._launched(projected, timeout=timeout, given=projector.Asked(spec, picked, spare), **starting)
+        except projector.Fetched as got:   # chosen, verified and admitted again with the model's file, as any model on this machine
+            self._forget(projected.port)
+            return self._launch(replace(spec, model=got.model), timeout=timeout, spare=spare, **starting)
+
+    def _counted(self, given: projector.Asked, spec: ServerSpec, first: ServerSpec) -> dict[str, ServerSpec]:
+        """The specs a start is admitted and compared by: ``asked`` for its own memory, ``shared`` for sharing a server (`projector.counted_as`)."""
+        return {"asked": projector.counted_as(given.spec, projector.Chosen(spec, given.picked), given.spare),
+                "shared": projector.counted_as(given.spec, projector.Chosen(first, given.picked), given.spare)}
+
+    def _differs(self, spec: ServerSpec) -> bool:
+        """Whether the server recorded on ``spec.port`` runs another engine, or pictures other than ``spec`` asks for: a server somebody holds is
+        never relaunched to add or take away its pictures."""
+        entry = self._load().get(str(spec.port)) or {}
+        return bool(admission.engine_difference(spec.engine, entry) or projector.unlike(spec, entry))
 
     def _projected(self, spec: ServerSpec) -> tuple[ServerSpec, bool]:
         """``spec`` as it starts, and whether its projector was picked by default."""

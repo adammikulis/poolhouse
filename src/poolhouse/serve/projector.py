@@ -14,7 +14,7 @@ from poolhouse.serve.mlxref import is_mlx
 if TYPE_CHECKING:
     from poolhouse.serve.backend import ServerSpec
 
-__all__ = ["AUTO", "MMPROJ_FACTOR", "NONE", "REUSE_OFF", "Chosen", "Fetched", "chosen", "counted", "counted_as", "held_bytes", "kept", "on_disk",
+__all__ = ["AUTO", "MMPROJ_FACTOR", "NONE", "REUSE_OFF", "Asked", "Chosen", "Fetched", "chosen", "counted", "counted_as", "held_bytes", "kept", "on_disk",
            "reuses", "said", "shipped", "unlike", "without"]
 
 AUTO = "auto"
@@ -34,6 +34,16 @@ class Chosen:
     spec: ServerSpec
     picked: bool = False
     note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """What a start was asked for besides the spec it runs: the ``spec`` as asked, whether its projector was ``picked`` by default, and whether
+    the server being relaunched ``spare`` holds memory for one."""
+
+    spec: ServerSpec
+    picked: bool = False
+    spare: bool = False
 
 
 class Fetched(Exception):
