@@ -376,3 +376,79 @@ say = "moving the installed build or runtime to a newer one is an update: updati
 family = "update"
 pattern = '\b(?:landed|published|installed-runtime|installing or|changing or)[ ,\w-]{0,24}\bactivat(?:e|es|ed|ing|ion)\b'
 say = "moving the installed build or runtime to a newer one is an update: updating, updated, update owner"
+
+# Words the one-job rename retires (docs/design-job-rename.md). Until a rule's step lands (`landed = false`) the code and the
+# documents still use the word: the gate `retired-words` counts every use no `[[retired_allow]]` entry covers and the count in
+# budgets.json may only fall. The step that lands a rule sets `landed = true`, which makes any remaining use fail the glossary
+# check at once. A rule names `words` (parts of an identifier, cut at underscores and camelCase) or a `pattern` over text, and
+# may be limited to `paths`.
+
+[[retired]]
+name = "card"
+words = ["card", "cards"]
+say = "task (a request on the board); the work done for it is a job"
+step = "J6"
+
+[[retired]]
+name = "task"
+words = ["task", "tasks"]
+say = "job (a unit of work, including one posted to a board); the board's operations are `jobs.submit`, `claim`, `heartbeat`, `checkpoint` and `finish`"
+step = "J9"
+
+[[retired]]
+name = "delegate"
+words = ["delegate", "delegates"]
+say = "job of kind agent, or the lead that started it; the signed acts `delegate` and `delegate_end` keep their name"
+step = "J5"
+
+[[retired]]
+name = "agent-task"
+pattern = '(?<![A-Za-z])agent[ _-]?tasks?(?![a-z])'
+say = "job of kind agent"
+step = "J5"
+
+[[retired]]
+name = "poolhouse-agent"
+pattern = 'poolhouse-agent(?![A-Za-z0-9_])'
+say = "`poolhouse job`"
+step = "J3"
+
+[[retired]]
+name = "poolhouse-jobs"
+pattern = 'poolhouse-jobs(?![A-Za-z0-9_])'
+say = "`poolhouse job`"
+step = "J3"
+
+[[retired]]
+name = "scheduled-job"
+pattern = '(?<![A-Za-z])scheduled[ _-]?jobs?(?![a-z])'
+say = "job of kind X (a job has a schedule; it is not a kind)"
+step = "J4"
+
+[[retired]]
+name = "test-job"
+pattern = '(?<![A-Za-z])test[ _-]?jobs?(?![a-z])'
+say = "job of kind test"
+step = "J4"
+
+[[retired]]
+name = "member-job"
+pattern = '(?<![A-Za-z])member[ _-]?jobs?(?![a-z])'
+say = "job of kind X (the job's device says where it runs)"
+step = "J7"
+
+[[retired]]
+name = "setup-job"
+pattern = '(?<![A-Za-z])setup[ _-]?jobs?(?![a-z])'
+say = "job of kind setup"
+step = "J7"
+
+[[retired]]
+name = "job-state"
+words = ["cancelled", "cancelling", "interrupted", "missed"]
+say = "a run's outcome is done, failed or stopped (stopping while it ends); an interruption is a failed run with its reason, and `missed` is the reason of a failed run whose scheduled start did not happen"
+step = "J9"
+paths = ["src/poolhouse/jobs.py", "src/poolhouse/fleet/job*.py", "src/poolhouse/fleet/setup_jobs.py", "src/poolhouse/fleet/measuring.py",
+         "src/poolhouse/fleet/web/components/workspace-jobs.html", "src/poolhouse/isolation/member_jobs.py",
+         "src/poolhouse/agent_task*.py", "src/poolhouse/api/node_contract/_jobs.py", "src/poolhouse/serve/llamacpp_compile.py",
+         "src/poolhouse/serve/strata/prepare.py", "scripts/testjobs.py", "scripts/hooks/stop_jobs.py", "app/poolhouse-node/src/managed_jobs/*"]
