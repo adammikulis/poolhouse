@@ -492,6 +492,7 @@ def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     else:
         came = outcome(root, host, each.card, name)
     _record(root, each.card.id, **came, card=now, yielding="")
+    cards_ledger.ran(root, each.card.id, came["state"], host.clock())
     said = f"; why:\n{_data(came['why'])}" if came["why"] else f", branch {came['branch']}"
     return "settled", f"{each.card.id}: {came['state']}{said}"
 
@@ -508,7 +509,7 @@ def watch(root: Path, host: Host) -> tuple[str, str] | None:
 
 def _held_for(root: Path, why: str) -> tuple[str, str]:
     """Hold the runner of ``root`` until a lead releases it again, so nothing is tried again every few seconds."""
-    cards_ledger.edit(root, lambda ledger: ledger.update(hold=why))
+    cards_ledger.hold(root, why, time.time())
     return "held", f"held: {why}"
 
 

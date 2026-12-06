@@ -174,7 +174,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
 def _hold(root: Path, args: argparse.Namespace) -> int:
     _leads("holding the card runner")
     why = _reason(args)
-    cards_ledger.edit(root, lambda ledger: ledger.update(hold=why))
+    cards_ledger.hold(root, why, time.time())
     caller.record("cards.hold", project=str(root), why=why)
     say("held: no further card starts and nothing lands; an agent that is running goes on (`poolhouse-agent stop NAME` ends it)")
     cards_run.listing(root)
