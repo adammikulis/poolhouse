@@ -437,7 +437,7 @@ def _came_to(rec: store.AgentTask, row: dict) -> str:
     return f"{came}; {changed}" if changed else came
 
 
-@COMMANDS.command("grade", help="grade an agent's work, as the lead or another agent; the run's own model never can", options=[
+@COMMANDS.command("grade", help="grade an agent's work, as the lead or another agent; the run's own session never can", options=[
     flag("name"), flag("verdict", choices=agent_task_grade.VERDICTS), flag("--critique", required=True, help="what is right and wrong with it"),
     flag("--check", action="append", default=[], metavar='"RUN => SAW"', help="a check you ran and what it showed; without one the grade is unverified"),
     flag("--survived", type=int, default=None, metavar="PERCENT", help="how much of the change survived, 0 to 100"),
@@ -447,7 +447,7 @@ def _came_to(rec: store.AgentTask, row: dict) -> str:
     flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
                                              "when its checks pass (`poolhouse-agent cards land`)")])
 def grade(args: argparse.Namespace) -> int:
-    """Add one grade to the run's record, from a session that is neither the run's nor on its model. No unattended agent grades, and a lead's grade
+    """Add one grade to the run's record, from a session that is neither the run's nor one it started. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
     isolation.require_attended("grading an agent's work")
     sessions.refuse_unnamed_helper()

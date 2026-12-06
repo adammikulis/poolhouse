@@ -366,8 +366,8 @@ its own rollout record (the first line of `sessions/YYYY/MM/DD/rollout-*-<id>.js
 established, with the same standing as any other main session, review included. A fresh native child registers on first
 use too: the node reads its parent from the child's record and requires that registered parent to be live on the same
 board and share its actual OS process lineage. No parent token is read or passed by the child. Only a parent inferred
-from a record is provisional: it can do ordinary work but cannot assert independent-review standing until its
-authenticated parent session registers it, and a child of a provisional parent stays provisional. The node alone reads
+from a record is provisional: the session shows as such until its authenticated parent session registers it, and a child of a
+provisional parent stays provisional. Provisional gates nothing: it reviews like any other session. The node alone reads
 these records, from the caller's Codex home (bound into the registration proof, never the node's own environment), in the
 day folders of the creation date and the days either side of it, because Codex names a folder by the local date. The
 model a thread runs is read from the same record by the node (the last `turn_context` row of its first mebibyte) and
