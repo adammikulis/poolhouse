@@ -289,7 +289,7 @@ def proves_the_tests_catch_changes(test_file: str, module_file: str, scratch: Pa
                               capture_output=True, text=True, check=False, timeout=900)
         return label, done.returncode, (done.stdout + done.stderr)[-1500:]
 
-    label, code, said = run("unchanged", source)
+    _, code, said = run("unchanged", source)
     assert code == 0, f"{test_file} does not pass on {module_file} as it is:\n{said}"
     picks = chosen(candidates(ast.parse(source)))
     texts = {f"{kind}-{number}": mutated(source, kind, number) for kind, number in picks}
