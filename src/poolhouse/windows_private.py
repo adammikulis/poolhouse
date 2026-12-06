@@ -93,6 +93,7 @@ def open_private_file(path: Path, *, write: bool) -> int:
         acl = win32security.ACL()
         acl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
         private = win32security.SECURITY_DESCRIPTOR()
+        private.SetSecurityDescriptorOwner(user, False)   # an elevated token would otherwise own the file as the Administrators group
         private.SetSecurityDescriptorDacl(1, acl, 0)
         private.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, win32security.SE_DACL_PROTECTED)
         attributes = pywintypes.SECURITY_ATTRIBUTES()

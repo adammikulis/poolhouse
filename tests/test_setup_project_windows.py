@@ -20,6 +20,17 @@ def test_a_chosen_folder_becomes_a_registered_project_and_repeats_attach(tmp_pat
     assert projects.select(chosen, 'b' * 32, current=lambda: True) == {'status': 'complete', 'project': result}
 
 
+def test_a_repository_git_made_is_verified_whatever_slashes_git_names_the_folder_with(tmp_path):
+    """git for Windows prints the folder as C:/dir; the folder is C:\\dir."""
+    from poolhouse.fleet.setup_projects import Projects
+    from poolhouse.net import git
+
+    folder = tmp_path.resolve() / 'chosen'
+    folder.mkdir()
+    git.run(['init', '--initial-branch=workspace', '--template='], cwd=folder, protocols='')
+    assert Projects._verify_git(folder, 'a' * 32, committed=False) == ''
+
+
 @pytest.mark.skipif(os.name != 'nt', reason='native Windows receipt')
 def test_a_missing_receipt_is_an_os_error_the_setup_route_answers(tmp_path):
     from poolhouse.fleet.setup_projects import Projects
