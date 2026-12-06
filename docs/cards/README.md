@@ -93,7 +93,7 @@ one that lands it; once that session has ended, another lead's checked `correct`
 `cards land ID`, or `--land` on the accepting lead's checked `correct` grade, does everything after the judgement (`poolhouse.cards_land`): it checks
 that the agent's branch is still at the commit graded, pushes it, opens its pull request into the development branch with `Author-agent:
 <agent>`, and records the lead's accept of that exact commit with `scripts/lead-review`, whose note is the grade's critique and checks. It then
-waits up to 45 minutes; whenever it stops, the runner carries on: once every required check passes it runs `gh pr merge N --merge --delete-branch
+waits up to 45 minutes; whenever it stops, the runner carries on: once every required check passes it runs `gh pr merge N --merge
 --match-head-commit SHA`, brings the primary checkout up to the merge with `scripts/primary_sync.py`, and when the project is the one the runtime is
 built from, starts `poolhouse runtime ensure --background`; the runner then runs again on the new code. A failed check, a head that moved, a base
 that is no longer the development branch or a closed pull request lands nothing and waits on the card for a lead, who is told.

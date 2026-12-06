@@ -498,7 +498,7 @@ def _gh(args: list[str], shell: Shell) -> str:
     head, rest = (verbs[0] if verbs else ""), verbs[1:2]
     skips = any(a.startswith("--admin") for a in args) and "`--admin` merges past the required checks, which no agent does"
     if head == "pr" and rest == ["merge"] and (why := skips or shell.released(str(shell.here))):
-        return ("`gh pr merge` is refused to an agent: into the development branch run `gh pr merge N --merge --delete-branch "
+        return ("`gh pr merge` is refused to an agent: into the development branch run `gh pr merge N --merge "
                 "--match-head-commit SHA` (a leading `cd PATH &&` and redirects are fine); any other merge needs a `poolhouse-workspace "
                 f"land-review` accept and a clean checkout; {why}.")
     if head == "workflow" and rest == ["run"] and not (verbs[2:] and verbs[2] in CHECK_WORKFLOWS):

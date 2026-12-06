@@ -41,6 +41,7 @@ Rules:
   Report your results. The main agent handles shared gates, full end-to-end checks and
   background suites once per consolidated integration batch.
 - No GPU lease unless the brief gives one.
+- Last, after the pull request is open, run the close-work skill (`scripts/close-work`) and report its `open:` lines.
 
 Report in a few lines: the branch, the commits, your affected test results (the `scripts/test` command and
 its `ran` and `reused` lines), failures by name, and anything blocked. Add one line per new or changed

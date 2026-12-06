@@ -22,6 +22,7 @@ from poolhouse import (
     agent_task_store as store,
     jobs,
     secretpaths,
+    tidy,
 )
 
 __all__ = ["BRANCHES", "changed", "identity", "made", "possible", "recovered", "removed", "settled", "uncommitted"]
@@ -184,7 +185,13 @@ def _on(rec: store.AgentTask, branch: str, left: list[str]) -> str:
 def settled(rec: store.AgentTask, state: str) -> tuple[str, str, dict[str, str]]:
     """What becomes of the worktree of a run that ended in ``state``: ``(state, what the lead is told, the branch and commit kept)``. Its changes
     are committed to its branch whatever the state, and the worktree is removed once nothing is left in it. One that cannot be committed is left as
-    it is, and a run `done` or `partial` then ends `unapplied`."""
+    it is, and a run `done` or `partial` then ends `unapplied`. The end of a run starts the project's worktree tidy (`poolhouse.tidy`)."""
+    found = _settled(rec, state)
+    tidy.start(rec.source)
+    return found
+
+
+def _settled(rec: store.AgentTask, state: str) -> tuple[str, str, dict[str, str]]:
     kept = {"branch": "", "commit": ""}
     if not Path(rec.workdir).is_dir():
         return state, "", kept
