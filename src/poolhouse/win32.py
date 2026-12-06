@@ -11,16 +11,19 @@ import functools
 import os
 from typing import Any
 
+# Win32 access-mask constants from winnt.h; waiting on a process handle requires SYNCHRONIZE.
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SYNCHRONIZE = 0x00100000
 EVENT_MODIFY_STATE = 0x0002
 GENERIC_READ_WRITE = 0x80000000 | 0x40000000
 OPEN_EXISTING = 3
 SECURITY_SQOS_PRESENT = 0x00100000
 SECURITY_IDENTIFICATION = 0x00010000
-STILL_ACTIVE = 259
 ERROR_ACCESS_DENIED = 5
 ERROR_PIPE_BUSY = 231
+# Win32 wait result constants from winbase.h; these describe handle state, not exit codes.
 WAIT_OBJECT_0 = 0
+WAIT_TIMEOUT = 258
 
 
 @functools.cache
@@ -30,7 +33,6 @@ def _k32() -> Any:
 
     k = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    k.GetExitCodeProcess.restype, k.GetExitCodeProcess.argtypes = wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [wintypes.HANDLE]
     k.CreateEventW.restype, k.CreateEventW.argtypes = wintypes.HANDLE, [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
     k.OpenEventW.restype, k.OpenEventW.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
@@ -53,15 +55,17 @@ def process_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     k = _k32()
-    handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
     if not handle:
         return _last_error() == ERROR_ACCESS_DENIED
     try:
-        import ctypes
-        from ctypes import wintypes
-
-        code = wintypes.DWORD()
-        return bool(k.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
+        # A process handle is signaled when it exits, even when its exit code is STILL_ACTIVE (259).
+        result = k.WaitForSingleObject(handle, 0)
+        if result == WAIT_OBJECT_0:
+            return False
+        if result == WAIT_TIMEOUT:
+            return True
+        raise OSError(_last_error(), f"cannot inspect process wait state ({result})")
     finally:
         k.CloseHandle(handle)
 

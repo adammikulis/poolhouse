@@ -11,14 +11,21 @@ through the real join path. The Mac device's node listens on loopback only and u
 Network access. docs/pool-check.md says what it proves and what it cannot.
 """
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from pool_check.rig import main  # noqa: E402
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from poolhouse import home
+
+    with tempfile.TemporaryDirectory(prefix="poolhouse-check-") as scratch:
+        for name in home.OVERRIDES.values():
+            os.environ.pop(name, None)
+        os.environ.update(POOLHOUSE_HOME=scratch, POOLHOUSE_CACHE=str(Path(scratch) / "cache"))
+        from pool_check.rig import main
+        raise SystemExit(main())

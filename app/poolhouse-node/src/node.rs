@@ -145,6 +145,7 @@ pub struct Node {
 /// A native session as its harness names it: the model it says it runs, the harness and its own session id.
 #[derive(Clone, Copy)]
 pub struct Native<'a> {
+    pub inherit_model: bool,
     pub model: &'a str,
     pub harness: &'a str,
     pub session: &'a str,
@@ -428,12 +429,12 @@ impl Node {
         if !identity::proves_person(&self.dir, proof) {
             return Err(Error::Denied("The person's own session is registered with the secret this node keeps for the person (in its `person` folder); this process does not hold it, so it is an agent's session.".into()));
         }
-        let native = Native { model: identity::PERSON_MODEL, harness: identity::PERSON_HARNESS, session };
+        let native = Native { model: identity::PERSON_MODEL, harness: identity::PERSON_HARNESS, session, inherit_model: false };
         self.enter(board, own_token, native, peer, true)
     }
 
     fn enter(&mut self, board: &str, parent_token: Option<&str>, native: Native, peer: &Peer, person: bool) -> Result<Value> {
-        let Native { model, harness, session } = native;
+        let Native { model, harness, session, inherit_model } = native;
         let (model, harness) = (identity::clean_model(model)?, identity::clean(harness)?);
         if !valid_name(board) {
             return Err(Error::Invalid("a board id is a short lower-case word".into()));
@@ -462,7 +463,7 @@ impl Node {
             self.make_room_for_a_main_session(board)?;
         }
         self.make_room_for_a_token()?;
-        let inherited = model.trim().is_empty().then(|| self.boards.get(board).and_then(|h| h.names.get(&parent)).map(|p| p.model.clone())).flatten().unwrap_or_default();
+        let inherited = (inherit_model && model.trim().is_empty()).then(|| self.boards.get(board).and_then(|h| h.names.get(&parent)).map(|p| p.model.clone())).flatten().unwrap_or_default();
         let (model, state) = if inherited.is_empty() { (model, ModelState::Claimed) } else { (inherited, ModelState::Inherited) };
         let hosted = self.host(board)?;
         let now = hosted.board.now_ms();
