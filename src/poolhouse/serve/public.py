@@ -55,12 +55,14 @@ def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,  #
     return held(model, (context, parallel), holding.Terms(wait_s=600.0, wait=wait, reason=reason), mmproj)
 
 
-def held(model: str, size: tuple[int, int], terms: holding.Terms, mmproj: str = "") -> Served:
+def held(model: str, size: tuple[int, int], terms: holding.Terms, mmproj: str = "", *, ahead: int | None = None) -> Served:
     """`up` with every one of the hold's ``terms`` (its idle time too), ``size`` as ``(context, parallel)`` and the vision projector ``mmproj``
-    asked for (as in `up`); the weight is worked out here."""
+    asked for (as in `up`); the weight is worked out here. ``ahead`` is the tokens the multi-token head guesses ahead (None leaves the
+    server's own default)."""
     found = str(hub.located(model) or model)
     asked = ServerSpec(model=found)
-    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, mmproj=mmproj or None)
+    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, mmproj=mmproj or None,
+                         spec_draft_max=ahead)
     manager = ops.manager_for()
     spec = fitted(ops.resolve_spec(spec_in, manager=manager).spec)[0]
     weight = holding.check_fits(spec, ask=model)

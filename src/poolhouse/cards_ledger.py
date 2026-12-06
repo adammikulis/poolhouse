@@ -15,7 +15,8 @@ from typing import Any
 
 from poolhouse import files, home, lock
 
-__all__ = ["VERSION", "edit", "folder", "graded", "landed", "landing", "last_seen", "publish", "published", "read", "saw_others", "watching"]
+__all__ = ["VERSION", "edit", "folder", "graded", "hold", "known", "landed", "landing", "last_seen", "number", "publish", "published", "ran", "read",
+           "saw_others", "since", "unwatch", "watching"]
 
 VERSION = 1
 
@@ -32,13 +33,59 @@ def _file(project: Path) -> Path:
 
 
 def read(project: Path) -> dict[str, Any]:
-    """The ledger of ``project``: ``hold`` (a lead's reason, or empty), ``release`` and ``cards``, each card's entry by id."""
+    """The ledger of ``project``: ``hold`` (a lead's reason, or empty) and when it began (``held_at``), ``release``, ``cards`` (each card's entry
+    by id), ``ran`` (the latest run to end with an outcome: ``at``, ``card``, ``state``) and ``watch`` (what `since` keeps)."""
     found = files.read_json(_file(project), {})
     found = found if isinstance(found, dict) and found.get("version") == VERSION else {}
     cards = found.get("cards")
     return {"version": VERSION, "project": str(project.resolve()), "hold": str(found.get("hold") or ""),
+            "held_at": number(found.get("held_at")),
             "release": found.get("release") if isinstance(found.get("release"), dict) else {},
-            "cards": cards if isinstance(cards, dict) else {}}
+            "cards": cards if isinstance(cards, dict) else {},
+            "ran": found.get("ran") if isinstance(found.get("ran"), dict) else {},
+            "watch": found.get("watch") if isinstance(found.get("watch"), dict) else {}}
+
+
+def number(value: object) -> float:
+    """``value`` as a time or a count when it is a number, else 0: a record a person or an older Poolhouse wrote by hand is read as absent."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
+def known() -> list[Path]:
+    """The projects this computer has a ledger for, whose folders exist."""
+    found = (files.read_json(path, {}) for path in sorted(folder().glob("*.json")))
+    return [Path(str(each["project"])) for each in found if isinstance(each, dict) and each.get("version") == VERSION and each.get("project")
+            and Path(str(each["project"])).is_dir()]
+
+
+def hold(project: Path, why: str, at: float) -> None:
+    """Hold the runner of ``project`` since ``at``, for ``why``."""
+    edit(project, lambda ledger: ledger.update(hold=why, held_at=at))
+
+
+def ran(project: Path, card: str, state: str, at: float) -> None:
+    """Keep that a run on ``card`` ended with an outcome (``state``: `review` or `returned`) at ``at``: the one record of whether the device's
+    model is at work, which outlives the card (a landed card's entry is dropped)."""
+    edit(project, lambda ledger: ledger.update(ran={"at": at, "card": card, "state": state}))
+
+
+def since(project: Path, kind: str, now: float) -> float:
+    """When ``kind`` (a name for a standing the daily check of local compute looks at) was first seen to hold without a break: ``now`` the
+    first time, and while the same kind is asked for again; a different kind, or a record without a time, starts again. A break is `unwatch`."""
+    def change(ledger: dict[str, Any]) -> float:
+        at = number(ledger["watch"].get("at"))
+        if ledger["watch"].get("kind") != kind or not at:
+            ledger["watch"] = {"kind": kind, "at": now}
+            return now
+        return at
+
+    return edit(project, change)
+
+
+def unwatch(project: Path) -> None:
+    """End what `since` keeps: the standing it watched no longer holds, so the next time it holds is a new one."""
+    if read(project)["watch"]:
+        edit(project, lambda ledger: ledger.update(watch={}))
 
 
 def watching(project: Path) -> Path:
