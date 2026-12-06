@@ -39,6 +39,8 @@ FALLBACK_ROOM = 24 * 1024 ** 3
 """What the fit view is drawn for when nothing said how much room this machine has."""
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+STOP_WAIT_S = 10.0
+"""How long the page's Stop and "Free the graphics card" wait for each `up` holder to end before they go on."""
 DISCOVER_CACHE_S = 3.0
 """Long enough that three panels refreshing do not each ask every member's health, short enough that a new member shows."""
 POOL_CACHE_S = 2.0
@@ -335,7 +337,8 @@ class UI:
         """Free the card, as ``poolhouse-serve down`` does: end the leases on the server on ``port``, or on every server of this machine,
         whoever holds them, and stop the servers. Returns what was freed, and what could not be."""
         hosting = self._hosting()
-        freed = freeing.free(str(port or ""), root=hosting.root, manager=hosting.manager)
+        # the page's request waits for each `up` holder at most STOP_WAIT_S, then up to `stopping.END_WAIT_S` for each server to end
+        freed = freeing.free(str(port or ""), root=hosting.root, manager=hosting.manager, wait_s=STOP_WAIT_S)
         for held in {one.port for one in freed} | {port}:   # the handles and registry entries this process kept go with the servers
             if held:
                 hosting.stop(held)

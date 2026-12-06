@@ -9,11 +9,14 @@ from __future__ import annotations
 
 # ruff: noqa: F811  (the fixtures imported from test_serve_down are the tests' arguments)
 import json
+import os
+import time
 import types
 
 import pytest
 from test_serve_down import (  # noqa: F401  (fixtures)
     another,
+    deaf,
     machine,
     of_the_broker,
     sleeper,
@@ -21,13 +24,13 @@ from test_serve_down import (  # noqa: F401  (fixtures)
 )
 
 from poolhouse import caller, leasetable
-from poolhouse.fleet import serving_routes
+from poolhouse.fleet import serving_routes, ui as ui_module
 from poolhouse.fleet.serving import Hosting, Serving
 from poolhouse.fleet.ui import UI
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.serve import cli
+from poolhouse.serve import cli, freeing, holding, provenance
 from poolhouse.serve.broker import Ask
-from poolhouse.serve.process import pid_exists
+from poolhouse.serve.process import pid_exists, started_at
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
@@ -130,6 +133,15 @@ def test_a_bare_down_frees_every_server_of_the_machine_and_no_other_lease(  # no
     assert left[elsewhere["id"]]["state"] == "held", "a lease of the lease table that is no server of this machine is not touched"
 
 
+@pytest.mark.parametrize("word, named", [("5000", True), ("5001", False), ("12345678", True), ("deadbeef", False), ("42f0aa11", True)])
+def test_a_word_of_digits_is_a_port_only_within_the_port_range(word, named):
+    # a lease id's first eight characters are sometimes all digits (about one id in forty); they name the lease, never a port
+    leases = [{"lease": "12345678" + "0" * 24, "pid": 1, "label": ""}, {"lease": "42f0aa11" + "0" * 24, "pid": 1, "label": ""}]
+    one = freeing._Held(5000, "m.gguf", leases=leases)
+
+    assert one.named(word) is named
+
+
 def test_down_names_what_is_not_held_instead_of_freeing_everything(held, machine, capsys):
     grant, pid = held
 
@@ -199,3 +211,62 @@ def test_the_apps_stop_frees_a_server_held_through_the_apps_own_broker(tmp_path,
 
     assert any(f"lease {grant.lease[:8]} of pid {sleeper.pid} (the app)" in line for line in freed), freed
     assert not pid_exists(pid) and servers(machine) == []
+
+
+def a_hold(holder, grant, model, *, asked_by):
+    """The record `poolhouse-serve up` leaves for a holder that is another process of its own: ready, on ``grant``'s server."""
+    hold = holding.Hold(id="beef0123", shape="s", model=str(model), context=4096, parallel=1, status="ready", pid=holder.pid,
+                        started=started_at(holder.pid), port=grant.port, lease=grant.lease, why=asked_by)
+    holding.hold_dir().mkdir(parents=True, exist_ok=True)
+    holding._write(hold)
+    return hold
+
+
+def test_an_agents_bare_down_never_signals_the_holder_of_a_hold_it_did_not_take(  # noqa: PLR0913
+        tmp_path, machine, of_the_broker, sleeper, agent, capsys):
+    of_the_broker(machine.broker)
+    model = weights(tmp_path)
+    grant = lease_for(machine, model, sleeper)
+    pid = recorded_servers(lease_file())[grant.port]["pid"]
+    a_hold(sleeper, grant, model, asked_by={"requester": "another agent", "worktree": "/elsewhere", "branch": "other"})
+    agent()
+
+    assert cli.main(["down"]) == 1
+
+    said = capsys.readouterr()
+    assert "beef0123" in said.out and str(sleeper.pid) in said.out and "an agent's down leaves it" in said.out
+    assert sleeper.poll() is None, "the holder of somebody else's lease was signalled"
+    assert pid_exists(pid) and servers(machine) == [grant.port]
+    assert [one.id for one in holding.holds()] == ["beef0123"]
+
+
+def test_the_apps_request_waits_a_bounded_time_for_a_holder_that_will_not_end(
+        tmp_path, machine, of_the_broker, deaf, monkeypatch):
+    monkeypatch.setattr(ui_module, "STOP_WAIT_S", 0.5)
+    of_the_broker(machine.broker)
+    model = weights(tmp_path)
+    grant = lease_for(machine, model, deaf)
+    pid = recorded_servers(lease_file())[grant.port]["pid"]
+    a_hold(deaf, grant, model, asked_by={})   # a holder that catches a polite stop and goes on, as one does while the broker has not answered it
+    page, _beacon = the_app(tmp_path, machine)
+    began = time.monotonic()
+
+    page.stop_serving(0)
+
+    assert time.monotonic() - began < 8, "the request waited for the holder as long as `holding.down` would"
+    assert not pid_exists(pid) and servers(machine) == [], "the server is freed whether or not its holder ended"
+
+
+def test_an_agents_down_releases_a_hold_it_took_in_another_command(  # noqa: PLR0913
+        tmp_path, machine, of_the_broker, sleeper, agent, capsys):
+    of_the_broker(machine.broker)
+    model = weights(tmp_path)
+    grant = lease_for(machine, model, sleeper)
+    pid = recorded_servers(lease_file())[grant.port]["pid"]
+    a_hold(sleeper, grant, model, asked_by=provenance.observe(os.getpid(), provenance.asked()))   # as this caller's own `up` wrote it
+    agent()
+
+    assert cli.main(["down", "Qwen3.8-27B"]) == 0
+
+    assert "released lease beef0123" in capsys.readouterr().out
+    assert sleeper.wait(timeout=10) is not None and not pid_exists(pid) and servers(machine) == []
