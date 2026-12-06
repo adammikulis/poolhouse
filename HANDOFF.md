@@ -27,6 +27,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
+| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (free the card, host follows the runtime, app answers with a clean log, a local agent round trip, the helper that ends a run's processes; the real proof that an ordinary test run signals no process outside itself stays the live proof of the row above), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 
 ## 1. Speed of the local model (paused)
 
@@ -35,7 +36,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | 1 | A long agent run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long agent task as the live proof | #113 |
 | 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Merged. Open: live proof of head choice, fallback and reuse on the real model, clean speed compared with the older fork, attack pass on the automatic head download | #120, branch `backup/bench-engines` |
 | 3 | Strata engine | Served on a Windows 24 GB card (`unsloth-ud-iq2_xs`, context 262,144, MTP, 64 to 111 tok/s). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp; the Windows measurements are in #180's rows below | #116, `docs/strata.md` |
-| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Scheduled jobs first need three failing tests settled and an attack pass | #107, `docs/examples/qwen3.8-27b-quants.queue` |
+| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Measure with a scheduled job once the device is free | `docs/scheduled-jobs.md`, `docs/examples/qwen3.8-27b-quants.queue` |
 | 5 | Card runner follow-ups | Start the next card while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the card ready; a lead whose terminal was killed reads as live | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
 | 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_task_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
 | 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
@@ -76,7 +77,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Private compute-only guest access with a one-scan join | #165 merged. Open: app screens; one shared server keeping each person's context apart | `src/poolhouse/guest` |
 | Tailscale inside Poolhouse | Compile the helper, daemon control, sign-in and share screens | #115 (draft) |
 | Screens saying what each device can do | Show only what works across devices | #117 |
-| Poolhouse runs its own commands later, when the device is free | Settle three failing tests, attack pass, merge | #107 |
 
 ## 5. Landing, checks and friction (paused)
 

@@ -1,10 +1,10 @@
 {
- "surfaces": 938,
+ "surfaces": 942,
  "by_status": {
-  "covered": 613,
+  "covered": 616,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 97,
+  "n/a": 98,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 23,
+   "n/a": 24,
    "unmapped": 0
   },
   "context": {
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 60,
+   "covered": 61,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 118,
+   "covered": 120,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -766,6 +766,16 @@
    "id": "cli:poolhouse-runtime",
    "kind": "cli",
    "source": "poolhouse.runtime_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "n/a",
+   "tests": [],
+   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
+  },
+  {
+   "id": "cli:poolhouse-schedule",
+   "kind": "cli",
+   "source": "poolhouse.schedule.cli:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -4379,6 +4389,21 @@
     "tests/test_runtime_unmerged.py::test_node_admission_preserves_and_rechecks_the_exact_approval"
    ],
    "note": "both authority gates, authenticated main-session identity, exact queue review and source commit are rechecked at runtime selection and node admission"
+  },
+  {
+   "id": "human:schedule/who.py:agent_task_gates",
+   "kind": "human",
+   "source": "schedule/who.py:agent_task_gates",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
    "id": "human:sentinel/adapters.py:agent_gate.gate",
@@ -12750,6 +12775,34 @@
     "tests/test_net_scan.py"
    ],
    "note": ""
+  },
+  {
+   "id": "spawn:schedule/code.py:check_bench",
+   "kind": "spawn",
+   "source": "schedule/code.py:check_bench",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job",
+    "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled",
+    "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"
+   ],
+   "note": "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+  },
+  {
+   "id": "spawn:schedule/code.py:revision.git",
+   "kind": "spawn",
+   "source": "schedule/code.py:revision.git",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job",
+    "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled",
+    "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"
+   ],
+   "note": "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
   },
   {
    "id": "spawn:scripts/test-on-linux",
