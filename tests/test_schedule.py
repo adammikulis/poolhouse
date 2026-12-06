@@ -10,18 +10,17 @@ import os
 import stat
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
 import pytest
 
 from poolhouse import (
+    agent_task_record,
+    agent_task_store,
+    agent_tasks,
     authority,
     caller,
-    delegate,
-    delegate_record,
-    delegate_store,
     joblines,
     jobs,
     runtime,
@@ -29,8 +28,6 @@ from poolhouse import (
     schedule_record as record,
 )
 from poolhouse.bench import keep
-from poolhouse.cli import daemon as daemon_command
-from poolhouse.fleet import daemon
 from poolhouse.isolation import ancestry
 from poolhouse.lock import only_one
 from poolhouse.schedule import cli, code, execute, runner, spawn, steps, who
@@ -72,7 +69,7 @@ def scheduled(tmp_path: Path, text: str, *, at: float | None = None, **asked) ->
 
 
 def stored(at: float | None = None, **fields) -> dict:
-    """A kept job with one delegate step, for what concerns its record and its process alone."""
+    """A kept job with one agent task step, for what concerns its record and its process alone."""
     now = time.time()
     job = {"name": "kept", "at": now + 3600 if at is None else at, "latest": now + 7200, "max_hours": 1.0, "created": now,
            "steps": [], "by": {"who": "user tester pid 1", "board": "", "agent": "", "cwd": "/"}, "code": {}, "pins": {},
@@ -135,23 +132,23 @@ def test_a_marked_process_in_no_session_and_a_caller_the_node_cannot_read_are_re
 
 @pytest.mark.parametrize("line", [
     "rm -rf /tmp/x", "sh -c 'echo hi'", "queue other.queue", "stop", "forget night", "bench", "bench python -c 1",
-    "delegate --task x", "delegate --model m", "delegate --model --task --task x", "delegate --model m --task x --permissions yolo",
-    "delegate --model m --task x --in-place", "remove-model /etc/passwd", "remove-model hf:a/b/../c.gguf",
+    "agent-task --task x", "agent-task --model m", "agent-task --model --task --task x", "agent-task --model m --task x --permissions yolo",
+    "agent-task --model m --task x --in-place", "remove-model /etc/passwd", "remove-model hf:a/b/../c.gguf",
     "remove-model hf:a/b/c.gguf hf:a/b/d.gguf"])
 def test_a_line_that_is_not_one_of_the_three_kinds_is_refused_with_its_line_number(tmp_path, line):
     with pytest.raises(joblines.LineError, match="line 2"):
         steps.parse(f"# a night\n{line}\n", base=tmp_path)
 
 
-def test_a_job_file_reads_variables_smoke_and_then_delegates_and_removals(tmp_path):
+def test_a_job_file_reads_variables_smoke_and_then_agent_tasks_and_removals(tmp_path):
     (tmp_path / "task.md").write_text("say what the tests check", encoding="utf-8")
     found = steps.parse("set S=qwen3.8-27b\nsmoke: quants build-tool\nthen: bench quants report --set ${S}\n"
-                        "delegate --model one --model two --task-file task.md --hours 1\n"
+                        "agent-task --model one --model two --task-file task.md --hours 1\n"
                         "remove-model hf:owner/repo/BF16/m-00001-of-00002.gguf\n", base=tmp_path)
-    assert [(step["kind"], step["role"]) for step in found] == [("bench", "smoke"), ("bench", "then"), ("delegate", "step"),
+    assert [(step["kind"], step["role"]) for step in found] == [("bench", "smoke"), ("bench", "then"), ("agent-task", "step"),
                                                                  ("remove-model", "step")]
     assert found[1]["argv"] == ["quants", "report", "--set", "qwen3.8-27b"]
-    assert found[2]["delegate"]["models"] == ["one", "two"] and found[2]["delegate"]["task"] == "say what the tests check"
+    assert found[2]["agent-task"]["models"] == ["one", "two"] and found[2]["agent-task"]["task"] == "say what the tests check"
     assert found[3]["ref"] == "hf:owner/repo/BF16/m-00001-of-00002.gguf"
 
 
@@ -233,7 +230,7 @@ def test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_
 
 def test_a_latest_start_that_has_passed_schedules_nothing(tmp_path):
     with pytest.raises(ValueError, match="has passed"):
-        cli.add_job(job_file(tmp_path, "delegate --model m --task x\n"), cli.Asked(time.time() - 120, time.time() - 60),
+        cli.add_job(job_file(tmp_path, "agent-task --model m --task x\n"), cli.Asked(time.time() - 120, time.time() - 60),
                     identity=ME, cwd=tmp_path, begin=lambda _job: None)
     assert record.jobs() == []
 
@@ -243,17 +240,17 @@ def test_the_notice_goes_to_the_session_that_scheduled_it(tmp_path, monkeypatch)
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", "claude-helper")
     sessions = [{"board": "b1", "name": "claude-lead", "parent": "", "harness": "claude-code"},
                 {"board": "b1", "name": "claude-helper", "parent": "claude-lead", "harness": "claude-code"}]
-    job = cli.add_job(job_file(tmp_path, "delegate --model m --task x\n"), cli.Asked(time.time() + 60, time.time() + 120),
+    job = cli.add_job(job_file(tmp_path, "agent-task --model m --task x\n"), cli.Asked(time.time() + 60, time.time() + 120),
                       identity={"who": "agent", "sessions": sessions}, cwd=tmp_path, begin=lambda _job: None)
     assert (job["by"]["board"], job["by"]["agent"]) == ("b1", "claude-helper")
 
 
-def test_a_gate_held_back_from_agents_refuses_an_agent_the_delegate_it_would_start_later(tmp_path, monkeypatch):
+def test_a_gate_held_back_from_agents_refuses_an_agent_the_agent_task_it_would_start_later(tmp_path, monkeypatch):
     for name in (*caller.AGENT_MARKERS, authority.FLOOR_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(caller, "confined", lambda: False)
     authority.set_state(["isolation.grant"], authority.PERSON, by="claude-lead")
-    file = job_file(tmp_path, f"delegate --model m --task x --project {tmp_path}\n")
+    file = job_file(tmp_path, f"agent-task --model m --task x --project {tmp_path}\n")
     asked = cli.Asked(time.time() + 60, time.time() + 120)
     agent = {"who": "agent", "sessions": [{"board": "b1", "name": "claude-lead", "parent": "", "harness": "claude-code"}]}
     with pytest.raises(caller.AgentRefused, match="held back from agents"):
@@ -262,21 +259,21 @@ def test_a_gate_held_back_from_agents_refuses_an_agent_the_delegate_it_would_sta
     assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
 
 
-def test_a_gate_held_back_after_scheduling_stops_the_next_delegate_run_of_an_agents_job(tmp_path, monkeypatch):
+def test_a_gate_held_back_after_scheduling_stops_the_next_agent_task_run_of_an_agents_job(tmp_path, monkeypatch):
     for name in (*caller.AGENT_MARKERS, authority.FLOOR_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(caller, "confined", lambda: False)
     agent = {"who": "agent", "sessions": [{"board": "b1", "name": "claude-lead", "parent": "", "harness": "claude-code"}]}
     asked = cli.Asked(time.time() + 60, time.time() + 120, every=3600.0)
-    made = cli.add_job(job_file(tmp_path, f"delegate --model m --task x --project {tmp_path}\n"), asked, identity=agent,
+    made = cli.add_job(job_file(tmp_path, f"agent-task --model m --task x --project {tmp_path}\n"), asked, identity=agent,
                        cwd=tmp_path, begin=lambda _job: None)
-    started: list[str] = []  # PLUMBING: stands where a delegate would be started, so none is
-    monkeypatch.setattr(execute, "_one_delegate", lambda *words: started.append(words[2]) or ("ok", "ran"))
+    started: list[str] = []  # PLUMBING: stands where an agent task would be started, so none is
+    monkeypatch.setattr(execute, "_one_agent_task", lambda *words: started.append(words[2]) or ("ok", "ran"))
     run = execute.Run(made, None, lambda: "")
-    assert execute.delegate(run, made["steps"][0]) == ("ok", "ran")
+    assert execute.agent_task(run, made["steps"][0]) == ("ok", "ran")
     authority.set_state(["isolation.grant"], authority.PERSON, by="claude-lead")
     with pytest.raises(caller.AgentRefused, match="held back from agents"):
-        execute.delegate(run, made["steps"][0])
+        execute.agent_task(run, made["steps"][0])
     assert started == ["m"]
 
 
@@ -368,53 +365,16 @@ def test_a_jobs_process_keeps_where_the_account_and_models_are_and_nothing_of_wh
                     "PYTHONUNBUFFERED": "1"}
 
 
-def test_the_daemon_looks_after_jobs_while_it_serves_and_stops_when_it_ends(tmp_path, monkeypatch):
-    """`DaemonRuntime.loop` itself, with its listener and its security scanner as stand-ins: no port is opened."""
-    looking, seen = threading.Event(), []
-
-    def scheduler(stop: threading.Event) -> None:
-        seen.append(stop)
-        looking.set()
-
-    class Listener:
-        def serve_forever(self):
-            assert looking.wait(10) and not seen[0].is_set()
-
-        def server_close(self):
-            pass
-
-    class Held:
-        def stop(self):
-            pass
-
-        close = stop
-
-    monkeypatch.setattr(daemon.guarded, "start", lambda *_args: Held())
-    served = object.__new__(daemon.DaemonRuntime)
-    served.root, served.interface, served.httpd, served.control = tmp_path, None, Listener(), Held()
-    served.scheduler, served._shutdown_jobs = scheduler, lambda: None
-    served.loop()
-    assert seen and seen[0].is_set()
-
-
-def test_the_daemon_command_hands_the_daemon_what_keeps_the_jobs(monkeypatch):
-    given: dict = {}
-    monkeypatch.setattr(daemon, "run", lambda argv, **kept: given.update(kept) or 0)
-    monkeypatch.setattr(daemon_command.runtime, "forward", lambda *_args: False)
-    assert daemon_command.main([]) == 0 and given["scheduler"] is spawn.keep
-
-
-def test_keeping_jobs_looks_at_once_and_goes_on_after_a_failure_until_it_is_told_to_stop(monkeypatch):
-    stop, looked = threading.Event(), []
+def test_keeping_jobs_looks_at_once_and_goes_on_after_a_failure(monkeypatch):
+    looked = []
 
     def ensure():
         looked.append(1)
         if len(looked) == 1:
             raise OSError("the state could not be read")
-        stop.set()
 
     monkeypatch.setattr(spawn, "ensure", ensure)
-    spawn.keep(stop, every=0.01)
+    spawn.keep(every=0.01, rounds=2).join(10)
     assert len(looked) == 2
 
 
@@ -444,7 +404,7 @@ def test_a_job_no_process_takes_is_not_reported_as_scheduled(tmp_path, monkeypat
     monkeypatch.setattr(spawn, "start", started.append)
     monkeypatch.setattr(spawn, "HELD_WAIT_S", 0.3, raising=False)
     with pytest.raises(ValueError, match="no process took it"):
-        cli.add_job(job_file(tmp_path, "delegate --model m --task x\n"), cli.Asked(time.time() + 600, time.time() + 1200),
+        cli.add_job(job_file(tmp_path, "agent-task --model m --task x\n"), cli.Asked(time.time() + 600, time.time() + 1200),
                     identity=ME, cwd=tmp_path)
     [job] = record.jobs()
     assert started == [job["id"]] and job["state"] == "failed" and "no process took it" in job["why"]
@@ -489,7 +449,7 @@ def test_a_jobs_steps_and_process_use_the_environment_it_was_scheduled_in(tmp_pa
     monkeypatch.setenv("HF_HUB_CACHE", cache)
     monkeypatch.setenv("PATH", os.pathsep.join(["/usr/sbin", "/usr/bin"]))
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", "a-session-token")
-    job = scheduled(tmp_path, "delegate --model m --task x\n")
+    job = scheduled(tmp_path, "agent-task --model m --task x\n")
     assert "a-session-token" not in json.dumps(record.load(job["id"]))
     monkeypatch.delenv("HF_HUB_CACHE")
     monkeypatch.setenv("CLAUDECODE", "1")
@@ -581,7 +541,7 @@ def test_adding_a_job_names_what_holds_the_device_now(tmp_path, monkeypatch, cap
                                        "loading": False, "ours": True}]}
     monkeypatch.setattr(broker_wire, "status", lambda **_kept: held)
     monkeypatch.chdir(tmp_path)
-    file = job_file(tmp_path, "delegate --model m --task x\n")
+    file = job_file(tmp_path, "agent-task --model m --task x\n")
     assert cli.main(["add", str(file), "--at", "+30m", "--dry-run"]) == 0
     said = capsys.readouterr().out
     assert "blocking now" in said and "port 8080" in said and "pid 4242" in said
@@ -606,28 +566,28 @@ def test_a_computer_without_autostart_is_told_what_a_restart_does_to_a_waiting_j
     assert "Autostart is enabled" in cli.autostart_note("current") and "awake" in cli.autostart_note("current")
 
 
-def test_a_delegate_step_passes_words_the_delegate_command_takes_and_reads_the_name_it_prints(capsys):
+def test_an_agent_task_step_passes_words_the_agent_command_takes_and_reads_the_name_it_prints(capsys):
     asked = {"task": "--edit is data here", "project": "/tmp", "edit": True, "kind": "edit", "max_turns": 3, "no_review": True}
     words = execute.start_words(asked, "Some-Model-Q4.gguf", "night-1")
-    args = delegate.COMMANDS.parser().parse_args(words)
+    args = agent_tasks.COMMANDS.parser().parse_args(words)
     assert (args.task, args.model, args.name, args.edit, args.permissions, args.in_place) == (
         "--edit is data here", "Some-Model-Q4.gguf", "night-1", True, "", False)
-    rec = delegate_store.Delegate("claude-5e11ed", "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf",
-                                  review_rounds=0)
-    delegate._announce(rec, 4321, "")
+    rec = agent_task_store.AgentTask("claude-5e11ed", "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf",
+                                     review_rounds=0)
+    agent_tasks._announce(rec, 4321)
     found = execute.STARTED.search(capsys.readouterr().out)
     assert found and (found[1] or found[2]) == "claude-5e11ed"
-    assert "done" not in delegate_record.LIVE
+    assert "done" not in agent_task_record.LIVE
 
 
 # -- recurring jobs -------------------------------------------------------------------------
 
-DELEGATE = "delegate --model m --task x\n"
+AGENT_TASK = "agent-task --model m --task x\n"
 
 
 def repeated(tmp_path: Path, name: str, every: float, *, window: float = 0.0, begin=lambda _job: None) -> str:
     at = time.time() + 60
-    return cli.add_job(job_file(tmp_path, DELEGATE), cli.Asked(at, at + (window or every), name=name, every=every),
+    return cli.add_job(job_file(tmp_path, AGENT_TASK), cli.Asked(at, at + (window or every), name=name, every=every),
                        identity=ME, cwd=tmp_path, begin=begin)["id"]
 
 
@@ -636,7 +596,7 @@ def test_a_recurring_job_may_start_until_the_next_is_due_and_says_how_often_it_r
     monkeypatch.setattr(spawn, "taken", lambda _job, **_asked: True)
     monkeypatch.setattr(spawn, "ensure", lambda **_asked: [])
     monkeypatch.chdir(tmp_path)
-    file = job_file(tmp_path, DELEGATE)
+    file = job_file(tmp_path, AGENT_TASK)
     assert cli.main(["add", str(file), "--at", "+30m", "--every", "2h"]) == 0
     [kept] = record.jobs()
     assert kept["every"] == 7200 and kept["latest"] - kept["at"] == pytest.approx(7200)
@@ -654,7 +614,7 @@ def test_a_period_a_job_cannot_keep_is_refused(tmp_path, every, window, why):
 
 
 def test_adding_a_recurring_job_again_replaces_the_one_of_that_name(tmp_path):
-    once = scheduled(tmp_path, DELEGATE, name="sweep")["id"]
+    once = scheduled(tmp_path, AGENT_TASK, name="sweep")["id"]
     first, other = repeated(tmp_path, "sweep", 7200), repeated(tmp_path, "upkeep", 7200)
     second = repeated(tmp_path, "sweep", 14400)
     states = {one["id"]: one["state"] for one in record.jobs()}
@@ -679,14 +639,14 @@ SESSION = {"board": "b1", "name": "claude-lead", "parent": "", "harness": "claud
 
 
 @pytest.fixture
-def delegated(monkeypatch):
+def asked_as_agent(monkeypatch):
     """A process with no marker and no confinement, where the gates stand as they do by default."""
     for name in (*caller.AGENT_MARKERS, authority.FLOOR_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(caller, "confined", lambda: False)
 
 
-def test_a_bench_step_of_an_agents_job_runs_as_an_agents_and_a_persons_as_a_persons(delegated):
+def test_a_bench_step_of_an_agents_job_runs_as_an_agents_and_a_persons_as_a_persons(asked_as_agent):
     def marked(sessions: list) -> bool:
         job = {"id": "s-20261128-0a0b0c0d", "by": {"sessions": sessions}, "code": {"python": sys.executable}, "pins": {}}
         seen: dict = {}
@@ -698,41 +658,41 @@ def test_a_bench_step_of_an_agents_job_runs_as_an_agents_and_a_persons_as_a_pers
     assert marked([SESSION]) and not marked([])
 
 
-def test_an_agents_job_takes_no_delegate_model_from_a_publisher_an_agent_may_not_use(tmp_path, delegated):
-    file = job_file(tmp_path, "delegate --model hf:somebody-else/repo/x.gguf --task x\n")
+def test_an_agents_job_takes_no_agent_task_model_from_a_publisher_an_agent_may_not_use(tmp_path, asked_as_agent):
+    file = job_file(tmp_path, "agent-task --model hf:somebody-else/repo/x.gguf --task x\n")
     asked = cli.Asked(time.time() + 60, time.time() + 120)
     agent = {"who": "agent", "sessions": [SESSION]}
     with pytest.raises(caller.AgentRefused, match="somebody-else"):
         cli.add_job(file, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)
     assert record.jobs() == []
     assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
-    known = job_file(tmp_path, "delegate --model hf:unsloth/repo/x.gguf --task x\n")
+    known = job_file(tmp_path, "agent-task --model hf:unsloth/repo/x.gguf --task x\n")
     assert cli.add_job(known, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
 
 
-def a_delegate_step(tmp_path, stop) -> tuple:
-    made = scheduled(tmp_path, DELEGATE)
+def an_agent_task_step(tmp_path, stop) -> tuple:
+    made = scheduled(tmp_path, AGENT_TASK)
     log = (record.folder(made["id"]) / "log").open("ab", buffering=0)
     return execute.Run(made, log, stop, look_s=0.05), made["steps"][0]
 
 
 @pytest.mark.parametrize("how", ["cancelled", "told to stop"])
-def test_a_delegate_step_that_must_end_stops_its_delegate(tmp_path, delegate_command, how):
+def test_an_agent_task_step_that_must_end_stops_its_agent_task(tmp_path, agent_task_command, how):
     def stop() -> str:
         if how == "told to stop":
             raise SystemExit(143)
         return "cancelled by user tester"
 
-    run, step = a_delegate_step(tmp_path, stop)
+    run, step = an_agent_task_step(tmp_path, stop)
     named: list[str] = []
-    run.delegating = named.append
+    run.awaiting = named.append
     if how == "cancelled":
-        state, why = execute.delegate(run, step)
+        state, why = execute.agent_task(run, step)
         assert state == "failed" and "cancelled by user tester" in why
     else:
         with pytest.raises(SystemExit):
-            execute.delegate(run, step)
-    assert delegate_command.exists(), "the delegate was told to stop and the telling ran to its end"
+            execute.agent_task(run, step)
+    assert agent_task_command.exists(), "the agent task was told to stop and the telling ran to its end"
     assert named == ["plumb-1", ""]
 
 
@@ -740,7 +700,7 @@ def test_a_job_that_repeats_replaces_only_the_one_added_from_the_same_folder(tmp
     def add(where: Path) -> str:
         where.mkdir(exist_ok=True)
         at = time.time() + 60
-        return cli.add_job(job_file(where, DELEGATE), cli.Asked(at, at + 60, name="nightly", every=3600.0), identity=ME,
+        return cli.add_job(job_file(where, AGENT_TASK), cli.Asked(at, at + 60, name="nightly", every=3600.0), identity=ME,
                            cwd=where, begin=lambda _job: None)["id"]
 
     alpha, beta = add(tmp_path / "alpha"), add(tmp_path / "beta")

@@ -33,7 +33,7 @@ from poolhouse.schedule import check, code, device, runner, spawn, steps, who
 __all__ = ["Asked", "add_job", "autostart_note", "main", "moment", "span"]
 
 COMMANDS = Group("poolhouse schedule",
-                 "Poolhouse's own commands run later: a bench queue, a comparison of delegates, a model removal, once the device "
+                 "Poolhouse's own commands run later: a bench queue, a comparison of agent tasks, a model removal, once the device "
                  "is free.", errors=(ValueError, OSError, PermissionError, RuntimeError))
 main = COMMANDS.run
 WINDOW = "1h"
@@ -193,7 +193,7 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
         raise ValueError("--max-hours is more than 0 and at most 168")
     _check_period(asked)
     found = steps.parse(file.read_text(encoding="utf-8"), base=here)
-    who.delegate_gates(found, identity.get("sessions") or [])
+    who.agent_task_gates(found, identity.get("sessions") or [])
     board, agent = _told(identity, asked.notify, here)
     job = {"name": asked.name or file.stem, "at": asked.at, "latest": asked.latest, "every": asked.every,
            "max_hours": asked.max_hours,
@@ -219,7 +219,7 @@ def _listed(job: Mapping[str, Any]) -> None:
 
 
 @COMMANDS.command("add", help="schedule the job a file describes", options=[
-    flag("file", help="the job file: bench queue lines, `delegate` and `remove-model` lines"),
+    flag("file", help="the job file: bench queue lines, `agent task` and `remove-model` lines"),
     flag("--at", required=True, help="when it may start: 2026-11-28 23:07, 23:07, +30m or now"),
     flag("--window", default="", help=f"how long after its time it may still start (default: {WINDOW}, or --every)"),
     flag("--every", default="", metavar="SPAN", help="run again this often (90m, 24h) until cancelled; replaces the one of its name added from this folder"),

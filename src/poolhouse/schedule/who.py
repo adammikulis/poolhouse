@@ -4,7 +4,7 @@ A stored job runs later with the account's own reach, so making one is how a pro
 decision is made at once from what the operating system and the node say of the caller, never from what the caller says:
 
 * a process under any sandbox is refused, one that only denies a few things too: its job would run without it;
-* what an unattended agent's runner started (a delegate, a board's local agent) is refused;
+* what an unattended agent's runner started (an agent task, a board's local agent) is refused;
 * the node reads the caller's process tree: an agent it places in a session passes, a lead or a helper; so does a terminal
   outside every agent; a process marked as an agent's that it places in no session, and a caller it cannot read, are refused.
 
@@ -24,11 +24,11 @@ from poolhouse.hub import admission, publishers, remote
 from poolhouse.isolation import ancestry
 from poolhouse.sandbox import confinement
 
-__all__ = ["admit", "delegate_gates", "refused_here"]
+__all__ = ["admit", "agent_task_gates", "refused_here"]
 
 SANDBOXED = ("Refused: this process runs in a sandbox, and a scheduled job runs later outside it. Schedule it from a session that "
              "is not sandboxed, or from a terminal.")
-UNATTENDED = ("Refused: an agent that runs with nobody at it (a delegate, or a local agent of a board), and whatever it starts, "
+UNATTENDED = ("Refused: an agent that runs with nobody at it (an agent task, or a local agent of a board), and whatever it starts, "
               "schedules nothing.")
 UNPLACED = "Refused: this process is marked as an agent's and the node finds no session above it, so it schedules nothing."
 
@@ -53,22 +53,22 @@ def refused_here() -> str:
     return UNATTENDED if ancestry.unattended() else ""
 
 
-def delegate_gates(found: Sequence[Mapping[str, Any]], sessions: Sequence[object]) -> None:
-    """The gates a delegate's start passes, decided for whoever scheduled it (``sessions``, empty for a person): the job's own
+def agent_task_gates(found: Sequence[Mapping[str, Any]], sessions: Sequence[object]) -> None:
+    """The gates an agent task's start passes, decided for whoever scheduled it (``sessions``, empty for a person): the job's own
     process starts it outside every agent, so a gate held back from agents, and a publisher an agent takes no model from, are
     asked of the agent when the job is made and again before each run, `AgentRefused` at once."""
     attested = "an agent's session is above it" if sessions else ""
     for step in found:
-        if step["kind"] != "delegate":
+        if step["kind"] != "agent-task":
             continue
-        authority.require("workspace.agents", "schedule a delegate run", attested=attested)
-        asked = step["delegate"]
+        authority.require("workspace.agents", "schedule an agent task run", attested=attested)
+        asked = step["agent-task"]
         for model in asked["models"] if sessions else ():
             if model.startswith("hf:") and not (publishers.trusted(repo := remote.parse(model).repo) or admission.allowed(repo)):
-                raise _refuse("scheduling a delegate run", f"Refused: {model} is from {repo}, whose publisher an agent takes no "
+                raise _refuse("scheduling an agent task run", f"Refused: {model} is from {repo}, whose publisher an agent takes no "
                                                            f"model from on its own, now or later.")
         if asked["project"] or asked["edit"]:
-            authority.require("isolation.grant", "schedule a delegate on a project", attested=attested,
+            authority.require("isolation.grant", "schedule an agent task on a project", attested=attested,
                               scope=authority.Scope(project=asked["project"]))
 
 

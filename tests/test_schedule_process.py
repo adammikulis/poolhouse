@@ -43,7 +43,7 @@ def test_a_process_in_a_real_sandbox_is_refused_and_one_outside_is_not(profile):
 @pytest.mark.skipif(sys.platform != "darwin", reason="Seatbelt is macOS's sandbox")
 def test_the_command_in_a_real_sandbox_adds_nothing(tmp_path):
     file = tmp_path / "night.queue"
-    file.write_text("delegate --model m --task x\n", encoding="utf-8")
+    file.write_text("agent-task --model m --task x\n", encoding="utf-8")
     # pytest is imported first so the child counts as a test run: its refusal is audited in this test's state, not the account's
     words = ["schedule", "add", str(file), "--at", "+30m"]
     said = python("-c", f"import pytest, sys; from poolhouse.cli import main; sys.exit(main({words!r}))",
@@ -103,7 +103,7 @@ def test_a_jobs_own_process_holds_it_outlives_no_parent_and_ends_it_when_cancell
 
 def test_adding_a_job_returns_only_once_its_own_process_holds_it(started, tmp_path):
     file = tmp_path / "night.queue"
-    file.write_text("delegate --model m --task x\n", encoding="utf-8")
+    file.write_text("agent-task --model m --task x\n", encoding="utf-8")
     now = time.time()
     job = cli.add_job(file, cli.Asked(now + 3600, now + 7200), identity={"who": "user tester", "sessions": []},
                       cwd=tmp_path)["id"]

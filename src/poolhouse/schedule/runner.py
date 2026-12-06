@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from poolhouse import caller, delegate_record, runtime, schedule_record as record
+from poolhouse import agent_task_record, caller, runtime, schedule_record as record
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.log import say, warn
 from poolhouse.schedule import execute, notice, spawn, who
@@ -45,7 +45,7 @@ RUNS = 20
 """How many past runs of a job that repeats are kept."""
 LOG_MOST = 8 * 1024 * 1024
 """Past this size the log of a job that repeats keeps only its newer half."""
-STEPS = {"bench": execute.bench, "delegate": execute.delegate, "remove-model": execute.remove}
+STEPS = {"bench": execute.bench, "agent-task": execute.agent_task, "remove-model": execute.remove}
 Change = Callable[[dict[str, Any]], object]
 
 
@@ -247,11 +247,11 @@ class Runner:
         held = {"pid": pid, "started": started_at(pid)} if pid else None
         self.keep(lambda job: job.update(child=held))
 
-    def _delegating(self, name: str) -> None:
-        self.keep(lambda job: job.update(delegating=name))
+    def _awaiting(self, name: str) -> None:
+        self.keep(lambda job: job.update(awaiting=name))
 
     def _step_run(self, job: dict[str, Any]) -> execute.Run:
-        return execute.Run(job, self._log, self._stop, self._child, self.world.look_s, self._delegating)
+        return execute.Run(job, self._log, self._stop, self._child, self.world.look_s, self._awaiting)
 
     def _device_again(self) -> str:
         """Hold the device for the next bench step, waiting for it should it have been lost; why it could not be held."""
@@ -296,7 +296,7 @@ class Runner:
                 began = self.world.clock()
                 state, why = self._one(run, step)
                 more: dict[str, Any] = {}
-                if state == "ok" and step["kind"] == "delegate":
+                if state == "ok" and step["kind"] == "agent-task":
                     proven = True
                 elif state == "ok" and step.get("measures"):
                     lack = execute.unusable(run, step)
@@ -325,7 +325,7 @@ class Runner:
             if why := self._device_again():
                 return "failed", why
         else:
-            self.device.give_back()   # a delegate leases its own model, and a removal needs no device
+            self.device.give_back()   # an agent task leases its own model, and a removal needs no device
         try:
             return STEPS[step["kind"]](run, step)
         except (OSError, ValueError, RuntimeError) as why:
@@ -334,17 +334,17 @@ class Runner:
     def _interrupted(self, job: dict[str, Any]) -> str:
         """End a job whose earlier process is gone. A step it left running is waited for, never ended, unless cancelled or past the
         job's time: its result is not known either way."""
-        child, name = job.get("child") or {}, str(job.get("delegating") or "")
+        child, name = job.get("child") or {}, str(job.get("awaiting") or "")
         while True:
             alive = bool(child.get("pid") and child.get("started")
                          and pid_alive(child["pid"], child["started"], tolerance=1.0))
-            if not alive and not (name and delegate_record.state_of(name)[0] in delegate_record.LIVE):
+            if not alive and not (name and agent_task_record.state_of(name)[0] in agent_task_record.LIVE):
                 break
             if self._stop():
                 if alive:
                     kill_process_tree(child["pid"], grace_s=60.0)
                 if name:
-                    execute.stop_delegate(self._step_run(job), name)
+                    execute.stop_agent_task(self._step_run(job), name)
                 break
             self._checked("a step an earlier process of this job started is still running")
             self.world.sleep(POLL_S)

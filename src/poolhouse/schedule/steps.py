@@ -4,7 +4,7 @@ A job file has the lines of a bench queue (`poolhouse.joblines`): one command ea
 (expanded when the job is scheduled), and ``smoke:`` whose failure skips the ``then:`` under it. A line is
 
     [bench] SUBCOMMAND ...                    one ``python -m poolhouse.bench`` measurement or report
-    delegate --model M --model N --task T     the same task to each model's delegate, one after the other
+    agent-task --model M --model N --task T     the same task to each model's agent task, one after the other
     remove-model hf:owner/repo/file.gguf      ``poolhouse-models remove``, run only when every step before it passed
 
 A bench line of a queue file works unchanged. One that names a program or code to run, or that would leave the job's process, is
@@ -40,7 +40,7 @@ INPUTS = ("config", "corpus", "items", "model", "serve", "draft", "questions", "
 REF = re.compile(r"hf:[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)*\.gguf")
 MODEL = re.compile(r"[A-Za-z0-9/~][^\x00-\x1f]*")
 WORDS = 6
-DELEGATE_HOURS = 4.0
+AGENT_TASK_HOURS = 4.0
 
 
 class _Quiet(argparse.ArgumentParser):
@@ -48,8 +48,8 @@ class _Quiet(argparse.ArgumentParser):
         raise joblines.LineError(message)
 
 
-def _delegate_parser() -> argparse.ArgumentParser:
-    ap = _Quiet(prog="delegate", add_help=False, allow_abbrev=False)
+def _agent_task_parser() -> argparse.ArgumentParser:
+    ap = _Quiet(prog="agent-task", add_help=False, allow_abbrev=False)
     ap.add_argument("--model", action="append", required=True)
     ap.add_argument("--task", default="")
     ap.add_argument("--task-file", default="")
@@ -59,15 +59,15 @@ def _delegate_parser() -> argparse.ArgumentParser:
     ap.add_argument("--name", default="scheduled")
     ap.add_argument("--max-turns", type=int, default=0)
     ap.add_argument("--no-review", action="store_true")
-    ap.add_argument("--hours", type=float, default=DELEGATE_HOURS)
+    ap.add_argument("--hours", type=float, default=AGENT_TASK_HOURS)
     return ap
 
 
-def _delegate(argv: list[str], base: Path) -> dict[str, Any]:
+def _agent_task(argv: list[str], base: Path) -> dict[str, Any]:
     with contextlib.redirect_stderr(io.StringIO()):
-        args = _delegate_parser().parse_args(argv)
+        args = _agent_task_parser().parse_args(argv)
     if bool(args.task) == bool(args.task_file):
-        raise joblines.LineError("a delegate step has one task: --task TEXT or --task-file FILE")
+        raise joblines.LineError("an agent task step has one task: --task TEXT or --task-file FILE")
     task = args.task
     if args.task_file:
         found = expand(args.task_file)
@@ -76,7 +76,7 @@ def _delegate(argv: list[str], base: Path) -> dict[str, Any]:
         except (OSError, UnicodeDecodeError) as why:
             raise joblines.LineError(f"the task file {args.task_file} cannot be read: {why}") from why
     if not task.strip():
-        raise joblines.LineError("the delegate's task is empty")
+        raise joblines.LineError("the agent task's task is empty")
     if bad := [model for model in args.model if not MODEL.fullmatch(model)]:
         raise joblines.LineError(f"{bad[0]!r} is not a model's name or file")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", args.name) or (args.kind and not re.fullmatch(r"[a-z-]{1,30}", args.kind)):
@@ -100,7 +100,7 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for line in joblines.read_lines(text):
         kind, argv = "bench", line.argv
-        if argv[0] in ("delegate", "remove-model"):
+        if argv[0] in ("agent-task", "remove-model"):
             kind, argv = argv[0], argv[1:]
         elif argv[0] == "bench":
             argv = argv[1:]
@@ -110,11 +110,11 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
         try:
             if kind == "bench":
                 if not argv or argv[0] not in BENCH:
-                    raise joblines.LineError(f"a job runs {', '.join(BENCH)} of the bench, `delegate` and `remove-model`, "
+                    raise joblines.LineError(f"a job runs {', '.join(BENCH)} of the bench, `agent task` and `remove-model`, "
                                              f"and nothing else: not {' '.join(line.argv[:2])!r}")
                 step["argv"] = argv
-            elif kind == "delegate":
-                step["delegate"] = _delegate(argv, base)
+            elif kind == "agent-task":
+                step["agent-task"] = _agent_task(argv, base)
             else:
                 if len(argv) != 1 or not REF.fullmatch(argv[0]) or ".." in argv[0]:
                     raise joblines.LineError("remove-model takes one hf:owner/repo/file.gguf")

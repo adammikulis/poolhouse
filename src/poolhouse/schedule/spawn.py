@@ -188,12 +188,19 @@ def ensure(*, begin: Callable[[str], None] | None = None, now: float | None = No
     return started
 
 
-def keep(stop: threading.Event, every: float = KEEP_S) -> None:
-    """`ensure` now and every ``every`` seconds until ``stop`` is set: what the daemon runs."""
-    while True:
-        try:
-            ensure()
-        except (OSError, ValueError, RuntimeError) as why:
-            warn(f"scheduled jobs could not be looked after: {why}")
-        if stop.wait(every):
-            return
+def keep(every: float = KEEP_S, rounds: int = 0) -> threading.Thread:
+    """Start, from the device's own long-lived host, a thread that runs `ensure` now and every ``every`` seconds (``rounds`` times,
+    or for as long as the host runs when 0): a job whose process is gone, as after a restart, is started again with no session open."""
+    def loop() -> None:
+        seen = 0
+        while not rounds or seen < rounds:
+            seen += 1
+            try:
+                ensure()
+            except (OSError, ValueError, RuntimeError) as why:
+                warn(f"scheduled jobs could not be looked after: {why}")
+            time.sleep(every)
+
+    thread = threading.Thread(target=loop, daemon=True, name="scheduled-jobs")
+    thread.start()
+    return thread
