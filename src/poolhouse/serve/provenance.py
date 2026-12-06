@@ -11,6 +11,7 @@ from typing import Any
 
 import psutil
 
+from poolhouse import caller
 from poolhouse.sentinel.redaction import MASK, redact, redact_value
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "NO_REASON",
     "asked",
     "describe",
+    "identity",
     "lines",
     "observe",
     "program",
@@ -45,6 +47,17 @@ def program() -> str:
     if spec is not None and spec.name:
         return spec.name.removesuffix(".__main__")
     return Path(sys.argv[0]).name if sys.argv and sys.argv[0] else ""
+
+
+def identity() -> str:
+    """Whom this process works for when its environment says so: the workspace agent's name, else the harness session it runs in
+    (``session <id>``), else empty. Every process an agent session starts, its own commands and the tasks it hands work to, says
+    the same, whatever worktree it works in and whatever program it runs: that is what makes a lease the caller's own."""
+    named = os.environ.get(ENV_AGENT)
+    if named:
+        return _line(named)
+    session = next((os.environ[each] for each in caller.SESSION_VARS if os.environ.get(each)), "")
+    return _line(f"session {session}") if session else ""
 
 
 def told(reason: str) -> None:
@@ -119,7 +132,7 @@ def asked(reason: str = "", requester: str = "") -> dict[str, Any]:
     name, said = program(), os.environ.get(ENV_FOR, "")
     why = f"{said} ({reason})" if said and reason and said != reason else reason or said
     return {"reason": _line(why),
-            "requester": _line(requester or os.environ.get(ENV_AGENT) or name),
+            "requester": _line(requester) or identity() or _line(name),
             "program": _line(name), "origin": describe(os.getpid())}
 
 
