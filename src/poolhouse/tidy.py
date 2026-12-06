@@ -99,9 +99,9 @@ def fetch(root: Path) -> str:
     return "" if not done.returncode else f"kept what was merged since the last fetch: {done.stderr.strip()[-200:]}"
 
 
-def _just_made(root: Path, name: str, now: float) -> bool:
-    """Whether the branch was made less than a day ago and has no history beyond its creation."""
-    stamps = git(root, "reflog", "show", "--format=%ct", f"refs/heads/{name}").split()
+def _just_made(root: Path, ref: str, now: float) -> bool:
+    """Whether the branch ``ref`` was made (a remote one: first seen here) less than a day ago and has no history beyond its creation."""
+    stamps = git(root, "reflog", "show", "--format=%ct", ref).split()
     return len(stamps) == 1 and now - float(stamps[0]) < trees.NEW_MIN_AGE_S
 
 
@@ -115,7 +115,7 @@ def _local(root: Path, held: Callable[[str, str], bool], now: float) -> list[str
     lines = []
     for name, sha in _refs(git(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"), "refs/heads/"):
         try:
-            if not held(name, sha) or _just_made(root, name, now):
+            if not held(name, sha) or _just_made(root, f"refs/heads/{name}", now):
                 continue
             branches.delete_local(root, name, sha)
         except RuntimeError as error:
@@ -125,12 +125,13 @@ def _local(root: Path, held: Callable[[str, str], bool], now: float) -> list[str
     return lines
 
 
-def _remote(root: Path, held: Callable[[str, str], bool], open_prs: Callable[[Path | str], set[str]]) -> list[str]:
+def _remote(root: Path, held: Callable[[str, str], bool], empty: Callable[[str, str], bool],
+            open_prs: Callable[[Path | str], set[str]]) -> list[str]:
     try:
         if not _has_origin(root):
             return []
         heads = git(root, "ls-remote", "--heads", branches.REMOTE)
-        found = [(name, sha) for name, sha in _refs(heads, "refs/heads/") if held(name, sha)]
+        found = [(name, sha) for name, sha in _refs(heads, "refs/heads/") if held(name, sha) and not empty(name, sha)]
     except RuntimeError as error:
         return [f"kept the remote branches: {error}"]
     if not found:
@@ -159,7 +160,14 @@ def _branches(root: Path, owned: set[str], probes: Probes, now: float) -> list[s
     def held(name: str, sha: str) -> bool:
         return name not in busy and not branches.protected(name, dev) and not branches.development_holds(root, tip, sha)
 
-    return [*_local(root, held, now), *_remote(root, held, probes.open_prs)]
+    def empty(name: str, sha: str) -> bool:
+        """Whether the remote branch is one somebody just made from development and has not yet put a commit on."""
+        try:
+            return _just_made(root, f"refs/remotes/{branches.REMOTE}/{name}", now) and sha in git(root, "rev-list", "--first-parent", tip).split()
+        except RuntimeError:
+            return True    # when it was first seen cannot be told: it stays
+
+    return [*_local(root, held, now), *_remote(root, held, empty, probes.open_prs)]
 
 
 def run(root: Path | str, probes: Probes | None = None) -> list[str]:

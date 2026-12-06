@@ -184,7 +184,7 @@ def test_remote_branches_stay_when_the_open_pull_requests_cannot_be_listed(proje
     def unknown(_root):
         raise RuntimeError("gh is not signed in")
 
-    said = ran(project, open_prs=unknown)
+    said = ran(project, open_prs=unknown, now=time.time() + LATER * 48)
     assert "fix/merged" in project.remote_branches() and "gh is not signed in" in said
 
 
@@ -211,6 +211,16 @@ def test_a_branch_development_holds_only_as_a_patch_is_kept_and_its_deletion_ref
     assert "picked" in project.branches() and "picked" in project.remote_branches(), said
     head = git(project.root, "rev-parse", "origin/picked")
     assert "development lacks" in branches.remote_refusal(project.root, "picked", head, open_prs=lambda _root: set())
+
+
+def test_a_branch_just_pushed_from_development_with_no_commit_stays_on_origin_and_a_merged_one_goes_at_once(project, stubs):
+    git(project.root, "push", "-q", "origin", f"{DEV}:fix/empty")
+    path = project.landed("merged")
+    git(project.root, "worktree", "remove", str(path))
+    said = ran(project)
+    assert "fix/empty" in project.remote_branches() and "merged" not in project.remote_branches(), said
+    said = ran(project, now=time.time() + LATER * 48)
+    assert "fix/empty" not in project.remote_branches(), said
 
 
 def push_hook(project) -> None:
