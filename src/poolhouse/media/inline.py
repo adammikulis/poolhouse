@@ -6,7 +6,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import re
 import threading
 
 from poolhouse.json_objects import unique_object
@@ -28,7 +27,6 @@ TOOL_CALLS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
 """The parts whose `input` is the arguments of a call: text to a server, never media."""
 SCHEMAS = frozenset({"tools", "tool_choice", "functions", "response_format", "text", "json_schema"})
 """The top-level fields that describe tools and the shape of an answer: a server reads no media from them."""
-BASE64 = re.compile(r"[A-Za-z0-9+/=\s]*")
 DEPTH = 24
 OUTSIDE, HELD, MEDIA = 0, 1, 2
 """Where a value sits: outside any media, under a field of `HOLDERS`, or inside a media part."""
@@ -46,6 +44,25 @@ declare more can take many gigabytes. Chosen, with no measurement."""
 HEAD = 1 << 20
 """How many bytes of a picture are read to find the size it declares."""
 SIZE_REFUSAL = "A picture may have at most 67 million pixels (about 8192 by 8192), and its size must be readable from its first bytes."
+PIXELS_TOTAL = 1 << 28
+"""The most pixels the pictures of one request may declare together (268 million: four of the largest): the sum, not each, is what a server holds
+decoded while it reads the request. Chosen, with no measurement."""
+TOTAL_REFUSAL = "The pictures of one request may have at most 268 million pixels together (four of 8192 by 8192)."
+FORMAT_REFUSAL = "A picture must be a PNG, JPEG, GIF, BMP or WebP: a model server decodes other formats that expand far past their size."
+CONTAINERS = 1 << 20
+"""The most objects and lists (every `{` and `[` of the bytes) one body may hold: reading JSON takes about 200 bytes of memory and a microsecond
+for each, so a body of tiny objects holds the one reader for seconds. Chosen, with no measurement."""
+CROWDED = "The body has more objects and lists than a model request needs."
+SCHEMA_DEPTH = 64
+"""How deep a request is searched for a schema's reference to another place."""
+IMAGES = frozenset({"image_url", "image", "input_image", "image_embeds"})
+"""The fields and part types that carry a picture, whatever the type of bytes inside says."""
+PATHS = frozenset({"path", "file_path"})
+"""Fields no media part has: a place on this computer's disk."""
+LOOSE = ("image", "images", "audio", "audios", "video", "videos")
+"""Fields a model server takes media from outside a typed part: at the top of a request and in a message part with no type."""
+DATA = ("image_data", "audio_data", "multimodal_data")
+"""Fields that hold media wherever a request has them."""
 _JPEG_SIZED = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _READING = threading.BoundedSemaphore(1)
 
@@ -66,6 +83,8 @@ def parsed(body: bytes) -> object:
     def reject(constant: str) -> None:
         raise ValueError(constant)
 
+    if body.count(b"{") + body.count(b"[") > CONTAINERS:
+        raise Refused(CROWDED)
     try:
         return json.loads(body, object_pairs_hook=unique_object, parse_constant=reject)
     except (ValueError, RecursionError):
@@ -81,36 +100,93 @@ def written(value: object) -> bytes:
 
 
 def inline_bytes(request: object) -> int:
-    """How long the media ``request`` carries is; `Refused` when a media part names a place a server would read instead, or nests past `DEPTH`. The
-    fields that describe tools (`SCHEMAS`) and the arguments of a tool call are not read."""
+    """How long the media ``request`` carries is: the one check of a request that carries pictures, sounds, videos or files, for the bridge, the
+    relay, the guests' and the members' requests and the chat. `Refused` when a media part names a place a server would read instead, holds a
+    picture that is not a PNG, JPEG, GIF, BMP or WebP or declares more than `PIXELS` (all of the request's together more than `PIXELS_TOTAL`), when a
+    schema refers to another place, or when it nests past `DEPTH`. The fields that describe tools (`SCHEMAS`) and the arguments of a tool call are
+    not read for media."""
+    tally = [0]
     if not isinstance(request, dict):
-        return _carried(request, "", "", OUTSIDE, 0)
-    return sum(_carried(each, name, name, HELD if name in HOLDERS else OUTSIDE, 1) for name, each in request.items() if name not in SCHEMAS)
+        return _carried(request, "", "", OUTSIDE, 0, tally)
+    _references(request, 0)
+    _unlisted(request)
+    total = sum(_carried(each, name, name, HELD if name in HOLDERS else OUTSIDE, 1, tally) for name, each in request.items() if name not in SCHEMAS)
+    if tally[0] > PIXELS_TOTAL:
+        raise Refused(TOTAL_REFUSAL)
+    return total
 
 
-def _carried(value: object, field: str, owner: str, place: int, depth: int) -> int:
+def _references(value: object, depth: int) -> None:
+    """`Refused` when a schema anywhere in ``value`` refers to another place than itself (a model server might fetch it)."""
+    if depth > SCHEMA_DEPTH:
+        raise Refused(UNREADABLE)
+    if isinstance(value, list):
+        for each in value:
+            _references(each, depth + 1)
+    elif isinstance(value, dict):
+        if isinstance(value.get("$ref"), str) and not value["$ref"].startswith("#"):
+            raise Refused("A schema may refer only to itself.")
+        for each in value.values():
+            _references(each, depth + 1)
+
+
+def _encoded(value: object) -> bool:
+    """Whether ``value`` is the content itself in base64 or a `data:` URL, never a path or a link."""
+    if isinstance(value, dict):
+        value = value.get("data", value.get("url"))
+        if value is None:
+            return True
+    if not isinstance(value, str):
+        return False
+    if value.startswith("data:"):
+        return True
+    if len(value) < 64 or len(value) % 4:
+        return False
+    try:
+        base64.b64decode(value, validate=True)
+    except ValueError:
+        return False
+    return True
+
+
+def _unlisted(request: dict) -> None:
+    """`Refused` for media a model server would take outside a typed part (`LOOSE`) that is not the content itself."""
+    parts = [part for message in request.get("messages") or () if isinstance(message, dict) and isinstance(message.get("content"), list)
+             for part in message["content"]]
+    for held in (request, *(part for part in parts if isinstance(part, dict) and not part.get("type"))):
+        for name in LOOSE + DATA:
+            if name in held and not all(_encoded(row) for row in (held[name] if isinstance(held[name], list) else [held[name]])):
+                raise Refused(REFUSAL)
+
+
+def _carried(value: object, field: str, owner: str, place: int, depth: int, tally: list[int]) -> int:  # noqa: PLR0913 - the value, where it sits, how deep, the pixels so far
     """The media length under ``value``, found in ``field`` of ``owner``; ``place`` says whether a media part (`MEDIA`) or only a field of `HOLDERS`
-    (`HELD`) encloses it."""
+    (`HELD`) encloses it. The pixels the pictures declare are added to ``tally``."""
     if isinstance(value, str):
-        return _text(value, field, owner) if place == MEDIA else 0
+        return _text(value, field, owner, tally) if place == MEDIA else 0
     if not isinstance(value, (dict, list)):
         return 0
     if depth > DEPTH:
         raise Refused(UNREADABLE)
     if isinstance(value, list):
-        return sum(_carried(each, field, owner, place, depth + 1) for each in value)
+        return sum(_carried(each, field, owner, place, depth + 1, tally) for each in value)
     kind = value.get("type")
     starts = isinstance(kind, str) and kind in KINDS   # a tool's schema has a property named `type` whose value is a dict, a list unhashable here
     untyped = place == HELD and not isinstance(kind, str) and not UNTYPED.isdisjoint(value)
     if (starts or untyped or (place == MEDIA and field in KINDS | UNTYPED)) and _held(value):
         raise Refused(REFUSAL)
-    named = kind if starts else "base64" if field == "source" and kind == "base64" else field
+    sourced = field == "source" and kind == "base64"
+    named = kind if starts else ("image" if str(value.get("media_type")).startswith("image/") else "base64") if sourced else field
     total = 0
     for name, each in value.items():
         if name == "input" and isinstance(kind, str) and kind in TOOL_CALLS:
             continue
         inside = place == MEDIA or starts or (untyped and name in UNTYPED)
-        total += _carried(each, name, named, MEDIA if inside else HELD if place == HELD or name in HOLDERS else OUTSIDE, depth + 1)
+        if inside and name in PATHS:
+            raise Refused(REFUSAL)
+        if name in DATA and not all(_encoded(row) for row in (each if isinstance(each, list) else [each])):
+            raise Refused(REFUSAL)
+        total += _carried(each, name, named, MEDIA if inside else HELD if place == HELD or name in HOLDERS else OUTSIDE, depth + 1, tally)
     return total
 
 
@@ -120,31 +196,38 @@ def _held(part: dict) -> bool:
     return "file_id" in part or (isinstance(source, dict) and (source.get("type") in ("url", "file") or "url" in source or "file_id" in source))
 
 
-def _text(text: str, field: str, owner: str) -> int:
+def _text(text: str, field: str, owner: str, tally: list[int]) -> int:
     """The length of ``text`` when it is a media part's bytes, 0 when it is something else; `Refused` when it names a place."""
     if field in LOCATIONS or (field == "url" and owner in KINDS | UNTYPED | {"url"}):   # `{"url": {"url": ...}}` names a place too
         if not text.startswith("data:"):
             raise Refused(REFUSAL)
     elif field in CARRIERS or (field == "data" and owner in CARRIERS):
-        if not text.startswith("data:") and (text.startswith("http") or BASE64.fullmatch(text) is None):
+        if not text.startswith("data:") and (text.startswith("http") or not _encoded(text)):   # base64 is the content, not a word that could name a path
             raise Refused(REFUSAL)
     elif not (field == "data" and owner == "base64"):
         return 0
-    _sized(text)
+    tally[0] += _sized(text, text.startswith("data:image/") or field in IMAGES or owner in IMAGES)
     return len(text)
 
 
-def _sized(text: str) -> None:
-    """`Refused` when ``text`` (a `data:` URL or base64) is a picture that declares more than `PIXELS` pixels, or one whose size cannot be read."""
+def _sized(text: str, picture: bool) -> int:
+    """The pixels ``text`` (a `data:` URL or base64) declares when it is a picture (``picture``, or by its first bytes), 0 for any other bytes;
+    `Refused` when it is no PNG, JPEG, GIF, BMP or WebP, declares more than `PIXELS` pixels, or its size cannot be read."""
     body = text.partition(",")[2] if text.startswith("data:") else text
     chunk = "".join(body[: HEAD * 4 // 3 + 8].split())
     try:
         head = base64.b64decode(chunk[: len(chunk) // 4 * 4])
     except (binascii.Error, ValueError):
-        return    # not base64: not a picture a server decodes
+        head = b""    # not base64: a picture it is not, and a refusal where one was said
     declared = _declared(head)
-    if declared is not None and (declared[0] * declared[1] > PIXELS or not declared[0] * declared[1]):
+    if declared is None:
+        if picture:
+            raise Refused(FORMAT_REFUSAL)
+        return 0
+    area = declared[0] * declared[1]
+    if area > PIXELS or not area:
         raise Refused(SIZE_REFUSAL)
+    return area
 
 
 def _declared(head: bytes) -> tuple[int, int] | None:
@@ -194,6 +277,12 @@ def _jpeg(head: bytes) -> tuple[int, int]:
                 return 0, 0
             at += 2 + length
     return 0, 0
+
+
+def forwarded_type(path: str, content_type: str) -> str:
+    """The Content-Type a body `relayed` is sent with: a multipart transcription's as it came, any other's `application/json`, since it was written
+    again as UTF-8 whatever character set its sender named."""
+    return content_type if path in TRANSCRIPTIONS and content_type.startswith("multipart/form-data") else "application/json"
 
 
 def relayed(body: bytes, path: str, content_type: str) -> bytes:

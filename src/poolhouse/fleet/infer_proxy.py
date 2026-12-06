@@ -71,6 +71,7 @@ class InferProxy:
                     body = member_view.call_body(parsed.path, kind, body or b"")
                 if body:   # every body, the owner's too, is one JSON document whose media is its own bytes (`media.inline`)
                     body = inline.relayed(body, parsed.path, kind)
+                    kind = inline.forwarded_type(parsed.path, kind)
             except inline.Busy as exc:
                 self._send(429, {"error": str(exc)}, headers={"Retry-After": "2"})
                 return True

@@ -268,7 +268,7 @@ def test_the_relay_sends_the_server_the_one_content_type_it_read_the_body_by(rel
 
 
 def picture(size: int) -> str:
-    return "data:image/png;base64," + base64.b64encode(os.urandom(size)).decode()
+    return "data:image/png;base64," + base64.b64encode(png(8, 8) + os.urandom(size)).decode()
 
 
 def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_beside_it_keeps_its_own_limit(bridged, relayed, fetching):
@@ -413,3 +413,80 @@ def test_the_relay_refuses_a_picture_that_would_decode_to_gigabytes_before_the_s
         relayed.post("/infer/v1/chat/completions", pictured(png(60000, 60000)))
     assert b"67 million pixels" in refused.value.read()
     assert (canary.hits, refused.value.code, fetching.posted()) == (0, 400, [])
+
+
+def sent_as(head: bytes, kind: str = "image/png") -> dict:
+    return user({"type": "image_url", "image_url": {"url": f"data:{kind};base64," + base64.b64encode(head).decode()}})
+
+
+def test_a_guest_picture_is_held_to_the_bounds_of_every_other_caller():
+    from poolhouse.guest.requests import clean
+
+    with pytest.raises(ValueError, match="67 million pixels"):
+        clean("/v1/chat/completions", json.dumps(pictured(png(60000, 60000))).encode(), 100)
+    parts = [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png(8192, 8192)).decode()}}] * 40
+    with pytest.raises(ValueError, match="268 million pixels"):
+        clean("/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": parts}]}).encode(), 100)
+    assert clean("/v1/chat/completions", json.dumps(pictured(png(1024, 1024))).encode(), 100)
+
+
+def test_the_pictures_of_one_request_may_declare_only_so_many_pixels_together():
+    from poolhouse.media import inline
+
+    part = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png(8192, 8192)).decode()}}
+    assert inline.PIXELS * 4 == inline.PIXELS_TOTAL
+    assert inline.inline_bytes({"messages": [{"role": "user", "content": [part] * 4}]}) > 0
+    with pytest.raises(inline.Refused, match="268 million pixels"):
+        inline.inline_bytes({"messages": [{"role": "user", "content": [part] * 5}]})
+
+
+def test_a_request_of_many_large_pictures_is_refused_by_the_relay_whatever_its_bytes_weigh(relayed, fetching, canary):
+    part = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png(8192, 8192)).decode()}}
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        relayed.post("/infer/v1/chat/completions", {"messages": [{"role": "user", "content": [part] * 128}]})
+    assert (refused.value.code, fetching.posted()) == (400, [])
+
+
+FORMATS = {"psd": b"8BPS\x00\x01" + bytes(40), "tga": bytes(18) + bytes(40), "hdr": b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 8\n",
+           "pnm": b"P6\n60000 60000\n255\n", "tiff": b"II*\x00\x08\x00\x00\x00" + bytes(40), "text": b"not a picture at all"}
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_picture_in_a_format_the_bound_cannot_read_is_refused(name):
+    from poolhouse.media import inline
+
+    with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+        inline.inline_bytes(sent_as(FORMATS[name].ljust(80, b"\0"), "image/" + name))
+    anthropic = {"type": "image", "source": {"type": "base64", "media_type": "image/" + name, "data": base64.b64encode(FORMATS[name].ljust(80, b"\0")).decode()}}
+    with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+        inline.inline_bytes(user(anthropic))
+
+
+def test_a_body_of_countless_tiny_objects_is_refused_before_it_is_parsed():
+    from poolhouse.media import inline
+
+    crowd = b"[" + b",".join([b"{}"] * (inline.CONTAINERS + 1)) + b"]"
+    started = time.monotonic()
+    with pytest.raises(inline.Refused, match="more objects and lists"):
+        inline.parsed(crowd)
+    assert time.monotonic() - started < 1.0, "counting is not parsing"
+    assert inline.parsed(b'{"messages":[{"role":"user","content":"hi"}]}')
+
+
+def test_the_relay_refuses_a_crowded_body_and_stays_ready_for_the_next_large_one(relayed, fetching, canary):
+    from poolhouse.media import inline
+
+    crowd = b'{"messages":[' + b",".join([b'{"role":"user"}'] * 120_000) + b"]," + b'"x":' + b"[" + b",".join([b"{}"] * inline.CONTAINERS) + b"]}"
+    assert len(crowd) > inline.LARGE
+    assert raw_post(relayed, f"/infer{CHAT}", crowd, {"Content-Type": "application/json"}) == 400
+    assert fetching.posted() == []
+    big = json.dumps(user({"type": "text", "text": "x" * (inline.LARGE + 10)})).encode()
+    assert raw_post(relayed, f"/infer{CHAT}", big, {"Content-Type": "application/json"}) == 200
+
+
+def test_a_body_in_another_character_set_is_sent_as_the_utf8_json_it_was_written_again_as(relayed, fetching, canary):
+    body = json.dumps({"messages": [{"role": "user", "content": "héllo"}]}).encode("utf-16")
+    assert raw_post(relayed, f"/infer{CHAT}", body, {"Content-Type": "application/json; charset=utf-16"}) == 200
+    head, _, sent = fetching.posted()[0].partition(b"\r\n\r\n")
+    assert b"content-type: application/json\r\n" in head.lower() + b"\r\n" and b"utf-16" not in head.lower()
+    assert json.loads(sent.decode("utf-8"))["messages"][0]["content"] == "héllo"
