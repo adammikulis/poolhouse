@@ -200,9 +200,20 @@ fn refusal_hint(e: &Error) -> String {
     text
 }
 
+/// How the network starts one of its threads, by name; a test names one that cannot start.
+type Spawn<'a> = &'a dyn Fn(&str, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()>;
+
+fn spawn_thread(name: &str, work: Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
+    std::thread::Builder::new().name(name.into()).spawn(work).map(drop)
+}
+
 impl Net {
     /// Start listening (and beaconing and syncing, as configured) for ``node``.
     pub fn start(node: Arc<Mutex<Node>>, cfg: NetConfig) -> Result<Arc<Net>> {
+        Net::start_with(node, cfg, &spawn_thread)
+    }
+
+    fn start_with(node: Arc<Mutex<Node>>, cfg: NetConfig, spawn: Spawn<'_>) -> Result<Arc<Net>> {
         let (me, stop, dir, activity) = {
             let n = tracked_node(&node, Source::Network)?;
             (n.cert.clone(), n.stop.clone(), n.dir.clone(), n.activity.clone())
@@ -225,7 +236,7 @@ impl Net {
         net.vouch_recorded()?;
         tracked_node(&net.node, Source::Network)?.facts.listen = Some(listener.local_addr()?.to_string());
         let n = net.clone();
-        std::thread::Builder::new().name("peer-listener".into()).spawn(move || n.accept_loop(listener))?;
+        spawn("peer-listener", Box::new(move || n.accept_loop(listener)))?;
         if let Some(project) = cfg.project.as_deref().filter(|_| cfg.beacon.is_some()) {
             tracked_node(&net.node, Source::Network)?.members.claim_project(project);
         }
@@ -234,7 +245,7 @@ impl Net {
         }
         if let Some(every) = cfg.sync_every {
             let n = net.clone();
-            std::thread::Builder::new().name("peer-sync".into()).spawn(move || n.sync_loop(every))?;
+            spawn("peer-sync", Box::new(move || n.sync_loop(every)))?;
         }
         Ok(net)
     }
@@ -1166,4 +1177,43 @@ mod activity_tests {
         assert_eq!(net.activity.active_writer_count_for_test(),0);
     }
 
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    /// A way to start threads that cannot start the one named ``refused``.
+    fn refusing(refused: &'static str) -> impl Fn(&str, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
+        move |name, work| if name == refused { Err(std::io::Error::other("no thread can be started")) } else { spawn_thread(name, work) }
+    }
+
+    fn config(listen: SocketAddr) -> NetConfig {
+        NetConfig { listen, beacon: None, sync_every: Some(Duration::from_secs(60)), project: None, loopback_is_segment: false, spare_ports: Vec::new() }
+    }
+
+    /// Start a network that cannot start the thread ``refused`` and check that nothing of it is left: no listener, none recorded.
+    fn a_failed_start_leaves_nothing(refused: &'static str) {
+        let directory = tempfile::tempdir().unwrap();
+        let node = Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
+        let listen = SocketAddr::from(([127, 0, 0, 1], TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()));
+        let Err(error) = Net::start_with(node.clone(), config(listen), &refusing(refused)) else { panic!("the {refused} thread could not start, so the network did not") };
+        assert!(error.to_string().contains("no thread can be started"), "{error}");
+        assert_eq!(node.lock().unwrap().facts.listen, None, "a network that did not start is not listening");
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while TcpListener::bind(listen).is_err() {
+            assert!(std::time::Instant::now() < until, "{listen} is still held by a network that did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_network_whose_sync_thread_cannot_start_leaves_no_listener() {
+        a_failed_start_leaves_nothing("peer-sync");
+    }
+
+    #[test]
+    fn a_network_whose_listener_thread_cannot_start_leaves_no_listener() {
+        a_failed_start_leaves_nothing("peer-listener");
+    }
 }
