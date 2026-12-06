@@ -28,8 +28,9 @@ scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and
 It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
 nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
 registered again), and nothing from a card runner's session; every other session may accept. The node adds the same rule
-for the commit: a session that ever held the claim on the branch named, or on any local branch of the board's git project that
-carries the commit, does not review it, whatever branch name its review gives. A pull request that names no author is accepted
+for the commit, judged when the review is written: a session that ever held the claim on the branch named, or on any local branch of
+the board's git project that carries the commit, does not review it, whatever branch name its review gives; a review that was written
+stands whatever its reviewer claims afterwards. For `main` and promotions the accept counts only while a local branch carries the commit. A pull request that names no author is accepted
 only when a bot opened it. It then records the `land-review` verdict on the board, posts the note as a comment on the pull
 request (the repository is public) and sets the `lead-review` commit status on that commit. After an accept it prints:
 

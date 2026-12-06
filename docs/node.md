@@ -381,9 +381,12 @@ never runs `verify_cmd`: a client does and records `exit` and the SHA-256 of the
 `main` or `master`), a full 40-character `sha`, a `verdict` (`accept` or `reject`) and the `standing` the node stamps on it
 (the sender's name, model and model state at that moment, never taken from the caller). `land_review` writes one for the
 live session behind the token. `land_accepts` (`sha`, and optionally `branch` and `worktree`) answers the push hook and the unmerged runtime deployment: the last review of
-each reviewer of this device for exactly that commit under any branch name, without the caller and, given a branch or worktree,
-without any session that ever held the claim on that branch, on any local branch of the board's git project that carries `sha` (the node asks `git for-each-ref --contains`; a board with no git project on this device has only the branch named), or on that worktree (its authors; a session registered again keeps its name, so it stays one); such a session
-cannot write a review of the branch either, and the creators of record come back with the answer. A session the author started, the session that started the author, a sibling and any other
+each reviewer of this device for exactly that commit under any branch name, without the caller. Who the authors are is judged when a review is written:
+`land_review` refuses a session that ever held the claim on the branch it names or on any local branch of the board's git project that carries `sha` (the node asks
+`git for-each-ref --contains`; a session registered again keeps its name, so it stays one), and a review that was written stands, a reject included, whatever its
+reviewer claims afterwards. The answer carries the authors of record as of now (`creators`) and `attributed`: false when the board has a git project on this device and no
+local branch of it carries `sha` (git could not answer, or `worktrees sweep` deleted the branch), when `landing.standing` counts no accept and a reject still stands. The guarantee
+therefore needs a local branch that carries the commit; a board with no git project on this device is judged by the branch named alone. A session the author started, the session that started the author, a sibling and any other
 session of the same model all count: a review needs a different session, wherever it stands in the spawn tree. A landing entry that is not a
 review of a branch, a commit and a verdict is refused.
 `landing.rejected` and `landing.standing` drop a reviewer retired as `revoked` or `forged`. No model identifier decides who may land, review or

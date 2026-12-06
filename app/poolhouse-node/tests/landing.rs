@@ -243,10 +243,8 @@ fn the_author_never_reviews_its_own_branch_however_it_registers_again() {
     let (back, revived) = session(&mut n, "demo", "author");
     assert_eq!(back, author, "a session that ended comes back under its own name");
     assert_eq!(code(&review(&mut n, &revived, "feat", &tip, "accept")), "denied", "a retired and registered again session");
-    let body = json!({"ev": "review", "branch": "feat", "sha": tip, "verdict": "accept", "standing": {"name": author, "model": "claude-sonnet-5-5", "model_state": ""}});
-    n.host("demo").unwrap().board.append(Kind::Landing, &author, body, "").unwrap();
     let found = accepts_for(&mut n, &lander, "feat", &tip, "");
-    assert!(reviewers(&found).is_empty(), "a row written under the author's name is dropped when read: {found}");
+    assert!(reviewers(&found).is_empty(), "none of those was written: {found}");
     assert_eq!(found["creators"], json!([author]));
 }
 
@@ -314,14 +312,56 @@ fn the_authors_of_a_commit_are_found_by_the_commit_and_not_by_the_branch_name_a_
     claim(&mut n, &ht, "branch", "feat-b");
     for (who, token) in [(&author, &at), (&helper, &ht)] {
         assert_eq!(code(&review(&mut n, token, "made-up", &tip, "accept")), "denied", "{who} holds a claim on a branch that carries the commit, whatever branch it names");
-        let body = json!({"ev": "review", "branch": "made-up", "sha": tip, "verdict": "accept", "standing": {"name": who, "model": "claude-sonnet-5-5", "model_state": ""}});
-        n.host("demo").unwrap().board.append(Kind::Landing, who, body, "").unwrap();
     }
     ok(review(&mut n, &jt, "made-up", &tip, "accept"));
     let found = accepts(&mut n, &lander, &tip);
     let mut authors = vec![author, helper];
     authors.sort();
-    assert_eq!((reviewers(&found), found["creators"].clone()), (vec![judge], json!(authors)), "with no branch named, the authors are still left out: {found}");
+    assert_eq!((reviewers(&found), found["creators"].clone()), (vec![judge], json!(authors)), "no review of an author was written: {found}");
+}
+
+#[test]
+fn a_review_that_was_written_stands_whatever_its_reviewer_claims_afterwards() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat"]);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((judge, jt), (critic, ct), (_, lander)) = (session(&mut n, "demo", "judge"), session(&mut n, "demo", "critic"), session(&mut n, "demo", "lander"));
+    ok(review(&mut n, &jt, "feat", &tip, "accept"));
+    ok(review(&mut n, &ct, "feat", &tip, "reject"));
+    // both then start a branch from the commit, as any session that cuts a branch from development after a merge does
+    vcs(work.path(), &["branch", "later-judge"]);
+    vcs(work.path(), &["branch", "later-critic"]);
+    claim(&mut n, &jt, "branch", "later-judge");
+    claim(&mut n, &ct, "branch", "later-critic");
+    let found = accepts(&mut n, &lander, &tip);
+    let verdicts: Vec<(String, String)> = found["reviews"].as_array().unwrap().iter().map(|r| (r["by"].as_str().unwrap().into(), r["verdict"].as_str().unwrap().into())).collect();
+    assert_eq!(verdicts, {
+        let mut both = vec![(judge.clone(), "accept".to_string()), (critic.clone(), "reject".to_string())];
+        both.sort();
+        both
+    }, "the accept still counts and the reject still stands: {found}");
+    assert_eq!(code(&review(&mut n, &jt, "feat", &tip, "accept")), "denied", "a new review by a session that holds a claim carrying the commit is refused");
+    assert_eq!(code(&review(&mut n, &ct, "feat", &tip, "accept")), "denied", "so the reject cannot be lifted that way");
+    assert_eq!(accepts(&mut n, &lander, &tip), found, "and what was written is unchanged");
+}
+
+#[test]
+fn accepts_say_the_authors_could_not_be_told_when_the_project_is_here_and_no_local_branch_carries_the_commit() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat"]);
+    let mut n = node(dir.path());
+    let ((_, token), (_, other)) = (session(&mut n, "demo", "someone"), session(&mut n, "other", "elsewhere"));
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], true, "a board with no git project here is judged by the branch named, as before");
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], true, "a local branch carries the commit");
+    assert_eq!(accepts(&mut n, &token, &sha(40))["attributed"], false, "no local branch carries a commit the repository does not hold");
+    vcs(work.path(), &["checkout", "-q", "--detach"]);
+    vcs(work.path(), &["branch", "-D", "feat", "main"]);
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], false, "the branches were deleted");
+    std::fs::remove_dir_all(work.path().join(".git")).unwrap();
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], false, "git cannot answer");
+    assert_eq!(ok(req(&mut n, "land_accepts", "other", &other, json!({"sha": tip})))["attributed"], true, "another board has no project here");
 }
 
 #[test]

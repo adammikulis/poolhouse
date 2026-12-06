@@ -138,7 +138,11 @@ name, resumed, or ended and registered again); a reject by any reviewer stands u
 "Independent" in this document, in `scripts/lead-review` and in the messages of `poolhouse.workspace.landing` means that and only that: a
 session other than the author's own, with its own context window. It says nothing of how much better or differently the reviewer
 judges. The automatic review gate for `main` and promotions (`poolhouse.workspace.release_check`) asks the same node question and so
-counts any such session too; the owner's exact authorization for `main`, tags and releases is unchanged.
+counts any such session too; the owner's exact authorization for `main`, tags and releases is unchanged. Authorship is judged when a review is
+written (the node refuses a session that held a claim on the branch it names or on any local branch of the project that carries the commit), and a
+review that was written stands, a reject included, whatever its reviewer claims later. That guarantee needs a local branch that carries the commit:
+where the project is on this device and none does (git failed, or `worktrees sweep` deleted the branch), no accept counts for `main` or a promotion and
+the refusal says so; a reject still stands. A board with no git project on this device is judged by the branch named alone.
 Nobody merges their own pull request, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 
