@@ -177,15 +177,20 @@ def _record_session(usage: Usage, cwd: Any = None) -> None:
     """Record only the native session the SDK actually returned, under this caller's authenticated session.
 
     Attribution cannot make an otherwise standalone SDK/model invocation require a project or a node.
-    The result retains its metadata when a board is unavailable; no caller identity is handed to the SDK child.
+    A run with no board session to record under (no node, project or session) keeps its metadata in the result and says
+    nothing; only a caller that has a session is told its record failed. No caller identity is handed to the SDK child.
     """
     try:
         uuid.UUID(usage.session_id)
     except ValueError:
         return
+    where = Path(cwd) if cwd else Path.cwd()
     try:
-        parent = board_session.connect(cwd=Path(cwd) if cwd else Path.cwd(), client=Client(autostart=False))
-        if board_session.find(usage.harness, usage.session_id, cwd=Path(cwd) if cwd else Path.cwd(), client=parent.client):
+        parent = board_session.connect(cwd=where, client=Client(autostart=False))
+    except (NodeError, OSError, ValueError):
+        return
+    try:
+        if board_session.find(usage.harness, usage.session_id, cwd=where, client=parent.client):
             return  # a resumed or concurrent native session retains its existing lifecycle and identity
         child = parent.register(board_session.Native(usage.model, usage.harness, usage.session_id, inherit_model=False))
         if child.created:
