@@ -24,6 +24,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -419,12 +420,18 @@ def find_tools(found: dict[str, Surface]) -> None:
     import io
 
     from poolhouse import chat, do, mcp
+    from poolhouse.memory import Memory, Setup
+    from poolhouse.memory.vault import PassphraseKeys
     for tool in mcp.TOOLS:
         add(found, "mcp-tool", tool.name, f"mcp.py:{tool.name}")
     person = do.Person(io.StringIO(""), io.StringIO(""))
-    session = chat.Chat(None, person, role="approve-first", extension=chat.extensions(person))
-    for spec, _ in session.offered:
-        add(found, "chat-tool", spec["function"]["name"], f"chat.py:{spec['function']['name']}")
+    with tempfile.TemporaryDirectory(prefix="poolhouse-inventory-") as scratch:
+        root = Path(scratch)
+        memory = Memory.open(root=root, user_path=root / "user-memory", project_path=root / "project-memory",
+                             setup=Setup(user="inventory", profile="inventory", keys=PassphraseKeys(lambda _: "inventory")))
+        session = chat.Chat(None, person, role="approve-first", extension=chat.extensions(person, memory))
+        for spec, _ in session.offered:
+            add(found, "chat-tool", spec["function"]["name"], f"chat.py:{spec['function']['name']}")
 
 
 def discover() -> dict[str, Surface]:
