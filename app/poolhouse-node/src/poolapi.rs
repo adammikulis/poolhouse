@@ -147,7 +147,10 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
             let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
             let holder = draft_session(node, token)?;
-            // A node that holds a signer (a rig, a phone's approval) founds with it under the grant; one with none founds an agent's pool as its own admission signer.
+            // Which founding this call is: a node that holds a signer (a test rig; installed nodes hold none) founds the pool with that signer's admin keys, under the
+            // `pool_create` grant, whoever asks, so an agent there needs the grant and gets `NoGrant` without it. A node with no signer founds an agent's pool as the
+            // device itself (`pool_create_device`: this device is the admission signer, nobody's key is made) and sends the person's session to the grant path, which
+            // refuses it there: the person founds with `pool_draft_found` and `pool_found`. The test kit founds rig-signed pools through this method, hence the signer test.
             if node.signer.is_some() || crate::presence::person_session(node, &holder) {
                 authorize(node, token, method, name)?;
                 node.pool_create(name, policy, text(p, "project")?)

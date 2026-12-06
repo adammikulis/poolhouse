@@ -348,11 +348,12 @@ impl Node {
             return Err(declined("This device already runs a pool; leave it before making another."));
         }
         let device_public = hex(self.key.verifying_key().as_bytes());
-        // The charter commits to an enrolled owner key only when exactly one counting key besides this device's is enrolled, so there is nothing to choose between:
-        // with two or more (a phone's, a pool-bound one) which of them claims the pool is the claimer's to say, and the pool is left unanchored.
-        let mut counting = self.persons.all().values().filter(|key| key.claim.counted() > Level::Weak && key.public != device_public).map(|key| key.public.clone());
+        // The charter commits to an enrolled owner key only when exactly one counting key besides this device's is enrolled and it is one this computer can sign with
+        // (a keystore or typed-yes claim, not a phone's: no shipped path has a phone sign the owner's enrolment). Otherwise the claimer provisions a key bound to the
+        // pool, which always works, so a charter that can never be claimed is never made: the charter is immutable.
+        let mut counting = self.persons.all().values().filter(|key| key.claim.counted() > Level::Weak && key.public != device_public);
         let owner_public = match (counting.next(), counting.next()) {
-            (Some(only), None) => only,
+            (Some(only), None) if only.claim.method != super::keys::Method::PhoneKeystore => only.public.clone(),
             _ => String::new(),
         };
         let mut charter = Charter::new(name, policy, project, Vec::new(), self.first_device().admission_signer_enabled(), wall_ms());

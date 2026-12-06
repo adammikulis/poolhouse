@@ -57,22 +57,26 @@ def test_owner_claim_route_requires_a_signed_in_window(tmp_path, monkeypatch):
 pytest_plugins = ["node_kit"]
 
 
-@pytest.mark.parametrize("mode", ["anchored", "unanchored"])
+@pytest.mark.parametrize("mode", ["anchored", "unanchored", "a lone phone key"])
 def test_claim_uses_real_node_and_enrolled_key(workspace_node, monkeypatch, mode):
-    from node_kit import enrol_as_phone_key
+    from node_kit import enrol_as_computer_key, enrol_as_phone_key
 
     from poolhouse.board import founding, session as board_session
     from poolhouse.fleet.onboard.manifest import Signer
     node = workspace_node
     key = Signer.generate()
     if mode == "anchored":
+        enrol_as_computer_key(node, key)
+    elif mode == "a lone phone key":
         enrol_as_phone_key(node, key)
     made = board_session.register(node.client, "pool", board_session.Native("model", "codex", "founder"), "")
     node.client.call("pool_create", "", made.token, title="home", policy="secure", project="")
     person = founding.pool_session(node.client, person_session=True)
     monkeypatch.setattr(pool._node, "person_session", lambda: person)
     monkeypatch.setattr(pool.person_key, "enrolled", lambda *_: key)
-    if mode == "unanchored":
+    owner_claim = node.client.call("pool_status")["governance"]["owner_claim"]
+    assert owner_claim == ("anchored" if mode == "anchored" else "unanchored"), "a phone's key is not committed: no shipped path has it sign the owner's enrolment"
+    if mode != "anchored":
         from test_computer_key import MemoryKeystore
         monkeypatch.setattr(pool.computer_key.keystore, "default", lambda: MemoryKeystore())
     monkeypatch.setattr(pool, "status", lambda: SimpleNamespace(owner_claim=node.client.call("pool_status")["governance"]["owner_claim"]))
@@ -80,7 +84,6 @@ def test_claim_uses_real_node_and_enrolled_key(workspace_node, monkeypatch, mode
     assert result
     with pytest.raises(pool.Refusal):
         pool.claim_owner()
-
 
 
 def test_owner_key_is_reused_after_retry_and_concurrent_creation(tmp_path):

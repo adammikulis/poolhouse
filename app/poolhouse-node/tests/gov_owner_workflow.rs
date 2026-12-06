@@ -1,7 +1,7 @@
 //! Preparing owner enrollment does not use a person's private key.
 mod kit;
 use kit::gov::public;
-use kit::govnode::enrol_phone_key;
+use kit::govnode::enrol_key_at;
 use kit::netkit::device;
 use poolhouse_node::fsutil::unhex;
 use poolhouse_node::gov::signer::RigSigner;
@@ -11,7 +11,7 @@ use serde_json::json;
 #[test]
 fn owner_enrollment_draft_binds_the_committed_key_to_this_pool() {
     let device = device();
-    enrol_phone_key(&device, 7);
+    enrol_key_at(&device, 7, poolhouse_node::gov::keys::Level::Computer);
     let mut node = device.node.lock().unwrap();
     node.pool_create_device("home", Policy::Secure, "").unwrap();
     let draft = node.owner_enrollment_draft("owner", "owner key").unwrap();

@@ -75,7 +75,7 @@ fn moving_a_session_invalidates_its_old_founder_token() {
 fn ending_founder_signer_revokes_the_join_window_exemption() {
     use kit::gov::{advance, computer_admin, entry_after, make, take, HELD};
     let founder = device();
-    enrol_phone_key(&founder, 1);
+    kit::govnode::enrol_key_at(&founder, 1, poolhouse_node::gov::keys::Level::Computer);
     let fp = founder.fp();
     {
         let mut node = founder.node.lock().unwrap();
@@ -110,4 +110,20 @@ fn only_a_main_session_of_the_founding_device_opens_a_window_without_the_person(
     assert!(refused["error"]["message"].as_str().unwrap().contains("main session"), "{refused}");
     assert_eq!(founder.call("add_device", "", "", json!({}))["ok"], false, "and a caller with no session none");
     assert!(founder.ok("add_device", "", &main, json!({}))["code"].is_string(), "the main session of the founding device does");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_draft_requires_the_token_owning_peer_lineage() {
+    use poolhouse_node::lineage::{Anchor, Peer};
+    let founder = device();
+    founder.node.lock().unwrap().pool_create_device("home", Policy::Secure, "").unwrap();
+    let draft = json!({"op": "add_device", "args": {}});
+    assert_eq!(founder.call("op_draft", "", &founder.token, draft.clone())["ok"], true, "the session's own process may draft");
+    let holder = founder.node.lock().unwrap().tokens.resolve(&founder.token).unwrap().clone();
+    let stale = founder.node.lock().unwrap().tokens.issue(&holder.board, &holder.name, &[Anchor { pid: u32::MAX, start: 1 }]).unwrap();
+    let refused = founder.call("op_draft", "", &stale, draft.clone());
+    assert_eq!(refused["error"]["code"], "denied", "a token whose process tree has ended drafts nothing: {refused}");
+    let request = json!({"v": 1, "id": 1, "method": "op_draft", "token": founder.token, "params": draft});
+    assert_eq!(founder.net.call(&request, &Peer::none())["ok"], false, "and neither does a process outside the one the token was registered from");
 }

@@ -54,7 +54,7 @@ fn pool_status_reports_owner_claim_availability() {
 #[test]
 fn anchored_owner_draft_requires_the_person_session() {
     let device = kit::netkit::device();
-    kit::govnode::enrol_phone_key(&device, 7);
+    kit::govnode::enrol_key_at(&device, 7, poolhouse_node::gov::keys::Level::Computer);
     let (_, agent) = device.session("demo", "founder");
     assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
     assert_eq!(device.ok("pool_status", "", "", json!({}))["governance"]["owner_claim"], "anchored");
@@ -106,4 +106,31 @@ fn two_enrolled_counting_keys_leave_the_pool_unanchored_so_no_choice_between_the
     let node = device.node.lock().unwrap();
     let founder = node.members.gov().unwrap().state().chain.epochs[0].charter.device_founder.clone().unwrap();
     assert!(founder.owner_public.is_empty(), "the charter names no owner key it would later demand");
+}
+
+#[test]
+fn a_lone_phone_key_is_not_committed_as_the_owner_and_the_owner_claim_still_succeeds() {
+    use poolhouse_node::gov::signer::RigSigner;
+    let device = kit::netkit::device();
+    kit::govnode::enrol_phone_key(&device, 7);
+    let (_, agent) = device.session("demo", "founder");
+    assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
+    assert_eq!(device.ok("pool_status", "", "", json!({}))["governance"]["owner_claim"], "unanchored", "no phone signs an owner's enrolment, so no phone key is committed");
+    {
+        let node = device.node.lock().unwrap();
+        let founder = node.members.gov().unwrap().state().chain.epochs[0].charter.device_founder.clone().unwrap();
+        assert!(founder.owner_public.is_empty(), "the charter names no key this computer cannot sign with");
+    }
+    let proof = kit::proof_in(device.dir.path());
+    let person = device.ok("register_person", "demo", "", json!({"session":"person", "proof":proof}))["token"].as_str().unwrap().to_owned();
+    let public = kit::gov::public(7);
+    let draft = device.ok("owner_claim_draft", "", &person, json!({"public":public, "person":"owner", "key_label":"key"}));
+    let mut entry = draft["entry"].clone();
+    let bytes = poolhouse_node::fsutil::unhex(draft["acceptance_bytes"].as_str().unwrap()).unwrap();
+    entry["acceptance"] = json!(RigSigner::sign_as(7, &bytes));
+    let prepared = device.ok("owner_claim_act", "", &person, json!({"entry":entry}));
+    let mut act: poolhouse_node::gov::act::Act = serde_json::from_value(prepared["act"].clone()).unwrap();
+    let sig = RigSigner::sign_as(7, &act.sign_bytes());
+    act.add_signature(poolhouse_node::gov::act::ActSig { kind: poolhouse_node::gov::act::SigKind::Admin, key: public, sig });
+    assert_eq!(device.call("owner_claim", "", &person, json!({"act": serde_json::to_value(act).unwrap()}))["ok"], true);
 }

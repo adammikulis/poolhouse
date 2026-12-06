@@ -41,7 +41,7 @@ fn device_founder_cannot_add_person_admin_to_its_genesis() {
 #[test]
 fn node_founder_uses_an_enrolled_public_key_and_never_replaces_a_pool() {
     let device = kit::netkit::device();
-    kit::govnode::enrol_phone_key(&device, 1);
+    kit::govnode::enrol_key_at(&device, 1, poolhouse_node::gov::keys::Level::Computer);
     let mut node = device.node.lock().unwrap();
     let made = node.pool_create_device("home", Policy::Secure, "").unwrap();
     let genesis = &node.members.gov().unwrap().state().chain.epochs[0].charter;
