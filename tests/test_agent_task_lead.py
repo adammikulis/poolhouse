@@ -23,7 +23,7 @@ from poolhouse import (
     lead_bridge,
 )
 from poolhouse.board import person, session as sessions
-from poolhouse.workspace import board_cli
+from poolhouse.workspace import board_cli, board_page
 
 pytest_plugins = ["node_kit", "agent_task_kit"]
 
@@ -134,6 +134,35 @@ def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(le
     node.session(successor).post(asked[0].sender, "answer", "PLUMBING go on")
     asking.join(20)
     assert got and got[0].startswith(f"{successor.name} answered:\nPLUMBING go on"), got
+
+
+def test_the_persons_board_message_to_a_running_agent_reaches_it_as_the_owners_once(lead_node):
+    node, lead, _project = lead_node
+    child, bridge = running(node, lead)
+    sent = board_page.post(node.session(node.member("a-person-window")), {"to": child.name, "body": "PLUMBING from the board's composer"})
+    heard = bridge.news()
+    assert heard.count("PLUMBING from the board's composer") == 1 and heard.startswith(lead_bridge.FROM_OWNER), heard
+    assert bridge.news() == ""   # the plain copy in the person's thread is not a second message to the run: the bridge is all it reads
+    assert sent["to"] == child.name and sent_by(child.name)[1] is True
+
+
+def test_a_run_that_cannot_be_reached_fails_the_persons_message_before_anything_is_posted(lead_node, monkeypatch):
+    node, lead, _project = lead_node
+    child, _bridge = running(node, lead)
+
+    def broken(name, text):
+        raise KeyError("board")
+    monkeypatch.setattr(agent_task_steer, "from_person", broken)
+    with pytest.raises(ValueError, match="nothing was sent"):
+        board_page.post(node.session(node.member("a-person-window")), {"to": child.name, "body": "PLUMBING once"})
+    assert node.session(child).read(inbox=True).entries == []   # so the person's retry cannot send it twice
+
+
+def test_the_persons_board_message_to_an_ended_agent_is_only_a_message(lead_node):
+    node, lead, _project = lead_node
+    child, _bridge = running(node, lead, state="done")
+    board_page.post(node.session(node.member("a-person-window")), {"to": child.name, "body": "PLUMBING after it ended"})
+    assert [each for each in agent_task_record.every(child.name) if each["kind"] == "steer"] == []
 
 
 def test_handover_preserves_the_recorded_model_and_executor(lead_node):
