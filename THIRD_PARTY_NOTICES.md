@@ -95,13 +95,13 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 
 | File | Project | Version | Licence |
 |---|---|---|---|
-| `src/poolhouse/ui/assets/marked.umd.js` | marked | 18.0.14 | MIT |
-| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.4.18 | MPL-2.0 OR Apache-2.0 |
-| `src/poolhouse/ui/assets/three.module.js` | three | 0.186.1 | MIT |
-| `src/poolhouse/ui/assets/three.core.js` | three | 0.186.1 | MIT |
-| `src/poolhouse/ui/assets/OrbitControls.js` | three | 0.186.1 | MIT |
-| `src/poolhouse/ui/assets/RoomEnvironment.js` | three | 0.186.1 | MIT |
-| `src/poolhouse/ui/assets/RoundedBoxGeometry.js` | three | 0.186.1 | MIT |
+| `src/poolhouse/ui/assets/marked.umd.js` | marked | 18.3.0 | MIT |
+| `src/poolhouse/ui/assets/purify.min.js` | dompurify | 3.5.0 | MPL-2.0 OR Apache-2.0 |
+| `src/poolhouse/ui/assets/three.module.js` | three | 0.187.0 | MIT |
+| `src/poolhouse/ui/assets/three.core.js` | three | 0.187.0 | MIT |
+| `src/poolhouse/ui/assets/OrbitControls.js` | three | 0.187.0 | MIT |
+| `src/poolhouse/ui/assets/RoomEnvironment.js` | three | 0.187.0 | MIT |
+| `src/poolhouse/ui/assets/RoundedBoxGeometry.js` | three | 0.187.0 | MIT |
 | `examples/rbmk/room/vendor/loaders/GLTFLoader.js` | three.js | 0.186.1 | MIT |
 | `examples/rbmk/room/vendor/utils/BufferGeometryUtils.js` | three.js | 0.186.1 | MIT |
 | `examples/rbmk/room/vendor/utils/SkeletonUtils.js` | three.js | 0.186.1 | MIT |
@@ -133,6 +133,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `bitflags` | 1.3.2 | MIT/Apache-2.0 |
 | `bitflags` | 2.13.1 | MIT OR Apache-2.0 |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
+| `block-buffer` | 0.12.1 | MIT OR Apache-2.0 |
 | `block2` | 0.6.2 | MIT |
 | `brotli` | 8.0.4 | BSD-3-Clause AND MIT |
 | `brotli-decompressor` | 5.0.3 | BSD-3-Clause/MIT |
@@ -147,29 +148,33 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `cargo-platform` | 0.1.9 | MIT OR Apache-2.0 |
 | `cargo_metadata` | 0.19.2 | MIT |
 | `cargo_toml` | 0.22.3 | Apache-2.0 OR MIT |
-| `cc` | 1.4.5 | MIT OR Apache-2.0 |
+| `cc` | 1.11.3 | MIT OR Apache-2.0 |
 | `cesu8` | 1.1.0 | Apache-2.0/MIT |
 | `cfb` | 0.7.3 | MIT |
 | `cfg-expr` | 0.15.8 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.4 | MIT OR Apache-2.0 |
 | `chrono` | 0.4.45 | MIT OR Apache-2.0 |
+| `cmov` | 0.5.4 | Apache-2.0 OR MIT |
 | `combine` | 4.6.8 | MIT |
-| `const-oid` | 0.9.6 | Apache-2.0 OR MIT |
+| `const-oid` | 0.10.3 | Apache-2.0 OR MIT |
 | `cookie` | 0.18.3 | MIT OR Apache-2.0 |
 | `core-foundation` | 0.10.1 | MIT OR Apache-2.0 |
 | `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `core-graphics` | 0.25.0 | MIT OR Apache-2.0 |
 | `core-graphics-types` | 0.2.0 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
+| `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 |
 | `crc32fast` | 1.5.1 | MIT OR Apache-2.0 |
 | `crossbeam-channel` | 0.5.17 | MIT OR Apache-2.0 |
 | `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |
 | `cssparser` | 0.36.0 | MPL-2.0 |
 | `cssparser-macros` | 0.6.1 | MPL-2.0 |
 | `ctor` | 0.8.0 | Apache-2.0 OR MIT |
 | `ctor-proc-macro` | 0.0.7 | Apache-2.0 OR MIT |
-| `curve25519-dalek` | 4.1.3 | BSD-3-Clause |
+| `ctutils` | 0.4.8 | Apache-2.0 OR MIT |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause |
 | `curve25519-dalek-derive` | 0.1.1 | MIT/Apache-2.0 |
 | `darling` | 0.23.0 | MIT |
 | `darling_core` | 0.23.0 | MIT |
@@ -179,12 +184,13 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `defmt` | 1.1.1 | MIT OR Apache-2.0 |
 | `defmt-macros` | 1.1.1 | MIT OR Apache-2.0 |
 | `defmt-parser` | 1.0.0 | MIT OR Apache-2.0 |
-| `der` | 0.7.10 | Apache-2.0 OR MIT |
+| `der` | 0.8.3 | Apache-2.0 OR MIT |
 | `der-parser` | 10.0.0 | MIT OR Apache-2.0 |
 | `deranged` | 0.5.8 | MIT OR Apache-2.0 |
 | `derive_more` | 2.1.1 | MIT |
 | `derive_more-impl` | 2.1.1 | MIT |
 | `digest` | 0.10.7 | MIT OR Apache-2.0 |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 |
 | `dirs` | 6.0.0 | MIT OR Apache-2.0 |
 | `dirs-sys` | 0.5.0 | MIT OR Apache-2.0 |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
@@ -199,8 +205,8 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `dtor-proc-macro` | 0.0.6 | Apache-2.0 OR MIT |
 | `dunce` | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | `dyn-clone` | 1.0.20 | MIT OR Apache-2.0 |
-| `ed25519` | 2.2.3 | Apache-2.0 OR MIT |
-| `ed25519-dalek` | 2.2.0 | BSD-3-Clause |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause |
 | `embed-resource` | 3.0.11 | MIT |
 | `embed_plist` | 1.2.2 | MIT OR Apache-2.0 |
 | `encoding_rs` | 0.8.35 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
@@ -209,9 +215,9 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `errno` | 0.3.14 | MIT OR Apache-2.0 |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 |
-| `fiat-crypto` | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause |
+| `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |
 | `field-offset` | 0.3.6 | MIT OR Apache-2.0 |
-| `find-msvc-tools` | 0.1.12 | MIT OR Apache-2.0 |
+| `find-msvc-tools` | 0.1.16 | MIT OR Apache-2.0 |
 | `flate2` | 1.1.10 | MIT OR Apache-2.0 |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT |
 | `foldhash` | 0.2.0 | Zlib |
@@ -253,13 +259,15 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `heck` | 0.4.1 | MIT OR Apache-2.0 |
 | `heck` | 0.5.0 | MIT OR Apache-2.0 |
 | `hex` | 0.4.3 | MIT OR Apache-2.0 |
-| `hkdf` | 0.12.4 | MIT OR Apache-2.0 |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 |
 | `hmac` | 0.12.1 | MIT OR Apache-2.0 |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 |
 | `html5ever` | 0.38.0 | MIT OR Apache-2.0 |
 | `http` | 1.5.0 | MIT OR Apache-2.0 |
 | `http-body` | 1.1.0 | MIT |
 | `http-body-util` | 0.1.5 | MIT |
 | `httparse` | 1.10.1 | MIT OR Apache-2.0 |
+| `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 |
 | `hyper` | 1.11.1 | MIT |
 | `hyper-util` | 0.1.20 | MIT |
 | `iana-time-zone` | 0.1.65 | MIT OR Apache-2.0 |
@@ -361,7 +369,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `phf_macros` | 0.13.1 | MIT |
 | `phf_shared` | 0.13.1 | MIT |
 | `pin-project-lite` | 0.2.17 | Apache-2.0 OR MIT |
-| `pkcs8` | 0.10.2 | Apache-2.0 OR MIT |
+| `pkcs8` | 0.11.0 | Apache-2.0 OR MIT |
 | `pkg-config` | 0.3.34 | MIT OR Apache-2.0 |
 | `plist` | 1.10.0 | MIT |
 | `png` | 0.17.16 | MIT OR Apache-2.0 |
@@ -386,8 +394,8 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `r-efi` | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | `rand` | 0.9.5 | MIT OR Apache-2.0 |
 | `rand_chacha` | 0.9.0 | MIT OR Apache-2.0 |
-| `rand_core` | 0.6.4 | MIT OR Apache-2.0 |
 | `rand_core` | 0.9.5 | MIT OR Apache-2.0 |
+| `rand_core` | 0.10.1 | MIT OR Apache-2.0 |
 | `rand_xorshift` | 0.4.0 | MIT OR Apache-2.0 |
 | `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | `rcgen` | 0.14.10 | MIT OR Apache-2.0 |
@@ -433,12 +441,13 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `serialize-to-javascript-impl` | 0.1.2 | MIT OR Apache-2.0 |
 | `servo_arc` | 0.4.3 | MIT OR Apache-2.0 |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 |
+| `sha2` | 0.11.2 | MIT OR Apache-2.0 |
 | `shared_child` | 1.1.2 | MIT |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 |
 | `sigchld` | 0.2.5 | MIT |
 | `signal-hook` | 0.4.4 | MIT OR Apache-2.0 |
 | `signal-hook-registry` | 1.4.8 | MIT OR Apache-2.0 |
-| `signature` | 2.2.0 | Apache-2.0 OR MIT |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT |
 | `simd-adler32` | 0.3.10 | MIT |
 | `siphasher` | 1.0.3 | MIT/Apache-2.0 |
 | `slab` | 0.4.12 | MIT |
@@ -447,8 +456,8 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `softbuffer` | 0.4.8 | MIT OR Apache-2.0 |
 | `soup3` | 0.5.0 | MIT |
 | `soup3-sys` | 0.5.0 | MIT |
-| `spake2` | 0.4.0 | MIT OR Apache-2.0 |
-| `spki` | 0.7.3 | Apache-2.0 OR MIT |
+| `spake2` | 0.5.0-pre.0 | MIT OR Apache-2.0 |
+| `spki` | 0.8.1 | Apache-2.0 OR MIT |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 |
 | `string_cache` | 0.9.0 | MIT OR Apache-2.0 |
 | `string_cache_codegen` | 0.6.1 | MIT OR Apache-2.0 |
@@ -469,7 +478,7 @@ Copied into the repository, not installed from a registry. Each example's `vendo
 | `tauri-codegen` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-macros` | 2.6.3 | Apache-2.0 OR MIT |
 | `tauri-plugin` | 2.6.3 | Apache-2.0 OR MIT |
-| `tauri-plugin-dialog` | 2.7.1 | Apache-2.0 OR MIT |
+| `tauri-plugin-dialog` | 2.7.3 | Apache-2.0 OR MIT |
 | `tauri-plugin-fs` | 2.5.2 | Apache-2.0 OR MIT |
 | `tauri-plugin-shell` | 2.3.6 | Apache-2.0 OR MIT |
 | `tauri-plugin-window-state` | 2.4.1 | Apache-2.0 OR MIT |

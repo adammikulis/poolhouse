@@ -333,3 +333,89 @@ def test_closing_a_completed_job_stops_its_lingering_descendant(tmp_path):
         assert owner.poll() == 0
     finally:
         owner.close()
+
+
+def test_concurrent_cancel_does_not_use_a_closed_job_handle():
+    import threading
+
+    from poolhouse import owned_windows
+
+    entered = threading.Event()
+    release = threading.Event()
+    closed = threading.Event()
+    events = []
+
+    def terminate(handle):
+        events.append(('begin', handle))
+        entered.set()
+        assert release.wait(5)
+        events.append(('end', handle))
+
+    process = SimpleNamespace(wait=lambda: events.append(('wait', 123)))
+    owner = owned_windows.OwnedProcess(process, 123, terminate_job=terminate,
+                                       close_handle=lambda handle: events.append(('close', handle)))
+    cancel = threading.Thread(target=owner.cancel)
+    close = threading.Thread(target=lambda: (owner.close(), closed.set()))
+    try:
+        cancel.start()
+        assert entered.wait(5)
+        close.start()
+        closed.wait(.2)
+        release.set()
+        cancel.join(5)
+        close.join(5)
+        assert not cancel.is_alive() and not close.is_alive()
+        assert events == [('begin', 123), ('end', 123), ('wait', 123), ('close', 123)]
+    finally:
+        release.set()
+        cancel.join(5)
+        if close.ident is not None:
+            close.join(5)
+        owner.close()
+
+
+def test_failed_job_close_keeps_owned_handle_for_retry():
+    from poolhouse import owned_windows
+
+    attempts = []
+
+    def close(handle):
+        attempts.append(handle)
+        if len(attempts) == 1:
+            raise OSError('close failed')
+
+    owner = owned_windows.OwnedProcess(object(), 123, close_handle=close)
+    with pytest.raises(OSError, match='close failed'):
+        owner.close()
+    owner.close()
+    assert attempts == [123, 123]
+
+
+def test_cancel_reports_termination_error_when_close_also_fails():
+    from poolhouse import owned_windows
+
+    def terminate(_handle):
+        raise OSError('termination failed')
+
+    def close(_handle):
+        raise OSError('close failed')
+
+    owner = owned_windows.OwnedProcess(object(), 123, terminate_job=terminate, close_handle=close)
+    with pytest.raises(OSError, match='termination failed') as raised:
+        owner.cancel()
+    assert any('close failed' in note for note in raised.value.__notes__)
+
+
+def test_cancel_reports_close_failure_inside_an_unrelated_exception_handler():
+    from poolhouse import owned_windows
+
+    def close(_handle):
+        raise OSError('close failed')
+
+    owner = owned_windows.OwnedProcess(SimpleNamespace(wait=lambda: None), 123,
+                                       terminate_job=lambda _handle: None, close_handle=close)
+    try:
+        raise ValueError('unrelated')
+    except ValueError:
+        with pytest.raises(OSError, match='close failed'):
+            owner.cancel()

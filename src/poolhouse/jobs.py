@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import disclaim, runtime, sentinel
+from poolhouse import disclaim, runtime, sentinel, win32
 from poolhouse.command import Group, flag
 from poolhouse.home import expand, home, state
 from poolhouse.lock import Busy
@@ -83,7 +83,10 @@ def _read(path: Path) -> dict[str, Any]:
 
 def ended(pid: int) -> bool:
     """Whether ``pid`` is gone. A process this one started is reaped on the way: a child
-    that has exited answers ``kill(pid, 0)`` until somebody collects it."""
+    that has exited answers ``kill(pid, 0)`` until somebody collects it. Windows uses a
+    process handle: signal zero there sends a console interrupt instead of probing."""
+    if os.name == "nt":
+        return not win32.process_alive(pid)
     try:
         collected, _ = os.waitpid(pid, os.WNOHANG)
     except (OSError, AttributeError, ValueError):
