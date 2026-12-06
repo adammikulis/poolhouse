@@ -149,3 +149,23 @@ def test_a_port_no_host_of_this_state_root_holds_is_not_asked(tmp_path):
     """No launcher control record, no probe: the line never reads another process's answer on the port."""
     line = runtime_host.status(8770, tmp_path)
     assert "not running" in line and "8770" in line
+
+
+def test_a_new_commit_selected_while_a_job_is_running_waits_for_the_job_then_moves(tmp_path, monkeypatch, slots):
+    """The real gate of a host with a job running, through the real loop: nothing restarts until the job ends, and the host says why."""
+    host = a_host(tmp_path, slots, busy=True)
+    gate = captured_follow(monkeypatch, host)["in_the_way"]
+    monkeypatch.undo()
+    restarts = []
+    monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
+    thread = updates.follow_runtime(in_the_way=gate, schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0))
+    deadline = time.monotonic() + 5
+    while "a job is running" not in updates.state()["following"] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)
+    assert restarts == [] and f"moves to {NEW[:7]} when nothing is running: a job is running" == updates.state()["following"]
+    host.runner = SimpleNamespace(status=lambda: {"busy": False, "queued": 0})
+    thread.join(10)
+    assert restarts == [NEW] and updates.state()["following"] == f"moving to {NEW[:7]}"

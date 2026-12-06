@@ -144,7 +144,7 @@ def test_explicit_restart_replaces_owned_older_idle_daemon_before_start(monkeypa
     monkeypatch.setattr(launch, "state", lambda: {"commit": "new"})
     monkeypatch.setattr(launch, "request_replacement", lambda *args, **kwargs: calls.append(("replace", args)))
     monkeypatch.setattr(launch, "_wait_for_exit", lambda _port: True)
-    monkeypatch.setattr(launch, "finish", lambda argv, previous, probe, release: calls.append(("start", argv)) or 0)
+    monkeypatch.setattr(launch, "finish", lambda argv, previous, probe, release, service: calls.append(("start", argv)) or 0)
     assert launch.main(["--restart", "--no-browser", "--root", str(tmp_path)],
                        daemon_main=lambda argv: pytest.fail("the launcher became the daemon")) == 0
     assert [row[0] for row in calls] == ["replace", "start"]
@@ -197,7 +197,7 @@ def test_explicit_restart_replaces_same_commit_and_hands_the_successor_to_the_pr
     monkeypatch.setattr(launch, 'request_replacement', lambda *args, **kwargs: calls.append(kwargs) or {'preserved': {'queued': 1, 'running': 1}})
     monkeypatch.setattr(launch, 'launch_of', lambda _root, _port: ['/old/python', '-m', 'poolhouse.fleet.launch'])
     monkeypatch.setattr(launch, '_wait_for_exit', lambda _port: True)
-    monkeypatch.setattr(launch, 'finish', lambda arguments, previous, probe, release: proved.append((arguments, previous)) or 0)
+    monkeypatch.setattr(launch, 'finish', lambda arguments, previous, probe, release, service: proved.append((arguments, previous)) or 0)
     assert launch.main([flag, '--no-browser'], daemon_main=lambda args: pytest.fail('the launcher became the daemon')) == 0
     assert calls[0]['restart'] == 'preserve'
     [(arguments, previous)] = proved
@@ -295,7 +295,7 @@ def test_the_restart_the_autostart_path_builds_is_accepted_by_the_launcher_and_t
     monkeypatch.setattr(launch, 'state', lambda: {'commit': 'a' * 40})
     monkeypatch.setattr(launch, 'request_replacement', lambda *_a, **_kw: {})
     monkeypatch.setattr(launch, '_wait_for_exit', lambda _port: True)
-    monkeypatch.setattr(launch, 'finish', lambda arguments, previous, probe, release: daemon.run(arguments))
+    monkeypatch.setattr(launch, 'finish', lambda arguments, previous, probe, release, service: daemon.run(arguments))
     with pytest.raises(Parsed) as accepted:
         launch.main(argv, daemon_main=daemon.run)
     assert accepted.value.args[0].port == 8770

@@ -22,7 +22,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Flow, in order | Next | Where |
 |---|---|---|
 | One command and app button frees the graphics card | `poolhouse-serve down` cannot release a lease only the live broker holds | `src/poolhouse/serve` |
-| Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. Open: live proof on Mac and Windows; a replaced host runs outside its launchd job or task, so a crash is not restarted | `src/poolhouse/build_update.py`, `fleet/updates.py` |
+| Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. The service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of a delegate and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*` | `delegate_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |

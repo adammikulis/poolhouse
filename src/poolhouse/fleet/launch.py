@@ -20,6 +20,7 @@ from poolhouse.log import say, warn
 
 from . import launch_health, launch_open, wsl_network, wsl_registration, wsl_startup
 from .daemon_control import ControlError, launch_of, request_replacement
+from .daemon_service import Service, hand_back, unit_for
 from .handover import claim, finish
 from .onboard.lan import can_bind, primary_ip
 from .runtime_paths import default_root
@@ -204,12 +205,29 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
         return 1
     while not _wait_for_exit(known.port):
         say("The previous daemon was told to stop and is still exiting; waiting for it.")
+    service = unit_for(known.port, _root(rest))
     if sys.platform == "win32":
-        return None
-    code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release)
+        return _handed_back(service, known.port)
+    code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release, service)
     if code == 0 and not known.no_browser:
         webbrowser.open(launch_open.page_url(known.port, _root(rest)))
     return code
+
+
+def _handed_back(service: Service | None, port: int) -> int | None:
+    """On Windows, an exit status when the logon task started the daemon that replaced the stopped one; None when the caller starts it."""
+    if service is None:
+        return None
+    try:
+        health = hand_back(service, lambda: _health(port))
+    except spawned.StartFailed as exc:
+        warn(str(exc))
+        return 1
+    if health is None:
+        warn(f"{service.label} did not start the daemon; starting it from here")
+        return None
+    say(f"the replacement daemon answers (commit {str(health.get('commit') or '?')[:7]})")
+    return 0
 
 
 def _daemon_arguments(known: argparse.Namespace, rest: list[str]) -> list[str]:
