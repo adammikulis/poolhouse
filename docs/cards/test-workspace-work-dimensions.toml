@@ -1,0 +1,39 @@
+title = "tests/test_workspace_work_dimensions.py tests the actor and model-runtime views"
+row = "The local model's cards never run dry"
+task = """
+Problem. src/poolhouse/workspace/work_dimensions.py (53 lines) derives two views of the same reviewed outcomes: `views` (line 37) groups them per
+agent and per exact model, runtime and artifact (the group id is `poolhouse.board.taskspec.fingerprint` of the provenance fields), pages each group's
+evidence by `offset` (20 at a time) and says how many are held back. workspace/work_reputation.py calls it (line 65), and no test names the module
+(`git grep -w work_dimensions tests` finds nothing). docs/service.md names a tests/test_model_work_attribution.py that was deleted.
+
+Rules.
+1. Write one new file, tests/test_workspace_work_dimensions.py, of at least 6 tests, each calling `views(team, ...)` with a `team` of rows shaped as
+   `_outcomes` reads them (`row['evidence']`: dicts with `completion`, `award`, `id`; `row['contributions']`: dicts with `completion`, `agent`,
+   `outcome`, `verified_at`, `provenance`): read src/poolhouse/workspace/work_reputation.py and src/poolhouse/reputation/economy.py `summary` for the
+   shapes a real ledger gives, and build the rows by hand as plain dicts in the test file (a small helper function named `outcome(...)` that returns a
+   dict is fine).
+   Cover: an empty team gives `{'agents': [], 'models': [], 'award_policy': ...}` with the policy text as it is; two agents give two `agents` rows
+   sorted by id, each with its `members` and `verified_tasks` (only `accepted` outcomes with an award count); `agent='NAME'` keeps only that agent's
+   outcomes in both views; two agents who ran the same model, runtime and artifact are one `models` row with both as `members`, and a different
+   model is another row; `dimension` is `agent` in one view and `model-runtime` in the other, and only the latter carries `model`, `runtime`,
+   `model_source`, `runtime_source`, `artifact` and `broker_runtime`; 25 outcomes with `offset=0` give 20 `evidence` and `evidence_held` 5, and
+   `offset=20` gives 5 and 0, newest `verified_at` first; an outcome with no award has `award` None and does not count as verified.
+2. Import only from `poolhouse.workspace.work_dimensions` and the standard library.
+3. Real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class or function whose name begins `fake` or `Fake`. Each test name
+   says the behaviour, and no two share a name. Add no import inside a function.
+4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
+
+Outcome. `scripts/test all tests/test_workspace_work_dimensions.py tests/test_work_reputation.py` passes, and so does the rule test in the check, which
+fails now only because the file is not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each
+test write `exempt: <test id>: tests of unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back.
+A test you cannot make fail by any edit asserts nothing: rewrite it.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: it is the standing queue. Landing deletes this card file; add that deletion to your commit.
+"""
+read = ["src/poolhouse/workspace/work_dimensions.py", "src/poolhouse/workspace/work_reputation.py:40-90", "src/poolhouse/reputation/economy.py:60-109"]
+write = ["tests/test_workspace_work_dimensions.py"]
+creates = ["tests/test_workspace_work_dimensions.py"]
+check = "scripts/test all tests/test_workspace_work_dimensions.py tests/test_work_reputation.py tests/test_card_rules_more.py::test_work_dimensions_tests_name_views_and_both_of_its_filters"
+step = 1
+memory = false

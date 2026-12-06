@@ -28,6 +28,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (free the card, host follows the runtime, app answers with a clean log, a local agent round trip, the helper that ends a run's processes; the real proof that an ordinary test run signals no process outside itself stays the live proof of the row above), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
+| The local model's cards never run dry | Mechanical cards (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/cards/` |
 
 ## 1. Speed of the local model (paused)
 
