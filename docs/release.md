@@ -13,6 +13,20 @@
    `release-dry-run.yml` calls `release-build.yml` on pull requests, without publishing and without a write grant.
    The environment, the rulesets and the other repository settings are in [github-protection.md](github-protection.md).
 
+## The version
+
+`.release-please-manifest.json` holds the released version. The release pull request writes the next one to it,
+`version.txt`, `pyproject.toml`, the `Cargo.toml` of `poolhouse-app` and `poolhouse-node`, and those two entries of
+`app/Cargo.lock` (`packaging/build.py` builds with `--locked`, which refuses a stale lock). The other workspace crates
+keep their own version.
+
+release-please computes the number from the commit subjects unless `release-please-config.json` sets `release-as` under
+`packages["."]`. It is set to `0.3.0`, because the commits alone give `0.4.0-dev.1` after `0.3.0-dev.1`. It applies to one
+release: the `release-pr` job of `release-please.yml` commits its removal to the release branch that carries that
+version, before the tests are dispatched, so merging the release pull request removes it from `main`.
+`tests/test_packaging.py` fails while `release-as` names a version already released. To force another release's number,
+set it again.
+
 ## Checks before a release
 
 - `python scripts/notices.py` regenerates `THIRD_PARTY_NOTICES.md`; `python scripts/notices.py --check` fails on a

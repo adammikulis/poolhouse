@@ -116,7 +116,7 @@ jobs:
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
           python -m pytest "${files[@]}" -q -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-${{ matrix.python }}-${{ matrix.shard }}
@@ -191,7 +191,7 @@ jobs:
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest || 'tests/ -q --slow' }}
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-macos
@@ -338,7 +338,7 @@ jobs:
             tests/test_redteam_lab_home.py::test_a_run_on_a_real_model_writes_nothing_to_the_home_it_started_in_once_the_lease_is_up \
             tests/test_serve_real_llama.py::test_a_decision_model_is_served_only_through_the_broker
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-real-model
@@ -417,6 +417,15 @@ jobs:
           $env:PYTHONPATH = "src"
           python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
+      - name: a chosen folder becomes a project
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          # The whole-flow test opens the graph store, whose ladybug library does not load on this runner (DLL load failed).
+          python -m pytest tests/test_setup_project_windows.py -k "not becomes_a_registered_project" -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "creating a project on Windows failed" }
 
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}

@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ HOOK = REPO / "scripts" / "hooks" / "no-data-files"
 
 
 def run(where: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(HOOK), *args], cwd=where, capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(HOOK), *args], cwd=where, capture_output=True, text=True)
 
 
 @pytest.fixture
@@ -46,6 +47,30 @@ def test_a_file_over_the_size_limit_is_refused(staging):
 def test_code_and_package_resources_pass(staging):
     assert staging("src/poolhouse/tool.py", b"x = 1\n").returncode == 0
     assert staging("src/poolhouse/data/fit.json", b"{}").returncode == 0
+
+
+def test_a_name_ending_in_a_carriage_return_is_not_measured_as_the_file_without_it(tmp_path):
+    def git(*args: str, content: bytes | None = None) -> str:
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        return subprocess.run(["git", "-C", str(tmp_path), *who, *args], input=content, capture_output=True, check=True).stdout.decode().strip()
+
+    git("init", "-q")
+    base = git("commit-tree", git("write-tree"), "-m", "base")
+    for name, content in (("docs/big.png", b"0"), ("docs/big.png\r", b"0" * ((1 << 20) + 1))):
+        git("update-index", "--add", "--cacheinfo", f"100644,{git('hash-object', '-w', '--stdin', content=content)},{name}")
+    tip = git("commit-tree", git("write-tree"), "-p", base, "-m", "tip")
+    done = run(tmp_path, "--range", base, tip)
+    assert done.returncode == 1 and "over the" in done.stderr, done.stderr
+
+
+def test_the_sizes_of_many_files_are_asked_of_one_git_process(staging, tmp_path):
+    for name in ("a.py", "b.py", "c.py"):
+        staging(name, b"x = 1\n")
+    trace = tmp_path / "trace.txt"
+    done = subprocess.run([sys.executable, str(HOOK), "--tracked"], cwd=tmp_path, env={**os.environ, "GIT_TRACE": str(trace)},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert sum("built-in: git cat-file" in line for line in trace.read_text().splitlines()) == 1
 
 
 @pytest.mark.gate

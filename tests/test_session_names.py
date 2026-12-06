@@ -19,7 +19,7 @@ from poolhouse.workspace import agent_display, board_cli
 
 pytest_plugins = ['node_kit']
 ROOT = Path(__file__).resolve().parents[1]
-NAME = r'claude-[0-9a-f]{6}'
+NAME = r'agent-[0-9a-f]{6}'
 
 
 def test_two_sessions_of_one_family_get_different_stable_names(workspace_node):
@@ -30,7 +30,10 @@ def test_two_sessions_of_one_family_get_different_stable_names(workspace_node):
     again = board_session.register(node.client, node.board, board_session.Native('claude-opus-5-5', 'claude-code', 'session-one'), '')
     assert again.name == first.name and not again.created
     assert board_session.find('claude-code', 'session-two', client=node.client) == second.name
-    assert node.member('session-three', model='gpt-6', harness='codex').name.startswith('chatgpt-')
+    third = node.member('session-three', model='gpt-6', harness='codex')
+    assert re.fullmatch(NAME, third.name)
+    families = {a.name: a.family for a in node.session(first).agents()}
+    assert (families[first.name], families[third.name]) == ('claude', 'chatgpt'), 'the family comes from the model, in its own field'
 
 
 def test_a_shared_harness_name_gives_way_to_the_sessions_own(capsys):
