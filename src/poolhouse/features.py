@@ -50,6 +50,8 @@ class Feature:
     stage: str
     about: str
     risk: str
+    default: bool = False
+    """Whether it is on until somebody turns it off: only a stable feature the device needs by itself is."""
 
 
 FEATURES: dict[str, Feature] = {}
@@ -64,8 +66,8 @@ def _aimed_at(name: str) -> str:
     return ""
 
 
-def register(name: str, stage: str, about: str, risk: str) -> Feature:
-    """Add a feature, off by default. Refuses a floor, a malformed or repeated name, an unknown stage."""
+def register(name: str, stage: str, about: str, risk: str, *, default: bool = False) -> Feature:
+    """Add a feature, off unless ``default``. Refuses a floor, a malformed or repeated name, an unknown stage."""
     if not NAME.fullmatch(name or ""):
         raise ValueError(f"a feature name is lowercase words joined by '-', not {name!r}")
     if floor := _aimed_at(name):
@@ -76,7 +78,7 @@ def register(name: str, stage: str, about: str, risk: str) -> Feature:
         raise ValueError("a feature needs a one-line description and a one-line risk note")
     if name in FEATURES:
         raise ValueError(f"feature {name!r} is already registered")
-    FEATURES[name] = Feature(name, stage, about.strip(), risk.strip())
+    FEATURES[name] = Feature(name, stage, about.strip(), risk.strip(), default)
     return FEATURES[name]
 
 
@@ -107,8 +109,11 @@ def _held(root: str = "") -> dict[str, bool]:
 
 
 def enabled(name: str, root: str = "") -> bool:
-    """Whether this machine has turned ``name`` on. Off for anything unreadable; an unregistered name raises."""
-    _known(name)
+    """Whether this machine has ``name`` on: turned on, or on by default and not turned off. Off for anything unreadable; an unregistered
+    name raises."""
+    one = _known(name)
+    if one.default:
+        return not turned_off(name, root)
     return _held(root).get(name) is True
 
 
@@ -135,7 +140,7 @@ def switch(name: str, on: bool, *, root: str = "") -> bool:
     _known(name)
     path = _settings_path(root)
     held = _file(path)
-    before = _held(root).get(name) is True
+    before = enabled(name, root)
     write_json(path, {**held, "features": {**_held(root), name: on}})
     authority.record("features.set", by=os.environ.get(ACTOR_ENV) or caller.who(), feature=name,
                      stage=FEATURES[name].stage, changed=before != on, to=on)
@@ -151,3 +156,7 @@ register("guard-change", "experimental",
 register("remote-tests", "experimental",
          "Run tests on other devices of the pool (scripts/test --on), and take their tests here: a person turns it on and names the senders.",
          "While a device takes tests, any member allowed to send them runs a checkout's tests there as its user, and a stolen pool certificate is code execution.")
+register("daily-checks", "stable",
+         "The device checks its own core flows every day, as scheduled jobs it makes itself: freeing the card, the host following the runtime, the app answering with a clean log, a local agent round trip, the helper that ends a run's processes.",
+         "Once a day, when the device is free, it runs a bare `poolhouse-serve down` as an agent and one short local agent task on the smallest installed model.",
+         default=True)
