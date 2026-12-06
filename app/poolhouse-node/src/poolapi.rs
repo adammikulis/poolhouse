@@ -69,8 +69,10 @@ pub fn session_from(node: &mut Node, token: &str, peer: &Peer) -> Result<Holder>
     held
 }
 
-/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of the session the person started, never of a
-/// subagent or task worker that may have taken an instruction from outside content, which asks the session that started it.
+/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of a main session, and a subagent or task
+/// worker that registered with its parent's token is told to ask the session that started it. "Main" is a claim (a registration with no parent token, which any
+/// process of the account can make: `presence::main_session`), so this keeps a helper that registered honestly from doing what a main session does and
+/// does not stop one that registers fresh; what only a person does is `person_only`.
 pub fn main_session(node: &mut Node, token: &str, peer: Option<&Peer>) -> Result<Holder> {
     let holder = match peer {
         Some(peer) => session_from(node, token, peer)?,

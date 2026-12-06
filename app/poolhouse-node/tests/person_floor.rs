@@ -76,3 +76,16 @@ fn leaving_and_joining_a_pool_are_a_main_sessions_and_a_helper_is_told_to_ask_it
     assert!(said.contains("main session"), "{said}");
     assert!(a.is_member(&b.fp()) && a.node.lock().unwrap().members.is_active(&a.fp()), "this device is still in its pool");
 }
+
+#[test]
+fn a_session_registered_after_clear_in_the_same_process_opens_a_window_joins_and_leaves_with_no_grant() {
+    let (a, b, _) = pool_of_three();
+    let _before = a.session("demo", "before-clear").1;
+    let cleared = a.session("demo", "after-clear").1;
+    let window = a.ok("add_device", "", &cleared, json!({}));
+    assert!(window["code"].is_string(), "{window}");
+    let joined = a.call("join_pool", "", &cleared, json!({"host": "127.0.0.1", "port": 1, "passphrase": "a-code", "fingerprint": b.fp()}));
+    assert!(!joined["error"]["message"].as_str().is_some_and(|m| m.contains("main session")), "it is let through to the dial: {joined}");
+    let left = a.ok("pool_leave", "", &cleared, json!({}));
+    assert_eq!(left["status"], "effective", "{left}");
+}

@@ -72,10 +72,6 @@ pub struct Ident {
     pub provisional: bool,
     /// Wall milliseconds of the last request this session made (written at most every 30 s).
     pub seen_ms: u64,
-    /// Wall milliseconds when this session was first registered on this board: of two main sessions of one terminal, the older is the one the
-    /// person started, and the later is its helper (`Registry::helper_of_a_live_session`).
-    #[serde(default)]
-    pub since_ms: u64,
     /// The processes the session was registered from (`lineage`); empty when they were not known.
     #[serde(default)]
     pub lineage: Vec<Anchor>,
@@ -330,23 +326,6 @@ impl Registry {
         self.names.is_empty()
     }
 
-    /// Whether the session ``name``, registered with no parent, is the helper of an older main session of its own terminal that still runs: a
-    /// registration with no parent token is a claim to be a main session, and a helper that was told to claim it (an instruction it took from
-    /// outside content) shares the terminal of the session that started it. The older session is the one the person started; it still runs while a
-    /// process of the lineage it registered from other than the terminal's own leader (the shell, which outlives every harness) runs. A main
-    /// session of another terminal, a retired one, the person's own and a lineage the node could not read are never the older one.
-    pub fn helper_of_a_live_session(&self, name: &str) -> bool {
-        let Some(me) = self.names.get(name) else { return false };
-        if !ENFORCED || me.person || !me.parent.is_empty() || me.lineage.is_empty() {
-            return false;
-        }
-        self.names.iter().any(|(other_name, other)| {
-            other_name != name && other.parent.is_empty() && !other.person && !other.retired
-                && (other.since_ms, other_name.as_str()) < (me.since_ms, name)
-                && shares(&other.lineage, &me.lineage) && running(&other.lineage[..other.lineage.len() - 1])
-        })
-    }
-
     /// The unique name of this session, recorded so no later session takes the same one. The same session always gets the same name back
     /// (`Assigned::created` is true when it is new), from whichever process registers it (`admit`); a session whose short suffix collides
     /// with another's gets a longer one.
@@ -370,7 +349,7 @@ impl Registry {
         let state = if model.is_empty() { ModelState::Unknown } else { state };
         self.names.insert(name.clone(), Ident {
             digest: full, family: word.into(), parent: parent.into(), model, model_state: state, harness: clean(harness)?,
-            retired: false, retired_reason: String::new(), person: false, provisional: false, seen_ms: now_ms, since_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
+            retired: false, retired_reason: String::new(), person: false, provisional: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
         });
         self.save()?;
         Ok(Assigned { name, created: true, moved: false })

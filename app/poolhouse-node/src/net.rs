@@ -894,8 +894,8 @@ impl Net {
             let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
             let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
             if ticket.is_empty() {
-                // A join code lets a device in and a join puts this one in a pool: a live main session of this device does either without the person; a
-                // subagent or task worker, which may have taken an instruction from outside content, asks the session that started it.
+                // A join code lets a device in and a join puts this one in a pool: a main session of this device does either without the person, and a
+                // subagent or task worker that registered with its parent's token asks the session that started it. "Main" is a claim (`presence::main_session`).
                 let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
                 if c.method=="add_device" {
                     node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;

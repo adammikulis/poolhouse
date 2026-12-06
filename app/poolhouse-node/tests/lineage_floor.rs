@@ -87,20 +87,16 @@ fn turned_away_as_no_main_session(reply: &Value) -> bool {
 }
 
 #[test]
-fn a_registration_with_no_parent_token_in_the_terminal_of_a_running_main_session_is_its_helper_and_no_main_session() {
+fn a_session_registered_after_clear_in_the_same_process_is_a_main_session_as_the_first_was() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
-    let lead = ok(register(&mut n, &me(), "lead", ""))["token"].as_str().unwrap().to_string();
-    // A helper that was told to claim to be a main session registers fresh, with no parent token, from the terminal its lead runs in.
-    let helper = ok(register(&mut n, &me(), "injected-helper", ""))["token"].as_str().unwrap().to_string();
-    assert!(turned_away_as_no_main_session(&leave(&mut n, &me(), &helper)), "the helper is no main session");
-    assert!(!turned_away_as_no_main_session(&leave(&mut n, &me(), &lead)), "the session that was started first still is");
-    // A second main session of another terminal is a main session of its own: nothing in common with the first.
-    let apart = process(true);
-    let other = ok(register(&mut n, &peer(&apart), "second-terminal", ""))["token"].as_str().unwrap().to_string();
-    assert!(!turned_away_as_no_main_session(&leave(&mut n, &peer(&apart), &other)), "a main session of another terminal is not the first's helper");
-    // The first one ended: the next session of the same terminal is the one the person started.
-    ok(req_from(&mut n, &me(), "retire", "demo", &lead, json!({})));
-    assert!(!turned_away_as_no_main_session(&leave(&mut n, &me(), &helper)), "with no main session left running in its terminal it is the first");
-    done(vec![apart]);
+    // `/clear` or a resume registers a new native session in the process the old one ran in, with no parent token and no word that the old one ended.
+    let first = ok(register(&mut n, &me(), "before-clear", ""))["token"].as_str().unwrap().to_string();
+    let cleared = ok(register(&mut n, &me(), "after-clear", ""))["token"].as_str().unwrap().to_string();
+    for token in [&first, &cleared] {
+        assert!(!turned_away_as_no_main_session(&leave(&mut n, &me(), token)), "a registration with no parent is a main session");
+    }
+    // A subagent that registered with its parent's token is not one.
+    let helper = ok(register(&mut n, &me(), "kid", &cleared))["token"].as_str().unwrap().to_string();
+    assert!(turned_away_as_no_main_session(&leave(&mut n, &me(), &helper)), "a session with a parent asks the one that started it");
 }
