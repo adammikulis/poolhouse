@@ -441,7 +441,7 @@ counters, read at most every 10 s by the bridge, which alone holds the server's 
 server that does not say its slots' prompts (it does when started to save slots, as a coding session's is) gives no counts, and another client's are
 never shown. "About how many" is the size of the conversation at the last step, and is left out after a compaction.
 **`follow NAME`** prints the whole record from the start, fenced as data, and goes on while the run does (`--once` prints what there is).
-**The page.** The web app's **Work > Delegates** view (`/ui/#delegates`) lists the runs and shows one run's timeline as it grows. Its routes
+**The page.** The web app's **Chats & work > Delegates** view (`/ui/#delegates`) lists the runs and shows one run's timeline as it grows. Its routes
 (`/ui/delegates`, `/ui/delegates/NAME?after=N`) are behind the page's own sign-in and answered to this computer alone. A POST of `{"text": ...}` to a running run is the owner's message to it, taken only from a page signed in with a credential:
 it is posted as the person's own session, reaches the delegate after its next tool call (or answers a question it is waiting on) headed
 `lead_bridge.FROM_OWNER`, and shows in the timeline as sent, then delivered. The label comes only from the ids the app keeps in the run's

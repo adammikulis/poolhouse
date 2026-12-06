@@ -2,9 +2,9 @@
 
 #: the rail group each screen belongs to (fleet-nav.html)
 GROUP_OF = {
-    "chat": "conversations", "board": "conversations",
+    "chat": "conversations", "board": "conversations", "tasks": "conversations", "projects": "conversations", "tools": "conversations",
+    "knowledge": "conversations", "history": "conversations",
     "models": "studio", "training": "studio", "gym": "studio", "benchmarks": "studio", "data": "studio",
-    "tasks": "work", "projects": "work", "tools": "work", "knowledge": "work", "history": "work",
     "pool": "pool", "fit": "pool",
 }
 
@@ -18,5 +18,6 @@ def reach(page, route):
         page.click(f'#nav-tabs a[data-workspace="{GROUP_OF[route]}"]')
         context = page.locator(f'#nav-context a[href="#{route}"]')
         if context.count() and context.get_attribute("aria-current") != "page":
-            context.click()
+            # Chat and Team channels have no page bar of their own: the other pages of their group are linked beside their controls
+            (context if context.is_visible() else page.locator(f'.conversation-pages a[href="#{route}"]')).click()
     page.wait_for_function(f"() => window.fleetModel.route === '{route}'")

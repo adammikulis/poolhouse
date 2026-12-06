@@ -70,6 +70,7 @@ class TasksView extends HTMLElement{
  this.search.oninput=this.filter.onchange=()=>this.paint();this.querySelector('.task-refresh').onclick=()=>this.load();
  this.querySelector('form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget;try{const row=await this.post(this.endpoint(),{spec:{title:form.elements.namedItem('title').value,description:form.elements.namedItem('description').value,acceptance:form.elements.namedItem('acceptance').value.split('\n').map(x=>x.trim()).filter(Boolean)}});this.selected=row.id;form.reset();await this.load();}catch(error){W.status(this.note,error);}};
  W.route(this.host,'tasks',()=>this.load());this.timer=setInterval(()=>{if(!this.host.hidden)this.load();},5000);}
+ openTask(project,id){this.requestedProject=project;this.selected=id;if(this.project){this.project.value=project;this.project.dispatchEvent(new Event("change"));this.selected=id;this.load();}}
  disconnectedCallback(){clearInterval(this.timer);}
  async post(path,body){if(this.submitting)throw Error('A task action is already in progress.');this.submitting=true;const buttons=[...this.querySelectorAll('form button')];buttons.forEach(button=>button.disabled=true);try{return await W.post(path,body);}finally{this.submitting=false;buttons.forEach(button=>button.disabled=false);}}
  endpoint(){if(!this.project.value)throw Error('Choose a project workspace first.');return `/ui/projects/${encodeURIComponent(this.project.value)}/tasks`;}
@@ -78,7 +79,7 @@ class TasksView extends HTMLElement{
   const projects=new Map();for(const row of result.workspaces||[])if(!projects.has(row.id)||row.is_self)projects.set(row.id,row);
   this.projects=[...projects.values()];const selected=this.project.value;
   this.project.replaceChildren(E('option',{value:''},'Choose a project'),...this.projects.map(row=>E('option',{value:row.id},row.name)));
-  this.project.value=this.projects.some(row=>row.id===selected)?selected:(this.projects.find(row=>row.is_self)?.id||'');
+  this.project.value=this.projects.some(row=>row.id===(this.requestedProject||selected))?(this.requestedProject||selected):(this.projects.find(row=>row.is_self)?.id||'');this.requestedProject='';
   this.projectsLoaded=true;
  }
  async load(){

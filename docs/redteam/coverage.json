@@ -1,10 +1,10 @@
 {
- "surfaces": 929,
+ "surfaces": 930,
  "by_status": {
   "covered": 607,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 95,
   "unmapped": 0
  },
  "by_kind": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 36,
+   "n/a": 37,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -5355,6 +5355,16 @@
    "id": "listener:workspace/coding_routes.py:current_catalogue",
    "kind": "listener",
    "source": "workspace/coding_routes.py:current_catalogue",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:project",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:project",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",

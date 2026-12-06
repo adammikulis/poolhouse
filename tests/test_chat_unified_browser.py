@@ -11,6 +11,8 @@ from test_chat_workspace_discovery_browser import (  # noqa: F401  (fixtures)
 )
 from test_coding_browser import coding_browser
 
+from poolhouse.fleet.projects import identity
+
 __all__ = ['activity_workspace', 'chat_browser', 'coding_browser', 'team']
 pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
@@ -34,8 +36,7 @@ def test_tools_are_explicit_and_a_computer_that_cannot_confine_does_not_replay_o
     expect(page.locator('#chat-send')).to_be_disabled()
     page.get_by_label('Tool runtime', exact=True).select_option('codex')
     page.get_by_label('Tool permissions', exact=True).select_option('read-only')
-    page.get_by_label('Project directory', exact=True).fill(str(project))
-    page.get_by_label('Project directory', exact=True).press('Tab')
+    page.get_by_label('Coding project', exact=True).select_option(identity(project))
     assert starts == []
     assert len(served.ui.conversations.get(saved.id).messages) == 2
     composer = page.get_by_role('textbox', name='Message', exact=True)
