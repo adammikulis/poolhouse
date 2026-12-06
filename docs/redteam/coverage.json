@@ -2,10 +2,10 @@
  "surfaces": 932,
  "by_status": {
   "covered": 607,
-  "partial": 177,
+  "partial": 178,
   "uncovered": 51,
   "n/a": 96,
-  "unmapped": 1
+  "unmapped": 0
  },
  "by_kind": {
   "chat-tool": {
@@ -87,10 +87,10 @@
   },
   "route": {
    "covered": 123,
-   "partial": 45,
+   "partial": 46,
    "uncovered": 0,
    "n/a": 1,
-   "unmapped": 1
+   "unmapped": 0
   },
   "slash-command": {
    "covered": 10,
@@ -8528,9 +8528,13 @@
    "source": "fleet/html_preview.py:handle_starttag",
    "trust": "network member or local browser",
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "unmapped",
-   "tests": [],
-   "note": ""
+   "status": "partial",
+   "tests": [
+    "tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files",
+    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+    "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"
+   ],
+   "note": "The references a page names (src, href, poster, style urls) are read through the confined snapshot: a link, a junction and a private file are attacked; the attribute parser itself has no hostile-markup matrix."
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",

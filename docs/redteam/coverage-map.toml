@@ -1872,3 +1872,9 @@ match = ["route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_rou
 status = "partial"
 tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
+
+[[group]]
+match = ["route:fleet/html_preview.py:handle_starttag"]
+status = "partial"
+tests = ["tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files", "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes", "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"]
+note = "The references a page names (src, href, poster, style urls) are read through the confined snapshot: a link, a junction and a private file are attacked; the attribute parser itself has no hostile-markup matrix."
