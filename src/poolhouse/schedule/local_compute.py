@@ -17,7 +17,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import cards, cards_keep, cards_ledger, cards_run, jobs, paths, schedule_record as record
+from poolhouse import (
+    cards,
+    cards_keep,
+    cards_ledger,
+    cards_run,
+    jobs,
+    paths,
+    schedule_record as record,
+)
 from poolhouse.hub import discover
 from poolhouse.serve.matching import model_matches
 
@@ -86,16 +94,20 @@ def _look(root: Path, now: float, runner: Callable[[], bool], models: Callable[[
     return "ok", f"no card is ready ({left}), so no job was due; {ran}"
 
 
+def _told_one(root: Path, why: str) -> None:
+    news = {hashlib.sha256(why.encode()).hexdigest()[:16]:
+            f"the daily check {NAME} failed: {why}. The owner's standing order is that local compute works on this repository constantly "
+            "(docs/agent-policy.md, section 6): release the queue, stock it or end the hold, and report the model's state."}
+    held: dict[str, Any] = {}
+    release = cards_ledger.read(root)["release"]
+    cards_keep.Teller(lambda: cards_keep.runner_session(release, root, held)).tell(news)
+
+
 def _told(failures: dict[Path, str]) -> None:
     """Tell each live lead of each failing project's board what the check found, once: the runner's own channel."""
     for root, why in failures.items():
-        news = {hashlib.sha256(why.encode()).hexdigest()[:16]:
-                f"the daily check {NAME} failed: {why}. The owner's standing order is that local compute works on this repository constantly "
-                "(docs/agent-policy.md, section 6): release the queue, stock it or end the hold, and report the model's state."}
-        held: dict[str, object] = {}
         with contextlib.suppress(OSError, ValueError, RuntimeError):
-            release = cards_ledger.read(root)["release"]
-            cards_keep.Teller(lambda root=root, release=release: cards_keep.runner_session(release, root, held)).tell(news)  # type: ignore[arg-type]
+            _told_one(root, why)
 
 
 def used(*, projects: Callable[[], list[Path]] | None = None, now: Callable[[], float] = time.time,
