@@ -162,7 +162,7 @@ class Bridge:
             page = self.session.read(self._cursor, inbox=True, limit=PAGE)
             self._cursor = page.cursor
             sent = [e for e in page.entries if e.kind == "message"
-                    and (e.sender == self.lead or self._run and e.fields.get("subject") == delegate_record.STEERING)]
+                    and (e.sender == self.lead or (self._run and e.fields.get("subject") == delegate_record.STEERING))]
             owned = delegate_record.owner_ids(self.name) if sent else frozenset()
             for entry in sent:
                 owner = entry.id in owned
