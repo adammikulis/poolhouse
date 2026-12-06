@@ -179,9 +179,11 @@ fn an_agent_session_cannot_draft_a_key_or_a_card_or_get_a_prompt_raised_where_th
         assert_eq!(code(&asked), "denied", "{purpose}: {asked}");
         assert!(asked["error"]["message"].as_str().unwrap().contains("person's own session"), "{asked}");
     }
-    let drawn = req(&mut node, "op_draft", "", &agent, json!({"op": "add_device", "args": {}}));
-    assert_eq!(drawn["ok"], false, "this node's network is off, so no operation is drafted for anyone: {drawn}");
-    assert!(drawn["result"]["card"].is_null(), "and an agent is given no card: {drawn}");
+    node.facts.listen = Some("127.0.0.1:7447".into()); // a draft needs the node's network on; with it off every session is told so, which proves nothing about cards
+    let drawn = req(&mut node, "op_draft", "", &agent, json!({"op": "join_pool", "args": {"host": "127.0.0.1", "port": 7447, "passphrase": "a-code"}}));
+    assert_eq!(drawn["ok"], true, "an agent may draft the operation: {drawn}");
+    assert!(drawn["result"]["card"].is_null(), "and is given no card: {drawn}");
+    assert!(drawn["result"]["card_why"].as_str().is_some_and(|why| why.contains("person's own session")), "with the reason: {drawn}");
     assert_eq!(prompt.raised.load(Ordering::SeqCst), 0, "no prompt was raised for an agent");
     assert!(prompt.shown.lock().unwrap().is_empty());
 }
