@@ -109,10 +109,10 @@ def root(tmp_path):
 
 
 @pytest.fixture
-def served(device) -> str:
-    """The card model, whose shape the runner is to ask for as it last saw it served."""
+def served(device, monkeypatch) -> str:
+    """The card model as a stand-in file the runner is to ask for, in a window this test's memory holds."""
     path = device(f"{cards_keep.CARD_SERVE['model']}.gguf")
-    cards_keep.served_shape({"model": path, "context": CONTEXT, "parallel": 1})
+    monkeypatch.setattr(cards_keep, "CARD_SERVE", {"model": path, "context": CONTEXT, "parallel": 1, "ahead": 0})
     return path
 
 

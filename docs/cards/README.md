@@ -68,7 +68,7 @@ when a release wants one and none runs: after an update of the host, a runner th
 It starts a card only when the model is already served with room for it and nothing else holds, claims, asks or waits for it or the device: at once,
 with no wait after its own cards. After someone else was seen with the model it leaves it to them until it has been unused for a minute
 (`cards run --idle-minutes N`), whether the runner, `cards wait` or a grade saw them, and after the runner is started again. When no server at all is
-up and nobody else was seen, it asks the broker at once for the card model, in the shape last seen served, under a lease of its own: one compute job
+up and nobody else was seen, it asks the broker at once for the card model, in the owner's shape (`cards_keep.CARD_SERVE`, or one plain sentence saying the card model is not installed), under a lease of its own: one compute job
 through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the card model in
 another shape too), anyone claims or waits for the device, or no card is ready; an ask of its own still queued is withdrawn. Nobody shares its hold: a
 `poolhouse-serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.

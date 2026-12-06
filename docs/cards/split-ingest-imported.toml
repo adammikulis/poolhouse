@@ -9,7 +9,8 @@ Rules.
    file is over 80 statements, no signature you add has over 8 parameters (`bring`, line 603, has 9 already and is not yours) and the file stays
    under 900 lines.
 2. `imported` keeps its signature, and what it returns, in order, stays the same.
-3. Import rule (AGENTS.md): add no import statement inside a function (the file has five today and keeps no more).
+3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
 4. Change no existing test and no other file than the two named in `write`.
 
 Outcome. Write tests/test_ingest_imports_split.py first and watch it fail. It holds this one test (copy it as it is):
@@ -32,8 +33,8 @@ All of tests/test_ingest_import.py passes unchanged (it writes graph stores, whi
 those tests are exempt from fail first (the split test is not: it fails first).
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The last of
-the three cards of the row (split-world-check, split-world-questions, split-ingest-imported) to land deletes the row "Three functions over 80
-statements" from HANDOFF.md. Delete this card file in your commit.
+the three jobs of the row (split-world-check, split-world-questions, split-ingest-imported) to land deletes the row "Three functions over 80
+statements" from HANDOFF.md. Delete this job's file in your commit.
 """
 read = []
 write = ["src/poolhouse/ingest/imports.py", "tests/test_ingest_imports_split.py"]

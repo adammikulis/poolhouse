@@ -24,6 +24,7 @@ from poolhouse import (
     agent_task_record,
     cards_ledger,
     files,
+    hub,
     jobs,
     node_launch,
     paths,
@@ -35,9 +36,8 @@ from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
 from poolhouse.serve import holding, public
-from poolhouse.serve.matching import model_matches
 
-__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
+__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "unserve",
            "wanted"]
 
 HARNESS = agent_task_record.CARDS_HARNESS
@@ -92,25 +92,15 @@ def _served_file() -> Path:
     return cards_ledger.folder() / SERVED
 
 
-def served_shape(entry: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The shape of the card model's server the runner last saw up (``entry``, kept), or the one kept before; empty for none."""
-    if entry:
-        shape = {key: entry.get(key) for key in ("model", "context", "parallel")}
-        if shape != files.read_json(_served_file(), {}).get("shape"):
-            files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "shape": shape})
-        return shape
-    found = files.read_json(_served_file(), {})
-    kept = dict(found.get("shape") or {}) if isinstance(found, dict) else {}
-    return kept if model_matches(str(kept.get("model") or ""), CARD_MODEL) else {}   # the shape of another model is not the card model's
-
-
 def serve() -> str:
-    """Ask this device's broker for a server of the card model, in the shape last seen up (else the default coding model at the preferred
-    window), held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against
-    the device's memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's
-    alone (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up.
-    What came of it."""
-    shape = served_shape() or CARD_SERVE
+    """Ask this device's broker for a server of the card model in the owner's shape (`CARD_SERVE`, whatever quant or window of it was seen up),
+    held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
+    memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
+    (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
+    it; with the card model not installed, one sentence saying so, and nothing is downloaded or asked."""
+    shape = CARD_SERVE
+    if not hub.located(str(shape["model"])):
+        return f"the card model is not installed: {shape['model']}"
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
                           reason="the card runner: a card is ready and nobody else asks for the device")
     made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,

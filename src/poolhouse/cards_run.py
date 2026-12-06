@@ -133,7 +133,6 @@ class Host:
     unserve: Callable[[], str] = cards_keep.unserve
     hold: Callable[[], Any] = cards_keep.own_hold
     """The runner's own hold on the card model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
-    remember: Callable[[dict[str, Any]], object] = cards_keep.served_shape
     land: Callable[[Path], list[str]] = cards_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`cards_keep.Teller`)."""
@@ -315,12 +314,10 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
 
 
 def _serving(host: Host) -> tuple[str, str]:
-    """``(model, base URL)`` of a live server of the card model whose slot holds a card's session, whose shape is kept for when the runner asks
-    for one itself; empty when there is none."""
+    """``(model, base URL)`` of a live server of the card model whose slot holds a card's session; empty when there is none."""
     for port, entry in host.servers().items():
         window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
         if not entry.get("embedding") and window >= cards.CAP * 2 and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
-            host.remember(entry)
             return str(entry["model"]), f"http://127.0.0.1:{port}"
     return "", ""
 

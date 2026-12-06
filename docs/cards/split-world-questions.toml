@@ -9,7 +9,8 @@ Rules.
 2. Every question must come out in the same order and from the same random draws: call the blocks in the order they stand and draw from `rng` in
    the same order. tests/test_card_rules.py::test_world_questions_are_the_same_for_every_kind_of_world pins a digest of every world kind's questions
    and fails on any change of them; do not touch that test or its digest.
-3. Import rule (AGENTS.md): add no import statement inside a function (the file has one today and keeps no more).
+3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
 4. Change no existing test and no other file than the two named in `write`.
 
 Outcome. Write tests/test_world_questions_split.py first and watch it fail. It holds this one test (copy it as it is):
@@ -31,8 +32,8 @@ Outcome. Write tests/test_world_questions_split.py first and watch it fail. It h
 A pure refactor otherwise: say in your report that the behaviour tests are exempt from fail first (the split test is not: it fails first).
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The last of
-the three cards of the row (split-world-check, split-world-questions, split-ingest-imported) to land deletes the row "Three functions over 80
-statements" from HANDOFF.md. Delete this card file in your commit.
+the three jobs of the row (split-world-check, split-world-questions, split-ingest-imported) to land deletes the row "Three functions over 80
+statements" from HANDOFF.md. Delete this job's file in your commit.
 """
 read = []
 write = ["src/poolhouse/world/questions.py", "tests/test_world_questions_split.py"]

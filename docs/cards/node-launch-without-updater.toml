@@ -10,7 +10,8 @@ in four places: `build_update.node_args()` (line 177), `build_update.OFF_ENV` an
 Rules.
 1. Take `build_update` out of the module's import list and load it where those lines run, with `poolhouse.lazy.load("poolhouse.build_update")`
    (read src/poolhouse/lazy.py; import `load` at the top of the file).
-2. Import rule (AGENTS.md): add no import statement inside a function; a test counts them in this file.
+2. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
 3. Behaviour stays the same. Change only src/poolhouse/node_supervise.py and the new test.
 4. If something else still loads one of the two modules after your change, name the chain in your report and remove it only if it is in the files
    you may change.
@@ -20,11 +21,11 @@ src, after `import poolhouse.node_launch`, neither `poolhouse.build_update` nor 
 (`test_reaching_the_node_does_not_load_the_updater`). The node tests run here too: run the check below.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays, other cards of it remain. Landing deletes this card file; add that deletion to your commit.
+HANDOFF.md stays, other jobs of it remain. Landing deletes this job's file; add that deletion to your commit.
 """
 read = ["src/poolhouse/lazy.py", "src/poolhouse/node_supervise.py:1-45", "src/poolhouse/node_supervise.py:170-180", "src/poolhouse/node_supervise.py:255-270", "src/poolhouse/node_supervise.py:424-434"]
 write = ["src/poolhouse/node_supervise.py", "tests/test_node_launch_imports.py"]
 creates = ["tests/test_node_launch_imports.py"]
-check = "scripts/test all tests/test_node_launch_imports.py tests/test_card_rules.py::test_node_supervise_and_the_workspace_command_modules_add_no_import_inside_a_function"
+check = "scripts/test all tests/test_node_launch_imports.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 step = 2
 memory = false
