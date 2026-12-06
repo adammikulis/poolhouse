@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import uuid
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,10 +110,40 @@ def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
     return tuple(sorted(roots))
 
 
+def _local_appdata() -> Path:
+    """Ask Windows for this account's LocalAppData without trusting environment overrides."""
+    identifier = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091").bytes_le)
+    result = ctypes.c_wchar_p()
+    status = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(identifier), 0, None, ctypes.byref(result))
+    if status:
+        raise OSError(f"LocalAppData lookup failed: {status}")
+    try:
+        return Path(result.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(result)
+
+
 def private_namespace(environment: dict[str, str], prefix: str) -> Path:
-    base = validate_storage(Path(tempfile.gettempdir()), protected_roots(environment))
+    protected = protected_roots(environment)
+    if os.name == "nt":
+        parent = _local_appdata()
+        windows_private.validate(parent)
+        parent = validate_storage(parent, protected)
+        base = parent / "PoolhouseWorkspaces"
+        try:
+            base.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        else:
+            windows_private.restrict(base, take=True)
+        windows_private.validate(base)
+        base = validate_storage(base, protected)
+    else:
+        base = validate_storage(Path(tempfile.gettempdir()), protected)
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base)).resolve()
     directory.chmod(0o700)
+    if os.name == "nt":   # mkdtemp's mode grants the system and administrators too, and chmod changes no grant: this account alone
+        windows_private.restrict(directory, take=True)
     return directory
 
 
@@ -220,6 +251,35 @@ def _apple_git(image: Path) -> Path:
 
 def actual_git() -> Path:
     """Resolve fixed owned Git assets; macOS runs a Homebrew git or the one of Apple's command-line developer tools, never the Apple selector shim."""
+    if sys.platform == "win32":
+        import winreg
+
+        roots = []
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\GitForWindows") as key:
+                    named, _ = winreg.QueryValueEx(key, "InstallPath")
+                if isinstance(named, str) and Path(named).is_absolute():
+                    roots.append(Path(named))
+            except OSError:
+                continue
+        errors = []
+        for root in roots:
+            image = root / "cmd" / "git.exe"
+            try:
+                for path in (image, *image.parents):
+                    entry = path.lstat()
+                    if stat.S_ISLNK(entry.st_mode) or entry.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        raise RuntimeError("source snapshot: Git path is redirected")
+                    if windows_private.storage_problem(path, base=path == image):
+                        raise RuntimeError("source snapshot: Git path is writable by another account")
+                if image.is_file():
+                    return image
+            except FileNotFoundError:
+                continue
+            except RuntimeError as error:
+                errors.append(str(error))
+        raise RuntimeError(errors[0] if errors else "source snapshot: Git unavailable")
     if sys.platform != "darwin":
         program = shutil.which("git", path=os.defpath)
         if program is None:
@@ -234,31 +294,43 @@ def actual_git() -> Path:
     raise RuntimeError("source snapshot: owned Git unavailable; Apple shim refused")
 
 
+def _worked(pid: int) -> float:
+    """The processor seconds the process ``pid`` and the programs it started have used; 0 where that cannot be asked."""
+    try:
+        import psutil  # asked only of a program that has gone quiet
+        tree = psutil.Process(pid)
+        return sum(sum(each.cpu_times()[:2]) for each in (tree, *tree.children(recursive=True)))
+    except (ImportError, OSError, psutil.Error):
+        return 0.0
+
+
 def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
-    """Git's output for ``args``; ``seconds`` is how long it may go without writing a byte, not a total."""
+    """Git's output for ``args``. No time ends it while it writes or works: it is ended only when for ``seconds`` it has written no byte and used no
+    processor time."""
     program = actual_git()
     if seconds <= 0:
         raise RuntimeError("source snapshot: Git or deadline unavailable")
     command = [str(program), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args]
     process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    deadline = time.monotonic() + seconds
-    value = bytearray()
+    value, used = bytearray(), 0.0
     try:
         with selectors.DefaultSelector() as ready:
             ready.register(process.stdout, selectors.EVENT_READ)
             while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not ready.select(remaining):
-                    raise TimeoutError("source snapshot: Git inventory deadline exceeded")
+                if not ready.select(seconds):
+                    now = _worked(process.pid)
+                    if now <= used:
+                        raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
+                    used = now
+                    continue
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:
                     break
                 value.extend(block)
-                deadline = time.monotonic() + seconds
                 if len(value) > OUTPUT_LIMIT:
                     raise RuntimeError("source snapshot: Git inventory output exceeds bound")
-        if process.wait(timeout=max(.001, deadline - time.monotonic())):
+        if process.wait(timeout=seconds):
             raise RuntimeError("source snapshot: Git inventory failed")
         return bytes(value)
     finally:
@@ -303,7 +375,6 @@ class SourceSnapshot:
         if owner.st_uid != os.getuid() or owner.st_mode & 0o077:
             raise RuntimeError("source snapshot: private owned storage required")
         self.strict = strict
-        self.deadline = time.monotonic() + 30
         self.total = 0
         self.moved, self.files, self.bytes = time.monotonic(), 0, 0
         self.parents: dict[Path, tuple[int, int] | None] = {}
@@ -400,11 +471,8 @@ class SourceSnapshot:
         return git_output(["--git-dir=" + str(self.directory), "--work-tree=" + str(self.root), *args], cwd=self.root, seconds=STALL_S)
 
     def advance(self, files: int = 0, size: int = 0) -> None:
-        """Count progress: an unbounded capture is judged stalled when none has been made for `STALL_S`, never by how long it takes in all (a
-        bounded one keeps its total deadline)."""
+        """Count progress: a capture is judged stalled when none has been made for `STALL_S`, never by how long it takes in all."""
         now = time.monotonic()
-        if self.strict and now >= self.deadline:
-            raise TimeoutError("source snapshot: capture deadline exceeded")
         if now - self.moved > STALL_S:
             raise TimeoutError("source snapshot: no file visited and no byte read for the stall limit")
         self.moved, self.files, self.bytes = now, self.files + files, self.bytes + size

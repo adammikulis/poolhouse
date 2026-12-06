@@ -26,7 +26,7 @@ from poolhouse import claude, codex, harnessing, lead_bridge, opencode, pi
 from poolhouse.isolation import client, session_bridge, session_verbs
 from tests import isolation_kit as kit
 
-pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit", "tests.confined_kit"]
 pytestmark = pytest.mark.usefixtures("confinable", "from_a_terminal")
 
 

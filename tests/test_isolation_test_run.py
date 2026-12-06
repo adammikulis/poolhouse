@@ -16,19 +16,16 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import psutil
 import pytest
 
-from poolhouse import delegate_confined, delegate_record, delegate_recorder, delegate_review
 from poolhouse.activity import reuse
 from poolhouse.isolation import test_fence, test_nest, test_run
 from poolhouse.sandbox import seatbelt as seatbelt_backend
 from poolhouse.sandbox.confinement import NAME_FILTER
 from tests.isolation_world import git
 from tests.sandbox_kit import seatbelt  # noqa: F401  (a fixture)
-from tests.test_delegate_record import WORK, a_run, ran
 
 pytestmark = pytest.mark.usefixtures("seatbelt")   # the fence's profile is Seatbelt's, which exists on macOS only
 
@@ -216,13 +213,12 @@ def test_a_run_has_a_rust_build_folder_of_its_own_and_never_writes_the_accounts(
     assert list((account / "test-node").iterdir()) == []
 
 
-def test_a_run_writes_in_the_shared_temporary_folder_only_names_of_its_own_and_lists_processes(tmp_path):
-    """Tests make short folders in /tmp by name; a run's carry its tag, and nothing another process keeps there is changed. `ps`, which the
-    system starts in no sandbox, lists processes."""
+def test_a_run_writes_in_the_shared_temporary_folder_only_names_of_its_own(tmp_path):
+    """Tests make short folders in /tmp by name; a run's carry its tag, and nothing another process keeps there is changed."""
     theirs = Path(tempfile.mkdtemp(prefix="ph-theirs-", dir="/private/tmp"))
     (theirs / "script.sh").write_text("as it was\n")
     runner = f'''python3 - <<'EOF'
-import os, socket, subprocess, tempfile
+import os, socket, tempfile
 def tried(what):
     try:
         what()
@@ -237,7 +233,6 @@ print("named", tried(lambda: open(tempfile.NamedTemporaryFile(prefix="n", dir="/
 print("theirs", tried(lambda: open("{theirs}/script.sh", "a").write("more")))
 print("new", tried(lambda: open("{theirs}/new", "w")))
 print("fixed", tried(lambda: open("/tmp/ml-a-fixed-name-{os.getpid()}", "w")))
-print("ps", subprocess.run(["/bin/ps", "-o", "pid=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip() == str(os.getpid()))
 print("folder", made)
 EOF
 '''
@@ -245,7 +240,7 @@ EOF
     try:
         said = dict(line.split(" ", 1) for line in runs(["scripts/test", "all"])["output"].strip().splitlines())
         made = Path(said.pop("folder"))
-        assert said == {"tagged": "done True", "named": "done", "theirs": "refused", "new": "refused", "fixed": "refused", "ps": "True"}, said
+        assert said == {"tagged": "done True", "named": "done", "theirs": "refused", "new": "refused", "fixed": "refused"}, said
         assert made.is_dir()
     finally:
         runs.stop()
@@ -388,57 +383,6 @@ def test_a_process_that_was_running_before_the_runs_began_is_never_ended_with_th
         stray.wait()
 
 
-def test_a_delegates_record_takes_a_test_run_only_from_what_the_launcher_ran(tmp_path):
-    """What the box prints is the session's to write: where the launcher runs the tests, a line it ran nothing for records no test run, and one
-    it did run records what its own run said."""
-    name, command = a_run("child-launcher"), "scripts/test all tests/x.py"
-    runs = test_run.Runs(str(project(tmp_path, '# a box hands its command over through $POOLHOUSE_TESTS\necho "== 1 failed in 0.1s =="; exit 1\n')))
-    try:
-        going = delegate_recorder.of(name).of_pass(WORK)
-        going.boxed(SimpleNamespace(env={}, untested="", made=SimpleNamespace(lacks="", services=[runs])))
-        going._files = lambda: "the-files"
-        delegate_recorder.of(name).add("attempt", phase="work")
-        for call, launched in (("c1", False), ("c2", True)):
-            going.asked(call, "Bash", {"command": command}, False)
-            if launched:
-                runs(command.split())
-            ran(delegate_confined.Stream(record=going), command, "== 9 passed in 1.0s ==", 0, call)
-    finally:
-        runs.stop()
-    found = [each for each in delegate_record.read(name)[0] if each["kind"] == "test"]
-    assert [(each["exit"], each["failed"], each["passed"]) for each in found] == [(1, 1, 0)], found
-    shown = delegate_review.tested(name, "the-files")
-    assert "1 failed" in shown and "9 passed" not in shown, shown
-
-
-def test_a_delegates_record_takes_a_run_that_went_past_its_call_when_its_answer_comes(tmp_path, monkeypatch):
-    """The first command answers nothing yet and records no result; the `wait` that gets one records the launcher's, with the files as the
-    first command found them."""
-    monkeypatch.setattr(test_run, "FOLLOW", 1.0)
-    name, command = a_run("child-going"), "python -m pytest tests/x.py"
-    runs = test_run.Runs(str(project(tmp_path, '# a box hands its command over through $POOLHOUSE_TESTS\n/bin/sleep 3\necho "== 2 passed in 3.0s =="\n')))
-    try:
-        going = delegate_recorder.of(name).of_pass(WORK)
-        going.boxed(SimpleNamespace(env={}, untested="", made=SimpleNamespace(lacks="", services=[runs])))
-        files = iter(["as-asked", "changed-since", "changed-since"])
-        going._files = lambda: next(files)
-        delegate_recorder.of(name).add("attempt", phase="work")
-        going.asked("c1", "Bash", {"command": command}, False)
-        said = runs(["scripts/test", "full", "tests/x.py"])
-        ran(delegate_confined.Stream(record=going), command, said["output"], said["exit"], "c1")
-        assert not [each for each in delegate_record.read(name)[0] if each["kind"] == "test"], "a run that goes on is no result"
-        ident = runs.went[-1]
-        asked = f"scripts/test wait {ident}"
-        time.sleep(3)   # the run has ended by the time it is asked for
-        going.asked("c2", "Bash", {"command": asked}, False)
-        answered = runs(asked.split())
-        ran(delegate_confined.Stream(record=going), asked, answered["output"], answered["exit"], "c2")
-    finally:
-        runs.stop()
-    found = [each for each in delegate_record.read(name)[0] if each["kind"] == "test"]
-    assert [(each["exit"], each["passed"], each["files"]) for each in found] == [(0, 2, "as-asked")], found
-
-
 def test_a_runs_results_and_jobs_are_kept_in_the_run_where_the_fence_lets_it_write(tmp_path, monkeypatch):
     """The project's runner keeps its results and background jobs beside the test broker's folder, which a fenced run does not write: without a
     folder of its own it ends before any test."""
@@ -475,7 +419,8 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
     made = test_fence.environment(fence, tmp_path / "copy", "m")
     assert set(made) <= {*test_fence.PASSED, "HOME", "TMPDIR", "POOLHOUSE_HOME", "POOLHOUSE_CACHE", "DEV_TEST_SLOTS_DIR", "DEV_TEST_REUSE_DIR",
                          "DEV_TEST_CARGO_DIR", "DEV_TEST_CARGO_SEED", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "xcrun_nocache", test_nest.ENV,
-                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", test_run.MARKER}, sorted(made)
+                         "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", "GIT_CONFIG_NOSYSTEM",
+                         test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made
 
 

@@ -56,25 +56,48 @@ pub fn git_root(dir: &Path) -> Option<PathBuf> {
     common.parent().map(Path::to_path_buf)
 }
 
+/// Whether ``a`` and ``b`` are the one file or folder, by identity, so a link, a firmlink spelling such as `/System/Volumes/Data/Users/...` of macOS or
+/// a folder reached through a link to it is the same as its plain name.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((a.metadata(), b.metadata()), (Ok(x), Ok(y)) if x.dev() == y.dev() && x.ino() == y.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+    }
+}
+
 /// A place is never the user's home, a directory around it, or the root of the disk: it would hold every directory the user works in.
-fn refuse_broad(path: &Path) -> Result<()> {
-    let home = crate::sys::home_dir().canonicalize().ok();
-    if path.parent().is_none() || home.is_some_and(|h| h.starts_with(path)) {
+fn refuse_broad(home: Option<&Path>, path: &Path) -> Result<()> {
+    if path.parent().is_none() || home.is_some_and(|h| h.ancestors().any(|around| same_file(around, path))) {
         return Err(Error::Invalid("a project's place is a directory below the user's home, never the home itself, a directory around it or the root of the disk".into()));
     }
     Ok(())
 }
 
-/// The folders below the user's home where keys and credentials are kept. A plain folder that is or lies in one is never a project's
-/// place: a project's places are what a launch lets a confined session and its jobs read.
-const CREDENTIAL_FOLDERS: [&str; 12] =
-    [".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config", ".poolhouse", ".claude", ".codex", "Library", "AppData"];
+/// The folders below the user's home where keys and credentials are kept: the one list `poolhouse.secretpaths` reads as well. Cloud sync folders
+/// (iCloud, OneDrive, Google Drive) are not in it, and so stay places.
+const CREDENTIAL_HOME_DIRS: &str = include_str!("../../../src/poolhouse/data/credential-home-dirs.json");
 
+/// What the user's agent harnesses and Poolhouse itself keep in the home: sign-ins and keys beside settings. They are no part of the list above,
+/// which `poolhouse.secretpaths` matches anywhere in a path, where `.claude` would hold every checkout's working folders.
+const HARNESS_HOME_DIRS: [&str; 3] = [".poolhouse", ".claude", ".codex"];
+
+/// A place never is, and never lies in, a folder of credentials of the user's home, however it is reached: each folder around the place is compared
+/// by identity with each of them, so a link to one and a second spelling of the same folder are refused as the folder is. A project's places are
+/// what a launch lets a confined session and its jobs read.
 fn refuse_credentials(home: &Path, path: &Path) -> Result<()> {
-    match CREDENTIAL_FOLDERS.iter().find(|name| path.starts_with(home.join(name))) {
-        Some(name) => Err(Error::Invalid(format!("{name} in the user's home holds keys and credentials, so no folder in it is a project's place"))),
-        None => Ok(()),
+    let listed: Vec<String> = serde_json::from_str(CREDENTIAL_HOME_DIRS).expect("credential-home-dirs.json is a list of folder names");
+    let kept: Vec<PathBuf> = listed.iter().map(String::as_str).chain(HARNESS_HOME_DIRS).map(|name| home.join(name)).filter(|dir| dir.exists()).collect();
+    for around in path.ancestors().filter(|around| around.parent().is_some()) {
+        if let Some(dir) = kept.iter().find(|dir| same_file(around, dir)) {
+            return Err(Error::Invalid(format!("{} holds keys and credentials, so no folder in it is a project's place", dir.display())));
+        }
     }
+    Ok(())
 }
 
 /// How deep and how many entries a folder is searched for a git repository of its own.
@@ -132,11 +155,12 @@ impl Projects {
         }
         let real = Path::new(path).canonicalize().map_err(|_| Error::Invalid("the source path does not exist".into()))?;
         let path = if kind == "git" { git_root(&real).ok_or_else(|| Error::Invalid("the path is not in a git repository".into()))? } else { real };
-        refuse_broad(&path)?;
+        let home = crate::sys::home_dir().canonicalize().ok();
+        refuse_broad(home.as_deref(), &path)?;
+        if let Some(home) = &home {
+            refuse_credentials(home, &path)?;
+        }
         if kind != "git" {
-            if let Ok(home) = crate::sys::home_dir().canonicalize() {
-                refuse_credentials(&home, &path)?;
-            }
             if let Some(repo) = nested_repository(&path) {
                 return Err(Error::Invalid(format!("that folder holds the git repository {}: add the repository as a project of its own", repo.display())));
             }
@@ -243,14 +267,60 @@ mod tests {
 mod credential_tests {
     use super::*;
 
+    fn home_with(folders: &[&str]) -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        for folder in folders {
+            std::fs::create_dir_all(home.path().join(folder)).unwrap();
+        }
+        home
+    }
+
     #[test]
     fn a_folder_that_keeps_keys_is_never_a_projects_place() {
-        let home = Path::new("/home/someone");
-        for kept in [".ssh", ".ssh/old", ".aws", ".gnupg", ".config/gcloud", "Library/Keychains", "AppData/Roaming", ".poolhouse"] {
-            assert!(refuse_credentials(home, &home.join(kept)).is_err(), "{kept}");
+        let kept = [".ssh/old", ".aws", ".gnupg", ".config/gcloud/legacy", "Library/Keychains", ".password-store", ".local/share/keyrings", ".cache/huggingface/token", ".vault", ".terraform.d", ".mozilla", ".poolhouse", ".claude"];
+        let home = home_with(&kept);
+        let root = home.path().canonicalize().unwrap();
+        for folder in kept {
+            assert!(refuse_credentials(&root, &root.join(folder)).is_err(), "{folder}");
         }
-        for open in ["code", "Documents/notes", ".sshfs", "projects/.ssh"] {
-            assert!(refuse_credentials(home, &home.join(open)).is_ok(), "{open}");
+        assert!(refuse_credentials(&root, &root.join(".ssh")).is_err(), "the folder itself");
+    }
+
+    #[test]
+    fn a_cloud_sync_folder_or_a_plain_one_stays_a_place() {
+        let plain = ["Library/CloudStorage/OneDrive-Work/specs", "Library/Mobile Documents/com~apple~CloudDocs/notes", "AppData/Local/Temp/run", "Documents/notes", ".sshfs", "projects/.ssh", ".config/nvim"];
+        let home = home_with(&[".ssh", ".config/gh", "Library/Keychains", "Library/CloudStorage/OneDrive-Work/specs", "Library/Mobile Documents/com~apple~CloudDocs/notes", "AppData/Local/Temp/run", "Documents/notes", ".sshfs", "projects/.ssh", ".config/nvim"]);
+        let root = home.path().canonicalize().unwrap();
+        for folder in plain {
+            assert!(refuse_credentials(&root, &root.join(folder)).is_ok(), "{folder}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_that_keeps_keys_and_a_place_in_its_target_are_refused_as_the_folder_is() {
+        let (home, away) = (home_with(&[]), home_with(&["held/inner"]));
+        let (root, away) = (home.path().canonicalize().unwrap(), away.path().canonicalize().unwrap());
+        std::os::unix::fs::symlink(away.join("held"), root.join(".aws")).unwrap();
+        // The place is spelled as the real folder the link leads to: the home's own name for it is no more than a link.
+        assert!(refuse_credentials(&root, &away.join("held/inner")).is_err(), "below the target of a linked .aws");
+        assert!(refuse_credentials(&root, &away.join("held")).is_err(), "the target itself");
+        assert!(refuse_credentials(&root, &away).is_ok(), "what holds the target is no folder of credentials");
+    }
+
+    #[test]
+    fn the_home_and_a_folder_around_it_are_too_broad_and_a_folder_below_it_is_not() {
+        let home = home_with(&["code"]);
+        let root = home.path().canonicalize().unwrap();
+        assert!(refuse_broad(Some(&root), &root).is_err(), "the home");
+        assert!(refuse_broad(Some(&root), root.parent().unwrap()).is_err(), "a folder around the home");
+        assert!(refuse_broad(Some(&root), &root.join("code")).is_ok(), "a folder below it");
+        #[cfg(unix)]
+        {
+            let alias = home_with(&[]);
+            let linked = alias.path().canonicalize().unwrap().join("home-by-another-name");
+            std::os::unix::fs::symlink(&root, &linked).unwrap();
+            assert!(refuse_broad(Some(&root), &linked).is_err(), "the home by another name");
         }
     }
 }

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import re
 import time
@@ -21,11 +22,7 @@ from poolhouse import home
 __all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "exists", "expanded", "find_hit", "glob_hit",
            "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
 
-HOME_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".azure", ".password-store", ".docker", ".config/gh", ".config/gcloud",
-             ".config/op", ".config/doctl", ".config/netlify", ".config/huggingface", ".terraform.d", ".vault", ".fly", ".vercel", ".huggingface",
-             ".cache/huggingface/token", ".codex/auth.json", ".m2/settings.xml", ".local/share/keyrings", "Library/Keychains", "Library/Cookies",
-             "Library/Safari", "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox", ".mozilla",
-             ".config/google-chrome", ".config/chromium", ".config/BraveSoftware")
+HOME_DIRS = tuple(json.loads((Path(__file__).resolve().parent / "data" / "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
 NAMES = frozenset({
     ".env", ".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".my.cnf", ".git-credentials", ".htpasswd", ".vault-token",

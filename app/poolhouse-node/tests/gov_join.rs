@@ -15,7 +15,7 @@ use poolhouse_node::presence::{Asking, Firsts, Presence};
 use serde_json::{json, Value};
 
 #[test]
-fn a_device_that_joins_through_the_real_exchange_honors_a_delegate_whose_wait_ran_before_it_came() {
+fn a_device_that_joins_through_the_real_exchange_honors_a_admission_signer_whose_wait_ran_before_it_came() {
     let (a, b, _) = pool_of_three();
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
@@ -26,8 +26,8 @@ fn a_device_that_joins_through_the_real_exchange_honors_a_delegate_whose_wait_ra
     let guest = device();
     b.join_with_code(&guest);
     assert!(b.is_member(&guest.fp()) && guest.is_member(&b.fp()));
-    let delegates = guest.status()["governance"]["delegates"].clone();
-    assert!(delegates.as_array().unwrap().iter().any(|d| d == b.fp().as_str()), "the joiner takes a delegate that was live before it came as live, not as one whose seven days start again: {delegates}");
+    let admission_signers = guest.status()["governance"]["admission_signers"].clone();
+    assert!(admission_signers.as_array().unwrap().iter().any(|d| d == b.fp().as_str()), "the joiner takes a admission_signer that was live before it came as live, not as one whose seven days start again: {admission_signers}");
 }
 
 /// A person at the prompt who says yes and keeps what the prompt said.

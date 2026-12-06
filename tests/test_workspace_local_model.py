@@ -143,7 +143,7 @@ def test_exact_downloaded_model_path_resolves_cache_symlinks_without_basename_fa
      'qwen3.8-27b-ud'),
 ])
 def test_model_identity_keeps_valid_claims_and_bounds_display_names(name, expected):
-    from poolhouse.workspace.modelid import clean_model
+    from poolhouse.modelid import clean_model
     assert localmodel.model_identity(name) == expected
     assert clean_model(localmodel.model_identity(name)) == expected
 

@@ -98,7 +98,7 @@ coordinate. The ledger is not consulted and there is no tie-break. [V `workspace
   registry id, never on a display string; two sessions can share a family word. [analysis]
 - **Model id is a claim until verified.** The registry stores `model_state` in
   `verified`, `claimed`, `inherited`. Subagents inherit the parent's
-  device and label it inherited. [V `workspace/modelid.py`; D `AGENTS.md`]
+  device and label it inherited. [V `modelid.py`; D `AGENTS.md`]
 
 ### 2.2 Per signal
 

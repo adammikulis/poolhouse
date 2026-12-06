@@ -47,6 +47,7 @@ from poolhouse.serve.backend import (
     ServerSpec,
 )
 from poolhouse.serve.binary import BinaryNotFound
+from poolhouse.serve.broker import Broker
 from poolhouse.serve.children import Children
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.leases import orphaned
@@ -58,7 +59,7 @@ from poolhouse.serve.process import every_server, machine_memory, pid_exists
 from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.units import human_bytes, parse_duration
 
-__all__ = ["FIT_HEAD", "PROBE_TIMEOUT", "Drafting", "Limits",
+__all__ = ["FIT_HEAD", "PROBE_TIMEOUT", "Drafting", "Left", "Limits",
            "Machine",
            "Processes", "Recorded", "Refused", "Resolved", "Snapshot", "Started",
            "Status", "Stopped", "alongside", "announce", "base_url_for", "beacon",
@@ -76,6 +77,11 @@ class Refused(Exception):
     def __init__(self, *lines: str) -> None:
         super().__init__(lines[0] if lines else "")
         self.lines = tuple(lines)
+
+
+class Left(Refused):
+    """A server `down` leaves running by rule, not by failure: an agent never takes one from under a holder or a request that is still
+    going, and poolhouse never stops one it did not start."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -730,12 +736,13 @@ def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
     return reclaim_mod.reclaim_idle(older_than=older, idleness=watcher, say=say)
 
 
-def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
+def down(port: int, *, root: str | Path | None = None, manager: ServerManager | None = None) -> tuple[Stopped, str]:
     """Stop the server this machine recorded on ``port``, remove its record and withdraw it from the fleet. `Refused`, with
     the broker's answer where it gave one, when the broker will not stop it or its process runs on. A recorded pid that is no
-    longer that server is not signalled: only the record is removed."""
-    records = recorded_servers(lease_file())
-    entry = records.get(port)
+    longer that server is not signalled: only the record is removed. ``manager`` is the one whose records and broker hold the server
+    when this process started it through its own broker (the app does); the machine's records and broker otherwise."""
+    state_file = manager.state_file if manager is not None else lease_file()
+    entry = recorded_servers(state_file).get(port)
     url = base_url_for(port)
 
     if entry is None:
@@ -747,22 +754,26 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
                       "record of starting it.", "  stop it the way it was started.")
 
     if entry.get("unmanaged"):
-        raise Refused(f"{url} was adopted and not started by poolhouse, so poolhouse does not "
-                      "stop it.", "  stop it the way it was started.")
+        raise Left(f"{url} was adopted and not started by poolhouse, so poolhouse does not "
+                   "stop it.", "  stop it the way it was started.")
     owner = _int_or_none(entry.get("owner_pid"))
     pid = _int_or_none(entry.get("pid"))
-    # a person's `down` stops the server; an agent's never takes one from under whoever holds it
-    if caller.marked() and (used := inuse.held_by(port, entry, lease_file())):
-        raise Refused(f"{url} is left running: {used}.", "  it stops once they let go.")
+    # the broker that holds the lease: the machine's, over its socket; or this process's own, which it started the server through
+    own = manager.broker if manager is not None else None
+    via = (broker_wire if owner is not None and owner == broker_wire.running()
+           else own if isinstance(own, Broker) and port in own.servers else None)
+    # a person's `down` stops the server; an agent's never takes one from under whoever holds it. The broker that owns the record is
+    # not a user of the server it manages: only a lease somebody else holds is.
+    if caller.marked() and (used := inuse.why_in_use(port, entry, state_file, inuse.Asking(asker=owner if via is not None else 0))):
+        raise Left(f"{url} is left running: {used}.", "  it stops once they let go.")
     if pid is None and admission.live(entry):
         raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
-    brokers = owner is not None and owner == broker_wire.running()
-    if not brokers and owner is not None and owner != pid and pid_exists(owner):
+    if via is None and owner is not None and owner != pid and pid_exists(owner):
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
 
     ours = same_process(entry)   # asked before the stop: whether the recorded pid is still the server the record was written for
-    answer = broker_wire.stop(port, force=True) if brokers else {"unknown": True}
+    answer = via.stop(port, force=True) if via is not None else {"unknown": True}
     if answer.get("unknown"):   # no broker holds it: only a process the record proves to be that server is ended
         if ours:
             inuse.stopped(port, pid, "asked to stop it, and no broker holds it")
@@ -775,20 +786,20 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
     if refused:
         raise Refused(f"{url} was not stopped: {refused}.",
                       f"  the server its record was written for (pid {pid}) is not running; the record is kept.")
-    kept = _drop_record(port, pid, brokers)
+    kept = _drop_record(port, pid, via, state_file)
     return Stopped(port, url, pid, ours, owner), "\n".join(filter(None, (kept, withdraw(root, port))))
 
 
-def _drop_record(port: int, pid: int | None, brokers: bool) -> str:
-    """Remove the record of a server that has ended, the running broker's copy first so that it is not written back; what to say
-    when that copy could not be dropped."""
+def _drop_record(port: int, pid: int | None, via: Any, state_file: Path) -> str:
+    """Remove the record of a server that has ended, the holding broker's copy (``via``) first so that it is not written back; what to
+    say when that copy could not be dropped."""
     said = ""
-    if brokers:
+    if via is not None:
         try:
-            broker_wire.forget(port, pid)
+            via.forget(port, pid)
         except (broker_wire.BrokerError, OSError) as why:
             said = f"  the broker did not drop its copy of the record: {why}"
-    ServerManager(state_file=lease_file()).drop_record(port, pid)
+    ServerManager(state_file=state_file).drop_record(port, pid)
     return said
 
 

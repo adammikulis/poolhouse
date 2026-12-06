@@ -162,6 +162,33 @@ fn a_lift_card_names_the_blocked_session_and_the_longest_name_still_fits() {
 }
 
 #[test]
+fn an_agent_session_cannot_draft_a_key_or_a_card_or_get_a_prompt_raised_where_the_prompt_is_a_typed_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut node = node(dir.path());
+    let prompt = at_the_prompt(&mut node, "terminal");
+    let (_name, agent) = session(&mut node, "pool", "an-agent");
+    let refused = draft(&mut node, &agent, "home");
+    assert_eq!(code(&refused), "denied", "an agent is given no key made for this computer: {refused}");
+    let held = ok(req(&mut node, "pool_draft_found", "", &agent, json!({"title": "home", "policy": "secure", "project": "", "keys": [{"key": hex(&kit::key(9).verifying_key().to_bytes()), "person": "owner", "label": "a phone"}]})));
+    assert!(held["card"].is_null() && held["card_why"].as_str().unwrap().contains("person's own session"), "an agent's draft is never a card: {held}");
+    let person = person_session(&mut node);
+    let mine = ok(draft(&mut node, &person, "home"));
+    let card = mine["card"].as_str().unwrap();
+    for purpose in ["pool_key", "card"] {
+        let asked = req(&mut node, "presence_ask", "", &agent, json!({"purpose": purpose, "card": card, "terminal": ""}));
+        assert_eq!(code(&asked), "denied", "{purpose}: {asked}");
+        assert!(asked["error"]["message"].as_str().unwrap().contains("person's own session"), "{asked}");
+    }
+    node.facts.listen = Some("127.0.0.1:7447".into()); // a draft needs the node's network on; with it off every session is told so, which proves nothing about cards
+    let drawn = req(&mut node, "op_draft", "", &agent, json!({"op": "join_pool", "args": {"host": "127.0.0.1", "port": 7447, "passphrase": "a-code"}}));
+    assert_eq!(drawn["ok"], true, "an agent may draft the operation: {drawn}");
+    assert!(drawn["result"]["card"].is_null(), "and is given no card: {drawn}");
+    assert!(drawn["result"]["card_why"].as_str().is_some_and(|why| why.contains("person's own session")), "with the reason: {drawn}");
+    assert_eq!(prompt.raised.load(Ordering::SeqCst), 0, "no prompt was raised for an agent");
+    assert!(prompt.shown.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_session_that_does_not_hold_the_persons_secret_is_not_the_persons_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut node = node(dir.path());
@@ -423,7 +450,7 @@ fn a_computer_with_no_prompt_of_its_own_founds_a_pool_approved_by_a_typed_yes_an
     assert_eq!(founded["ok"], true, "no phone and no prompt of its own does not block a pool: {founded}");
     assert_eq!(node.persons.claim_of(&public_of(&drafted)), Some(Claim::keystore_typed()));
     let gov = ok(req(&mut node, "pool_status", "", &token, json!({})))["governance"].clone();
-    assert_eq!((gov["approved"].clone(), gov["delegates"].clone()), (json!("approved by a typed yes; a program running as you could approve it"), json!([])));
+    assert_eq!((gov["approved"].clone(), gov["admission_signers"].clone()), (json!("approved by a typed yes; a program running as you could approve it"), json!([])));
     let card = ok(req(&mut node, "pool_draft", "", &token, json!({"kind": "set_holds", "body": {"admin_add_h": 48}})));
     assert!(card["summary"].as_str().unwrap().contains("LEVEL: This change is approved by a typed yes; a program running as you could approve it."), "{card}");
     assert!(card["summary"].as_str().unwrap().contains("It waits 7 days"), "every hold stays: {card}");

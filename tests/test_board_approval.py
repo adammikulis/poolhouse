@@ -80,7 +80,7 @@ def test_in_a_pool_a_grant_that_reaches_beyond_the_device_is_refused_at_once_and
     monkeypatch.setattr(keystore, "default", lambda: KS)
     team = workspace_node
     lead = team.member("lead")
-    founding.found_here(team.client, "home", "secure")
+    founding.found_here(team.client, "home", "secure", person=founding.pool_session(team.client, person_session=True))
     assert grants.listing(team.session(lead)).governance == "governed"
     for action in ("note_verify", "link_write:demo>lab"):
         done = team.cli("approval", "request", action, "--json", who=lead, timeout=120)
@@ -95,7 +95,7 @@ def test_in_a_pool_a_grant_the_device_key_could_give_but_cannot_be_made_ready_fo
     monkeypatch.setattr(keystore, "default", lambda: KS)
     team = workspace_node
     lead = team.member("lead")
-    founding.found_here(team.client, "home", "secure")
+    founding.found_here(team.client, "home", "secure", person=founding.pool_session(team.client, person_session=True))
     done = team.cli("approval", "request", "link_read:a>b", "--json", who=lead, timeout=120)
     assert done.returncode == 3, done.stdout + done.stderr
     assert team.session(lead).call("approval_pending")["approvals"] == [], "the key could not be made ready, so no request was left to wait on"

@@ -15,8 +15,7 @@ runs `poolhouse-workspace inbox` before any other work.
 the first two their tools and reads the rest by the shape of their input (a path is checked as the Read tool's is, a `command` as
 Bash's is, and a subagent's command in a tool other than Bash and Monitor is refused); and `claude-session-start`,
 `claude-subagent-start` and `claude-subagent-stop` around sessions and subagents. `POOLHOUSE_GUARD=off` turns the soft rules of
-the Bash and edit guards off; the hard rules and the tool guard stay. The `PostToolUse` hook `claude-tool-milestones` posts a notice to the lead for each subagent's tool-call count; it informs
-and never limits (docs/claude-subagents.md, "Tool-call milestones").
+the Bash and edit guards off; the hard rules and the tool guard stay.
 
 - The Bash guard refuses the command-line forms of the rules in AGENTS.md: `git add -A`, `.` and `-u`, `git commit -a`, `llama-server`
   by hand, `poolhouse-serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
@@ -43,22 +42,23 @@ and never limits (docs/claude-subagents.md, "Tool-call milestones").
 - **A session whose shells hold no such line** (it began before the line was added, or the harness offered no environment file)
   runs a subagent's commands as the session that started it: what they write, claim or commit is recorded under that session,
   and the hook says so beside a command that acts as a session, with the `--agent` flag that makes a `poolhouse-workspace`
-  command the subagent's own. Only a review verdict is refused. A session's shells read the line when it starts, resumes or is
-  cleared, which lifts the refusal. Compacting is not counted: a line added then counts only once a shell has run it.
+  command the subagent's own. Only a review verdict is refused, and the refusal prints the text that names the subagent's
+  shell: the command with that in front runs at once, with nothing asked of the session. A session's shells read the line when
+  it starts, resumes or is cleared. Compacting is not counted: a line added then counts only once a shell has run it.
 - **A session already running when the line arrives** is given it without a restart: the `SubagentStart` hook appends it to the
   session's environment file when no file holds it. Claude Code 2.1.332 gives that hook no `CLAUDE_ENV_FILE` and caches what it
   read, so the line cannot reach a shell at once: it reads the files again after a `SessionStart`, `Setup`, `CwdChanged` or
   `FileChanged` hook, a change of session, or a command of the session's own shell that ends in another directory (read from the
-  program's code, not tried live). No hook can cause one of these without changing a command, so the Bash hook asks the session
-  once to run `cd docs`, and the refusal tells a helper to ask for it.
+  program's code, not tried live). No hook can cause one of these without changing a command, so the Bash hook tells the session
+  once that `cd docs` names its helpers' shells from then on; no helper waits for it.
 - The file's exports of the session's name and id apply only where `POOLHOUSE_SUBAGENT` is unset, so a file that holds two
   different lines cannot hand them back to a helper's shell.
 - A review verdict is refused to a subagent there in two places. The hook reads the command's text
-  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-delegate grade`,
+  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-agent grade`,
   `gh pr review --approve` or `--request-changes` and a status or review written with `gh api`, also as handed to a shell,
   `env -S`, `find -exec`, `git` or a pipe into a shell. Poolhouse's own recorders then ask who runs them, whatever form the
   command took (a script file, a program, the Python library): a board session refuses `land_review` and `task_review`, and
-  `poolhouse-delegate grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
+  `poolhouse-agent grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
   subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
   call of it is unfinished is refused too; changing the command's text lifts that.
 - The recorders find those records whatever the command's environment says. The hooks keep them in the account's own temporary

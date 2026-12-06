@@ -1,9 +1,9 @@
-"""The card runner: when the served model is free it takes the next ready card, runs it as a delegate on a branch of its own, and records the result.
+"""The card runner: when the served model is free it takes the next ready card, runs it as an agent on a branch of its own, and records the result.
 One at a time on a device, and with no session open: nothing it does waits for a lead to be live.
 
 It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since by a reviewed pull
-request, and takes a paused tier only when the release names it. It runs a card only in a sandbox, from the project's folder with the default
-reach, as a subagent of its own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
+request, and takes a paused tier only when the release names it. It runs a card on any computer, from the project's folder, as a subagent of its
+own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
 it to them for `IDLE_S`. With no server up it asks the broker for the card model, and gives that lease back to anyone else who asks and whenever no
 card is ready. An ended run waits for review only when its commit stays within the card and the card's check passes, run again here
 (`cards_check`). A lead grades (`cards_ledger.graded`) and reviews (`cards_land.propose`); the runner merges once checks pass
@@ -25,14 +25,15 @@ from urllib.parse import urlsplit
 import psutil
 
 from poolhouse import (
+    agent_task_queue,
+    agent_task_record,
+    agent_task_store as store,
+    agent_task_tree,
     cards,
     cards_check,
     cards_keep,
     cards_land,
     cards_ledger,
-    delegate_confined,
-    delegate_record,
-    delegate_store as store,
     devbranch,
     harnessing,
     jobs,
@@ -81,7 +82,7 @@ def queued(base_url: str) -> int:
 
 
 def family(pid: int) -> set[int]:
-    """``pid`` and every process below it: a delegate's runner, and on Windows the interpreter a virtual environment's launcher starts under it,
+    """``pid`` and every process below it: an agent's runner, and on Windows the interpreter a virtual environment's launcher starts under it,
     which is the process that holds the model's lease. Empty for no process."""
     if not pid:
         return set()
@@ -112,7 +113,7 @@ def rest(seconds: float, pid: int = 0) -> None:
 
 @dataclass(slots=True)
 class Host:
-    """What the runner asks of this computer, and how it starts and stops a delegate (`poolhouse-delegate`'s own command line)."""
+    """What the runner asks of this computer, and how it starts and stops an agent (`poolhouse-agent`'s own command line)."""
 
     start: Callable[[list[str]], int]
     status: Callable[[], dict[str, Any]] = broker_status
@@ -122,11 +123,10 @@ class Host:
     busy: Callable[[str], bool | None] = busy_now
     queued: Callable[[str], int] = queued
     takes: Callable[[str], bool] = harnessing.takes_up
-    sandbox: Callable[[], str] = delegate_confined.unsandboxable
     family: Callable[[int], set[int]] = family
     recheck: Callable[[Path, cards.Card, str, str, Path], str] = cards_check.rerun
     session: Callable[[dict[str, Any], Path], Any] = dataclasses.field(default=None)   # type: ignore[assignment]
-    """The runner's own session on the board of a release (`cards_keep.runner_session`), which its delegates are started under."""
+    """The runner's own session on the board of a release (`cards_keep.runner_session`), which its agents are started under."""
     code: Callable[[], str] = cards_keep.code
     started: str = ""
     """What `code` said when this runner started; a runner whose code has changed since runs again (`reexec`) between cards."""
@@ -207,7 +207,7 @@ def _state(root: Path, card: cards.Card, entry: dict[str, Any], found: tuple[car
     now = card_digest(root, card)
     if release and release.get("cards", {}).get(card.id) != now and landed_as(root, card) != now:
         return "unreleased", ("added or changed since the release and not landed on the development branch as it stands; a reviewed pull request "
-                              "or `poolhouse-delegate cards release` releases it")
+                              "or `poolhouse-agent cards release` releases it")
     if state == "returned" and entry.get("card") == now:
         return state, str(entry.get("why") or "")
     if row.paused and tier_number(row) not in release.get("tiers", ()):
@@ -256,28 +256,34 @@ def _data(text: object) -> str:
     return nudge_fence.fenced([nudge_fence.clean(text)])
 
 
-def needs(root: Path) -> list[str]:
-    """What waits for the lead: a card's delegate asking, work to review and cards sent back; one entry each, what a model or its work said
-    fenced as data."""
+def _quoted(text: object) -> str:
+    """``text`` as a notice sent to a lead quotes it: each line marked and no tag a fence is made of, since the workspace fences the whole message
+    itself and its screen holds one that carries a fence of its own as forged."""
+    return "\n".join(f"| {line}" for line in nudge_fence.clean(text).splitlines())
+
+
+def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
+    """What waits for the lead: a card's agent asking, work to review and cards sent back; one entry each, what a model or its work said
+    given by ``quote``: fenced as data where it is printed, `_quoted` where it is sent as a message."""
     found = []
     for each in standing(root):
         name = str(each.entry.get("delegate") or "")
         landing = cards_ledger.landing(each.entry)
-        if each.state == "running" and name and delegate_record.state_of(name)[0] == "asking":
-            found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse-delegate follow {name}`); unanswered, it goes on or "
+        if each.state == "running" and name and agent_task_record.state_of(name)[0] == "asking":
+            found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse-agent follow {name}`); unanswered, it goes on or "
                          "reports when its wait is over")
         elif each.state == "accepted" and landing.get("state") == "failed":
-            found.append(f"{each.card.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse-delegate "
-                         f"cards land {each.card.id}` again, or `poolhouse-delegate cards retry {each.card.id}`")
+            found.append(f"{each.card.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse-agent "
+                         f"cards land {each.card.id}` again, or `poolhouse-agent cards retry {each.card.id}`")
         elif each.state == "accepted" and not landing:
-            found.append(f"{each.card.id}: accepted; `poolhouse-delegate cards land {each.card.id}` opens, reviews and merges its pull request")
+            found.append(f"{each.card.id}: accepted; `poolhouse-agent cards land {each.card.id}` opens, reviews and merges its pull request")
         elif each.state == "review":
-            found.append(f"{each.card.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse-delegate result "
-                         f"{name}`, then `poolhouse-delegate grade {name} correct|partly|wrong --critique TEXT --check \"RUN => SAW\" [--land]`; "
+            found.append(f"{each.card.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse-agent result "
+                         f"{name}`, then `poolhouse-agent grade {name} correct|partly|wrong --critique TEXT --check \"RUN => SAW\" [--land]`; "
                          "--land then opens, reviews and merges its pull request")
         elif each.state == "returned":
-            found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse-delegate cards retry {each.card.id}`. Why:\n"
-                         f"{_data(each.why)}")
+            found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse-agent cards retry {each.card.id}`. Why:\n"
+                         f"{quote(each.why)}")
     return found
 
 
@@ -288,17 +294,19 @@ def _peak(events: list[dict[str, Any]]) -> int:
 
 
 def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, Any]:
-    """What the ended run of delegate ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
+    """What the ended run of agent ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
     has to stay within the card and the card's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
-    state, detail = delegate_record.state_of(name)
-    result, events = store.result(name), delegate_record.every(name)
+    state, detail = agent_task_record.state_of(name)
+    result, events = store.result(name), agent_task_record.every(name)
     tree, rec = result.get("tree") or {}, store.load(name)
     commit = str(tree.get("commit") or "")
     peak = _peak(events)
     if peak >= OVERSIZE:
         why = f"oversize: its context reached {peak:,} tokens, so split the card"
     elif state != "done":
-        why = f"the run ended {state}: {delegate_record.cleaned(result.get('error') or detail, 300)}"
+        why = f"the run ended {state}: {agent_task_record.cleaned(result.get('error') or detail, 300)}"
+        if rec is not None and (kept := agent_task_tree.recovered(rec)):   # a runner that is gone left its changes in the worktree
+            why = f"{why}; {agent_task_record.cleaned(kept, 600)}"
     elif not commit or rec is None:
         why = "it changed nothing"
     else:
@@ -397,8 +405,8 @@ def _taken(host: Host, why: str) -> tuple[str, str]:
 def _not_free(host: Host) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty. The model is `SERVE` when no server is up at all and the
     runner holds no lease, so it may ask the broker for the card model."""
-    if live := [name for name in store.names() if delegate_record.state_of(name)[0] in delegate_record.LIVE]:
-        return _taken(host, f"{live[0]} is running; one delegate at a time")
+    if why := agent_task_queue.taken(host.model):
+        return _taken(host, why)
     try:
         if host.measuring() is not None:
             return _taken(host, "a measurement holds the device")
@@ -410,7 +418,7 @@ def _not_free(host: Host) -> tuple[str, str]:
             return _taken(host, why)
         model, url = _serving(host)
         if model and not host.takes(model):
-            return f"the server of {model} is not one a delegate takes as it stands, and the runner never starts another", ""
+            return f"the server of {model} is not one an agent takes as it stands, and the runner never starts another", ""
         if not model and not status.get("servers") and not host.servers() and hold is None:
             return "", SERVE
         if not model:
@@ -429,18 +437,20 @@ def _not_free(host: Host) -> tuple[str, str]:
 
 
 def _delegate_pid(name: str) -> int:
-    """The process recorded as running delegate ``name``; 0 for none."""
-    return int(jobs.recorded(delegate_record.JOB, home=delegate_record.folder(name)).get("pid") or 0)
+    """The process recorded as running agent ``name``; 0 for none."""
+    return int(jobs.recorded(agent_task_record.JOB, home=agent_task_record.folder(name)).get("pid") or 0)
 
 
 def _intruder(host: Host, name: str) -> str:
-    """Why delegate ``name`` must give the model up: a process outside its family holds a server, claims the device, waits for either or has a
-    request on the card model's server; empty while none does. The server's own count of waiting requests stops nothing: the delegate's second
+    """Why agent ``name`` must give the model up: a process outside its family holds a server, claims the device, waits for either or has a
+    request on the card model's server; empty while none does. The server's own count of waiting requests stops nothing: the agent's second
     request and Poolhouse's canary wait there too."""
     mine = host.family(_delegate_pid(name))
     try:
         if host.measuring() is not None:
             return "a measurement holds the device"
+        if behind := [each.name for each in agent_task_queue.line(host.model) if each.waiting and each.name != name]:
+            return f"{behind[0]} waits for the model's slot"
         return _others(host.status(), mine, urlsplit(_serving(host)[1]).port)
     except UNAVAILABLE:
         return ""
@@ -454,7 +464,7 @@ def _record(root: Path, ident: str, **fields: Any) -> None:
 
 
 def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, str]:
-    """Stop the delegate of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
+    """Stop the agent of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
     again; the card is ready once the run has ended."""
     name = str(each.entry.get("delegate"))
     cards_ledger.saw_others(host.clock())   # before the stop: the runner, in this process or not, reads it as soon as the run has ended
@@ -468,8 +478,8 @@ def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, st
 def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     """One look at the running card ``each``: give the model up to someone else, or record what its ended run came to."""
     name = str(each.entry.get("delegate"))
-    state, asked = delegate_record.state_of(name)[0], str(each.entry.get("yielding") or "")
-    if state in delegate_record.LIVE:
+    state, asked = agent_task_record.state_of(name)[0], str(each.entry.get("yielding") or "")
+    if state in agent_task_record.LIVE:
         if why := asked or _intruder(host, name):
             return _given_up(root, host, each, why)
         return "running", f"{each.card.id}: running as {name}"
@@ -503,7 +513,7 @@ def _held_for(root: Path, why: str) -> tuple[str, str]:
 
 
 def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tuple[str, str]:
-    """Start the delegate of card ``each`` on ``model`` as a subagent of the runner's own session ``lead``, which outlives every other session."""
+    """Start the agent of card ``each`` on ``model`` as a subagent of the runner's own session ``lead``, which outlives every other session."""
     released = str(cards_ledger.read(root)["release"].get("lead"))
     card = each.card
     reasons = [str(one) for one in each.entry.get("reasons") or []]
@@ -512,13 +522,11 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     before = set(store.names())
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
              *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
-    # No `--project`: naming one is a widening argument, which the launch gate refuses a marked process the node places in no session, as a
-    # detached runner is. A start from the project's own folder has the default reach, in a registered project only (design-isolated-launcher 8.3).
-    with contextlib.chdir(root):
+    with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
     new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.card == card.id]
     if status or not new:
-        return _held_for(root, f"{card.id}: no delegate started under {lead}; a lead releases the runner again once what it said is settled")
+        return _held_for(root, f"{card.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
     _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
             attempts=int(each.entry.get("attempts") or 0) + 1)
     return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}"
@@ -526,7 +534,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
 
 def _nothing_to_run(root: Path, host: Host) -> str:
     """Why the runner has no use for a server of its own now, empty while it has: it is held, or no card is ready to start."""
-    if why := cards.held(root, cards_ledger.read(root)) or host.sandbox():
+    if why := cards.held(root, cards_ledger.read(root)):
         return f"the runner is held: {why}"
     return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
 
@@ -546,8 +554,6 @@ def step(root: Path, host: Host) -> tuple[str, str]:
             return "serving", f"{host.unserve()}, since {why}"
     if why := cards.held(root, cards_ledger.read(root)):
         return "held", f"held: {why}"
-    if why := host.sandbox():
-        return "held", f"held: a card runs only in a sandbox: {why}"
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
         return "idle", "no card is ready"
@@ -556,7 +562,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
         return "waiting", f"waiting: {why}"
     seen = cards_ledger.last_seen()
     if seen is not None and abs(host.clock() - seen) < host.idle_s:   # a clock set back holds the runner no longer than this either
-        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {delegate_record.span(host.idle_s)}"
+        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {agent_task_record.span(host.idle_s)}"
     if model == SERVE:   # nothing is up and nobody else asks for the device: asked for at once, given back to whoever asks
         return "serving", host.serve()
     lead = host.session(cards_ledger.read(root)["release"], root).name
@@ -565,7 +571,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
 
 
 def pause(root: Path, host: Host) -> None:
-    """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's delegate ends, so its end is seen at once."""
+    """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's agent ends, so its end is seen at once."""
     entries = cards_ledger.read(root)["cards"].values()
     name = next((str(entry.get("delegate")) for entry in entries if entry.get("state") == "running"), "")
     host.sleep(POLL_S, _delegate_pid(name) if name else 0)
@@ -587,7 +593,7 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
                         say(text)
                     said = text
                     shown = listing(root)
-                    if told := host.tell(root, cards_keep.notices(shown, needs(root))):
+                    if told := host.tell(root, cards_keep.notices(shown, needs(root, _quoted))):
                         say(f"told {', '.join(told)} what waits for a lead")
                 looks += 1
                 if kind == "update":

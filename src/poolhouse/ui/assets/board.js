@@ -236,7 +236,7 @@ class PoolhouseBoard extends PoolhouseElement {
 
   clearAuthorization(error) {
     if (![401, 403].includes(error.status)) return;
-    this.me = ""; bindFocus(this, null); this.boards = []; this.dms = []; this.agents = []; this.items = [];
+    this.me = ""; bindFocus(this, null); this.boards = []; this.dms = []; this.agents = []; this.past = []; this.items = [];
     this.view = {kind:"none"}; this.page = null; this.loading = false;
     this.viewRevision++; this.draft = {body:"", subject:"", error:""};
     this.personSetupRequired = error.personSetupRequired === true;
@@ -252,9 +252,9 @@ class PoolhouseBoard extends PoolhouseElement {
       this.boards = b.boards ?? [];
       bindFocus(this, b.view_scope);
       this.dms = d.conversations ?? [];
-      try { this.agents = (await this.get("agents")).agents || []; } catch (error) {
+      try { const found = await this.get("agents"); this.agents = found.agents || []; this.past = found.history || []; } catch (error) {
         if ([401, 403].includes(error.status)) throw error;
-        this.agents = [];
+        this.agents = []; this.past = [];
       }
       if (revision !== this.loadRevision || this.stopped) return;
       this.error = "";
@@ -318,7 +318,7 @@ class PoolhouseBoard extends PoolhouseElement {
 
   update() {
     if (!this.nav) return;
-    const navigation = {boards:this.boards, dms:this.dms, agents:this.agents,
+    const navigation = {boards:this.boards, dms:this.dms, agents:this.agents, history:this.past || [],
       me:this.me, view:this.view, pinnedChannels:pinnedChannels(this), personSetupRequired:this.personSetupRequired === true, error:this.error || ""};
     const navigationKey = JSON.stringify(navigation);
     if (navigationKey !== this.navigationKey) {
@@ -337,7 +337,7 @@ class PoolhouseBoard extends PoolhouseElement {
         this.view.kind === "dm" && this.view.a === c.a && this.view.b === c.b,
         () => this.open({ kind: "dm", a: c.a, b: c.b }))),
       ...(this.agents.length ? [h("h3", {}, "Agents"), ...this.agents.slice(0, NAV_MAX).map(agent =>
-        item(agent.display_name || agent.id, 0, this.view.kind === "dm" && [this.view.a, this.view.b].includes(agent.id),
+        item(agent.label, 0, this.view.kind === "dm" && [this.view.a, this.view.b].includes(agent.id),
           () => this.open({kind:"dm", a:this.me, b:agent.id}), `${agent.id} · ${agent.device?.verification || "unknown"}`))] : []));
     const pane = this.pane();
     renderFeed(this, [focusControls(this), ...pane].filter(Boolean));
@@ -355,7 +355,7 @@ class PoolhouseBoard extends PoolhouseElement {
   newDm() {
     const box = this.agents.length
       ? h("select", {"aria-label":"Message an agent"}, h("option", {value:""}, "Choose an agent…"),
-          ...this.agents.map(agent => h("option", {value:agent.id}, line(agent.display_name || agent.id, 160))))
+          ...this.agents.map(agent => h("option", {value:agent.id}, line(agent.label, 160))))
       : h("input", {type:"text", maxlength:"97", "aria-label":"Message an agent", placeholder:"agent id"});
     const open = () => {
       const name = line(box.value, 97);
@@ -439,7 +439,7 @@ class PoolhouseBoard extends PoolhouseElement {
     const back = v.kind === "thread" && v.board
       ? h("button", { class: "back", type: "button", onclick: () => this.open({ kind: "board", name: v.board }) },
         `Back to ${line(v.board, 60)}`) : null;
-    const display = id => this.agents.find(agent => agent.id === id)?.display_name || id;
+    const display = id => this.agents.find(agent => agent.id === id)?.label || id;
     const title = v.kind === "dm" ? `${line(display(v.a), 160)} and ${line(display(v.b), 160)}` : `Thread ${Number(v.root) || ""}`;
     return [...(back ? [back] : []), this.title(title, this.readonly ? "read only" : "live", v.kind === "dm" ? `${v.a} and ${v.b}` : ""),
       ...this.messages(v.kind === "dm" ? v.a : "")];
@@ -465,7 +465,7 @@ class PoolhouseBoard extends PoolhouseElement {
     if (!shown.length) return [h("p", {class:"state"}, "No messages match this focus. Show all messages or load another page.")];
     return shown.map((m) => h("article", { class: `msg${first && m.from === first ? " sent" : ""}`, "data-seq":String(m.seq) },
       h("div", { class: "who", title:m.from }, `${line(m.display_name || m.from, 160)}`,
-        m.role === "human" ? null : h("span", { class: "meta" }, ` (${m.model ? `${line(m.model, 80)}, ${line(m.model_state, 12)}` : "model unknown"})`),
+        m.role === "human" ? null : h("span", { class: "meta" }, ` (${m.model ? `${line(m.model, 80)}, ${line(m.model_state, 12)}` : "model unknown"}; ${line(m.harness, 40) || "harness unknown"})`),
         h("span", { class: "meta" }, `  ${line(m.type, 16)}, ${when(m.ts)}${m.held ? ", held in quarantine" : ""}`)),
       m.subject ? h("div", { class: "meta" }, line(m.subject)) : null,
       h("pre", {}, body(m.body)),

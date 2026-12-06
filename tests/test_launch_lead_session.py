@@ -9,13 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from agent_task_kit import agent_names, said, started
 from confined_kit import repository
-from delegate_kit import agent_names, said, started
 
 from poolhouse import harnessid
 from poolhouse.board import credentials, place, session
 
-pytest_plugins = ["node_kit", "delegate_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit"]
 
 
 def _fresh_project(node, tmp_path: Path, name: str = "fresh") -> tuple[Path, str]:

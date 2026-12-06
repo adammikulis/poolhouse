@@ -29,6 +29,12 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "board_share" => &["device", "board", "shared", "ticket"],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
+        "owner_provision" => &["pool", "charter", "public", "proof", "sealed"],
+        "owner_enrollment_draft" => &["person", "key_label"],
+        "owner_enrollment_act" => &["entry"],
+        "owner_claim_draft" => &["public", "person", "key_label"],
+        "owner_claim_act" => &["entry"],
+        "owner_claim" => &["act"],
         "pool_propose" => &["kind", "body"],
         "pool_cosign" => &["act"],
         "pool_submit" => &["act"],
@@ -56,6 +62,20 @@ pub fn session(node: &Node, token: &str) -> Result<Holder> {
 /// `board/name` of the session behind ``token``, if it is one of this device's.
 pub fn label(node: &Node, token: &str) -> Option<String> {
     node.tokens.resolve(token).map(|h| format!("{}/{}", h.board, h.name))
+}
+
+/// A live local session on a founding device or an invited pool member: what a draft of a pool's founding or change is made by. A device
+/// that `open` admitted is no member to draft for.
+fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
+    let holder = session(node, token)?;
+    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+        return Err(Error::Denied("a live session is needed".into()));
+    }
+    crate::grants::require_lineage(node, &holder)?;
+    if !node.members.id.is_empty() && node.members.get(&node.cert.fingerprint()).is_none_or(|member| member.status != crate::membership::Status::Active || member.by == "open") {
+        return Err(Error::Denied("an invited pool member is needed".into()));
+    }
+    Ok(holder)
 }
 
 /// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board. The test-shard
@@ -113,9 +133,28 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
-            session(node, token)?;
-            node.pool_create(name, if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? }, text(p, "project")?)
+            let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
+            draft_session(node, token)?;
+            // Which founding this call is: a node that holds a signer (a test rig; installed nodes hold none) founds the pool with that signer's admin keys. A node
+            // with no signer founds the pool as the device itself (`pool_create_device`: this device is the admission signer, nobody's key is made).
+            if node.signer.is_some() {
+                node.pool_create(name, policy, text(p, "project")?)
+            } else {
+                node.pool_create_device(name, policy, text(p, "project")?)
+            }
         }
+        "owner_provision" => node.owner_provision(token, text(p, "pool")?, text(p, "charter")?, text(p, "public")?, text(p, "proof")?, p.get("sealed").and_then(Value::as_bool).unwrap_or(false)),
+        "owner_enrollment_draft" => {
+            node.claim_person(token)?;
+            node.owner_enrollment_draft(text(p, "person")?, text(p, "key_label")?)
+        }
+        "owner_enrollment_act" => {
+            let holder = node.claim_person(token)?;
+            node.owner_enrollment_act(Some(&format!("{}/{}", holder.board, holder.name)), p.get("entry").cloned().unwrap_or(Value::Null))
+        }
+        "owner_claim_draft" => node.owner_claim_draft(token, text(p, "public")?, text(p, "person")?, text(p, "key_label")?),
+        "owner_claim_act" => node.owner_claim_act(token, p.get("entry").cloned().unwrap_or(Value::Null)),
+        "owner_claim" => node.owner_claim(token, p.get("act").unwrap_or(&Value::Null)),
         "pool_leave" => {
             session(node, token)?;
             node.pool_leave()
@@ -132,16 +171,23 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             Ok(made)
         }
         "pool_draft_found" => {
-            let by = label(node, token);
-            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let keys = p.get("keys").unwrap_or(&Value::Null);
+            if keys.as_array().is_some_and(|keys| keys.iter().any(|key| key["computer"] == true)) && !crate::presence::person_session(node, &holder) {
+                return Err(Error::Denied("only the person's own session may create a person credential".into()));
+            }
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, keys)
         }
         "pool_draft" => {
-            let by = label(node, token);
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
             node.pool_draft(by.as_deref(), text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "op_draft" => {
-            let by = label(node, token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-            node.op_draft(&by, text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.op_draft(by.as_deref(), text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
         }
         "pool_propose" => {
             let kind = text(p, "kind")?;

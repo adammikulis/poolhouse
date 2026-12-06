@@ -40,7 +40,7 @@ It never prunes. It builds the exact master commit it checked, so a failure is r
 that commit. `track.json` also keeps `seen` (the last upstream answer), which the bench reads so a
 queue of sweeps asks GitHub once.
 
-Where it runs: the lead's heartbeat ([heartbeat.md](heartbeat.md)) each firing; the optional daily
+Where it runs: the optional daily
 `llama-cpp-ensure` unit, which `python -m poolhouse.fleet.autostart prepare --role llama-cpp-ensure`
 stages and a person installs ([install.md](install.md)); and a read-only pre-step of
 `python -m poolhouse.bench queue` and `sweep`, which prints `llama.cpp: build N, M behind master (age)` and a

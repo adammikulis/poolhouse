@@ -9,7 +9,6 @@ import pytest
 from taskboard_kit import board as _board_fixture
 
 from poolhouse import authority, caller, chatpolicy, keystore, node_launch
-from poolhouse.board.tasks import Tasks
 from poolhouse.caller import AgentRefused
 from poolhouse.errors import Denied
 from poolhouse.files import write_json
@@ -198,14 +197,13 @@ def test_show_set_and_preset_through_the_workspace_command(board):
     assert (flip["by"], flip["from"], flip["to"]) == (board.lead.name, ["delegated"], "person")
 
 
-def test_prod_makes_the_sensitive_gates_a_person_s_and_enforcement_strict_and_dev_undoes_both(board, monkeypatch):
+def test_prod_makes_the_sensitive_gates_a_person_s_and_dev_undoes_it(board, monkeypatch):
     prod = authority_cli.run(args("preset", "prod", project="alpha"), board.parent)
-    assert prod["enforcement"]["mode"] == "strict" and Tasks(board.parent).mode()["mode"] == "strict"
-    assert prod["preflight"]["clear"] and prod["preflight"]["stranded"] == []
+    assert set(prod) == {"preset", "changes"}, "a preset changes the gates and nothing else: there is no task mode to set"
     assert authority.state_of("sentinel.quarantine", "alpha") == authority.PERSON
     assert authority.state_of("workspace.setup", "alpha") == authority.DELEGATED
     dev = authority_cli.run(args("preset", "dev", project="alpha"), board.parent)
-    assert dev["enforcement"]["mode"] == "open" and Tasks(board.parent).mode()["mode"] == "open"
+    assert set(dev) == {"preset", "changes"}
     assert {row["state"] for row in authority.show("alpha")["gates"]} == {authority.DELEGATED}
     assert authority.show()["preset"] == "dev"
 
@@ -215,7 +213,6 @@ def test_a_helper_identity_cannot_set_or_preset(board):
         with pytest.raises(Denied):
             authority_cli.run(call, board.child)
     assert authority.state_of("sentinel.quarantine") == authority.DELEGATED
-    assert Tasks(board.parent).mode()["mode"] == "open"
     assert not flips()
 
 

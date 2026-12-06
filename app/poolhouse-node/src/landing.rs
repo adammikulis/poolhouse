@@ -1,10 +1,14 @@
 //! Reviews of commits as board entries. A review names a commit, the branch it was written under and a
 //! verdict, and the node stamps it with the reviewer's name and model. A review is advice; the push check asks
 //! which reviews of the commit being pushed stand, and a runtime deployment of an unmerged commit asks for an accept.
-//! Given a branch or a worktree, the node leaves out every session that ever held its claim, every session started by
-//! one of those (through any number of subagents), and the caller itself.
+//! A review counts when its reviewer is any session other than the authors of the commit: a different identity is a different context
+//! window, wherever it stands in the tree of who started whom, and whatever its model, family or harness. The authors are judged when
+//! a review is written: a session that held the claim on the branch it names, or on any local branch of the board's git project that
+//! carries the commit, is refused. A review that was written stands (and so does a reject) whatever the reviewer claims afterwards.
+//! A read leaves out only the caller, and says whether the authors could be told (`attributed`).
 
 use std::collections::BTreeMap;
+use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
@@ -108,13 +112,29 @@ fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
     Ok(access.actor)
 }
 
-/// Every session of this device that ever acquired the claim on ``branch`` (from the board's lease entries) or on the worktree
-/// ``worktree`` (from this device's record of worktree claims, which write no entry).
-fn creators(node: &mut Node, board: &str, branch: &str, worktree: &str) -> Result<Vec<String>> {
-    let mut keys = Vec::new();
-    if !branch.is_empty() {
-        keys.push(format!("claim:branch:{board}/{branch}"));
+/// The local branches of the git project this device holds for ``board`` that carry ``sha`` (it is their tip or in their history), or None
+/// when the board has no git project here. A review names its own branch, which says nothing of who wrote the commit, so the authors are
+/// looked up by the commit. An empty list is what git said, or all that is known when git could not answer or the branch was deleted.
+fn carriers(node: &Node, board: &str, sha: &str) -> Option<Vec<String>> {
+    let project = node.projects.get(board)?;
+    let mut found = Vec::new();
+    for source in project.sources.iter().filter(|s| s.kind == "git" && full_sha(sha)) {
+        let out = Command::new("git").arg("-C").arg(&source.path).args(["for-each-ref", "--format=%(refname:short)", "--contains", sha, "refs/heads"]).output();
+        if let Some(out) = out.ok().filter(|o| o.status.success()) {
+            found.extend(String::from_utf8_lossy(&out.stdout).lines().filter(|b| plain_branch(b)).take(512).map(str::to_string));
+        }
     }
+    found.sort();
+    found.dedup();
+    Some(found)
+}
+
+/// The authors of record: every session of this device that ever acquired the claim on ``branch``, on any of ``carrying`` (the branches that
+/// carry the commit; from the board's lease entries) or on the worktree ``worktree`` (from this device's record of worktree claims, which
+/// write no entry). A session that registers again, resumed or after it ended, has the same name and so is the same author.
+fn creators(node: &mut Node, board: &str, (branch, carrying): (&str, &[String]), worktree: &str) -> Result<Vec<String>> {
+    let mut keys: Vec<String> = carrying.iter().map(String::as_str).chain((!branch.is_empty()).then_some(branch))
+        .map(|b| format!("claim:branch:{board}/{b}")).collect();
     if !worktree.is_empty() {
         keys.push(format!("claim:worktree:{worktree}"));
     }
@@ -127,27 +147,26 @@ fn creators(node: &mut Node, board: &str, branch: &str, worktree: &str) -> Resul
     Ok(who)
 }
 
-/// Whether ``name`` is one of ``creators`` or was started by one, through any number of subagents.
-fn on_creator_side(node: &mut Node, board: &str, creators: &[String], name: &str) -> Result<bool> {
-    Ok(node.host(board)?.names.line_of(name).iter().any(|up| creators.contains(up)))
-}
-
+/// Write a review. Whether the reviewer is an author is judged now: it is refused when it holds, or ever held, the claim on the branch it
+/// names or on any local branch that carries the commit. The review is kept as written; claims taken later change nothing about it.
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     let (branch, sha, verdict) = (text(p, "branch"), text(p, "sha"), text(p, "verdict"));
     let body = json!({"ev": "review", "branch": branch, "sha": sha, "verdict": verdict, "standing": stamp(node, board, &actor)?});
-    let creators = creators(node, board, branch, "")?;
-    if on_creator_side(node, board, &creators, &actor)? {
-        return Err(Error::Denied("a session that held the claim on a branch, or one started by it, does not review it".into()));
+    let carrying = carriers(node, board, sha).unwrap_or_default();
+    if creators(node, board, (branch, &carrying), "")?.contains(&actor) {
+        return Err(Error::Denied("a session that held the claim on a branch that carries the commit is its author and does not review it".into()));
     }
     write(node, board, &actor, body)?;
     audit(node, board, &actor, "land.review", &format!("{branch}@{sha}"), verdict)?;
     Ok(json!({"branch": branch, "sha": sha, "verdict": verdict}))
 }
 
-/// The reviews of ``sha`` written on this device under any branch name that stand for the caller: the last of each reviewer, left
-/// out when the reviewer is the caller or, given ``branch`` or ``worktree``, ever held the claim on it or was started by a session
-/// that did. The creators of record of ``branch`` and ``worktree`` come back with them.
+/// The reviews of ``sha`` written on this device under any branch name that stand for the caller: the last of each reviewer, left out when
+/// the reviewer is the caller. The authors of record of ``branch``, of the branches that carry ``sha`` and of ``worktree`` as of now come
+/// back as ``creators``, for the reader; no review is left out or lifted because of a claim taken after it was written. ``attributed`` is
+/// false when the board has a git project here and no local branch of it carries ``sha`` (git could not answer, or the branch was deleted):
+/// the authors could not be told, so no accept is counted (`landing.standing`); a reject still stands.
 fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let caller = member(node, token, board)?;
     let (branch, sha, worktree) = (text(p, "branch"), text(p, "sha"), text(p, "worktree"));
@@ -155,7 +174,9 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
         return bad("accepts names the full commit, and optionally a plain branch and one line for the worktree");
     }
     let own = node.host(board)?.board.origin().to_string();
-    let creators = creators(node, board, branch, worktree)?;
+    let carrying = carriers(node, board, sha);
+    let attributed = carrying.as_ref().is_none_or(|found| !found.is_empty());
+    let creators = creators(node, board, (branch, &carrying.unwrap_or_default()), worktree)?;
     let entries = node.view(board)?;
     let mut last: BTreeMap<String, &Entry> = BTreeMap::new();
     for e in entries.iter().filter(|e| e.kind == Kind::Landing && e.origin == own && field(e, "ev") == "review") {
@@ -163,17 +184,11 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
             last.insert(e.sender.clone(), e);
         }
     }
-    let mut barred = Vec::new();
-    for by in last.keys() {
-        if on_creator_side(node, board, &creators, by)? {
-            barred.push(by.clone());
-        }
-    }
     let reviews: Vec<Value> = last.into_iter()
-        .filter(|(by, _)| *by != caller && !barred.contains(by))
+        .filter(|(by, _)| *by != caller)
         .map(|(by, e)| json!({"by": by, "branch": field(e, "branch"), "verdict": field(e, "verdict"), "ts_ms": e.hlc.0, "standing": e.fields.get("standing").cloned().unwrap_or(Value::Null)}))
         .collect();
-    Ok(json!({"sha": sha, "branch": branch, "reviews": reviews, "creators": creators}))
+    Ok(json!({"sha": sha, "branch": branch, "reviews": reviews, "creators": creators, "attributed": attributed}))
 }
 
 /// Name a device whose entries this device counts, or stop counting them, recorded on the board.

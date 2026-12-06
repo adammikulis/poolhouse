@@ -127,10 +127,11 @@ pub fn call(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) 
     }
     if method == "presence_ask" {
         let purpose = Purpose::named(text(p, "purpose")?)?;
-        // The first key and the first phone are what the app's opt-in approvals are answered with: the person's own session asks for
-        // them. A change to a pool (its card, a window, a join) is asked by any registered session.
-        if !matches!(purpose, Purpose::PoolKey | Purpose::Card) && !person_session(node, &holder) {
-            return Err(Error::Denied("Only the person's own session asks for the first key or phone that answers approvals.".into()));
+        // The first key and the first phone are the person's own session's to ask. A change (a pool's card, a window, a join) is asked by the
+        // person's own session too, and also by a live main session while nobody is asked (`may_ask`).
+        let person = person_session(node, &holder);
+        if !person && !(matches!(purpose, Purpose::PoolKey | Purpose::Card) && may_ask(node, &holder)) {
+            return Err(Error::Denied("Only the person's own session asks the person at this computer's prompt for that. A live main session also asks for a pool's change while the node asks nobody; a subagent never does.".into()));
         }
         let terminal = text(p, "terminal")?.to_string();
         if matches!(purpose, Purpose::PoolKey | Purpose::Card) {
@@ -164,7 +165,12 @@ pub(crate) fn may_ask(node: &mut Node, holder: &crate::identity::Holder) -> bool
     if person_session(node, holder) {
         return true;
     }
-    matches!(node.firsts.kind(), "os" | "auto") && node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired)).unwrap_or(false)
+    matches!(node.firsts.kind(), "os" | "auto") && main_session(node, holder)
+}
+
+/// Whether ``holder`` is a live main session: it was registered with no parent (a subagent or a task worker a session started has one) and has not ended.
+pub(crate) fn main_session(node: &mut Node, holder: &crate::identity::Holder) -> bool {
+    node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired)).unwrap_or(false)
 }
 
 /// Whether ``holder`` is the person's own session: registered with the secret the node keeps for the person (`Node::register_person`), which

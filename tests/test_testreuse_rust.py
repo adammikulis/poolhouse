@@ -133,12 +133,15 @@ def test_inventory_preserves_authentication_and_system_configuration(project, mo
                  "GIT_ASKPASS": "/isolated/askpass"}
     for name, value in preserved.items():
         monkeypatch.setenv(name, value)
-    original = subprocess.run
+    original = testnode.testprocess.run
+    calls = []
 
     def checked(*args, **kwargs):
         environment = kwargs["env"]
         assert all(environment[name] == value for name, value in preserved.items())
+        calls.append(True)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(testnode.subprocess, "run", checked)
+    monkeypatch.setattr(testnode.testprocess, "run", checked)
     assert testnode.sources(project / "app") == ["poolhouse-node/src/lib.rs"]
+    assert calls

@@ -431,8 +431,8 @@ RECORDS_A_VERDICT = [
     f"true; /x/bin/poolhouse-workspace land-review fix/x {SHA}",
     f"poolhouse workspace land-review fix/x {SHA}",
     f"python3 -m poolhouse.workspace land-review fix/x {SHA}",
-    "poolhouse-delegate grade quick-fix accept --critique right",
-    "poolhouse delegate grade quick-fix accept --critique right",
+    "poolhouse-agent grade quick-fix accept --critique right",
+    "poolhouse agent grade quick-fix accept --critique right",
     "gh pr review 12 --approve",
     "gh pr review 12 --request-changes -b no",
     f"gh api -X POST repos/o/r/statuses/{SHA} -f state=success",
@@ -470,7 +470,7 @@ RECORDS_A_VERDICT = [
 RECORDS_NO_VERDICT = [
     "gh pr create --title t --body 'then lead-review runs'",
     "gh pr comment 1 --body 'ask (lead-review) next'",
-    "printf '%s\\n' 'x; poolhouse-delegate grade is next'",
+    "printf '%s\\n' 'x; poolhouse-agent grade is next'",
     "gh pr comment 1 --body 'run `scripts/lead-review` next'",
     "gh api graphql -f query='mutation{addPullRequestReviewThreadReply(input:{}){clientMutationId}}'",
     "ruff check scripts/lead-review",
@@ -480,7 +480,7 @@ RECORDS_NO_VERDICT = [
     "git commit -m 'lead-review and land-review are named here'",
     "echo \"run scripts/lead-review when ready\"",
     "poolhouse-workspace inbox",
-    "poolhouse-delegate record quick-fix",
+    "poolhouse-agent record quick-fix",
     "gh pr view 12",
     "gh pr review 12 --comment -b seen",
     "gh api repos/o/r/pulls/12/reviews",
@@ -500,7 +500,7 @@ def test_before_a_sessions_shells_name_their_caller_a_subagent_records_no_review
     scene.start("rev1")
     done = scene.asked("rev1", command, session_id="an-earlier-session")
     assert done.returncode == 2 and not done.stdout.strip(), (done.returncode, done.stdout)
-    assert "records a review verdict" in done.stderr and "Restarting, resuming or clearing the session" in done.stderr, done.stderr
+    assert "records a review verdict" in done.stderr and "run it again with this in front" in done.stderr, done.stderr
     for agent, session in ((LEAD, "an-earlier-session"), ("rev1", "sess1")):
         allowed = scene.asked(agent, command, session_id=session)
         assert "records a review verdict" not in allowed.stderr, (agent, session, allowed.stderr)
@@ -556,7 +556,7 @@ def test_a_review_is_still_seen_when_the_shell_rules_cannot_be_loaded(monkeypatc
     import review_verdicts
 
     for command in (f"scripts/lead-review 12 {SHA} --verdict accept --note ok", "gh pr review 12 --approve",
-                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse-delegate grade quick-fix accept"):
+                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse-agent grade quick-fix accept"):
         assert review_verdicts.records_a_verdict(command, None), command
     assert not review_verdicts.records_a_verdict("ls docs", None)
 
@@ -685,14 +685,16 @@ def test_the_note_says_how_a_helper_acts_as_itself_where_no_shell_names_it(scene
 @pytest.mark.redteam
 @pytest.mark.parametrize("record", ['{"generation": "x"}', '{"generation": Infinity}', '{"name": 1}', '{"board": 1}', "[" * 100000],
                          ids=["generation", "infinity", "name", "board", "nesting"])
-def test_a_subagent_whose_identity_record_cannot_be_read_runs_nothing_rather_than_running_as_the_lead(scene, tmp_path, record):
+def test_a_subagent_whose_identity_record_cannot_be_read_acts_as_no_session_rather_than_as_the_lead(scene, tmp_path, record):
     scene.start("rev1")
     [held] = (tmp_path / "hookstate" / "subagents").glob(hashlib.sha256(b"rev1").hexdigest()[:24] + ".json")
     held.write_text(record)
-    for command in ("true", "git push --force origin x"):
+    for command, status in (("true", 0), ("git push --force origin x", 2), ("git commit -m x", 2), ("gh pr merge 12", 2),
+                            ("git stash", 2), ("git update-ref refs/remotes/origin/main HEAD", 2),
+                            ("python3 -c 'from poolhouse.workspace import harness_ancestry'", 2)):
         asked = {"tool_name": "Bash", "agent_id": "rev1", "session_id": "sess1", "cwd": str(scene.world.proj.root), "tool_input": {"command": command}}
         done = scene.hook("claude-bash-guard", asked)
-        assert done.returncode == 2 and not done.stdout.strip(), (command, done.returncode, done.stderr)
+        assert done.returncode == status and not done.stdout.strip(), (command, done.returncode, done.stderr)
 
 
 EARLIER = "an-earlier-session"
@@ -704,7 +706,7 @@ BY_HIDDEN_ROUTES = {
     "the library": "{python} -c \"from poolhouse.board import session; from poolhouse.workspace import landing; "
                    "landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\"",
     "a task review": "{python} -c \"from poolhouse.board import session; session.connect().call('task_review', task='T1')\"",
-    "a grade": "printf '%s\\n' '{python} -m poolhouse.delegate grade none correct --critique x' > step.sh && sh step.sh",
+    "a grade": "printf '%s\\n' '{python} -m poolhouse.agent_tasks grade none correct --critique x' > step.sh && sh step.sh",
 }
 
 
@@ -815,7 +817,15 @@ def test_a_running_session_is_given_the_line_when_a_helper_starts(scene):
         assert done.returncode == 0, done.stderr
     assert held.read_text().count("_poolhouse_caller=") == 1, held.read_text()
     refused = scene.asked("rev1", RECORDS_A_VERDICT[0], session_id="sess2")
-    assert refused.returncode == 2 and "cd docs" in refused.stderr, refused.stderr
+    assert refused.returncode == 2 and "cd docs" not in refused.stderr, refused.stderr
+    prefix = refused.stderr.split("started you: ", 1)[1].split("<your command>")[0]
+    assert scene.name("rev1") in prefix, refused.stderr
+    named = scene.asked("rev1", prefix + RECORDS_A_VERDICT[0], session_id="sess2")
+    assert named.returncode == 0, named.stderr
+    assert scene.asked("rev2", prefix + RECORDS_A_VERDICT[0], session_id="sess2").returncode == 2
+    by_hand = subprocess.run(["/bin/sh", "-c", prefix + ASK], cwd=scene.world.proj.root, env=scene.inherited(), text=True,
+                             capture_output=True, timeout=120, check=False)
+    assert who(by_hand) == scene.name("rev1")   # no line of the session's environment file was read
     told = scene.asked(LEAD, "cd docs", session_id="sess2")
     assert told.returncode == 0 and "Run `cd docs`" in told.stdout, (told.stdout, told.stderr)
     again = scene.asked(LEAD, "ls", session_id="sess2")
