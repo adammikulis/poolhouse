@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 from poolhouse.log import say, warn
-from poolhouse.workspace.modelid import describe
+from poolhouse.modelid import describe
 from poolhouse.workspace.screen import fence
 
 __all__ = ["block", "body", "held_note", "show", "text"]
@@ -56,7 +56,7 @@ def text(value: Any) -> str:
             isinstance(v, dict) and {"id", "role", "model_state", "last_acted"} <= v.keys() for v in value):
         return block([f"{v.get('display_name', v['id'])}  {v['role']}  {describe(v['model'], v['model_state'])}"
                        f"{'  ' + v['harness'] if v['harness'] else ''}"
-                       f"{'  subagent of ' + v['spawned_by'] if v.get('spawned_by') else '  main'}"
+                       f"{'  provisional' if v.get('session_kind') == 'provisional' else '  subagent of ' + v['spawned_by'] if v.get('spawned_by') else '  main'}"
                        for v in value], "agents")
     if isinstance(value, dict) and {"kind", "key", "owner", "expires_in_s"} <= value.keys():
         soon = ", expiring soon" if value.get("expiring_soon") else ""
