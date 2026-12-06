@@ -1,6 +1,9 @@
 """Person-authorized Coding route schemas and native subprocess lifecycle."""
 from __future__ import annotations
 
+import base64
+import json
+import shutil
 import time
 
 import pytest
@@ -103,6 +106,52 @@ def test_preview_choice_must_be_a_boolean(coding_api, preview):
     server, conversation, _node = coding_api
     assert post(server, conversation.id, "start", {"message": "Make a game", "preview": preview})[0] == 400
     assert server.ui.conversations.get(conversation.id).messages == []
+
+
+def test_preview_snapshot_is_the_selected_projects_page_for_the_signed_in_page_only(coding_api):
+    server, conversation, _node = coding_api
+    folder = server.ui.root / "project"
+    site = folder / "public"
+    site.mkdir()
+    (site / "index.html").write_text('<script src="game.js"></script><script src="../notes.js"></script><img src="https://elsewhere.invalid/x.png">', encoding="utf-8")
+    (site / "game.js").write_text("play()", encoding="utf-8")
+    (site / ".env").write_text("TOKEN=hunter2", encoding="utf-8")
+    (site / "credentials.json").write_text("hunter2", encoding="utf-8")
+    (folder / "notes.js").write_text("OUTSIDE-THE-SITE-FOLDER", encoding="utf-8")
+    path =f"/ui/coding/{conversation.id}/preview"
+    window = {"Sec-Fetch-Site": "same-origin"}
+    status, shown, headers = server.call(path, headers=window)
+    assert status == 200 and headers["Cache-Control"] == "no-store", shown
+    assert [asset["path"] for asset in shown["assets"]] == ["game.js"] and "hunter2" not in json.dumps(shown)
+    assert "OUTSIDE-THE-SITE-FOLDER" not in json.dumps(shown) and base64.b64encode(b"OUTSIDE-THE-SITE-FOLDER").decode() not in json.dumps(shown)
+    for refused in (server.call(path, cookie="", headers=window), server.call(path, cookie="poolhouse_session=not-a-session", headers=window),
+                    server.call(path, headers={"Sec-Fetch-Site": "cross-site"}), server.call(path, ui_header=False, headers=window),
+                    server.call(path, headers={**window, "Origin": "https://evil.invalid"})):
+        assert refused[0] in (401, 403) and "html" not in refused[1], refused
+    assert server.call(path + "?output=../..", headers=window)[0] != 200
+    by_project = f"/ui/projects/{conversation.settings['project_id']}/preview"   # the chat before it has a conversation asks here
+    assert server.call(by_project, headers=window)[1]["assets"] == shown["assets"]
+    for asked in (path, by_project):   # a poll that holds the last stamp is told nothing changed, with no file read or sent
+        assert server.call(f"{asked}?known={shown['stamp']}", headers=window)[1] == {"unchanged": True, "stamp": shown["stamp"]}
+    for refused in (server.call(by_project, cookie="", headers=window), server.call(by_project, headers={"Sec-Fetch-Site": "cross-site"}),
+                    server.call(by_project, cookie="", headers={"Sec-Fetch-Site": "cross-site"})):
+        assert refused[0] in (401, 403, 409) and "html" not in refused[1], refused
+
+
+def test_preview_of_a_project_folder_that_was_removed_says_so_instead_of_failing(coding_api):
+    server, conversation, _node = coding_api
+    shutil.rmtree(server.ui.root / "project")
+    window = {"Sec-Fetch-Site": "same-origin"}
+    status, body, _ = server.call(f"/ui/coding/{conversation.id}/preview", headers=window)
+    assert status == 200 and body["error"] == "The project folder is not available.", (status, body)
+    # the project route checks the folder before it reads anything, and says so in its own words
+    status, body, _ = server.call(f"/ui/projects/{conversation.settings['project_id']}/preview", headers=window)
+    assert status == 403 and "moved or changed" in body["error"], (status, body)
+
+
+def test_preview_snapshot_of_a_conversation_that_does_not_exist_is_refused(coding_api):
+    server, _conversation, _node = coding_api
+    assert server.call("/ui/coding/no-such-conversation/preview", headers={"Sec-Fetch-Site": "same-origin"})[0] == 400
 
 
 def test_cancel_stops_native_process_and_the_next_turn_can_start(coding_api):

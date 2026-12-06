@@ -1,4 +1,9 @@
 <style>
+chat-view .html-preview { display:flex; flex-direction:column; flex:1 1 45%; min-height:220px; margin:12px 28px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:white; }
+chat-view .html-preview header { display:flex; align-items:center; gap:12px; padding:8px 12px; color:var(--text); background:var(--bg); }
+chat-view .html-preview header span { flex:1; color:var(--muted); font-size:.85rem; }
+chat-view .html-preview iframe { width:100%; flex:1; min-height:180px; border:0; background:white; }
+
 chat-view .chatmain { color:var(--text); font-family:var(--sans,var(--poolhouse-ui-font)); font-size:1rem; display:grid; gap:0; grid-template-columns:260px minmax(0,1fr); grid-template-rows:minmax(0,1fr); height:calc(var(--app-height, 100dvh) - var(--header-height,88px)); min-height:0; overflow:hidden; padding:0; }
 chat-view .chats { display:flex; flex-direction:column; overflow-y:auto; padding:calc(20px * var(--ui-density,1)) calc(12px * var(--ui-density,1)); background:color-mix(in srgb,var(--poolhouse-pink) 10%,var(--bg-raised)); border-right:1px solid var(--line); gap:calc(12px * var(--ui-density,1)); }
 chat-view .conversation-space { display:flex; align-items:center; gap:calc(10px * var(--ui-density,1)); padding:0 calc(8px * var(--ui-density,1)) calc(8px * var(--ui-density,1)); }
