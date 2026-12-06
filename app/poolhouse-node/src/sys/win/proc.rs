@@ -1,6 +1,9 @@
 //! Whether a process exists and when it started: a process handle and its creation time, which
 //! is what a reused process id can not share with the process that held it before.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::Foundation::{GetLastError, FILETIME, STILL_ACTIVE};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
@@ -31,4 +34,114 @@ pub fn process_info(pid: u32) -> Option<(u64, bool)> {
         return None;
     }
     Some((((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)) / TICKS_PER_MS, false))
+}
+
+
+/// Parent process ids from one operating-system snapshot. The snapshot does not hold creation
+/// times, so callers also check each live process and require every parent to predate its child.
+fn process_parents() -> Option<BTreeMap<u32, (u32, String)>> {
+    // SAFETY: returns a snapshot handle owned by this call, or INVALID_HANDLE_VALUE.
+    let snapshot = Handle::checked(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }).ok()?;
+    // SAFETY: PROCESSENTRY32W is plain data. dwSize is set before the first API call.
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    // SAFETY: the snapshot is valid and entry has the required size for the API to write.
+    if unsafe { Process32FirstW(snapshot.0, &mut entry) } == 0 {
+        return None;
+    }
+    let mut parents = BTreeMap::new();
+    loop {
+        let len = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+        parents.insert(entry.th32ProcessID, (entry.th32ParentProcessID, name));
+        // SAFETY: the snapshot and sized entry remain valid until the loop ends.
+        if unsafe { Process32NextW(snapshot.0, &mut entry) } == 0 {
+            break;
+        }
+    }
+    Some(parents)
+}
+
+/// Live `(pid, creation_ms)` ancestry, capped by the existing caller's lineage limit.
+/// One ToolHelp snapshot serves the whole walk; no snapshot runs for ordinary lease liveness checks.
+/// A parent whose id was recycled after the child's creation is never an ancestor.
+/// The nearest Codex process is the boundary: common desktop processes above it do not
+/// make unrelated native sessions share a lineage.
+pub fn process_ancestors(pid: u32, max: usize) -> Vec<(u32, u64)> {
+    if max == 0 { return Vec::new(); }
+    let Some((initial, false)) = process_info(pid).filter(|(start, _)| *start > 0) else { return Vec::new() };
+    let Some(parents) = process_parents() else { return Vec::new() };
+    ancestors_from(pid, initial, max, &parents, process_info)
+}
+
+fn ancestors_from(pid: u32, initial: u64, max: usize, parents: &BTreeMap<u32, (u32, String)>,
+                  mut inspect: impl FnMut(u32) -> Option<(u64, bool)>) -> Vec<(u32, u64)> {
+    let (mut at, mut child_start) = (pid, None);
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    while at > 1 && out.len() < max && seen.insert(at) {
+        let Some((start, false)) = inspect(at).filter(|(start, _)| *start > 0) else { break };
+        if (at == pid && start != initial) || child_start.is_some_and(|child| start > child) {
+            break;
+        }
+        out.push((at, start));
+        child_start = Some(start);
+        let Some((parent, executable)) = parents.get(&at) else { break };
+        if executable.eq_ignore_ascii_case("codex.exe") || executable.eq_ignore_ascii_case("codex") {
+            break;
+        }
+        at = *parent;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn a_child_process_has_this_process_as_its_live_parent() {
+        // Start only our own harmless child; it waits for this test to close its input.
+        let mut child = Command::new("cmd.exe").args(["/d", "/q", "/c", "set /p poolhouse_input="])
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("own child starts");
+        let ancestors = process_ancestors(child.id(), 32);
+        drop(child.stdin.take());
+        let status = child.wait().expect("own child exits after input closes");
+        assert!(!status.success(), "set /p reports end-of-input");
+        assert_eq!(ancestors.first().map(|(pid, _)| *pid), Some(child.id()));
+        assert_eq!(ancestors.get(1).map(|(pid, _)| *pid), Some(std::process::id()));
+        assert!(ancestors.iter().all(|(_, start)| *start > 0));
+    }
+
+    #[test]
+    fn unknown_process_has_no_ancestry() {
+        assert!(process_ancestors(0, 32).is_empty());
+        assert!(process_ancestors(u32::MAX, 32).is_empty());
+        assert!(process_ancestors(std::process::id(), 0).is_empty());
+    }
+
+    #[test]
+    fn recycled_parent_or_root_and_cycles_are_not_trusted() {
+        let table = BTreeMap::from([(100, (200, "child.exe".into())), (200, (100, "parent.exe".into()))]);
+        let times = BTreeMap::from([(100, (20, false)), (200, (30, false))]);
+        assert_eq!(ancestors_from(100, 20, 32, &table, |pid| times.get(&pid).copied()), vec![(100, 20)]);
+        assert!(ancestors_from(100, 10, 32, &table, |pid| times.get(&pid).copied()).is_empty());
+        let same_time = |_: u32| Some((20, false));
+        assert_eq!(ancestors_from(100, 20, 32, &table, same_time), vec![(100, 20), (200, 20)]);
+    }
+
+    #[test]
+    fn native_harness_boundary_excludes_the_shared_desktop() {
+        let table = BTreeMap::from([
+            (100, (200, "python.exe".into())), (200, (300, "CodeX.Exe".into())),
+            (300, (400, "explorer.exe".into())), (400, (0, "desktop.exe".into())),
+        ]);
+        let times = BTreeMap::from([(100, (40, false)), (200, (30, false)), (300, (20, false)), (400, (10, false))]);
+        let read = |pid| times.get(&pid).copied();
+        let ancestry = ancestors_from(100, 40, 32, &table, read);
+        assert_eq!(ancestry, vec![(100, 40), (200, 30)]);
+        assert!(!ancestry.iter().any(|(pid, _)| *pid == 300 || *pid == 400));
+    }
+
 }

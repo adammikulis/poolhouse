@@ -22,7 +22,7 @@ a link, `/agents?session=...`, that sets the browser session cookie the start an
    choice to pass as `--model`.
 2. **Identity.** The agent's record is named `local-` and the model's short name (or `--name`). The node registers
    it as a subagent of the session that starts it (the person's own session of the terminal, or the lead that
-   runs the command), records that session as its parent, names it (the model family plus six characters; the name
+   runs the command), records that session as its parent, names it (`agent-` plus six characters; the name
    is printed) and gives it a token, which the client keeps in a file only this user reads and never prints. Its
    board is the project's (`--project`, else the working directory). It holds no grant a person did not sign for it
    or for its parent with `--with-subagents`.

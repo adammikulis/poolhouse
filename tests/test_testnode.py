@@ -314,7 +314,7 @@ def test_unusable_tools_fail_before_cache_writes_or_build_admission(tmp_path, mo
 
     monkeypatch.setenv("EXAMPLE_TOKEN", "raw-fixture-secret")
     monkeypatch.setattr(testnode, "tool", lambda name: name)
-    monkeypatch.setattr(subprocess, "run", probe)
+    monkeypatch.setattr(testnode.testprocess, "run", probe)
     cache = tmp_path / "cache"
     with pytest.raises(testnode.BuildError, match=f"{tool_name} could not report its version") as error:
         testnode.ensure(tmp_path / "absent-checkout", cache=cache, cargo="chosen-cargo",
@@ -330,7 +330,7 @@ def test_missing_or_stalled_tools_report_a_fix_before_admission(tmp_path, monkey
     def broken(*_args, **_kwargs):
         raise error
 
-    monkeypatch.setattr(subprocess, "run", broken)
+    monkeypatch.setattr(testnode.testprocess, "run", broken)
     with pytest.raises(testnode.BuildError, match="install or select a Rust toolchain"):
         testnode.ensure(tmp_path, cache=tmp_path / "cache", admit=lambda: pytest.fail("admitted a failed probe"))
     assert not (tmp_path / "cache").exists()
