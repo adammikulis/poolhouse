@@ -5,20 +5,12 @@ import hashlib
 import os
 import secrets
 import stat
+import sys
 import tempfile
 import threading
 from pathlib import Path
 
-from poolhouse import home
-
-if os.name == 'nt':
-    import msvcrt
-    import ntsecuritycon
-    import pywintypes
-    import win32con
-    import win32file
-    import win32security
-    from poolhouse import windows_private
+from poolhouse import home, windows_private
 from poolhouse.activity import source_snapshot
 from poolhouse.files import promote_new
 from poolhouse.graph.store import GraphStore
@@ -178,12 +170,12 @@ class Projects:
 
     def _receipt(self, folder, value, current, *, write):
         marker = folder / 'poolhouse-setup-receipt'
-        flags = (os.O_RDWR if write else os.O_RDONLY) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-        if os.name == 'nt' and marker.exists():
-            windows_private.validate(marker)
-        if os.name == 'nt':
-            descriptor = self._windows_receipt(marker, write)
+        if sys.platform == 'win32':
+            if marker.exists():
+                windows_private.validate(marker)
+            descriptor = windows_private.open_private_file(marker, write=write)
         else:
+            flags = (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
             try:
                 descriptor = os.open(marker, flags | (os.O_CREAT | os.O_EXCL if write else 0), 0o600)
             except FileExistsError:
@@ -211,57 +203,6 @@ class Projects:
             os.close(descriptor)
 
     @staticmethod
-    def _windows_receipt(marker, write):
-        """Open the marker itself, set its ACL on the handle and refuse reparse points."""
-        access = win32con.GENERIC_READ | (win32con.GENERIC_WRITE if write else 0)
-        access |= win32con.READ_CONTROL | win32con.WRITE_DAC
-        user = windows_private._user()
-        private_acl = win32security.ACL()
-        private_acl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
-        descriptor = win32security.SECURITY_DESCRIPTOR()
-        descriptor.SetSecurityDescriptorDacl(1, private_acl, 0)
-        descriptor.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, win32security.SE_DACL_PROTECTED)
-        attributes = pywintypes.SECURITY_ATTRIBUTES()
-        attributes.SECURITY_DESCRIPTOR = descriptor
-        created = False
-        try:
-            handle = win32file.CreateFile(str(marker), access, 0, attributes,
-                win32con.CREATE_NEW if write else win32con.OPEN_EXISTING, 0x00200000, None)
-            created = write
-        except pywintypes.error as error:
-            if not write or error.winerror not in (80, 183):
-                raise
-            handle = win32file.CreateFile(str(marker), access, 0, None,
-                win32con.OPEN_EXISTING, 0x00200000, None)
-        try:
-            info = win32file.GetFileInformationByHandle(handle)
-            if info[0] & (0x400 | 0x10) or info[7] != 1:
-                raise ValueError(ERROR)
-            if created:
-                acl = win32security.ACL()
-                acl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
-                win32security.SetSecurityInfo(handle, win32security.SE_FILE_OBJECT,
-                    win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
-                    None, None, acl, None)
-            security = win32security.GetSecurityInfo(handle, win32security.SE_FILE_OBJECT,
-                win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
-            acl = security.GetSecurityDescriptorDacl()
-            if security.GetSecurityDescriptorOwner() != user or acl is None:
-                raise ValueError(ERROR)
-            for index in range(acl.GetAceCount()):
-                ace = acl.GetAce(index)
-                if ace[0][0] != win32security.ACCESS_DENIED_ACE_TYPE and ace[-1] != user:
-                    raise ValueError(ERROR)
-            raw_handle = handle.Detach()
-            try:
-                return msvcrt.open_osfhandle(raw_handle, (os.O_RDWR if write else os.O_RDONLY) | os.O_BINARY)
-            except OSError:
-                win32file.CloseHandle(raw_handle)
-                raise
-        finally:
-            handle.Close()
-
-    @staticmethod
     def _initial_message(candidate):
         if not isinstance(candidate, str) or len(candidate) != 32 or any(c not in '0123456789abcdef' for c in candidate):
             raise ValueError(ERROR)
@@ -272,7 +213,8 @@ class Projects:
         """Reconcile only our fixed, empty initial repository; foreign content is refused."""
         def read(*args):
             return git.run(list(args), cwd=path, protocols='').stdout.strip()
-        if read('rev-parse', '--show-toplevel') != str(path) or read('symbolic-ref', 'HEAD') != 'refs/heads/workspace':
+        # Compared as paths: git for Windows answers with forward slashes.
+        if Path(read('rev-parse', '--show-toplevel')) != path or read('symbolic-ref', 'HEAD') != 'refs/heads/workspace':
             raise ValueError('This folder changed. Choose it again.')
         if read('remote') or read('ls-files'):
             raise ValueError('This folder changed. Choose it again.')
