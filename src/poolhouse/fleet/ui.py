@@ -18,6 +18,7 @@ from poolhouse import errors, jsonl, node_pool
 from poolhouse.home import machine_id
 from poolhouse.http import Options, Server, ServerError, open_stream
 from poolhouse.optional import module
+from poolhouse.serve import freeing
 
 from . import pausing, roster, service_pool
 from .launch_secret import LaunchSecret
@@ -330,9 +331,15 @@ class UI:
             raise PermissionError('Sign in again before starting this model.')
         return self._hosting().start(model.path, replace(settings, name=model.name, current=current))
 
-    def stop_serving(self, port: int) -> None:
-        """Stop a model server this machine started."""
-        self._hosting().stop(port)
+    def stop_serving(self, port: int = 0) -> list[str]:
+        """Free the card, as ``poolhouse-serve down`` does: end the leases on the server on ``port``, or on every server of this machine,
+        whoever holds them, and stop the servers. Returns what was freed, and what could not be."""
+        hosting = self._hosting()
+        freed = freeing.free(str(port or ""), root=hosting.root, manager=hosting.manager)
+        for held in {one.port for one in freed} | {port}:   # the handles and registry entries this process kept go with the servers
+            if held:
+                hosting.stop(held)
+        return [line for one in freed for line in (*one.lines, *one.warnings)]
 
     # -- the fleet, and a sweep over it ----------------------------------
     def fleet(self) -> dict[str, Any]:
