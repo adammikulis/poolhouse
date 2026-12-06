@@ -154,3 +154,39 @@ def test_a_failure_is_sent_once_to_each_live_lead_as_a_task_through_the_runners_
     assert state == "failed"
     [(to, kind, body)] = board.posts
     assert (to, kind) == ("lead-one", "task") and "local-compute-used" in body and "junk-card" in body
+
+
+def test_an_empty_queue_that_was_stocked_and_ran_is_timed_afresh_when_it_runs_dry_again(root):
+    at = time.time()
+    assert used(root, at)[0] == "ok"   # empty on day 1: the clock starts
+    card(root, "junk-card")
+    release(root)
+    cards_ledger.ran(root, "junk-card", "review", at + 3600)
+    assert used(root, at + DAY)[0] == "ok", "stocked, and a job ended"
+    (root / cards.FOLDER / "junk-card.toml").unlink()
+    state, why = used(root, at + 10 * DAY)
+    assert state == "ok" and "empty since" in why, "empty again ten days later: not empty for 240 h"
+    assert used(root, at + 11 * DAY + 60)[0] == "failed", "and a day of that fails"
+
+
+def test_a_runner_held_released_and_held_again_for_the_same_reason_is_timed_afresh(root):
+    card(root, "junk-card")
+    at = time.time()
+    assert used(root, at)[0] == "ok", "no lead has released it: the clock starts"
+    release(root)
+    cards_ledger.ran(root, "junk-card", "review", at + DAY)
+    assert used(root, at + DAY + 60)[0] == "ok", "released, and a job ended"
+    cards_ledger.edit(root, lambda ledger: ledger.update(release={}))
+    state, why = used(root, at + 10 * DAY)
+    assert state == "ok" and "held for 0 h" in why, "held again ten days later: not held for 240 h"
+    assert used(root, at + 11 * DAY + 60)[0] == "failed"
+
+
+def test_a_ledger_record_that_is_not_a_number_is_read_as_absent_and_the_check_still_answers(root):
+    at = time.time()
+    cards_ledger.edit(root, lambda ledger: ledger.update(ran={"at": "yesterday", "card": "x"}, watch={"kind": "empty"}))
+    state, why = used(root, at)
+    assert state == "ok" and "no job has ended here yet" in why and "empty since" in why
+    cards_ledger.edit(root, lambda ledger: ledger.update(ran=None, watch={"kind": "empty", "at": "long ago"}))
+    assert used(root, at)[0] == "ok"
+    assert cards_ledger.read(root)["watch"]["at"] == at, "a watch with no usable time started afresh"
