@@ -851,6 +851,14 @@ def serve(
         context=context,
         **spec_kwargs,  # type: ignore[arg-type]
     )
+    if str(spec.draft or "").lower() == "auto" or str(spec.mmproj or "").lower() == "auto":
+        from poolhouse.lazy import load
+        ops = load("poolhouse.serve.ops")
+        resolved = ops.resolve_spec(spec, manager=manager)
+        spec = resolved.spec
+        if say is not None:
+            for note in resolved.notes:
+                say(note)
     info = manager.lease(spec, timeout=timeout, roam=roam, escalate=escalate,
                          anyway=anyway, iq=iq, on_event=on_event, say=say, reason=reason, adopt_only=adopt_only)
     try:
