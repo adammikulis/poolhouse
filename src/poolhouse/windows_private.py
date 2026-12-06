@@ -1,5 +1,6 @@
 """Native Windows account-private file and directory permissions."""
 
+import os
 import stat
 import sys
 from pathlib import Path
@@ -71,6 +72,76 @@ def restrict(path: Path, *, take: bool = False) -> None:
     win32security.SetNamedSecurityInfo(str(path), win32security.SE_FILE_OBJECT, parts, user if take else None, None, acl, None)
 
 
+def _access_problem(descriptor, user) -> str:
+    """Why an object with ``descriptor`` (its owner and its permissions) is not private to ``user``, or ""."""
+    if not _owns(descriptor.GetSecurityDescriptorOwner()):
+        return "belongs to another user"
+    acl = descriptor.GetSecurityDescriptorDacl()
+    if acl is None:
+        return "has unrestricted Windows access"
+    for index in range(acl.GetAceCount()):
+        ace = acl.GetAce(index)
+        if ace[0][0] != win32security.ACCESS_DENIED_ACE_TYPE and ace[-1] != user:
+            return "Windows permissions grant access to another account"
+    return ""
+
+
+def open_private_file(path: Path, *, write: bool) -> int:
+    """A file descriptor of ``path`` itself, never of what a reparse point there names, once the open handle shows one link and an object
+    private to this account. ``write`` creates a missing file private from its first moment. A refused object raises ``ValueError``; a
+    Windows failure, a missing file among them, raises ``OSError``."""
+    if sys.platform != "win32":
+        raise OSError(f"{path}: only Windows opens a file by this rule")
+    import msvcrt
+
+    import win32file
+
+    open_itself = 0x00200000   # FILE_FLAG_OPEN_REPARSE_POINT
+    access = win32con.GENERIC_READ | (win32con.GENERIC_WRITE if write else 0)
+    access |= win32con.READ_CONTROL | win32con.WRITE_DAC
+    try:
+        user = _user()
+        acl = win32security.ACL()
+        acl.AddAccessAllowedAce(win32security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user)
+        private = win32security.SECURITY_DESCRIPTOR()
+        private.SetSecurityDescriptorDacl(1, acl, 0)
+        private.SetSecurityDescriptorControl(win32security.SE_DACL_PROTECTED, win32security.SE_DACL_PROTECTED)
+        attributes = pywintypes.SECURITY_ATTRIBUTES()
+        attributes.SECURITY_DESCRIPTOR = private
+        created = False
+        try:
+            handle = win32file.CreateFile(str(path), access, 0, attributes,
+                                          win32con.CREATE_NEW if write else win32con.OPEN_EXISTING, open_itself, None)
+            created = write
+        except pywintypes.error as error:
+            if not write or error.winerror not in (80, 183):   # the file is already there
+                raise
+            handle = win32file.CreateFile(str(path), access, 0, None, win32con.OPEN_EXISTING, open_itself, None)
+        try:
+            info = win32file.GetFileInformationByHandle(handle)
+            if info[0] & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY) or info[7] != 1:
+                raise ValueError(f"private file {path} is a link or not a file")
+            if created:
+                win32security.SetSecurityInfo(handle, win32security.SE_FILE_OBJECT,
+                                              win32security.DACL_SECURITY_INFORMATION
+                                              | win32security.PROTECTED_DACL_SECURITY_INFORMATION, None, None, acl, None)
+            found = _access_problem(win32security.GetSecurityInfo(
+                handle, win32security.SE_FILE_OBJECT,
+                win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION), user)
+            if found:
+                raise ValueError(f"private file {path}: {found}")
+            raw = handle.Detach()
+            try:
+                return msvcrt.open_osfhandle(raw, (os.O_RDWR if write else os.O_RDONLY) | os.O_BINARY)
+            except OSError:
+                win32file.CloseHandle(raw)
+                raise
+        finally:
+            handle.Close()
+    except pywintypes.error as error:
+        raise OSError(f"{path}: {error.funcname}: {error.strerror} (Windows error {error.winerror})") from error
+
+
 def problem(path: Path) -> str:
     """Describe token ownership or access grants that permit another account."""
     try:
@@ -81,17 +152,7 @@ def problem(path: Path) -> str:
         descriptor = win32security.GetNamedSecurityInfo(
             str(path), win32security.SE_FILE_OBJECT,
             win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
-        user = _user()
-        if not _owns(descriptor.GetSecurityDescriptorOwner()):
-            return "belongs to another user"
-        acl = descriptor.GetSecurityDescriptorDacl()
-        if acl is None:
-            return "has unrestricted Windows access"
-        for index in range(acl.GetAceCount()):
-            ace = acl.GetAce(index)
-            if ace[0][0] != win32security.ACCESS_DENIED_ACE_TYPE and ace[-1] != user:
-                return "Windows permissions grant access to another account"
-        return ""
+        return _access_problem(descriptor, _user())
     except pywintypes.error:
         return "Windows ownership or permissions could not be verified"
 

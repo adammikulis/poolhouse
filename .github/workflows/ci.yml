@@ -417,6 +417,15 @@ jobs:
           $env:PYTHONPATH = "src"
           python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
+      - name: a chosen folder becomes a project
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          # The whole-flow test opens the graph store, whose ladybug library does not load on this runner (DLL load failed).
+          python -m pytest tests/test_setup_project_windows.py -k "not becomes_a_registered_project" -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "creating a project on Windows failed" }
 
       # The ladybug wheel imports OpenSSL 3 by name and carries none (src/poolhouse/native_libs.py): the graph store must open both on
       # a machine that has one installed (this runner) and on one that has none, where Python's own OpenSSL is copied into the state root under the names the wheel imports.
