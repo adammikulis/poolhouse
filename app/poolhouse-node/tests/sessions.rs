@@ -216,6 +216,7 @@ fn a_subagent_that_names_no_model_inherits_its_parents_and_a_claim_replaces_it()
     let kid = made["token"].as_str().unwrap().to_string();
     let listed = |n: &mut poolhouse_node::node::Node| ok(req(n, "agents", "demo", &lt, json!({})))["agents"].as_array().unwrap().iter().find(|a| a["parent"] != "").cloned().unwrap();
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-sonnet-5-5"), json!("inherited")));
+    assert_eq!(listed(&mut n)["family"], "claude", "the family comes from the inherited model");
     ok(req(&mut n, "whoami", "demo", &kid, json!({"model": "claude-haiku-5-5"})));
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-haiku-5-5"), json!("claimed")));
     let lone = ok(req(&mut n, "register", "demo", "", json!({"model": "", "harness": "claude-code", "session": "nomodel"})));

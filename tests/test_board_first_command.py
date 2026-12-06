@@ -49,7 +49,7 @@ class ScriptedNode:
                 raise Denied("denied", NO_SESSION)
             return {"name": found, "parent": ""}
         if method == "register":
-            name = f"claude-{len(self.sessions) + 1:06x}"
+            name = f"agent-{len(self.sessions) + 1:06x}"
             self.sessions[(board, params["session"])] = name
             return {"name": name, "token": f"token-of-{name}", "parent": "", "created": True}
         if method == "shard_consent":

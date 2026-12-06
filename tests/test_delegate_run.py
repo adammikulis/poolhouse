@@ -446,5 +446,6 @@ def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment):
 def test_a_delegate_is_named_by_the_model_it_runs(delegating):
     node, lead = delegating[0], delegating[1]
     assert started("--task", "PLUMBING name it", "--model", "/models/Qwen3.8-Flash-Next-Q4.gguf") == 0
-    [name] = [a.name for a in node.session(lead).agents(retired=True) if a.parent == lead.name]
-    assert name.startswith("agent-"), name
+    [child] = [a for a in node.session(lead).agents(retired=True) if a.parent == lead.name]
+    assert child.name.startswith("agent-"), child.name
+    assert child.family == "qwen" and "Qwen3.8-Flash-Next" in child.model, (child.family, child.model)

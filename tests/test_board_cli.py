@@ -160,7 +160,7 @@ def test_for_agent_resolves_a_prefix_and_lists_candidates_when_it_is_ambiguous(t
     if sum(name.startswith(prefix) for name in names) == 1:
         again = json.loads(team.cli("claims", "--for-agent", prefix, "--json", who=team.lead).stdout)
         assert [row["owner"] for row in again] == [child.name]
-    ambiguous = team.cli("claims", "--for-agent", "claude-", "--json", who=team.lead)
+    ambiguous = team.cli("claims", "--for-agent", "agent-", "--json", who=team.lead)
     assert ambiguous.returncode == 3 and child.name in ambiguous.stdout and team.lead.name in ambiguous.stdout
 
 

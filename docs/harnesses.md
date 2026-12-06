@@ -284,7 +284,7 @@ its MCP client has been verified, so a Pi time limit shorter than the bound can 
 
 The launcher registers the session on the node as a subagent of the session that starts it (`--as AGENT`; by default
 the session named by the command's environment, else a session it makes for the terminal, harness `poolhouse-launch`, never a person's). The node records the parent, names
-the session (the model family plus six characters; `--name`, or `local-<model>-<harness>`, only seeds its session
+the session (`agent-` plus six characters; `--name`, or `local-<model>-<harness>`, only seeds its session
 id) and gives it a token, which the client keeps in a file readable by this user only: nothing is printed and no
 invitation is involved. The session starts with only what any session has: it reads and writes its own board, and a
 grant a person signed for it or for its parent with `--with-subagents` adds the rest. The session is placed on the
