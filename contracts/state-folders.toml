@@ -1,0 +1,276 @@
+# Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the literal first part of each
+# `home.state("...")` and `home.guarded("...")` under src/poolhouse. tests/test_state_folders.py holds this file equal to that
+# scan. `retired = true`: the one-job rename removes the folder at the install-time reset (docs/design-job-rename.md).
+
+[[folder]]
+name = "activity"
+concept = "the activity log: what agents, people and the stack did, one folder per account"
+via = ["state"]
+
+[[folder]]
+name = "authority-audit.jsonl"
+concept = "the authority registry's audit log of every pass and refusal of a gate"
+via = ["guarded"]
+
+[[folder]]
+name = "authority.json"
+concept = "the authority registry: which gates a person holds back from agents"
+via = ["guarded"]
+
+[[folder]]
+name = "autostart"
+concept = "the models the daemon starts by itself: manifests, backups and logs"
+via = ["state"]
+
+[[folder]]
+name = "bench"
+concept = "the benchmark runs: the measurement store (runs.ladybug) and a `jobs` subfolder of bench job records that moves into the one job store (J4)"
+via = ["state"]
+
+[[folder]]
+name = "broker.failure.json"
+concept = "why the host broker last failed to admit a run"
+via = ["state"]
+
+[[folder]]
+name = "broker.json"
+concept = "the host broker's record of the runs it admitted"
+via = ["state"]
+
+[[folder]]
+name = "broker.lock"
+concept = "the lock that makes the host broker one per device"
+via = ["state"]
+
+[[folder]]
+name = "cards"
+concept = "the board's cards ledger: the work items and their states (retired by J6)"
+via = ["state"]
+retired = true
+
+[[folder]]
+name = "chat"
+concept = "the chat agent's conversations"
+via = ["state"]
+
+[[folder]]
+name = "compaction"
+concept = "transcripts kept when an agent's context was compacted"
+via = ["state"]
+
+[[folder]]
+name = "coordination"
+concept = "the optional local metadata API's state root"
+via = ["state"]
+
+[[folder]]
+name = "core"
+concept = "the serving policy pins (core/pins.json)"
+via = ["state"]
+
+[[folder]]
+name = "credentials.toml"
+concept = "the credentials the account has given Poolhouse to use"
+via = ["state"]
+
+[[folder]]
+name = "decide"
+concept = "the decide library's registry and local model files"
+via = ["state"]
+
+[[folder]]
+name = "delegate-queue"
+concept = "the queue of agent work waiting for a slot, kept under its old name (retired by J5)"
+via = ["state"]
+retired = true
+
+[[folder]]
+name = "delegates"
+concept = "one folder per agent task: its record, grading and result (retired by J5; the one job store replaces it)"
+via = ["state"]
+retired = true
+
+[[folder]]
+name = "engine-runs"
+concept = "one record per engine server run, by port"
+via = ["state"]
+
+[[folder]]
+name = "github-app-setup.lock"
+concept = "the lock around setting up the GitHub App an agent signs in as"
+via = ["state"]
+
+[[folder]]
+name = "guest"
+concept = "guest access: the friends a person lets use this device's compute"
+via = ["state"]
+
+[[folder]]
+name = "harness"
+concept = "the coding-harness sessions this device registered"
+via = ["state"]
+
+[[folder]]
+name = "holds"
+concept = "the holds that keep a model server from being stopped"
+via = ["state"]
+
+[[folder]]
+name = "hook-diagnostics"
+concept = "what the hooks recorded about their own failures"
+via = ["state"]
+
+[[folder]]
+name = "hookcheck"
+concept = "per-repository records of the hook check"
+via = ["state"]
+
+[[folder]]
+name = "hub"
+concept = "the Hub: uploads and what was fetched"
+via = ["state"]
+
+[[folder]]
+name = "ingest"
+concept = "ingest runs: downloads and a record of what was read into a graph; its job record moves into the one job store (J4)"
+via = ["state"]
+
+[[folder]]
+name = "isolation"
+concept = "the isolation grants per project and the isolated test runs"
+via = ["guarded", "state"]
+
+[[folder]]
+name = "jobs"
+concept = "records of long commands, one file per kind; becomes the one job store (J1)"
+via = ["state"]
+
+[[folder]]
+name = "keystore"
+concept = "the keystore's own files (the master key and the file ring where the OS keystore is not used)"
+via = ["state"]
+
+[[folder]]
+name = "llama.cpp"
+concept = "llama.cpp sources and builds"
+via = ["state"]
+
+[[folder]]
+name = "logs"
+concept = "the model servers' logs"
+via = ["state"]
+
+[[folder]]
+name = "machine-id"
+concept = "this device's stable machine id"
+via = ["state"]
+
+[[folder]]
+name = "managed-code"
+concept = "the maintenance windows' managed code"
+via = ["state"]
+
+[[folder]]
+name = "mcp"
+concept = "the MCP server's state"
+via = ["state"]
+
+[[folder]]
+name = "memory"
+concept = "what the chat agent remembers across sessions, per account and profile"
+via = ["state"]
+
+[[folder]]
+name = "models"
+concept = "the allow list of model files and where models were placed"
+via = ["state"]
+
+[[folder]]
+name = "net"
+concept = "the network guard: staged downloads and approvals"
+via = ["state"]
+
+[[folder]]
+name = "node"
+concept = "the node daemon's own state (keys, the board replicas, the pool's charter)"
+via = ["guarded", "state"]
+
+[[folder]]
+name = "onboard"
+concept = "joining and adding a device: the TLS material and the trusted fingerprints"
+via = ["state"]
+
+[[folder]]
+name = "person"
+concept = "what the person's own session registered (harness sessions)"
+via = ["state"]
+
+[[folder]]
+name = "rates.json"
+concept = "the measured rates of the models this device served"
+via = ["state"]
+
+[[folder]]
+name = "reputation"
+concept = "how every source has behaved, sealed per account"
+via = ["state"]
+
+[[folder]]
+name = "runtime"
+concept = "the runtime's own libraries (OpenSSL)"
+via = ["state"]
+
+[[folder]]
+name = "runtimes"
+concept = "the installed runtimes, one folder per identity"
+via = ["state"]
+
+[[folder]]
+name = "sentinel"
+concept = "the open-join sentinel's flags and honey records"
+via = ["state"]
+
+[[folder]]
+name = "server-keys.d"
+concept = "the per-server API keys, one file each"
+via = ["state"]
+
+[[folder]]
+name = "server-keys.json"
+concept = "the index of the per-server API keys"
+via = ["state"]
+
+[[folder]]
+name = "strata"
+concept = "the Strata engine: its install and proof runs"
+via = ["state"]
+
+[[folder]]
+name = "tools"
+concept = "the coding tools Poolhouse installed (codex, opencode)"
+via = ["state"]
+
+[[folder]]
+name = "train"
+concept = "training runs; its job record moves into the one job store (J4)"
+via = ["state"]
+
+[[folder]]
+name = "traind"
+concept = "the daemon's settings and its own files"
+via = ["state"]
+
+[[folder]]
+name = "web"
+concept = "the web research tools' cache"
+via = ["state"]
+
+[[folder]]
+name = "workspace"
+concept = "the agents' workspace: messages, notes, claims and limits"
+via = ["state"]
+
+[[folder]]
+name = "worlds"
+concept = "the generated worlds of the MCP server"
+via = ["state"]

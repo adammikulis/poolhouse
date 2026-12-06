@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
     Returns 1 when there is anything, else 0."""
     env = os.environ if env is None else env
     out = sys.stdout if stdout is None else stdout
-    opts = _parser().parse_args(list(argv or ()))
+    opts = _parser().parse_args(argv)
     root = os.path.abspath(opts.root or hook._git(None, "rev-parse", "--show-toplevel").strip())
     if opts.staged:
         staged_env = dict(env)
