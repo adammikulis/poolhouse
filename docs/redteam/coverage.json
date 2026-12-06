@@ -4768,7 +4768,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
