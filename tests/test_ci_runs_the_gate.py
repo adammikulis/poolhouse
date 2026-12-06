@@ -30,10 +30,18 @@ def local_gate() -> tuple[list[list[str]], list[str]]:
     return scripts, tests
 
 
-def gates_job() -> str:
-    """The text of the `gates` job in the CI workflow."""
+NEEDS_THE_NODE = {"tests/test_redteam_automatic_floor.py"}
+"""The structure test files that start a node, whose Rust build does not fit the `gates` job's five minutes: the `gate-node` job runs them."""
+
+
+def job_text(name: str) -> str:
+    """The text of the job ``name`` in the CI workflow."""
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    return re.search(r"^  gates:\n(.*?)(?=^  \w[\w-]*:\n)", text, re.M | re.S)[1]
+    return re.search(rf"^  {name}:\n(.*?)(?=^  \w[\w#-]*:\n|^  # )", text, re.M | re.S)[1]
+
+
+def gates_job() -> str:
+    return job_text("gates")
 
 
 def test_the_gate_the_local_command_reads_has_steps_and_test_files():
@@ -49,7 +57,9 @@ def test_every_script_step_of_the_local_gate_runs_in_the_gates_job():
 
 
 def test_every_structure_test_file_of_the_local_gate_runs_in_the_gates_job_with_the_gate_marked_tests():
-    job = gates_job()
+    job, node = gates_job(), job_text("gate-node")
     for name in (t for t in local_gate()[1] if t.startswith("tests/")):
-        assert name in job, f"the gates job does not run {name}, which `scripts/test gate` runs"
-    assert "--gate" in job, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
+        assert name in (node if name in NEEDS_THE_NODE else job), f"CI does not run {name}, which `scripts/test gate` runs"
+    assert "--gate" in job and "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
+    assert not NEEDS_THE_NODE & set(re.findall(r"tests/\w+\.py", job)), "a file that needs the node cannot run in the gates job"
+    assert "DEV_TEST_NODE_BINARY" in node
