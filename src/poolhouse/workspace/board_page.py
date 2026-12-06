@@ -239,10 +239,15 @@ def post(s: Session, doc: dict[str, Any]) -> dict[str, Any]:
     if to.startswith("#") and to != GENERAL and not next((r["member"] for r in s.rooms() if r["name"] == to), False):
         s.room("join", to)
     replied, root = _reply(s, to, doc.get("reply_to", 0))
-    sent = s.post(to, kind, doc["body"], subject=doc.get("subject", ""), reply_id=replied)
     if delegate_record.NAME.fullmatch(to) and delegate_record.view(to, whole=False).get("live"):
-        delegate_steer.from_person(to, doc["body"])   # this page is the app's signed-in one: a running delegate hears the owner's message as theirs
-    number =Log(s.read_all(by=s.name, kind="message")).of(str(sent["id"]))
+        # This page is the app's signed-in one, so a running delegate hears the owner's message as theirs. It goes first: a run that cannot be
+        # reached fails the call before anything is posted, and the retry then sends nothing twice.
+        try:
+            delegate_steer.from_person(to, doc["body"])
+        except (KeyError, client.NodeError) as why:
+            raise ValueError("this run cannot be reached now, so nothing was sent; try again") from why
+    sent = s.post(to, kind, doc["body"], subject=doc.get("subject", ""), reply_id=replied)
+    number = Log(s.read_all(by=s.name, kind="message")).of(str(sent["id"]))
     return {"seq": number, "to": to, "thread": root or number}
 
 

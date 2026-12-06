@@ -141,7 +141,20 @@ def test_the_persons_board_message_to_a_running_delegate_reaches_it_as_the_owner
     sent = board_page.post(node.session(node.member("a-person-window")), {"to": child.name, "body": "PLUMBING from the board's composer"})
     heard = bridge.news()
     assert heard.count("PLUMBING from the board's composer") == 1 and heard.startswith(lead_bridge.FROM_OWNER), heard
+    assert bridge.news() == ""   # the plain copy in the person's thread is not a second message to the run: the bridge is all it reads
     assert sent["to"] == child.name and sent_by(child.name)[1] is True
+
+
+def test_a_run_that_cannot_be_reached_fails_the_persons_message_before_anything_is_posted(lead_node, monkeypatch):
+    node, lead, _project = lead_node
+    child, _bridge = running(node, lead)
+
+    def broken(name, text):
+        raise KeyError("board")
+    monkeypatch.setattr(delegate_steer, "from_person", broken)
+    with pytest.raises(ValueError, match="nothing was sent"):
+        board_page.post(node.session(node.member("a-person-window")), {"to": child.name, "body": "PLUMBING once"})
+    assert node.session(child).read(inbox=True).entries == []   # so the person's retry cannot send it twice
 
 
 def test_the_persons_board_message_to_an_ended_delegate_is_only_a_message(lead_node):
