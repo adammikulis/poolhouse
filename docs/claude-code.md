@@ -54,11 +54,11 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
 - The file's exports of the session's name and id apply only where `POOLHOUSE_SUBAGENT` is unset, so a file that holds two
   different lines cannot hand them back to a helper's shell.
 - A review verdict is refused to a subagent there in two places. The hook reads the command's text
-  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-delegate grade`,
+  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-agent grade`,
   `gh pr review --approve` or `--request-changes` and a status or review written with `gh api`, also as handed to a shell,
   `env -S`, `find -exec`, `git` or a pipe into a shell. Poolhouse's own recorders then ask who runs them, whatever form the
   command took (a script file, a program, the Python library): a board session refuses `land_review` and `task_review`, and
-  `poolhouse-delegate grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
+  `poolhouse-agent grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
   subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
   call of it is unfinished is refused too; changing the command's text lifts that.
 - The recorders find those records whatever the command's environment says. The hooks keep them in the account's own temporary

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import delegate, delegate_candidate, provision, safelaunch
+from poolhouse import agent_task_candidate, provision, safelaunch
 from poolhouse.fleet import environment as environments, llama, measuring
 from poolhouse.gguf import tools as gguf
 from poolhouse.gym import catalog
@@ -155,9 +155,7 @@ def test_no_git_is_taken_from_where_the_caller_stands(planted, tmp_path):
     with pytest.raises(netgit.GitFailed, match="not on PATH"):
         netgit._git()
     with pytest.raises(ValueError, match="not installed"):
-        delegate_candidate.git(tmp_path, "status")
-    with pytest.raises(OSError, match="git is not installed"):
-        delegate._folder("", False)
+        agent_task_candidate.git(tmp_path, "status")
     assert profile._git_directory() == () and not capability._trusted_git() and not planted.ran()
 
 

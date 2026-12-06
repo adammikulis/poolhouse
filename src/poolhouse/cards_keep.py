@@ -2,9 +2,9 @@
 for, what it tells a live lead, and the start of a runner where one is wanted and none runs.
 
 Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.cards_cli`); a grade decides the work
-(`poolhouse.cards_ledger.graded`). The runner's own session is the board parent of the delegates it starts, so a run outlives the session that
-released it, and a delegate's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
-grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.delegate`).
+(`poolhouse.cards_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
+released it, and an agent's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
+grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.agent_tasks`).
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import (
+    agent_task_record,
     cards_ledger,
-    delegate_record,
     files,
     harnessing,
     jobs,
@@ -40,7 +40,7 @@ from poolhouse.serve import holding, public
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
            "wanted"]
 
-HARNESS = delegate_record.CARDS_HARNESS
+HARNESS = agent_task_record.CARDS_HARNESS
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
 LOW = 2
 """Cards left to start at or below which a live lead is told to write more."""
@@ -66,7 +66,7 @@ def code() -> str:
 def reexec() -> None:
     """Run this process again on the code `code` names, with the same arguments and process id: the selected runtime when it is another, else
     the same interpreter, which reads the source again."""
-    if not runtime.forward("poolhouse.delegate", sys.argv[1:]):
+    if not runtime.forward("poolhouse.agent_tasks", sys.argv[1:]):
         os.execv(sys.executable, sys.orig_argv)   # noqa: S606 - the same interpreter and arguments this process was started with
 
 
@@ -204,7 +204,7 @@ def keep(*, start: Callable[[Path], object] | None = None, every: float = KEEP_S
     def begin(project: Path) -> object:
         log = cards_ledger.folder() / "runner.log"
         with contextlib.chdir(project):
-            return jobs.detach("poolhouse.delegate", ["cards", "run", "--project", str(project)], log=log, kind="runner", home=cards_ledger.folder())
+            return jobs.detach("poolhouse.agent_tasks", ["cards", "run", "--project", str(project)], log=log, kind="runner", home=cards_ledger.folder())
 
     def loop() -> None:
         seen = 0

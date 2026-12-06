@@ -22,11 +22,11 @@ import pytest
 from cards_kit import card, committed, git, project, work
 
 from poolhouse import (
+    agent_task_record,
+    agent_task_store as store,
     cards,
     cards_ledger,
     cards_run,
-    delegate_record,
-    delegate_store as store,
     harnessing,
     jobs,
 )
@@ -47,7 +47,7 @@ SERVER = {"model": MODEL, "context": 262_144, "parallel": 1}
 
 
 class Computer:
-    """What the runner is told: its servers and holders, and the command lines it started and stopped delegates by."""
+    """What the runner is told: its servers and holders, and the command lines it started and stopped agents by."""
 
     def __init__(self) -> None:
         self.holders: list[dict] = []
@@ -60,7 +60,7 @@ class Computer:
         self.requests: dict[str, list[dict]] = {}
         self.claim_waiters: list[dict] = []
         self.measured, self.taken_up, self.gone, self.fails = None, True, "", ""
-        self.stopped = 0   # what `poolhouse-delegate stop` answers: 1 while the run is still ending
+        self.stopped = 0   # what `poolhouse-agent stop` answers: 1 while the run is still ending
         self.below: set[int] = set()
         self.rechecked: list[tuple[str, str]] = []
         self.only_existing: list[bool] = []
@@ -80,12 +80,12 @@ class Computer:
             return 2
         given = dict(pairwise(words))
         name = f"run-{len(self.asked)}"
-        source = given.get("--project") or str(Path.cwd())   # with no `--project`, a delegate works on the project of the folder it starts in
+        source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
-        store.save(store.Delegate(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
+        store.save(store.AgentTask(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
                                   memory="--memory" in words, commit=committed(Path(source))))
         store.set_status(name, "working")
-        jobs.record(delegate_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
+        jobs.record(agent_task_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
         return 0
 
     def status(self) -> dict:
@@ -126,7 +126,7 @@ def root(tmp_path, monkeypatch):
     found = project(tmp_path / "project")
     card(found, "junk-card")
     card(found, "left-card", row="A paused row", write='["left.txt"]', check="test ! -e left.txt")
-    monkeypatch.setattr(delegate_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
+    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
     return found
 
 
@@ -142,16 +142,16 @@ def states(root: Path) -> dict[str, str]:
 
 
 def ended(name: str, state: str = "done", *, changes: dict | None = None, checked: int | None = 0, peak: int = 50_000) -> str:
-    """What a delegate's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
+    """What an agent's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
     (by default junk.txt deleted; none for an empty mapping) on the commit it started from; that commit."""
     rec = store.load(name)
     changes = {"junk.txt": None} if changes is None else changes
     commit = work(Path(rec.source), rec.commit, changes) if changes else ""
-    delegate_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
+    agent_task_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
     if checked is not None:
-        delegate_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
+        agent_task_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
     store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
-                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"delegate/{name}", "commit": commit}})
+                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
     store.set_status(name, state)
     return commit
 
@@ -248,7 +248,7 @@ def test_the_next_card_starts_as_soon_as_the_one_before_it_is_settled_with_no_wa
     with pytest.raises(Enough):
         cards_run.run(root, host, lambda _line: None)
     assert [words[words.index("--card") + 1] for words in computer.asked] == ["junk-card", "left-card"]
-    assert slept == [(1, 4242), (2, 4242)], "after each start a pause the delegate's end cuts short, and none between a settled card and the next"
+    assert slept == [(1, 4242), (2, 4242)], "after each start a pause the agent's end cuts short, and none between a settled card and the next"
 
 
 def test_the_runners_pause_ends_with_the_delegates_process_and_lasts_its_time_otherwise():
@@ -303,8 +303,8 @@ LOOKER = """
 import dataclasses, sys
 from pathlib import Path
 from test_cards_run import Computer
-from poolhouse import cards_run, delegate_record
-delegate_record.jobs.alive = lambda _kind, home: 4242
+from poolhouse import cards_run, agent_task_record
+agent_task_record.jobs.alive = lambda _kind, home: 4242
 computer = Computer()
 computer.holders = [{"pid": 77, "label": "the app's chat"}]
 host = dataclasses.replace(computer.host(idle_s=60), clock=cards_run.Host(computer.start).clock)
@@ -360,7 +360,7 @@ def test_poolhouses_own_canary_is_waited_out_and_counts_as_nobodys_use(root, see
 
 
 @pytest.mark.parametrize("seen", [
-    {"waiting": 1},   # the server's count of waiting requests names nobody: the delegate's own second request is one
+    {"waiting": 1},   # the server's count of waiting requests names nobody: the agent's own second request is one
     {"waiting": 1, "processing": True, "holders": [canary()]},
     {"waiting": 1, "queue": [canary()]},
     {"waiting": 1, "requests": {"gpu": [checked_turn(True)]}},
@@ -472,7 +472,7 @@ def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
     computer = Computer()
     cards_run.step(root, computer.host())
     computer.below = {4243}
-    computer.holders = [{"pid": 4243, "label": "delegate session"}]
+    computer.holders = [{"pid": 4243, "label": "agent session"}]
     assert cards_run.step(root, computer.host())[0] == "running"
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
@@ -569,7 +569,7 @@ def test_a_live_lead_is_told_what_waits_and_that_the_queue_is_low(root):
     computer.code = "code two"   # the run below ends at its first look
     cards_run.run(root, host, lambda _line: None)
     [news] = computer.told
-    assert any("review branch delegate/run-1" in line for line in news.values()), news
+    assert any("review branch agent/run-1" in line for line in news.values()), news
     assert any(key.startswith("low ") and "queue is low" in line for key, line in news.items()), news
 
 
@@ -679,7 +679,7 @@ def test_work_that_is_not_one_commit_on_where_it_started_is_sent_back(root):
     first = work(root, store.load("run-1").commit, {"extra.txt": "more\n"})
     second = work(root, first, {"extra.txt": None, "junk.txt": None})
     ended("run-1", changes={})
-    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "delegate/run-1", "commit": second}})
+    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
     cards_run.step(root, computer.host())
     assert "not one commit" in cards_ledger.read(root)["cards"]["junk-card"]["why"]
 
@@ -768,7 +768,7 @@ def test_a_checked_grade_accepts_the_work_and_a_lower_one_returns_the_reasons_to
     cards_run.step(root, computer.host())
     assert "accepted" in graded("correct", True, "run-2") and states(root)["junk-card"] == "accepted"
     assert cards_run.step(root, computer.host())[0] == "idle"
-    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-delegate cards land junk-card` opens, reviews and merges its pull request"]
+    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-agent cards land junk-card` opens, reviews and merges its pull request"]
     (root / "docs" / "cards" / "junk-card.toml").unlink()
     cards_run.listing(root)
     assert "junk-card" not in cards_ledger.read(root)["cards"], "its change has landed"

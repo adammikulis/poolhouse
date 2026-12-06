@@ -42,7 +42,7 @@ model/GPU work retains its authoritative broker allocation. Repeated cleanup mus
 
 ### Delegation, accounts and limits
 
-- **Delegate by capability and difficulty.** Select an available model and harness using the work's required
+- **Assign work by capability and difficulty.** Select an available model and harness using the work's required
   capabilities, measured benchmark/task evidence, context needs, latency, resource availability and expected cost.
   The brief names the exact model/runtime and the required outcome. Keep independent review and name exact runtime
   provenance. Read-only lookup, routine implementation and architecture/security diagnosis have different
