@@ -271,7 +271,8 @@ Rollback: `gh api -X DELETE repos/$R/rulesets/$(gh api repos/$R/rulesets --jq '.
 ### Pull requests on 0.3dev
 
 A second ruleset, `0.3dev: pull request and checks`, requires a pull request (no approving review, because every agent
-signs in as the repository owner) and the checks `gates`, `privacy`, `licenses` and `lead-review`.
+signs in as the repository owner) and the checks `gates`, `gate-node`, `privacy`, `licenses` and `lead-review`. A ruleset made before `gate-node` was named
+lacks it until `scripts/dev-branch-rule --apply` runs again, which adds it and removes nothing.
 `scripts/dev-branch-rule` prints it; `--apply` creates it, or adds what it lacks. An agent may run the script: the
 repository, branch, name and rules are constants in it, it runs isolated on the standard library, it removes nothing and
 it never changes another ruleset. An agent may not edit it, so a new development branch needs the owner's order.

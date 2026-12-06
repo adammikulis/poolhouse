@@ -5,7 +5,7 @@
   "partial": 177,
   "uncovered": 51,
   "n/a": 97,
-  "unmapped": 1
+  "unmapped": 0
  },
  "by_kind": {
   "chat-tool": {
@@ -86,11 +86,11 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 123,
+   "covered": 124,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
-   "unmapped": 1
+   "unmapped": 0
   },
   "slash-command": {
    "covered": 10,
@@ -8576,9 +8576,18 @@
    "source": "fleet/html_preview.py:handle_starttag",
    "trust": "network member or local browser",
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "unmapped",
-   "tests": [],
-   "note": ""
+   "status": "covered",
+   "tests": [
+    "tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files",
+    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+    "tests/test_html_preview.py::test_hardlinked_external_asset_is_not_returned",
+    "tests/test_html_preview.py::test_snapshot_includes_static_local_fetch_and_blocks_hidden_files",
+    "tests/test_html_preview.py::test_root_preview_does_not_expose_project_configuration",
+    "tests/test_html_preview.py::test_output_folder_is_explicit_and_confined",
+    "tests/test_html_preview.py::test_a_preview_is_bounded_in_bytes_per_file_and_in_assets",
+    "tests/test_html_preview.py::test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets"
+   ],
+   "note": "Not an HTTP route: the HTMLParser callback that reads the src, href, poster and style url() references out of a page the project's code wrote, which the scanner lists because the method is named handle_*. Every reference is resolved against the page, refused unless it is a relative web file that is not hidden or named like a secret, and read through descriptors that follow no link and take no file with a second link, so a reference to another folder, a symlink, a hard link or a device name returns no byte; the number and size of the files it names are bounded. Native Windows junctions are attacked by a test that runs only there"
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",
