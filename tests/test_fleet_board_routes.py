@@ -9,7 +9,7 @@ import pytest
 from launch_support import signed
 from test_fleet_ui import Serving
 
-from poolhouse import delegate_record, delegate_store as store, jobs, node_launch
+from poolhouse import agent_task_record, agent_task_store as store, jobs, node_launch
 from poolhouse.board import person
 
 pytest_plugins = ["node_kit"]
@@ -91,15 +91,15 @@ def test_malformed_or_impersonating_post_does_not_deliver(board, doc):
     {'cookie': ''}, {'headers': {'Origin': 'https://foreign.example'}}, {'headers': {'Sec-Fetch-Site': 'cross-site'}},
     {'ui_header': False}, {'headers': {'Host': 'foreign.example'}},
 ])
-def test_only_the_signed_in_page_steers_a_running_delegate_as_the_owner(board, attack):
+def test_only_the_signed_in_page_steers_a_running_agent_as_the_owner(board, attack):
     server, node, _worker = board
     child = node.member('claude-0b0b0b', harness='poolhouse-agent', parent=node.worker)
-    store.save(store.Delegate(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
-    jobs.record(delegate_record.JOB, pid=os.getpid(), home=store.folder(child.name))
+    store.save(store.AgentTask(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
+    jobs.record(agent_task_record.JOB, pid=os.getpid(), home=store.folder(child.name))
     store.set_status(child.name, 'working', 'alias')
 
     def steers():
-        return [each for each in delegate_record.every(child.name) if each['kind'] == 'steer']
+        return [each for each in agent_task_record.every(child.name) if each['kind'] == 'steer']
     assert post(server, {'to': child.name, 'body': 'PLUMBING from a request that is not the page'}, **attack)[0] in (401, 403, 421)
     assert steers() == []
     assert post(server, {'to': child.name, 'body': 'PLUMBING from the signed-in page'})[0] == 200

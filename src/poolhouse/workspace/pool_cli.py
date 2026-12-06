@@ -1,8 +1,6 @@
-"""The `pool` command of `poolhouse-workspace`: an agent founds this device's pool for a person (docs/api.md, `ph.pool.found`).
+"""The `pool` command of `poolhouse-workspace`: an agent founds this device's pool (docs/api.md, `ph.pool.found`).
 
-The owner says "make a pool called home" and never types this. Nobody is asked and nothing waits: this computer makes its own key and the pool
-is founded at once. It prints one sentence a person can read; when it cannot go on (this computer cannot keep a key, the node holds another
-device's key) it prints the sentence, what is missing and what the agent does next, and exits 3.
+The owner says "make a pool called home" and never types this. Nobody is asked and nothing waits: the device's admission signer founds the pool at once. It prints one sentence a person can read; when it cannot go on it prints the sentence, what is missing and what the agent does next, and exits 3.
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ __all__ = ["COMMAND", "OPTIONS"]
 
 NOT_FOUNDED = 3
 OPTIONS = [
-    flag("verb", choices=("found",), help="found: make this device's pool, governed by the person's key"),
+    flag("verb", choices=("found",), help="found: make this device's pool, using the device admission signer"),
     flag("name", nargs="?", default=None, help="found: the pool's name (default: this computer's)"),
     flag("--policy", choices=("secure", "open"), default="secure",
          help="found: secure, devices join with a code (default); open, devices on this network can join without a code"),

@@ -171,7 +171,7 @@ def test_claude_and_codex_run_with_the_servers_key(tmp_path, monkeypatch):
 
 def test_a_home_folder_with_backslashes_is_written_out_in_a_path_check(monkeypatch):
     # Windows' home folder holds backslashes, and re.sub reads a replacement string as a template: "\U" was a bad escape, so
-    # every project check (`poolhouse-delegate start --project`) failed there.
+    # every project check (`poolhouse-agent start --project`) failed there.
     class Folder:
         def __str__(self) -> str:
             return "C:\\Users\\Someone"

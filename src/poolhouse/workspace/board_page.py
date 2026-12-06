@@ -11,7 +11,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from poolhouse import delegate_record, delegate_steer
+from poolhouse import agent_task_record, agent_task_steer
 from poolhouse.board import client
 from poolhouse.board.session import Agent, Entry, Session
 from poolhouse.workspace import board_mentions, board_pages, filecli, inbound, plain
@@ -239,11 +239,11 @@ def post(s: Session, doc: dict[str, Any]) -> dict[str, Any]:
     if to.startswith("#") and to != GENERAL and not next((r["member"] for r in s.rooms() if r["name"] == to), False):
         s.room("join", to)
     replied, root = _reply(s, to, doc.get("reply_to", 0))
-    if delegate_record.NAME.fullmatch(to) and delegate_record.view(to, whole=False).get("live"):
-        # This page is the app's signed-in one, so a running delegate hears the owner's message as theirs. It goes first: a run that cannot be
+    if agent_task_record.NAME.fullmatch(to) and agent_task_record.view(to, whole=False).get("live"):
+        # This page is the app's signed-in one, so a running agent hears the owner's message as theirs. It goes first: a run that cannot be
         # reached fails the call before anything is posted, and the retry then sends nothing twice.
         try:
-            delegate_steer.from_person(to, doc["body"])
+            agent_task_steer.from_person(to, doc["body"])
         except (KeyError, client.NodeError) as why:
             raise ValueError("this run cannot be reached now, so nothing was sent; try again") from why
     sent = s.post(to, kind, doc["body"], subject=doc.get("subject", ""), reply_id=replied)

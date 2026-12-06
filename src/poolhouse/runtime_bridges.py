@@ -12,6 +12,7 @@ from pathlib import Path
 
 from poolhouse import home, runtime, runtime_git, runtime_launchers
 from poolhouse.files import writing
+from poolhouse.log import warn
 
 
 def declared(checkout: Path, commit: str) -> dict[str, str]:
@@ -20,7 +21,7 @@ def declared(checkout: Path, commit: str) -> dict[str, str]:
     return runtime_launchers.validate_entries(config["project"]["scripts"])
 
 
-def planned(checkout: Path, commit: str, launchers: Path | None) -> dict[Path, bytes]:
+def planned(checkout: Path, commit: str, launchers: Path | None) -> dict[Path, bytes | None]:
     """Return the exact shared command bridges for a canonical deployment."""
     if (launchers != runtime_launchers.directory() or os.name == "nt"
             or runtime.directory().parent.parent != home.account_roots()[0]):
@@ -30,8 +31,21 @@ def planned(checkout: Path, commit: str, launchers: Path | None) -> dict[Path, b
     runtime.plain(directory)
     if not directory.is_dir() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022:
         raise OSError("the command folder must be an owned directory")
-    return {directory / name: ("#!/bin/sh\nexec " + shlex.quote(str(launchers / name)) + ' "$@"\n').encode()
-            for name in declared(checkout, commit)}
+    entries = declared(checkout, commit)
+    expected: dict[Path, bytes | None] = {directory / name: _body(launchers / name) for name in entries}
+    _previous, retired = runtime_launchers.retired_entries(entries)
+    for name in retired:
+        path = directory / name
+        try:
+            if _read(path) == _body(launchers / name):
+                expected[path] = None
+        except OSError as why:
+            warn(f"leaving retired command bridge {name} unchanged: {why}")
+    return expected
+
+
+def _body(target: Path) -> bytes:
+    return ("#!/bin/sh\nexec " + shlex.quote(str(target)) + ' "$@"\n').encode()
 
 
 def _read(path: Path) -> bytes | None:
@@ -50,10 +64,10 @@ def _read(path: Path) -> bytes | None:
     return body
 
 
-def changes(expected: Mapping[Path, bytes]) -> list[Path]:
+def changes(expected: Mapping[Path, bytes | None]) -> list[Path]:
     """Return only exact command bridges whose contents need changing."""
     return [path for path, body in expected.items()
-            if _read(path) != body or not path.stat().st_mode & stat.S_IXUSR]
+            if _read(path) != body or (body is not None and not path.stat().st_mode & stat.S_IXUSR)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +79,7 @@ class Previous:
     identity: tuple[int, int, int] | None = None
 
 
-def snapshot(expected: Mapping[Path, bytes]) -> dict[Path, Previous]:
+def snapshot(expected: Mapping[Path, bytes | None]) -> dict[Path, Previous]:
     """Snapshot the changed exact bridge files; the caller holds the deploy lock, and `install` refuses a file that moved since."""
     result = {}
     for path in changes(expected):
@@ -76,7 +90,7 @@ def snapshot(expected: Mapping[Path, bytes]) -> dict[Path, Previous]:
     return result
 
 
-def install(expected: Mapping[Path, bytes], previous: Mapping[Path, Previous]) -> None:
+def install(expected: Mapping[Path, bytes | None], previous: Mapping[Path, Previous]) -> None:
     """Prepare exact claimed bridges without rewriting already valid commands."""
     for path, old in previous.items():
         body = _read(path)
@@ -84,14 +98,18 @@ def install(expected: Mapping[Path, bytes], previous: Mapping[Path, Previous]) -
         identity = (info.st_dev, info.st_ino, info.st_mode) if info else None
         if body != old.body or identity != old.identity:
             raise OSError("a command bridge changed during deployment")
-        with writing(path) as temporary:
-            temporary.write_bytes(expected[path])
-            temporary.chmod(0o700)
+        target = expected[path]
+        if target is None:
+            path.unlink()
+        else:
+            with writing(path) as temporary:
+                temporary.write_bytes(target)
+                temporary.chmod(0o700)
     if changes(expected):
         raise OSError("a command bridge changed during deployment")
 
 
-def restore(previous: Mapping[Path, Previous], expected: Mapping[Path, bytes]) -> None:
+def restore(previous: Mapping[Path, Previous], expected: Mapping[Path, bytes | None]) -> None:
     """Restore only exact bridge files changed by this deployment."""
     for path, old in previous.items():
         current = _read(path)
