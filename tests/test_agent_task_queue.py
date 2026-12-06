@@ -32,6 +32,17 @@ with agent_task_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda 
     print("held", flush=True)
     time.sleep(600)
 """
+EARLIER = """import sys, time
+from poolhouse import home, lock
+from poolhouse.files import write_json
+folder = home.state("delegate-queue")   # where a runtime from before the rename keeps its tickets
+folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+ticket = folder / "earlier.ticket"
+write_json(ticket.with_suffix(".json"), {"model": sys.argv[1], "since": 0, "held": True})
+with lock.only_one(ticket, wait=False):
+    print("held", flush=True)
+    time.sleep(600)
+"""
 
 
 @pytest.fixture
@@ -75,6 +86,34 @@ def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody
     assert heard(fourth) == "queued 1"
     second.kill()
     assert heard(fourth) == "held"
+
+
+def test_a_ticket_an_earlier_runtime_holds_still_holds_the_slot_so_a_second_start_waits(asking):
+    from poolhouse import agent_task_queue
+
+    earlier = subprocess.Popen([sys.executable, "-c", EARLIER, MODEL], stdout=subprocess.PIPE, text=True)
+    try:
+        assert heard(earlier) == "held"
+        assert "earlier is running" in agent_task_queue.taken(MODEL)
+        told: list[int] = []
+        entered = threading.Event()
+
+        def start():
+            with agent_task_queue.turn(MODEL, "later", 1, told.append):
+                entered.set()
+
+        starting = threading.Thread(target=start, daemon=True)
+        starting.start()
+        deadline = time.time() + 60
+        while time.time() < deadline and not told:
+            time.sleep(0.05)
+        assert told == [1] and not entered.is_set(), "a start next to a held ticket of the earlier runtime must wait for it"
+        earlier.kill()
+        starting.join(60)
+        assert entered.is_set()
+    finally:
+        earlier.kill()
+        earlier.wait(30)
 
 
 def test_more_slots_allow_that_many(asking, monkeypatch):

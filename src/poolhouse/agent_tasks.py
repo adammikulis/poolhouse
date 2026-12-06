@@ -126,7 +126,7 @@ def tier_of(edit: bool, permissions: str) -> str:
     flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")])
 def start(args: argparse.Namespace) -> int:
     """Register the agent as a subagent of the calling session, then run it detached; prints its name."""
-    isolation.require_attended("starting an agent")   # a agent, and whatever it starts, hands no task on
+    isolation.require_attended("starting an agent")   # an agent, and whatever it starts, hands no task on
     authority.require("workspace.agents", "start an agent")
     rounds = _rounds(args)
     tier = tier_of(args.edit, args.permissions)

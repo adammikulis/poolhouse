@@ -1,4 +1,4 @@
-"""A helper launches, widens and removes as the lead does; an agent with nobody at it (an agent, a local agent of a board) and what the process
+"""A helper launches, widens and removes as the lead does; an agent with nobody at it (an agent task, a local agent of a board) and what the process
 table shows below it do none of that, whatever the node finds above it and whatever its environment says. The runner is the real one, started as
 production starts it, on a real node inside the lead's own process tree, with a command that dropped every marker, at depths past what the node
 reads of a process tree.

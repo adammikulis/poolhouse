@@ -144,7 +144,7 @@ def leased(model: str, say: Callable[[str], None], adopt_only: bool = False) -> 
     hold the model refuses with the reason, and a stop (`SystemExit` with the stop signal set) passes through. With ``adopt_only`` (a session
     card's agent) no server is ever started: ValueError where none up can be taken."""
     try:
-        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "delegate") as served:
+        with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "agent") as served:
             yield served
     except SystemExit as ended:
         if ended.code == 2:   # `serving` ends with 2 when the device cannot hold the model; the stop signal ends with 143
@@ -431,7 +431,7 @@ class _Passes:
             return stream.circles.why
 
         taken_up = ("--session", ask.session) if ask.session else ()
-        argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "delegate")
+        argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "agent")
         running = inplace.Direct(argv, environment(own, self.binary), str(folder), bridge.busy, bridge.look)
         store.set_phase(rec.name, ask.phase, ask.round)
         store.set_status(rec.name, "working", alias)

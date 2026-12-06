@@ -1173,7 +1173,7 @@ reported to no one: only a refused publication is reported to the launching sess
 refused for every caller: a credential location, an ancestor of the state root or of the person's home, a control name, a
 special file.
 
-**What an agent with nobody at it is refused.** A delegate and a local agent of a board read outside content unattended. A process the operating system's process
+**What an agent with nobody at it is refused.** An agent task and a local agent of a board read outside content unattended. A process the operating system's process
 table shows below the runner of one (`ancestry.UNATTENDED`: the delegate runner and the two local-agent runners), at any depth, is refused a coding agent from a
 launcher, `poolhouse-agent start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
 project and the writing of a project policy (`ancestry.require_attended`), whatever sessions the node finds above it and whatever its environment says. The evidence

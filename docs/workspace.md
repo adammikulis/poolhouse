@@ -32,7 +32,7 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
    `poolhouse-codex` by a session or one of its helpers (or from a terminal) registers the git project it works in when the node
    does not hold it, with no step for anyone; `poolhouse-workspace project list` shows the projects of this computer and
    `project remove PROJECT` (the project's id, or a folder of it, one that no longer exists too) forgets one at once, for the
-   same callers. A delegate, a local agent of a board and what the process table shows below either do neither
+   same callers. An agent task, a local agent of a board and what the process table shows below either do neither
    (docs/design-isolated-launcher.md, 8.3, which names what that check does not see). A project the person chose or shared in the
    app is registered when they press **Join workspace as person** on its Tasks or Board page, and by nothing else there: reading
    a page registers nothing. The folder must still be the one recorded (no link), the top of its own git worktree with the git
