@@ -358,6 +358,8 @@ combine-as-imports = true
 # counts differently on every machine.
 [tool.pyright]
 include = ["src/poolhouse"]
+# The same answer on every host: a Windows host would otherwise call the names of Unix-only modules undefined.
+pythonPlatform = "Linux"
 executionEnvironments = [
     { root = "tests", extraPaths = ["src", "tests", "scripts", "scripts/hooks"] },
     { root = ".", extraPaths = ["src", "scripts", "scripts/hooks"] },

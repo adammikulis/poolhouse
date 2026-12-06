@@ -43,7 +43,7 @@ runner that is gone with no result as `failed`. `agent_task_record.LIVE` and `EN
 | A2A `Task` field | Source | Note |
 |---|---|---|
 | `id` | the agent's name | unique per computer |
-| `context_id` | none | optional. Delegates have no grouping of related tasks; leave it unset |
+| `context_id` | none | optional. Agent tasks have no grouping of related tasks; leave it unset |
 | `status.state` | `state_of(name)` | table above |
 | `status.timestamp` | `status.json` `since` | when the state began |
 | `status.message` | `status.json` `detail`; for an ended run `result.json` `error` and `detail` | an A2A `Message` needs a `message_id`; derive it from the name, state and `since` |

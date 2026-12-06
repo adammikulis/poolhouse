@@ -25,11 +25,11 @@ REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "src" / "poolhouse"
 
 LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("core", ("activity", "kdf", "lazy", "tolerant", "coding_apply", "coding_policy", "coding_workspace", "coding_workspace_state", "executable_libraries", "agent_dependency", "agent_hooks", "asking", "authority", "session_identity", "briefing", "checks", "command", "command_capture", "contracts", "credentials", "data",
+    ("core", ("activity", "modelid", "kdf", "lazy", "tolerant", "coding_apply", "coding_policy", "coding_workspace", "coding_workspace_state", "executable_libraries", "agent_dependency", "agent_hooks", "asking", "authority", "session_identity", "briefing", "checks", "command", "command_capture", "contracts", "credentials", "data",
               "darwin_group", "owned_process", "owned_windows", "owned_winlaunch", "entities", "errors", "extraction", "files", "files_windows", "gate", "geo", "gitstate",
               "home", "hook_bootstrap", "hook_diagnostics", "hookcheck", "http", "httpguard", "installed", "interventions", "features", "jobs", "json_objects", "jsonl", "keystore", "keystore_guard", "kvtype", "lan", "leasetable", "limits",
               "runtime", "runtime_age", "runtime_launchers", "runtime_git", "runtime_inputs", "runtime_bridges", "runtime_identity", "app_bundle", "macho", "node_signing", "disclaim",
-              "lock", "ownership", "log", "loopback_window", "pinned", "provision", "macauth", "maintenance", "maintenance_windows", "sealing",
+              "lock", "ownership", "log", "loopback_window", "pinned", "provision", "native_libs", "macauth", "maintenance", "maintenance_windows", "sealing",
               "markup", "sandbox",
               "cards_ledger", "deciders", "agent_task_record","agent_task_testrun", "desktop", "devbranch", "media", "messages", "net", "node_health", "node_pool", "optional", "paths", "platform", "safenames", "redact", "sentinel",
               "real_machine", "records", "caller", "private_path", "private_counters", "procscan", "protectedmentions", "protectedwrites", "safelaunch", "safetext", "scopedflag", "secretpaths", "shellcalls",

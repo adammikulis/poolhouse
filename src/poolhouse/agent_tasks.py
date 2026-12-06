@@ -386,11 +386,12 @@ def result(args: argparse.Namespace) -> int:
     return 0 if row["state"] == "done" else 1
 
 
-@COMMANDS.command("steer", help="send a running agent the owner's message, as the app's Agents view does", options=[flag("name"), flag("text")])
+@COMMANDS.command("steer", help="send a running agent a message as your own workspace session", options=[flag("name"), flag("text")])
 def steer(args: argparse.Namespace) -> int:
     if not agent_task_record.view(args.name).get("live"):
         raise ValueError(f"{args.name} is not running; `poolhouse-agent status` lists the runs")
-    say(f"sent to {args.name}: {agent_task_steer.steer(args.name, args.text)}")
+    sender = sessions.connect(board=str(agent_task_record.held(args.name, "record.json")["board"]))
+    say(f"sent to {args.name}: {agent_task_steer.steer(args.name, args.text, sender)}")
     return 0
 
 

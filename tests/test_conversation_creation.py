@@ -17,6 +17,20 @@ IDENTITY = {"principal": "browser-session", "scope": "pool-device-root", "device
 OPERATION = "a" * 32
 
 
+@pytest.mark.skipif(os.name != "nt", reason="native Windows ownership and ACLs")
+def test_creation_binding_checks_native_windows_ownership(tmp_path, monkeypatch):
+    from poolhouse import windows_private
+
+    root = tmp_path / "chats"
+    root.mkdir(mode=0o700)
+    windows_private.restrict(root)
+    bound = creation.binding(root, IDENTITY)
+    assert bound['storage'][0] == str(root.resolve())
+    monkeypatch.setattr(windows_private, 'storage_problem', lambda path, base=False: 'another account can write')
+    with pytest.raises(PermissionError):
+        creation.binding(root, IDENTITY)
+
+
 @pytest.fixture
 def store(tmp_path):
     return Conversations(tmp_path / "chats")

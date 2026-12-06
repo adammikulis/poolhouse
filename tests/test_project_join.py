@@ -16,7 +16,6 @@ from poolhouse.board import person, place
 from poolhouse.board.client import Client
 from poolhouse.board.tasks import Tasks
 from poolhouse.fleet import extension_routes, project_client
-from poolhouse.fleet.project_source import ProjectError
 from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.workspace import fleet_routes, task_routes
 
@@ -121,18 +120,16 @@ def test_only_the_accepted_join_registers_anything(app, suffix, options, status)
     assert app.held() == before
 
 
-def test_a_folder_the_app_only_found_is_not_registered_until_it_is_shared(app, project_tasks):
+def test_an_unshared_local_folder_can_join_without_publishing_source(app, project_tasks):
     root = repository(app.tmp / 'found', 'found by the app')
     registry = ProjectRegistry(app.tmp / 'found-registry', 'local', (root,))
     project_tasks[0].ui.projects = registry
     ident = registry.boards()[0]['id']
-    before = app.held()
-    for status, body in (app.ask(ident), app.join(ident)):
-        assert status == 403 and 'Share' in body['error'] and 'person_setup_required' not in body, body
-    assert app.held() == before
-    registry.share(ident)
+    status, body = app.ask(ident)
+    assert status == 403 and body['person_setup_required'] is True
     assert app.join(ident)[0] == 200
     assert [str(root)] in app.held().values()
+    assert registry.get(ident).shared is False
 
 
 def replace_with_link(app, root, victim):
@@ -424,15 +421,14 @@ def test_a_layout_the_app_cannot_verify_is_refused_and_sent_to_a_terminal_agent(
     assert app.held() == before
 
 
-def test_unsharing_takes_the_choice_back(tmp_path):
+def test_unsharing_keeps_local_workspace_available(tmp_path):
     root = repository(tmp_path / 'one', 'one')
     registry = ProjectRegistry(tmp_path / 'registry', 'local', (root,))
     ident = identity(root)
     registry.share(ident)
     registry.unshare(ident)
     assert (registry.get(ident).shared, registry.get(ident).chosen) == (False, False)
-    with pytest.raises(ProjectError):
-        registry.joinable(ident)
+    assert registry.joinable(ident) == root
 
 
 def test_sharing_needs_a_signed_in_window(tmp_path):
@@ -497,3 +493,14 @@ def test_the_registry_remembers_what_the_person_chose_and_tells_no_other_device(
     again = ProjectRegistry(tmp_path / 'registry', 'local')
     assert again.get(ident).chosen is True
     assert not {'root', 'chosen', 'git_id'} & set(again.list()[0])
+
+
+def test_locally_selected_project_connects_without_sharing(app, project_tasks):
+    root = repository(app.tmp / 'local', 'local')
+    registry = ProjectRegistry(app.tmp / 'local-registry', 'local', (root,))
+    project_tasks[0].ui.projects = registry
+    ident = registry.boards()[0]['id']
+    status, body = app.join(ident)
+    assert status == 200 and body['connected'] is True, body
+    assert app.ask(ident)[0] == 200
+    assert registry.get(ident).shared is False

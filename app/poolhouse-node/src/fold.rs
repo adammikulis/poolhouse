@@ -20,7 +20,7 @@ const ANNOUNCE_TYPES: [&str; 4] = ["joined", "milestone", "done", "blocked"];
 const NOTE_KINDS: [&str; 4] = ["decision", "rule", "fact", "question"];
 const MESSAGE_KEYS: [&str; 8] = ["type", "from", "to", "subject", "body", "reply_id", "thread_id", "file"];
 const NOTE_KEYS: [&str; 9] = ["nkind", "title", "body", "source", "tags", "author", "supersedes", "verify_cmd", "ttl_days"];
-const IDENTITY_KEYS: [&str; 10] = ["name", "parent", "family", "model", "model_state", "harness", "retired", "retired_reason", "retired_by", "detail"];
+const IDENTITY_KEYS: [&str; 11] = ["name", "parent", "family", "model", "model_state", "harness", "retired", "retired_reason", "retired_by", "detail", "provisional"];
 const VERIFY_KEYS: [&str; 4] = ["note", "exit", "cmd", "out_sha"];
 const LEASE_KEYS: [&str; 3] = ["lease", "action", "resources"];
 const LEASE_ACTIONS: [&str; 5] = ["acquire", "release", "expire", "dead", "abandon"];
@@ -202,6 +202,9 @@ fn identity(row: &Row, ctx: &mut Context, foreign: bool) -> Result<(String, Map<
     line(&map, "harness", 64)?;
     if !["unknown", "claimed", "inherited", "verified"].contains(&text(&map, "model_state", 16, true)?) {
         return reject("the model state is unknown, claimed, inherited or verified");
+    }
+    if map.get("provisional").is_some_and(|r| !r.is_boolean()) {
+        return reject("provisional is true or false");
     }
     if map.get("retired").is_some_and(|r| !r.is_boolean()) {
         return reject("retired is true or false");

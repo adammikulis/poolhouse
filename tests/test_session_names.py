@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -19,7 +21,7 @@ from poolhouse.workspace import agent_display, board_cli
 
 pytest_plugins = ['node_kit']
 ROOT = Path(__file__).resolve().parents[1]
-NAME = r'claude-[0-9a-f]{6}'
+NAME = r'agent-[0-9a-f]{6}'
 
 
 def test_two_sessions_of_one_family_get_different_stable_names(workspace_node):
@@ -30,7 +32,10 @@ def test_two_sessions_of_one_family_get_different_stable_names(workspace_node):
     again = board_session.register(node.client, node.board, board_session.Native('claude-opus-5-5', 'claude-code', 'session-one'), '')
     assert again.name == first.name and not again.created
     assert board_session.find('claude-code', 'session-two', client=node.client) == second.name
-    assert node.member('session-three', model='gpt-6', harness='codex').name.startswith('chatgpt-')
+    third = node.member('session-three', model='gpt-6', harness='codex')
+    assert re.fullmatch(NAME, third.name)
+    families = {a.name: a.family for a in node.session(first).agents()}
+    assert (families[first.name], families[third.name]) == ('claude', 'chatgpt'), 'the family comes from the model, in its own field'
 
 
 def test_a_shared_harness_name_gives_way_to_the_sessions_own(capsys):
@@ -195,9 +200,27 @@ def test_codex_native_id_never_selects_a_different_harness(workspace_node, monke
         board_session.connect(client=node.client, board=node.board)
 
 
-def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_registered_one_does_not(workspace_node, monkeypatch):
+@pytest.fixture
+def native_home(tmp_path, monkeypatch):
+    """The real scratch node inherits only this test's native metadata home, never the account's."""
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
+    return tmp_path / 'codex'
+
+
+def native_root(home, identifier):
+    """The metadata line Codex itself writes for a native root session; registration again is corroborated by it alone."""
+    today = datetime.datetime.now(datetime.UTC).date()
+    folder = home / 'sessions' / f'{today.year:04d}' / f'{today.month:02d}' / f'{today.day:02d}'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f'rollout-test-{identifier}.jsonl').write_text(
+        json.dumps({'type': 'session_meta', 'payload': {'id': identifier, 'source': 'cli'}}) + '\n')
+
+
+def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_registered_one_does_not(native_home, workspace_node, monkeypatch):
     node = workspace_node
-    own = node.member('codex-current', harness='codex', model='gpt-6')
+    native = str(uuid.uuid4())
+    native_root(native_home, native)
+    own = node.member(native, harness='codex', model='gpt-6')
     node.session(own).retire()
     codex_context(monkeypatch, own.session)
     actor = board_session.connect(client=node.client, board=node.board)

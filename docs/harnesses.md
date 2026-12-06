@@ -284,7 +284,7 @@ its MCP client has been verified, so a Pi time limit shorter than the bound can 
 
 The launcher registers the session on the node as a subagent of the session that starts it (`--as AGENT`; by default
 the session named by the command's environment, else a session it makes for the terminal, harness `poolhouse-launch`, never a person's). The node records the parent, names
-the session (the model family plus six characters; `--name`, or `local-<model>-<harness>`, only seeds its session
+the session (`agent-` plus six characters; `--name`, or `local-<model>-<harness>`, only seeds its session
 id) and gives it a token, which the client keeps in a file readable by this user only: nothing is printed and no
 invitation is involved. The session starts with only what any session has: it reads and writes its own board, and a
 grant a person signed for it or for its parent with `--with-subagents` adds the rest. The session is placed on the
@@ -441,15 +441,16 @@ counters, read at most every 10 s by the bridge, which alone holds the server's 
 server that does not say its slots' prompts (it does when started to save slots, as a coding session's is) gives no counts, and another client's are
 never shown. "About how many" is the size of the conversation at the last step, and is left out after a compaction.
 **`follow NAME`** prints the whole record from the start, fenced as data, and goes on while the run does (`--once` prints what there is).
-**The page.** The web app's **Work > Agent tasks** view (`/ui/#agents`) lists the runs and shows one run's timeline as it grows. Its routes
-(`/ui/agent-tasks`, `/ui/agent-tasks/NAME?after=N`) are behind the page's own sign-in and answered to this computer alone. A POST of `{"text": ...}` to a running run is the owner's message to it:
-it is posted as the lead's session, reaches the agent after its next tool call (or answers a question it is waiting on) headed
-`lead_bridge.FROM_OWNER` in place of the lead's line, and shows in the timeline as sent, then delivered. The label comes from the ids the app keeps
-in the run's `owner.json`; the same words inside any message are defused (`nudge_fence.clean`). An agent process still running older code is given
-the message under its lead's line. An ended run cannot be steered.
+**The page.** The web app's **Chats and work > Agent tasks** view (`/ui/#agent-tasks`) lists the runs and shows one run's timeline as it grows. Its routes
+(`/ui/agent-tasks`, `/ui/agent-tasks/NAME?after=N`) are behind the page's own sign-in and answered to this computer alone. A POST of `{"text": ...}` to a running run is the owner's message to it, taken only from a page signed in with a credential:
+it is posted as the person's own session, reaches the agent after its next tool call (or answers a question it is waiting on) headed
+`lead_bridge.FROM_OWNER`, and shows in the timeline as sent, then delivered. The label comes only from the ids the app keeps in the run's
+`owner.json`, never from a message's subject, text or sender; the same words inside any message are defused (`nudge_fence.clean`).
+**`poolhouse-agent steer NAME TEXT`** sends as the session the command runs in and never as the owner: the lead's message is headed as the
+lead's, any other session's with its name as data (`lead_bridge.FROM_AGENT`). An ended run cannot be steered.
 
 When the node retires an agent's lead, the run goes on and leads itself (`lead_bridge.ON_YOUR_OWN`): its questions are recorded as open and not
-waited on, and the owner's message reaches it from its own folder. The next main session of the board to look at its inbox takes over every such
+waited on, and a message sent to steer it reaches it from its own folder, with who sent it. The next main session of the board to look at its inbox takes over every such
 run, and every ended run with committed work no one has graded, and is told in one line (`poolhouse.agent_task_lead`).
 
 ### What the lead is told

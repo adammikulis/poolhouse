@@ -1,8 +1,8 @@
 """The local-model agent runs of this account, read from their records (`poolhouse.agent_task_record`): ``/ui/agent-tasks`` lists them, with the
 session cards as the card commands last listed them, and ``/ui/agent-tasks/NAME?after=N`` is one run and the next events of its record. A POST of
-``{"text": ...}`` to a running one is the owner's message to it: it goes as a message of its lead's session, which the run already reads after a
-tool call, and the app keeps its id so that the run is given it as its owner's (`agent_task_record.owner_ids`). After the page's own sign-in, and
-answered to this computer alone: a record holds the commands a run made and what they printed."""
+``{"text": ...}`` to a running one is the owner's message to it, sent as the person's own session (`poolhouse.agent_task_steer.from_person`), which
+the run reads after a tool call. It is taken only from a page signed in with a credential, and nothing else gives a message the owner's label.
+All of it is answered to this computer alone: a record holds the commands a run made and what they printed."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 from importlib import import_module
 
 from poolhouse import agent_task_record, cards_ledger
+from poolhouse.errors import Error
 
 ROUTE = re.compile(rf"/ui/agent-tasks(?:/({agent_task_record.NAME.pattern}))?")
 
@@ -50,6 +51,9 @@ class AgentTaskRoutes:
         return True
 
     def _steer(self, name: str, live: bool) -> None:
+        if not self.ui.credentialed(self.cookie):
+            self.send(401, {"error": "sign in from the Poolhouse window to send a message"})
+            return
         asked = self.body()
         text = asked.get("text") if isinstance(asked, dict) else None
         text = text.strip() if isinstance(text, str) else ""
@@ -59,6 +63,6 @@ class AgentTaskRoutes:
             self.send(409, {"error": ENDED})
         else:
             try:
-                self.send(200, {"sent": import_module(STEER).steer(name, text)})
-            except (OSError, ValueError, KeyError) as why:
+                self.send(200, {"sent": import_module(STEER).from_person(name, text)})
+            except (Error, OSError, ValueError, KeyError) as why:
                 self.send(502, {"error": f"not sent: {why}"})

@@ -30,6 +30,16 @@ GRAPH = {
 }
 
 
+@pytest.mark.parametrize("asked", [None, 0], ids=["unset", "zero"])
+def test_a_store_whose_memory_the_engine_sizes_opens(tmp_path, monkeypatch, asked):
+    """What an installed app does. The suite caps every store, so only this takes the default."""
+    monkeypatch.delenv("POOLHOUSE_STORE_MEMORY", raising=False)
+    with GraphStore(tmp_path / "g", buffer_pool_size=asked) as store:
+        store.write(GRAPH)
+    with GraphStore(tmp_path / "g", read_only=True, buffer_pool_size=asked) as reopened:
+        assert len(reopened.read()["nodes"]) == len(GRAPH["nodes"])
+
+
 def test_what_was_written_is_there_after_reopening(tmp_path):
     with GraphStore(tmp_path / "g") as store:
         assert store.write(GRAPH) == {"nodes": 5, "edges": 3}

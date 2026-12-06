@@ -21,13 +21,9 @@ Merged, not yet in effect: larger prompt cache and prompt wording (#212). Instal
 2. Local model speed: the queued tasks below.
 3. Every agent finishes with nobody to ask; any model can lead.
 
-## Fix first
-
-`poolhouse-delegate steer` labels its message as the owner's whoever runs it, so any agent can speak as the owner (the previous lead did once by mistake and corrected it). Label by the caller: only the signed-in app page marks a message as the owner's; an agent's command marks it as that agent's.
-
 ## Local model queue
 
-`poolhouse-delegate status` (they run one at a time): `claude-52fdc0` faster tests, `claude-a2b97f` fewer wasted steps and benchmark tasks, `claude-e3fe78` splitting tasks, `claude-35d90e` draft measurements. They are Qwen runs despite the names. A finished run leaves `delegate/NAME` to review and merge. The session-card queue is held (`poolhouse-delegate cards release`); several finished card branches await review.
+`poolhouse-agent status` (they run one at a time): `claude-52fdc0` faster tests, `claude-a2b97f` fewer wasted steps and benchmark tasks, `claude-e3fe78` splitting tasks, `claude-35d90e` draft measurements. They are Qwen runs despite the names. A finished run leaves `delegate/NAME` to review and merge. The session-card queue is held (`poolhouse-delegate cards release`); several finished card branches await review.
 
 ## Open pull requests
 

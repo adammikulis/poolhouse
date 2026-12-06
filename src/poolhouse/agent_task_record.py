@@ -71,17 +71,20 @@ SPARSE = 24 * 1024 * 1024
 LAST = 32 * 1024 * 1024
 KEPT = ("run", "state", "attempt", "attempt_end", "test", "notice", "end", "steer", "steered", "lead", "unanswered", "note")
 SENT = "[poolhouse message {tag}]"
-"""The last line of a message the owner sent from the app; seen again in what the run was handed, it shows the message was delivered."""
-SENT_TAG = re.compile(r"\[poolhouse message (owner-[0-9a-f]{12})\]")
+"""The last line of a message sent to steer a run; seen again in what the run was handed, it shows the message was delivered."""
+SENT_TAG = re.compile(r"\[poolhouse message (steer-[0-9a-f]{12})\]")
+STEERING = "steer"
+"""The subject of a message sent to steer a run: the run hears one from a session that is not its lead."""
 OWNED = "owner.json"
-"""The board ids of the messages the app sent for the owner. Only the app writes it, and it alone gives a message the owner's label."""
+"""The board ids of the messages the app sent for the owner. Only `agent_task_steer.from_person` writes it, and it alone gives a message the
+owner's label: a message's subject, text and sender give none."""
 HEAVY = ("output", "text")
 LED = "lead.json"
 """Who took the run over after its lead ended: ``lead``, and the run's ``session`` under it (`poolhouse.agent_task_lead`)."""
 ALONE = "alone.json"
 """What the run was last told of who leads it, so each change is told once."""
 OUTBOX = "outbox.json"
-"""The owner's messages the board could not carry, which the run's bridge hands over itself."""
+"""The steering messages the board could not carry, which the run's bridge hands over itself, each with who sent it and whether the app did."""
 CARDS_HARNESS = "cards-runner"
 """The harness of a card runner's own session, which leads nothing it did not start (`poolhouse.cards_keep`)."""
 PAGE_EVENTS = 500

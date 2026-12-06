@@ -1,35 +1,49 @@
-"""The owner's message from the app's Agents view to a running agent. It is posted as the lead's session, whose messages the agent already
-reads after a tool call, and its board id is kept in the run's record: only that id gives it the owner's label (`lead_bridge.FROM_OWNER`)."""
+"""A message to a running agent: `steer` sends it as the session a command runs in, `from_person` as the person's own session for the app's
+signed-in page. Only `from_person` gives a message the owner's label (`lead_bridge.FROM_OWNER`), by keeping its board id in the run's record
+(`agent_task_record.OWNED`): which function sent it decides, never anything the caller or the message says of itself."""
 
 from __future__ import annotations
 
 import secrets
 
 from poolhouse import agent_task_record, files
-from poolhouse.board import credentials
-from poolhouse.board.client import Client, NodeError
+from poolhouse.board import person
+from poolhouse.board.client import NodeError
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
-from poolhouse.node_health import default_state
 
-__all__ = ["steer"]
+__all__ = ["from_person", "steer"]
 
 
-def steer(name: str, text: str) -> str:
-    """Send the owner's ``text`` to running agent ``name`` and keep it in its record; the tag its delivery is known by. It needs no live lead."""
-    record = agent_task_record.held(name, "record.json")
-    board, lead = str(record["board"]), str(record["lead"])
-    state = default_state()
-    tag = f"owner-{secrets.token_hex(6)}"
+def from_person(name: str, text: str) -> str:
+    """Send the owner's ``text`` to running agent ``name``; for the app's signed-in page only. The tag its delivery is known by."""
+    board = str(agent_task_record.held(name, "record.json")["board"])
+    return _send(name, text, person.session(agent_task_record.folder(name), board=board), owner=True)
+
+
+def steer(name: str, text: str, sender: Session) -> str:
+    """Send ``text`` to running agent ``name`` as ``sender``'s own message; the tag its delivery is known by."""
+    return _send(name, text, sender, owner=False)
+
+
+def _send(name: str, text: str, sender: Session, *, owner: bool) -> str:
+    """Post ``text`` as ``sender`` and keep it in the run's record. It needs no live lead."""
+    by = sender.whoami().name   # the node's word for the token, asked first: a token it refuses sends nothing
+    tag = f"steer-{secrets.token_hex(6)}"
     to = str(agent_task_record.held(name, agent_task_record.LED).get("session") or name)
     with agent_task_record.owner_lock(name):
         try:
-            session = Session(Client(state), board, credentials.load(state, board, lead), lead)
-            sent = session.post(to, "task", f"{text}\n{agent_task_record.SENT.format(tag=tag)}", subject="owner")
-            held, key, value = agent_task_record.OWNED, "ids", sent["id"]
-        except (Denied, NodeError):   # no live lead's session can carry it: the run's bridge takes it from the run's own folder
-            held, key, value = agent_task_record.OUTBOX, "messages", {"tag": tag, "text": text}
-        kept = agent_task_record.held(name, held).get(key, [])
-        files.write_json(agent_task_record.folder(name) / held, {key: [*kept, value]})
-    agent_task_record.append(name, "steer", id=tag, text=text)
+            sent = sender.post(to, "task", f"{text}\n{agent_task_record.SENT.format(tag=tag)}", subject=agent_task_record.STEERING)
+        except (Denied, NodeError):   # the run's session ended with its lead's: the run's bridge takes it from the run's own folder
+            _keep(name, agent_task_record.OUTBOX, "messages", {"tag": tag, "text": text, "sender": by, "owner": owner})
+        else:
+            if owner:
+                _keep(name, agent_task_record.OWNED, "ids", sent["id"])
+    agent_task_record.append(name, "steer", id=tag, text=text, sender=by, owner=owner)
     return tag
+
+
+def _keep(name: str, file: str, key: str, value: object) -> None:
+    """Add ``value`` to the list ``key`` of ``file`` in the run's folder, with `agent_task_record.owner_lock` held."""
+    kept = agent_task_record.held(name, file).get(key, [])
+    files.write_json(agent_task_record.folder(name) / file, {key: [*kept, value]})

@@ -19,8 +19,8 @@ def route(handler, can_serve):
     if handler.method == "POST":
         return _start(handler, can_serve)
     if handler.method == "DELETE":
-        ui.stop_serving(int(handler.body().get("port") or 0))
-        handler.send(200, {"running": [x.public() for x in ui.serving.live(force=True)]})
+        freed = ui.stop_serving(int(handler.body().get("port") or 0))   # no port: every server of this machine
+        handler.send(200, {"running": [x.public() for x in ui.serving.live(force=True)], "freed": freed})
         return True
     return False
 

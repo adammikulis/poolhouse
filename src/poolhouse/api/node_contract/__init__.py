@@ -131,7 +131,7 @@ from . import (
 from ._codec import _finalize
 
 CONTRACT_VERSION = 1
-SCHEMA_SHA256 = "26c35ab9ca0928c4fa235f6c602ff6ee33aa403c3f5168299cbe0a5b753bb2cb"
+SCHEMA_SHA256 = "e8a3d23f42b0bee99b433eca239240ed467d759a6bef892c2f8b03e8df950dec"
 _EXPORTS = ('CONTRACT_VERSION', 'SCHEMA_SHA256', 'U32', 'U64', 'AgentControlError', 'AgentControlRequest',
  'AgentControlSnapshot', 'AgentDisplayName', 'AgentGetRequest', 'AgentId', 'AgentPauseResult',
  'AgentState', 'AgentStopResult', 'AgentTaskExecution', 'AgentTaskStartRequest',
