@@ -310,7 +310,7 @@ class ProjectRegistry:
             source_snapshot.validate_storage(root, source_snapshot.protected_roots(dict(os.environ)))
             top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.strip()
             after = root.stat()
-            if (top != str(root) or identity(root) != identifier
+            if (Path(top).resolve(strict=True) != root or identity(root) != identifier
                     or (stamp.st_dev, stamp.st_ino) != (after.st_dev, after.st_ino)):
                 raise source.ProjectError("The coding folder changed. Choose it again.")
             self._coding_current(current)

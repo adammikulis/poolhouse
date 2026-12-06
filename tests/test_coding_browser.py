@@ -1,11 +1,10 @@
-"""Coding controls preserve conversations when native isolation is unavailable."""
+"""Coding controls preserve conversations when the selected runtime is unavailable."""
 from __future__ import annotations
 
 import pytest
 from coding_kit import fixture_worker
 from launch_support import sign_in
 from node_kit import node_binary, workspace_node  # noqa: F401
-from service_kit import one_node  # noqa: F401
 from test_fleet_ui import Serving
 
 from poolhouse.fleet.conversation_settings import DEFAULTS
@@ -20,11 +19,12 @@ pytestmark = pytest.mark.slow
 
 
 @pytest.fixture
-def coding_browser(tmp_path, monkeypatch, browser_owner, workspace_node, one_node):  # noqa: F811
+def coding_browser(tmp_path, monkeypatch, browser_owner, workspace_node):  # noqa: F811
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_HOME", str(tmp_path / "workspace"))
-    without_a_sandbox(monkeypatch, AbsentBackend)  # a computer that cannot confine: the real capability check refuses every turn at once
+    without_a_sandbox(monkeypatch, AbsentBackend)
     monkeypatch.setattr(coding_turns, "worker", fixture_worker)
     monkeypatch.setattr(coding_turns.harnessing, "binary_for", lambda name: "fixture-cli" if name == "codex" else "")
+    monkeypatch.setattr(coding_turns.harnessing, "installed_binary", lambda name: "")
     served = Serving(tmp_path)
     try:
         served.ui.settings.setup_done = True
@@ -63,7 +63,7 @@ def refused(page, composer, prompt):
 
     composer.fill(prompt)
     composer.press("Enter")
-    expect(page.locator("#chat-note")).to_contain_text("This Mac cannot confine coding agents: its built-in sandbox tool is missing.")
+    expect(page.locator("#chat-note")).to_contain_text("the selected tool runtime")
     expect(composer).to_have_value(prompt)
     expect(page.get_by_role("button", name="Stop", exact=True)).to_be_hidden()
 
@@ -134,7 +134,7 @@ def test_reload_of_refused_turn_preserves_existing_conversation(coding_browser):
     assert served.ui.conversations.get(saved.id).messages == before
 
 
-def test_enter_preserves_draft_until_project_and_isolated_runtime_are_ready(coding_browser):
+def test_enter_preserves_draft_until_project_and_runtime_are_ready(coding_browser):
     from playwright.sync_api import expect
 
     served, page, project = coding_browser
@@ -155,7 +155,7 @@ def test_enter_preserves_draft_until_project_and_isolated_runtime_are_ready(codi
     assert served.ui.coding_turns.turns == {}
 
 
-def test_missing_chat_runtime_does_not_bypass_coding_isolation(coding_browser):
+def test_missing_chat_runtime_does_not_bypass_missing_coding_runtime(coding_browser):
     from playwright.sync_api import expect
 
     served, page, project = coding_browser
@@ -189,6 +189,30 @@ def test_project_picker_selects_a_registered_project_without_a_path(coding_brows
     page.screenshot(path=str(tmp_path / 'coding-project-picked.png'))
     settings = page.locator('chat-view').evaluate('chat => chat.coding.settings()')
     assert settings['project_id'] == selected and 'project' not in settings
+
+
+def test_project_picker_offers_to_create_a_repository(coding_browser):
+    from playwright.sync_api import expect
+
+    served, page, project = coding_browser
+    selected = identity(project)
+    calls = []
+    page.add_init_script('''window.__TAURI__ = {core: {invoke: async () => ({
+      purpose: 'coding-project', status: 'needs-project', project: {id: 'candidate', title: 'New folder'}
+    })}};''')
+    page.route('**/ui/setup/projects/pick', lambda route: route.fulfill(json={'ok': True, 'request_id': 'r', 'nonce': 'n'}))
+    def create(route):
+        calls.append(route.request.post_data_json)
+        route.fulfill(json={'ok': True, 'selected': True, 'project': {'id': selected, 'title': 'project'}})
+    page.route('**/ui/setup/projects/create', create)
+    page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
+    page.get_by_label('Tools', exact=True).check()
+    page.get_by_role('button', name='Choose a folder…').click()
+    expect(page.get_by_role('button', name='Create project', exact=True)).to_be_visible()
+    assert calls == []
+    page.get_by_role('button', name='Create project', exact=True).click()
+    expect(page.get_by_label('Coding project', exact=True)).to_have_value(selected)
+    assert calls == [{'candidate_id': 'candidate'}]
 
 
 def test_opening_local_project_workspace_does_not_require_sharing(coding_browser, tmp_path):

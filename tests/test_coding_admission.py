@@ -64,13 +64,12 @@ def test_a_public_native_launch_on_a_computer_that_cannot_confine_is_refused_wit
     assert list(project.iterdir()) == []
 
 
-def test_the_manager_refuses_with_the_sentence_before_history_or_worker_start_and_admits_where_it_can_confine(monkeypatch, tmp_path):
+def test_owner_turn_reaches_conversation_without_a_sandbox(monkeypatch, tmp_path):
     manager = coding_turns.Manager(SimpleNamespace(get=forbidden, append=forbidden))
     monkeypatch.setattr(coding_turns, "worker", forbidden)
     without_a_sandbox(monkeypatch, AbsentBackend)
-    for _ in range(2):
-        with pytest.raises(IsolationRefused, match="built-in sandbox tool is missing"):
-            manager.start("coding-session", "inspect the selected repository", lambda _id, _revision: tmp_path)
+    with pytest.raises(Reached):
+        manager.start("coding-session", "inspect the selected repository", lambda _id, _revision: tmp_path)
     assert manager.turns == {}
     monkeypatch.undo()
     reached = SimpleNamespace(get=forbidden, append=forbidden)
@@ -79,9 +78,8 @@ def test_the_manager_refuses_with_the_sentence_before_history_or_worker_start_an
         coding_turns.Manager(reached).start("coding-session", "inspect the selected repository", lambda _id, _revision: tmp_path)
 
 
-@pytest.mark.redteam
 @pytest.mark.parametrize("harness", coding.HARNESSES)
-def test_a_turn_the_browser_starts_is_launched_in_the_sandbox(harness, tmp_path, monkeypatch):
+def test_a_turn_the_owner_starts_runs_on_the_project(harness, tmp_path, monkeypatch):
     asked = []
     monkeypatch.setitem(coding.HARNESSES, harness, lambda argv, **_: asked.append(argv) or 0)
     monkeypatch.setattr(coding_turns.Manager, "_parent", lambda *_: "lead")
@@ -93,7 +91,9 @@ def test_a_turn_the_browser_starts_is_launched_in_the_sandbox(harness, tmp_path,
     turn = coding_turns.Turn(chat.id)
     coding_turns.Manager(chats)._run(turn, saved, "inspect the selected repository", str(project))
     [argv] = asked
-    assert "--sandbox" in (argv[:argv.index("--")] if "--" in argv else argv), (turn.error, argv)
+    assert "--sandbox" not in (argv[:argv.index("--")] if "--" in argv else argv), (turn.error, argv)
+    if harness == "pi":
+        assert argv[-3:] == ["--mode", "json", "--print"] and "inspect the selected repository" not in argv
 
 
 def test_ordinary_chat_storage_remains_available_without_native_admission(tmp_path):
