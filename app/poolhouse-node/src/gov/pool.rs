@@ -106,7 +106,7 @@ pub struct GovPool {
     saved_at: i64,
     /// The awake time this device took the history of the pool from a member that let it in, if it did.
     joined: Option<i64>,
-    /// The awake time the next hold, admission_signer or dispute ends.
+    /// The awake time the next hold, admission signer or dispute ends.
     deadline: i64,
     folds: u64,
     pub(super) dirty: Dirty,
@@ -310,13 +310,13 @@ impl GovPool {
         self.folds
     }
 
-    /// Whether a hold, a admission_signer or a dispute has run out and a second of awake time has passed since the last fold.
+    /// Whether a hold, an admission signer or a dispute has run out and a second of awake time has passed since the last fold.
     pub fn due(&self) -> bool {
         let now = self.clock.now_ms();
         now >= self.deadline && now.saturating_sub(self.folded_at) >= 1000
     }
 
-    /// Fold again when a second or more of awake time has passed since the last fold and a hold, a admission_signer or a dispute has run
+    /// Fold again when a second or more of awake time has passed since the last fold and a hold, an admission signer or a dispute has run
     /// out, so what it ended takes effect; whether it did.
     pub fn tick(&mut self) -> bool {
         let due = self.due();
@@ -409,7 +409,7 @@ impl GovPool {
         match act.kind.as_str() {
             "admit" if admin.is_empty() && device.is_empty() => Err("an admit is signed".into()),
             "leave" if !admin.is_empty() || device.len() != 1 => Err("a device leaves by its own signature alone".into()),
-            "admit" | "leave" if device.iter().any(|d| !self.device_fits(act, d)) => Err("a device signs its own leave, and an admit only as a admission_signer or, in an open pool, as a member that says it checked the device is on its network".into()),
+            "admit" | "leave" if device.iter().any(|d| !self.device_fits(act, d)) => Err("a device signs its own leave, and an admit only as an admission signer or, in an open pool, as a member that says it checked the device is on its network".into()),
             "admit" if !admin.is_empty() && !admin.iter().any(counts) => Err("a key below the pool's floor, or the recovery key, admits no device".into()),
             "admit" | "leave" => Ok(()),
             _ if !device.is_empty() => Err("only a device's own act is signed by a device".into()),
@@ -420,7 +420,7 @@ impl GovPool {
             "cancel" if admin.iter().all(|k| named.is_some_and(|c| c.admin(k).is_some_and(|x| x.role == Role::Recovery))) => Ok(()),
             _ if admin.iter().all(|k| named.is_some_and(|c| c.admin(k).is_some_and(|x| x.role == Role::Recovery))) => Err("the recovery key signs no immediate act".into()),
             _ if admin.iter().any(counts) => Ok(()),
-            _ => Err("a key below the pool's floor counts toward nothing but the end of a admission_signer".into()),
+            _ => Err("a key below the pool's floor counts toward nothing but the end of an admission signer".into()),
         }
     }
 
@@ -431,7 +431,7 @@ impl GovPool {
     }
 
     /// Whether the device ``key`` may sign ``act``: a device that is a member signs its own `leave`, and an `admit` when it is a live
-    /// admission_signer or, in an open pool, says `segment`. A removed device signs nothing.
+    /// admission signer or, in an open pool, says `segment`. A removed device signs nothing.
     fn device_fits(&self, act: &Act, key: &str) -> bool {
         let Some(device) = self.state.roster.devices.get(key).filter(|d| d.status != Status::Revoked) else { return false };
         let via = act.body["via"].as_str().unwrap_or("");
@@ -701,9 +701,9 @@ impl GovPool {
     }
 
     /// What a device that joins (``joiner``, by the fingerprint of its certificate) is handed: the founding act, the admin-set acts
-    /// that are in effect here (their holds were over before it arrived), the acts of the admission_signers that are live here (which run
+    /// that are in effect here (their holds were over before it arrived), the acts of the admission signers that are live here (which run
     /// from the moment the joiner first sees them), the act that admitted the joiner and the other acts that stand, as many as fit
-    /// in ``budget`` bytes. The admin-set acts in effect and the live admission_signers' acts must all fit, or the join is refused whole.
+    /// in ``budget`` bytes. The admin-set acts in effect and the live admission signers' acts must all fit, or the join is refused whole.
     pub fn join_payload(&self, budget: usize, joiner: &str) -> Result<JoinPayload> {
         let (chain, roster) = (&self.state.chain, &self.state.roster);
         let settled: Vec<Act> = chain.applied.iter().filter_map(|id| self.acts.get(id)).cloned().collect();

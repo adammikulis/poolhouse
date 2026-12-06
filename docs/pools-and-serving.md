@@ -607,7 +607,7 @@ taps and what the agent does next. The node writes the `pool_created` event to t
 
 **An agent founds a pool of its own session.** `ph.pool.found` in an agent's process and `poolhouse-workspace pool found` call `pool_create` with the agent's own
 token; the node makes this device the pool's admission signer (charter `device_founder`), asks nobody, and makes no key for a person. The agent then opens join
-windows with `add_device` (the node checks the live registered session and writes `admission_window` to the audit), and the devices that join are admitted by
+windows with `add_device` (the node checks that the caller is a live main session registered from the process tree it runs in, never a subagent or task worker, and writes `admission_window` to the audit), and the devices that join are admitted by
 the signer. The agent signs no governance act: until the local person claims ownership (`ph.pool.claim_owner`, with a key held in the OS keystore for this pool)
 the pool has no admin key and `pool_status` says `owner_claim`. A stranger admitted by an `open` pool gets none of this, and an agent's `op_draft`, `pool_draft`
 and `pool_draft_found` carry no card for a person's yes and refuse a key asked for with `computer`. A person's own process (the app's page, a terminal of theirs) still founds

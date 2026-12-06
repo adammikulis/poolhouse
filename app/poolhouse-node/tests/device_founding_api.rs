@@ -94,3 +94,16 @@ fn only_the_person_can_provision_an_owner_key_for_this_pool() {
     assert_eq!(made["public"], public);
     assert_eq!(device.ok("owner_provision", "", &person, req)["public"], public);
 }
+
+#[test]
+fn two_enrolled_counting_keys_leave_the_pool_unanchored_so_no_choice_between_them_is_committed() {
+    let device = kit::netkit::device();
+    kit::govnode::enrol_phone_key(&device, 7);
+    kit::govnode::enrol_phone_key(&device, 8);
+    let (_, agent) = device.session("demo", "founder");
+    assert_eq!(device.call("pool_create", "", &agent, json!({"title":"home", "policy":"secure", "project":""}))["ok"], true);
+    assert_eq!(device.ok("pool_status", "", "", json!({}))["governance"]["owner_claim"], "unanchored");
+    let node = device.node.lock().unwrap();
+    let founder = node.members.gov().unwrap().state().chain.epochs[0].charter.device_founder.clone().unwrap();
+    assert!(founder.owner_public.is_empty(), "the charter names no owner key it would later demand");
+}

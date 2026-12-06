@@ -68,6 +68,7 @@ fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
     if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
         return Err(Error::Denied("a live session is needed".into()));
     }
+    crate::grants::require_lineage(node, &holder)?;
     if !node.members.id.is_empty() && node.members.get(&node.cert.fingerprint()).is_none_or(|member| member.status != crate::membership::Status::Active || member.by == "open") {
         return Err(Error::Denied("an invited pool member is needed".into()));
     }

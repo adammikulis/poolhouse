@@ -93,3 +93,21 @@ fn ending_founder_signer_revokes_the_join_window_exemption() {
     let denied = founder.call("add_device", "", &founder.token, json!({}));
     assert_eq!(denied["ok"], false, "{denied}");
 }
+
+#[test]
+fn only_a_main_session_of_the_founding_device_opens_a_window_without_the_person() {
+    let founder = device();
+    enrol_phone_key(&founder, 1);
+    {
+        let mut node = founder.node.lock().unwrap();
+        node.rig_bind_device_key();
+        node.pool_create_device("home", Policy::Secure, "").unwrap();
+    }
+    let (_, main) = founder.session("demo", "main-agent");
+    let kid = founder.ok("register", "demo", &main, json!({"model": "claude-sonnet-5-5", "harness": "claude-code", "session": "its-subagent"}))["token"].as_str().unwrap().to_string();
+    let refused = founder.call("add_device", "", &kid, json!({}));
+    assert_eq!(refused["error"]["code"], "denied", "a subagent mints no join code: {refused}");
+    assert!(refused["error"]["message"].as_str().unwrap().contains("main session"), "{refused}");
+    assert_eq!(founder.call("add_device", "", "", json!({}))["ok"], false, "and a caller with no session none");
+    assert!(founder.ok("add_device", "", &main, json!({}))["code"].is_string(), "the main session of the founding device does");
+}

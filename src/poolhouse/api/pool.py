@@ -372,9 +372,9 @@ def share(device: str, shared: bool = True, *, board: str = "") -> Member:
 
 
 def renew() -> Member:
-    """Give this device another 30 days of admitting devices without asking (the admission signer a pool starts with): a change to who governs the pool, so
-    this computer's key signs it at once and it takes effect after the pool's wait. Until then a window is still opened with a ticket (`add_device`).
-    Raises `Refusal`."""
+    """Give this device another 30 days as the admission signer of a pool a person founded: a change to who governs the pool, so this computer's key
+    signs it at once and it takes effect after the pool's wait. Until then a window is still opened with a ticket (`add_device`). The signer of a pool
+    an agent founded does not expire, so there is nothing to renew and no key of this computer to sign it: `NoComputerKey`. Raises `Refusal`."""
     this = next(m for m in members() if m.this_device)
     founding.govern(Client(node_launch.default_state()), "delegate", {"fingerprint": this.fingerprint})
     return this

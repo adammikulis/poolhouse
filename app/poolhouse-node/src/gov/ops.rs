@@ -1,7 +1,7 @@
 //! The node's part of governance: founding a pool, admitting, removing, leaving, and the acts a person's key signs.
 //!
 //! An agent asks; the signature of a person's key (put to a `Signer`) is what makes an act true for everyone. A device signs by its
-//! own key only where the table of acts says so: an `admit` of an open pool's member or of a live admission_signer, and its own `leave`.
+//! own key only where the table of acts says so: an `admit` of an open pool's member or of a live admission signer, and its own `leave`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub(super) fn class_of(kind: &str) -> Result<Option<Class>> {
         "cancel" | "delegate_end" => Ok(Some(Class::Routine)),
         "remove" | "window" => Ok(Some(Class::Sensitive)),
         "admin_add" | "admin_remove" | "set_threshold" | "set_holds" | "set_mode" | "set_floors" | "recovery_replace" | "delegate" => Ok(Some(Class::Governance)),
-        _ => Err(Error::Invalid("a person's key signs an admit, a removal, a change of admins, thresholds or floors, a admission_signer, a cancel or a veto".into())),
+        _ => Err(Error::Invalid("a person's key signs an admit, a removal, a change of admins, thresholds or floors, an admission signer, a cancel or a veto".into())),
     }
 }
 
@@ -257,13 +257,13 @@ impl Node {
         self.signer = Some(signer);
     }
 
-    /// A rig's stand-in for a device key the operating system's keystore holds: only such a key may belong to a admission_signer.
+    /// A rig's stand-in for a device key the operating system's keystore holds: only such a key may belong to an admission signer.
     pub fn rig_bind_device_key(&mut self) {
         self.custody = Custody::Keystore;
     }
 
     /// Whether the key of this device is kept by the operating system's keystore, which hands it only to the process that starts the node:
-    /// a copy of the state directory holds no such key, so only this device's key may sign a admission_signer's admit.
+    /// a copy of the state directory holds no such key, so only this device's key may sign an admission signer's admit.
     fn keystore_keyed(&self) -> bool {
         self.custody == Custody::Keystore
     }
@@ -322,7 +322,7 @@ impl Node {
         window && g.state().roster.open_now.contains(&self.cert.fingerprint()) && (self.keystore_keyed() || g.state().chain.latest().charter.floors.sensitive == Level::Weak)
     }
 
-    /// Whether this device can admit a device now: only in a pool, and then with a signer whose key is an admin, as a live admission_signer, or by the window the
+    /// Whether this device can admit a device now: only in a pool, and then with a signer whose key is an admin, as a live admission signer, or by the window the
     /// person's yes opened (``window``).
     pub fn can_admit(&self, window: bool) -> Result<()> {
         let g = self.members.gov().ok_or_else(no_pool)?;
@@ -348,8 +348,13 @@ impl Node {
             return Err(declined("This device already runs a pool; leave it before making another."));
         }
         let device_public = hex(self.key.verifying_key().as_bytes());
-        let owner_public = self.persons.all().values().find(|key| key.claim.counted() > Level::Weak && key.public != device_public)
-            .map(|key| key.public.clone()).unwrap_or_default();
+        // The charter commits to an enrolled owner key only when exactly one counting key besides this device's is enrolled, so there is nothing to choose between:
+        // with two or more (a phone's, a pool-bound one) which of them claims the pool is the claimer's to say, and the pool is left unanchored.
+        let mut counting = self.persons.all().values().filter(|key| key.claim.counted() > Level::Weak && key.public != device_public).map(|key| key.public.clone());
+        let owner_public = match (counting.next(), counting.next()) {
+            (Some(only), None) => only,
+            _ => String::new(),
+        };
         let mut charter = Charter::new(name, policy, project, Vec::new(), self.first_device().admission_signer_enabled(), wall_ms());
         charter.device_founder = Some(super::charter::DeviceFounder { owner_public, nonce: crate::fsutil::random_hex(16)?, signature: String::new() });
         let signature = hex(&self.key.sign(&charter.device_founder_message()).to_bytes());
@@ -387,7 +392,7 @@ impl Node {
     }
 
     /// Admit the device with certificate ``der``: by an admin's signature, or by this device's own where it may (an open pool's
-    /// member that checked the device is on its segment, `how` = `open`; a live admission_signer).
+    /// member that checked the device is on its segment, `how` = `open`; a live admission signer).
     pub fn gov_admit(&mut self, der: &[u8], name: &str, how: &str, window: bool) -> Result<Device> {
         let fp = cert_fingerprint(der);
         match self.members.get(&fp) {
@@ -505,7 +510,7 @@ impl Node {
     }
 
     /// Become a member of the governed pool ``found`` founded, which the device that admitted this one described: the admin-set acts
-    /// in effect there (``settled``), the acts of the admission_signers that are live there (their holds ran before this device arrived, so they
+    /// in effect there (``settled``), the acts of the admission signers that are live there (their holds ran before this device arrived, so they
     /// are taken as held, and run thirty days from the join) and the rest that stand. This device must be in it, and must not be in a pool of its own.
     pub fn adopt_governed(&mut self, found: Act, settled: Vec<Act>, admission_signers: Vec<Act>, rest: Vec<Act>) -> Result<()> {
         if !self.members.can_join_other() {

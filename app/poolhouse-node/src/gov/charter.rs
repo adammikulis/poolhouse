@@ -41,8 +41,8 @@ pub fn shown_whole(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= MOST_NAME && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-'))
 }
 
-/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending a admission_signer), `Sensitive` (a removal, admitting a device,
-/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or admission_signer).
+/// Which threshold and which floor an act is held to: `Routine` (a cancel, ending an admission signer), `Sensitive` (a removal, admitting a device,
+/// a grant of a sensitive action) and `Governance` (a change to who governs the pool, its thresholds, holds, floors or admission signer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Routine,
@@ -151,7 +151,7 @@ pub struct First {
     pub cert: String,
     pub name: String,
     /// Whether the keys that accepted the charter let this device admit devices for thirty days without asking them again: the founding
-    /// computer's admission_signer, which the one answer to the founding card gives.
+    /// computer's admission signer, which the one answer to the founding card gives.
     #[serde(rename = "delegate")]
     pub admission_signer: bool,
 }
@@ -165,7 +165,7 @@ impl First {
         First { cert: crate::fsutil::hex(der), name: name.chars().filter(|c| !c.is_control()).take(MOST_DEVICE_NAME).collect(), admission_signer: false }
     }
 
-    /// This first device, with the founding computer's thirty days as a admission_signer.
+    /// This first device, with the founding computer's thirty days as an admission signer.
     pub fn admission_signer_enabled(mut self) -> First {
         self.admission_signer = true;
         self
@@ -342,7 +342,7 @@ impl Charter {
         self.counted(Some(class), keys)
     }
 
-    /// Like `count`, keys below every floor included: only the end of a admission_signer is signed by them.
+    /// Like `count`, keys below every floor included: only the end of an admission signer is signed by them.
     pub fn count_any(&self, keys: &[&str]) -> usize {
         self.counted(None, keys)
     }

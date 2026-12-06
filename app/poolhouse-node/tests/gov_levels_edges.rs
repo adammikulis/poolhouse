@@ -1,5 +1,5 @@
 //! The edges of claims and floors that a non-author review broke: a removal that leaves a class out of reach, a recovery key that states a
-//! claim, and a joiner that must honor a admission_signer as the others do.
+//! claim, and a joiner that must honor an admission signer as the others do.
 
 mod kit;
 
@@ -63,7 +63,7 @@ fn a_recovery_key_that_states_a_claim_is_no_recovery_key() {
     assert!(g.state().chain.latest().charter.admins.iter().any(|k| k.role == Role::Recovery && k.claim.is_none()), "a recovery key states none and counts for nothing");
 }
 
-/// A pool of ``keys`` with a admission_signer device granted by key `A`, and a joiner that took its history as settled.
+/// A pool of ``keys`` with an admission signer device granted by key `A`, and a joiner that took its history as settled.
 fn admission_signerd(keys: &[K]) -> (GovPool, GovPool, tempfile::TempDir, tempfile::TempDir, poolhouse_node::cert::Identity) {
     let (od, mut owner) = pool(keys, Policy::Secure);
     let admission_signer = ident(20);
@@ -78,7 +78,7 @@ fn admission_signerd(keys: &[K]) -> (GovPool, GovPool, tempfile::TempDir, tempfi
     (owner, joiner, od, jd, admission_signer)
 }
 
-/// Whether ``g`` honors an admit of a new device that the admission_signer (made from seed 20) signed.
+/// Whether ``g`` honors an admit of a new device that the admission signer (made from seed 20) signed.
 fn admission_signer_admits(g: &mut GovPool, seed: u8) -> bool {
     let guest = ident(seed);
     let mut act = g.new_act("admit", admit_body(&guest, "guest", "join-code", ""), poolhouse_node::poolops::wall_ms()).unwrap();

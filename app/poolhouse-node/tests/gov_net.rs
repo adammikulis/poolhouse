@@ -1,5 +1,5 @@
 //! Governed pools across real nodes: founding, joining, the acts exchange, removal reaching a third device, a malicious member, two
-//! people signing one act on two devices, a admission_signer, and the plain refusals.
+//! people signing one act on two devices, an admission signer, and the plain refusals.
 
 mod kit;
 
@@ -385,7 +385,7 @@ fn one_address_and_the_whole_pool_may_only_ask_so_often_to_join_an_open_pool_wit
     assert!(outcomes[5..].iter().all(|ok| !ok), "{outcomes:?}");
 }
 
-// -- the admission_signer ----------------------------------------------------------------------------------------------------------
+// -- the admission signer ----------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_admission_signer_needs_a_keystore_bound_device_key_and_each_of_its_admits_is_noted_on_the_pool_board() {

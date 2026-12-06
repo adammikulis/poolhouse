@@ -909,6 +909,9 @@ impl Net {
                     if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
                         return Err(Error::Denied("a live session is needed".into()));
                     }
+                    if !crate::presence::main_session(&mut node, &holder) {
+                        return Err(Error::say("denied", "Only a main session opens a window for another device without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
+                    }
                     node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
                 } else {
                     authorize_from(&mut node,&c.token,peer,&c.method,resource)?;

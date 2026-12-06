@@ -1,4 +1,4 @@
-//! The admission_signer and the open pool's member: the device-signed admits, their rates, and what ends them.
+//! The admission signer and the open pool's member: the device-signed admits, their rates, and what ends them.
 
 mod kit;
 
