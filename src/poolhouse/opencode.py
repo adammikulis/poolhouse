@@ -62,7 +62,7 @@ REPEAT_NOTE = ("poolhouse: this call came back with this same result before; tha
 """What the plugin adds to the result of a call that came back with a result the session already had, `times` being how often it has now."""
 REPEAT_SEEN = re.compile(r"\n*" + re.escape(REPEAT_NOTE).replace(r"\{times\}", r"\d+"))
 """`REPEAT_NOTE` as it is found in a result. It differs by its count in each repeat, so a run's progress is judged without it
-(`agent_task_resume.Circles`): with it no two repeats of a call would ever be told the same."""
+(`Circles`, the rule that ends a run that goes in circles): with it no two repeats of a call would ever be told the same."""
 
 
 COMPACTION = {"background": False}

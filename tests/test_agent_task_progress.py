@@ -21,6 +21,7 @@ from poolhouse import (
     runtime,
 )
 from poolhouse.activity import source_snapshot
+from poolhouse.agent_task_resume import REPEATS, Circles
 from poolhouse.isolation.environment import SHELL
 
 
@@ -218,7 +219,7 @@ console.log(JSON.stringify({json.dumps(calls)}.map(([tool, input, output]) => {{
 
 def first_cut(parts):
     """The number of the call at which a run that made ``parts`` is ended for going in circles, or 0 if it never is."""
-    circles = agent_task_resume.Circles()
+    circles = Circles()
     for number, each in enumerate(parts, 1):
         circles.take(each)
         if circles.why:
@@ -229,12 +230,12 @@ def first_cut(parts):
 def test_a_run_that_repeats_one_call_is_ended_within_the_allowed_window_though_the_plugin_counts_each_repeat(tmp_path):
     parts = through_the_plugin(tmp_path, [["glob", {"pattern": "src/a.py"}, "/work/src/a.py"]] * 200)
     assert "that makes 2 times" in parts[1]["state"]["output"] and "that makes 200 times" in parts[-1]["state"]["output"], "the note counts"
-    assert 0 < first_cut(parts) <= agent_task_resume.REPEATS + 1, first_cut(parts)
+    assert 0 < first_cut(parts) <= REPEATS + 1, first_cut(parts)
 
 
 def test_a_run_that_cycles_through_a_few_calls_it_has_all_seen_is_ended_after_its_first_lap_of_repeats(tmp_path):
     calls = [["glob", {"pattern": f"src/{each}.py"}, f"/work/src/{each}.py"] for each in "abcde"] * 100
-    assert 0 < first_cut(through_the_plugin(tmp_path, calls)) <= 5 + 5 * agent_task_resume.REPEATS
+    assert 0 < first_cut(through_the_plugin(tmp_path, calls)) <= 5 + 5 * REPEATS
 
 
 def test_a_call_repeated_while_a_file_changes_or_a_test_result_differs_is_never_ended(tmp_path):
