@@ -118,8 +118,9 @@ class Pool:
     words: str = ""
     """This device's fingerprint words, to compare with what a device that wants to join shows."""
     nearby: tuple[Nearby, ...] = ()
-    owner_claim: str = ""
     """The pools heard on the network while this device is in none; joining one is `join` with its fingerprint."""
+    owner_claim: str = ""
+    """``anchored`` or ``unanchored`` while the pool an agent founded awaits its person's claim (`claim_owner`); empty when nothing is awaited."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,17 +321,18 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
 
 
 def found(name: str | None = None, policy: str = "secure", *, admin: founding.Admin | None = None) -> Founding:
-    """Make this device's pool, governed by the person's key: the one step that turns a pool of one into a pool others can join.
+    """Make this device's pool: the one step that turns a pool of one into a pool others can join.
 
     ``policy`` is ``secure`` (devices join with a code, the default) or ``open`` (a device on this network can join without a code, and is
-    shared no board until `share`). Nobody is asked
-    and nothing waits: this computer makes its own key for the pool and signs the charter with it (``admin`` names another key, another computer's, that
-    signs instead). A device that is in a founded pool says so and changes nothing. Raises `Refusal` (an `ph.Denied`) whose message is one
+    shared no board until `share`). Nobody is asked and nothing waits. Called by an agent, its own session founds the pool and this device
+    becomes its admission signer: no key is made for a person, and the local person claims ownership later (`claim_owner`). Called by the
+    person's own process (the app, a terminal of theirs), this computer makes its own key for the pool and signs the charter with it. ``admin``
+    names another key, another computer's, that signs instead. A device that is in a founded pool says so and changes nothing. Raises `Refusal` (an `ph.Denied`) whose message is one
     sentence an agent passes on, with ``needs``, ``where`` and ``then`` for what to do next.
     """
     state = node_launch.default_state()
     node_launch.ensure_node(state)
-    made = founding.found_here(Client(state), name, policy, admin=admin)
+    made = founding.found_here(Client(state), name, policy, admin=admin, person=_node.person_session())
     return Founding(status(), made.already, made.say())
 
 

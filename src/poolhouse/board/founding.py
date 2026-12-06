@@ -1,6 +1,6 @@
-"""Found a pool as the calling agent or with an explicitly supplied administrator key.
+"""Found a pool: as the calling agent (this device becomes its admission signer and no person's key is made), or, for the person's own process, with a key this computer makes or one another computer holds.
 
-The default path uses the device admission signer and does not create a person credential.
+Nobody is asked and nothing waits. `found_here` picks the path from who calls; every refusal is a `Refusal`: one sentence an agent passes on and what is missing.
 """
 
 from __future__ import annotations
@@ -292,15 +292,21 @@ def device_name() -> str:
     return host[:40] or "home"
 
 
-def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None) -> Founded:
-    """Found this device's pool as the calling agent, or use an explicitly supplied admin key."""
+def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None, person: Session | None = None) -> Founded:
+    """Found this device's pool. The calling agent's own session founds it by default: the node makes this device the pool's admission signer, makes
+    no key and asks nobody, and the local person claims ownership later (`ph.pool.claim_owner`). ``admin`` is a key another computer holds, which
+    governs the pool instead. ``person`` is the device's own session, given by a caller that is the person's (the app's page, a terminal of the
+    person's): the pool is then governed by a key this computer makes (`found_on_computer`) or by ``admin``."""
+    name = name or device_name()
+    if person is not None:
+        return found(person, admin, name, policy) if admin is not None else found_on_computer(person, name, policy)
     try:
         actor = board_session.connect(client=client) if os.environ.get(place.BOARD_ENV) else board_session.device(client)
         if admin is not None:
-            return found(actor, admin, name or device_name(), policy)
+            return found(actor, admin, name, policy)
         if (done := _checked(actor, policy)) is not None:
             return done
-        made = client.call("pool_create", "", actor.token, title=name or device_name(), policy=policy, project="")
+        made = client.call("pool_create", "", actor.token, title=name, policy=policy, project="")
         return Founded(str(made["pool"]), str(made["name"]), str(made["policy"]), int(made["epoch"]))
     except NodeError as err:
         raise _refused(err, needs="none") from None

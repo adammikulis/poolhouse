@@ -253,7 +253,7 @@ fn a_pool_approved_by_a_typed_yes_is_founded_opens_a_window_admits_a_second_devi
     let me = person(&a, "the-person");
     let seed = found(&a, &me, "home");
     let gov = a.status()["governance"].clone();
-    assert_eq!((gov["floors"]["sensitive"].clone(), gov["delegates"].clone()), (json!("weak"), json!([])), "approved by a typed yes, and no device is a delegate: {gov}");
+    assert_eq!((gov["floors"]["sensitive"].clone(), gov["admission_signers"].clone()), (json!("weak"), json!([])), "approved by a typed yes, and no device is a delegate: {gov}");
     assert!(shown.lock().unwrap()[0].contains("typed yes") && !shown.lock().unwrap()[0].contains("30 days"), "{:?}", shown.lock().unwrap());
     // the ticket alone opens nothing here: no device is a delegate and the node holds no key
     let other = person(&a, "another-terminal");
@@ -281,7 +281,7 @@ fn a_computer_whose_delegate_has_lapsed_still_opens_a_window_with_the_persons_ye
     let me = person(&a, "the-person");
     let seed = found(&a, &me, "home");
     pass(&a, 31 * 24 * 3_600_000);
-    assert!(a.status()["governance"]["delegates"].as_array().unwrap().is_empty(), "the 30 days are over");
+    assert!(a.status()["governance"]["admission_signers"].as_array().unwrap().is_empty(), "the 30 days are over");
     let other = person(&a, "another-terminal");
     let drawn = a.ok("op_draft", "", &other, json!({"op": "add_device", "args": {}}));
     let ticket = yes_for(&a, &other, "card", drawn["card"].as_str().unwrap())["secret"].as_str().unwrap().to_string();

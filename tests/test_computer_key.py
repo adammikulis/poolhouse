@@ -259,16 +259,20 @@ def test_a_change_is_refused_with_one_sentence_where_no_key_of_this_computer_gov
     assert refused.value.needs == "device" and refused.value.then == "stop"
 
 
-def test_a_process_that_cannot_read_the_secret_is_refused_the_persons_key_and_founds_nothing_with_it(workspace_node, monkeypatch):
+def test_a_process_that_cannot_read_the_secret_founds_the_pool_as_the_calling_agent_with_no_person_key(mine, monkeypatch):
+    agent = agent_session(mine, "founding-agent")
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(keystore, "default", lambda: KS)
-    secret = workspace_node.state / "person" / "ui.secret"
+    monkeypatch.setattr(board_session, "device", lambda client=None, **kwargs: agent)
+    monkeypatch.setattr(board_session, "connect", lambda **kwargs: agent)
+    secret = mine.state / "person" / "ui.secret"
     away = secret.with_suffix(".away")
     secret.rename(away)
     try:
-        with pytest.raises(Refusal, match="person's own session"):
-            founding.found_here(workspace_node.client, "home", "secure")
+        made = ph.pool.found("home")
     finally:
         away.rename(secret)
-    assert workspace_node.client.call("pool_status")["governance"]["mode"] == "unfounded"
-    assert workspace_node.client.call("person_keys")["keys"] == [] and not (workspace_node.state / "person" / "pools").exists()
+    assert (made.pool.name, made.already) == ("home", False)
+    gov = mine.client.call("pool_status")["governance"]
+    assert gov["mode"] == "governed" and gov["admission_signers"], "this device admits devices to the pool the agent founded"
+    assert gov["owner_claim"] in ("anchored", "unanchored"), "and the local person claims it later"
+    assert mine.client.call("person_keys")["keys"] == [] and not (mine.state / "person" / "pools").exists(), "no person's key was made by the agent"

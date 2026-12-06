@@ -447,7 +447,7 @@ fn a_computer_with_no_prompt_of_its_own_founds_a_pool_approved_by_a_typed_yes_an
     assert_eq!(founded["ok"], true, "no phone and no prompt of its own does not block a pool: {founded}");
     assert_eq!(node.persons.claim_of(&public_of(&drafted)), Some(Claim::keystore_typed()));
     let gov = ok(req(&mut node, "pool_status", "", &token, json!({})))["governance"].clone();
-    assert_eq!((gov["approved"].clone(), gov["delegates"].clone()), (json!("approved by a typed yes; a program running as you could approve it"), json!([])));
+    assert_eq!((gov["approved"].clone(), gov["admission_signers"].clone()), (json!("approved by a typed yes; a program running as you could approve it"), json!([])));
     let card = ok(req(&mut node, "pool_draft", "", &token, json!({"kind": "set_holds", "body": {"admin_add_h": 48}})));
     assert!(card["summary"].as_str().unwrap().contains("LEVEL: This change is approved by a typed yes; a program running as you could approve it."), "{card}");
     assert!(card["summary"].as_str().unwrap().contains("It waits 7 days"), "every hold stays: {card}");

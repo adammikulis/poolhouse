@@ -1031,7 +1031,7 @@ pool, through admin keys; a device never does, and the one thing a member device
 - **The unfounded pool of one.** A fresh device (no `pools/<id>/`) is its own only member: `pool_status` says `governance.mode:
   unfounded` with an empty `pool`, nothing is written, it needs no signer to exist and it admits nobody (`add_device` answers "This
   device is not in a pool yet; make one, or join one."). It joins a pool with a code or an open pool it hears, or founds one
-  (`pool_create`, or `pool_draft_found` and `pool_found` with a key outside the node). A device never founds a pool by itself.
+  (`pool_create` from an agent's session, which makes this device the pool's admission signer and makes no key for a person; or `pool_draft_found` and `pool_found` with a key outside the node). A device founds a pool only when a session asks it to.
 - **A pool of another charter version is refused, never converted.** A `pools/<id>/` whose founding act or charter is not of the version
   this build reads stops the node with "this pool was made by another version of Poolhouse and cannot be used: make a new pool"; nothing
   is moved, converted or written, and the person removes the folder to start the node (`tests/gov_old_version.rs`). A charter of another
@@ -1233,6 +1233,7 @@ sessions is fenced as untrusted data on the way out and a credential in outgoing
 (`screen`, still Python). Tests use `tests/node_kit.py`: a real node on a short `/tmp` root.
 
 **Founding a pool from Python.** `board/founding.py` is the client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`:
+`found_here(client, name, policy, admin=None, person=None)` is what `ph.pool.found` and `poolhouse-workspace pool found` call. A caller that is the person's own (a process that reads the secret the node keeps for the device: the app's page, `ph.pool.found` in the person's terminal) passes `person`, and the pool is governed by a key this computer makes (`found_on_computer`, below) or by `admin`. An agent's process passes none: its own session (`board.session.connect`, else `device`) calls `pool_create`, and the node founds the pool with this device as its admission signer, asks nobody and makes no key for a person; the agent opens join windows with `add_device` and no ticket, and the local person claims ownership later (`ph.pool.claim_owner`, `owner_claim` in `pool_status`). A process with no agent session and no `person` founds nothing: `Refusal`, exit 3.
 `found_on_computer(session, name, policy)` (the device's own session only: an agent's session is refused the key) drafts the charter with a key the node makes for this computer (which names this device as the pool's first member); the node asks nobody (`--presence auto`),
 so the ask for the card enrols that key and gives the session its seed once, at once, the key signs the acceptance under the ticket, and the node takes the pool. The key is kept under the account's keystore, or
 in a file under the passphrase of `POOLHOUSE_SIGNING_PASSPHRASE` where there is none (a computer that can do neither founds nothing, and the node makes no key); a key in a file is a `file` key, and the pool says it is
