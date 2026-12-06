@@ -101,7 +101,7 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
         delegate_candidate.git(folder, "read-tree", head, env=index)
         for path in paths:
             try:
-                delegate_candidate.git(folder, "--literal-pathspecs", "add", "--force", "--", path, env=index)
+                delegate_candidate.stage(folder, path, Path(index["GIT_INDEX_FILE"]))
             except ValueError:
                 if os.path.lexists(Path(folder) / path):   # a name that is neither there nor in the commit holds nothing to keep
                     left.append(path)
@@ -110,8 +110,44 @@ def _snapshot(rec: store.Delegate, head: str, paths: list[str]) -> tuple[str, li
         return head, left
     subject = " ".join(rec.task.split())[:60]
     message = f"delegate {rec.name}: {subject}\n\nWork of a local coding agent for {rec.lead}, not yet reviewed by it."
-    commit = delegate_candidate.git(folder, "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", head, "-m", message, env=identity(rec.name))
+    commit = delegate_candidate.git(folder, "commit-tree", tree, "-p", head, "-m", message, env=identity(rec.name))
     return commit.decode().strip(), left
+
+
+def _nested_worktrees(folder: str) -> list[str]:
+    """Keep nested checkouts, including ignored ones, without running their Git configuration."""
+    found = set()
+    for row in delegate_candidate.git(folder, "ls-files", "-s", "-z").split(b"\0"):
+        fields, _, name = row.partition(b"\t")
+        if not fields.startswith(b"160000 "):
+            continue
+        path = Path(folder) / os.fsdecode(name)
+        if not os.path.lexists(path):
+            continue
+        if path.is_symlink():
+            found.add(os.fsdecode(name))
+            continue
+        try:
+            if path.is_dir() and not any(path.iterdir()):
+                continue
+        except OSError:
+            pass  # The checkout could hold work we cannot inspect.
+        found.add(os.fsdecode(name))
+
+    root = Path(folder)
+
+    def unreadable(_error: OSError) -> None:
+        found.add(".")  # A folder we could not inspect may contain work.
+
+    for current, dirs, names in os.walk(root, topdown=True, onerror=unreadable, followlinks=False):
+        here = Path(current)
+        bare = {"HEAD", "objects", "refs"} <= (set(dirs) | set(names))
+        if here != root and (os.path.lexists(here / ".git") or bare):
+            found.add(str(here.relative_to(root)))
+            dirs.clear()
+        else:
+            dirs[:] = [name for name in dirs if name != ".git"]
+    return sorted(found)
 
 
 def _kept(rec: store.Delegate) -> tuple[str, str, list[str]]:
@@ -125,6 +161,7 @@ def _kept(rec: store.Delegate) -> tuple[str, str, list[str]]:
     paths = [each for each in rows if not secretpaths.name_hit(each) and not each.endswith("/")]
     commit, left = _snapshot(rec, head, paths)
     left += [each for each in rows if each not in paths]
+    left = sorted(set(left) | set(_nested_worktrees(rec.workdir)))
     branch, tip = rec.branch, _head(rec.workdir, f"refs/heads/{rec.branch}")
     if tip and _holds(rec.workdir, tip, commit):
         commit = tip
