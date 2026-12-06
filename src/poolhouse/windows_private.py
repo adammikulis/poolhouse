@@ -12,12 +12,22 @@ if TYPE_CHECKING or sys.platform == "win32":
     import win32con
     import win32security
 
-def _user():
+def _token(kind):
     token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
     try:
-        return win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+        return win32security.GetTokenInformation(token, kind)
     finally:
         token.Close()
+
+
+def _user():
+    return _token(win32security.TokenUser)[0]
+
+
+def _owns(owner) -> bool:
+    """Whether ``owner`` is this account: its user, or the owner Windows gives what this process makes, which for an elevated account is
+    the Administrators group and not the user."""
+    return owner in (_user(), _token(win32security.TokenOwner))
 
 
 def validate(path: Path) -> None:
@@ -41,12 +51,13 @@ def validate(path: Path) -> None:
             str(existing), win32security.SE_FILE_OBJECT, win32security.OWNER_SECURITY_INFORMATION)
     except pywintypes.error as error:
         raise ValueError("private storage ownership could not be verified") from error
-    if descriptor.GetSecurityDescriptorOwner() != _user():
+    if not _owns(descriptor.GetSecurityDescriptorOwner()):
         raise ValueError(f"private storage {existing} belongs to another user")
 
 
-def restrict(path: Path) -> None:
-    """Grant this process's account exclusive access to its own file or directory."""
+def restrict(path: Path, *, take: bool = False) -> None:
+    """Grant this process's account exclusive access to its own file or directory. ``take`` also names the user as the owner of what this
+    process has just made, so that the same account still owns it when it next runs unelevated."""
     validate(path)
     user = _user()
     acl = win32security.ACL()
@@ -54,10 +65,10 @@ def restrict(path: Path) -> None:
              if path.is_dir() else 0)
     acl.AddAccessAllowedAceEx(win32security.ACL_REVISION, flags,
                             ntsecuritycon.FILE_ALL_ACCESS, user)
-    win32security.SetNamedSecurityInfo(
-        str(path), win32security.SE_FILE_OBJECT,
-        win32security.DACL_SECURITY_INFORMATION
-        | win32security.PROTECTED_DACL_SECURITY_INFORMATION, None, None, acl, None)
+    parts = win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION
+    if take:
+        parts |= win32security.OWNER_SECURITY_INFORMATION
+    win32security.SetNamedSecurityInfo(str(path), win32security.SE_FILE_OBJECT, parts, user if take else None, None, acl, None)
 
 
 def problem(path: Path) -> str:
@@ -71,7 +82,7 @@ def problem(path: Path) -> str:
             str(path), win32security.SE_FILE_OBJECT,
             win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
         user = _user()
-        if descriptor.GetSecurityDescriptorOwner() != user:
+        if not _owns(descriptor.GetSecurityDescriptorOwner()):
             return "belongs to another user"
         acl = descriptor.GetSecurityDescriptorDacl()
         if acl is None:
