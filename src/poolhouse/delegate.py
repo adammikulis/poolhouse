@@ -382,11 +382,12 @@ def result(args: argparse.Namespace) -> int:
     return 0 if row["state"] == "done" else 1
 
 
-@COMMANDS.command("steer", help="send a running delegate the owner's message, as the app's Delegates view does", options=[flag("name"), flag("text")])
+@COMMANDS.command("steer", help="send a running delegate a message as your own workspace session", options=[flag("name"), flag("text")])
 def steer(args: argparse.Namespace) -> int:
     if not delegate_record.view(args.name).get("live"):
         raise ValueError(f"{args.name} is not running; `poolhouse-delegate status` lists the runs")
-    say(f"sent to {args.name}: {delegate_steer.steer(args.name, args.text)}")
+    sender = sessions.connect(board=str(delegate_record.held(args.name, "record.json")["board"]))
+    say(f"sent to {args.name}: {delegate_steer.steer(args.name, args.text, sender)}")
     return 0
 
 

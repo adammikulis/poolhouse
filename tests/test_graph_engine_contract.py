@@ -54,16 +54,20 @@ _WORD_INDEX = """
 """
 
 
-def test_a_word_search_run_again_through_execute_crashes_the_engine(tmp_path):
+def test_a_word_search_run_again_through_execute_crashes_below_0_21(tmp_path):
     """`CypherStore._run` prepares every statement with values afresh because of this.
 
-    Red means the engine re-runs its cached plan safely, and `_run` can go back to execute().
+    Ladybug 0.21 re-runs its cached plan safely; once the store extra's floor reaches it,
+    `_run` can go back to execute().
     """
     child = _child(_WORD_INDEX + """
     for text in ("hypertension", "diabetes"):
         print(conn.execute(ASK, {"q": text}).get_next()[0], flush=True)
     """, str(tmp_path / "again.lbug"))
-    assert child.returncode != 0 and child.stdout.split() == ["a"]
+    if tuple(int(x) for x in lb.__version__.split(".")[:2]) < (0, 21):
+        assert child.returncode != 0 and child.stdout.split() == ["a"]
+    else:
+        assert child.returncode == 0 and child.stdout.split() == ["a", "b"], child.stderr[-500:]
 
 
 def test_a_word_search_prepared_without_its_values_answers_every_run(tmp_path):
@@ -136,7 +140,8 @@ def seeded_store() -> Path:
     """The seeded store, written once for every worker and run with these sources (see
     ``artifact_cache``); each test copies it before changing anything."""
     sources = [Path(__file__), REPO / "src" / "poolhouse" / "graph"]
-    return cached("seeded-store", expand(*sources), _build_seed) / "seed.lbug"
+    name = f"seeded-store-{lb.__version__}"  # an older engine cannot read a newer one's file
+    return cached(name, expand(*sources), _build_seed) / "seed.lbug"
 
 
 def _copy_of(seed: Path, destination: Path) -> str:

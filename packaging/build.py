@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 APP = ROOT / "app"
 STAMP = runpy.run_path(str(ROOT / "src/poolhouse/fleet/wheel_provenance.py"))["stamp"]
-EXTERNAL = ("pyinstaller", "packaging", "psutil", "ladybug>=0.20.4,<0.21", "py-machineid")
+EXTERNAL = ("pyinstaller", "packaging", "psutil", "ladybug>=0.20.4,<0.24", "py-machineid")
 SIDECAR = "poolhouse-headless"
 
 
