@@ -199,7 +199,7 @@ fn models_are_claimed_listed_and_a_verified_one_is_not_overwritten() {
     let said = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "x\ny \"z\" \u{202e}", "harness": "claude-code"})));
     assert_eq!((said["name"].as_str().unwrap(), said["identity"]["model"].clone()), (other.as_str(), json!("claude-sonnet-5-5")), "a model that is not an id is not kept");
     let colon = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "gpt-5.1:high", "harness": "claude-code"})));
-    assert_eq!(colon["identity"]["model"], "gpt-5.1-high", "an id is kept with its odd characters as hyphens");
+    assert_eq!(colon["identity"]["model"], "gpt-5.1:high", "a valid model id is retained exactly");
     let trimmed = ok(req(&mut n, "whoami", "demo", &other_token, json!({"model": "  spaced-model \t", "harness": "claude-code"})));
     assert_eq!(trimmed["identity"]["model"], "spaced-model", "the space around it is not part of it");
     let entries = ok(req(&mut n, "read", "demo", &token, json!({"kind": "identity"})));
@@ -212,10 +212,11 @@ fn a_subagent_that_names_no_model_inherits_its_parents_and_a_claim_replaces_it()
     let mut n = node(dir.path());
     let (_, lt) = session(&mut n, "demo", "lead");
     let made = ok(req(&mut n, "register", "demo", &lt, json!({"model": "", "harness": "claude-code", "session": "kid"})));
-    assert!(made["name"].as_str().unwrap().starts_with("claude-"), "the family comes from the parent's model: {made}");
+    assert!(made["name"].as_str().unwrap().starts_with("agent-"), "an inherited model keeps a neutral identity: {made}");
     let kid = made["token"].as_str().unwrap().to_string();
     let listed = |n: &mut poolhouse_node::node::Node| ok(req(n, "agents", "demo", &lt, json!({})))["agents"].as_array().unwrap().iter().find(|a| a["parent"] != "").cloned().unwrap();
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-sonnet-5-5"), json!("inherited")));
+    assert_eq!(listed(&mut n)["family"], "claude", "the family comes from the inherited model");
     ok(req(&mut n, "whoami", "demo", &kid, json!({"model": "claude-haiku-5-5"})));
     assert_eq!((listed(&mut n)["model"].clone(), listed(&mut n)["model_state"].clone()), (json!("claude-haiku-5-5"), json!("claimed")));
     let lone = ok(req(&mut n, "register", "demo", "", json!({"model": "", "harness": "claude-code", "session": "nomodel"})));
