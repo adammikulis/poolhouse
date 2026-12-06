@@ -382,7 +382,7 @@ def test_a_picture_that_declares_more_pixels_than_the_bound_is_refused_whatever_
     from poolhouse.media import inline
 
     big = (65535, 65535) if make in (gif, jpeg) else (60000, 60000)
-    assert inline.PIXELS < big[0] * big[1]
+    assert big[0] * big[1] > inline.PIXELS
     with pytest.raises(inline.Refused, match="67 million pixels"):
         inline.inline_bytes(pictured(make(*big)))
     assert inline.inline_bytes(pictured(make(4000, 3000))) > 0   # an ordinary photograph goes through

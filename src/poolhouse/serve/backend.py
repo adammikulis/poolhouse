@@ -21,7 +21,15 @@ from poolhouse import errors, home, serverkeys
 from poolhouse.client import families, wait_for_health
 from poolhouse.ownership import listens_on, recorded_servers
 from poolhouse.platform import end_child, process_group_kwargs
-from poolhouse.serve import confined as confinement, exit_guard, grant, kvcache, private, projector, startup
+from poolhouse.serve import (
+    confined as confinement,
+    exit_guard,
+    grant,
+    kvcache,
+    private,
+    projector,
+    startup,
+)
 from poolhouse.serve.binary import child_env, require_binary, vetted
 from poolhouse.serve.contextsize import trained_context
 from poolhouse.serve.downloads import LLAMA_FLAGS, clean_env, unlisted_flag

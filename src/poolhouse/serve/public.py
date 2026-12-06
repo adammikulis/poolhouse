@@ -41,7 +41,7 @@ def _served(h: Hold) -> Served:
     return Served(h.id, h.model, h.status, h.base_url, h.port, h.context, h.parallel, h.adopted)
 
 
-def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,
+def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,  # noqa: PLR0913 - the model, its size, whether to wait, why and its pictures
        reason: str = "", mmproj: str = "") -> Served:
     """Lease a server of ``model`` (a path, a file name found in the Hub cache, or ``hf:owner/repo/file.gguf``).
 

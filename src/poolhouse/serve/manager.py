@@ -426,7 +426,6 @@ class ServerManager(Admitting, Projecting):
                 f"'python -m poolhouse.bench stop', or pass --anyway to load beside it.")
         asked, spare = spec, starting.pop("spare", False)
         spec, picked = self._projected(spec)
-
         def verify(part: object) -> None:
             guarded.verify(part, state_file=self.state_file, stop=self.reclaim)
 
@@ -436,21 +435,16 @@ class ServerManager(Admitting, Projecting):
         emit(on_event, "loading", port=spec.port, model=Path(str(spec.model)).name,
               slots=max(1, int(spec.parallel or 1)))
         start = draftstart.Start(spec, self.backend_for(spec), verify=verify, say=self.say or logger.warning)
-
-        def counted(one: ServerSpec) -> ServerSpec:
-            return projector.counted_as(asked, projector.Chosen(one, picked), spare)
-
-        admitted = self._admitted(start.first.spec, on_event=on_event, reuse=reuse, load_s=timeout, asked=counted(spec),
-                                  shared=counted(start.first.spec))
+        admitted = self._admitted(start.first.spec, on_event=on_event, reuse=reuse, load_s=timeout,
+                                  asked=projector.counted_as(asked, projector.Chosen(spec, picked), spare),
+                                  shared=projector.counted_as(asked, projector.Chosen(start.first.spec, picked), spare))
         if isinstance(admitted, ServerInfo):
             return admitted, spec
         try:
-            info, served = start.run(
-                lambda backend, tried: self._started(backend, tried, admitted, picked, timeout=timeout, **starting))
+            info, served = start.run(lambda backend, tried: self._started(backend, tried, admitted, picked, timeout=timeout, **starting))
         except projector.Fetched as got:   # chosen, verified and admitted again with the model's file, as any model on this machine
             self._forget(spec.port)
-            return self._launch(replace(asked, model=got.model), timeout=timeout, on_event=on_event, anyway=anyway, reuse=reuse,
-                                spare=spare, **starting)
+            return self._launch(replace(asked, model=got.model), timeout=timeout, on_event=on_event, anyway=anyway, reuse=reuse, spare=spare, **starting)
         emit(on_event, "ready", port=served.port, load_s=info.load_s, warmup_s=info.warmup_s)
         uploads.serving(served.model, served.draft or "", say=self.say or logger.warning)
         return info, served
@@ -607,8 +601,7 @@ class ServerManager(Admitting, Projecting):
             )
 
         live, prompts = slots_on(run)
-        entry = self._load().get(str(spec.port)) or {}
-        spec = projector.kept(spec, entry)
+        spec = projector.kept(spec, entry := self._load().get(str(spec.port)) or {})
         room_bytes = (int(room) if room is not None else machine_room()) - projector.held_bytes(spec.mmproj)
         plan = plan_for(spec, new_slots=new_slots, per_slot=per_slot, live=live,
                         room_bytes=room_bytes)
@@ -724,8 +717,7 @@ class ServerManager(Admitting, Projecting):
         and gives the lease back if it never does. Between the two, a port that looks unrecorded is one this
         manager is starting on -- never one it may kill.
         """
-        self._mine[str(spec.port)] = ledger.entry(spec, backend=self.backend_for(spec).name, lease=lease, est_mb=est_mb,
-                                                  extra={"spare_mb": spare_mb})
+        self._mine[str(spec.port)] = ledger.entry(spec, backend=self.backend_for(spec).name, lease=lease, est_mb=est_mb, extra={"spare_mb": spare_mb})
         self._save()
         return Lease(port=spec.port, owner_pid=os.getpid(), state_file=str(self.state_file),
                      stop_on_exit=self.stop_on_exit)
