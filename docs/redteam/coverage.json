@@ -1,11 +1,11 @@
 {
- "surfaces": 929,
+ "surfaces": 936,
  "by_status": {
-  "covered": 607,
+  "covered": 611,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
-  "unmapped": 0
+  "n/a": 96,
+  "unmapped": 1
  },
  "by_kind": {
   "chat-tool": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 37,
+   "n/a": 39,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -90,7 +90,7 @@
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
-   "unmapped": 0
+   "unmapped": 1
   },
   "slash-command": {
    "covered": 10,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 114,
+   "covered": 118,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -4865,6 +4865,16 @@
    "note": "Only the claimed IPv4 loopback port accepts opaque TLS, with current own resource claims, verified immutable executable custody, one active connection, bounded bytes and cancellation cleanup; no HTTP parsing or alternate destination."
   },
   {
+   "id": "listener:fleet/board_routes.py:BoardRoutes.route",
+   "kind": "listener",
+   "source": "fleet/board_routes.py:BoardRoutes.route",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:fleet/chat.py:stream",
    "kind": "listener",
    "source": "fleet/chat.py:stream",
@@ -5340,6 +5350,16 @@
    "status": "n/a",
    "tests": [],
    "note": "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:_preview",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:_preview",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:workspace/coding_routes.py:current_catalogue",
@@ -8511,6 +8531,16 @@
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
   },
   {
+   "id": "route:fleet/html_preview.py:handle_starttag",
+   "kind": "route",
+   "source": "fleet/html_preview.py:handle_starttag",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "unmapped",
+   "tests": [],
+   "note": ""
+  },
+  {
    "id": "route:fleet/infer_proxy.py:/infer",
    "kind": "route",
    "source": "fleet/infer_proxy.py:InferProxy._proxy",
@@ -10866,6 +10896,36 @@
    "note": "the repository path is a value of git -C, never an option or a shell word; a hostile directory name resolves to no board"
   },
   {
+   "id": "spawn:branches.py:delete_remote",
+   "kind": "spawn",
+   "source": "branches.py:delete_remote",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+  },
+  {
+   "id": "spawn:branches.py:open_pull_requests",
+   "kind": "spawn",
+   "source": "branches.py:open_pull_requests",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+  },
+  {
    "id": "spawn:build_update.py:count",
    "kind": "spawn",
    "source": "build_update.py:count",
@@ -13005,6 +13065,36 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:tidy.py:claimed",
+   "kind": "spawn",
+   "source": "tidy.py:claimed",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+  },
+  {
+   "id": "spawn:tidy.py:fetch",
+   "kind": "spawn",
+   "source": "tidy.py:fetch",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
   },
   {
    "id": "spawn:workspace/backlog.py:fetch",

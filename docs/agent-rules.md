@@ -142,13 +142,10 @@ gate.
 
 ### Landed trees, work trees and nested trees
 
-`scripts/worktrees` shows every tree as *landed* (clean, every commit in the development branch) or *work* (anything
-else), with its unlanded commits, dirty files and age. `scripts/worktrees sweep` removes landed trees untouched for ten
-minutes; a work tree is removed only by `scripts/worktrees close TREE --landed`, `--bundle` or `--abandon 'reason'`
-(docs/worktrees.md). Cleanup applies to documentation, investigations that created a worktree, cancelled tasks and
-subagents too. If work must remain, name the path, branch, pending work and responsible agent in the handoff; do not
-report it as complete. The lead checks cleanup for every branch it requested. Existing nested worktrees get the same preservation checks before removal; an unregistered directory is
-not proof that it is disposable.
+`scripts/worktrees` shows every tree as *landed* or *work*, with its unlanded commits, dirty files and age;
+`scripts/close-work` closes a tree and the tidy removes finished and landed ones (docs/worktrees.md). A work tree is
+removed only by `scripts/worktrees close TREE --bundle` or `--abandon 'reason'`. An unregistered directory is not proof
+that it is disposable.
 
 ## Testing and gates (AGENTS.md, section 5)
 

@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""A PostToolUse hook for Bash: a command that merges a pull request starts the worktree tidy in the background (`tree_events`).
+
+Development then holds more, so the finished trees and the branches it holds can go (`poolhouse.tidy`). It informs and never
+limits: it prints nothing and always ends with 0.
+
+Wire it in as a PostToolUse hook in `.claude/settings.json`:
+
+    {"matcher": "Bash", "hooks": [{"type": "command", "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-tree-merged", "timeout": 10}]}
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import tree_events
+
+
+def main() -> int:
+    try:
+        event = json.load(sys.stdin)
+        if isinstance(event, dict):
+            tree_events.merged(event)
+    except (OSError, ValueError) as error:
+        print(f"workspace PostToolUse: the worktree tidy was not started: {error}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
