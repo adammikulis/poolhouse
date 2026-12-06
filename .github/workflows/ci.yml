@@ -427,6 +427,25 @@ jobs:
           python -m pytest tests/test_setup_project_windows.py -k "not becomes_a_registered_project" -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "creating a project on Windows failed" }
 
+      # The ladybug wheel imports OpenSSL 3 by name and carries none (src/poolhouse/native_libs.py): the graph store must open both on
+      # a machine that has one installed (this runner) and on one that has none, where Python's own OpenSSL is copied into the state root under the names the wheel imports.
+      - name: the graph store opens with and without an OpenSSL on the machine
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install ".[store]"
+          $env:PYTHONPATH = "src"
+          $open = "from poolhouse.graph.cypher import CypherStore; import pathlib, sys; CypherStore(pathlib.Path(sys.argv[1])); print('opened')"
+          $env:POOLHOUSE_HOME = Join-Path $pwd "store-state-installed"
+          python -c $open (Join-Path $pwd "installed.db")
+          if ($LASTEXITCODE -ne 0) { throw "the graph store did not open beside an installed OpenSSL" }
+          $env:POOLHOUSE_HOME = Join-Path $pwd "store-state-clean"
+          $env:ProgramFiles = Join-Path $pwd "no-openssl-here"
+          $env:ProgramW6432 = $env:ProgramFiles
+          python -c $open (Join-Path $pwd "clean.db")
+          if ($LASTEXITCODE -ne 0) { throw "the graph store did not open on a machine with no OpenSSL" }
+
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}
         shell: pwsh
