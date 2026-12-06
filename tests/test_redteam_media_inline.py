@@ -619,6 +619,7 @@ NOT_QUITE = {
     "id3 with a size that is no size": (b"ID3\x04\0\0\xff\xff\xff\xff\xff", "input_audio"),
     "an mpeg frame with a reserved layer": (b"\xff\xf9\x90\x00", "input_audio"),
     "an mpeg frame with an invalid bitrate": (b"\xff\xfb\xf0\x00", "input_audio"),
+    "an mpeg frame that is a jpeg after its fill byte": (b"\xff\xff\xd8\xff\xe0\x00\x10JFIF", "input_audio"),
     "flac with no streaminfo": (b"fLaC\x01\0\0\x10", "input_audio"),
     "mp4 with a bare moov": (b"\0\0\0\x08moov" + bytes(20), "video_url"),
     "mp4 with an unknown brand": (b"\0\0\0\x18ftypxxxx" + bytes(20), "video_url"),
@@ -644,3 +645,57 @@ def test_a_picture_is_accepted_only_by_all_of_its_magic_bytes():
     for found in (b"\x89PNG\r\n\x1a\n" + bytes(40), b"\xff\xd8\x00\xc0" + bytes(40), b"BM" + bytes(12) + (7).to_bytes(4, "little") + bytes(40)):
         with pytest.raises(inline.Refused):
             inline.inline_bytes(pictured(found))
+
+
+def tga(kind: int, bits: int, *, mapped: int = 0, entry: int = 0, size: tuple[int, int] = (1000, 1000)) -> bytes:
+    """A TGA header as the format writes it: the length of the id, the colormap type, the image type, a colormap specification (first entry, length,
+    entry size), two origins, the size, the bits per pixel and a descriptor: 18 bytes."""
+    return (bytes([0, mapped, kind]) + b"\0\0" + (1).to_bytes(2, "little") + bytes([entry]) + bytes(4)
+            + size[0].to_bytes(2, "little") + size[1].to_bytes(2, "little") + bytes([bits, 0]))
+
+
+REAL_TGAS = {"truecolor": tga(2, 24), "run-length truecolor": tga(10, 32), "grey": tga(3, 8), "run-length grey": tga(11, 8),
+             "fifteen bits": tga(2, 15), "palette": tga(1, 8, mapped=1, entry=24), "run-length palette": tga(9, 16, mapped=1, entry=32),
+             "with an id": b"\x05" + tga(2, 24)[1:]}
+NO_TGAS = {"no width": tga(2, 24, size=(0, 1000)), "no height": tga(2, 24, size=(1000, 0)), "no image": tga(0, 24), "an image type that is none": tga(4, 24),
+           "a colormap type that is none": tga(2, 24, mapped=2), "twelve bits": tga(2, 12), "a palette of 24-bit pixels": tga(1, 24, mapped=1, entry=24),
+           "a palette entry of twelve bits": tga(1, 8, mapped=1, entry=12), "seventeen bytes": tga(2, 24)[:17], "a png": png(8, 8) + bytes(20),
+           "an mp4": MP4 + bytes(20), "a wav": WAV + bytes(20)}
+
+
+@pytest.mark.parametrize("name", REAL_TGAS)
+def test_a_tga_is_told_from_the_headers_that_are_none(name):
+    from poolhouse.media import inline
+
+    assert inline._tga(REAL_TGAS[name])
+    assert inline._medium(REAL_TGAS[name]) == "" and inline._declared(REAL_TGAS[name]) is None
+
+
+@pytest.mark.parametrize("name", NO_TGAS)
+def test_headers_that_are_no_tga_are_not_taken_for_one(name):
+    from poolhouse.media import inline
+
+    assert not inline._tga(NO_TGAS[name])
+
+
+def test_a_loosened_sniff_still_lets_no_tga_through_as_a_video_sound_or_file(monkeypatch):
+    from poolhouse.media import inline
+
+    for loosened in ("_mp4", "_wav", "_mp3", "_flac", "_id3", "_matroska"):
+        monkeypatch.setattr(inline, loosened, lambda head: True)
+    for name in POLYGLOTS:
+        assert inline._medium(POLYGLOTS[name]) == "", name
+    assert inline._medium(b"RIFF\0\0\0\0WAVEfmt ") == "audio", "the loosened sniff does accept what is no TGA"
+
+
+@pytest.mark.parametrize("size,accepted", [(12, True), (40, True), (56, True), (108, True), (124, True), (52, False), (64, False), (7, False)])
+def test_a_bmp_is_accepted_only_by_a_header_size_stb_image_reads(size, accepted):
+    from poolhouse.media import inline
+
+    unit = 2 if size == 12 else 4
+    head = b"BM" + bytes(12) + size.to_bytes(4, "little") + (8).to_bytes(unit, "little") * 2 + bytes(40)
+    if accepted:
+        assert inline.inline_bytes(pictured(head)) > 0
+    else:
+        with pytest.raises(inline.Refused):
+            inline.inline_bytes(pictured(head))

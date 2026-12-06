@@ -252,7 +252,10 @@ def _medium(head: bytes) -> str:
 
 def _tga(head: bytes) -> bool:
     """Whether the first 18 bytes pass stb_image's test for a TGA (`stbi__tga_test`): the one format it decodes with no magic, which skips bytes 3 to 11
-    and so lets any words stand at offset 4. A run-length TGA expands about 100 times, so no part that is not a picture may pass it."""
+    and so lets any words stand at offset 4. A run-length TGA expands about 100 times, so no part that is not a picture may pass it. This is a
+    second guard, not the first: every format `_medium` accepts is told by magic bytes no TGA can start with (the MP4 one forces bytes 0 to 2 to be
+    zero, which no TGA type allows), so nothing it accepts passes this test; it is kept so that a sniff loosened later still cannot let a TGA through
+    (`test_a_tga_is_told_from_the_headers_that_are_none`)."""
     if len(head) < 18 or head[1] > 1:
         return False
     kind, bits = head[2], head[16]
@@ -274,8 +277,9 @@ def _id3(head: bytes) -> bool:
 
 
 def _mp3(head: bytes) -> bool:
-    """An MPEG audio frame header: the sync word, a version and a layer that are not reserved, and a bitrate and a sample rate that are not invalid."""
-    if len(head) < 4 or head[0] != 0xFF or head[1] & 0xE0 != 0xE0:
+    """An MPEG audio frame header: the sync word, a version and a layer that are not reserved, and a bitrate and a sample rate that are not invalid.
+    A second 0xFF byte is refused: stb_image's JPEG test skips a fill byte, so ``FF FF D8 FF`` is a JPEG to it and a frame to this."""
+    if len(head) < 4 or head[0] != 0xFF or head[1] & 0xE0 != 0xE0 or head[1] == 0xFF:
         return False
     return (head[1] >> 3) & 3 != 1 and (head[1] >> 1) & 3 != 0 and head[2] >> 4 != 0xF and (head[2] >> 2) & 3 != 3
 
@@ -321,7 +325,7 @@ def _bmp(head: bytes) -> tuple[int, int]:
     size = int.from_bytes(head[14:18], "little")
     if size == 12 and len(head) >= 22:
         return int.from_bytes(head[18:20], "little"), int.from_bytes(head[20:22], "little")
-    if size in (40, 52, 56, 64, 108, 124) and len(head) >= 26:
+    if size in (40, 56, 108, 124) and len(head) >= 26:   # the sizes stb_image reads; it refuses the others
         return abs(int.from_bytes(head[18:22], "little", signed=True)), abs(int.from_bytes(head[22:26], "little", signed=True))
     return 0, 0
 
