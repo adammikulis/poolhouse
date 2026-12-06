@@ -139,3 +139,12 @@ def test_neither_auto_leases_the_spec_as_asked(manager, model_file):
 
     assert manager.leased == [ServerSpec(model=str(model_file), port=9006, context=4096)]
     assert said == []
+
+
+def test_core_serve_and_fit_answer_draft_auto_before_the_memory_is_admitted(model_file):
+    from poolhouse import core
+
+    asked = core._spec(model_file, 4096, 0, {"draft": "auto"})
+    assert asked.draft is None, "no head beside the model: the word is not left for the server to open as a file"
+    assert core._spec(model_file, 4096, 0, {"draft": "named.gguf"}).draft == "named.gguf"
+    assert core._spec(model_file, 4096, 0, {}).draft is None

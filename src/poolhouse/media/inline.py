@@ -48,15 +48,18 @@ PIXELS_TOTAL = 1 << 28
 """The most pixels the pictures of one request may declare together (268 million: four of the largest): the sum, not each, is what a server holds
 decoded while it reads the request. Chosen, with no measurement."""
 TOTAL_REFUSAL = "The pictures of one request may have at most 268 million pixels together (four of 8192 by 8192)."
-FORMAT_REFUSAL = "A picture must be a PNG, JPEG, GIF, BMP or WebP: a model server decodes other formats that expand far past their size."
+FORMAT_REFUSAL = ("A picture must be a PNG, JPEG, GIF, BMP or WebP, a sound a WAV, MP3, FLAC, Ogg or M4A, a video an MP4, MOV, WebM, Matroska or AVI and a "
+                  "file a PDF or one of these, and the bytes must be what the part that carries them says: a model server decodes any other format, "
+                  "some of which expand far past their size, and takes whatever it cannot read for a video.")
 CONTAINERS = 1 << 20
 """The most objects and lists (every `{` and `[` of the bytes) one body may hold: reading JSON takes about 200 bytes of memory and a microsecond
 for each, so a body of tiny objects holds the one reader for seconds. Chosen, with no measurement."""
 CROWDED = "The body has more objects and lists than a model request needs."
 SCHEMA_DEPTH = 64
 """How deep a request is searched for a schema's reference to another place."""
-IMAGES = frozenset({"image_url", "image", "input_image", "image_embeds"})
-"""The fields and part types that carry a picture, whatever the type of bytes inside says."""
+MEDIUM_OF = {"image_url": "image", "image": "image", "input_image": "image", "image_embeds": "image", "input_audio": "audio", "audio": "audio",
+             "audio_url": "audio", "input_video": "video", "video": "video", "video_url": "video"}
+"""The medium the bytes of a field or part type must be; the other carriers (`file`, `document`, a source of another media type) take any."""
 PATHS = frozenset({"path", "file_path"})
 """Fields no media part has: a place on this computer's disk."""
 LOOSE = ("image", "images", "audio", "audios", "video", "videos")
@@ -176,7 +179,7 @@ def _carried(value: object, field: str, owner: str, place: int, depth: int, tall
     if (starts or untyped or (place == MEDIA and field in KINDS | UNTYPED)) and _held(value):
         raise Refused(REFUSAL)
     sourced = field == "source" and kind == "base64"
-    named = kind if starts else ("image" if str(value.get("media_type")).startswith("image/") else "base64") if sourced else field
+    named = kind if starts else MEDIUM_OF.get(str(value.get("media_type")).partition("/")[0], "base64") if sourced else field
     total = 0
     for name, each in value.items():
         if name == "input" and isinstance(kind, str) and kind in TOOL_CALLS:
@@ -197,37 +200,53 @@ def _held(part: dict) -> bool:
 
 
 def _text(text: str, field: str, owner: str, tally: list[int]) -> int:
-    """The length of ``text`` when it is a media part's bytes, 0 when it is something else; `Refused` when it names a place."""
+    """The length of ``text`` when it is a media part's bytes, 0 when it is something else; `Refused` when it names a place, or its bytes are not
+    positively one of the formats a part of that kind may carry."""
     if field in LOCATIONS or (field == "url" and owner in KINDS | UNTYPED | {"url"}):   # `{"url": {"url": ...}}` names a place too
         if not text.startswith("data:"):
             raise Refused(REFUSAL)
-    elif field in CARRIERS or (field == "data" and owner in CARRIERS):
+    elif field in CARRIERS or field == "file_data" or (field == "data" and owner in CARRIERS):
         if not text.startswith("data:") and (text.startswith("http") or not _encoded(text)):   # base64 is the content, not a word that could name a path
             raise Refused(REFUSAL)
     elif not (field == "data" and owner == "base64"):
         return 0
-    tally[0] += _sized(text, text.startswith("data:image/") or field in IMAGES or owner in IMAGES)
+    tally[0] += _sized(text, MEDIUM_OF.get(owner) or MEDIUM_OF.get(field, ""))
     return len(text)
 
 
-def _sized(text: str, picture: bool) -> int:
-    """The pixels ``text`` (a `data:` URL or base64) declares when it is a picture (``picture``, or by its first bytes), 0 for any other bytes;
-    `Refused` when it is no PNG, JPEG, GIF, BMP or WebP, declares more than `PIXELS` pixels, or its size cannot be read."""
+def _sized(text: str, expected: str) -> int:
+    """The pixels ``text`` (a `data:` URL or base64) declares when it is a picture, 0 for a sound, video or PDF; `Refused` when its first bytes are not
+    positively a PNG, JPEG, GIF, BMP or WebP, a WAV, MP3, FLAC, Ogg or M4A sound, an MP4, MOV, WebM, Matroska or AVI video or a PDF (nothing else
+    is let through, whatever it is said to be), are not what the part that carries them ``expected`` ('' for any), or declare more than `PIXELS`."""
     body = text.partition(",")[2] if text.startswith("data:") else text
     chunk = "".join(body[: HEAD * 4 // 3 + 8].split())
     try:
         head = base64.b64decode(chunk[: len(chunk) // 4 * 4])
     except (binascii.Error, ValueError):
-        head = b""    # not base64: a picture it is not, and a refusal where one was said
+        head = b""    # not base64: no medium
     declared = _declared(head)
+    medium = "image" if declared is not None else _medium(head)
+    if not medium or (expected and medium != expected):
+        raise Refused(FORMAT_REFUSAL)
     if declared is None:
-        if picture:
-            raise Refused(FORMAT_REFUSAL)
         return 0
     area = declared[0] * declared[1]
     if area > PIXELS or not area:
         raise Refused(SIZE_REFUSAL)
     return area
+
+
+def _medium(head: bytes) -> str:
+    """``audio``, ``video`` or ``document`` when the first bytes ``head`` are positively a WAV, MP3, FLAC, Ogg or M4A, an MP4, MOV, WebM, Matroska
+    or AVI, or a PDF; '' for any other bytes (a picture is `_declared`)."""
+    riff = head.startswith(b"RIFF")
+    if (riff and head[8:12] == b"WAVE") or head.startswith((b"ID3", b"fLaC", b"OggS")) or (head[:1] == b"\xff" and len(head) > 1 and head[1] & 0xE0 == 0xE0):
+        return "audio"
+    if head[4:8] == b"ftyp":
+        return "audio" if head[8:12] in (b"M4A ", b"M4B ", b"M4P ") else "video"
+    if head[4:8] in (b"moov", b"mdat", b"wide", b"free", b"skip") or head.startswith(b"\x1a\x45\xdf\xa3") or (riff and head[8:12] == b"AVI "):
+        return "video"
+    return "document" if head.startswith(b"%PDF-") else ""
 
 
 def _declared(head: bytes) -> tuple[int, int] | None:

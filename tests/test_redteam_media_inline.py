@@ -272,7 +272,7 @@ def picture(size: int) -> str:
 
 
 def test_a_picture_of_a_few_megabytes_passes_bridge_and_relay_and_the_text_beside_it_keeps_its_own_limit(bridged, relayed, fetching):
-    shot, wave = picture(3 << 20), base64.b64encode(b"RIFF" + os.urandom(1 << 20)).decode()
+    shot, wave = picture(3 << 20), base64.b64encode(b"RIFF\0\0\0\0WAVE" + os.urandom(1 << 20)).decode()
     parts = [{"type": "image_url", "image_url": {"url": shot}}, {"type": "input_audio", "input_audio": {"data": wave, "format": "wav"}}]
     body = {"model": ALIAS, "messages": [{"role": "user", "content": parts}]}
     answer = talk(bridged.port, asked("POST", CHAT, bridged.token, json.dumps(body).encode()), patience=20)
@@ -490,3 +490,92 @@ def test_a_body_in_another_character_set_is_sent_as_the_utf8_json_it_was_written
     head, _, sent = fetching.posted()[0].partition(b"\r\n\r\n")
     assert b"content-type: application/json\r\n" in head.lower() + b"\r\n" and b"utf-16" not in head.lower()
     assert json.loads(sent.decode("utf-8"))["messages"][0]["content"] == "héllo"
+
+
+def b64(head: bytes) -> str:
+    return base64.b64encode(head.ljust(96, b"\0")).decode()
+
+
+def as_data(kind: str, head: bytes) -> str:
+    return f"data:{kind};base64,{b64(head)}"
+
+
+CARRIERS = {
+    "input_audio": lambda head: user({"type": "input_audio", "input_audio": {"data": b64(head), "format": "wav"}}),
+    "untyped audio": lambda head: user({"audio": b64(head)}),
+    "audio_url": lambda head: user({"type": "audio_url", "audio_url": {"url": as_data("audio/wav", head)}}),
+    "video_url": lambda head: user({"type": "video_url", "video_url": {"url": as_data("video/mp4", head)}}),
+    "input_video": lambda head: user({"type": "input_video", "input_video": {"data": b64(head)}}),
+    "video": lambda head: user({"type": "video", "video": b64(head)}),
+    "file": lambda head: user({"type": "file", "file": {"file_data": as_data("application/pdf", head), "filename": "a.pdf"}}),
+    "input_file": lambda head: user({"type": "input_file", "file_data": as_data("application/pdf", head), "filename": "a.pdf"}),
+    "document": lambda head: user({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": b64(head)}}),
+    "audio source": lambda head: user({"type": "audio", "source": {"type": "base64", "media_type": "audio/wav", "data": b64(head)}}),
+}
+"""Each way a request carries a sound, a video or a file as its own bytes, as a function of the bytes."""
+UNREADABLE_TO_THE_BOUND = {"psd": b"8BPS\x00\x01", "tga": bytes(18), "pnm": b"P6\n8 8\n255\n", "hdr": b"#?RADIANCE\n", "text": b"#EXTM3U\nhttp://x/\n",
+                           "tiff": b"II*\x00\x08\x00\x00\x00"}
+WAV, MP4, PDF = b"RIFF\0\0\0\0WAVE", b"\0\0\0\x18ftypisom", b"%PDF-1.7\n"
+
+
+@pytest.mark.parametrize("carrier", CARRIERS)
+@pytest.mark.parametrize("name", UNREADABLE_TO_THE_BOUND)
+def test_no_carrier_lets_through_bytes_it_cannot_positively_identify(carrier, name):
+    from poolhouse.media import inline
+
+    with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+        inline.inline_bytes(CARRIERS[carrier](UNREADABLE_TO_THE_BOUND[name]))
+
+
+@pytest.mark.parametrize("carrier", ["input_audio", "untyped audio", "audio_url", "audio source"])
+def test_a_sound_carrier_takes_a_sound_and_nothing_else(carrier):
+    from poolhouse.media import inline
+
+    for sound in (WAV, b"ID3\x04", b"fLaC\0\0\0\x22", b"OggS\0\x02", b"\0\0\0\x20ftypM4A \0\0\0\0", b"\xff\xfb\x90\x00"):
+        assert inline.inline_bytes(CARRIERS[carrier](sound)) > 0
+    for other in (png(8, 8), MP4, PDF):
+        with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+            inline.inline_bytes(CARRIERS[carrier](other))
+
+
+@pytest.mark.parametrize("carrier", ["video_url", "input_video", "video"])
+def test_a_video_carrier_takes_a_video_and_nothing_else(carrier):
+    from poolhouse.media import inline
+
+    for video in (MP4, b"\0\0\0\x08moov", b"\x1a\x45\xdf\xa3\x01", b"RIFF\0\0\0\0AVI LIST"):
+        assert inline.inline_bytes(CARRIERS[carrier](video)) > 0
+    for other in (png(8, 8), WAV, PDF):
+        with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+            inline.inline_bytes(CARRIERS[carrier](other))
+
+
+@pytest.mark.parametrize("carrier", ["file", "input_file", "document"])
+def test_a_file_carrier_takes_a_pdf_or_a_medium_and_its_pictures_stay_bounded(carrier):
+    from poolhouse.media import inline
+
+    for found in (PDF, WAV, MP4, png(8, 8)):
+        assert inline.inline_bytes(CARRIERS[carrier](found)) > 0
+    with pytest.raises(inline.Refused, match="67 million pixels"):
+        inline.inline_bytes(CARRIERS[carrier](png(60000, 60000)))
+    part = CARRIERS[carrier](png(8192, 8192))["messages"][0]["content"][0]
+    with pytest.raises(inline.Refused, match="268 million pixels"):
+        inline.inline_bytes({"messages": [{"role": "user", "content": [part] * 5}]})
+
+
+def test_a_picture_carrier_takes_a_picture_and_nothing_else():
+    from poolhouse.media import inline
+
+    for carrier in (lambda head: sent_as(head), lambda head: user({"type": "input_image", "image_url": as_data("image/png", head)}),
+                    lambda head: user({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64(head)}})):
+        assert inline.inline_bytes(carrier(png(8, 8))) > 0
+        for other in (WAV, MP4, PDF):
+            with pytest.raises(inline.Refused, match="PNG, JPEG, GIF, BMP or WebP"):
+                inline.inline_bytes(carrier(other))
+
+
+def test_the_guest_path_refuses_the_same_bytes_in_every_carrier():
+    from poolhouse.guest.requests import clean
+
+    for carrier in CARRIERS.values():
+        with pytest.raises(ValueError, match="PNG, JPEG, GIF, BMP or WebP"):
+            clean("/v1/chat/completions", json.dumps(carrier(UNREADABLE_TO_THE_BOUND["psd"])).encode(), 100)
