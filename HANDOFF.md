@@ -119,7 +119,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | A refused or shut-down pool is deleted after 3 days; a compromised pool is sealed read-only and never restorable | Not built | `docs/design-phone-free-pools.md` |
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
-| `serve()` resolves a draft head asked for as `auto` | `serve(model, draft="auto")` hands the word to llama-server, which fails to open a file of that name (issue #40, item 2): resolve it before the lease, as `core._spec` now does for `mmproj="auto"`, with a test | `src/poolhouse/core.py` |
 | Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
 | Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse-agent start --engine` | `src/poolhouse/fleet/serving.py` |
