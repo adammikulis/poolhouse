@@ -234,20 +234,40 @@ impl Net {
         });
         let _ = net.this.set(Arc::downgrade(&net));
         net.vouch_recorded()?;
-        tracked_node(&net.node, Source::Network)?.facts.listen = Some(listener.local_addr()?.to_string());
-        let n = net.clone();
-        spawn("peer-listener", Box::new(move || n.accept_loop(listener)))?;
-        if let Some(project) = cfg.project.as_deref().filter(|_| cfg.beacon.is_some()) {
-            tracked_node(&net.node, Source::Network)?.members.claim_project(project);
-        }
-        if let Some(b) = cfg.beacon {
-            net.start_beacon(b)?;
-        }
-        if let Some(every) = cfg.sync_every {
-            let n = net.clone();
-            spawn("peer-sync", Box::new(move || n.sync_loop(every)))?;
+        // Starting is all or nothing: a step that fails after the listener runs stops the threads begun and takes back what was recorded,
+        // so the caller that reports "the network is off" is right.
+        let abort = Arc::new(AtomicBool::new(false));
+        if let Err(error) = net.begin(cfg, listener, &abort, spawn) {
+            abort.store(true, Ordering::SeqCst);
+            if let Ok(mut node) = locked(&net.node) {
+                node.facts.listen = None;
+                node.facts.beacon = false;
+            }
+            return Err(error);
         }
         Ok(net)
+    }
+
+    /// Record where this node listens and start its threads: the listener, then the sync loop, then the beacon, which advertises the port
+    /// and is last because its own two threads are not ended by ``abort``. A thread ends when the node stops or ``abort`` is set.
+    fn begin(self: &Arc<Net>, cfg: NetConfig, listener: TcpListener, abort: &Arc<AtomicBool>, spawn: Spawn<'_>) -> Result<()> {
+        {
+            let mut node = tracked_node(&self.node, Source::Network)?;
+            node.facts.listen = Some(listener.local_addr()?.to_string());
+            if let Some(project) = cfg.project.as_deref().filter(|_| cfg.beacon.is_some()) {
+                node.members.claim_project(project);
+            }
+        }
+        let (n, stopped) = (self.clone(), abort.clone());
+        spawn("peer-listener", Box::new(move || n.accept_loop(listener, &stopped)))?;
+        if let Some(every) = cfg.sync_every {
+            let (n, stopped) = (self.clone(), abort.clone());
+            spawn("peer-sync", Box::new(move || n.sync_loop(every, &stopped)))?;
+        }
+        if let Some(b) = cfg.beacon {
+            self.start_beacon(b)?;
+        }
+        Ok(())
     }
 
     pub fn shutdown(&self) {
@@ -286,8 +306,8 @@ impl Net {
         Ok(c)
     }
 
-    fn accept_loop(self: Arc<Net>, listener: TcpListener) {
-        while !self.stop.load(Ordering::SeqCst) {
+    fn accept_loop(self: Arc<Net>, listener: TcpListener, abort: &AtomicBool) {
+        while !self.stop.load(Ordering::SeqCst) && !abort.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((tcp, from)) => {
                     let tcp = Arc::new(tcp);
@@ -810,11 +830,12 @@ impl Net {
         Ok(())
     }
 
-    fn sync_loop(self: Arc<Net>, every: Duration) {
-        while !self.stop.load(Ordering::SeqCst) {
+    fn sync_loop(self: Arc<Net>, every: Duration, abort: &AtomicBool) {
+        let running = || !self.stop.load(Ordering::SeqCst) && !abort.load(Ordering::SeqCst);
+        while running() {
             let _ = self.sync_due();
             let mut waited = Duration::ZERO;
-            while waited < every && !self.stop.load(Ordering::SeqCst) {
+            while waited < every && running() {
                 std::thread::sleep(Duration::from_millis(50));
                 waited += Duration::from_millis(50);
             }
