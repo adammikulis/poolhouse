@@ -119,7 +119,7 @@ def test_a_run_that_signals_a_process_outside_itself_fails_the_check_and_one_tha
 
     assert checks.test_hygiene(tests=innocent)[0] == "ok"
     assert sentinels() == [], "the check removes the processes it started"
-    for offender in (sweeping, freezing):
+    for offender in (sweeping, freezing) if hasattr(signal, "SIGSTOP") else (sweeping,):   # Windows has no stop signal
         state, why = checks.test_hygiene(tests=offender)
         assert state == "failed" and "outside" in why, why
         assert sentinels() == []
