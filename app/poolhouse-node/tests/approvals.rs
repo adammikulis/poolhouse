@@ -148,7 +148,7 @@ fn a_session_can_ask_for_a_phone_to_be_removed_and_only_a_key_removes_it() {
     let (_, token) = rig.session("demo", "agent-1");
     assert_eq!(code(&rig.call("phone_remove", "", &token, json!({"phone": "ph-nobody"}))), "invalid");
     let asked = ok(rig.call("phone_remove", "", &token, json!({"phone": second.id})));
-    assert!(asked["text"].as_str().unwrap().contains("WHO: The session claude-") && asked["text"].as_str().unwrap().contains("ASK: Remove the phone Tablet"), "{asked}");
+    assert!(asked["text"].as_str().unwrap().contains("WHO: The session agent-") && asked["text"].as_str().unwrap().contains("ASK: Remove the phone Tablet"), "{asked}");
     assert_eq!(asked["risk"], "irreversible");
     assert_eq!(held(&mut rig.node.lock().unwrap()).len(), 2, "asking removes nothing");
     let done = rig.phone("POST", "decide", "", first.decision(&asked, "approve")).1;
@@ -234,7 +234,7 @@ fn the_text_carries_every_field_a_person_needs_flags_first_and_the_pool_line_nea
     assert_eq!(labels[0], "FLAG", "flags come first");
     assert!(text.contains("POOL: SECURE. Each device needs your code to join."), "{text}");
     assert!(text.contains("RISK: SENSITIVE."), "{text}");
-    assert!(text.contains("WHO: claude-") && text.contains("which says it is claude-sonnet-5-5 in claude-code (unverified), a main session, on device"), "{text}");
+    assert!(text.contains("WHO: agent-") && text.contains("which says it is claude-sonnet-5-5 in claude-code (unverified), a main session, on device"), "{text}");
     assert!(text.contains("ASK 1: Make a short code that lets one more device join this pool."), "{text}");
     assert!(text.contains("ASK 2: Share the board demo with the board lab, read and write."), "{text}");
     assert!(text.contains("SCOPE 1:") && text.contains("10 minutes from the moment you approve") && text.contains("once;"), "{text}");
