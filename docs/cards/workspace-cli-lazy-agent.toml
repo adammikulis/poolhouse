@@ -1,22 +1,37 @@
 title = "A workspace command loads the local agent code only when it runs it"
 row = "A workspace command a hook runs"
 task = """
-src/poolhouse/workspace/cli.py imports `localcli` (the `agent` command) and `localroute` (`board-serve`) at the top, so every `poolhouse-workspace`
-command, hooks included, loads about 165 modules it does not use; both must go for any to be saved. `localroute` is used only in `_board_serve`: load
-it there with `poolhouse.lazy.load`. For `agent`, move `OPTIONS` and the two functions it parses with (`_limit`, `_seconds`) from localcli.py into a
-new module src/poolhouse/workspace/localoptions.py that imports only what the options name, and give cli.py a small handler that loads
-`poolhouse.workspace.localcli` when the command runs. Keep no second copy and no re-export: run `git grep -n 'localcli.OPTIONS'` and take `OPTIONS`
-out of localcli's `__all__`. Add no import statement inside a function (a check counts those). `agent --help` and every option's default stay the
-same.
+Problem. src/poolhouse/workspace/cli.py imports `localcli` (the `agent` command, line 29; used at lines 99 and 101) and `localroute`
+(`board-serve`) at the top, so every `poolhouse-workspace` command, hooks included, loads about 165 modules it does not use. Today, in a fresh
+process, after `import poolhouse.workspace.cli` both `poolhouse.workspace.localcli` and `poolhouse.workspace.localroute` are in `sys.modules`.
 
-Write tests/test_workspace_cli_imports.py first and watch it fail, with `sys.executable -c` subprocesses: after `import poolhouse.workspace.cli`,
-neither `poolhouse.workspace.localcli` nor `poolhouse.workspace.localroute` is in `sys.modules`, and `len(sys.modules)` is under 800 (about 900
-today); parsing `['agent', 'list']` and `['agent', 'start']` with `cli.COMMANDS.parser()` gives the defaults it gives today (`--model auto`,
-`--profile coding`, `--harness pi`). Agent tests start the node and cannot run in your sandbox: say so, and your lead runs them.
+Rules.
+1. `localroute` is used only in `_board_serve`: load it there with `poolhouse.lazy.load` (src/poolhouse/lazy.py).
+2. For `agent`, move `OPTIONS` and the two functions it parses with (`_limit`, `_seconds`) from src/poolhouse/workspace/localcli.py into a new
+   module src/poolhouse/workspace/localoptions.py that imports only what the options name, and give cli.py a small handler that loads
+   `poolhouse.workspace.localcli` (with `poolhouse.lazy.load`) when the command runs.
+3. Keep no second copy and no re-export: run `git grep -n 'localcli.OPTIONS'`, update each user and take `OPTIONS` out of localcli's `__all__`.
+4. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+5. `agent --help` and every option's default stay the same (a test pins `--model auto`, `--profile coding`, `--harness pi`).
+6. Change only the files in `write`.
+
+Outcome. Write tests/test_workspace_cli_imports.py first and watch it fail, with `sys.executable -I -c` subprocesses and PYTHONPATH set to the
+project's src: after `import poolhouse.workspace.cli`, neither `poolhouse.workspace.localcli` nor `poolhouse.workspace.localroute` is in
+`sys.modules` (`test_the_workspace_cli_loads_neither_agent_nor_board_serve`). Whatever the Python version, the `poolhouse.*` modules that
+`import poolhouse.workspace.cli` loads are all loaded by importing its other imports alone: three `-I -c` subprocess runs each print the sorted
+`poolhouse.*` names in `sys.modules` after (a) `import poolhouse.workspace.cli`, (b) importing `poolhouse.command`, `poolhouse.log`,
+`poolhouse.workspace.cli_options`, `poolhouse.workspace.localoptions` and every module of cli.py's `from poolhouse.workspace import (...)` list but
+`localcli` and `localroute`, and the names of (a) minus those of (b), less `poolhouse.workspace.cli` itself, are none
+(`test_the_workspace_cli_loads_only_what_its_other_imports_load`). And `OPTIONS` is no name of `poolhouse.workspace.localcli`: not in its
+`__all__`, not an attribute (`test_options_live_in_localoptions_only`). Agent tests start the node and run here too: run the check below.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays until its last card lands. Landing deletes this job's file; add that deletion to your commit.
 """
-read = ["src/poolhouse/lazy.py"]
+read = ["src/poolhouse/lazy.py", "src/poolhouse/workspace/cli.py:20-110"]
 write = ["src/poolhouse/workspace/cli.py", "src/poolhouse/workspace/localcli.py", "src/poolhouse/workspace/localoptions.py", "tests/test_workspace_cli_imports.py"]
 creates = ["src/poolhouse/workspace/localoptions.py", "tests/test_workspace_cli_imports.py"]
-check = "scripts/test all tests/test_workspace_cli_imports.py"
+check = "scripts/test all tests/test_workspace_cli_imports.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had tests/test_card_rules.py::test_the_agent_command_keeps_its_defaults"
 step = 3
 memory = false

@@ -1,0 +1,47 @@
+title = "Split the graph absorb pass by what it does"
+row = "The `absorb` and `tidy` splits are not carded"
+task = """
+Problem. `absorb` in src/poolhouse/graph/absorbing.py (line 38) has 130 statements, over the 80 the `long-functions` gate allows. Its body is, in
+order: indexes of the nodes the store holds by kind, name and length (lines 67 to 80); the decisions and merges read from the store and the judge's
+`sources` wiring (81 to 97); one `try` with the loop that maps each incoming node onto an existing one by the same name, a plural or a judge's
+verdict (98 to 167, restoring `judge.sources` in its `finally` at 168); the rewrite of the incoming nodes and edges onto those ids (172 to 201); and
+the write of the merges (202 to the end) and the `Report`.
+
+Rules.
+1. Move those blocks into private functions of the module, so that no function in the file is over 80 statements and no signature has over 8
+   parameters (carry the state they share, such as the indexes, the maps and the report, in a small dataclass of the module).
+2. `absorb` keeps its signature and its docstring, the `Report` it returns and every line it says through `log` stay the same, in the same order.
+   The judge's `sources` is restored in a `finally` as today
+   (tests/test_card_rules.py pins the signature, the docstring, the lines said, the graph and the mapping returned, and that `sources` is put
+   back when the judge fails; do not touch it).
+3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+4. Change no existing test and no other file than the two named in `write`.
+
+Outcome. Write tests/test_graph_absorb_split.py first and watch it fail. It holds this one test (copy it as it is):
+
+    from pathlib import Path
+    import sys
+
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+    from gates import long_functions, wide_signatures  # noqa: E402
+
+
+    def test_absorbing_has_no_function_over_80_statements_or_signature_over_8_parameters():
+        found = [(str(f.path), f.line) for gate in (long_functions, wide_signatures) for f in gate.find(ROOT)
+                 if str(f.path).replace("\\\\", "/").endswith("graph/absorbing.py")]
+        assert found == []
+
+The graph store tests that call `absorb` (tests/test_graph_tidy_judge.py, tests/test_ingest_sources.py) pass unchanged; they write real graph
+stores, which run here. A pure refactor otherwise: say in your report that those tests are exempt from fail first (the split test is not).
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row stays
+until split-graph-tidy lands too. Delete this job's file in your commit.
+"""
+read = ["src/poolhouse/graph/absorbing.py:1-211"]
+write = ["src/poolhouse/graph/absorbing.py", "tests/test_graph_absorb_split.py"]
+creates = ["tests/test_graph_absorb_split.py"]
+check = "scripts/test all tests/test_graph_absorb_split.py tests/test_graph_tidy_judge.py tests/test_ingest_sources.py tests/test_card_rules.py::test_absorb_keeps_its_signature_docstring_log_lines_and_result tests/test_card_rules.py::test_absorb_puts_the_judges_sources_back_when_the_judge_fails tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+memory = false

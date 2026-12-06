@@ -35,8 +35,9 @@ pytestmark = [pytest.mark.usefixtures("serve_leases", "unboxed"), pytest.mark.sl
 SELECTED, OLDER = "a" * 40, "b" * 40
 
 
-def test_the_five_core_flows_each_have_one_check_and_the_shipped_job_files_name_exactly_those(tmp_path):
-    assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "kill-helper"}
+def test_the_core_flows_each_have_one_check_and_the_shipped_job_files_name_exactly_those(tmp_path):
+    assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "kill-helper",
+                                                    "local-compute-used"}
     named: dict[str, list[str]] = {}
     for file in sorted(checks.DAILY.glob("*.job")):
         found = steps.parse(file.read_text(encoding="utf-8"), base=tmp_path)
@@ -239,12 +240,12 @@ def installed(asked: list) -> list[dict]:
 def test_the_daily_jobs_are_installed_once_repeat_every_day_and_stay_cancelled_when_a_person_cancels_them(monkeypatch):
     began: list[str] = []
     first = installed(began)
-    assert sorted(job["name"] for job in first) == ["daily-card-checks", "daily-core-checks"]
+    assert sorted(job["name"] for job in first) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
     assert all(job["every"] == 24 * 3600 and job["latest"] - job["at"] >= 20 * 3600 for job in first)
     assert installed(began) == [], "the second look finds both and adds nothing"
     record.cancel(first[0]["id"], "a person")
     assert installed(began) == [], "a daily job a person cancelled is not made again while the setting is on"
-    assert len(began) == 2
+    assert len(began) == 3
 
 
 def test_turning_the_daily_checks_off_ends_and_removes_them_and_turning_them_on_installs_them_afresh(monkeypatch):
@@ -258,7 +259,7 @@ def test_turning_the_daily_checks_off_ends_and_removes_them_and_turning_them_on_
     installed([])
     assert record.jobs() == [], f"off removed every daily job and record, {len(ended)} of them ended"
     features.switch(daily_checks.FEATURE, True)
-    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-core-checks"], "on installs them afresh"
+    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "on installs them afresh"
 
 
 def test_the_daily_checks_are_on_until_the_owner_turns_them_off():
@@ -290,11 +291,11 @@ def test_a_job_no_process_can_take_is_not_made_again_at_once_and_waits_longer_af
         keeper.install(begin=failing, now=lambda: clock[0])
         return len(record.jobs())
 
-    assert again(0.0) == 2, "each shipped job is tried once"
-    assert again(100.0) == 2 and again(150.0) == 2, "inside the first wait nothing is made, so no folder grows"
-    assert again(100.0) == 4, "after the wait it tries once more"
-    assert again(350.0) == 4, "the second wait is twice as long"
-    assert again(300.0) == 6
+    assert again(0.0) == 3, "each shipped job is tried once"
+    assert again(100.0) == 3 and again(150.0) == 3, "inside the first wait nothing is made, so no folder grows"
+    assert again(100.0) == 6, "after the wait it tries once more"
+    assert again(350.0) == 6, "the second wait is twice as long"
+    assert again(300.0) == 9
 
 
 def test_the_record_keeps_a_bounded_number_of_ended_jobs_and_a_notice_still_owed():
@@ -373,7 +374,8 @@ def test_a_job_planted_under_a_daily_jobs_name_neither_stops_the_device_nor_stan
 
     plant("daily-core-checks", ["host-runtime", "app-answers", "kill-helper"], cancelled=True)   # cancelled: a person's cancel to the keeper
     plant("daily-card-checks", ["free-card", "agent-round-trip"], cancelled=False)   # live, with the checks the shipped file holds
-    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-core-checks"], "the device made its own"
+    plant("daily-compute-checks", ["local-compute-used"], cancelled=False)
+    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "the device made its own"
     assert installed([]) == []
 
 
