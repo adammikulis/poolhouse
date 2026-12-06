@@ -107,7 +107,7 @@ impl Node {
         let (pool, name) = self.pool_words();
         let done = describe(op, &pool, &name, args)?;
         // A window is also the person's yes to this device admitting what proves its code: the act the person's key signs under the same ticket, so no
-        // delegate, signer or wait is needed for the one device a window lets in.
+        // admission signer, signer or wait is needed for the one device a window lets in.
         let window = match (op, self.members.gov()) {
             ("add_device", Some(g)) => Some(g.new_act("window", json!({"fingerprint": self.cert.fingerprint(), "secs": lasts_s(args)}), crate::poolops::wall_ms())?),
             _ => None,

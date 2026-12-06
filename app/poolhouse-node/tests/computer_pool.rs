@@ -145,7 +145,7 @@ fn a_pool_with_no_phone_is_founded_joined_and_pruned_by_the_computers_key() {
     assert_eq!(raised.load(Ordering::SeqCst), 1, "founding is one prompt");
     assert!(shown.lock().unwrap()[0].contains("30 days"), "the prompt says that this computer may admit devices for 30 days");
 
-    // A window: the founding computer is the pool's delegate for thirty days, so no admit is asked of anyone, but opening the window is one answer
+    // A window: the founding computer is the pool's admission signer for thirty days, so no admit is asked of anyone, but opening the window is one answer
     // for that window, and the code comes back to the session that was given that answer.
     let window = json!({"ttl_s": 120});
     let ticket = ticket_for(&a, &me, "add_device", window.clone());
@@ -159,7 +159,7 @@ fn a_pool_with_no_phone_is_founded_joined_and_pruned_by_the_computers_key() {
     assert!(joined["joined"].as_bool().unwrap_or(true), "{joined}");
     assert_eq!(joined["approved"], "approved from this computer; a program running as you could approve it without asking", "the joiner's screen says how this pool is approved: {joined}");
     assert!(a.is_member(&b.fp()) && b.is_member(&a.fp()), "both devices list each other");
-    assert_eq!(raised.load(Ordering::SeqCst), 2, "a join with a live delegate asks the founding computer nothing more");
+    assert_eq!(raised.load(Ordering::SeqCst), 2, "a join with a live admission signer asks the founding computer nothing more");
     assert_eq!(joiner_raised.load(Ordering::SeqCst), 1, "the joining computer's person answered once");
 
     // An agent of the founding computer cannot open a window, and cannot learn a code.
@@ -253,9 +253,9 @@ fn a_pool_approved_by_a_typed_yes_is_founded_opens_a_window_admits_a_second_devi
     let me = person(&a, "the-person");
     let seed = found(&a, &me, "home");
     let gov = a.status()["governance"].clone();
-    assert_eq!((gov["floors"]["sensitive"].clone(), gov["delegates"].clone()), (json!("weak"), json!([])), "approved by a typed yes, and no device is a delegate: {gov}");
+    assert_eq!((gov["floors"]["sensitive"].clone(), gov["admission_signers"].clone()), (json!("weak"), json!([])), "approved by a typed yes, and no device is an admission signer: {gov}");
     assert!(shown.lock().unwrap()[0].contains("typed yes") && !shown.lock().unwrap()[0].contains("30 days"), "{:?}", shown.lock().unwrap());
-    // the ticket alone opens nothing here: no device is a delegate and the node holds no key
+    // the ticket alone opens nothing here: no device is an admission signer and the node holds no key
     let other = person(&a, "another-terminal");
     let drawn = a.ok("op_draft", "", &other, json!({"op": "add_device", "args": {}}));
     let ticket = yes_for(&a, &other, "card", drawn["card"].as_str().unwrap())["secret"].as_str().unwrap().to_string();
@@ -281,11 +281,11 @@ fn a_computer_whose_delegate_has_lapsed_still_opens_a_window_with_the_persons_ye
     let me = person(&a, "the-person");
     let seed = found(&a, &me, "home");
     pass(&a, 31 * 24 * 3_600_000);
-    assert!(a.status()["governance"]["delegates"].as_array().unwrap().is_empty(), "the 30 days are over");
+    assert!(a.status()["governance"]["admission_signers"].as_array().unwrap().is_empty(), "the 30 days are over");
     let other = person(&a, "another-terminal");
     let drawn = a.ok("op_draft", "", &other, json!({"op": "add_device", "args": {}}));
     let ticket = yes_for(&a, &other, "card", drawn["card"].as_str().unwrap())["secret"].as_str().unwrap().to_string();
-    assert_eq!(a.call("add_device", "", &other, json!({"ticket": ticket}))["ok"], false, "with no delegate and no signed act the ticket opens nothing");
+    assert_eq!(a.call("add_device", "", &other, json!({"ticket": ticket}))["ok"], false, "with no admission signer and no signed act the ticket opens nothing");
     let code = open_window(&a, &me, &seed, json!({}));
     join(&b, &person(&b, "the-guest-person"), &a, &code);
     assert!(a.is_member(&b.fp()));

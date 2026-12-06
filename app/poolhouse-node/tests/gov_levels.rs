@@ -165,9 +165,9 @@ fn computer_only_governance_is_held_seven_days() {
     let laptop = ident(11);
     put_admit(&mut g, &laptop, &[A]);
     put(&mut g, "delegate", json!({"fingerprint": laptop.fingerprint()}), &[A]);
-    assert!(!g.state().roster.delegates.contains_key(&laptop.fingerprint()), "a delegate a computer alone granted is held too");
+    assert!(!g.state().roster.admission_signers.contains_key(&laptop.fingerprint()), "a admission_signer a computer alone granted is held too");
     advance(&mut g, 7 * DAY + HOUR);
-    assert!(g.state().roster.delegates.contains_key(&laptop.fingerprint()));
+    assert!(g.state().roster.admission_signers.contains_key(&laptop.fingerprint()));
 }
 
 #[test]

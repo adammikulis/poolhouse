@@ -294,7 +294,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
     }
 
     drawPool(pool, error) {
-      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing,
+      const signature = JSON.stringify([error, pool && [pool.id, pool.name, pool.policy, pool.governance, pool.listening, pool.joining_open, pool.missing, pool.owner_claim,
         pool.members.map(m => [m.fingerprint, m.name, m.active, m.connected, m.shared])]]);
       if (signature === this.poolSignature) return;
       this.poolSignature = signature;
@@ -320,6 +320,11 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
               if (left.error || left.ok === false) { fail(left.error || "Could not leave this pool."); return; }
               await refresh();
             }, title: M.plain("action.leave") }, M.t("action.leave")) : null)),
+          ...M.kids(pool.owner_claim ? el("button", { class: "ghost small", onclick: async () => {
+            const done = await api("/ui/pool/claim-owner", { method: "POST", body: "{}" });
+            if (done.error || done.ok === false) { fail(done.error || "Could not claim this pool."); return; }
+            await refresh();
+          } }, "Claim this pool") : null),
           ...M.kids(pool.missing ? el("div", { class: "hint" }, pool.missing) : null),
           ...M.kids(pool.words ? el("div", { class: "hint" }, "This computer's fingerprint words: ", el("code", { id: "pool-words" }, pool.words)) : null),
           ...members.map(m => el("div", { class: "row" },

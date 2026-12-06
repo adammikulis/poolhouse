@@ -29,6 +29,12 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "board_share" => &["device", "board", "shared", "ticket"],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
+        "owner_provision" => &["pool", "charter", "public", "proof", "sealed"],
+        "owner_enrollment_draft" => &["person", "key_label"],
+        "owner_enrollment_act" => &["entry"],
+        "owner_claim_draft" => &["public", "person", "key_label"],
+        "owner_claim_act" => &["entry"],
+        "owner_claim" => &["act"],
         "pool_propose" => &["kind", "body"],
         "pool_cosign" => &["act"],
         "pool_submit" => &["act"],
@@ -62,6 +68,7 @@ fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
     if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
         return Err(Error::Denied("a live session is needed".into()));
     }
+    crate::grants::require_lineage(node, &holder)?;
     if !node.members.id.is_empty() && node.members.get(&node.cert.fingerprint()).is_none_or(|member| member.status != crate::membership::Status::Active || member.by == "open") {
         return Err(Error::Denied("an invited pool member is needed".into()));
     }
@@ -138,9 +145,31 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
-            authorize(node, token, method, name)?;
-            node.pool_create(name, if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? }, text(p, "project")?)
+            let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
+            let holder = draft_session(node, token)?;
+            // Which founding this call is: a node that holds a signer (a test rig; installed nodes hold none) founds the pool with that signer's admin keys, under the
+            // `pool_create` grant, whoever asks, so an agent there needs the grant and gets `NoGrant` without it. A node with no signer founds an agent's pool as the
+            // device itself (`pool_create_device`: this device is the admission signer, nobody's key is made) and sends the person's session to the grant path, which
+            // refuses it there: the person founds with `pool_draft_found` and `pool_found`. The test kit founds rig-signed pools through this method, hence the signer test.
+            if node.signer.is_some() || crate::presence::person_session(node, &holder) {
+                authorize(node, token, method, name)?;
+                node.pool_create(name, policy, text(p, "project")?)
+            } else {
+                node.pool_create_device(name, policy, text(p, "project")?)
+            }
         }
+        "owner_provision" => node.owner_provision(token, text(p, "pool")?, text(p, "charter")?, text(p, "public")?, text(p, "proof")?, p.get("sealed").and_then(Value::as_bool).unwrap_or(false)),
+        "owner_enrollment_draft" => {
+            node.claim_person(token)?;
+            node.owner_enrollment_draft(text(p, "person")?, text(p, "key_label")?)
+        }
+        "owner_enrollment_act" => {
+            let holder = node.claim_person(token)?;
+            node.owner_enrollment_act(Some(&format!("{}/{}", holder.board, holder.name)), p.get("entry").cloned().unwrap_or(Value::Null))
+        }
+        "owner_claim_draft" => node.owner_claim_draft(token, text(p, "public")?, text(p, "person")?, text(p, "key_label")?),
+        "owner_claim_act" => node.owner_claim_act(token, p.get("entry").cloned().unwrap_or(Value::Null)),
+        "owner_claim" => node.owner_claim(token, p.get("act").unwrap_or(&Value::Null)),
         "pool_leave" => {
             authorize(node, token, method, "*")?;
             node.pool_leave()

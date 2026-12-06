@@ -116,7 +116,7 @@ def test_a_pool_is_founded_at_once_with_a_key_this_computer_makes_and_no_phone(w
     assert [a["claim"]["method"] for a in gov["admins"]] == ["keystore-prompt"], "a key kept under the computer's keystore counts as the computer's own"
     assert not any(k["claim"]["method"] == "phone-keystore" for k in gov["admins"]), "no phone is anywhere in this pool"
     assert [a["fingerprint"] for a in gov["admins"]] == [hashlib.sha256(key.public).hexdigest()], "the pool's one key is the one the node made, kept by this session"
-    assert gov["floors"]["sensitive"] != "weak" and [d["fingerprint"] if isinstance(d, dict) else d for d in gov["delegates"]], "a counted key is the pool's approval, and this computer may admit devices"
+    assert gov["floors"]["sensitive"] != "weak" and [d["fingerprint"] if isinstance(d, dict) else d for d in gov["admission_signers"]], "a counted key is the pool's approval, and this computer may admit devices"
     assert workspace_node.client.call("pool_status")["waiting"] == [], "nothing waits for anybody"
     assert session.name
 
@@ -126,7 +126,7 @@ def test_a_key_kept_in_a_file_under_a_passphrase_is_a_typed_yes_key_and_signs_af
     session, key = found_with(workspace_node, NoKeystore())
     gov = workspace_node.client.call("pool_status")["governance"]
     assert [a["claim"]["method"] for a in gov["admins"]] == ["file"], "a file under a passphrase counts for less than a key under the computer's keystore"
-    assert gov["floors"] == {"routine": "weak", "sensitive": "weak", "governance": "weak"} and gov["delegates"] == [], "and the pool says it is approved by a typed yes"
+    assert gov["floors"] == {"routine": "weak", "sensitive": "weak", "governance": "weak"} and gov["admission_signers"] == [], "and the pool says it is approved by a typed yes"
     assert "typed yes" in gov["approved"]
     draft = workspace_node.client.call("pool_draft", "", session.token, kind="set_holds", body={"admin_add_h": 48})
     key.approve(draft["card"])
@@ -259,16 +259,20 @@ def test_a_change_is_refused_with_one_sentence_where_no_key_of_this_computer_gov
     assert refused.value.needs == "device" and refused.value.then == "stop"
 
 
-def test_a_process_that_cannot_read_the_secret_is_refused_the_persons_key_and_founds_nothing_with_it(workspace_node, monkeypatch):
+def test_a_process_that_cannot_read_the_secret_founds_the_pool_as_the_calling_agent_with_no_person_key(mine, monkeypatch):
+    agent = agent_session(mine, "founding-agent")
     monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setattr(keystore, "default", lambda: KS)
-    secret = workspace_node.state / "person" / "ui.secret"
+    monkeypatch.setattr(board_session, "device", lambda client=None, **kwargs: agent)
+    monkeypatch.setattr(board_session, "connect", lambda **kwargs: agent)
+    secret = mine.state / "person" / "ui.secret"
     away = secret.with_suffix(".away")
     secret.rename(away)
     try:
-        with pytest.raises(Refusal, match="person's own session"):
-            founding.found_here(workspace_node.client, "home", "secure")
+        made = ph.pool.found("home")
     finally:
         away.rename(secret)
-    assert workspace_node.client.call("pool_status")["governance"]["mode"] == "unfounded"
-    assert workspace_node.client.call("person_keys")["keys"] == [] and not (workspace_node.state / "person" / "pools").exists()
+    assert (made.pool.name, made.already) == ("home", False)
+    gov = mine.client.call("pool_status")["governance"]
+    assert gov["mode"] == "governed" and gov["admission_signers"], "this device admits devices to the pool the agent founded"
+    assert gov["owner_claim"] in ("anchored", "unanchored"), "and the local person claims it later"
+    assert mine.client.call("person_keys")["keys"] == [] and not (mine.state / "person" / "pools").exists(), "no person's key was made by the agent"
