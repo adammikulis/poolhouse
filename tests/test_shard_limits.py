@@ -49,7 +49,6 @@ def test_two_gzip_streams_are_refused():
 
 def test_a_runner_that_floods_its_output_is_cancelled(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_run, "MOST_LOG", 1 << 20)
-    monkeypatch.setattr(shard_run, "POLL_S", 0.1)
     log = tmp_path / "output.log"
     flood = [sys.executable, "-c", "import sys\nwhile True:\n    sys.stdout.write('x' * 65536)\n    sys.stdout.flush()"]
     began = time.monotonic()

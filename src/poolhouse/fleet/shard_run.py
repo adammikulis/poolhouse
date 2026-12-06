@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -19,10 +20,13 @@ from poolhouse.owned_process import start
 
 from . import shard_box, shard_result, shard_tree
 
-GRACE_S = 30.0
 CUT_S = 2.0
-"""How long to wait for output after a cancelled run."""
-POLL_S = 1.0
+"""How long to wait for the output of a run that has ended, whether it ended itself, ran out of time or was cancelled: what an ended process
+wrote is in the pipe already, so only a process of the run that left its group (POSIX) can still hold the pipe open."""
+STEP_S = 0.1
+"""How long a read of the output waits before it looks at whether it was told to stop."""
+ESCAPED = ("[a process of the run left its process group and still holds the run's output: this device did not end it and cannot say when "
+           "it stops]")
 MOST_LOG = 64 << 20
 """The output a runner may write before it is cancelled: a runaway test must not fill the disk."""
 RESULT = "result.json"
@@ -73,13 +77,26 @@ def cpu_seconds() -> float:
     return times.children_user + times.children_system
 
 
-def keep_output(pipe, out, flooded: threading.Event) -> None:
-    """Copy a runner's output into ``out`` up to MOST_LOG bytes, then only drain it, so the disk stays bounded."""
+def read_some(pipe, stop: threading.Event) -> bytes:
+    """The bytes that are in ``pipe`` now (waiting for some), b"" at its end or once ``stop`` is set. On POSIX a process of the run that left its
+    group holds the pipe open after the run is over, so the wait is in steps; a Windows Job ends every process of the run with it."""
+    if sys.platform == "win32":
+        return os.read(pipe.fileno(), 65536)
+    while not stop.is_set():
+        if select.select([pipe], [], [], STEP_S)[0]:
+            return os.read(pipe.fileno(), 65536)
+    return b""
+
+
+def keep_output(pipe, out, flooded: threading.Event, stop: threading.Event) -> None:
+    """Copy a runner's output into ``out`` as it arrives, up to MOST_LOG bytes, then only drain it, so the disk stays bounded; it ends with the
+    output or when ``stop`` is set, and writes nothing after that."""
     kept = 0
-    for chunk in iter(lambda: pipe.read(65536), b""):
+    while chunk := read_some(pipe, stop):
+        if stop.is_set():
+            return
         if kept <= MOST_LOG:
-            piece = chunk[:MOST_LOG + 1 - kept]
-            out.write(piece)
+            out.write(chunk[:MOST_LOG + 1 - kept])
             kept += len(chunk)
         if kept > MOST_LOG:
             flooded.set()
@@ -95,11 +112,11 @@ class Limit:
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
     """Run ``argv`` under an owned handle; return 124 on limit, 130 on cancellation."""
-    flooded = threading.Event()
+    flooded, stop = threading.Event(), threading.Event()
     with log.open("wb") as out:
         proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      stdin=subprocess.DEVNULL)
-        reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded), daemon=True)
+        reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded, stop), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
         code = None
@@ -118,7 +135,11 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
                     time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         finally:
             proc.close()
-        reader.join(CUT_S if code in (124, 130) else GRACE_S)
+        reader.join(CUT_S)
+        if reader.is_alive():
+            stop.set()
+            reader.join(CUT_S)
+            out.write(f"\n{ESCAPED}\n".encode())
         return 124 if flooded.is_set() else code
 
 

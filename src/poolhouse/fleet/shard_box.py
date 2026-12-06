@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-__all__ = ["Box", "boxes", "open_box"]
+__all__ = ["Box", "Unboxed", "boxes", "needs_fence", "open_box"]
 
 FENCE = "poolhouse.isolation.test_fence"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
@@ -57,9 +57,22 @@ class Box:
         self.fence.close()
 
 
+class Unboxed(OSError):
+    """This device fences a received run and cannot apply the fence now."""
+
+
+def needs_fence() -> bool:
+    """Whether a received run on this platform is fenced: macOS has the fence of test runs; the other platforms have none to apply."""
+    return sys.platform == "darwin"
+
+
 def open_box(root: Path) -> Box | None:
-    """Return the platform fence, or None when no fence is available."""
+    """Return the platform fence; None on a platform that has no fence; raise `Unboxed` where it has one it cannot apply now, so that a received
+    run never starts unfenced on a platform that fences."""
     module = _fence()
     if module is not None:
         return Box(module, root)
+    if needs_fence():
+        raise Unboxed("this Mac runs a received test only inside the fence of test runs, and the fence cannot be applied here: "
+                      f"{SANDBOX_EXEC} and the fence module {FENCE} are both needed")
     return None

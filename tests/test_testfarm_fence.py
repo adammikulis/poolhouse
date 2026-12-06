@@ -7,6 +7,10 @@ Only macOS has a fence (Seatbelt); other platforms execute invited member tests 
 from __future__ import annotations
 
 import json
+import os
+import secrets
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +19,7 @@ from testfarm_tree import make_tree
 
 from poolhouse import home
 from poolhouse.fleet import shard_box, shard_run, shard_tree
+from poolhouse.sandbox import confinement
 
 CANARY_TEXT = "CANARY-THIS-IS-NOT-A-KEY"
 CANARY_JUNIT = f'<testsuite><testcase classname="tests.test_a" name="test_one"><failure message="{CANARY_TEXT}"/></testcase></testsuite>'
@@ -86,3 +91,58 @@ def test_a_run_that_makes_its_junit_a_link_to_a_file_of_this_device_gets_nothing
     result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", LINK, str(target), str(junit)])
     assert CANARY_TEXT not in json.dumps(result), "the target of a link the run made was returned to the sender"
     assert result["failures"] == [] and result["exit"] == 0
+
+
+STARTS = r"""
+import os, subprocess, sys
+number, how = sys.argv[1:3]
+ALL = "(version 1)(allow default)"
+nested = os.environ.get("NESTED_ENV")
+if how == "nested":
+    subprocess.Popen([nested, "-p", ALL, "/bin/sleep", number])
+elif how == "detached":
+    subprocess.Popen(["/bin/sleep", number], start_new_session=True)
+elif how == "nested-detached":
+    subprocess.Popen([nested, "-p", ALL, "/bin/sleep", number], start_new_session=True)
+else:
+    subprocess.Popen(["/bin/sleep", number])
+print("started", how)
+"""
+
+
+def alive(number: str) -> list[str]:
+    """The processes of this account that are ``sleep`` for exactly ``number`` seconds."""
+    listing = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
+    return [line.strip() for line in listing.splitlines() if line.strip().endswith(f"sleep {number}")]
+
+
+def left_running(tmp_path: Path, how: str) -> tuple[dict, list[str]]:
+    """The result of a run that starts a ``sleep`` in the way ``how`` says and ends at once, and what is left of the ``sleep`` afterwards (which
+    this test then ends: it started it, by a unique number of seconds)."""
+    number = f"{86400 + secrets.randbelow(10_000)}.{secrets.randbelow(10**6):06d}"
+    code = STARTS.replace("NESTED_ENV", confinement.NESTED_ENV)
+    try:
+        result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", code, number, how])
+        return result, alive(number)
+    finally:
+        for line in alive(number):
+            os.kill(int(line.split()[0]), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("how", ["plain", "nested"])
+def test_a_process_of_the_run_is_gone_when_the_run_has_ended_even_under_a_sandbox_of_its_own(fence, tmp_path, how):
+    """What the run left running in its process group, a program under the sandbox it applied to it included, ends with the run."""
+    result, left = left_running(tmp_path, how)
+    assert "started " + how in result["output_tail"], result["output_tail"]
+    assert left == [], f"a process of the run outlived it ({how})"
+    assert shard_run.ESCAPED not in result["output_tail"]
+
+
+@pytest.mark.parametrize("how", ["detached", "nested-detached"])
+def test_a_process_that_left_the_runs_group_does_not_hold_the_result_back_and_the_result_says_it_is_there(fence, tmp_path, how):
+    """A process out of the group is not this device's to end, and it holds the output pipe: the result must still come, with what the run
+    wrote, and say that something of the run was left."""
+    result, _ = left_running(tmp_path, how)
+    assert "started " + how in result["output_tail"], "the output the run wrote reaches the sender"
+    assert shard_run.ESCAPED in result["output_tail"], result["output_tail"]
+    assert result["exit"] == 0

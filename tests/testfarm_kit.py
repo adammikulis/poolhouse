@@ -166,7 +166,7 @@ def pool(node_binary, monkeypatch, tmp_path):  # noqa: F811
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
         monkeypatch.setenv("POOLHOUSE_BOARD", BOARD)
-        monkeypatch.chdir(tmp_path)   # no project is here, so the runner's session is the device's (`board.session.device`), not the checkout's project board
+        monkeypatch.chdir(tmp_path)   # no project is here, so the runner's session is the device's (`board.session.device`), not the checkout's board
         a.device_token = a.call("register", place.DEVICE, "", model="claude-sonnet-5-5", harness="claude-code", session="a-device")["token"]
         monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", a.device_token)   # the runner's session (`board.session.device`) is on the device's board, and its token must be too
         monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(tmp_path / "reuse"))

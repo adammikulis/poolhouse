@@ -424,6 +424,7 @@ def test_unfenced_run_uses_private_home_and_drops_agent_sockets(tmp_path, monkey
 
 def test_a_platform_without_a_fence_runs_a_member_test_in_a_scratch_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_box, "_fence", lambda: None)
+    monkeypatch.setattr(shard_box, "needs_fence", lambda: False)
     tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
     spec = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
     folder = tmp_path / "job"
@@ -432,6 +433,22 @@ def test_a_platform_without_a_fence_runs_a_member_test_in_a_scratch_checkout(tmp
                                  [sys.executable, "-c", "print('member test ran')"])
     assert result["exit"] == 0
     assert "member test ran" in result["output_tail"]
+
+
+def test_a_platform_that_fences_runs_nothing_where_the_fence_cannot_be_applied(tmp_path, monkeypatch):
+    """A Mac that cannot apply the fence (no `sandbox-exec`, or no fence module) does not fall back to running the member's test as the user."""
+    monkeypatch.setattr(shard_box, "_fence", lambda: None)
+    monkeypatch.setattr(shard_box, "needs_fence", lambda: True)
+    tree, digest = shard_tree.pack(make_tree(tmp_path / "src", tmp_path / "pids"))
+    spec = {"id": ID, "tree_sha256": digest, "tier": "all", "files": [], "timeout_s": 60}
+    folder = tmp_path / "job"
+    folder.mkdir()
+    ran = tmp_path / "ran"
+    result = shard_run.run_shard(spec, tree, folder, command=lambda tree_dir, tier, files, junit:
+                                 [sys.executable, "-c", f"open({str(ran)!r}, 'w').write('x')"])
+    assert result["exit"] == 70 and result["state"] == "failed", result
+    assert "only inside the fence" in result["output_tail"], result["output_tail"]
+    assert not ran.exists(), "the test ran unfenced"
 
 
 def test_the_scratch_checkout_is_outside_the_job_folder_the_node_keeps_in_its_state(tmp_path, monkeypatch):
