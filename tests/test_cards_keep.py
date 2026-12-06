@@ -39,10 +39,10 @@ class Board:
 def test_each_live_lead_is_told_once_and_a_lead_that_comes_later_is_told_what_still_waits():
     board = Board()
     teller = cards_keep.Teller(lambda: board)
-    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-one"]
-    assert teller.tell({"one": "review branch delegate/run-1"}) == [], "told once"
+    assert teller.tell({"one": "review branch agent/run-1"}) == ["lead-one"]
+    assert teller.tell({"one": "review branch agent/run-1"}) == [], "told once"
     board.live.append(board.agent("lead-two"))
-    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-two"]
+    assert teller.tell({"one": "review branch agent/run-1"}) == ["lead-two"]
     assert [to for to, _body in board.posts] == ["lead-one", "lead-two"], "never the runner's own session or a subagent"
     assert board.posts[0][1].startswith("[from the card runner]")
 

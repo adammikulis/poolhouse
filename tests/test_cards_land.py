@@ -267,7 +267,7 @@ def test_a_new_run_of_a_card_starts_with_no_landing_of_the_work_before_it(accept
     assert not entry(root).get("landing")
 
 
-@pytest.mark.parametrize("change", [{"commit": "e" * 40}, {"agent_tasks": "run-9"}], ids=["another commit", "another agent_tasks"])
+@pytest.mark.parametrize("change", [{"commit": "e" * 40}, {"delegate": "run-9"}], ids=["another commit", "another agent"])
 def test_only_the_landing_of_the_work_the_card_holds_now_is_merged(accepted, change):
     root, commit = accepted
     github = proposed(root, commit)

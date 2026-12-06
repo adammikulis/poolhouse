@@ -36,7 +36,7 @@ NAME = "claude-5e11ed"
 def a_live_run() -> str:
     """A run as its runner leaves it while a command runs: its record, a status, a live process record and the events so far."""
     store.save(store.AgentTask(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True,
-                              permissions="guarded", branch=f"delegate/{NAME}"))
+                              permissions="guarded", branch=f"agent/{NAME}"))
     jobs.record(agent_task_record.JOB, pid=os.getpid(), home=store.folder(NAME))
     store.set_status(NAME, "working", "alias")
     tests = {"passed": 12, "failed": 1, "errors": 0, "skipped": 0, "exit": 1, "ok": False, "setup": "", "at": time.time() - 30}

@@ -151,7 +151,7 @@ def ended(name: str, state: str = "done", *, changes: dict | None = None, checke
     if checked is not None:
         agent_task_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
     store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
-                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"delegate/{name}", "commit": commit}})
+                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
     store.set_status(name, state)
     return commit
 
@@ -679,7 +679,7 @@ def test_work_that_is_not_one_commit_on_where_it_started_is_sent_back(root):
     first = work(root, store.load("run-1").commit, {"extra.txt": "more\n"})
     second = work(root, first, {"extra.txt": None, "junk.txt": None})
     ended("run-1", changes={})
-    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "delegate/run-1", "commit": second}})
+    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
     cards_run.step(root, computer.host())
     assert "not one commit" in cards_ledger.read(root)["cards"]["junk-card"]["why"]
 

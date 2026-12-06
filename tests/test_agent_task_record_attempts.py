@@ -25,7 +25,7 @@ def events(name: str, kind: str) -> list[dict]:
 
 def told(world, name: str) -> list[tuple[str, str]]:
     entries = world.node.session(world.lead).read(limit=100).entries
-    return [(e.fields.get("subject", ""), e.text) for e in entries if e.sender == name and e.fields.get("subject", "").startswith("agent_tasks")]
+    return [(e.fields.get("subject", ""), e.text) for e in entries if e.sender == name and e.fields.get("subject", "").startswith("agent ")]
 
 
 def test_a_run_broken_off_is_recorded_attempt_by_attempt_and_the_lead_is_told_of_the_break_and_the_restart(checked, capsys):

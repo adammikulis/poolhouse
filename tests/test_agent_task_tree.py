@@ -217,7 +217,7 @@ def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, 
         with exclude.open("a") as stream:
             stream.write("\nnested/\n")
     capsys.readouterr()
-    assert delegate.main(["stop", name]) == 0
+    assert agent_tasks.main(["stop", name]) == 0
     if state == "ignored-bare":
         assert (tree / "nested" / "refs" / "heads" / "unique").read_text().strip() == git(nested, "rev-parse", "HEAD")
     else:

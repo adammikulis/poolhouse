@@ -488,7 +488,7 @@ def _land_graded(rec: store.AgentTask | None, lead: bool, made: dict) -> int:
     """`grade --land`: land the card of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the card holds accepted."""
     entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {} if rec and rec.card else {}
     checked = lead and made["verified"] and made["verdict"] == "correct"
-    if not (rec and checked and (entry.get("state"), entry.get("agent")) == ("accepted", rec.name)):
+    if not (rec and checked and (entry.get("state"), entry.get("delegate")) == ("accepted", rec.name)):
         say("--land: nothing to land, since this is no lead's checked `correct` grade of a card's accepted work")
         return 1
     return cards_cli.land(Path(rec.source), rec.card)
@@ -527,7 +527,7 @@ def _followed(rec: store.AgentTask, lead: bool, made: dict, seen: str, gone: set
         if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made, gone):
             say(told)
         entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}
-        accepted = entry.get("agent") == rec.name and entry.get("state") == "accepted"
+        accepted = entry.get("delegate") == rec.name and entry.get("state") == "accepted"
         if made["verdict"] == "correct" and not accepted:
             if agent_task_memory.proposals(rec.name)[0]:
                 say(f"its proposed facts stay unsaved: card {rec.card} has not accepted this run")
