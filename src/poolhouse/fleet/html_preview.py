@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import mimetypes
 import os
 import posixpath
@@ -18,9 +19,13 @@ TYPES = {'.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.jpeg
 MAX_FILE = 16 * 1024 * 1024  # Bound memory per request; enough for ordinary web assets.
 
 
+DEVICE_NAME = re.compile(r'(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?', re.I)  # Windows opens these as devices, not files, whatever the extension.
+
+
 def allowed(name: str) -> tuple[str, ...]:
     parts = tuple(name.split('/'))
-    if (not parts or any(not p or p in ('.', '..') or p.startswith('.') or '\\' in p or ':' in p or '\x00' in p
+    if (not parts or any(not p or p in ('.', '..') or p.startswith('.') or p.endswith(('.', ' ')) or '\\' in p or ':' in p or '\x00' in p
+                         or DEVICE_NAME.fullmatch(p)
                          or re.search(r'(secret|credential|password|private|token|apikey|api-key)', p, re.I) for p in parts)
             or Path(parts[-1]).suffix.lower() not in TYPES):
         raise ValueError('not a preview asset')
@@ -74,8 +79,29 @@ def _read(root: Path, name: str, pinned: int | None = None, output: str = '', me
     return raw
 
 
+UNAVAILABLE = {'html': '', 'assets': [], 'revision': '', 'error': 'The project folder is not available.'}
 MAX_ASSETS = 512  # Bound the number of assets in one preview.
 MAX_TOTAL = 24 * 1024 * 1024  # Limit encoded response size for an interactive preview.
+
+
+SCAN_TEXT = 512 * 1024  # Characters of one script read for the files it imports; a larger script is still sent, its tail is not followed.
+MAX_KEYWORDS = 4000  # import and export keywords tried in one script.
+MAX_REFERENCES = 1024  # Files one script, stylesheet or page names.
+_KEYWORD = re.compile(r'\b(?:import|export)\b')
+_SPECIFIER = re.compile(r'''\s*\(?\s*["']([^"'\n]{1,512})["']|[^;\n"']{0,256}?\bfrom\s*["']([^"'\n]{1,512})["']''')
+
+
+def script_references(text: str) -> list[str]:
+    """The module files a script names (`import "a"`, `import x from "a"`, `export * from "a"`, `import("a")`). Every keyword costs a bounded look
+    ahead and the number of keywords and of answers is bounded, so a hostile script of one repeated word cannot hold the daemon."""
+    head, found = text[:SCAN_TEXT], []
+    for keyword in itertools.islice(_KEYWORD.finditer(head), MAX_KEYWORDS):
+        named = _SPECIFIER.match(head, keyword.end())
+        if named:
+            found.append(named.group(1) or named.group(2))
+            if len(found) >= MAX_REFERENCES:
+                break
+    return found
 
 
 class _References(HTMLParser):
@@ -115,9 +141,9 @@ def _snapshot(root: Path, pinned: int | None, output: str) -> dict:
         return {'html': '', 'assets': [], 'revision': '', 'error': f'Waiting for {prefix}index.html'}
     parser = _References()
     parser.feed(html)
-    pending = [('index.html', path) for path in parser.paths]
-    pending.extend(('index.html', path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', html, re.I))
-    pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', html))
+    pending = [('index.html', path) for path in parser.paths[:MAX_REFERENCES]]
+    pending.extend(('index.html', path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', html, re.I)[:MAX_REFERENCES])
+    pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', html)[:MAX_REFERENCES])
     seen = {'index.html'}
     assets = []
     size = len(html.encode())
@@ -140,12 +166,12 @@ def _snapshot(root: Path, pinned: int | None, output: str) -> dict:
         suffix = Path(relative).suffix.lower()
         if suffix == '.css':
             text = data.decode('utf-8', 'replace')
-            pending.extend((relative, path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', text, re.I))
-            pending.extend((relative, path) for path in re.findall(r'@import\s+[\"\']([^\"\']+)', text, re.I))
+            pending.extend((relative, path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', text, re.I)[:MAX_REFERENCES])
+            pending.extend((relative, path) for path in re.findall(r'@import\s+[\"\']([^\"\']+)', text, re.I)[:MAX_REFERENCES])
         elif suffix in ('.js', '.mjs'):
             text = data.decode('utf-8', 'replace')
-            pending.extend((relative, path) for path in re.findall(r'''(?:import|export)\s+(?:[^;\n]*?\s+from\s+)?["']([^"']+)["']''', text))
-            pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', text))
+            pending.extend((relative, path) for path in script_references(text))
+            pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', text)[:MAX_REFERENCES])
         digest.update(relative.encode() + b'\0' + data)
         assets.append({'path': relative, 'type': mimetypes.guess_type(relative)[0] or 'application/octet-stream',
                        'data': base64.b64encode(data).decode('ascii')})
@@ -278,8 +304,38 @@ def _root_handle(root: Path):
         os.close(fd)
 
 
-def snapshot(root: Path, expected=None, output: str = 'public') -> dict:
-    """Return referenced web files while holding the workspace identity."""
+def stamp(root: Path, folder: str) -> str:
+    """A digest of the names, sizes and times of the web files under the site folder, from directory listings alone: a poll that holds the last
+    one learns that nothing changed without a file being read or sent. It names no byte of any file and follows no link."""
+    top = root.joinpath(*folder.split('/')) if folder else root
+    lines, pending, seen = [], [(top, '')], 0
+    while pending and seen < MAX_SCAN:
+        directory, prefix = pending.pop()
+        try:
+            if directory.is_symlink():
+                continue
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen >= MAX_SCAN:
+                        break
+                    if entry.name.startswith('.') or entry.name == 'node_modules':
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0):
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append((Path(entry.path), prefix + entry.name + '/'))
+                    elif stat.S_ISREG(info.st_mode) and Path(entry.name).suffix.lower() in TYPES:
+                        lines.append(f'{prefix}{entry.name}\0{info.st_size}\0{info.st_mtime_ns}\0{info.st_ino}')
+        except OSError:
+            continue
+    return hashlib.sha256('\n'.join(sorted(lines)).encode()).hexdigest()
+
+
+def snapshot(root: Path, expected=None, output: str = 'public', known: str = '') -> dict:
+    """Return referenced web files while holding the workspace identity. With the ``stamp`` of the last answer as ``known`` and nothing changed
+    since, only that is returned."""
     root = root.resolve(strict=True)
     folder = '' if output == 'root' else output.rstrip('/')
     if folder:
@@ -292,8 +348,11 @@ def snapshot(root: Path, expected=None, output: str = 'public') -> dict:
         if (held.st_dev, held.st_ino) != expected:
             raise ValueError('workspace changed while opening preview')
         pinned = None if os.name == 'nt' else handle
+        listed = stamp(root, folder)   # before any read: an edit during the read shows in the next poll
+        if known and known == listed:
+            return {'unchanged': True, 'stamp': listed}
         folders = discover(root, pinned)
         if output != 'public' and output not in folders:
             raise ValueError('Preview folder is unavailable')
-        return {**_snapshot(root, pinned, folder), 'folders': folders}
+        return {**_snapshot(root, pinned, folder), 'folders': folders, 'stamp': listed}
 

@@ -1,6 +1,6 @@
 """The grading record of delegated work: what each run was asked and how it came out, kept in the delegate's own folder (`delegate_store.graded`)
 with one list of entries, the self-check's rounds and the grades others give. A grade is another session's judgement: never the run's own session or
-model, unverified without a check, and the only thing a success rate counts.
+one it started, unverified without a check, and the only thing a success rate counts.
 
 A run also keeps where it started, for a replay: the commit of its project and, under ``start`` in its folder, the files that differed from that
 commit (credential names aside).
@@ -120,18 +120,11 @@ def record(name: str) -> dict[str, Any]:
     return held
 
 
-def _family(model: str) -> str:
-    """A model's name as two spellings of one model compare: the file's name without its suffix and the number of a split part."""
-    return re.sub(r"-\d{5}-of-\d{5}$", "", Path(model).name.casefold().removesuffix(".gguf"))
-
-
 def self_grade(run: dict[str, Any], graders: Collection[str], agents: Sequence[Any]) -> str:
     """Why none of ``graders`` (the session grading, and the one its command runs in) may grade ``run``: one of them is the run's own session or one
-    it started, or runs on the run's own model. Empty when they may. ``agents`` are the sessions of the run's board."""
+    it started. Empty when they may; the model a grader runs on decides nothing, since a different session is a different context window.
+    ``agents`` are the sessions of the run's board."""
     name, rows = str(run.get("name")), {each.name: each for each in agents}
-    served = run.get("served") or {}
-    own = {_family(each) for each in (run.get("model"), served.get("file"), served.get("alias")) if each}
-    # the board's row of the run's session is not asked: until a run records the model it was served, it may hold the launcher's
     for grader in graders:
         seen, each = set(), grader
         while each and each not in seen:
@@ -139,9 +132,6 @@ def self_grade(run: dict[str, Any], graders: Collection[str], agents: Sequence[A
                 return f"{grader} is the run's own session or one it started: a run never grades itself"
             seen.add(each)
             each = getattr(rows.get(each), "parent", "")
-        model = getattr(rows.get(grader), "model", "")
-        if model and _family(model) in own:
-            return f"{grader} runs on {model}, the run's own model, which never grades its own work"
     return ""
 
 

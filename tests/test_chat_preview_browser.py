@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import re
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -46,6 +46,22 @@ NAVIGATIONS = {
     'link to a new window': '<html><body><a id="go" href="/ui/secret?window" target="_blank">go</a><script>document.getElementById("go").click()</script></body></html>',
     'top window': '<html><body><script>top.location.href = "/ui/secret?top-window"</script></body></html>',
 }
+
+
+# The same ways with the daemon's whole address: the relative ones resolve against the frame's blob: address, these hold the page's own policy to account.
+NAVIGATIONS.update({f'{way}, by the daemon\'s address': html.replace('/ui/secret?', 'http://127.0.0.1:__PORT__/ui/secret?') for way, html in list(NAVIGATIONS.items())})
+
+# Packets a policy for fetches does not govern: a STUN or TURN server name carries whatever the page puts in it, to any address.
+PACKETS = '''<html><body><script>
+const here = document.body.dataset;
+const gather = Peer => { const peer = new Peer({iceServers: [{urls: 'stun:127.0.0.1:__UDP__'}]}); peer.createDataChannel('x'); peer.createOffer().then(offer => peer.setLocalDescription(offer)); };
+const note = (key, run) => { try { run(); here[key] = 'tried'; } catch (error) { here[key] = 'blocked'; } };
+note('direct', () => gather(RTCPeerConnection));
+note('prefixed', () => gather(webkitRTCPeerConnection));
+note('transport', () => new WebTransport('https://127.0.0.1:__UDP__/'));
+note('realm', () => { const other = document.createElement('iframe'); document.body.append(other); gather(other.contentWindow.RTCPeerConnection); });
+setTimeout(() => here.done = '1', 400);
+</script></body></html>'''
 
 
 def frame_tag() -> str:
@@ -137,10 +153,50 @@ def test_generated_code_in_the_preview_reaches_neither_the_page_nor_the_network(
 @pytest.mark.parametrize('way', sorted(NAVIGATIONS))
 def test_generated_code_cannot_send_the_preview_or_the_page_to_the_daemon(browser_owner, way):
     with chat_page(browser_owner) as (page, port, seen):
-        render(page, NAVIGATIONS[way])
+        render(page, NAVIGATIONS[way].replace('__PORT__', str(port)))
         page.wait_for_timeout(1200)
         assert [path for path, _cookie in seen if path != '/'] == [], seen
         assert page.url == f'http://127.0.0.1:{port}/' and page.context.pages == [page] and page.evaluate('window.preview !== undefined')
+
+
+@pytest.mark.slow
+def test_generated_code_in_the_preview_sends_no_packets_by_webrtc_or_webtransport(browser_owner):
+    import socket
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.bind(('127.0.0.1', 0))
+    listener.settimeout(0.2)
+    udp, heard = listener.getsockname()[1], []
+    stop = threading.Event()
+
+    def listen():
+        while not stop.is_set():
+            with suppress(OSError):
+                heard.append(listener.recvfrom(2048)[1])
+
+    thread = threading.Thread(target=listen, daemon=True)
+    thread.start()
+    try:
+        with chat_page(browser_owner) as (page, _port, _seen):
+            # The control: the page itself, with the same code, does reach the listener, so silence from the frame is not a listener that hears nothing.
+            page.evaluate('''port => { window.control = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:' + port}]});
+                control.createDataChannel('x'); control.createOffer().then(offer => control.setLocalDescription(offer)); }''', udp)
+            page.wait_for_timeout(2500)
+            assert heard, 'the control page sent no packet: this browser cannot prove the frame sends none'
+            page.evaluate('control.close()')   # it would go on repeating its request, which is not the frame's
+            page.wait_for_timeout(600)
+            heard.clear()
+            render(page, PACKETS.replace('__UDP__', str(udp)))
+            from playwright.sync_api import expect
+            body = page.frame_locator('#preview-frame').locator('body')
+            expect(body).to_have_attribute('data-done', '1')
+            for key in ('direct', 'prefixed', 'transport'):
+                expect(body).to_have_attribute(f'data-{key}', 'blocked')
+            page.wait_for_timeout(2500)
+            assert heard == [], f'the preview frame sent packets to {heard}; it reported {body.evaluate("b => JSON.stringify(b.dataset)")}'
+    finally:
+        stop.set()
+        thread.join()
+        listener.close()
 
 
 def test_output_change_discards_an_old_response(browser_owner):

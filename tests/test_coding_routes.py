@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import time
 
 import pytest
@@ -130,9 +131,22 @@ def test_preview_snapshot_is_the_selected_projects_page_for_the_signed_in_page_o
     assert server.call(path + "?output=../..", headers=window)[0] != 200
     by_project = f"/ui/projects/{conversation.settings['project_id']}/preview"   # the chat before it has a conversation asks here
     assert server.call(by_project, headers=window)[1]["assets"] == shown["assets"]
+    for asked in (path, by_project):   # a poll that holds the last stamp is told nothing changed, with no file read or sent
+        assert server.call(f"{asked}?known={shown['stamp']}", headers=window)[1] == {"unchanged": True, "stamp": shown["stamp"]}
     for refused in (server.call(by_project, cookie="", headers=window), server.call(by_project, headers={"Sec-Fetch-Site": "cross-site"}),
                     server.call(by_project, cookie="", headers={"Sec-Fetch-Site": "cross-site"})):
         assert refused[0] in (401, 403, 409) and "html" not in refused[1], refused
+
+
+def test_preview_of_a_project_folder_that_was_removed_says_so_instead_of_failing(coding_api):
+    server, conversation, _node = coding_api
+    shutil.rmtree(server.ui.root / "project")
+    window = {"Sec-Fetch-Site": "same-origin"}
+    status, body, _ = server.call(f"/ui/coding/{conversation.id}/preview", headers=window)
+    assert status == 200 and body["error"] == "The project folder is not available.", (status, body)
+    # the project route checks the folder before it reads anything, and says so in its own words
+    status, body, _ = server.call(f"/ui/projects/{conversation.settings['project_id']}/preview", headers=window)
+    assert status == 403 and "moved or changed" in body["error"], (status, body)
 
 
 def test_preview_snapshot_of_a_conversation_that_does_not_exist_is_refused(coding_api):

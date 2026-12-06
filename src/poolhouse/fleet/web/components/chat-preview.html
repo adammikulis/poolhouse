@@ -17,10 +17,10 @@
         this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden));
         if (this.panel.hidden) this.stop(); else this.start();
       };
-      chat.querySelector('#preview-refresh').onclick = () => { this.revision = null; this.refresh(this.epoch); };
+      chat.querySelector('#preview-refresh').onclick = () => { this.revision = null; this.stamp = ''; this.refresh(this.epoch); };
     }
     release() { for (const url of this.urls) URL.revokeObjectURL(url); this.urls = []; }
-    clear() { if (this.ready) removeEventListener('message', this.ready); this.ready = null; this.frame.removeAttribute('src'); this.release(); this.conversation = null; this.revision = null; }
+    clear() { if (this.ready) removeEventListener('message', this.ready); this.ready = null; this.frame.removeAttribute('src'); this.release(); this.conversation = null; this.revision = null; this.stamp = ''; }
     start() {
       this.stop(); const epoch = ++this.epoch;
       this.refresh(epoch);
@@ -36,6 +36,10 @@
             return url.origin === base.origin ? decodeURIComponent(url.pathname).replace(/^\/+/, '') : ''; }
           catch { return ''; }
         };
+        // WebRTC and WebTransport send packets the page's policy does not cover (a STUN or TURN server name can carry what the page encodes in it):
+        // the generated page never has them.
+        for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel', 'WebTransport'])
+          { try { delete window[name]; } catch {} }
         const receive = event => {
           if (event.source !== parent || !event.data || event.data.kind !== 'poolhouse-preview' || event.data.nonce !== nonce) return;
           removeEventListener('message', receive);
@@ -110,8 +114,11 @@
       if (!route) { this.clear(); this.status.textContent = 'Choose a project to preview.'; return; }
       this.pending = true;
       try {
-        const data = await M.api(route + '?output=' + encodeURIComponent(output));
+        // The last stamp goes with the poll: a folder that did not change answers with that and nothing else, so no file is read or sent each second.
+        const known = this.conversation === route + output ? this.stamp : '';
+        const data = await M.api(route + '?output=' + encodeURIComponent(output) + (known ? '&known=' + encodeURIComponent(known) : ''));
         if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
+        if (data.ok && data.unchanged && data.stamp === known) { this.status.textContent = 'Live'; return; }
         if (data.ok && Array.isArray(data.folders)) {
           const choices = new Set(['public', ...data.folders]);
           this.output.replaceChildren(...[...choices].map(folder => {
@@ -122,7 +129,7 @@
         }
         if (!data.ok || !data.html) { this.clear(); this.status.textContent = data.error || 'Waiting for index.html in this project.'; return; }
         if (this.conversation !== route + output || this.revision !== data.revision) {
-          this.render(data); this.conversation = route + output; this.revision = data.revision;
+          this.render(data); this.conversation = route + output; this.revision = data.revision; this.stamp = data.stamp || '';
         }
         this.status.textContent = 'Live';
       } catch (error) { if (epoch === this.epoch) this.status.textContent = error.message || 'Preview unavailable.'; }
