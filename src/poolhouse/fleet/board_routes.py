@@ -3,9 +3,9 @@
 import re
 from pathlib import Path
 
+from . import setup_context
 from .extension_routes import load
 from .html_preview import snapshot
-from . import setup_context
 from .project_source import ProjectError
 from .projects import AppFolder, own_worktree
 from .session import parse_cookie

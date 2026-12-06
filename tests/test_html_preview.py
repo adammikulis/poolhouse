@@ -40,7 +40,7 @@ def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
     secret = tmp_path / 'secret.js'
     secret.write_text('private bytes', encoding='utf-8')
     try:
-        os.symlink(secret, public / 'public.js')
+        (public / 'public.js').symlink_to(secret)
     except OSError:
         pytest.skip('this account cannot create symlinks')
     assert snapshot(root)['assets'] == []
@@ -76,7 +76,7 @@ def test_referenced_junction_never_reads_outside_workspace(tmp_path):
         assert result['assets'] == []
         assert 'assets' not in result['folders']
     finally:
-        os.rmdir(public / 'assets')
+        (public / 'assets').rmdir()
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='native Windows directory handle')
@@ -88,10 +88,10 @@ def test_workspace_cannot_be_replaced_during_snapshot(tmp_path, monkeypatch):
     public.mkdir()
     (public / 'index.html').write_text('hello', encoding='utf-8')
     read = html_preview._read
-    def attempt(path, name, pinned=None, public=False, metadata_only=False):
+    def attempt(path, name, pinned=None, output='', metadata_only=False):
         with pytest.raises(OSError):
             root.rename(tmp_path / 'moved')
-        return read(path, name, pinned, public, metadata_only)
+        return read(path, name, pinned, output, metadata_only)
     monkeypatch.setattr(html_preview, '_read', attempt)
     assert html_preview.snapshot(root)['html'] == 'hello'
 
@@ -193,3 +193,23 @@ def test_folder_discovery_checks_metadata_without_reading_index_bytes(tmp_path, 
     assert 'demo' in snapshot(tmp_path)['folders']
     assert ('demo/index.html', True) in seen
     assert ('demo/index.html', False) not in seen
+
+
+def test_a_preview_is_bounded_in_bytes_per_file_and_in_assets(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    public = tmp_path / 'public'
+    public.mkdir()
+    (public / 'index.html').write_text('<script src="a.js"></script><script src="b.js"></script>', encoding='utf-8')
+    (public / 'a.js').write_bytes(b'x' * 600)
+    (public / 'b.js').write_bytes(b'y' * 600)
+    assert len(snapshot(tmp_path)['assets']) == 2
+    monkeypatch.setattr(html_preview, 'MAX_TOTAL', 1000)
+    with pytest.raises(ValueError, match='too large'):
+        snapshot(tmp_path)   # together the files are over the bound of one response
+    monkeypatch.setattr(html_preview, 'MAX_TOTAL', 10_000)
+    monkeypatch.setattr(html_preview, 'MAX_FILE', 500)
+    assert snapshot(tmp_path)['assets'] == []   # a file over the bound is left out, never read whole
+    monkeypatch.setattr(html_preview, 'MAX_FILE', 1000)
+    monkeypatch.setattr(html_preview, 'MAX_ASSETS', 1)
+    with pytest.raises(ValueError, match='too many'):
+        snapshot(tmp_path)

@@ -23,7 +23,7 @@ def test_operational_pages_share_shell_without_redundant_titles(tmp_path, studio
             page.wait_for_function('() => !!fleetModel.preferences.resolved_theme')
             page.evaluate('theme => fleetModel.setPreferences({...fleetModel.preferences,resolved_theme:theme})', PRESETS[theme])
             nav = page.get_by_role('navigation', name='Main navigation')
-            nav.get_by_role('link', name='Work', exact=True).click()
+            nav.get_by_role('link', name='Chats and work', exact=True).click()
             gaps = []
             for route, label, heading in [('tools', 'Tools', 'Tools'), ('knowledge', 'Graph', 'Graph inspector'),
                                           ('history', 'Activity', 'Activity'), ('projects', 'Projects', 'Projects'),
@@ -77,7 +77,7 @@ def test_navigation_labels_and_short_window_keyboard_reachability(tmp_path, stud
             for label in ['Training', 'Gym', 'Evaluation', 'Datasets']:
                 expect(pages.get_by_role('link', name=label, exact=True)).to_be_visible()
             expect(page.locator('#nav-jobs')).to_have_attribute('aria-label', 'Jobs: 0 running · 0 queued')
-            first = nav.get_by_role('link', name='Conversations', exact=True)
+            first = nav.get_by_role('link', name='Chats and work', exact=True)
             first.focus()
             page.evaluate('''() => { const focused=document.activeElement;
                 document.querySelector('fleet-nav').paint(fleetModel.route);

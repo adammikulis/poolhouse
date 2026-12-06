@@ -1,10 +1,10 @@
 {
  "surfaces": 930,
  "by_status": {
-  "covered": 608,
+  "covered": 607,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 95,
   "unmapped": 0
  },
  "by_kind": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 36,
+   "n/a": 37,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -79,7 +79,7 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 90,
+   "covered": 89,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
@@ -5362,6 +5362,16 @@
    "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
   },
   {
+   "id": "listener:workspace/coding_routes.py:project",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:project",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
+  },
+  {
    "id": "listener:workspace/harness_ancestry.py:on_event",
    "kind": "listener",
    "source": "workspace/harness_ancestry.py:on_event",
@@ -7731,20 +7741,6 @@
    "id": "parser:workspace/codex_hooks.py",
    "kind": "parser",
    "source": "workspace/codex_hooks.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
-    "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
-    "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"
-   ],
-   "note": "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
-  },
-  {
-   "id": "parser:workspace/codex_native.py",
-   "kind": "parser",
-   "source": "workspace/codex_native.py",
    "trust": "files, pages and archives from outside",
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
@@ -10763,6 +10759,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:activity/gate.py:_pin_nested.said",
+   "kind": "spawn",
+   "source": "activity/gate.py:_pin_nested.said",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
    "id": "spawn:activity/gate.py:_seed_index",
    "kind": "spawn",
    "source": "activity/gate.py:_seed_index",
@@ -10999,9 +11007,9 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:delegate_candidate.py:git",
+   "id": "spawn:delegate_candidate.py:_run_git",
    "kind": "spawn",
-   "source": "delegate_candidate.py:git",
+   "source": "delegate_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -11583,18 +11591,6 @@
     "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent"
    ],
    "note": "lists the sender's own checkout with a fixed argv; the receiving side never runs it"
-  },
-  {
-   "id": "spawn:fleet/tailnet.py:_run",
-   "kind": "spawn",
-   "source": "fleet/tailnet.py:_run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:fleet/telemetry.py:_run",

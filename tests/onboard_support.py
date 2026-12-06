@@ -4,7 +4,6 @@ the event bus. Nothing here replaces a network or a file system."""
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
@@ -16,6 +15,7 @@ from keyring.errors import PasswordDeleteError
 
 from poolhouse.fleet import tls
 from poolhouse.fleet.onboard.events import Bus, Event
+from poolhouse.lock import only_one
 
 
 class Clock:
@@ -77,8 +77,7 @@ class FileKeyring(KeyringBackend):
     @contextlib.contextmanager
     def _edit(self):
         """Hold the file's lock while one process reads, changes and replaces the rows."""
-        with Path(f"{self._file()}.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with only_one(f"{self._file()}.lock", announce=lambda _text: None):
             rows = self._all()
             yield rows
             fd, temp = tempfile.mkstemp(dir=self._file().parent)

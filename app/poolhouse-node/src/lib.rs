@@ -19,6 +19,7 @@ mod contract_private_tests;
 pub mod contract_lifecycle;
 pub mod contract_operations;
 pub mod client;
+mod codex_native;
 pub mod device;
 pub mod device_trust;
 pub mod error;

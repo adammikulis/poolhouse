@@ -135,6 +135,9 @@ fn on_creator_side(node: &mut Node, board: &str, creators: &[String], name: &str
 
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
+    if node.host(board)?.names.get(&actor).is_some_and(|i| i.provisional) {
+        return Err(Error::Denied("this session's parentage was inferred from native metadata and is provisional, so it cannot assert independent review standing until its authenticated parent session registers it".into()));
+    }
     let (branch, sha, verdict) = (text(p, "branch"), text(p, "sha"), text(p, "verdict"));
     let body = json!({"ev": "review", "branch": branch, "sha": sha, "verdict": verdict, "standing": stamp(node, board, &actor)?});
     let creators = creators(node, board, branch, "")?;
@@ -166,7 +169,8 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
     }
     let mut barred = Vec::new();
     for by in last.keys() {
-        if on_creator_side(node, board, &creators, by)? {
+        if node.host(board)?.names.get(by).is_some_and(|i| i.provisional)
+                || on_creator_side(node, board, &creators, by)? {
             barred.push(by.clone());
         }
     }

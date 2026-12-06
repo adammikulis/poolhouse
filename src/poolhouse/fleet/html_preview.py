@@ -7,11 +7,11 @@ import mimetypes
 import os
 import posixpath
 import re
-from html.parser import HTMLParser
-from contextlib import contextmanager
-from urllib.parse import urlsplit
 import stat
+from contextlib import contextmanager
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Only files a web page can use. Hidden files and directories never reach the browser.
 TYPES = {'.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.mp3', '.ogg', '.wav', '.mp4', '.webm', '.wasm'}

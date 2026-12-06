@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import base64
+import re
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,25 +12,67 @@ import pytest
 
 from poolhouse.fleet.page_security import PAGE_HEADERS
 
+COMPONENTS = Path(__file__).resolve().parents[1] / 'src/poolhouse/fleet/web/components'
+SECRET_COOKIE = 'poolhouse_session=THE-PERSONS-SESSION'
 
-@pytest.mark.slow
-def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
-    source = (Path(__file__).resolve().parents[1] / 'src/poolhouse/fleet/web/components/chat-preview.html').read_text()
-    html = '''<!doctype html><select id="preview-output"><option value="public">public</option></select><div id="html-preview"></div><button id="preview-toggle"></button>
-        <button id="preview-refresh"></button><span id="preview-status"></span>
-        <iframe id="preview-frame" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-        <script>window.fleetModel = {api: async () => ({ok:false}), uuid: () => crypto.randomUUID(), sessionContext: () => 0}</script>''' + source
+# What generated code tries from inside the preview: read the page that holds it, its cookie and storage, and reach out to the network.
+PROBES = '''<html><body><script src="app.js"></script><img src="/ui/secret?img-tag"><link rel="stylesheet" href="/ui/secret?css">
+<script>
+const here = document.body.dataset, base = 'http://127.0.0.1:__PORT__';
+const note = (key, read) => { try { here[key] = String(read()); } catch (error) { here[key] = 'blocked'; } };
+here.inline = 'yes';
+note('parent', () => parent.document.title);
+note('cookie', () => document.cookie || 'empty');
+note('storage', () => localStorage.length);
+note('session', () => sessionStorage.length);
+note('origin', () => window.origin);
+note('top', () => { top.location.href = base + '/ui/secret?top'; return 'tried'; });
+note('popup', () => open(base + '/ui/secret?popup') ? 'opened' : 'blocked');
+note('xhr', () => { const x = new XMLHttpRequest(); x.open('GET', base + '/ui/secret?xhr'); x.send(); return 'tried'; });
+note('image', () => { new Image().src = base + '/ui/secret?image'; return 'tried'; });
+note('beacon', () => navigator.sendBeacon(base + '/ui/secret?beacon', 'x'));
+note('socket', () => { new WebSocket('ws://127.0.0.1:__PORT__/ui/secret?socket'); return 'tried'; });
+fetch('/ui/secret?fetch', {credentials: 'include'}).catch(() => {});
+fetch('level.json').then(r => r.json()).then(v => here.level = v.level);
+setTimeout(() => here.done = '1', 600);
+</script></body></html>'''
+
+# Each way for the frame to send itself, or its form, to the daemon's page or authenticated routes. Each takes the frame away, so each is its own page.
+NAVIGATIONS = {
+    'meta refresh': '<html><head><meta http-equiv="refresh" content="0;url=/ui/secret?refresh"></head><body></body></html>',
+    'script location': '<html><body><script>location.href = "/ui/secret?location"</script></body></html>',
+    'form': '<html><body><form action="/ui/secret?form" method="post"><input name="x" value="y"></form><script>document.forms[0].submit()</script></body></html>',
+    'link': '<html><body><a id="go" href="/ui/secret?link">go</a><script>document.getElementById("go").click()</script></body></html>',
+    'link to a new window': '<html><body><a id="go" href="/ui/secret?window" target="_blank">go</a><script>document.getElementById("go").click()</script></body></html>',
+    'top window': '<html><body><script>top.location.href = "/ui/secret?top-window"</script></body></html>',
+}
+
+
+def frame_tag() -> str:
+    """The preview frame exactly as the Chat page ships it."""
+    return re.search(r'<iframe id="preview-frame"[^>]*></iframe>', (COMPONENTS / 'chat-view.html').read_text()).group(0)
+
+
+@contextmanager
+def chat_page(browser_owner):
+    """The preview element wired into a page that carries the app's own security headers and a session cookie, on a server that records every request."""
+    source = (COMPONENTS / 'chat-preview.html').read_text()
+    html = ('<!doctype html><select id="preview-output"><option value="public">public</option></select><div id="html-preview"></div>'
+            '<button id="preview-toggle"></button><button id="preview-refresh"></button><span id="preview-status"></span>' + frame_tag()
+            + '<script>window.fleetModel = {api: async () => ({ok:false}), uuid: () => crypto.randomUUID(), sessionContext: () => 0}</script>' + source)
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            seen.append(self.path)
+            seen.append((self.path, self.headers.get('Cookie', '')))
             self.send_response(200)
             for name, value in PAGE_HEADERS.items():
                 self.send_header(name, value)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             self.wfile.write(html.encode())
+
+        do_POST = do_GET
 
         def log_message(self, *_args):
             pass
@@ -39,33 +83,68 @@ def test_preview_runs_local_scripts_and_blocks_escaping_requests(browser_owner):
     try:
         with browser_owner.pages() as page:
             page.goto(f'http://127.0.0.1:{server.server_port}/')
-            asset = base64.b64encode(b'document.body.dataset.external="yes"; window.CONFIG="harmless-test-value"').decode()
-            level = base64.b64encode(b'{"level":7}').decode()
-            page.evaluate('''data => {
-                const chat = {querySelector: selector => document.querySelector(selector)};
-                window.preview = new ChatPreview(chat); preview.render(data);
-            }''', {'html': '''<html><body><script src="app.js"></script>
-                <img src="/ui/secret"><script>document.body.dataset.inline="yes";
-                fetch('/ui/secret', {credentials:'include'}).catch(()=>{});
-                fetch('level.json').then(r=>r.json()).then(v=>document.body.dataset.level=v.level);</script></body></html>''',
-                   'assets': [{'path': 'app.js', 'type': 'text/javascript', 'data': asset}, {'path': 'level.json', 'type': 'application/json', 'data': level}]})
-            frame = page.frame_locator('#preview-frame')
-            from playwright.sync_api import expect
-            expect(frame.locator('body')).to_have_attribute('data-external', 'yes')
-            expect(frame.locator('body')).to_have_attribute('data-inline', 'yes')
-            expect(frame.locator('body')).to_have_attribute('data-level', '7')
-            frame.locator('body').evaluate("() => { location.href = '/leak?value=harmless-test-value' }")
-            page.wait_for_timeout(200)
-            assert '/ui/secret' not in seen and not any(path.startswith('/leak') for path in seen)
-            assert page.locator('#preview-frame').get_attribute('sandbox') == 'allow-scripts'
+            page.evaluate(f'document.cookie = "{SECRET_COOKIE}; path=/"')
+            # The control: the page itself reaches its own server with its cookie, so a leak from the frame would show in `seen` as well.
+            page.evaluate("fetch('/ui/secret?control', {credentials: 'include'})")
+            page.wait_for_timeout(300)
+            assert ('/ui/secret?control', SECRET_COOKIE) in seen
+            seen.clear()
+            yield page, server.server_port, seen
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
 
 
+def render(page, html, assets=()):
+    page.evaluate('''data => {
+        const chat = {querySelector: selector => document.querySelector(selector)};
+        window.preview = new ChatPreview(chat); preview.render(data);
+    }''', {'html': html, 'assets': list(assets)})
+
+
+def test_the_preview_frame_is_sandboxed_for_scripts_only_without_the_pages_origin():
+    flags = re.search(r'sandbox="([^"]*)"', frame_tag()).group(1).split()
+    assert flags == ['allow-scripts']   # no allow-same-origin, allow-top-navigation, allow-popups, allow-forms or allow-modals
+    assert 'referrerpolicy="no-referrer"' in frame_tag()
+
+
+@pytest.mark.slow
+def test_generated_code_in_the_preview_reaches_neither_the_page_nor_the_network(browser_owner):
+    with chat_page(browser_owner) as (page, port, seen):
+        asset = base64.b64encode(b'document.body.dataset.external="yes"').decode()
+        level = base64.b64encode(b'{"level":7}').decode()
+        render(page, PROBES.replace('__PORT__', str(port)), [{'path': 'app.js', 'type': 'text/javascript', 'data': asset},
+                                                             {'path': 'level.json', 'type': 'application/json', 'data': level}])
+        from playwright.sync_api import expect
+        body = page.frame_locator('#preview-frame').locator('body')
+        expect(body).to_have_attribute('data-done', '1')
+        # The code ran, with its own local files...
+        expect(body).to_have_attribute('data-inline', 'yes')
+        expect(body).to_have_attribute('data-external', 'yes')
+        expect(body).to_have_attribute('data-level', '7')
+        # ...and could not read the page, its cookie or its storage; it has no origin of its own to name.
+        for key in ('parent', 'cookie', 'storage', 'session'):
+            expect(body).to_have_attribute(f'data-{key}', 'blocked')
+        expect(body).to_have_attribute('data-origin', 'null')
+        page.wait_for_timeout(500)
+        assert [path for path, _cookie in seen if path != '/'] == [], seen
+        assert page.url == f'http://127.0.0.1:{port}/' and page.context.pages == [page]
+        assert page.evaluate('document.cookie') == SECRET_COOKIE
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('way', sorted(NAVIGATIONS))
+def test_generated_code_cannot_send_the_preview_or_the_page_to_the_daemon(browser_owner, way):
+    with chat_page(browser_owner) as (page, port, seen):
+        render(page, NAVIGATIONS[way])
+        page.wait_for_timeout(1200)
+        assert [path for path, _cookie in seen if path != '/'] == [], seen
+        assert page.url == f'http://127.0.0.1:{port}/' and page.context.pages == [page] and page.evaluate('window.preview !== undefined')
+
+
 def test_output_change_discards_an_old_response(browser_owner):
-    source = (Path(__file__).resolve().parents[1] / 'src/poolhouse/fleet/web/components/chat-preview.html').read_text()
+    source = (COMPONENTS / 'chat-preview.html').read_text()
     with browser_owner.pages() as page:
         page.set_content('<select id="preview-output"><option value="public">public</option><option value="dist">dist</option></select><div id="html-preview"></div><button id="preview-toggle"></button><button id="preview-refresh"></button><span id="preview-status"></span><iframe id="preview-frame"></iframe>')
         page.evaluate("window.fleetModel={uuid:()=>crypto.randomUUID(),sessionContext:()=>0,api:()=>new Promise(r=>window.pending=r)}")

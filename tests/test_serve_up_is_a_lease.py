@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from poolhouse import hub
+from poolhouse import caller, hub
 from poolhouse.ownership import lease_file
 from poolhouse.serve import cli, holding, ops
 from poolhouse.serve.backend import LlamaServerBackend
@@ -162,7 +162,8 @@ def test_down_withdraws_a_queued_lease_at_once_and_a_grant_that_still_comes_is_l
     assert holding.holds() == []
 
 
-def test_down_leaves_a_server_another_lease_still_holds(tmp_path, machine, capsys):
+def test_an_agents_down_leaves_a_server_another_lease_still_holds(tmp_path, machine, capsys, monkeypatch):
+    monkeypatch.setattr(caller, "marked", lambda env=None: "claude")
     model = gguf(tmp_path, "shared.gguf")
     held = json.loads(up(capsys, model, "--json")[1])
     manager = ops.manager_for()
@@ -170,8 +171,8 @@ def test_down_leaves_a_server_another_lease_still_holds(tmp_path, machine, capsy
         Ask(purpose=f"serve:{holding.holds()[0].shape}", models=(model,), pid=os.getppid(), label="another client"),
         timeout=5)
     assert other.port == held["port"]
-    assert cli.main(["down", "shared"]) == 0
-    assert "still used by" in capsys.readouterr().out
+    assert cli.main(["down", "shared"]) == 1
+    assert "is left running: it is still held by" in capsys.readouterr().out
     assert _listening(held["port"]), "the other lease keeps the server up"
     manager.broker.release(other.lease)
 
