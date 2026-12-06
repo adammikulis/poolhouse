@@ -346,7 +346,7 @@ def waiting(s: Session) -> dict[str, Any]:
     try:
         agent_task_lead.take_over(s)
     except (Denied, NodeError, OSError, ValueError) as why:
-        sys.stderr.write(f"poolhouse: delegates could not be taken over now: {type(why).__name__}\n")
+        sys.stderr.write(f"poolhouse: agent tasks could not be taken over now: {type(why).__name__}\n")
     entries = s.read(s.cursor("inbox"), inbox=True, limit=nudge.PAGE).entries
     return waiting_entries(entries, s.name, s.clock())
 

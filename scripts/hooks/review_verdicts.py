@@ -177,9 +177,9 @@ def reviews_with_gh(args: list[str]) -> bool:
 def grades(words: list[str]) -> bool:
     """Whether ``words`` run the agent program's `grade`."""
     for i, word in enumerate(words):
-        delegate = name(word) in ("poolhouse-agent", "poolhouse.agent_tasks") or (
-            word == "delegate" and i > 0 and name(words[i - 1]) == "poolhouse")
-        if delegate and [a for a in words[i + 1:] if not a.startswith("-")][:1] == ["grade"]:
+        agent = name(word) in ("poolhouse-agent", "poolhouse.agent_tasks") or (
+            word == "agent" and i > 0 and name(words[i - 1]) == "poolhouse")
+        if agent and [a for a in words[i + 1:] if not a.startswith("-")][:1] == ["grade"]:
             return True
     return False
 

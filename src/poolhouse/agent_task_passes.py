@@ -262,9 +262,9 @@ def converse(rec: store.AgentTask, bridge: Any, mine: Any, say: Callable[[str], 
     what the run had come to. ``mine`` is the agent's own session."""
     binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
     store.set_status(rec.name, "loading", rec.model)
-    only_up = {"adopt_only": True} if rec.card else {}   # a card's delegate never starts a server, at its start or when it is broken off
+    only_up = {"adopt_only": True} if rec.card else {}   # a card's agent never starts a server, at its start or when it is broken off
     taken = agent_task_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))
-    with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-delegate-check-") as scratch:
+    with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-agent-check-") as scratch:
         return _Passes(rec, binary, model, say, Path(scratch).resolve()).run()
 
 
@@ -347,7 +347,7 @@ class _Passes:
         """One session of the model, in a home of its own that is removed with it, and behind a bridge to the server serving it now. A pass that
         cannot be started failed."""
         reviewing, first = ask.phase == "review", ask.phase == "work" and not ask.attempt
-        own = Path(tempfile.mkdtemp(prefix="poolhouse-delegate-home-")).resolve()
+        own = Path(tempfile.mkdtemp(prefix="poolhouse-agent-home-")).resolve()
         began, hooks = time.time(), agent_task_stream.Hooks()
         url, alias, window = self.model.url, self.model.alias, self.model.window
         bridge = isolation.ModelBridge(url, isolation.Lease.of(alias, window, 1), key=serverkeys.for_url(url))
