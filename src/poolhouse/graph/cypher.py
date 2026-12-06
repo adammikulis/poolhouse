@@ -84,10 +84,10 @@ class CypherStore:
         self.path = Path(path).expanduser()
         if not read_only:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        options: dict[str, Any] = {
-            "read_only": read_only,
-            "buffer_pool_size": store_memory() if buffer_pool_size is None
-            else max(0, int(buffer_pool_size))}
+        options: dict[str, Any] = {"read_only": read_only}
+        memory = store_memory() if buffer_pool_size is None else max(0, int(buffer_pool_size))
+        if memory:  # absent, the engine sizes it; ladybug 0.23 refuses a literal 0
+            options["buffer_pool_size"] = memory
         if max_db_size:
             options["max_db_size"] = int(max_db_size)
         self._db = lb.Database(str(self.path), **options)
