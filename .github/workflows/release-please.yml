@@ -40,6 +40,9 @@ jobs:
   # by GITHUB_TOKEN is the one event that starts a run. Neither workflow checks out a ref named
   # by an input, so nothing here runs a caller-chosen ref in the default branch's cache scope.
   # release-dry-run.yml builds and smoke-checks every bundle; nothing is uploaded.
+  # `release-as` in release-please-config.json forces one release's version. The release
+  # branch that carries that version drops the setting before it is tested, so merging the
+  # release pull request removes it and the next release is computed from the commits again.
   release-pr:
     needs: propose
     if: needs.propose.outputs.pr_branch != ''
@@ -47,8 +50,28 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
-      contents: read
+      contents: write
     steps:
+      - name: drop the release-as this release satisfies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ needs.propose.outputs.pr_branch }}
+        run: |
+          config=release-please-config.json
+          read_branch() {
+            gh api "repos/$GH_REPO/contents/$1?ref=$BRANCH" -H 'Accept: application/vnd.github.raw+json'
+          }
+          version=$(read_branch .release-please-manifest.json | jq -r '.["."]')
+          read_branch "$config" > config.json
+          forced=$(jq -r '.packages["."]["release-as"] // empty' config.json)
+          [ "$forced" = "$version" ] || exit 0
+          jq 'del(.packages["."]["release-as"])' config.json > dropped.json
+          sha=$(gh api "repos/$GH_REPO/contents/$config?ref=$BRANCH" --jq .sha)
+          gh api -X PUT "repos/$GH_REPO/contents/$config" \
+            -f message="chore: drop release-as $version" -f branch="$BRANCH" -f sha="$sha" \
+            -f content="$(base64 < dropped.json | tr -d '\n')"
+
       - name: dispatch the tests and the bundle build on the release branch
         env:
           GH_TOKEN: ${{ github.token }}
