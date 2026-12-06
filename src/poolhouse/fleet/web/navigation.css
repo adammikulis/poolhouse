@@ -30,7 +30,7 @@ fleet-nav { display:contents; }
 .context-link:hover { color:var(--text); }
 .context-link.on { border-color:var(--accent); color:var(--text); font-weight:750; }
 .workspace { grid-column:2; grid-row:2; min-width:0; outline:none; align-self:start; }
-.app[data-workspace="conversations"], .app[data-workspace="settings"] {--header-height:0px;}
+.app[data-workspace="settings"], .app[data-workspace="conversations"]:has(.chatmain:not([hidden])) {--header-height:0px;}
 .app[data-workspace="conversations"] #workspace { padding:0; margin:0; max-width:none; }
 .app:not(:has(fleet-nav)) { display:flex; flex-direction:column; }
 .app:not(:has(fleet-nav)) .skip-link { display:none; }

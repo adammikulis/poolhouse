@@ -211,7 +211,7 @@ def test_project_selection_never_falls_back_to_local_board(chat_browser):
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(project)
     expect(page.locator('#conversation-channels')).to_contain_text('Board identity is unavailable')
     assert seen and all(f'/ui/projects/{project}/board/' in url for url in seen)
-    assert page.locator('chat-view poolhouse-board').get_attribute('endpoint') == f'/ui/projects/{project}/board'
+    assert page.locator('chat-view poolhouse-board').count() == 0
     assert page.get_by_label('Workspace', exact=True).input_value() != 'local'
 
 

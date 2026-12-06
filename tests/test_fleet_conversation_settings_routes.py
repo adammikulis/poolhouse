@@ -69,7 +69,7 @@ def test_studio_answers_no_node_list_or_check_to_a_request_it_does_not_authorize
 def test_settings_update_preserves_title_and_messages(conversation_api):
     served = conversation_api
     status, made, _ = served.call("/ui/conversations", method="POST", body={"operation_id": "a" * 32, "title": "Code review", "model": "small",
-                                 "settings": {"project": "/tmp/example", "effort": "low"}})
+                                 "settings": {"project_id": "a" * 32, "effort": "low"}})
     assert status == 201
     served.ui.conversations.append(made["id"], "user", "Review this code")
     status, updated, _ = served.call(f"/ui/conversations/{made['id']}", method="POST",
@@ -77,7 +77,7 @@ def test_settings_update_preserves_title_and_messages(conversation_api):
     assert status == 200
     assert updated["title"] == "Code review"
     assert updated["model"] == "large"
-    assert updated["settings"]["project"] == "/tmp/example"
+    assert updated["settings"]["project_id"] == "a" * 32
     assert updated["settings"]["temperature"] == .4
     assert updated["messages"][0]["content"] == "Review this code"
 

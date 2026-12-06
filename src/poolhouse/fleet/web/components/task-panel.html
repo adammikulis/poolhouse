@@ -5,8 +5,11 @@ chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) minm
 chat-view .chatmain[data-tasks=closed] { grid-template-columns:260px minmax(0,1fr); }
 chat-view .chatmain[data-list=closed][data-tasks=closed] { grid-template-columns:minmax(0,1fr); }
 chat-view .chatmain[data-list=closed] .chats,chat-view .chatmain[data-tasks=closed] .task-panel { display:none; }
-chat-view .conversation-panel-controls { grid-column:1/-1; display:flex; justify-content:flex-end; gap:6px; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg-raised); }
+chat-view .conversation-panel-controls { grid-column:1/-1; min-width:0; display:flex; justify-content:flex-end; gap:6px; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg-raised); }
 chat-view .conversation-panel-controls button { margin:0; }
+chat-view .conversation-pages { display:flex; align-items:center; gap:18px; margin-right:auto; flex:1 1 0; min-width:0; overflow-x:auto; scrollbar-width:none; }
+chat-view .conversation-pages a { white-space:nowrap; color:var(--muted); font-size:13px; font-weight:600; text-decoration:none; }
+chat-view .conversation-pages a:hover { color:var(--text); }
 chat-view .task-panel { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; overflow-y:auto; padding:calc(16px * var(--ui-density,1)); background:var(--bg-sunken); border-left:1px solid var(--line); }
 chat-view .task-panel h2 { margin:0; font-size:1rem; }
 chat-view .chat-task-list { display:grid; gap:6px; }
@@ -41,6 +44,7 @@ chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:blo
    const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
    this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
    this.toggle(controls,'conversation-tasks-toggle','Tasks','tasks',saved().tasks!==false&&!PHONE.matches);
+   const pages=E('nav',{class:'conversation-pages','aria-label':'Other pages'},...(M.workspacePages?.('conversations')||[]).filter(([,key])=>!['chat','board'].includes(key)).map(([name,key])=>E('a',{href:`#${key}`,onclick:event=>{event.preventDefault();M.go(key);}},name)));controls.prepend(pages);
    this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
    this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;
     const spec={title:form.elements.namedItem('title').value.trim(),description:form.elements.namedItem('description').value.trim(),acceptance:form.elements.namedItem('acceptance').value.split('\n').map(line=>line.trim()).filter(Boolean)};
