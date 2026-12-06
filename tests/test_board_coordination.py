@@ -324,7 +324,7 @@ def test_presence_registry_failure_is_not_an_empty_roster(board, monkeypatch):
         attention.status_lines(s, [])
 
 
-def spawn_events(tmp_path, nested):
+def spawn_events(tmp_path, nested, named=True):
     """The SubagentStart events of a top-level subagent and, when ``nested``, one it spawned."""
     folder = tmp_path / 'session' / 'subagents'
     folder.mkdir(parents=True)
@@ -334,7 +334,7 @@ def spawn_events(tmp_path, nested):
         {'agentType': 'branch-worker', 'toolUseId': 'toolu_top', 'spawnDepth': 1}))
     (folder / 'agent-bbbbbb222.meta.json').write_text(json.dumps(
         {'agentType': 'Explore', 'toolUseId': 'toolu_child', 'spawnDepth': 2 if nested else 1,
-         **({'parentAgentId': 'aaaaaa111'} if nested else {})}))
+         **({'parentAgentId': 'aaaaaa111'} if nested and named else {})}))
     if nested:   # a fork starts with its parent's whole conversation, so a sibling's transcript also holds the tool use that started this one
         (folder / 'agent-aaaaaa000.jsonl').write_text('{"tool":"toolu_child"}\n')
     common = {'session_id': 'sess1', 'transcript_path': str(tmp_path / 'session.jsonl'), 'cwd': str(tmp_path)}
@@ -368,6 +368,13 @@ def test_a_nested_subagent_is_a_child_of_its_spawner_and_its_turn_end_says_nothi
     assert hook('claude-subagent-stop', {**events['grandchild'], 'agent_transcript_path': ''}).returncode == 0
     assert announcements(board) == [] and done_posts(board) == []
     assert {first.name, second.name} <= {a.name for a in board.session(board.lead).agents()}
+
+
+def test_a_nested_subagent_whose_meta_names_no_parent_is_a_child_of_the_main_session_and_never_a_guessed_sibling(board, tmp_path):
+    events = spawn_events(tmp_path, nested=True, named=False)
+    first, second = start(board, events['child']), start(board, events['grandchild'])
+    parents = {a.name: a.parent for a in board.session(board.lead).agents()}
+    assert parents[first.name] == board.lead.name and parents[second.name] == board.lead.name
 
 
 def test_subagents_and_their_children_are_listed_as_subagents(board, tmp_path):

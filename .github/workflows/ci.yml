@@ -578,7 +578,6 @@ jobs:
   # minutes the `gates` job has (a run without it fails its four tests at setup). tests/test_ci_runs_the_gate.py holds that this is the
   # only file kept out of `gates`.
   gate-node:
-    name: gate tests that start the node
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -591,6 +590,19 @@ jobs:
           python-version: "3.13"
       - name: install pytest and what the test kernel imports
         run: python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography
+
+      # scripts/testnode.py names a build by the cargo workspace's files and the compiler, and keeps the binary of each key and the compiled
+      # dependencies under ~/.cache/test-cargo. The key here is the same inputs, so a run that changes none of them builds nothing; a change to
+      # a source restores the newest cache of the same compiler, and cargo recompiles only what changed.
+      - name: the compiler the node is built with
+        id: rust
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          restore-keys: |
+            test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
       - name: build the node the tests start
         run: |
           binary=$(python scripts/testnode.py build)

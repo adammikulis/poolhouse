@@ -1,17 +1,30 @@
-"""The `gates` job of CI, which pull requests into development must pass, runs every step of `scripts/test gate`.
+"""CI runs every step of `scripts/test gate` on a pull request into development, in the jobs the branch's rule requires.
 
 The structural checks a merge is gated on live in `gate_steps` of `scripts/test`. A check that only the local gate ran
 (the red-team coverage map, the command reference, five of the structure test files, the tests marked `gate`) let a
 branch merge with a stale `docs/redteam/coverage.json` and a failing test that CI never started.
+
+The workflow is read as YAML: a step counts when its command is one of the lines of a `run:`, as the shell would split it. A test
+file counts in the job whose pytest command names it. A file that starts the node (`scripts/testnode.needed`, which reads the test file
+and what it imports for the node kit) runs in `gate-node`, which builds the node first; the `gates` job has five minutes, which that
+build does not fit. A file that needs the node and runs in a job that builds none fails here, not in CI.
 """
 
 from __future__ import annotations
 
 import ast
-import re
+import shlex
+import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import testnode  # noqa: E402
+
+NODE_JOB, PLAIN_JOB = "gate-node", "gates"
 
 
 def local_gate() -> tuple[list[list[str]], list[str]]:
@@ -30,18 +43,22 @@ def local_gate() -> tuple[list[list[str]], list[str]]:
     return scripts, tests
 
 
-NEEDS_THE_NODE = {"tests/test_redteam_automatic_floor.py"}
-"""The structure test files that start a node, whose Rust build does not fit the `gates` job's five minutes: the `gate-node` job runs them."""
+def commands(job: str) -> list[list[str]]:
+    """Every command line of the `run:` steps of ``job`` in the CI workflow, split as a shell splits it; comments and blank lines are not commands."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    out: list[list[str]] = []
+    for step in workflow["jobs"][job]["steps"]:
+        for line in str(step.get("run", "")).replace("\\\n", " ").splitlines():
+            if line.strip() and not line.strip().startswith("#"):
+                out.append(shlex.split(line))
+    return out
 
 
-def job_text(name: str) -> str:
-    """The text of the job ``name`` in the CI workflow."""
-    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    return re.search(rf"^  {name}:\n(.*?)(?=^  \w[\w#-]*:\n|^  # )", text, re.M | re.S)[1]
-
-
-def gates_job() -> str:
-    return job_text("gates")
+def pytest_of(job: str) -> list[str]:
+    """The words of the one pytest command of ``job``."""
+    runs = [c for c in commands(job) if c[:3] == ["python", "-m", "pytest"]]
+    assert len(runs) == 1, f"the {job} job has {len(runs)} pytest commands; the gate's files are named in one"
+    return runs[0]
 
 
 def test_the_gate_the_local_command_reads_has_steps_and_test_files():
@@ -51,15 +68,31 @@ def test_the_gate_the_local_command_reads_has_steps_and_test_files():
 
 
 def test_every_script_step_of_the_local_gate_runs_in_the_gates_job():
-    job = gates_job()
+    run = commands(PLAIN_JOB)
     for command in local_gate()[0]:
-        assert " ".join(["python", *command]) in job, f"the gates job does not run `{' '.join(command)}`, which `scripts/test gate` runs"
+        assert ["python", *command] in run, f"the {PLAIN_JOB} job does not run `{' '.join(command)}`, which `scripts/test gate` runs"
 
 
-def test_every_structure_test_file_of_the_local_gate_runs_in_the_gates_job_with_the_gate_marked_tests():
-    job, node = gates_job(), job_text("gate-node")
+def test_the_files_that_start_the_node_are_found_from_the_tests_and_are_few():
+    """`needed` reads each file and what it imports, so nothing here is a list kept by hand."""
+    files = [t for t in local_gate()[1] if t.startswith("tests/")]
+    needing = [f for f in files if testnode.needed(ROOT, [f])]
+    assert "tests/test_redteam_automatic_floor.py" in needing and len(needing) < len(files)
+
+
+def test_every_structure_test_file_of_the_local_gate_runs_with_the_gate_marked_tests_in_a_job_that_has_what_it_needs():
+    plain, node = pytest_of(PLAIN_JOB), pytest_of(NODE_JOB)
+    assert "--gate" in plain and "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
     for name in (t for t in local_gate()[1] if t.startswith("tests/")):
-        assert name in (node if name in NEEDS_THE_NODE else job), f"CI does not run {name}, which `scripts/test gate` runs"
-    assert "--gate" in job and "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
-    assert not NEEDS_THE_NODE & set(re.findall(r"tests/\w+\.py", job)), "a file that needs the node cannot run in the gates job"
-    assert "DEV_TEST_NODE_BINARY" in node
+        if testnode.needed(ROOT, [name]):
+            assert name in node and name not in plain, f"{name} starts the node: it runs in {NODE_JOB}, which builds it, and not in {PLAIN_JOB}"
+        else:
+            assert name in plain, f"the {PLAIN_JOB} job does not run {name}, which `scripts/test gate` runs"
+
+
+def test_a_job_that_runs_a_file_that_starts_the_node_builds_it_and_names_it_to_pytest():
+    assert any("python scripts/testnode.py build" in " ".join(c) for c in commands(NODE_JOB)), f"{NODE_JOB} does not build the node"
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    text = "\n".join(str(s.get("run", "")) for s in workflow["jobs"][NODE_JOB]["steps"])
+    assert "DEV_TEST_NODE_BINARY=" in text and "GITHUB_ENV" in text
+    assert not any("testnode.py" in " ".join(c) for c in commands(PLAIN_JOB)), "the node's build does not fit the gates job's five minutes"

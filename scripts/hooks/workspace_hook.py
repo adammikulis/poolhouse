@@ -294,6 +294,8 @@ def spawner_id(event: dict) -> str:
     directory does (`parentAgentId`, with `spawnDepth` above 1). The transcript that holds the tool use that started it is not a
     way to find it: a fork starts with its parent's whole conversation, so a sibling's transcript holds that tool use too, and a
     subagent filed under the wrong parent is refused when it is registered again ("already registered under another parent").
+    A nested subagent (`spawnDepth` above 1) whose meta file names no `parentAgentId` has no known spawner: this answers an empty
+    string and the main session is its parent, a parent the board never has to refuse and a subagent never has to guess.
     """
     if event.get('parent_agent_id'):
         return str(event['parent_agent_id'])
