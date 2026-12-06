@@ -20,6 +20,7 @@ from test_hook_python import installed_runtime
 
 from poolhouse import authority, caller, worktreerules
 from poolhouse.board import place
+from poolhouse.board.client import Denied
 from poolhouse.workspace import landing, release_check
 
 pytest_plugins = ["node_kit"]
@@ -81,6 +82,22 @@ def test_a_reviewer_session_the_lead_started_is_an_independent_reviewer_like_any
     """The lead's review subagents are how independent review is done; the node leaves out only the caller and the claimants."""
     helper = merge.node.member("merge-helper", parent=merge.lead)
     review(merge, merge.head, "accept", helper)
+    assert why(merge) == ""
+
+
+def test_an_author_or_its_helper_cannot_write_an_accept_for_main_under_a_branch_name_nobody_claimed(merge):
+    """The authors are found by the commit: every session that held a claim on a branch carrying it, whatever branch a review names."""
+    for name in ("work/author", "work/helper"):
+        git(merge.project.root, "branch", name)
+    author = merge.node.member("merge-author")
+    helper = merge.node.member("merge-author-helper", parent=author)
+    merge.node.session(author).claim("branch", "work/author")
+    merge.node.session(helper).claim("branch", "work/helper")
+    for who in (author, helper):
+        with pytest.raises(Denied):
+            landing.review(merge.node.session(who), "made-up-name", merge.head, "accept")
+    assert "needs review" in why(merge)
+    review(merge, merge.head)
     assert why(merge) == ""
 
 

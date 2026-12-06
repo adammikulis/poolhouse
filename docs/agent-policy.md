@@ -26,7 +26,7 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
 
 - Never commit or push `main` without the owner's explicit instruction. Nothing waits for the owner to select anything: the
   guard decides at once. An agent may merge into `main` (`gh pr merge`) or push it only when the commit it would
-  publish has a standing independent land-review accept on the board (`poolhouse-workspace land-review`) and the checkout is clean
+  publish has a standing land-review accept on the board (by a session other than its authors) (`poolhouse-workspace land-review`) and the checkout is clean
   (`poolhouse.workspace.release_check`, called by `scripts/hooks/claude-bash-guard` and `poolhouse.worktreerules`); otherwise the
   command is refused immediately with the reason. A merge of a pull request into the development branch is left to GitHub,
   which requires its review and checks (section 4, "Landing"). Pushing a work branch needs no accept.
@@ -40,8 +40,8 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
   by it only when the automatic release check above passes for that pull request's head SHA.
 - Never push with force, delete a remote ref, or push `--all` or tags.
 - `scripts/hooks/pre-push` lets an agent push a branch forward and `main`, never a tag, a deletion or a rewrite, and lets the owner's own push
-  through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing independent
-  land-review accept on that exact commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
+  through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing land-review accept, by a session other than its authors, on that exact
+  commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
   process; a terminal is neither.
 
 ### Tests never reach the real machine
@@ -135,6 +135,10 @@ model, harness or place in the tree of who started whom, since a different sessi
 KV cache). It comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4,
 "Landing"); a new commit needs a new review. The author's own session never reviews its work, however it comes back (the same
 name, resumed, or ended and registered again); a reject by any reviewer stands until that reviewer accepts the rejected commit.
+"Independent" in this document, in `scripts/lead-review` and in the messages of `poolhouse.workspace.landing` means that and only that: a
+session other than the author's own, with its own context window. It says nothing of how much better or differently the reviewer
+judges. The automatic review gate for `main` and promotions (`poolhouse.workspace.release_check`) asks the same node question and so
+counts any such session too; the owner's exact authorization for `main`, tags and releases is unchanged.
 Nobody merges their own pull request, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 

@@ -78,6 +78,16 @@ def test_every_run_keeps_what_was_asked_where_it_started_and_how_it_came_out_and
     assert [each["kind"] for each in held["grades"]] == ["self-check"]
 
 
+def test_the_runs_own_session_and_the_sessions_it_started_never_grade_it_and_any_other_session_may_whatever_its_model():
+    """A grade needs a different session, which is a different context window; the model it runs on decides nothing."""
+    run = {"name": "run-1", "model": "/models/Qwen3-00001-of-00002.gguf", "served": {"file": "Qwen3.gguf", "alias": "Qwen3"}}
+    agents = [SimpleNamespace(name=name, parent=parent, model="Qwen3-00002-of-00002.gguf")
+              for name, parent in (("run-1", ""), ("run-1.helper", ""), ("below", "run-1"), ("below-too", "below"), ("other", ""))]
+    for grader in ("run-1", "run-1.helper", "below", "below-too"):
+        assert "a run never grades itself" in delegate_grade.self_grade(run, [grader], agents), grader
+    assert delegate_grade.self_grade(run, ["other"], agents) == "", "a session on the run's own model is a different session"
+
+
 def test_a_grade_is_another_sessions_unverified_without_a_check_and_the_summary_counts_no_self_check(lead_node, detached, monkeypatch, capsys):
     node, lead, _project = lead_node
     first = finished(node, lead, monkeypatch, "--task", "one")
@@ -86,9 +96,6 @@ def test_a_grade_is_another_sessions_unverified_without_a_check_and_the_summary_
     assert delegate.main(["summary", "--json"]) == 0
     [row] = json.loads(said(capsys))
     assert (row["runs"], row["self_checked"], row["self_accepted"], row["graded"], row["success"]) == (2, 2, 2, 0, None), row
-    same = node.member("same-model", model=Path(store.load(first).model).name.removesuffix(".gguf"), harness="poolhouse-agent")
-    assert delegate.main(["grade", first, "correct", "--critique", "mine", "--check", "x => y", "--as", same.name]) == 2
-    assert "own model" in said(capsys)
     assert delegate.main(["grade", first, "correct", "--critique", "no check was run"]) == 0
     assert "unverified" in said(capsys)
     assert delegate.main(["grade", second, "partly", "--critique", "half of it", "--check", "pytest => 1 failed", "--survived", "50"]) == 0

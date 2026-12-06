@@ -282,3 +282,61 @@ fn a_session_with_an_inferred_parent_reviews_and_counts_like_any_other() {
     ok(review(&mut n, &token, "feat", &tip, "accept"));
     assert_eq!(reviewers(&accepts(&mut n, &reader, &tip)), vec![inferred]);
 }
+
+/// Run `git` in ``dir`` as a test author; the output is what it printed.
+fn vcs(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// A repository with one commit on `main` and a branch at it for each of ``names``; returns the commit.
+fn repo_with(dir: &std::path::Path, names: &[&str]) -> String {
+    vcs(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a"), "a").unwrap();
+    vcs(dir, &["add", "a"]);
+    vcs(dir, &["commit", "-q", "-m", "first"]);
+    for name in names {
+        vcs(dir, &["branch", name]);
+    }
+    vcs(dir, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn the_authors_of_a_commit_are_found_by_the_commit_and_not_by_the_branch_name_a_review_gives() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat", "feat-b"]);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((author, at), (judge, jt), (_, lander)) = (session(&mut n, "demo", "author"), session(&mut n, "demo", "judge"), session(&mut n, "demo", "lander"));
+    let (helper, ht) = child(&mut n, &at, "helper");
+    claim(&mut n, &at, "branch", "feat");
+    claim(&mut n, &ht, "branch", "feat-b");
+    for (who, token) in [(&author, &at), (&helper, &ht)] {
+        assert_eq!(code(&review(&mut n, token, "made-up", &tip, "accept")), "denied", "{who} holds a claim on a branch that carries the commit, whatever branch it names");
+        let body = json!({"ev": "review", "branch": "made-up", "sha": tip, "verdict": "accept", "standing": {"name": who, "model": "claude-sonnet-5-5", "model_state": ""}});
+        n.host("demo").unwrap().board.append(Kind::Landing, who, body, "").unwrap();
+    }
+    ok(review(&mut n, &jt, "made-up", &tip, "accept"));
+    let found = accepts(&mut n, &lander, &tip);
+    let mut authors = vec![author, helper];
+    authors.sort();
+    assert_eq!((reviewers(&found), found["creators"].clone()), (vec![judge], json!(authors)), "with no branch named, the authors are still left out: {found}");
+}
+
+#[test]
+fn a_claim_on_a_branch_that_does_not_carry_the_commit_makes_nobody_its_author() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let first = repo_with(work.path(), &["older"]);
+    std::fs::write(work.path().join("b"), "b").unwrap();
+    vcs(work.path(), &["add", "b"]);
+    vcs(work.path(), &["commit", "-q", "-m", "second"]);
+    let newer = vcs(work.path(), &["rev-parse", "HEAD"]);
+    assert_ne!(first, newer);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((other, ot), (_, lander)) = (session(&mut n, "demo", "other"), session(&mut n, "demo", "lander"));
+    claim(&mut n, &ot, "branch", "older");
+    ok(review(&mut n, &ot, "made-up", &newer, "accept"));
+    assert_eq!(reviewers(&accepts(&mut n, &lander, &newer)), vec![other], "its claim is on a branch that stops before the commit");
+}

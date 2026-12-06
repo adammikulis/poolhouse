@@ -2,7 +2,8 @@
 
 A review is a board entry the node stamps with the reviewer's name and model. The node answers which reviews of a
 commit stand for a caller (those of this device, none from the caller and, for a named branch or worktree, none from a
-session that ever held its claim: its authors). This module holds which stamped standing counts.
+session that ever held its claim, or the claim of any branch that carries the commit: its authors). "Independent" in the messages here means
+only a session other than the author's own, with its own context window. This module holds which stamped standing counts.
 """
 
 from __future__ import annotations
