@@ -383,13 +383,18 @@ def confine_tests(path: Path) -> None:
 
 def launcher_body(target: Path, module: str, function: str, chosen: Runtime, *, follow_selection: bool = False) -> bytes:
     """The exact owned launcher bytes, shared by writing and retiring a managed command."""
+    return launcher_text(target, module, function, chosen.python, follow_selection=follow_selection)
+
+
+def launcher_text(target: Path, module: str, function: str, python: Path, *, follow_selection: bool = False) -> bytes:
+    """The exact launcher bytes of the command ``target`` that runs ``module`` (and calls ``function`` when it names one) on ``python``."""
     if not re.fullmatch(r"poolhouse(?:\.[a-z_][a-z0-9_]*)+", module):
         raise ValueError("launcher module must belong to poolhouse")
     if function and not re.fullmatch(r"[a-z_][a-z0-9_]*", function):
         raise ValueError("launcher function must be an identifier")
     arguments = (["-c", f"import sys;sys.argv[0]={target.name!r};from {module} import {function};sys.exit({function}())"]
                  if function else ["-m", module])
-    return LAUNCHER.format(root=str(directory()), python=str(chosen.python),
+    return LAUNCHER.format(root=str(directory()), python=str(python),
                            arguments=repr(arguments), name=target.name, follow_selection=follow_selection).encode("utf-8")
 
 

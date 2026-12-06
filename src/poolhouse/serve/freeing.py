@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -115,19 +116,30 @@ def free(target: str = "", *, root: Any = None, manager: Any = None, wait_s: flo
     return [_free(one, manager, root, wait_s) for one in chosen]
 
 
-def _own(hold: holding.Hold) -> bool:
-    """Whether the caller took ``hold``: this process holds it, or it was asked under this caller's name from the same worktree and branch
-    (an agent's `up` and its later `down` are two processes of one session). Another agent's hold, from another worktree, is not."""
-    if hold.pid == os.getpid():
+def _own(pid: int, why: Mapping[str, Any]) -> bool:
+    """Whether the caller took the lease or hold of process ``pid`` that was asked for as ``why`` (`provenance.observe`): this process holds
+    it, or it was asked under the name or harness session this caller works for (`provenance.identity`: an agent's own commands and the
+    tasks it hands work to, in whatever worktree and under whatever program), or, from a caller that says no such thing, from the same
+    worktree and branch under the same requester (an agent's `up` and its later `down` are two processes of one session). Another agent's
+    lease, from another session or worktree, is not."""
+    if pid == os.getpid():
         return True
-    here, why = provenance.describe(os.getpid()), hold.why or {}
+    if mine := provenance.identity():
+        return why.get("requester") == mine
+    here = provenance.describe(os.getpid())
     return bool(here.get("worktree")) and (why.get("worktree"), why.get("branch"), why.get("requester")) == (
         here["worktree"], here["branch"], provenance.asked()["requester"])
 
 
+def _ours(one: _Held) -> set[str]:
+    """The leases of the broker on this server that the caller took or that its own tasks hold: an agent's `down` ends them and does not
+    count them as somebody else's use."""
+    return {str(each["lease"]) for each in one.leases if _own(int(each["pid"]), each)} if caller.marked() else set()
+
+
 def _free(one: _Held, manager: Any, root: Any, wait_s: float) -> Freed:
     # an agent never signals a holder that still runs and is not its own: that is somebody's running work (`ops.down` holds the same line)
-    kept = [hold for hold in one.holds if caller.marked() and hold.alive() and not _own(hold)]
+    kept = [hold for hold in one.holds if caller.marked() and hold.alive() and not _own(hold.pid, hold.why or {})]
     letting = [hold for hold in one.holds if hold not in kept]
     left = [f"lease {hold.id} is held by pid {hold.pid} ({hold.why.get('requester') or 'another process'}); an agent's down leaves it"
             for hold in kept]
@@ -143,7 +155,7 @@ def _free(one: _Held, manager: Any, root: Any, wait_s: float) -> Freed:
     elif not one.port:   # a lease still queued that is somebody's: nothing else of it is on a server
         return Freed(0, tuple(left), left=True)
     try:
-        stopped, note = ops.down(one.port, root=root, manager=manager)
+        stopped, note = ops.down(one.port, root=root, manager=manager, leaving=_ours(one))
     except ops.Left as no:   # an agent's choice: what it would have cut off is said
         return Freed(one.port, (*released, *left, *no.lines), left=True)
     except ops.Refused as no:
