@@ -148,6 +148,8 @@ pub struct BeaconStats {
     pub rejected: AtomicU64,
     pub last_send_error: Mutex<String>,
     pub last_reject: Mutex<String>,
+    /// Why this node hears no beacons (another program holds the port); empty when it listens.
+    pub listen_error: Mutex<String>,
 }
 
 /// The address of this machine on the network its default route uses, or None.
@@ -262,19 +264,24 @@ fn send_round(out: &UdpSocket, cfg: &BeaconConfig, ifaces: &[Iface], key: &Signi
     }
 }
 
-/// Send a beacon every interval and hand every valid one heard to ``hooks.on_beacon``, until ``stop``.
+/// Send a beacon every interval and hand every valid one heard to ``hooks.on_beacon``, until ``stop``. A node that cannot listen
+/// (`BeaconStats::listen_error`) still sends, so the others find it.
 pub fn start(cfg: BeaconConfig, key: SigningKey, hooks: Hooks, stop: Arc<AtomicBool>, now: fn() -> u64) -> Result<Arc<BeaconStats>> {
     let ifaces = cfg.interfaces();
-    let inbound = listener(cfg.bind, cfg.multicasts().then_some(GROUP), &ifaces)?;
     let hooks = Arc::new(hooks);
     let stats = Arc::new(BeaconStats::default());
-    let (h, s, c, st) = (hooks.clone(), stop.clone(), cfg.clone(), stats.clone());
-    std::thread::Builder::new().name("beacon-hear".into()).spawn(move || {
-        let mut buf = [0u8; MAX_DATAGRAM + 1];
-        while !s.load(Ordering::SeqCst) {
-            hear(&inbound, &c, &h, &st, now, &mut buf);
+    match listener(cfg.bind, cfg.multicasts().then_some(GROUP), &ifaces) {
+        Ok(inbound) => {
+            let (h, s, c, st) = (hooks.clone(), stop.clone(), cfg.clone(), stats.clone());
+            std::thread::Builder::new().name("beacon-hear".into()).spawn(move || {
+                let mut buf = [0u8; MAX_DATAGRAM + 1];
+                while !s.load(Ordering::SeqCst) {
+                    hear(&inbound, &c, &h, &st, now, &mut buf);
+                }
+            })?;
         }
-    })?;
+        Err(e) => note(&stats.listen_error, format!("{}: {e}", cfg.bind)),
+    }
     let st = stats.clone();
     std::thread::Builder::new().name("beacon-send".into()).spawn(move || {
         let Ok(out) = UdpSocket::bind("0.0.0.0:0") else { return };

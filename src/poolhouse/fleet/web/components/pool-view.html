@@ -29,6 +29,7 @@ pool-view .pool-jobs workspace-jobs > h2 { display:none; }
 pool-view .pool-connections { margin:24px 0; border:1px solid var(--line); border-radius:12px; padding:calc(18px * var(--ui-density,1)); background:var(--bg-raised); }
 pool-view .pool-connections summary { cursor:pointer; font-weight:600; }
 pool-view .url,pool-view .name,pool-view .loaded-models { overflow-wrap:anywhere; }
+pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
 @media(max-width:1000px) { pool-view .pool-layout { grid-template-columns:1fr; } }
 @media(max-width:600px) { pool-view #pool-stat { grid-template-columns:repeat(2,1fr); } pool-view .stat { flex-wrap:wrap; } }
 </style>
@@ -51,6 +52,17 @@ pool-view .url,pool-view .name,pool-view .loaded-models { overflow-wrap:anywhere
   const el = M.el;
   const api = M.api;
   const gb = M.gb;
+
+  function fingerprint(value) {
+    if (!/^[0-9a-f]{64}$/.test(value || "")) return null;
+    const note = el("span", { class: "why", role: "status" });
+    const copy = el("button", { class: "ghost small", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(value); note.textContent = "Copied"; }
+      catch { note.textContent = "Select the fingerprint to copy it."; }
+    } }, "Copy fingerprint");
+    return el("details", { class: "device-fingerprint" }, el("summary", {}, "Fingerprint"),
+      el("code", {}, value), copy, note);
+  }
 
   /** One machine: what it is, what it is doing, and how hard. */
   function memberCard(p) {
@@ -296,7 +308,7 @@ pool-view .url,pool-view .name,pool-view .loaded-models { overflow-wrap:anywhere
       const members = (pool?.members || []).filter(m => m.active);
       status.replaceChildren(
         el("h2", {}, "Pool connections"),
-        el("div", { class: "hint" }, "This device shares compute with the devices of the pool its node is in."),
+        el("div", { class: "hint" }, "Devices in this pool."),
         ...M.kids(error ? el("div", { class: "err", role: "alert" }, error) : null),
         ...(pool ? [
           el("div", { class: "row" },
@@ -320,7 +332,8 @@ pool-view .url,pool-view .name,pool-view .loaded-models { overflow-wrap:anywhere
               el("span", { class: "why" }, (m.this_device ? "This device" : m.connected ? "Connected" : "Known")
                 + (m.this_device || m.shared ? "" : " · gets none of this computer's boards")),
               // a name is whatever that computer chose: before its boards are shared, its words are compared with its screen
-              ...M.kids(m.this_device ? null : el("span", { class: "why" }, "Its fingerprint words: ", el("code", { class: "pool-member-words" }, m.words)))),
+              ...M.kids(m.this_device ? null : el("span", { class: "why" }, "Its fingerprint words: ", el("code", { class: "pool-member-words" }, m.words))),
+              ...M.kids(fingerprint(m.fingerprint))),
             ...M.kids(m.this_device || (m.shared && m.joined_by !== "open") ? null : el("button", { class: "ghost small", onclick: async () => {
               const done = await api("/ui/pool/share", { method: "POST", body: JSON.stringify({ device: m.fingerprint, shared: !m.shared }) });
               if (done.error || done.ok === false) { fail(done.error || "Could not change what this device is shared."); return; }

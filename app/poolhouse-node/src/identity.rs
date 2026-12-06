@@ -66,6 +66,9 @@ pub struct Ident {
     /// Whether this is the person's own session, made by `register_person`; no claim sets it and no other device's entry carries it.
     #[serde(default)]
     pub person: bool,
+    /// Metadata-inferred registration: usable for work, never evidence of independent review standing.
+    #[serde(default)]
+    pub provisional: bool,
     /// Wall milliseconds of the last request this session made (written at most every 30 s).
     pub seen_ms: u64,
     /// The processes the session was registered from (`lineage`); empty when they were not known.
@@ -261,6 +264,16 @@ impl Registry {
         Ok(())
     }
 
+    /// Record inferred parentage, or its establishment by the actual authenticated parent.
+    pub fn set_provisional(&mut self, name: &str, provisional: bool) -> Result<()> {
+        let ident = self.names.get_mut(name).ok_or_else(|| Error::Denied("no such session".into()))?;
+        if ident.provisional != provisional {
+            ident.provisional = provisional;
+            self.save()?;
+        }
+        Ok(())
+    }
+
     /// Mark ``name`` retired for ``reason`` (``done``, ``revoked`` or ``forged``); true when it was not already.
     pub fn retire(&mut self, name: &str, reason: &str) -> Result<bool> {
         let incarnation = random_hex(16)?;
@@ -344,7 +357,7 @@ impl Registry {
         let state = if model.is_empty() { ModelState::Unknown } else { state };
         self.names.insert(name.clone(), Ident {
             digest: full, family: word.into(), parent: parent.into(), model, model_state: state, harness: clean(harness)?,
-            retired: false, retired_reason: String::new(), person: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
+            retired: false, retired_reason: String::new(), person: false, provisional: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
         });
         self.save()?;
         Ok(Assigned { name, created: true, moved: false })

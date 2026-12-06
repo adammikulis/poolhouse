@@ -291,7 +291,7 @@ fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signe
 }
 
 fn beacon_config(beacon_cfg: poolhouse_node::beacon::BeaconConfig, project: Option<&str>) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true, spare_ports: Vec::new() }
 }
 
 #[test]

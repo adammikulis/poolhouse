@@ -20,7 +20,8 @@ def run(root: Path | str, *args: str, encoding: str | None = None) -> str:
     system's ``encoding``: git prints a name as the file system holds it, whatever the code page."""
     try:
         done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args], capture_output=True, text=True, check=False, encoding=encoding,
-                              errors="surrogateescape" if encoding else None, timeout=20, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                              errors="surrogateescape" if encoding else None, timeout=20,
+                              env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull})
     except subprocess.TimeoutExpired as error:
         raise RuntimeError(f"git {args[0]} did not answer in 20 seconds") from error
     if done.returncode:
