@@ -12,6 +12,7 @@ it would loosen a push to main, an agent posing as a person, the keystore, or sh
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from pathlib import Path
 from poolhouse import authority, caller, home
 from poolhouse.files import read_json, write_json
 
-__all__ = ["FEATURES", "FLOORS", "STAGES", "Feature", "UnknownFeature", "enabled", "listing", "register", "switch"]
+__all__ = ["FEATURES", "FLOORS", "STAGES", "Feature", "UnknownFeature", "enabled", "listing", "register", "switch", "turned_off"]
 
 STAGES = ("experimental", "beta", "stable")
 NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
@@ -114,6 +115,18 @@ def enabled(name: str, root: str = "") -> bool:
     if one.default:
         return not turned_off(name, root)
     return _held(root).get(name) is True
+
+
+def turned_off(name: str, root: str = "") -> bool:
+    """Whether a person turned ``name`` off, as against never having turned it on; true too when the settings cannot be read."""
+    _known(name)
+    try:
+        held = json.loads(_settings_path(root).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return not isinstance(held, dict) or _held(root).get(name) is False
 
 
 def listing(root: str = "") -> list[dict[str, object]]:
