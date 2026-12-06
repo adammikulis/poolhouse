@@ -1,0 +1,141 @@
+<script>
+(function () {
+  const M = window.fleetModel;
+  class ChatPreview {
+    constructor(chat) {
+      this.chat = chat;
+      this.panel = chat.querySelector('#html-preview');
+      this.toggle = chat.querySelector('#preview-toggle');
+      this.frame = chat.querySelector('#preview-frame');
+      this.status = chat.querySelector('#preview-status');
+      this.output = chat.querySelector('#preview-output');
+      this.output.addEventListener('change', () => this.panel.hidden ? this.clear() : this.start());
+      this.revision = null; this.epoch = 0; this.urls = [];
+      chat.coding?.project?.addEventListener('change', () => this.panel.hidden ? this.clear() : this.start());
+      this.toggle.onclick = () => {
+        this.panel.hidden = !this.panel.hidden;
+        this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden));
+        if (this.panel.hidden) this.stop(); else this.start();
+      };
+      chat.querySelector('#preview-refresh').onclick = () => { this.revision = null; this.stamp = ''; this.refresh(this.epoch); };
+    }
+    release() { for (const url of this.urls) URL.revokeObjectURL(url); this.urls = []; }
+    clear() { if (this.ready) removeEventListener('message', this.ready); this.ready = null; this.frame.removeAttribute('src'); this.release(); this.conversation = null; this.revision = null; this.stamp = ''; }
+    start() {
+      this.stop(); const epoch = ++this.epoch;
+      this.refresh(epoch);
+      // Poll once a second without restarting an unchanged animation.
+      this.timer = setInterval(() => this.refresh(epoch), 1000);
+    }
+    stop() { clearInterval(this.timer); this.epoch++; this.pending = false; this.clear(); }
+    render(data) {
+      // Parse generated HTML only inside an opaque frame whose CSP already blocks network requests.
+      const bootstrap = (nonce) => {
+        const pathFor = (value, from) => {
+          try { const base = new URL(from, 'https://preview.invalid/'), url = new URL(value, base);
+            return url.origin === base.origin ? decodeURIComponent(url.pathname).replace(/^\/+/, '') : ''; }
+          catch { return ''; }
+        };
+        // WebRTC and WebTransport send packets the page's policy does not cover (a STUN or TURN server name can carry what the page encodes in it):
+        // the generated page never has them.
+        for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel', 'WebTransport'])
+          { try { delete window[name]; } catch {} }
+        const receive = event => {
+          if (event.source !== parent || !event.data || event.data.kind !== 'poolhouse-preview' || event.data.nonce !== nonce) return;
+          removeEventListener('message', receive);
+          const data = event.data, assets = new Map((data.assets || []).map(a => [a.path, a]));
+          const built = new Map(), visiting = new Set();
+          const bytes = a => Uint8Array.from(atob(a.data), c => c.charCodeAt(0));
+          const text = a => new TextDecoder().decode(bytes(a));
+          const blob = (content, type) => URL.createObjectURL(new Blob([content], {type}));
+          const assetURL = (value, from) => {
+            if (/^(?:data:|blob:|#)/i.test(value)) return value;
+            const path = pathFor(value, from), asset = assets.get(path);
+            if (!asset) return '';
+            if (built.has(path)) return built.get(path);
+            if (visiting.has(path)) return '';
+            visiting.add(path); let content = bytes(asset);
+            if (asset.type === 'text/css') content = text(asset).replace(/url\(\s*(['"]?)([^'"\)]+)\1\s*\)/gi,
+              (_, q, ref) => `url("${assetURL(ref, path)}")`).replace(/(@import\s*['"])([^'"]+)(['"])/gi,
+              (_, lead, ref, tail) => lead + assetURL(ref, path) + tail);
+            if (/javascript|ecmascript/.test(asset.type)) content = text(asset).replace(/(\b(?:from\s*|import\s*(?:\(\s*)?)['"])([^'"]+)(['"])/g,
+              (_, lead, ref, tail) => lead + assetURL(ref, path) + tail);
+            const url = blob(content, asset.type); visiting.delete(path); built.set(path, url); return url;
+          };
+          const doc = new DOMParser().parseFromString(data.html, 'text/html');
+          const policy = doc.createElement('meta'); policy.httpEquiv = 'Content-Security-Policy';
+          policy.content = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
+          doc.head.prepend(policy);
+          // The fetch helper serves only local assets included in the snapshot.
+          const bridge = doc.createElement('script');
+          const entries = JSON.stringify(data.assets || []).replace(/</g, '\\u003c');
+          bridge.textContent = `(() => { const files = new Map(${entries}.map(x => [x.path,x]));
+            window.fetch = async input => { let u; try { u = new URL(String(input), 'https://preview.invalid/'); } catch { throw new TypeError('Invalid preview URL'); }
+              const a = u.origin === 'https://preview.invalid' && files.get(decodeURIComponent(u.pathname).split('/').filter(Boolean).join('/'));
+              if (!a) return new Response('Not found', {status:404});
+              const bytes = Uint8Array.from(atob(a.data), c => c.charCodeAt(0));
+              return new Response(bytes, {status:200,headers:{'Content-Type':a.type}});
+            }; })();`;
+          policy.after(bridge);
+          for (const node of doc.querySelectorAll('[src], link[href]')) {
+            const attr = node.hasAttribute('src') ? 'src' : 'href';
+            node.setAttribute(attr, assetURL(node.getAttribute(attr), 'index.html'));
+          }
+          const css = value => value.replace(/url\(\s*(['"]?)([^'"\)]+)\1\s*\)/gi,
+            (_, q, ref) => `url("${assetURL(ref, 'index.html')}")`);
+          for (const node of doc.querySelectorAll('[style]')) node.setAttribute('style', css(node.getAttribute('style')));
+          for (const node of doc.querySelectorAll('style')) node.textContent = css(node.textContent);
+          for (const node of doc.querySelectorAll('script[type=module]:not([src])')) node.textContent = node.textContent.replace(/(\b(?:from\s*|import\s*(?:\(\s*)?)['"])([^'"]+)(['"])/g, (_, lead, ref, tail) => lead + assetURL(ref, 'index.html') + tail);
+          document.open(); document.write('<!doctype html>\n' + doc.documentElement.outerHTML); document.close();
+        };
+        addEventListener('message', receive);
+        parent.postMessage({kind:'poolhouse-preview-ready', nonce}, '*');
+      };
+      const csp = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
+      const nonce = M.uuid();
+      const source = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + csp + '"><script>(' + bootstrap.toString() + ')(' + JSON.stringify(nonce) + ')<\/script>';
+      const url = URL.createObjectURL(new Blob([source], {type:'text/html'}));
+      this.clear(); this.urls = [url];
+      const frame = this.frame.cloneNode(false); this.frame.replaceWith(frame); this.frame = frame;
+      const epoch = this.epoch, conversation = this.chat.open, project = this.chat.coding?.project?.value, output = this.output.value, session = M.sessionContext();
+      this.ready = event => {
+        if (event.source !== frame.contentWindow || event.data?.kind !== 'poolhouse-preview-ready' || event.data?.nonce !== nonce) return;
+        removeEventListener('message', this.ready); this.ready = null;
+        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
+        frame.contentWindow.postMessage({kind:'poolhouse-preview', nonce, html:data.html, assets:data.assets}, '*');
+      };
+      addEventListener('message', this.ready); frame.src = url;
+    }
+    async refresh(epoch) {
+      if (this.pending || epoch !== this.epoch || this.panel.hidden) return;
+      const conversation = this.chat.open;
+      const project = this.chat.coding?.project?.value, output = this.output.value, session = M.sessionContext();
+      const route = conversation ? `/ui/coding/${encodeURIComponent(conversation)}/preview` : project ? `/ui/projects/${encodeURIComponent(project)}/preview` : '';
+      if (!route) { this.clear(); this.status.textContent = 'Choose a project to preview.'; return; }
+      this.pending = true;
+      try {
+        // The last stamp goes with the poll: a folder that did not change answers with that and nothing else, so no file is read or sent each second.
+        const known = this.conversation === route + output ? this.stamp : '';
+        const data = await M.api(route + '?output=' + encodeURIComponent(output) + (known ? '&known=' + encodeURIComponent(known) : ''));
+        if (epoch !== this.epoch || conversation !== this.chat.open || project !== this.chat.coding?.project?.value || output !== this.output.value || session !== M.sessionContext() || this.panel.hidden) return;
+        if (data.ok && data.unchanged && data.stamp === known) { this.status.textContent = 'Live'; return; }
+        if (data.ok && Array.isArray(data.folders)) {
+          const choices = new Set(['public', ...data.folders]);
+          this.output.replaceChildren(...[...choices].map(folder => {
+            const option = document.createElement('option'); option.value = folder;
+            option.textContent = folder === 'root' ? 'Project root' : folder.replace(/\/$/, '') + '/'; return option;
+          }));
+          this.output.value = output;
+        }
+        if (!data.ok || !data.html) { this.clear(); this.status.textContent = data.error || 'Waiting for index.html in this project.'; return; }
+        if (this.conversation !== route + output || this.revision !== data.revision) {
+          this.render(data); this.conversation = route + output; this.revision = data.revision; this.stamp = data.stamp || '';
+        }
+        this.status.textContent = 'Live';
+      } catch (error) { if (epoch === this.epoch) this.status.textContent = error.message || 'Preview unavailable.'; }
+      finally { if (epoch === this.epoch) this.pending = false; }
+    }
+  }
+  window.ChatPreview = ChatPreview;
+})();
+</script>

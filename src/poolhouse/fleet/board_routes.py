@@ -3,7 +3,9 @@
 import re
 from pathlib import Path
 
+from . import setup_context
 from .extension_routes import load
+from .html_preview import UNAVAILABLE, snapshot
 from .project_source import ProjectError
 from .projects import AppFolder, own_worktree
 from .session import parse_cookie
@@ -11,7 +13,7 @@ from .session import parse_cookie
 
 class BoardRoutes:
     def route(self) -> bool:
-        match = re.fullmatch(r"/ui/projects/([a-f0-9]{32})/(board/[a-z]+|tasks)", self.path)
+        match = re.fullmatch(r"/ui/projects/([a-f0-9]{32})/(board/[a-z]+|tasks|preview)", self.path)
         if match is None:
             return super().route()
         projects = getattr(self.ui, "projects", None)
@@ -41,6 +43,22 @@ class BoardRoutes:
                 folder = AppFolder(Path(project.root), own_worktree(Path(project.root)), joinable)
             except ProjectError as exc:
                 self.send(403, {"error": str(exc)})
+                return True
+            if match[2] == "preview":
+                if self.method != "GET":
+                    self.send(405, {"error": "GET required"})
+                    return True
+                context = setup_context.bind(self)
+                try:
+                    stamp = Path(project.root).stat()
+                    verified = projects.resolve_coding_project(match[1], current=context.current)
+                    result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), self.asked("output", "public"), self.asked("known"))
+                except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
+                    self.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
+                    return True
+                if context.current() is not True:
+                    raise PermissionError("Project access changed")
+                self.send(200, result, {"Cache-Control": "no-store"})
                 return True
             if match[2] == "tasks":
                 return load("tasks")(self, prefix=self.path, app=folder, project={"key": match[1], "name": project.name})
