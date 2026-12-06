@@ -188,13 +188,19 @@ def test_no_media_shape_makes_the_server_behind_the_relay_fetch_an_address(relay
     assert (canary.hits, status, fetching.posted()) == (0, 400, [])
 
 
-@pytest.mark.parametrize("route", ["/v1/embeddings", "/embeddings", "/apply-template", "/v1/chat/completions/input_tokens"])
+@pytest.mark.parametrize("route", ["/v1/embeddings", "/embeddings", "/apply-template"])
 def test_the_relays_other_routes_that_load_media_fetch_no_address_either(relayed, fetching, canary, route):
     part = {"type": "image_url", "image_url": {"url": canary.url}}
     body = {"input": [{"content": [part]}]} if "embeddings" in route else user(part)
     with pytest.raises(urllib.error.HTTPError) as refused:
         relayed.post(f"/infer{route}", body)
     assert (canary.hits, refused.value.code, fetching.posted()) == (0, 400, [])
+
+
+def test_a_route_the_relay_does_not_pass_on_is_refused_before_any_address_is_read(relayed, fetching, canary):
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        relayed.post("/infer/v1/chat/completions/input_tokens", user({"type": "image_url", "image_url": {"url": canary.url}}))
+    assert (canary.hits, refused.value.code, fetching.posted()) == (0, 403, [])
 
 
 @pytest.mark.parametrize("field", ["image", "video", "image_url", "audio"])
@@ -339,3 +345,71 @@ def test_the_relay_sends_on_the_body_it_read_and_passes_an_audio_form_as_it_came
     assert fetching.posted()[0].partition(b"\r\n\r\n")[2] == form
     assert raw_post(relayed, f"/infer{CHAT}", b'{"messages": []}', {**kind, "Content-Encoding": "gzip"}) == 200
     assert b"content-encoding" not in fetching.posted()[1].partition(b"\r\n\r\n")[0].lower()
+
+
+def png(width: int, height: int) -> bytes:
+    """The first bytes of a PNG that declares ``width`` by ``height``: a few dozen bytes, and nothing a decoder could read as a picture."""
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+
+
+def gif(width: int, height: int) -> bytes:
+    return b"GIF89a" + width.to_bytes(2, "little") + height.to_bytes(2, "little") + b"\x00\x00\x00"
+
+
+def bmp(width: int, height: int) -> bytes:
+    return b"BM" + bytes(16) + width.to_bytes(4, "little") + (-height).to_bytes(4, "little", signed=True) + bytes(20)
+
+
+def webp(width: int, height: int) -> bytes:
+    return b"RIFF" + bytes(4) + b"WEBPVP8X" + bytes(8) + (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+
+
+def jpeg(width: int, height: int, after: int = 0) -> bytes:
+    """A JPEG head whose size comes ``after`` bytes of metadata in."""
+    note = b"".join(b"\xff\xfe" + (size + 2).to_bytes(2, "big") + bytes(size) for size in [60000] * (after // 60000) + [after % 60000] if size)
+    return b"\xff\xd8" + note + b"\xff\xc0" + (17).to_bytes(2, "big") + b"\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes(10)
+
+
+def pictured(head: bytes) -> dict:
+    return user({"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(head).decode()}})
+
+
+PICTURES = {"png": png, "gif": gif, "bmp": bmp, "webp": webp, "jpeg": jpeg}
+
+
+@pytest.mark.parametrize("make", PICTURES.values(), ids=PICTURES)
+def test_a_picture_that_declares_more_pixels_than_the_bound_is_refused_whatever_it_weighs(make):
+    from poolhouse.media import inline
+
+    big = (65535, 65535) if make in (gif, jpeg) else (60000, 60000)
+    assert inline.PIXELS < big[0] * big[1]
+    with pytest.raises(inline.Refused, match="67 million pixels"):
+        inline.inline_bytes(pictured(make(*big)))
+    assert inline.inline_bytes(pictured(make(4000, 3000))) > 0   # an ordinary photograph goes through
+
+
+def test_a_picture_that_hides_its_size_behind_metadata_or_cannot_be_read_is_refused():
+    from poolhouse.media import inline
+
+    assert inline.inline_bytes(pictured(jpeg(1000, 1000, after=200_000))) > 0   # metadata is not a reason to refuse
+    for head in (jpeg(65535, 65535, after=200_000), jpeg(8, 8, after=inline.HEAD + 10), png(0, 0), png(1, 1)[:20]):
+        with pytest.raises(inline.Refused):
+            inline.inline_bytes(pictured(head))
+
+
+def test_a_bare_base64_picture_and_an_anthropic_source_are_held_to_the_same_bound():
+    from poolhouse.media import inline
+
+    text = base64.b64encode(png(60000, 60000)).decode()
+    source = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": text}}
+    bare = {"type": "input_image", "image_url": "data:image/png;base64," + text}
+    for part in (source, bare):
+        with pytest.raises(inline.Refused):
+            inline.inline_bytes(user(part))
+
+
+def test_the_relay_refuses_a_picture_that_would_decode_to_gigabytes_before_the_server_sees_it(relayed, fetching, canary):
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        relayed.post("/infer/v1/chat/completions", pictured(png(60000, 60000)))
+    assert b"67 million pixels" in refused.value.read()
+    assert (canary.hits, refused.value.code, fetching.posted()) == (0, 400, [])

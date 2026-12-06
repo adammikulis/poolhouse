@@ -3,6 +3,8 @@ chat of the web interface."""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import threading
@@ -38,6 +40,13 @@ LARGE = 1 << 18
 """A relayed body past this many bytes is read one at a time: reading JSON takes many times its size in memory. Chosen, with no measurement."""
 WAIT_SECONDS = 20.0
 """How long such a body waits to be read before the relay answers it 429. Chosen, with no measurement."""
+PIXELS = 1 << 26
+"""The most pixels (width times height, about 8192 by 8192) a picture may declare: a model server decodes it to memory, and a few kilobytes that
+declare more can take many gigabytes. Chosen, with no measurement."""
+HEAD = 1 << 20
+"""How many bytes of a picture are read to find the size it declares."""
+SIZE_REFUSAL = "A picture may have at most 67 million pixels (about 8192 by 8192), and its size must be readable from its first bytes."
+_JPEG_SIZED = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _READING = threading.BoundedSemaphore(1)
 
 
@@ -121,7 +130,70 @@ def _text(text: str, field: str, owner: str) -> int:
             raise Refused(REFUSAL)
     elif not (field == "data" and owner == "base64"):
         return 0
+    _sized(text)
     return len(text)
+
+
+def _sized(text: str) -> None:
+    """`Refused` when ``text`` (a `data:` URL or base64) is a picture that declares more than `PIXELS` pixels, or one whose size cannot be read."""
+    body = text.partition(",")[2] if text.startswith("data:") else text
+    chunk = "".join(body[: HEAD * 4 // 3 + 8].split())
+    try:
+        head = base64.b64decode(chunk[: len(chunk) // 4 * 4])
+    except (binascii.Error, ValueError):
+        return    # not base64: not a picture a server decodes
+    declared = _declared(head)
+    if declared is not None and (declared[0] * declared[1] > PIXELS or not declared[0] * declared[1]):
+        raise Refused(SIZE_REFUSAL)
+
+
+def _declared(head: bytes) -> tuple[int, int] | None:
+    """The (width, height) the first bytes ``head`` of a PNG, JPEG, GIF, BMP or WebP declare; None for any other bytes, and (0, 0) for one of these
+    whose size cannot be read."""
+    unreadable = (0, 0)
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) if len(head) >= 24 else unreadable
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return (int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")) if len(head) >= 10 else unreadable
+    if head.startswith(b"BM"):
+        return (abs(int.from_bytes(head[18:22], "little", signed=True)), abs(int.from_bytes(head[22:26], "little", signed=True))) if len(head) >= 26 else unreadable
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
+        return _webp(head)
+    if head.startswith(b"\xff\xd8"):
+        return _jpeg(head)
+    return None
+
+
+def _webp(head: bytes) -> tuple[int, int]:
+    kind = head[12:16]
+    if kind == b"VP8X" and len(head) >= 30:
+        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+    if kind == b"VP8L" and len(head) >= 25 and head[20] == 0x2F:
+        bits = int.from_bytes(head[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if kind == b"VP8 " and len(head) >= 30 and head[23:26] == b"\x9d\x01\x2a":
+        return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+    return 0, 0
+
+
+def _jpeg(head: bytes) -> tuple[int, int]:
+    at = 2
+    while at + 4 <= len(head):
+        if head[at] != 0xFF:
+            return 0, 0
+        marker = head[at + 1]
+        if marker == 0xFF:
+            at += 1
+        elif marker in _JPEG_SIZED:
+            return (int.from_bytes(head[at + 7:at + 9], "big"), int.from_bytes(head[at + 5:at + 7], "big")) if at + 9 <= len(head) else (0, 0)
+        elif marker == 0x01 or 0xD0 <= marker <= 0xD8:
+            at += 2
+        else:
+            length = int.from_bytes(head[at + 2:at + 4], "big")
+            if length < 2:
+                return 0, 0
+            at += 2 + length
+    return 0, 0
 
 
 def relayed(body: bytes, path: str, content_type: str) -> bytes:

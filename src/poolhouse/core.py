@@ -26,7 +26,7 @@ from poolhouse import errors, lazy, serverkeys
 from poolhouse.client.health import reported_models
 from poolhouse.hub import local, room
 from poolhouse.ownership import lease_file
-from poolhouse.serve import admission, grant, ledger, stopping
+from poolhouse.serve import admission, grant, ledger, projector, stopping
 from poolhouse.serve.backend import Lease, LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.binary import require_binary
 from poolhouse.serve.children import Children
@@ -70,7 +70,15 @@ def resolve(model: str | Path) -> Path:
 
 
 def _spec(model: str | Path, context: int, port: int, options: dict[str, Any]) -> ServerSpec:
-    return ServerSpec(model=str(resolve(model)), port=port, context=int(context), **options)
+    """The spec of a `serve` or `fit` call. A projector asked for as ``auto`` or ``none`` is answered here, before the memory is admitted: the
+    word is never left for the server to open as a file. A call that names none gets none, as before: only a lease picks one by default."""
+    made = ServerSpec(model=str(resolve(model)), port=port, context=int(context), **options)
+    if str(made.mmproj or "").lower() not in (projector.AUTO, projector.NONE):
+        return made
+    seen = projector.chosen(made)
+    if seen.note:
+        logger.warning(seen.note)
+    return seen.spec
 
 
 def fit(model: str | Path, context: int = 0, *, policy: Policy | None = None, **spec: Any) -> Report:

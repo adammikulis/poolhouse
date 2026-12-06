@@ -287,6 +287,18 @@ def test_a_server_up_without_the_projector_says_how_it_differs(cache):
                                                      adopted=False)
 
 
+def test_serve_answers_a_projector_asked_for_as_auto_or_none_before_the_memory_is_admitted(cache):
+    from poolhouse import core
+
+    model, shipped = seeing(cache)
+    plain = core._spec(model, 4096, 0, {})
+    auto = core._spec(model, 4096, 0, {"mmproj": "auto"})
+    assert plain.mmproj is None and auto.mmproj == str(shipped)
+    assert admission.estimate_bytes(auto) - admission.estimate_bytes(plain) >= shipped.stat().st_size
+    declined = core._spec(model, 4096, 0, {"mmproj": "none"})
+    assert declined.mmproj is None and declined.vision is False
+
+
 def test_a_pull_brings_the_projector_of_the_same_commit_that_belongs_to_the_model(cache, monkeypatch):
     held = {"Seeing-Q4_K_M.gguf": gguf(41), "mmproj-F16.gguf": gguf(12)}
     other = {"Alpha-7B-Q4_K_M.gguf": gguf(43), "mmproj-Beta-VL-7B-F16.gguf": gguf(14)}
