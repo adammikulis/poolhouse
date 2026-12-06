@@ -34,6 +34,10 @@ PIPELINE = ("net/",)
 ALLOWED: dict[str, str] = {
     "http.py": "the client for model servers on this machine and network; urllib lives here",
     "httpguard.py": "the guarded connection the pipeline is built on",
+    "branches.py": "the checkout's own `origin`, the repository the person develops: it deletes one landed branch at the sha it recorded "
+                   "(`--force-with-lease`); the remote is a constant of the module and no URL reaches it from a caller",
+    "tidy.py": "the checkout's own `origin`: `fetch --prune` and `ls-remote --heads` to see which branches landed; nothing fetched is "
+               "read as content, and no URL reaches it from a caller",
     "build_update.py": "its one hand-run git fetch is from an origin that is a directory on this machine "
                        "(Path(url).is_dir()); every other origin goes through fleet/updates.check_remote "
                        "and its git_in, which runs net/git and its host policy",
@@ -44,6 +48,9 @@ ALLOWED: dict[str, str] = {
     "fleet/project_client.py": "sealed project source from a LAN member; exact redirects and require_local_url at every request",
     "fleet/wsl_network.py": "WSL LAN bridge; require_local before each TCP connection and restricted discovery destinations",
     "fleet/api.py": "proxies an inference call to a fleet member",
+    "fleet/infer_proxy.py": "relays /infer/* to the model server on this machine's own 127.0.0.1 port (the one `Serving.port_for` names), "
+                            "through poolhouse.http's guarded opener with a destination check that refuses every other address and "
+                            "any redirect; urllib.request is imported only to build that request",
     "fleet/remote.py": "calls a fleet member",
     "fleet/chat.py": "chat with a fleet member",
     "fleet/launch.py": "the local daemon's health",
@@ -66,6 +73,14 @@ ALLOWED: dict[str, str] = {
     "serve/slotdump.py": "slot save and restore on a model server this machine started",
     "serve/llamacpp_smoke.py": "health, chat and slot checks on the model server a smoke test started",
     "serve/slots_cli.py": "a model server's slots, addressed by local port",
+    "serve/strata/backend.py": "asks the Strata server this machine just started what it loaded, at the loopback address its launch returned",
+    "serve/strata/proof.py": "the proof's checks of the Strata server it started, at the loopback address its launch returned",
+    "guest/gateway.py": "relays a guest's request to the private model server this machine leased for that guest (the address its lease "
+                        "returned), never to the guest's own address; the guest's side is guest/local.py",
+    "guest/joining.py": "the one request that joins two computers: one private or tailnet IP (guest/wire.private_address refuses a name, "
+                        "an unspecified address and a public one) and the certificate held to the code's fingerprint before anything is sent",
+    "guest/local.py": "a guest's request to its host: one private or tailnet IP (guest/wire.private_address) and only the certificate "
+                      "pinned at joining is accepted",
     "serve/unmanaged.py": "the props of a model server found listening on this machine",
     "fleet/onboard/transfer.py": "files from members; a public address is refused at every "
                                  "connection and TLS is pinned to the member's certificate "
