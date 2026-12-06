@@ -101,6 +101,66 @@ Out of scope: a device that holds the pool key and behaves within limits. The se
 model already treats key holders as fully trusted; sentinel can contain a device once its
 behaviour shows, and can drop its key from this device, but a stolen key is a rotation matter.
 
+### Work a pool member sends to run here
+
+Test shards, member jobs and Studio device executions are watched (`fleet/member_watch.py`, detectors in
+`sentinel/member_work.py`). Watching never refuses, delays, asks or stops anything: a member uses the pool as before, and a
+watch that fails leaves the work as it was. Every entry from a path that does the work is a boundary that cannot raise (a thread
+that cannot be started included), a failure is said once, the shard's result is written before the watch looks at the output, and
+nothing waits for a look that has not finished: it is counted as `unfinished` in `work.ended`.
+
+What is recorded: who sent it and what it asked to run (`work.received` here, `fleet.work` in the activity log), each command
+line seen running (activity log, up to 60 for a piece of work), and how it ended (`work.ended`, with the number of findings and
+of files too large to read). No command or line of code is stored as it was sent, and a word is masked unless it is one of the few that are kept: a program from
+a short list of names (`curl`, `rm`, `launchctl`, `git` and the like), what the detectors name that a program is told to do right after
+it (`launchctl load`), a flag, a path that begins with the home, `/`, `./`, `../` or a drive, and the scheme and host of a URL. Everything
+else is `<redacted>`: quoted texts, the value of an assignment (and a name that is not an upper-case variable name), what follows a
+flag, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`, any other word (a relative name such as
+`a/b` or `x.ext` included, since a secret looks like one), numbers, and any run of 16 or more hexadecimal digits or encoded-looking
+characters, in a path as well. It does not look values up in a list of secrets, since a secret has no shape; what it loses is the
+detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`scripts/test` with the tier and
+file names this device checked) is shown as it is. A device's name is shown as the pool knows it, with control and bidirectional characters
+taken out, and the first eight digits of its fingerprint. File names a sender chose are written with control and bidirectional
+characters visible. The code that arrived is read within a budget of lines and of time (`MOST_LINES`, `MOST_SECONDS`), every pattern
+that reads a line is bounded, and an archive that inflates past what a shard may carry is not read; what was left unread is counted.
+At most five findings of a kind are raised from the code that arrived and five more from what the run did.
+
+The `fleet.work` activity records need this process to use the keystore. A shard's executor that was started from a source
+checkout cannot (`real_machine`), and then only the sentinel's own events (`work.received`, the findings, `work.ended`, in
+`poolhouse-security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
+not been shown on a live device.
+
+| Finding | Looked for | Acts |
+|---|---|---|
+| `work.reads_credentials` | credential files, keys and keychains, by command, code or open file | never |
+| `work.reads_state` | this device's Poolhouse state, outside the run's own folders | never |
+| `work.destroys_files` | deleting or erasing outside the run's own and temporary folders | never |
+| `work.persists` | login items, launch agents, cron, scheduled tasks, shell start files, SSH authorized keys | never |
+| `work.sends_data` | an upload command or code aimed at an outside host; a connection to a public address | never |
+| `work.kills_processes` | `pkill`, `killall`, `kill` of a process the run did not start, and their like | never |
+| `work.touched_decoy` | a decoy file read, changed or removed while the work ran | never |
+| `honey.token_seen`, `honey.path_named` | a decoy's value in sent code or output; its path in code, a command or an open file | as every decoy finding: `guarded` and `enforce` hold the member's record |
+
+A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse-security review` with the command that
+raised it, counted in the status chip, and logged. No check refuses a request by such a record, so nothing is refused, even
+when a decoy finding holds it: taking no more of a device's work stays the owner's choice
+(`python -m poolhouse.testfarm.consent deny DEVICE`, or putting it out of the pool).
+
+What this cannot see. It observes; it is not a sandbox, and a sender who tries will get past it.
+
+- The reading of code is pattern matching on the lines this device's own checkout does not have, in files that look like code
+  (at most 1 MiB each, 32 MiB in all). A built or encoded string, a compiled program, a data file that is later executed, a
+  dependency installed during the run, or a name the patterns do not know is not seen.
+- At run time the processes below the run are sampled, every half second at first and every two seconds after a minute: command
+  lines, files held open and network connections at that instant. What starts and ends, opens or connects between two samples is
+  missed, and so is work inside one process (a Python program that reads a file and closes it, `os.kill`, `shutil.rmtree`),
+  a process that left the tree, and the content of anything sent.
+- Decoy reads rest on the file's access time, which many filesystems update late or never; a decoy changed by something else
+  during a run is reported against that run.
+- A test run executes as this account. It can end or tamper with the process watching it; the code reading and the received
+  record are made as it starts, and the logs are hash chained, so an edit of them shows.
+- False alarms are expected, above all for a project whose own tests name these things (this repository's do).
+
 ### d. Compromised servers and processes
 
 | Signal | Class | False-positive cost |

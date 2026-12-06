@@ -18,7 +18,7 @@ from pathlib import Path
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
-from . import shard_box, shard_limits, shard_result, shard_tree
+from . import member_watch, shard_box, shard_limits, shard_result, shard_tree
 
 CUT_S = 2.0
 """How long to wait for the output of a run that has ended, whether it ended itself, ran out of time or was cancelled: what an ended process
@@ -110,6 +110,8 @@ class Limit:
     cancel: threading.Event = field(default_factory=threading.Event)
     caps: shard_limits.Caps = field(default_factory=shard_limits.Caps)
     scratch: Path | None = None
+    started: Callable[[int], object] | None = None
+    """Told the runner's process id once it runs, never before (`member_watch` samples what is below it)."""
 
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
@@ -118,6 +120,8 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
     with log.open("wb") as out:
         proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      stdin=subprocess.DEVNULL)
+        if limit.started:
+            limit.started(proc.pid)
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded, stop), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
@@ -157,28 +161,34 @@ def run_shard(shard: dict, data: bytes, folder: Path,
     """Run ``shard`` in a scratch checkout and write ``result.json`` in ``folder``.
 
     The checkout and home are in a temporary folder outside the node's state. The macOS fence limits what a test may access;
-    other platforms execute the invited member's code as this device's user. Results are read as regular files.
+    other platforms execute the invited member's code as this device's user. Results are read as regular files. `member_watch` looks on
+    and changes nothing: it is told the scratch folders (they are outside ``folder``), the runner's process once it exists, and, once the
+    result is written, the output as text read before the output file is deleted.
     """
     scratch = Path(tempfile.mkdtemp(prefix="poolhouse-shard-"))
+    watch = member_watch.shard(folder, shard, data, run=[scratch])
     log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()
-    box, junit = None, scratch / "junit.xml"
+    box, junit, output = None, scratch / "junit.xml", ""
     try:
         box = shard_box.open_box(scratch)
         root = box.root if box else scratch
+        watch.own(root)  # the fence's real path of the scratch folder, which may be spelled another way
         tree, junit = root / "tree", root / "junit.xml"
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch))
+                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
+        output = member_watch.tail(log)  # before the file goes: the decoy check reads what the run printed
         if box:
             box.close()
         shutil.rmtree(scratch, ignore_errors=True)
         log.unlink(missing_ok=True)
     (folder / RESULT).write_text(json.dumps(result))
+    watch.ended(output)
     return result

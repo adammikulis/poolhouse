@@ -21,7 +21,7 @@ use tempfile::TempDir;
 
 const STUB: &str = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then echo "${STUB_VERSION:-3.13}"; exit 0; fi
-if [ "$1" = "-E" ] && [ "$2" = "-c" ]; then [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
+if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
 dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
@@ -348,6 +348,8 @@ fn a_shard_runs_under_a_lease_with_a_clean_environment_and_its_result_comes_back
     let done = rig.wait_for(&i, "done");
     assert_eq!(done["result"]["exit"], 0);
     assert_eq!(done["result"]["seen"], "unsetunset", "no agent marker and no PYTHONPATH reached the run");
+    let sender: Value = serde_json::from_slice(&std::fs::read(job_dir(&rig, &i).join("sender.json")).expect("the run is told who sent it")).unwrap();
+    assert_eq!(sender["fingerprint"], rig.a.fp(), "the sender is the certificate it showed: {sender}");
     eventually("the lease is given back", 20, || rig.b.ok("lease_list", "demo", &rig.b.token, json!({}))["leases"].as_array().unwrap().is_empty());
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
     let events: Vec<&str> = trail.iter().filter_map(|e| e.fields.get("event").and_then(Value::as_str)).collect();

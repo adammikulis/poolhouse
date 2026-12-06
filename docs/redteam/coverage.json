@@ -1,7 +1,7 @@
 {
- "surfaces": 932,
+ "surfaces": 934,
  "by_status": {
-  "covered": 607,
+  "covered": 609,
   "partial": 177,
   "uncovered": 51,
   "n/a": 97,
@@ -33,7 +33,7 @@
    "covered": 1,
    "partial": 0,
    "uncovered": 0,
-   "n/a": 6,
+   "n/a": 7,
    "unmapped": 0
   },
   "egress": {
@@ -58,7 +58,7 @@
    "unmapped": 0
   },
   "keystore": {
-   "covered": 5,
+   "covered": 6,
    "partial": 0,
    "uncovered": 0,
    "n/a": 0,
@@ -86,10 +86,10 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 123,
+   "covered": 124,
    "partial": 45,
    "uncovered": 0,
-   "n/a": 2,
+   "n/a": 1,
    "unmapped": 0
   },
   "slash-command": {
@@ -1326,6 +1326,16 @@
    "id": "desktop:protectedwrites.py:<module>",
    "kind": "desktop",
    "source": "protectedwrites.py:<module>",
+   "trust": "names of members, sessions, files",
+   "attacker": "attacker text reaches a dialog, notification or shell command",
+   "status": "n/a",
+   "tests": [],
+   "note": "fixed scripts that read the battery, focus or login item; no text from outside"
+  },
+  {
+   "id": "desktop:sentinel/member_work.py:<module>",
+   "kind": "desktop",
+   "source": "sentinel/member_work.py:<module>",
    "trust": "names of members, sessions, files",
    "attacker": "attacker text reaches a dialog, notification or shell command",
    "status": "n/a",
@@ -4837,6 +4847,21 @@
     "tests/test_no_real_keychain.py"
    ],
    "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+  },
+  {
+   "id": "keystore:sentinel/member_work.py:<module>",
+   "kind": "keystore",
+   "source": "sentinel/member_work.py:<module>",
+   "trust": "the process environment and the files on disk",
+   "attacker": "a failure path leaks, downgrades or overwrites a secret",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+    "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+    "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+    "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"
+   ],
+   "note": "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
   },
   {
    "id": "listener:board/service_binding.py:Keeper.check",
@@ -8536,9 +8561,13 @@
    "source": "fleet/html_preview.py:handle_starttag",
    "trust": "network member or local browser",
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "n/a",
-   "tests": [],
-   "note": "the parser only collects the relative asset names of a page the project owns; reading them is the snapshot's, which refuses a link, a junction and a hardlink out of the workspace (the tests beside it); no red-team test attacks the parser's own input yet"
+   "status": "covered",
+   "tests": [
+    "tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
+    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+    "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"
+   ],
+   "note": "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",

@@ -1693,6 +1693,16 @@ tests = ["tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_c
 note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]
+match = ["keystore:sentinel/member_work.py:<module>"]
+status = "covered"
+count = 1
+tests = ["tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+         "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+         "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+         "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"]
+note = "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
+
+[[group]]
 match = ["keystore:installed.py:<module>"]
 status = "covered"
 count = 1
@@ -1880,5 +1890,8 @@ note = "The shared UI-header boundary and prejoin discovery boundary are attacke
 
 [[group]]
 match = ["route:fleet/html_preview.py:handle_starttag"]
-status = "n/a"
-note = "the parser only collects the relative asset names of a page the project owns; reading them is the snapshot's, which refuses a link, a junction and a hardlink out of the workspace (the tests beside it); no red-team test attacks the parser's own input yet"
+status = "covered"
+tests = ["tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
+         "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+         "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"]
+note = "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"
