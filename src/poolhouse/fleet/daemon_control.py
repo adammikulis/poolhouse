@@ -324,7 +324,7 @@ def protected(method, control):
 
 def in_the_way(runtime):
     """Why the daemon cannot be replaced now, as a call that answers "" when nothing is running: a job running or queued, setup or a
-    download, a benchmark measuring, or a model answering a request. A model server loaded and idle is no work of the daemon's: it is its
+    download, a benchmark measuring, or a model server that is busy or does not answer its /slots probe. A model server loaded and idle is no work of the daemon's: it is its
     own process, and a job-preserving replacement leaves it running."""
     def models_busy():
         try:
@@ -349,7 +349,7 @@ def in_the_way(runtime):
     return partial(updates.in_the_way,
                    jobs=lambda: runtime.background_busy() or bool(runtime.runner.status()['queued']),
                    measuring=lambda: bool(runtime.bench_host.measuring()),
-                   leases=models_busy, models='a model is answering a request')
+                   leases=models_busy, models="a model server is busy or did not answer its /slots probe")
 
 
 def create(runtime):

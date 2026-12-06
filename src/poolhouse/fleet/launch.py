@@ -191,12 +191,12 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
     """Ask the running daemon to stop and put another in its place. On Windows the daemon is the WSL one: its exit is waited for and
     None comes back, for the caller to start it. Elsewhere the successor is started and proved here (`handover`), so the exit status
     says whether a daemon answers."""
-    previous = None
+    previous = launch_of(_root(rest), known.port)
+    service = unit_for(known.port, _root(rest), previous)  # before the daemon is told to stop: a refusal then leaves nothing half done
     try:
         if sys.platform == "win32":
             replace_running(rest, known.port, running, expected, restart="preserve")
         else:
-            previous = launch_of(_root(rest), known.port)
             answer = request_replacement(_root(rest), known.port, running, expected, restart="preserve")
             if isinstance(answer, dict) and answer.get("preserved"):
                 say(f"Restart preserves jobs: {answer['preserved']}")
@@ -205,7 +205,6 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
         return 1
     while not _wait_for_exit(known.port):
         say("The previous daemon was told to stop and is still exiting; waiting for it.")
-    service = unit_for(known.port, _root(rest))
     if sys.platform == "win32":
         return _handed_back(service, known.port)
     code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release, service)

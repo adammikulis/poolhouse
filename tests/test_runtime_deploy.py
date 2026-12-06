@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from dataclasses import replace
@@ -335,11 +336,16 @@ def test_the_daemon_follows_the_selected_runtime_only_when_idle(world, monkeypat
     monkeypatch.setattr(updates, "_installed_commit", lambda: "b" * 40)
     restarts, idle = [], []
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(updates.selected_commit()) or "restarted")
-    thread = updates.follow_runtime(in_the_way=lambda: '' if idle else 'a job is running', schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0))
+    stop = threading.Event()
+    updates.follow_runtime(in_the_way=lambda: '' if idle else 'a job is running',
+                           schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, retry_after_s=60), stop=stop)
     time.sleep(0.4)
     assert restarts == []
     idle.append(True)
-    thread.join(timeout=10)
+    deadline = time.monotonic() + 10
+    while not restarts and time.monotonic() < deadline:
+        time.sleep(0.02)
+    stop.set()
     assert restarts == [head]
 
 

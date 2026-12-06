@@ -72,6 +72,12 @@ class Backend:
             return ["launchctl", "print", f"{self._domain()}/{label}"]
         return ["schtasks", "/Query", "/TN", label]
 
+    def unit_state(self, label: str) -> list[str]:
+        """The command whose output says whether the loaded unit ``label`` has a process now (macOS and Windows)."""
+        if self.platform == "darwin":
+            return self.unit_probe(label)
+        return ["schtasks", "/Query", "/TN", label, "/V", "/FO", "CSV", "/NH"]
+
     def unit_start(self, label: str) -> list[str]:
         """The command that starts the loaded unit ``label`` now; the service manager leaves one that is running as it is."""
         if self.platform == "darwin":

@@ -566,12 +566,14 @@ class UpdateSchedule:
     interval: float = EVERY_S
     first_after_s: float = 30.0
     rounds: int = 0
+    retry_after_s: float = 0.0
+    """How long a process that started its own replacement and is still here waits before it looks again; 0 is one ``interval``."""
 
 
 _DEFAULT_RUNTIME = UpdateRuntime()
 _TRACK_SCHEDULE = UpdateSchedule()
 _RELEASE_SCHEDULE = UpdateSchedule(interval=24 * 3600, first_after_s=300.0)
-_FOLLOW_SCHEDULE = UpdateSchedule(interval=60.0, first_after_s=60.0)
+_FOLLOW_SCHEDULE = UpdateSchedule(interval=60.0, first_after_s=60.0, retry_after_s=300.0)
 
 
 def _same(a: str, b: str) -> bool:
@@ -755,22 +757,25 @@ def _following(chosen: str, behind: bool, why: str) -> str:
 
 
 def follow_runtime(*, in_the_way: Callable[[], str], schedule: UpdateSchedule = _FOLLOW_SCHEDULE,
-                   admission: Callable[..., contextlib.AbstractContextManager[Any]] = contextlib.nullcontext
-                   ) -> threading.Thread | None:
+                   admission: Callable[..., contextlib.AbstractContextManager[Any]] = contextlib.nullcontext,
+                   stop: threading.Event | None = None) -> threading.Thread | None:
     """Restart this process onto the selected runtime when it is behind it and nothing is running, and say where it stands.
 
     ``in_the_way`` is why the process cannot be replaced now, or "" (`in_the_way`); a process that waits says what for in
-    ``following`` (`state`), and moves on the first look that finds nothing in the way, with no one asked. Returns None when
+    ``following`` (`state`), and moves on the first look that finds nothing in the way, with no one asked. The loop ends with
+    ``stop`` being set (a test's end; a process has no other), with ``schedule.rounds``, or with the process. Returns None when
     no runtime is selected.
     """
     if not selected_commit():
         return None
+    halt = stop or threading.Event()
 
     def loop() -> None:
-        time.sleep(schedule.first_after_s)
+        halt.wait(schedule.first_after_s)
         seen = 0
-        while not schedule.rounds or seen < schedule.rounds:
+        while not halt.is_set() and (not schedule.rounds or seen < schedule.rounds):
             seen += 1
+            started = False
             try:
                 chosen = selected_commit()
                 behind = bool(chosen) and not _same(chosen, _installed_commit())
@@ -784,13 +789,14 @@ def follow_runtime(*, in_the_way: Callable[[], str], schedule: UpdateSchedule = 
                     with admission(current):
                         if current():
                             note(commit=chosen)
-                            if restart_after_update():
-                                return
+                            started = bool(restart_after_update())
             except Busy:
                 pass
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 note(checked_at=time.time(), error=str(exc))
-            time.sleep(schedule.interval)
+            # A replacement that was started ends this process; one that is refused (work began in the gap) leaves it here, so it looks
+            # again once the replacement has had its time, and says again what it waits for.
+            halt.wait(max(schedule.retry_after_s, schedule.interval) if started else schedule.interval)
 
     thread = threading.Thread(target=loop, daemon=True, name="follow-runtime")
     thread.start()

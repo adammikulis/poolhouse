@@ -46,6 +46,22 @@ def slots():
     server.server_close()
 
 
+@pytest.fixture
+def stop():
+    """The end of a follow loop: set when the test is over, so a loop does not go on calling what a later test has replaced."""
+    halt = threading.Event()
+    yield halt
+    halt.set()
+
+
+def until(predicate, seconds=5.0):
+    """Wait for ``predicate``; the follow loop is a thread that goes on looking, so a test cannot join it."""
+    deadline = time.monotonic() + seconds
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return predicate()
+
+
 def a_host(tmp_path, port, *, busy=False, queued=0):
     """A bare host with one model server loaded and every other kind of work absent."""
     served = SimpleNamespace(port=port)
@@ -84,7 +100,7 @@ def test_a_model_that_is_loaded_but_idle_does_not_hold_the_host_back(tmp_path, m
     gate = captured_follow(monkeypatch, host)["in_the_way"]
     assert gate() == "", "a model server is its own process: the job-preserving restart leaves it running"
     PlumbingOnlySlots.busy = True
-    assert gate() != "", "a model answering a request is in the way"
+    assert "/slots" in gate(), "a model server that is busy, or does not answer its probe, is in the way and is named so"
 
 
 def test_a_running_job_holds_the_host_back_and_is_named(tmp_path, monkeypatch, slots):
@@ -105,19 +121,17 @@ def test_the_host_follows_under_its_own_install_lock_and_no_model_drain(tmp_path
         pass
 
 
-def test_the_loop_says_why_it_waits_and_moves_at_once_when_nothing_is_running(tmp_path, monkeypatch):
+def test_the_loop_says_why_it_waits_and_moves_at_once_when_nothing_is_running(tmp_path, monkeypatch, stop):
     selected, restarts, why = [NEW], [], ["a job is running"]
     monkeypatch.setattr(updates, "selected_commit", lambda: selected[0])
     monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(selected[0]) or "launcher")
-    thread = updates.follow_runtime(in_the_way=lambda: why[0], schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0))
-    deadline = time.monotonic() + 5
-    while "a job is running" not in updates.state()["following"] and time.monotonic() < deadline:
-        time.sleep(0.02)
+    updates.follow_runtime(in_the_way=lambda: why[0], schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, retry_after_s=60), stop=stop)
+    assert until(lambda: "a job is running" in updates.state()["following"])
     waiting = updates.state()["following"]
     assert NEW[:7] in waiting and "a job is running" in waiting and not restarts
     why[0] = ""
-    thread.join(10)
+    assert until(lambda: restarts)
     assert restarts == [NEW] and NEW[:7] in updates.state()["following"]
     assert "a job is running" not in updates.state()["following"]
 
@@ -151,7 +165,7 @@ def test_a_port_no_host_of_this_state_root_holds_is_not_asked(tmp_path):
     assert "not running" in line and "8770" in line
 
 
-def test_a_new_commit_selected_while_a_job_is_running_waits_for_the_job_then_moves(tmp_path, monkeypatch, slots):
+def test_a_new_commit_selected_while_a_job_is_running_waits_for_the_job_then_moves(tmp_path, monkeypatch, slots, stop):
     """The real gate of a host with a job running, through the real loop: nothing restarts until the job ends, and the host says why."""
     host = a_host(tmp_path, slots, busy=True)
     gate = captured_follow(monkeypatch, host)["in_the_way"]
@@ -160,12 +174,37 @@ def test_a_new_commit_selected_while_a_job_is_running_waits_for_the_job_then_mov
     monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
     monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
-    thread = updates.follow_runtime(in_the_way=gate, schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0))
-    deadline = time.monotonic() + 5
-    while "a job is running" not in updates.state()["following"] and time.monotonic() < deadline:
-        time.sleep(0.02)
+    updates.follow_runtime(in_the_way=gate, schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, retry_after_s=60), stop=stop)
+    assert until(lambda: "a job is running" in updates.state()["following"])
     time.sleep(0.3)
     assert restarts == [] and f"moves to {NEW[:7]} when nothing is running: a job is running" == updates.state()["following"]
     host.runner = SimpleNamespace(status=lambda: {"busy": False, "queued": 0})
-    thread.join(10)
+    assert until(lambda: restarts)
     assert restarts == [NEW] and updates.state()["following"] == f"moving to {NEW[:7]}"
+
+
+def test_a_restart_that_is_refused_leaves_the_host_looking_and_saying_what_it_waits_for(monkeypatch, stop):
+    """The detached launcher can be refused (setup, a download or a benchmark began in the gap), and then this process is still here:
+    the loop goes on, and `following` does not stay at "moving" for good."""
+    restarts, why = [], [""]
+    monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
+    thread = updates.follow_runtime(in_the_way=lambda: why[0], schedule=updates.UpdateSchedule(interval=0.02, first_after_s=0, retry_after_s=0.2), stop=stop)
+    assert until(lambda: restarts)
+    why[0] = "a benchmark is measuring"
+    assert until(lambda: "a benchmark is measuring" in updates.state()["following"]), "it still says what it waits for"
+    assert thread.is_alive() and len(restarts) == 1, "and it does not start a second replacement while the first is being proved"
+    why[0] = ""
+    assert until(lambda: len(restarts) == 2), "once the work is gone it asks again"
+
+
+def test_a_restart_that_started_is_not_asked_again_while_it_is_being_proved(monkeypatch, stop):
+    restarts = []
+    monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
+    updates.follow_runtime(in_the_way=lambda: "", schedule=updates.UpdateSchedule(interval=0.02, first_after_s=0, retry_after_s=60), stop=stop)
+    assert until(lambda: restarts)
+    time.sleep(0.3)
+    assert restarts == [NEW]
