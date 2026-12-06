@@ -87,3 +87,58 @@ def test_retired_bridge_is_removed_and_restored_if_publication_fails(tmp_path):
     assert not target.exists()
     runtime_bridges.restore(previous, expected)
     assert target.read_bytes() == original
+
+
+def _older_template(target, module, function, chosen):
+    """A launcher an earlier template wrote: the same command, a body no current template reproduces byte for byte."""
+    runtime.write_launcher(target, module, function, chosen, follow_selection=True)
+    body = target.read_bytes()
+    assert b"< 60" in body
+    target.write_bytes(body.replace(b"< 60", b"< 30"))
+    target.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+def test_a_launcher_of_a_command_removed_long_ago_is_retired_whatever_template_wrote_it(versions):
+    """`poolhouse-bench` stayed in the installed bin folder for weeks after the wheel stopped holding the bench: it was
+    written by an earlier template and named by no runtime still current, so only the previous runtime's own body was ever
+    retired, and the command died with `No module named 'poolhouse.bench'`."""
+    directory, target, old, new = versions
+    ancient = directory / "poolhouse-bench"
+    _older_template(ancient, "poolhouse.bench.run", "main", old)
+    assert runtime_launchers.managed_target(ancient) == "poolhouse.bench.run:main"
+    runtime_launchers.install(directory, new)
+    assert not ancient.exists()
+    assert not target.exists()
+    assert (directory / "poolhouse-agent").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+def test_a_file_that_only_mentions_a_launcher_is_not_one(versions):
+    directory, _target, _old, new = versions
+    for name, body in (("poolhouse-bench", b"#!/bin/sh\necho no usable poolhouse runtime\n"),
+                       ("poolhouse-world", b"#!/usr/bin/env -S python3 -I -S\nprint('mine')\n")):
+        (directory / name).write_bytes(body)
+        (directory / name).chmod(0o700)
+    runtime_launchers.install(directory, new)
+    assert (directory / "poolhouse-bench").read_bytes().startswith(b"#!/bin/sh")
+    assert (directory / "poolhouse-world").read_bytes().endswith(b"print('mine')\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="shared shell command bridges are POSIX only")
+def test_the_bridge_of_a_long_retired_command_is_planned_for_removal(versions, monkeypatch, tmp_path):
+    directory, _target, old, _new = versions
+    ancient = directory / "poolhouse-bench"
+    _older_template(ancient, "poolhouse.bench.run", "main", old)
+    bridges = tmp_path / ".local" / "bin"
+    bridges.mkdir(parents=True)
+    bridge = bridges / "poolhouse-bench"
+    bridge.write_bytes(runtime_bridges._body(ancient))
+    bridge.chmod(0o700)
+    monkeypatch.setattr(runtime_launchers, "directory", lambda: directory)
+    monkeypatch.setattr(runtime_bridges, "declared", lambda checkout, commit: {"poolhouse-agent": "poolhouse.agent_tasks:main"})
+    monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "deep" / "runtimes" / "x")
+    monkeypatch.setattr(runtime_bridges.home, "account_roots", lambda: [tmp_path / "deep"])
+    monkeypatch.setattr(runtime, "confine_tests", lambda path: None)
+    expected = runtime_bridges.planned(tmp_path, "c" * 40, directory)
+    assert bridge in expected and expected[bridge] is None

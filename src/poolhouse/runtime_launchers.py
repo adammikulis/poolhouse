@@ -55,11 +55,46 @@ def entrypoints(chosen: runtime.Runtime) -> dict[str, str]:
     return validate_entries(entries)
 
 
-def retired_entries(entries: dict[str, str]) -> tuple[runtime.Runtime | None, dict[str, str]]:
-    """Commands removed since the previous verified selection; names alone never authorize deleting a file."""
+_LAUNCHER_HEAD = b"#!/usr/bin/env -S python3 -I -S\n"
+_LAUNCHER_REFUSAL = b"no usable poolhouse runtime; recovery started if a source checkout is recorded"
+_LAUNCHER_TAIL = re.compile(
+    rb"os\.execve\(python, \[python, '-I', \*\[(?:'-m', '(?P<module>poolhouse(?:\.[a-z_][a-z0-9_]*)*)'"
+    rb"|'-c', \"import sys;sys\.argv\[0\]='[a-z0-9-]+';from (?P<target>poolhouse(?:\.[a-z_][a-z0-9_]*)+) import "
+    rb"(?P<function>[a-z_][a-z0-9_]*);sys\.exit\((?P=function)\(\)\)\")\], \*sys\.argv\[1:\]\], env\)\n?\Z")
+
+
+def managed_target(path: Path) -> str | None:
+    """The `module:function` a Poolhouse launcher file runs, whichever template wrote it; None for any other file."""
+    try:
+        owned(path)
+        with path.open("rb") as stream:
+            body = stream.read(65537)
+    except OSError:
+        return None
+    if len(body) > 65536 or not body.startswith(_LAUNCHER_HEAD) or _LAUNCHER_REFUSAL not in body:
+        return None
+    found = _LAUNCHER_TAIL.search(body[-1024:])
+    if found is None:
+        return None
+    module, target, function = (found[name].decode() if found[name] else "" for name in ("module", "target", "function"))
+    return f"{target}:{function}" if target else f"{module}:"
+
+
+def retired_entries(entries: dict[str, str], directory: Path | None = None) -> tuple[runtime.Runtime | None, dict[str, str]]:
+    """Commands this build no longer declares: every Poolhouse launcher in `directory`, however long ago it was written
+    (a command dropped two builds back, or by an earlier launcher template, stays in the folder otherwise and dies with
+    `No module named ...`), and the previous runtime's own executables on Windows. Names alone never authorize deleting a file."""
     previous = runtime.available()
-    old = entrypoints(previous) if previous is not None else {}
-    return previous, {name: value for name, value in old.items() if name not in entries}
+    retired: dict[str, str] = {}
+    if os.name == "nt":
+        old = entrypoints(previous) if previous is not None else {}
+        retired = {name: value for name, value in old.items() if name not in entries}
+    elif directory is not None and directory.is_dir():
+        for path in sorted(directory.iterdir()):
+            value = managed_target(path)
+            if value is not None and path.name not in entries:
+                retired[path.name] = value
+    return previous, retired
 
 
 def _signature(path: Path) -> tuple[int, int, int, int]:
@@ -67,7 +102,7 @@ def _signature(path: Path) -> tuple[int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _matches_previous(target: Path, previous: runtime.Runtime, value: str) -> bool:
+def _matches_previous(target: Path, previous: runtime.Runtime | None, value: str) -> bool:
     if os.name == "nt":
         source = previous.python.parent / target.name
         owned(source)
@@ -77,14 +112,14 @@ def _matches_previous(target: Path, previous: runtime.Runtime, value: str) -> bo
             expected = hashlib.file_digest(stream, "sha256").digest()
         with target.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").digest() == expected
-    module, function = value.split(":")
-    bodies = [runtime.launcher_body(target, module, function, previous, follow_selection=follow) for follow in (False, True)]
-    return target.stat().st_size in {len(body) for body in bodies} and target.read_bytes() in bodies
+    return managed_target(target) == value
 
 
 def _retire(directory: Path, previous: runtime.Runtime | None, entries: dict[str, str]) -> None:
-    if previous is None or directory.resolve().is_relative_to(previous.prefix.resolve()):
+    if previous is not None and directory.resolve().is_relative_to(previous.prefix.resolve()):
         return  # An immutable runtime is kept for the agents already using it.
+    if previous is None and os.name == "nt":
+        return
     for name, value in entries.items():
         target = directory / (name + ".exe" if os.name == "nt" else name)
         if not target.exists() and not target.is_symlink():
@@ -115,7 +150,7 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
             (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022))):
         raise OSError("launcher directory must belong to the current account")
     entries = entrypoints(chosen)
-    previous, retired = retired_entries(entries)
+    previous, retired = retired_entries(entries, directory)
     targets = []
     for name, value in entries.items():
         target = directory / (name + ".exe" if os.name == "nt" else name)
