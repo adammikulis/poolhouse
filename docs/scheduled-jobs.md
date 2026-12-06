@@ -80,15 +80,17 @@ turned off. While it is on, **a daily job that a person cancels (`poolhouse sche
 cancelled**; turning the feature off ends the jobs, removes their records, and installs nothing; turning it on again installs them
 afresh. A job that no process could take (the runtime's processes do not start) is not made again for 5 minutes, then 10, doubling to
 6 hours, so a broken start leaves one failed record a try and not one every pass. The record of ended jobs is kept to the newest 30
-(`record.prune`, run with the same loop); an ended job whose notice is still being tried, for up to 7 days, stays.
+(`record.prune`, run with the same loop); an ended job whose notice is still being tried, for up to 7 days, stays, and so does the newest
+record of each job that repeats, since it is what remembers a person's cancel. The keeper takes as its own only the jobs it made (by who made them, as
+the report does): a job planted under a daily job's name changes nothing.
 
 | check | flow | answers |
 |---|---|---|
-| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when `down` exits 0 and the broker shows no server and no claim but this job's own reservation |
+| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
 | `agent-round-trip` | a local agent task takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
-| `test-hygiene` | an ordinary test run signals no process outside itself | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own that starts a child and ends its tree with Poolhouse's own helper; every one must be alive and not stopped after, and no process that ran before may be stopped |
+| `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
 
 A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. A stored step of a
 kind, or a check, this Poolhouse does not have fails that step and nothing else. The Scheduled page lists each check's last answer

@@ -22,7 +22,7 @@ DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("agent-round-trip", "A local agent task round trip", "card", False),
     ("host-runtime", "The installed host follows the selected runtime", "core", False),
     ("app-answers", "The app answers and its log has no traceback", "core", False),
-    ("test-hygiene", "A test run signals no process outside itself", "core", False),
+    ("kill-helper", "The helper that ends a run's processes leaves the others alone", "core", False),
 )
 """Each check: its name, the flow it proves in the words the app shows, the job file that holds it (`daily/NAME.job`) and whether it
 needs the device to itself."""

@@ -157,6 +157,6 @@ register("remote-tests", "experimental",
          "Run tests on other devices of the pool (scripts/test --on), and take their tests here: a person turns it on and names the senders.",
          "While a device takes tests, any member allowed to send them runs a checkout's tests there as its user, and a stolen pool certificate is code execution.")
 register("daily-checks", "stable",
-         "The device checks its own core flows every day, as scheduled jobs it makes itself: freeing the card, the host following the runtime, the app answering with a clean log, a local agent round trip, test-run hygiene.",
+         "The device checks its own core flows every day, as scheduled jobs it makes itself: freeing the card, the host following the runtime, the app answering with a clean log, a local agent round trip, the helper that ends a run's processes.",
          "Once a day, when the device is free, it runs a bare `poolhouse-serve down` as an agent and one short local agent task on the smallest installed model.",
          default=True)

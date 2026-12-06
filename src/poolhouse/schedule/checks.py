@@ -29,8 +29,20 @@ from poolhouse.schedule import device, execute
 from poolhouse.serve import broker_holds, broker_wire
 from poolhouse.serve.broker import BrokerError
 
-__all__ = ["CHECKS", "DAILY", "SENTINEL", "Check", "agent_round_trip", "app_answers", "free_card", "host_runtime", "names",
-           "report", "step", "test_hygiene"]
+__all__ = [
+    "CHECKS",
+    "DAILY",
+    "SENTINEL",
+    "Check",
+    "agent_round_trip",
+    "app_answers",
+    "free_card",
+    "host_runtime",
+    "kill_helper",
+    "names",
+    "report",
+    "step",
+]
 
 DAILY = Path(__file__).with_name("daily")
 """The job files the repository ships: one per job, each line `check NAME`."""
@@ -56,8 +68,8 @@ CHILD = (
     "time.sleep(0.2)\n"
     "kill_process_tree(grand.pid, grace_s=5.0)\n"
     "grand.wait()\n")
-"""The run the hygiene check makes of its own: a process that starts a child and ends its tree, as a run ends what it started, with the
-helper Poolhouse ends processes with."""
+"""What the kill-helper check runs: a process that starts a child and ends its tree with the helper Poolhouse ends processes with
+(`poolhouse.serve.process.kill_process_tree`). It is not a test run."""
 TEST_S = 120.0
 TASK = "Reply with the one word: ready."
 TASK_HOURS = 0.5
@@ -88,8 +100,9 @@ def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0, env
 
 # -- free the graphics card ---------------------------------------------------------------------------------------------------
 
-def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: Any = None) -> Result:
-    """`poolhouse-serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation."""
+def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: Any = None, reservation_pid: int | None = None) -> Result:
+    """`poolhouse-serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation, which the
+    process of the job (this one, or ``reservation_pid``) holds."""
     wire = wire or broker_wire
     code = (down or (lambda: _command(run, [sys.executable, "-P", "-B", "-m", "poolhouse.serve.cli", "down"], home.home(), 300.0,
                                                    AGENT_ENV)))()
@@ -103,15 +116,20 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
             + "".join(f", held by pid {who.get('pid')} ({who.get('label') or 'no label'})" for who in one.get("holders") or [])
             for one in status.get("servers") or []]
     for name, claim in (status.get("claims") or {}).items():
-        if name == broker_holds.JOB_CLAIM and claim.get("pid") == os.getpid():
+        if name == broker_holds.JOB_CLAIM and claim.get("pid") == (reservation_pid or os.getpid()):
             continue
         purpose = (claim.get("info") or {}).get("purpose") or name
         held.append(f"{purpose} (pid {claim.get('pid') or '?'})")
-    if code:
-        return "failed", f"poolhouse-serve down exit {code}" + (f"; still held: {'; '.join(held)}" if held else "")
+    waiting = [f"{one.get('purpose') or 'a request'} (pid {one.get('pid') or '?'}, {one.get('requester') or 'unknown'})"
+               for one in status.get("queue") or []]
     if held:
-        return "failed", f"poolhouse-serve down left the card held: {'; '.join(held)}"
-    return "ok", "poolhouse-serve down left nothing holding the card"
+        return "failed", (f"poolhouse-serve down exit {code}; " if code else "poolhouse-serve down ") + f"left the card held: {'; '.join(held)}"
+    if code and not (code == 1 and waiting):   # 1 is `down` leaving a live waiter that is not its own, which is named below
+        return "failed", f"poolhouse-serve down exit {code}, and nothing is listed as holding the card"
+    said = "poolhouse-serve down left nothing holding the card"
+    if waiting:   # asked behind this job's reservation: it holds nothing, and an agent's `down` does not signal it
+        said += f"; it left a request waiting behind this reservation, not signalled: {'; '.join(waiting)}"
+    return "ok", said
 
 
 # -- the installed host follows the selected runtime --------------------------------------------------------------------------
@@ -173,11 +191,12 @@ def _stopped() -> set[int]:
     return {one.pid for one, held in procscan.readable(["status"]) if held.get("status") == psutil.STATUS_STOPPED}
 
 
-def test_hygiene(*, tests: Callable[[], int] | None = None, run: Any = None) -> Result:
-    """A run of its own (`CHILD`: a process that starts a child and ends its tree as a test run ends what it started) with three
-    processes of this check's beside it, each in a session of its own and none the run's; every one must be alive and not stopped
-    afterwards, and no process that ran before may be stopped. Nothing of a source checkout is run, so it is the same on an installed
-    runtime."""
+def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None) -> Result:
+    """The helper that ends a run's processes, tried on a run of its own (`CHILD`) with three processes of this check's beside it, each
+    in a session of its own and none the run's: every one must be alive and not stopped afterwards, and no process that ran before may
+    be stopped. This is **not** a test run, so it does not prove an ordinary test run signals nothing outside itself; that stays a live
+    proof (HANDOFF.md, section 0). A process stopped or ended by hand in these seconds is read as signalled. Nothing of a source
+    checkout is run, so it is the same on an installed runtime."""
     stopped_before = _stopped()
     kept: list[tuple[subprocess.Popen, float]] = []
     try:
@@ -197,10 +216,11 @@ def test_hygiene(*, tests: Callable[[], int] | None = None, run: Any = None) -> 
                 gone.append(f"pid {child.pid} {'was stopped' if alive else 'ended'}")
         gone += [f"pid {pid} was stopped" for pid in sorted(_stopped() - stopped_before - {child.pid for child, _ in kept})]
         if gone:
-            return "failed", f"a run signalled a process outside itself: {'; '.join(gone)}"
+            return "failed", (f"the helper that ends a run's processes (or something else) signalled a process outside the run: "
+                              f"{'; '.join(gone)}; a stop or an end by hand in these seconds looks the same")
         if code:
-            return "failed", f"the run of its own exited {code}"
-        return "ok", f"a run that ended its own tree left {len(kept)} processes outside it, and every other process, alone"
+            return "failed", f"the run the check makes of its own exited {code}"
+        return "ok", f"the helper ended the run's own tree and left the check's {len(kept)} other processes, and every process that was running, alone"
     finally:
         for child, _started in kept:
             child.kill()
@@ -231,7 +251,7 @@ RUNNERS: dict[str, Callable[[Any, dict[str, Any]], Result]] = {
     "agent-round-trip": agent_round_trip,
     "host-runtime": lambda run, _step: host_runtime(stop=run.stop),
     "app-answers": lambda _run, _step: app_answers(),
-    "test-hygiene": lambda run, _step: test_hygiene(run=run),
+    "kill-helper": lambda run, _step: kill_helper(run=run),
 }
 CHECKS: tuple[Check, ...] = tuple(Check(name, flow, job, alone, RUNNERS[name]) for name, flow, job, alone in daily_checks.DEFINITIONS)
 report = daily_checks.report

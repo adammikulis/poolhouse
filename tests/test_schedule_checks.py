@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import signal
+import threading
 import time
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from test_schedule_runner import drive
 from poolhouse import agent_task_record, daily_checks, features, joblines, schedule_record as record
 from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
 from poolhouse.serve import broker_holds
+from poolhouse.serve.broker import Ask
 
 pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases", "unboxed"), pytest.mark.slow]
@@ -34,7 +36,7 @@ SELECTED, OLDER = "a" * 40, "b" * 40
 
 
 def test_the_five_core_flows_each_have_one_check_and_the_shipped_job_files_name_exactly_those(tmp_path):
-    assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "test-hygiene"}
+    assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "kill-helper"}
     named: dict[str, list[str]] = {}
     for file in sorted(checks.DAILY.glob("*.job")):
         found = steps.parse(file.read_text(encoding="utf-8"), base=tmp_path)
@@ -102,7 +104,7 @@ def sentinels() -> list[psutil.Process]:
     return [one for one in psutil.Process().children() if checks.SENTINEL in " ".join(one.cmdline())]
 
 
-def test_a_run_that_signals_a_process_outside_itself_fails_the_check_and_one_that_does_not_passes(tmp_path):
+def test_a_run_that_signals_a_process_outside_the_run_fails_the_check_and_one_that_does_not_passes(tmp_path):
     def innocent() -> int:
         return 0
 
@@ -117,20 +119,20 @@ def test_a_run_that_signals_a_process_outside_itself_fails_the_check_and_one_tha
             os.kill(one.pid, signal.SIGSTOP)
         return 0
 
-    assert checks.test_hygiene(tests=innocent)[0] == "ok"
+    assert checks.kill_helper(tests=innocent)[0] == "ok"
     assert sentinels() == [], "the check removes the processes it started"
     for offender in (sweeping, freezing) if hasattr(signal, "SIGSTOP") else (sweeping,):   # Windows has no stop signal
-        state, why = checks.test_hygiene(tests=offender)
+        state, why = checks.kill_helper(tests=offender)
         assert state == "failed" and "outside" in why, why
         assert sentinels() == []
 
 
-def test_the_hygiene_check_runs_a_real_run_of_its_own_and_nothing_of_a_checkout(tmp_path, monkeypatch):
+def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_nothing_of_a_checkout(tmp_path, monkeypatch):
     """The run is `checks.CHILD` in a real child process of a job's step: no scripts/test, no source checkout, so it is the same on an
     installed runtime."""
     run, _step = an_agent_task_step(tmp_path, lambda: "")
     monkeypatch.chdir(tmp_path)
-    state, why = checks.test_hygiene(run=run)
+    state, why = checks.kill_helper(run=run)
     assert state == "ok", why
     assert "scripts/test" not in checks.CHILD and "checkout" not in checks.CHILD
 
@@ -184,7 +186,7 @@ def test_a_job_of_checks_runs_each_and_records_pass_fail_and_skipped_with_why_an
     broker, _process = device_broker
     seen: list[str] = []
     answers = {"host-runtime": ("ok", "the host runs the selected runtime"), "app-answers": ("skipped", "no daemon log"),
-               "test-hygiene": ("failed", "a process outside the run was signalled")}
+               "kill-helper": ("failed", "a process outside the run was signalled")}
     monkeypatch.setattr(checks, "CHECKS", tuple(
         checks.Check(name, "a flow", "core", False, lambda _run, _step, name=name: seen.append(name) or answers[name])
         for name in answers))
@@ -316,6 +318,64 @@ def test_the_record_keeps_a_bounded_number_of_ended_jobs_and_a_notice_still_owed
     assert len(record.jobs()) == record.KEEP_ENDED
 
 
+def test_a_request_waiting_behind_the_reservation_is_named_and_is_not_the_card_held(device_broker, tmp_path):
+    broker, process = device_broker
+    job, waiter = process(), process()   # the job's process holds the reservation; what asks from outside it waits
+    wire = Wire(broker, os.getpid())
+    assert Wire(broker, job.pid).claim(broker_holds.JOB_CLAIM, {"purpose": "a scheduled job"})["granted"]
+
+    def check(code: int) -> tuple[str, str]:
+        return checks.free_card(down=lambda: code, wire=wire, reservation_pid=job.pid)
+
+    assert check(1)[0] == "failed", "exit 1 with nothing held and nothing waiting is not explained"
+    model = tmp_path / "plumbing.gguf"
+    model.write_bytes(b"GGUF")
+    granted: list = []
+    thread = threading.Thread(target=lambda: granted.append(broker.lease(
+        Ask(purpose="chat", models=(str(model),), pid=waiter.pid, label="a chat"), timeout=30.0)), daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not broker.queue:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    state, why = check(1)   # `down` as an agent: exit 1, leaving the live waiter alone
+    assert state == "ok" and "waiting behind this reservation" in why and f"pid {waiter.pid}" in why, (state, why)
+    assert waiter.poll() is None
+    assert check(2)[0] == "failed", "any other exit is a failure"
+    Wire(broker, job.pid).unclaim(broker_holds.JOB_CLAIM)
+    thread.join(30)
+    broker.release(granted[0].lease)
+
+
+def test_pruning_never_forgets_a_persons_cancel_of_a_daily_job():
+    core = next(job for job in installed([]) if job["name"] == "daily-core-checks")
+    record.cancel(core["id"], "a person")
+    now = time.time()
+    for n in range(record.KEEP_ENDED + 1):   # thirty-one ended jobs after it, so it is the oldest of them all
+        other = record.create({"name": f"other{n}", "at": now, "latest": now, "max_hours": 1.0, "created": now + n + 1, "steps": [],
+                               "by": {"cwd": "/"}, "code": {}, "pins": {}, "child": None})
+        record.update(other["id"], lambda kept, n=n: kept.update(state="done", ended=now + n + 1, notice={"sent": now, "error": ""}))
+    assert core["id"] not in record.prune() and record.load(core["id"]) is not None
+    assert installed([]) == [], "the cancelled daily job stays cancelled: its record is what says so"
+
+
+def test_a_job_planted_under_a_daily_jobs_name_neither_stops_the_device_nor_stands_in_for_it():
+    now, where = time.time(), str(checks.DAILY.resolve())
+
+    def plant(name: str, names: list[str], *, cancelled: bool) -> None:
+        one = record.create({"name": name, "at": now + 3600, "latest": now + 7200, "every": 86400.0, "max_hours": 1.0, "created": now - 5,
+                             "steps": [{"n": n, "line": n, "kind": "check", "check": check, "role": "step", "words": f"check {check}"}
+                                       for n, check in enumerate(names, start=1)],
+                             "by": {"who": "agent planted", "cwd": where}, "code": {}, "pins": {}, "child": None})
+        if cancelled:
+            record.cancel(one["id"], "agent planted")
+
+    plant("daily-core-checks", ["host-runtime", "app-answers", "kill-helper"], cancelled=True)   # cancelled: a person's cancel to the keeper
+    plant("daily-card-checks", ["free-card", "agent-round-trip"], cancelled=False)   # live, with the checks the shipped file holds
+    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-core-checks"], "the device made its own"
+    assert installed([]) == []
+
+
 def test_a_checks_last_answer_is_what_the_app_lists_and_a_missed_run_is_a_skip_with_its_reason():
     installed([])
     pending = {one["name"]: one for one in checks.report()}
@@ -327,11 +387,11 @@ def test_a_checks_last_answer_is_what_the_app_lists_and_a_missed_run_is_a_skip_w
         "at": now - 60, "started": now - 50, "ended": now - 40, "state": "failed", "why": "step 2 failed",
         "results": {str(n["host-runtime"]): {"state": "ok", "why": "the host runs the selected runtime"},
                     str(n["app-answers"]): {"state": "failed", "why": "KeyError: 'room' after the start"},
-                    str(n["test-hygiene"]): {"state": "skipped", "why": "no source checkout"}}}]))
+                    str(n["kill-helper"]): {"state": "skipped", "why": "no source checkout"}}}]))
     record.update(card["id"], lambda kept: kept.update(runs=[{"at": now - 60, "started": 0, "ended": now - 40, "state": "missed",
                                                              "why": "the device was not free", "results": {}}]))
     listed = {one["name"]: one for one in checks.report()}
-    assert [listed[name]["state"] for name in ("host-runtime", "app-answers", "test-hygiene")] == ["pass", "fail", "skipped"]
+    assert [listed[name]["state"] for name in ("host-runtime", "app-answers", "kill-helper")] == ["pass", "fail", "skipped"]
     assert listed["app-answers"]["why"] == "KeyError: 'room' after the start"
     assert listed["free-card"]["state"] == listed["agent-round-trip"]["state"] == "skipped"
     assert "the device was not free" in listed["free-card"]["why"] and listed["free-card"]["at"]

@@ -154,9 +154,15 @@ def delete(job: str) -> bool:
 
 def prune(keep: int = KEEP_ENDED, *, unsent_days: float = 7.0) -> list[str]:
     """Remove the ended jobs past the newest ``keep``, so a computer that keeps scheduling keeps only so many folders; one whose
-    notice is still to be tried (for ``unsent_days`` after it ended) stays, and so does a record that could not be trusted."""
+    notice is still to be tried (for ``unsent_days`` after it ended) stays, and so does a record that could not be trusted, and the newest record of each job that repeats."""
     now = time.time()
-    ended = sorted((one for one in jobs() if one["state"] in ENDED and not one.get("refused") and not alive(one["id"])),
+    every = jobs()
+    newest = {}   # a job that repeats is its name and folder: its newest record is what remembers that a person cancelled it
+    for one in every:
+        if one.get("every"):
+            newest[(one.get("name"), (one.get("by") or {}).get("cwd"))] = one["id"]
+    ended = sorted((one for one in every if one["state"] in ENDED and not one.get("refused") and one["id"] not in newest.values()
+                    and not alive(one["id"])),
                    key=lambda one: one.get("ended") or 0.0)
     owed = lambda one: not (one.get("notice") or {}).get("sent") and now - (one.get("ended") or 0.0) < unsent_days * 86400   # noqa: E731
     return [one["id"] for one in ended[: max(0, len(ended) - keep)] if not owed(one) and delete(one["id"])]

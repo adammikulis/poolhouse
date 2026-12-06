@@ -67,7 +67,8 @@ def install(*, begin: Callable[[str], None] | None = None, folder: Path | None =
     jobs = record.jobs()
     made = []
     for file, name, names in wanted:
-        mine = [one for one in jobs if one.get("name") == name and one.get("every") and (one.get("by") or {}).get("cwd") == str(where)]
+        mine = [one for one in jobs if one.get("name") == name and one.get("every") and (one.get("by") or {}).get("cwd") == str(where)
+                and (one.get("by") or {}).get("who") == checks.BY["who"]]   # a job somebody else made under its name is not it
         if not on:
             for one in mine:
                 if one["state"] not in record.ENDED:
