@@ -4,7 +4,7 @@
 It is `ok` when a job ended with an outcome in the last 24 hours or no job was due, and `failed`, with why, when the model had work and did
 not do it: cards ready and none run, the runner held for more than a day, or no card written for more than a day. A failure is also told to
 each live lead of the project's board, once a day while it stands (`poolhouse.cards_keep.Teller`, the runner's way of telling what waits for a lead). It is `skipped`, with
-why, where the check cannot be made: no project with a card queue is known here, or the card model is not installed.
+why, where the check cannot be made: no project with a card queue is known here, or the job model is not installed.
 """
 
 from __future__ import annotations
@@ -51,8 +51,8 @@ def _projects() -> list[Path]:
 
 
 def _installed(models: Callable[[], list[Any]] | None) -> bool:
-    """Whether a model of the cards' kind is installed here (`cards_run.CARD_MODEL`)."""
-    return any(model_matches(str(each.path), cards_run.CARD_MODEL) for each in (models or discover.discover)())
+    """Whether a model of the cards' kind is installed here (`cards_keep.JOB_MODEL`)."""
+    return any(model_matches(str(each.path), cards_keep.JOB_MODEL) for each in (models or discover.discover)())
 
 
 def _held_since(root: Path, ledger: dict[str, Any], reason: str, now: float) -> float:
@@ -99,7 +99,7 @@ def _decide(root: Path, now: float, runner: Callable[[], bool], models: Callable
         return ("failed", said) if now - since >= DAY_S else ("ok", said)
     if ready := [each.card.id for each in standing if each.state == "ready"]:
         if not _installed(models):
-            return "skipped", f"{len(ready)} card(s) are ready, but the card model {cards_run.CARD_MODEL} is not installed here"
+            return "skipped", f"{len(ready)} card(s) are ready, but the job model {cards_keep.JOB_MODEL} is not installed here"
         working = "the runner is running" if runner() else "the runner is not running"
         return "failed", f"{len(ready)} card(s) ready ({', '.join(ready[:4])}) and no job ended in 24 h; {working}; {ran}"
     left = ", ".join(f"{count} {state}" for state, count in sorted(states.items()))

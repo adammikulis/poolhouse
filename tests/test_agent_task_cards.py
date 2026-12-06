@@ -47,7 +47,7 @@ from tests import isolation_kit as kit, memory_keys
 pytest_plugins = ["node_kit", "agent_task_kit"]
 ring = memory_keys.ring
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
-MODEL = f"{cards_keep.CARD_SERVE['model']}.gguf"
+MODEL = f"{cards_keep.JOB_SERVE['model']}.gguf"
 
 STAND_IN = r'''#!{python}
 # PLUMBING ONLY: not OpenCode, and no model: a session card's run, by fixed rules
@@ -143,7 +143,7 @@ def answering(node, lead, name, answer):
 
 
 def host(**more) -> cards_run.Host:
-    """The runner on a computer whose card model is served and unused; its agents start with one pass and no self-check."""
+    """The runner on a computer whose job model is served and unused; its agents start with one pass and no self-check."""
     def start(words: list[str]) -> int:
         return agent_tasks.main([*words, *(("--no-review", "--resumes", "0") if words[0] == "start" else ())])
 
