@@ -1,8 +1,8 @@
 """What a launcher or a storage folder may grant on Windows: others may read and run a launcher but not write it, and a folder of a storage's
 ancestry that another account could remove, rename away, write or take over is refused whoever owns it.
 
-The grants are built in memory where a folder owned by the system cannot be made by an ordinary account, and on real folders where it can;
-nothing here relies on `restrict`, which refuses a folder an elevated account made (its owner is the administrators)."""
+The grants are built in memory where a folder owned by the system cannot be made by an ordinary account, and on real folders where it can.
+What an elevated account makes belongs to the Administrators group (the CI runner's account is one), and that is still its own."""
 
 import sys
 from pathlib import Path
@@ -20,6 +20,12 @@ def _sid(text):
 def _user():
     from poolhouse import windows_private
     return windows_private._user()
+
+
+def _security(path):
+    import win32security
+    return win32security.GetNamedSecurityInfo(
+        str(path), win32security.SE_FILE_OBJECT, win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION)
 
 
 def _account_only(path):
@@ -243,6 +249,21 @@ def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tm
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+def test_what_this_process_makes_is_its_own_and_what_another_owns_is_not(tmp_path, monkeypatch):
+    # an elevated account's new folders belong to the Administrators group: `restrict` refused every one it had just made
+    from poolhouse import private_path, windows_private
+
+    made = tmp_path / "made"
+    made.mkdir()
+    windows_private.restrict(made)
+    assert private_path.problem(made) == ""
+    _described(monkeypatch, SYSTEM, _acl())
+    with pytest.raises(ValueError, match="belongs to another user"):
+        windows_private.validate(made)
+    assert windows_private.problem(made).endswith("belongs to another user")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
 def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypatch):
     from poolhouse import windows_private
     from poolhouse.activity import source_snapshot
@@ -260,6 +281,30 @@ def test_workspace_namespace_does_not_depend_on_writable_temp(tmp_path, monkeypa
     second = source_snapshot.private_namespace({}, "second-")
     assert first != second and first.parent == second.parent == appdata / "PoolhouseWorkspaces"
     assert not windows_private.storage_problem(first.parent, base=True)
+    # the namespace outlives the run: one made elevated is the user's, so an unelevated run still owns it
+    assert _security(first.parent).GetSecurityDescriptorOwner() == _user()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
+def test_a_workspace_directory_belongs_to_and_grants_the_user_alone(tmp_path, monkeypatch):
+    # the coding workspace refuses a directory another account may use, and the mode mkdtemp gives it grants the system and administrators
+    from poolhouse import private_path
+    from poolhouse.activity import source_snapshot
+
+    appdata = tmp_path / "AppData" / "Local"
+    base = appdata / "PoolhouseWorkspaces"
+    base.mkdir(parents=True)
+    _account_only(appdata)
+    _account_only(base)
+    monkeypatch.setattr(source_snapshot.home, "user_home", lambda: tmp_path)
+    monkeypatch.setattr(source_snapshot, "_local_appdata", lambda: appdata)
+    monkeypatch.setattr(source_snapshot, "validate_storage", lambda base, protected: base.resolve(strict=True))
+    made = source_snapshot.private_namespace({}, "test-")
+    descriptor = _security(made)
+    acl = descriptor.GetSecurityDescriptorDacl()
+    assert [acl.GetAce(index)[-1] for index in range(acl.GetAceCount())] == [_user()]
+    assert descriptor.GetSecurityDescriptorOwner() == _user()
+    assert private_path.problem(made) == ""
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows permissions")
