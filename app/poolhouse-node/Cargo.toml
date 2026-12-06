@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "pkcs8"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "pkcs8"] }
 getrandom = "=0.3.4"
 hmac = "0.12.1"
 poolhouse-authority = { path = "../poolhouse-authority" }
@@ -28,7 +28,7 @@ serde ={ version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "=0.10.9"
 socket2 = { version = "0.6.5", features = ["all"] }
-spake2 = "0.4.0"
+spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
 webpki-roots = "1"
 x509-parser = "0.18.1"
 
