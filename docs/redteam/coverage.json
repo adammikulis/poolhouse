@@ -1,11 +1,11 @@
 {
- "surfaces": 929,
+ "surfaces": 932,
  "by_status": {
   "covered": 607,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
-  "unmapped": 0
+  "n/a": 96,
+  "unmapped": 1
  },
  "by_kind": {
   "chat-tool": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 37,
+   "n/a": 39,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -90,7 +90,7 @@
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
-   "unmapped": 0
+   "unmapped": 1
   },
   "slash-command": {
    "covered": 10,
@@ -4857,6 +4857,16 @@
    "note": "Only the claimed IPv4 loopback port accepts opaque TLS, with current own resource claims, verified immutable executable custody, one active connection, bounded bytes and cancellation cleanup; no HTTP parsing or alternate destination."
   },
   {
+   "id": "listener:fleet/board_routes.py:BoardRoutes.route",
+   "kind": "listener",
+   "source": "fleet/board_routes.py:BoardRoutes.route",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:fleet/chat.py:stream",
    "kind": "listener",
    "source": "fleet/chat.py:stream",
@@ -5332,6 +5342,16 @@
    "status": "n/a",
    "tests": [],
    "note": "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:_preview",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:_preview",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:workspace/coding_routes.py:current_catalogue",
@@ -8501,6 +8521,16 @@
     "tests/test_fleet_workspace_routes.py"
    ],
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
+  },
+  {
+   "id": "route:fleet/html_preview.py:handle_starttag",
+   "kind": "route",
+   "source": "fleet/html_preview.py:handle_starttag",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "unmapped",
+   "tests": [],
+   "note": ""
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",
