@@ -25,7 +25,7 @@ DESIGN = (REPO / "docs" / "design-job-rename.md").read_text(encoding="utf-8")
 
 PLANTED = {
     "card": "the card is on the board",
-    "task": "a task is claimed",
+    "task": "the board calls tasks.claim",
     "delegate": "a delegate runs it",
     "agent-task": "an agent task starts",
     "poolhouse-agent": "run poolhouse-agent start",
@@ -62,7 +62,7 @@ def test_every_retired_word_has_a_planted_case() -> None:
 @pytest.mark.parametrize("name", sorted(PLANTED))
 def test_a_planted_use_of_a_retired_word_is_counted(tmp_path: Path, name: str) -> None:
     root = tree(tmp_path)
-    plant(root, JOB_MODULE, PLANTED[name])
+    plant(root, "src/poolhouse/cards_x.py" if name == "card" else JOB_MODULE, PLANTED[name])
     assert [d for d in found(root) if d.endswith(f"({name})")], found(root)
 
 
@@ -78,9 +78,26 @@ def test_an_ordinary_word_that_only_contains_one_is_not_counted(tmp_path: Path, 
 
 def test_the_parts_of_an_identifier_are_found_and_counted_once_each(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/x.py", "def cards_land(ProjectCard, delegates_of): pass")
+    plant(root, "src/poolhouse/cards_x.py", "def cards_land(ProjectCard, delegates_of): pass")
     assert sorted(d.split(" ")[0] for d in found(root) if d.endswith("(card)") or d.endswith("(delegate)")) == [
         "ProjectCard", "cards_land", "delegates_of"]
+
+
+@pytest.mark.parametrize("where, text", [
+    ("src/poolhouse/serve/plan.py", "a larger card, or a model card"), ("app/native-approval/Card.swift", "the approval card"),
+    ("src/poolhouse/fleet/web/components/x.html", '<div class="card">'), ("docs/x.md", "a task for the afternoon, the tasks list"),
+    ("src/poolhouse/workspace/x.py", "self.tasks.append(task)"),
+])
+def test_the_ordinary_senses_of_card_and_task_are_not_counted(tmp_path: Path, where: str, text: str) -> None:
+    root = tree(tmp_path)
+    plant(root, where, text)
+    assert found(root) == []
+
+
+def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    plant(root, "src/poolhouse/workspace/task_runtime.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
+    assert sorted(d.split(" ")[0] for d in found(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
 
 
 def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:
@@ -110,7 +127,7 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
 
 def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/x.py", "the card")
+    plant(root, "src/poolhouse/cards_x.py", "the card")
     assert found(root) == ["card (card)"] and glossary_words.find(root) == []
     path = root / "contracts" / FILES[0]
     path.write_text(path.read_text().replace('name = "card"\nwords = ["card", "cards"]',

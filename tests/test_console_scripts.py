@@ -20,7 +20,9 @@ SCRIPTS: dict[str, str] = tomllib.loads((REPO / "pyproject.toml").read_text(enco
 RUN = (
     "import importlib, sys\n"
     "module, _, attr = sys.argv[1].partition(':')\n"
-    "sys.exit(getattr(importlib.import_module(module), attr)(['--help']))\n"
+    "entry = getattr(importlib.import_module(module), attr)\n"
+    "sys.argv = [sys.argv[2], '--help']\n"
+    "sys.exit(entry())\n"
 )
 
 
@@ -39,7 +41,7 @@ def test_the_command_answers_help_in_isolated_state(name: str, tmp_path: Path) -
     env = {**os.environ, "HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "home"),
            "POOLHOUSE_HOME": str(tmp_path / "state"), "PYTHONPATH": os.pathsep.join([str(REPO / "src"), *sys.path])}
     (tmp_path / "home").mkdir()
-    done = subprocess.run([sys.executable, "-c", RUN, SCRIPTS[name]], cwd=tmp_path, env=env, capture_output=True, text=True,
+    done = subprocess.run([sys.executable, "-c", RUN, SCRIPTS[name], name], cwd=tmp_path, env=env, capture_output=True, text=True,
                           timeout=120, check=False)
     assert done.returncode == 0, f"{name} --help exited {done.returncode}: {done.stderr[-400:]}"
     assert done.stdout.strip(), f"{name} --help printed nothing"

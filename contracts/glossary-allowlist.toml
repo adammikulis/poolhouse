@@ -279,44 +279,18 @@ reason = "Tailscale status uses this literal key for other devices."
 #                    name that cannot change; every other use is counted by the `retired-words` gate until its step lands
 
 [[retired_allow]]
-path = ["app/native-approval/*", "app/poolhouse-node/src/presence/*", "app/poolhouse-node/src/approvals/*",
-        "app/poolhouse-node/src/gov/*", "app/phone-governance-jni/*", "app/native-provider/*", "app/poolhouse-node/tests/approvals_window.rs",
-        "app/poolhouse-node/src/window.rs", "app/poolhouse-node/tests/computer_*.rs",
-        "app/poolhouse-node/tests/gov_*.rs", "app/poolhouse-node/tests/grants_authority_people.rs",
-        "app/poolhouse-node/tests/member_founding.rs", "app/poolhouse-authority/*", "app/android/*", "tests/test_computer_key.py",
-        "src/poolhouse/board/presence.py", "src/poolhouse/board/computer_key.py", "src/poolhouse/board/founding.py",
-        "docs/compromised-agents.md", "docs/extension-registry.md", "docs/design-phone-free-pools.md",
-        "docs/design-pool-keys-and-custody.md", "docs/compromise-containment.md", "docs/design-session-capabilities.md",
-        "docs/design-multi-pool-devices.md", "docs/node.md", "docs/native-plan-macos.md"]
-names = ["card"]
-reason = "the approval card: the screen the person answers at the computer's own prompt, drawn by the node, the native window and the phone; it is not a board entry"
-
-[[retired_allow]]
-path = ["src/poolhouse/hub/*", "tests/test_hub*.py", "src/poolhouse/client/*", "tests/test_client.py", "src/poolhouse/bench/*",
-        "tests/test_bench*.py", "tests/test_graph_bench*.py", "tests/bench_clients.py", "src/poolhouse/decide/*",
-        "src/poolhouse/train/*", "tests/test_train_decider_flow.py", "src/poolhouse/serve/*", "tests/test_serve*.py",
-        "tests/test_cuda_server_install.py", "tests/test_backend_device.py", "src/poolhouse/fleet/telemetry.py",
-        "src/poolhouse/fleet/hardware.py", "src/poolhouse/fleet/environment.py", "src/poolhouse/fleet/startup_models.py",
-        "tests/test_startup_models.py", "src/poolhouse/fleet/dataset_catalogue.py", "src/poolhouse/testing/fakes.py",
-        "tests/test_testing_fakes.py", "tests/test_draft.py", "docs/serving.md", "docs/bench.md", "docs/decision-models.md",
-        "docs/model-benchmarks.md", "docs/medical-decision-model-plan.md", "docs/litert-lm-gemma4-pin-2026-10-16.md",
-        "docs/research/*"]
-names = ["card"]
-reason = "a model's card (the publisher's page and metadata) or a graphics card (the device's accelerator): hardware and model vocabulary, not the board's work items"
-
-[[retired_allow]]
-path = ["examples/rbmk/*", "tests/test_rbmk_room_2d.py", "src/poolhouse/fleet/web/components/*", "src/poolhouse/fleet/web/foundation.css",
-        "tests/test_fleet_page.py", "tests/test_studio_*browser.py", "tests/test_dataset_visual_journeys_browser.py",
-        "tests/test_fleet_onboarding_browser.py", "tests/test_gym_studio_ui.py", "tests/test_vocabulary_browser.py",
-        "docs/ui-primitives.md", "docs/FEATURES.md"]
-names = ["card"]
-reason = "a card as a screen element (a panel with a heading and a body: CSS classes, instrument cards in the control-room demo) and its tests; web components that show the board's cards are renamed with them (J6) and are named in the budget until then"
-
-[[retired_allow]]
 path = ["app/poolhouse-node/*", "app/android/*", "app/contracts/*", "app/native-approval/*", "contracts/node/*",
         "tests/fixtures/phone-founding-vectors.json", "tests/test_android_vectors_agree.py", "src/poolhouse/api/pool.py",
         "src/poolhouse/api/node_contract/_approval_intent.py", "docs/compromise-containment.md", "docs/design-phone-free-pools.md",
-        "docs/pools-and-serving.md", "docs/design-pool-keys-and-custody.md", "docs/person-delegation.md",
+        "docs/pools-and-serving.md", "docs/api.md", "docs/pool-encryption.md", "docs/release-readiness.md", "docs/node-contract.md",
+        "tests/test_governed_grants_native.py", "docs/design-pool-keys-and-custody.md", "docs/person-delegation.md",
         "docs/design-signed-ordering.md", "docs/design-multi-pool-devices.md", "docs/node.md", "docs/limits.md"]
 names = ["delegate"]
 reason = "the signed acts `delegate` and `delegate_end` and the documents that design them: a pool's identity is the hash of its signed bytes, so the act keeps its name (docs/glossary.md, admission signer)"
+
+[[retired_allow]]
+path = ["src/poolhouse/bench/extract.py", "src/poolhouse/ingest/extract.py", "src/poolhouse/fleet/studio_authority.py", "docs/design-test-runner.md",
+        "scripts/redteam_coverage.py", "scripts/prose_extract.py", "docs/litert-lm-gemma4-pin-2026-10-16.md",
+        "tests/test_node_contract_training_jobs.py"]
+names = ["delegate"]
+reason = "ordinary English or another library's word: an object that delegates a call, a congress delegate, a LiteRT GPU delegate, a verb in a word list; no agent is meant"

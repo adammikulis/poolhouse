@@ -77,10 +77,10 @@ it changes a command or a folder. No step raises a budget.
 | J3 | `integration/jobs` | `poolhouse job` command; `poolhouse-agent` and `poolhouse-jobs` removed from `pyproject.toml`, the registry and the launchers | `tests/test_console_scripts.py` and the command-names test; `poolhouse job --help` in an isolated state |
 | J4 | `integration/jobs` | kinds `bench`, `ingest`, `train`, `test`; schedule as a property; build threads; the three other `Job` classes deleted | `job-types` reaches 1; the bench, ingest, train and test-farm tests run through the one store |
 | J5 | `integration/jobs` | kind `agent`: `agent_task_*` become the job's agent module, `delegates` and `delegate-queue` folders go, `delegate` the word goes (the signed acts stay) | `retired-words` for `agent-task` and `delegate` at their allowlist only; agent job tests pass |
-| J6 | `integration/jobs` | cards become jobs posted to the board; `cards_*` modules, `docs/cards/*.toml` to `docs/jobs/*.toml` in the shared file format | `card` count at its allowlist; the lead-review and landing flows run on a real board |
+| J6 | `integration/jobs` | cards become jobs posted to the board; `cards_*` modules, `docs/cards/*.toml` to `docs/jobs/*.toml` in the shared file format | `card` rule widened to every file and landed; the lead-review and landing flows run on a real board |
 | J7 | `integration/jobs` | kinds `setup`, `check`, `sequence`; steps; member placement | setup journeys (`tests/test_fleet_setup_*.py`) pass; `setup-job` and `member-job` landed |
 | J8 | `integration/jobs` | kind `studio`: a Studio node execution is a step | Studio browser tests pass; no second node-run record |
-| J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; ordinary-English `task` uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` and `job-state` landed |
+| J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; the `task` rule is widened to every use that means a unit of work and its ordinary-English uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` widened and landed, `job-state` landed |
 | J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the install-time reset, the docs sweep, this document's status | `scripts/test gate` green; one install and reset on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
 
 ## Install-time reset
@@ -107,4 +107,4 @@ for it.
 ## Open points for the owner
 
 - The old boards (above): confirm that re-founding is accepted, or say which entries must stay readable.
-- `task` is counted in full at J0 (ordinary English included); J9 adds the allowlist entries before it lands the rule.
+- `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widens the `card` rule to every file and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.

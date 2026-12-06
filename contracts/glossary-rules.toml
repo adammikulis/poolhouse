@@ -383,15 +383,24 @@ say = "moving the installed build or runtime to a newer one is an update: updati
 # check at once. A rule names `words` (parts of an identifier, cut at underscores and camelCase) or a `pattern` over text, and
 # may be limited to `paths`.
 
+# `card` is also ordinary English (a graphics card, a model's card, a card on a page, a credit card, the approval card a person answers),
+# so J0 counts it only in the files of the board's cards; J6 widens `paths` to every file and allowlists what is left before it lands.
 [[retired]]
 name = "card"
 words = ["card", "cards"]
-say = "task (a request on the board); the work done for it is a job"
+say = "job (a job posted to the board); a card's backlog file is a job file in `docs/jobs/*.toml`"
 step = "J6"
+paths = ["src/poolhouse/cards*.py", "src/poolhouse/agent_task*.py", "src/poolhouse/fleet/agent_task_routes.py", "src/poolhouse/cli/reference.py",
+         "src/poolhouse/cli/daemon.py", "src/poolhouse/fleet/daemon.py", "tests/test_cards*.py", "tests/cards_kit.py", "tests/test_agent_task*.py",
+         "tests/test_redteam_cards.py", "tests/test_daemon_composition.py", "tests/test_layers.py", "docs/cards/*", "docs/design-pool-cards.md",
+         "docs/commands.md", "docs/harnesses.md", "docs/landing.md", "docs/redteam/coverage-map.toml", "scripts/lead-review"]
 
+# `task` is ordinary English everywhere, so J0 counts only the names of the board's work-request domain: its operations (`tasks.create`,
+# `claim`, `heartbeat`, `checkpoint`, `submit`), the contract's `domain_tasks` and task extensions, the `task_*` modules of the workspace
+# and the board's tasks module and views. J9 widens it to every use that means a unit of work and allowlists the prose before it lands.
 [[retired]]
 name = "task"
-words = ["task", "tasks"]
+pattern = '(?<![A-Za-z.])tasks\.(?:create|claim|heartbeat|checkpoint|submit)(?![a-z])|domain_tasks?(?:_extensions)?|(?<![A-Za-z])task_extensions|(?<![A-Za-z])task_(?:integration|runtime|scheduler|routes|cli|source_recovery|worktree_recovery)(?![a-z])|poolhouse\.board\.tasks|(?<![A-Za-z-])(?:agent-)?tasks-view(?![a-z])|(?<![A-Za-z-])task-panel(?![a-z])'
 say = "job (a unit of work, including one posted to a board); the board's operations are `jobs.submit`, `claim`, `heartbeat`, `checkpoint` and `finish`"
 step = "J9"
 
