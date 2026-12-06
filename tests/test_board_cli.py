@@ -160,7 +160,7 @@ def test_for_agent_resolves_a_prefix_and_lists_candidates_when_it_is_ambiguous(t
     if sum(name.startswith(prefix) for name in names) == 1:
         again = json.loads(team.cli("claims", "--for-agent", prefix, "--json", who=team.lead).stdout)
         assert [row["owner"] for row in again] == [child.name]
-    ambiguous = team.cli("claims", "--for-agent", "claude-", "--json", who=team.lead)
+    ambiguous = team.cli("claims", "--for-agent", "agent-", "--json", who=team.lead)
     assert ambiguous.returncode == 3 and child.name in ambiguous.stdout and team.lead.name in ambiguous.stdout
 
 
@@ -251,7 +251,7 @@ def test_a_claim_ends_with_the_process_named_by_pid(team):
 
 def test_spawn_names_the_child_and_a_repeat_is_idempotent_and_another_parent_is_refused(team):
     first = json.loads(team.cli("spawn", "--session", "agent-a", "--model", "claude-haiku-5-5", "--json", who=team.lead).stdout)
-    assert first["parent"] == team.lead.name and first["id"].startswith("claude-") and first["model"] == "claude-haiku-5-5"
+    assert first["parent"] == team.lead.name and first["id"].startswith("agent-") and first["model"] == "claude-haiku-5-5"
     assert json.loads(team.cli("spawn", "--session", "agent-a", "--json", who=team.lead).stdout) == first
     refused = team.cli("spawn", "--session", "agent-a", "--json", who=team.bob)
     assert refused.returncode == 3 and "another parent" in refused.stdout

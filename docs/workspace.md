@@ -23,7 +23,7 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
 2. A harness hook registers the session on the node. Claude Code's SessionStart hook registers a main session and its
    SubagentStart hook registers a subagent; `poolhouse-claude`, `poolhouse-codex` and
    `poolhouse-workspace agent start` register the session they run as a subagent of the session that starts it.
-   The node names the session (the model family, a dash and six hex characters cut from the hash of the harness and
+   The node names the session (`agent-` and six hex characters cut from the hash of the harness and
    the session id), records its parent and gives it a token. The SessionStart hook exports the name as
    `POOLHOUSE_WORKSPACE_AGENT`, so a main session runs commands with no `--agent`.
 3. The board is the project's. The working directory resolves to a project through the node's project registry
@@ -74,7 +74,7 @@ path is absent from `git worktree list`. The parent checks its delegated workspa
 handoff naming its path, branch, pending work and responsible agent; it is not a completed task.
 
 The person never pastes anything for a subagent. Every subagent is its own session with one node-assigned unique
-name (the model family plus six characters, as for a main session). The SubagentStart hook runs
+name (`agent-` plus six characters, as for a main session). The SubagentStart hook runs
 `poolhouse-workspace spawn --session AGENT_ID` as the session that started it: the node derives the name from the
 subagent's native agent id, records the authenticated caller as its `parent` (for a nested subagent, the subagent
 that started it, not the lead), and records the model as claimed. The client keeps the subagent's token in its own
@@ -501,7 +501,7 @@ hook or launcher gives, such as `claude-code`, `codex` or `pi`) and the state of
 | state | meaning |
 | --- | --- |
 | `claimed` | the session said so: registering with a model, `whoami --model MODEL [--harness H]` or `spawn --model MODEL`; a launcher records the served alias and harness this way once its serving endpoint reports the model |
-| `inherited` | a subagent that names no model shows its parent's, and its name's family comes from it |
+| `inherited` | a subagent that names no model shows its parent's; its neutral identity is independent of that label |
 | `verified` | the node would mark a session whose model it verified; no session is verified yet, so a grant that names a verified model or class matches nobody |
 
 A model id is 1 to 80 characters from `A-Z a-z 0-9 . _ - : / + @` and starts with a letter or digit; anything else (a
@@ -647,10 +647,10 @@ A shortened workspace reply carries a message size notice.
 
 ## Session names
 
-Every main session has its own name: the model family plus six hex characters cut from the hash of its harness and
-native session id (`claude-6e1a2f`), lengthened by two characters while another session holds the short form. The
-node assigns it when the SessionStart hook registers the session, and the hook exports `POOLHOUSE_WORKSPACE_AGENT`, so
-commands need no `--agent`. A subagent has its own name of the same shape and shows as `claude-9b41c2 (spawned by
-claude-6e1a2f)`. The exact model id and the harness stay separate fields; the suffix is presentation, never
+Every main session has its own name: `agent-` plus six hex characters cut from the hash of its harness and
+native session id (`agent-6e1a2f`), lengthened by two characters while another session holds the short form. The
+node assigns it when the launcher or an authenticated workspace command registers the session. Commands resolve their
+own native session without a hook or an `--agent` flag. A subagent has its own name of the same shape and shows as
+`agent-9b41c2 (spawned by agent-6e1a2f)`. The exact model id and the harness stay separate fields; the suffix is presentation, never
 authority. `--agent claude` (or `codex`, `chatgpt`, `qwen`, `claude-code`) fails with a message naming the session's
 own id.
