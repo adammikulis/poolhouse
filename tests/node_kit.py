@@ -7,16 +7,13 @@ a pytest `tmp_path` can exceed. The node binary is the one the runner built befo
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,6 +94,18 @@ def enrol_as_phone_key(node: WorkspaceNode, key: Signer) -> None:
     path = node.state / "persons.json"
     held = json.loads(path.read_text()) if path.exists() else {}
     held[board_grants.fingerprint(key.public)] = {"public": key.public.hex(), "label": "a test phone", "at_ms": 1, "alg": "ed25519", "claim": {"method": "phone-keystore", "os": "android", "prompt": "biometric"}}
+    path.write_text(json.dumps(held))
+    node.start()
+
+
+def enrol_as_computer_key(node: WorkspaceNode, key: Signer) -> None:
+    """Like `enrol_as_phone_key`, with the claim of a key this computer made through its own prompt: the one kind of enrolled key a pool founded by an agent
+    commits to as its owner, since this computer can sign with it."""
+    node.stop()
+    path = node.state / "persons.json"
+    held = json.loads(path.read_text()) if path.exists() else {}
+    here = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    held[board_grants.fingerprint(key.public)] = {"public": key.public.hex(), "label": "a test computer key", "at_ms": 1, "alg": "ed25519", "claim": {"method": "keystore-prompt", "os": here, "prompt": "os-dialog"}}
     path.write_text(json.dumps(held))
     node.start()
 
@@ -199,7 +208,13 @@ class WorkspaceNode:
         """Run ``poolhouse-workspace`` with a pseudo-terminal on stdin and stdout that is also its controlling terminal, as a
         person at a screen would: the exit status, what it printed there and what it wrote to stderr. ``typed`` maps a piece
         of text to what the person types each time it appears (`TYPED` is the passphrase and yes). ``program`` runs in place of
-        the workspace command: a shell is the leader of the terminal session, as a person's shell is."""
+        the workspace command: a shell is the leader of the terminal session, as a person's shell is. Windows has no pseudo-terminal
+        (`pty`, `fcntl` and `termios` are POSIX modules), so a test that needs one is skipped there, with that reason."""
+        if sys.platform == "win32":
+            pytest.skip("needs a POSIX pseudo-terminal as the controlling terminal: Windows has no pty, fcntl or termios")
+        import fcntl
+        import pty
+        import termios
         leader, follower = pty.openpty()
         with tempfile.TemporaryFile("w+") as errors:
             proc = subprocess.Popen(program or [sys.executable, "-m", "poolhouse.workspace.cli", *argv], env=self.env(who, env), stdin=follower,

@@ -28,6 +28,7 @@ from typing import Any
 from poolhouse import activity, gate
 from poolhouse.client import is_healthy, reported_models, serving_params
 from poolhouse.ownership import recorded_servers
+from poolhouse.scopedflag import bound
 from poolhouse.serve import (
     admission,
     broker_room,
@@ -70,7 +71,7 @@ _FLAGS = ("context", "n_gpu_layers", "device", "parallel", "mtp", "spec_type", "
 def _shape_of(settings: Mapping[str, Any]) -> dict[str, Any]:
     """The settings of a server that decide whether it can be shared, from an ask's spec, a
     `ServerSpec` as a dict or a lease record."""
-    out: dict[str, Any] = {"device": admission.device_of(settings)}
+    out: dict[str, Any] = {"device": admission.device_of(settings), "private": str(settings.get("private") or "")}
     if settings.get("asked"):
         out["asked"] = settings["asked"]
     for key in ("engine", "context", "parallel", "cache_type_k", "cache_type_v", "spec_type", "mtp",
@@ -190,6 +191,8 @@ class Held:
         hold at least the context and slots asked for and run the cache type, MTP head and
         speculation kind asked for, on the device asked for. Sharing by model alone served a 256K request from a
         32K server. A server started with another head than asked is taken by any of its `admission.servings`."""
+        if asked.get("private") or self.shape.get("private"):
+            return f"port {self.port} is a private server" if self.shape.get("private") else "a private server was asked for"
         if other := admission.engine_difference(str(asked.get("engine") or ""), self.shape):
             return f"port {self.port}: {other}"
         found = [self._short(have, asked) for have in admission.servings(self.shape)]
@@ -349,7 +352,7 @@ class Broker(BrokerStops, BrokerHolds):
             refused_keys.settle(self, spec, caller.say or manager.say or self.say)
         reservation = self._reserve_model_start(pid, str(spec.model), timeout)
         try:
-            with grant.broker_grant():
+            with bound(ASKING, pid), grant.broker_grant():
                 info = manager._start_server(spec, timeout=timeout, how=how, on_event=caller.on_event,
                                              say=caller.say)
             return self._held_by(info, spec, pid, caller.label or who(),
@@ -426,8 +429,9 @@ class Broker(BrokerStops, BrokerHolds):
     def escalate(self, spec: ServerSpec, growth: Growth, caller: Caller | None = None, *,
                  options: Mapping[str, Any] | None = None) -> ServerInfo:
         """Grow the server on ``spec.port`` as ``growth`` says."""
-        with grant.broker_grant():
-            info = self._manager_for(options or {})._escalate(spec, growth, caller or Caller())
+        caller = caller or Caller()
+        with bound(ASKING, caller.pid), grant.broker_grant():
+            info = self._manager_for(options or {})._escalate(spec, growth, caller)
         with self._cond:
             held = self.servers.get(info.port)
             if held is not None:
@@ -586,7 +590,10 @@ class Broker(BrokerStops, BrokerHolds):
             return None, [], "; ".join(
                 [*(h.short_of(ask.spec) for h in busy if h.serves(ask.models)
                    and h.short_of(ask.spec)), *(self._held_said(h) for h in busy)])
-        evict = [h for h in mine if h.ours]
+        # a queued ask waits out a failed start on its port and then makes its own: it does not fail with that one
+        if left := max(m.cooling(ask.port) for m in (self.manager, *self.managers.values())):
+            return None, [], f"port {ask.port}: a start there failed; the next is made in {left:.1f}s"
+        evict = [h for h in mine if h.ours and not ask.spec.get("private")]
         return self._fit(ask, evict)
 
     def _fit(self, ask: Ask, evict: list[Held]) -> tuple[None, list[Held], str]:
@@ -600,9 +607,9 @@ class Broker(BrokerStops, BrokerHolds):
             return max(held.weight, admission.entry_mb(records[held.port]) * admission.MIB if held.port in records else 0)
 
         freed = sum(given_back(h) for h in evict)
-        spare = sorted((h for h in self.servers.values() if h.ours and not h.loading
-                        and not h.holders and not h.spared_why() and h not in evict),
-                       key=lambda h: h.idle_since)
+        spare = [] if ask.spec.get("private") else sorted(   # a private server (a guest's) never has another one stopped for it
+            (h for h in self.servers.values() if h.ours and not h.loading
+             and not h.holders and not h.spared_why() and h not in evict), key=lambda h: h.idle_since)
         while need > room + freed and spare:
             evict.append(spare.pop(0))
             freed += given_back(evict[-1])
@@ -657,13 +664,9 @@ class Broker(BrokerStops, BrokerHolds):
     def _start(self, waiting: Waiting, placeholder: Held) -> Grant:
         spec = waiting.ask.server_spec(placeholder.port)
         try:
-            token = ASKING.set(waiting.ask.pid)
-            try:
-                with grant.broker_grant():
-                    info = self._manager_for(waiting.ask.options)._start_server(
-                        spec, how=Starting(roam=False, who=waiting.ask.label))
-            finally:
-                ASKING.reset(token)
+            with bound(ASKING, waiting.ask.pid), grant.broker_grant():
+                info = self._manager_for(waiting.ask.options)._start_server(
+                    spec, how=Starting(roam=False, who=waiting.ask.label))
         except Measuring:
             with self._cond:
                 self.servers.pop(placeholder.port, None)
@@ -692,8 +695,12 @@ class Broker(BrokerStops, BrokerHolds):
             inuse.stopped(held.port, held.pid, why, asker=asker)
         if held.info is not None and not held.info.adopted:
             self.manager._stop_server(held.info, why="")
-        elif held.pid and self.alive(held.pid):
-            kill_process_tree(held.pid)
+        elif held.pid and self.alive(held.pid):   # a number off a record: signalled only while it is still that server
+            if self.manager._proven(held.port, held.pid):
+                kill_process_tree(held.pid)
+            else:
+                self.say(f"port {held.port}: pid {held.pid} is not shown to be the server on record; it is left alone and the record forgotten")
+                self.forget(held.port, held.pid)
 
     # ------------------------------------------------------------------ upkeep
     @admitted

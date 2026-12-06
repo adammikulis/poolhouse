@@ -1,8 +1,9 @@
 """Reviews of commits, seen from a session.
 
-A review is a board entry the node stamps with the reviewer's name and model. The node answers which reviews of a
-commit stand for a caller (those of this device, none from the caller and, for a named branch or worktree, none from a
-session that ever held its claim or was started by one that did). This module holds which stamped standing counts.
+A review is a board entry the node stamps with the reviewer's name and model. The node refuses to write one by a session that held the claim
+on the branch named, or on any local branch of the project that carries the commit (its authors, judged when the review is written), and
+answers which reviews of a commit stand for a caller (those of this device, none from the caller). "Independent" in the messages here means
+only a session other than the author's own, with its own context window. This module holds which stamped standing counts.
 """
 
 from __future__ import annotations
@@ -18,12 +19,13 @@ CAUSES = ("revoked", "forged")
 
 
 def review(s: Session, branch: str, sha: str, verdict: str) -> dict[str, Any]:
-    """Record a review of exactly ``sha`` under ``branch``; a session that held the branch's claim, or one it started, cannot."""
+    """Record a review of exactly ``sha`` under ``branch``; a session that held the claim on that branch or on a local branch that carries ``sha`` cannot."""
     return dict(s.call("land_review", branch=branch, sha=sha, verdict=verdict))
 
 
 def accepts(s: Session, sha: str, branch: str = "", worktree: str = "") -> dict[str, Any]:
-    """The reviews of ``sha`` under any branch name that stand for the caller, with the creators of record of ``branch`` and ``worktree``."""
+    """The reviews of ``sha`` under any branch name that stand for the caller (none from the caller), with the authors of record (``creators``) of
+    ``branch``, of the branches that carry ``sha`` and of ``worktree`` as of now, and ``attributed``, false when no local branch of the project carries it."""
     return dict(s.call("land_accepts", sha=sha, branch=branch, worktree=worktree))
 
 
@@ -69,8 +71,13 @@ def rejected(s: Session, found: dict[str, Any]) -> bool:
 
 
 def standing(s: Session, found: dict[str, Any]) -> str:
-    """Why the reviews in ``found`` (from `accepts`) are not a standing accept, or an empty string."""
+    """Why the reviews in ``found`` (from `accepts`) are not a standing accept, or an empty string. A reject stands whatever else is known;
+    an accept counts only when the node could tell the commit's authors (`attributed`): a board with a git project on this device needs a
+    local branch that carries the commit, and says so when none does (git failed, or the branch was deleted)."""
     live = _live(s, found).values()
     if "reject" in live:
         return "an independent reviewer rejected it"
+    if found.get("attributed") is False:
+        return ("needs review: no local branch of the project carries this commit, so its authors cannot be told and no accept counts; "
+                "create or keep a local branch at it")
     return "" if "accept" in live else "needs review: no independent accept that still stands"

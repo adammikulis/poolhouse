@@ -175,39 +175,208 @@ fn child(n: &mut Node, parent_token: &str, id: &str) -> (String, String) {
 }
 
 #[test]
-fn a_session_started_by_a_creator_or_by_one_of_its_subagents_is_never_counted_and_cannot_review() {
+fn a_session_the_creator_started_or_one_of_its_subagents_started_reviews_the_branch_and_counts() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let ((lead, lt), (judge, jt), (_, lander)) = (session(&mut n, "demo", "lead"), session(&mut n, "demo", "judge"), session(&mut n, "demo", "lander"));
     let ((kid, kt), tip) = (child(&mut n, &lt, "kid"), sha(7));
     let (grandkid, gt) = child(&mut n, &kt, "grandkid");
     claim(&mut n, &lt, "branch", "feat");
-    for (who, token) in [(&kid, &kt), (&grandkid, &gt)] {
-        assert_eq!(code(&review(&mut n, token, "feat", &tip, "accept")), "denied", "{who} was started by the session that holds the claim");
-    }
-    ok(review(&mut n, &jt, "feat", &tip, "accept"));
-    for who in [&kid, &grandkid] {
-        let body = json!({"ev": "review", "branch": "feat", "sha": tip, "verdict": "accept", "standing": {"name": who, "model": "claude-haiku-5-5", "model_state": ""}});
-        n.host("demo").unwrap().board.append(Kind::Landing, who, body, "").unwrap();
+    for token in [&kt, &gt, &jt] {
+        ok(review(&mut n, token, "feat", &tip, "accept"));
     }
     let found = accepts_for(&mut n, &lander, "feat", &tip, "");
-    assert_eq!(reviewers(&found), vec![judge.clone()], "a row written under the name of a session below the creator is dropped when read: {found}");
+    let mut expected = vec![judge.clone(), kid.clone(), grandkid.clone()];
+    expected.sort();
+    let mut by = reviewers(&found);
+    by.sort();
+    assert_eq!(by, expected, "a subagent of the author, and one of its own, is a different session: {found}");
     assert_eq!(found["creators"], json!([lead]));
     ok(req(&mut n, "retire", "demo", &lt, json!({"target": kid})));
-    assert_eq!(code(&review(&mut n, &gt, "feat", &tip, "accept")), "denied", "the line to the creator runs through a session that has ended");
-    assert_eq!(reviewers(&accepts_for(&mut n, &lander, "feat", &tip, "")), vec![judge], "and so does what the node counts");
+    let mut after = reviewers(&accepts_for(&mut n, &lander, "feat", &tip, ""));
+    after.sort();
+    assert_eq!(after, expected, "a reviewer that has ended still counted for what it read");
 }
 
 #[test]
-fn a_sibling_of_the_session_that_claimed_the_branch_is_independent_of_it() {
+fn the_session_that_started_the_creator_and_a_sibling_of_it_review_the_branch_and_count() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
-    let ((_, lt), (_, lander)) = (session(&mut n, "demo", "lead"), session(&mut n, "demo", "lander"));
-    let ((worker, wt), (reviewer, rt), tip) = (child(&mut n, &lt, "worker"), child(&mut n, &lt, "reviewer"), sha(8));
-    let (helper, ht) = child(&mut n, &wt, "helper");
+    let ((lead, lt), (_, lander)) = (session(&mut n, "demo", "lead"), session(&mut n, "demo", "lander"));
+    let ((worker, wt), (sibling, st), tip) = (child(&mut n, &lt, "worker"), child(&mut n, &lt, "reviewer"), sha(8));
     claim(&mut n, &wt, "branch", "feat");
-    assert_eq!(code(&review(&mut n, &ht, "feat", &tip, "accept")), "denied", "{helper} was started by the session that holds the claim");
-    ok(review(&mut n, &rt, "feat", &tip, "accept"));
+    ok(review(&mut n, &lt, "feat", &tip, "accept"));
+    ok(review(&mut n, &st, "feat", &tip, "accept"));
     let found = accepts_for(&mut n, &lander, "feat", &tip, "");
-    assert_eq!((reviewers(&found), found["creators"].clone()), (vec![reviewer], json!([worker])), "the creator's own parent and sibling are not below it");
+    let mut by = reviewers(&found);
+    by.sort();
+    let mut expected = vec![lead, sibling];
+    expected.sort();
+    assert_eq!((by, found["creators"].clone()), (expected, json!([worker])), "the session above the creator and a sibling of it are different sessions: {found}");
+}
+
+#[test]
+fn another_session_of_the_same_model_reviews_and_counts() {
+    // The model names no author: the standing stamped on a review is a label, and a different session is all it takes.
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let ((_, wt), (peer, pt), (_, lander)) = (session(&mut n, "demo", "worker"), session(&mut n, "demo", "peer"), session(&mut n, "demo", "lander"));
+    let tip = sha(10);
+    claim(&mut n, &wt, "branch", "feat");
+    ok(review(&mut n, &pt, "feat", &tip, "accept"));
+    let found = accepts_for(&mut n, &lander, "feat", &tip, "");
+    assert_eq!((reviewers(&found), found["reviews"][0]["standing"]["model"].clone()), (vec![peer], json!("claude-sonnet-5-5")));
+}
+
+#[test]
+fn the_author_never_reviews_its_own_branch_however_it_registers_again() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let ((author, at), (_, lander)) = (session(&mut n, "demo", "author"), session(&mut n, "demo", "lander"));
+    let tip = sha(11);
+    claim(&mut n, &at, "branch", "feat");
+    assert_eq!(code(&review(&mut n, &at, "feat", &tip, "accept")), "denied", "the author's own session");
+    let (again, resumed) = session(&mut n, "demo", "author");
+    assert_eq!((again, resumed != at), (author.clone(), true), "registering again names the same session and gives it a new token");
+    assert_eq!(code(&review(&mut n, &resumed, "feat", &tip, "accept")), "denied", "a resumed session of the same name");
+    ok(req(&mut n, "retire", "demo", &resumed, json!({})));
+    let (back, revived) = session(&mut n, "demo", "author");
+    assert_eq!(back, author, "a session that ended comes back under its own name");
+    assert_eq!(code(&review(&mut n, &revived, "feat", &tip, "accept")), "denied", "a retired and registered again session");
+    let found = accepts_for(&mut n, &lander, "feat", &tip, "");
+    assert!(reviewers(&found).is_empty(), "none of those was written: {found}");
+    assert_eq!(found["creators"], json!([author]));
+}
+
+#[test]
+fn a_reject_by_a_session_the_author_started_stands_beside_an_accept_until_that_reviewer_accepts() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let ((_, lt), (judge, jt), (_, lander)) = (session(&mut n, "demo", "lead"), session(&mut n, "demo", "judge"), session(&mut n, "demo", "lander"));
+    let ((kid, kt), tip) = (child(&mut n, &lt, "kid"), sha(12));
+    claim(&mut n, &lt, "branch", "feat");
+    ok(review(&mut n, &jt, "feat", &tip, "accept"));
+    ok(review(&mut n, &kt, "feat", &tip, "reject"));
+    let verdicts = |found: &Value| -> Vec<(String, String)> {
+        found["reviews"].as_array().unwrap().iter().map(|r| (r["by"].as_str().unwrap().to_string(), r["verdict"].as_str().unwrap().to_string())).collect()
+    };
+    let found = accepts_for(&mut n, &lander, "feat", &tip, "");
+    assert!(verdicts(&found).contains(&(kid.clone(), "reject".into())) && verdicts(&found).contains(&(judge.clone(), "accept".into())), "{found}");
+    ok(review(&mut n, &jt, "feat", &tip, "accept"));
+    assert!(verdicts(&accepts_for(&mut n, &lander, "feat", &tip, "")).contains(&(kid.clone(), "reject".into())), "another reviewer's accept does not lift it");
+    ok(review(&mut n, &kt, "feat", &tip, "accept"));
+    assert!(verdicts(&accepts_for(&mut n, &lander, "feat", &tip, "")).iter().all(|(_, v)| v == "accept"), "its own accept of that commit does");
+    assert!(reviewers(&accepts_for(&mut n, &lander, "feat", &sha(13), "")).is_empty(), "a new commit needs a new review");
+}
+
+#[test]
+fn a_session_with_an_inferred_parent_reviews_and_counts_like_any_other() {
+    // Provisional marks that the parent was read from metadata, which says nothing of whether this is a different session.
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let ((inferred, token), (_, reader)) = (session(&mut n, "demo", "inferred"), session(&mut n, "demo", "reader"));
+    n.host("demo").unwrap().names.set_provisional(&inferred, true).unwrap();
+    let tip = sha(14);
+    ok(review(&mut n, &token, "feat", &tip, "accept"));
+    assert_eq!(reviewers(&accepts(&mut n, &reader, &tip)), vec![inferred]);
+}
+
+/// Run `git` in ``dir`` as a test author; the output is what it printed.
+fn vcs(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// A repository with one commit on `main` and a branch at it for each of ``names``; returns the commit.
+fn repo_with(dir: &std::path::Path, names: &[&str]) -> String {
+    vcs(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a"), "a").unwrap();
+    vcs(dir, &["add", "a"]);
+    vcs(dir, &["commit", "-q", "-m", "first"]);
+    for name in names {
+        vcs(dir, &["branch", name]);
+    }
+    vcs(dir, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn the_authors_of_a_commit_are_found_by_the_commit_and_not_by_the_branch_name_a_review_gives() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat", "feat-b"]);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((author, at), (judge, jt), (_, lander)) = (session(&mut n, "demo", "author"), session(&mut n, "demo", "judge"), session(&mut n, "demo", "lander"));
+    let (helper, ht) = child(&mut n, &at, "helper");
+    claim(&mut n, &at, "branch", "feat");
+    claim(&mut n, &ht, "branch", "feat-b");
+    for (who, token) in [(&author, &at), (&helper, &ht)] {
+        assert_eq!(code(&review(&mut n, token, "made-up", &tip, "accept")), "denied", "{who} holds a claim on a branch that carries the commit, whatever branch it names");
+    }
+    ok(review(&mut n, &jt, "made-up", &tip, "accept"));
+    let found = accepts(&mut n, &lander, &tip);
+    let mut authors = vec![author, helper];
+    authors.sort();
+    assert_eq!((reviewers(&found), found["creators"].clone()), (vec![judge], json!(authors)), "no review of an author was written: {found}");
+}
+
+#[test]
+fn a_review_that_was_written_stands_whatever_its_reviewer_claims_afterwards() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat"]);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((judge, jt), (critic, ct), (_, lander)) = (session(&mut n, "demo", "judge"), session(&mut n, "demo", "critic"), session(&mut n, "demo", "lander"));
+    ok(review(&mut n, &jt, "feat", &tip, "accept"));
+    ok(review(&mut n, &ct, "feat", &tip, "reject"));
+    // both then start a branch from the commit, as any session that cuts a branch from development after a merge does
+    vcs(work.path(), &["branch", "later-judge"]);
+    vcs(work.path(), &["branch", "later-critic"]);
+    claim(&mut n, &jt, "branch", "later-judge");
+    claim(&mut n, &ct, "branch", "later-critic");
+    let found = accepts(&mut n, &lander, &tip);
+    let verdicts: Vec<(String, String)> = found["reviews"].as_array().unwrap().iter().map(|r| (r["by"].as_str().unwrap().into(), r["verdict"].as_str().unwrap().into())).collect();
+    assert_eq!(verdicts, {
+        let mut both = vec![(judge.clone(), "accept".to_string()), (critic.clone(), "reject".to_string())];
+        both.sort();
+        both
+    }, "the accept still counts and the reject still stands: {found}");
+    assert_eq!(code(&review(&mut n, &jt, "feat", &tip, "accept")), "denied", "a new review by a session that holds a claim carrying the commit is refused");
+    assert_eq!(code(&review(&mut n, &ct, "feat", &tip, "accept")), "denied", "so the reject cannot be lifted that way");
+    assert_eq!(accepts(&mut n, &lander, &tip), found, "and what was written is unchanged");
+}
+
+#[test]
+fn accepts_say_the_authors_could_not_be_told_when_the_project_is_here_and_no_local_branch_carries_the_commit() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let tip = repo_with(work.path(), &["feat"]);
+    let mut n = node(dir.path());
+    let ((_, token), (_, other)) = (session(&mut n, "demo", "someone"), session(&mut n, "other", "elsewhere"));
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], true, "a board with no git project here is judged by the branch named, as before");
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], true, "a local branch carries the commit");
+    assert_eq!(accepts(&mut n, &token, &sha(40))["attributed"], false, "no local branch carries a commit the repository does not hold");
+    vcs(work.path(), &["checkout", "-q", "--detach"]);
+    vcs(work.path(), &["branch", "-D", "feat", "main"]);
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], false, "the branches were deleted");
+    std::fs::remove_dir_all(work.path().join(".git")).unwrap();
+    assert_eq!(accepts(&mut n, &token, &tip)["attributed"], false, "git cannot answer");
+    assert_eq!(ok(req(&mut n, "land_accepts", "other", &other, json!({"sha": tip})))["attributed"], true, "another board has no project here");
+}
+
+#[test]
+fn a_claim_on_a_branch_that_does_not_carry_the_commit_makes_nobody_its_author() {
+    let (dir, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let first = repo_with(work.path(), &["older"]);
+    std::fs::write(work.path().join("b"), "b").unwrap();
+    vcs(work.path(), &["add", "b"]);
+    vcs(work.path(), &["commit", "-q", "-m", "second"]);
+    let newer = vcs(work.path(), &["rev-parse", "HEAD"]);
+    assert_ne!(first, newer);
+    let mut n = node(dir.path());
+    n.projects.add("demo", "git", work.path().to_str().unwrap()).unwrap();
+    let ((other, ot), (_, lander)) = (session(&mut n, "demo", "other"), session(&mut n, "demo", "lander"));
+    claim(&mut n, &ot, "branch", "older");
+    ok(review(&mut n, &ot, "made-up", &newer, "accept"));
+    assert_eq!(reviewers(&accepts(&mut n, &lander, &newer)), vec![other], "its claim is on a branch that stops before the commit");
 }

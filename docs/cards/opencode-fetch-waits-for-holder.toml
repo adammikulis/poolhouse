@@ -1,0 +1,15 @@
+title = "Waiting for another process's OpenCode fetch is not ended by a fixed time"
+row = "A delegate is cut off only for want of progress"
+task = """
+In src/poolhouse/opencode_install.py `ensure` waits on `fetch.lock` with `only_one(..., timeout=WAIT_S)`: after 1800 seconds a delegate fails while
+another process is still downloading. Read `only_one` in src/poolhouse/lock.py: a lock whose holder has ended is freed by the system, so a wait for
+a live holder needs no total time. Make the wait have no limit (use what `only_one` takes for that) and remove `WAIT_S` and its row in
+docs/limits.md if it has one. Write the test first in tests/test_opencode_fetch_wait.py with isolated temporary state: it replaces `only_one` with a
+stand-in that records its arguments, then asserts no finite timeout is asked. See it fail, then fix. Download nothing.
+"""
+read = ["src/poolhouse/opencode_install.py:55-130"]
+write = ["src/poolhouse/opencode_install.py", "docs/limits.md"]
+creates = ["tests/test_opencode_fetch_wait.py"]
+check = "scripts/test all tests/test_opencode_fetch_wait.py"
+step = 2
+memory = false

@@ -74,14 +74,7 @@ closure that uses a call the runner cannot observe (`ladybug`, `sqlite3`, `utime
 
 `tests/environ_guard.py` sets `POOLHOUSE_NODE_PARENT_PID` to the pytest process in every test process and its children. A node
 supervisor started with it (`--parent-pid`, from `node_launch._start_supervisor`) stops the node and itself once that process
-has exited, whether the run was killed or ended. `scripts/test` also stops, at the start of each followed run
-(`scripts/testreap.py`), the supervisors and nodes whose state folder is a test's `/tmp/ml...` folder and whose run is gone: a
-supervisor whose `--parent-pid` process has exited (a zombie counts as exited, and so does a process that started after the
-supervisor and took the number), a supervisor with no `--parent-pid` that has run for more than an hour, a node whose
-supervisor is stopped, and a node that has run for more than an hour with no parent. A gate that runs longer than an hour keeps
-its nodes while its pytest process runs. Each process is read again (start time and command line) just before the signal and is
-left alone when it is no longer the one listed. It prints how many it stopped. The Rust node itself has no parent watch: a
-supervisor killed with `SIGKILL` leaves its node until the next reap.
+has exited, whether the run was killed or ended. The Rust node itself has no parent watch, so a supervisor killed with `SIGKILL` may leave its node running.
 
 ## Jobs: following and cancelling
 
@@ -274,6 +267,11 @@ The estimate travels with the lease (`DEV_TEST_ESTIMATE_S`). Queued requests are
 estimated work first: the order key is the estimate minus the seconds waited, so a longer run arriving
 at about the same time as a shorter one goes behind it and a long wait outweighs a large estimate. A
 request that has waited `DEV_TEST_BACKGROUND_WAIT_S` (default 600) is granted ahead of the ordering.
+A run asks for a permit for each test, so its waiting ages the run: a request is published with the
+estimate counted for at most that bound, less the longest the run's requests have waited in a row (the
+first permit's wait included, requests waiting side by side counted once). Shorter runs therefore pass
+a long run for at most the bound in all, not once per test; after that its requests compete by their
+own wait, and a short run that has waited longer than its own estimate still goes ahead of them.
 A run takes every worker that is free (or its `--want`, when given): no class and no queued run holds
 another to a share of the budget, and the queue order prevents starvation. Nothing is held or delayed to
 a time of day. While a lease written by older code (`version` below 2) is live, every lease keeps

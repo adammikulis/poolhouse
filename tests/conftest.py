@@ -15,6 +15,7 @@ import inspect
 import json
 import math
 import os
+import shutil
 import site
 import socket
 import struct
@@ -91,6 +92,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
+import testbox  # noqa: E402
 import testsecrets  # noqa: E402
 import testslots  # noqa: E402
 import walkbound  # noqa: E402
@@ -248,6 +250,9 @@ def _no_machine_state(monkeypatch, tmp_path):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "machine-state"))
     monkeypatch.setenv("POOLHOUSE_STORE_MEMORY", str(STORE_MEMORY))
     monkeypatch.setenv("POOLHOUSE_BROKER_LOCAL", "1")
+    # a review recorded in a test asks the hooks' records who runs it (`shellcalls.helper_above`): never those of this machine
+    monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hook-state"))
+    monkeypatch.setattr("poolhouse.shellcalls.user_temp", lambda: tmp_path / "account-temp", raising=False)
     for name in _STEERING:
         monkeypatch.delenv(name, raising=False)
 
@@ -290,11 +295,12 @@ def _no_reputation_observer_leaks():
 
 
 @pytest.fixture(autouse=True)
-def _no_broker_left(_no_machine_state):
+def _no_broker_left(_no_machine_state, request):
     """Fails a test that leaves a broker running under its temporary state root, and stops it."""
+    started = request.getfixturevalue('daemons_stop_with_the_test')
     yield
     from poolhouse.home import state
-    from poolhouse.serve.process import kill_process_tree, pid_exists
+    from poolhouse.serve.process import pid_exists
 
     record = state("broker.json")
     try:
@@ -302,7 +308,10 @@ def _no_broker_left(_no_machine_state):
     except (OSError, ValueError, AttributeError):
         return
     if isinstance(pid, int) and pid != os.getpid() and pid_exists(pid):
-        kill_process_tree(pid)
+        for child in started:
+            if child.kind == 'broker' and child.pid == pid:
+                with contextlib.suppress(ChildProcessError):
+                    child.owner.cancel()
         pytest.fail(f"a broker (pid {pid}) was left running; its record is {record}",
                     pytrace=False)
 
@@ -738,6 +747,7 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
+    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
     testsecrets.withhold_credentials()
     testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()
@@ -1121,6 +1131,15 @@ def _public_suffix_list_is_the_bundled_one():
     module.TLD_EXTRACTOR = kept
 
 
+def link_or_copy(source: Path, target: Path) -> None:
+    """``target`` as a link to the folder ``source``, or as a copy of it where the account may not make links
+    (Windows without Developer Mode refuses with WinError 1314): a run never stops for a privilege the account lacks."""
+    try:
+        target.symlink_to(source, target_is_directory=True)
+    except OSError:
+        shutil.copytree(source, target)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _real_home(tmp_path_factory):
     """The real state and cache roots, captured before the session moves ``HOME``,
@@ -1145,7 +1164,7 @@ def _real_home(tmp_path_factory):
         # the graph engine installs its fts and vector extensions under HOME on first use: link the machine's downloaded ones
         if (account / ".lbdb" / "extension").is_dir():
             (away / ".lbdb").mkdir()
-            (away / ".lbdb" / "extension").symlink_to(account / ".lbdb" / "extension", target_is_directory=True)
+            link_or_copy(account / ".lbdb" / "extension", away / ".lbdb" / "extension")
         mp.setenv("HOME", str(away))
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
@@ -1324,20 +1343,3 @@ def pytest_collection_modifyitems(config, items) -> None:
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _no_supervisor_left(tmp_path_factory):
-    """Fails the run when a node supervisor that a test started under this session's temporary directory is
-    still alive at the end, and stops it so the machine is left as it was."""
-    yield
-    from poolhouse.serve import process
-
-    base = str(tmp_path_factory.getbasetemp())
-    left = [(pid, argv) for pid, _t, argv in process.command_lines()
-            if "poolhouse.node_launch" in argv and "supervise" in argv
-            and any(word.startswith("--state") and base in " ".join(argv[i:i + 2]) for i, word in enumerate(argv))]
-    for pid, _argv in left:
-        process.kill_process_tree(pid)
-    if left:
-        pytest.fail("node supervisors left running by tests: " + ", ".join(str(pid) for pid, _ in left), pytrace=False)

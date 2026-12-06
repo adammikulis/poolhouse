@@ -23,7 +23,6 @@ from confined_kit import repository
 from poolhouse import (
     coding,
     coding_policy,
-    delegate_confined,
     files,
     harnessing,
     home,
@@ -335,9 +334,8 @@ def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path)
 
 
 def test_a_shell_command_the_plugin_bounds_ends_at_its_timeout_with_its_children_and_never_stays_in_the_background(tmp_path):
-    bounded = tmp_path / "bounded.py"
-    bounded.write_text(delegate_confined.BOUNDED)
-    shell = {"argv": [sys.executable, "-I", str(bounded)], "program": "/bin/sh", "default": 2, "most": 3}
+    from poolhouse import runtime
+    shell = {"argv": runtime.module_argv("poolhouse.agent_task_shell", tmp_path), "program": "/bin/sh", "default": 2, "most": 3}
     (tmp_path / "bounded.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """
 const {hooks} = await load("./bounded.mjs");

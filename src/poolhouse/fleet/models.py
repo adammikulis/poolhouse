@@ -26,7 +26,7 @@ from poolhouse.log import say
 from poolhouse.net import sniff
 from poolhouse.safenames import Unsafe, safe_filename
 
-from . import model_components
+from . import model_components, model_sharing
 from .download_progress import Transfer
 from .model_library import library
 from .weights import ModelError, is_beside, reference
@@ -185,7 +185,7 @@ class Models:
 
     def all(self) -> list[Model]:
         seen: dict[str, Model] = {}
-        for path in hub.weight_paths(self.roots):
+        for path in self._paths():
             if hub.DRAFT_MARK in path.suffixes or is_beside(path.name) or path.name in seen:
                 continue
             try:
@@ -202,8 +202,14 @@ class Models:
         wanted = name.strip()
         return next((row for row in self.all() if row.name == wanted), None)
 
+    def named(self, name: str) -> Model | None:
+        """The model a request names: the one the listing holds under exactly that name, else the weights file of exactly that filename
+        under the model folders (a component or a draft). The name is only ever compared with what is held, never opened as a path."""
+        return self.listed(name) or self._held_file(name.strip())
+
     def find(self, name: str) -> Model | None:
-        """The model file this machine holds under that name, or ``None``."""
+        """The model file this machine holds under that name or at that path, or ``None``. For the owner's own words only: a name that
+        came with a request goes to `named`."""
         found = hub.located(name.strip(), roots=self.roots, loose=True, min_size=MIN_SIZE)
         if found is None:
             return None
@@ -220,10 +226,12 @@ class Models:
         return Model(Path(path).name, Path(path), row['size_bytes'], row['mtime']) if row else None
 
     def find_draft(self, name: str) -> Model | None:
-        """A draft by its exact filename. Drafts are fetched, never listed."""
+        """A draft by its exact filename, directly in a model folder. Drafts are fetched, never listed; a path is no filename."""
+        if name != Path(name).name:
+            return None
         for root in self.roots:
-            path = root / Path(name).name
-            if hub.DRAFT_MARK not in path.suffixes or not path.is_file():
+            path = root / name
+            if hub.DRAFT_MARK not in path.suffixes or not path.is_file() or not self._sendable(path):
                 continue
             stat = path.stat()
             return Model(path.name, path, stat.st_size, stat.st_mtime)
@@ -320,9 +328,23 @@ class Models:
         with lock.held(target_lock, check=transfer.check):
             return self._obtain(filename, source, transfer, autodownload)
 
+    _apart: Path | None = None
+
+    def for_another_device(self, files_root: Path) -> Models:
+        """This store as another device sees and asks it: only what `model_sharing.sendable` allows, ``files_root`` left out."""
+        view = copy.copy(self)
+        view._apart = files_root
+        return view
+
+    def _sendable(self, path: Path) -> bool:
+        return self._apart is None or model_sharing.sendable(path, self.roots, self._apart)
+
+    def _paths(self) -> list[Path]:
+        return [path for path in hub.weight_paths(self.roots) if self._sendable(path)]
+
     def _held_file(self, name: str) -> Model | None:
         """An exact installed weights filename, including explicit companion downloads."""
-        for path in hub.weight_paths(self.roots):
+        for path in self._paths():
             if path.name != name:
                 continue
             try:

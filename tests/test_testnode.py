@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
@@ -86,6 +87,25 @@ def test_two_runs_that_need_the_same_binary_build_it_once(site, tmp_path):
     with ThreadPoolExecutor(2) as pool:
         found = list(pool.map(lambda _: site.build(tmp_path / "cache"), range(2)))
     assert found[0] == found[1] and site.builds() == 1
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a copy-on-write clone of a folder is APFS's")
+def test_a_folder_of_ones_own_takes_the_seeds_binary_builds_what_changed_and_never_writes_the_seed(site, tmp_path, monkeypatch):
+    """A fenced run may not write the account's build folder, which others execute from: what its own lacks is cloned from it."""
+    seed, mine = tmp_path / "seed", tmp_path / "mine"
+    monkeypatch.delenv(testnode.SEED_ENV, raising=False)
+    monkeypatch.setenv(testnode.CARGO_ENV, str(seed))
+    first = testnode.ensure(site.root, cargo=str(site.shim))
+    before = {path: path.stat().st_mtime_ns for path in seed.rglob("*") if path.is_file()}
+    monkeypatch.setenv(testnode.CARGO_ENV, str(mine))
+    monkeypatch.setenv(testnode.SEED_ENV, str(seed))
+    found = testnode.ensure(site.root, cargo=str(site.shim))
+    assert found.is_relative_to(mine) and says(found) == says(first) and site.builds() == 1, "the seed's binary, not a build"
+    site.source.write_text(MAIN.replace("node", "node again"))
+    second = testnode.ensure(site.root, cargo=str(site.shim))
+    assert second.is_relative_to(mine) and says(second) == "poolhouse-node node again\n" and site.builds() == 2
+    assert not (seed / "test-node" / second.parent.name).exists()
+    assert {path: path.stat().st_mtime_ns for path in seed.rglob("*") if path.is_file()} == before
 
 
 def test_changed_sources_get_another_key_and_a_new_build(site, tmp_path):
@@ -257,6 +277,8 @@ def run_ci_step(script: str, tmp_path: Path, python: str) -> tuple[int, str, str
     tools.mkdir(exist_ok=True)
     (tools / "python").write_text(python)
     (tools / "python").chmod(0o755)
+    (tools / "cargo").write_text("#!/bin/sh\n# PLUMBING: a step's later cargo line (a fetch) takes nothing here\n")
+    (tools / "cargo").chmod(0o755)
     env = tmp_path / "github-env"
     env.write_text("")
     done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, check=False, cwd=tmp_path,
@@ -292,7 +314,7 @@ def test_unusable_tools_fail_before_cache_writes_or_build_admission(tmp_path, mo
 
     monkeypatch.setenv("EXAMPLE_TOKEN", "raw-fixture-secret")
     monkeypatch.setattr(testnode, "tool", lambda name: name)
-    monkeypatch.setattr(subprocess, "run", probe)
+    monkeypatch.setattr(testnode.testprocess, "run", probe)
     cache = tmp_path / "cache"
     with pytest.raises(testnode.BuildError, match=f"{tool_name} could not report its version") as error:
         testnode.ensure(tmp_path / "absent-checkout", cache=cache, cargo="chosen-cargo",
@@ -308,7 +330,7 @@ def test_missing_or_stalled_tools_report_a_fix_before_admission(tmp_path, monkey
     def broken(*_args, **_kwargs):
         raise error
 
-    monkeypatch.setattr(subprocess, "run", broken)
+    monkeypatch.setattr(testnode.testprocess, "run", broken)
     with pytest.raises(testnode.BuildError, match="install or select a Rust toolchain"):
         testnode.ensure(tmp_path, cache=tmp_path / "cache", admit=lambda: pytest.fail("admitted a failed probe"))
     assert not (tmp_path / "cache").exists()

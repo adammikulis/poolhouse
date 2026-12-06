@@ -1,4 +1,4 @@
-"""A long coding session keeps the model server's prompt cache: a request that rewrites history the server had read is seen and said, a delegate's
+"""A long coding session keeps the model server's prompt cache: a request that rewrites history the server had read is seen and said, an agent's
 status says how far the server is in reading, the server's prompt cache holds more than one conversation, and nothing a stop does loses what the
 run had spent.
 
@@ -16,13 +16,14 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import (
-    delegate_confined,
-    delegate_notices,
-    delegate_record,
-    delegate_recorder,
-    delegate_resume,
-    delegate_review,
-    delegate_store as store,
+    agent_task_notices,
+    agent_task_passes,
+    agent_task_record,
+    agent_task_recorder,
+    agent_task_resume,
+    agent_task_review,
+    agent_task_store as store,
+    agent_task_stream,
     harnessing,
     http,
     leasetable,
@@ -45,7 +46,7 @@ CHAT = "/v1/chat/completions"
 LONG = "PLUMBING " * 8_000
 """A text of 72,000 characters, far past what is worth saying when it has to be read again."""
 SUMMARIZE = "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work."
-WORK = delegate_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
+WORK = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
 
 
 def tool(name):
@@ -193,7 +194,7 @@ def bridged(server, watch=None):
 
 
 def test_the_switches_of_the_chat_template_reach_the_server_and_nothing_else_under_their_name():
-    """A delegate turns thinking off by them; without them a Qwen template thinks at its highest effort."""
+    """An agent turns thinking off by them; without them a Qwen template thinks at its highest effort."""
     with canned.canned_server() as server, bridged(server) as through:
         wanted = {"enable_thinking": False, "preserve_thinking": True, "reasoning_effort": "low"}
         through.ask({**asked(*FIRST), "chat_template_kwargs": {**wanted, "custom": "PLUMBING", "bos_token": "x"}})
@@ -240,7 +241,7 @@ def test_the_servers_counters_are_asked_for_at_intervals_without_following_a_red
 
 
 def a_run(name="reuse-1"):
-    store.save(store.Delegate(name, "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
+    store.save(store.AgentTask(name, "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
     store.set_status(name, "working", "alias")
     return name
 
@@ -252,19 +253,19 @@ def look(read=0, cached=0, written=0, **known):
 
 
 def finished(going, input_tokens, cache_read, output):
-    stream = delegate_confined.Stream(record=going)
+    stream = agent_task_stream.Stream(record=going)
     stream.line(b'{"type": "step_start", "part": {}}')
     used = {"input": input_tokens, "output": output, "cache": {"read": cache_read}}
     stream.line(json.dumps({"type": "step_finish", "part": {"reason": "tool-calls", "tokens": used}}).encode())
 
 
 def doing(name):
-    return delegate_record.doing("working", store.status(name), time.time())
+    return agent_task_record.doing("working", store.status(name), time.time())
 
 
 def test_the_status_says_how_much_of_the_prompt_is_read_when_it_is_generating_and_when_it_compacts():
     name = a_run()
-    going = delegate_recorder.of(name).of_pass(WORK)
+    going = agent_task_recorder.of(name).of_pass(WORK)
     finished(going, 600, 164_000, 2_000)
     going.beat(True, look(40_960, 8))
     assert "reading its prompt: 40,960 of about 166,600 tokens (24%)" in doing(name), doing(name)
@@ -275,39 +276,39 @@ def test_the_status_says_how_much_of_the_prompt_is_read_when_it_is_generating_an
     going.beat(True, look(8_192, compacting=True, compactions=1))
     going.beat(True, look(8_200, compacting=True, compactions=1))
     assert "compacting the conversation, reading its prompt: 8,200 of about 166,600" in doing(name), doing(name)
-    [event] = [each for each in delegate_record.read(name)[0] if each["kind"] == "compaction"]
+    [event] = [each for each in agent_task_record.read(name)[0] if each["kind"] == "compaction"]
     assert event["turn"] == 1
     going.beat(True, look(9_000, compactions=1))   # the first request after it: the history it replaced says nothing of its size
     assert "reading its prompt: 9,000 tokens so far" in doing(name), doing(name)
     finished(going, 40_000, 5_000, 100)
-    assert not [each for each in delegate_record.read(name)[0] if each["kind"] == "reread"], "the shorter history is read once, as it must be"
+    assert not [each for each in agent_task_record.read(name)[0] if each["kind"] == "reread"], "the shorter history is read once, as it must be"
     going.beat(False)
     assert store.status(name)["now"]["doing"] == "idle" and "reading" not in doing(name)
 
 
 def test_a_continued_pass_is_held_to_the_conversation_it_took_up_and_a_review_starts_its_own():
     name = a_run("reuse-4")
-    recorder = delegate_recorder.of(name)
+    recorder = agent_task_recorder.of(name)
     finished(recorder.of_pass(WORK), 100_000, 0, 100)
-    finished(recorder.of_pass(delegate_review.Pass("review", 1, "task", "brief", ("read",), "read-only", None)), 40_000, 0, 100)
-    assert not [each for each in delegate_record.read(name)[0] if each["kind"] == "reread"]
-    again = delegate_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
+    finished(recorder.of_pass(agent_task_review.Pass("review", 1, "task", "brief", ("read",), "read-only", None)), 40_000, 0, 100)
+    assert not [each for each in agent_task_record.read(name)[0] if each["kind"] == "reread"]
+    again = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
     finished(recorder.of_pass(again), 100_200, 0, 100)   # the server restarted, or another conversation took the slot
-    [event] = [each for each in delegate_record.read(name)[0] if each["kind"] == "reread"]
+    [event] = [each for each in agent_task_record.read(name)[0] if each["kind"] == "reread"]
     assert event["input_tokens"] == 100_200
 
 
 def test_the_lead_is_told_of_the_first_rewrite_and_the_first_reread_of_a_run_and_the_record_holds_the_rest():
     name = a_run("reuse-5")
     told = []
-    teller = delegate_notices.Teller(name, lambda about, text: told.append(about))
-    going = delegate_recorder.of(name).of_pass(WORK)
+    teller = agent_task_notices.Teller(name, lambda about, text: told.append(about))
+    going = agent_task_recorder.of(name).of_pass(WORK)
     finished(going, 100_000, 0, 100)
     for number in range(4):
         going.beat(True, look(10, rewrites=[f"PLUMBING: differs at message {number}"]))
         finished(going, 160_000 + number, 0, 100)
     teller.look()
-    kinds = [each["kind"] for each in delegate_record.read(name)[0]]
+    kinds = [each["kind"] for each in agent_task_record.read(name)[0]]
     assert (kinds.count("rewrite"), kinds.count("reread")) == (4, 4), kinds
     assert sorted(told) == ["history rewritten", "prompt read again"], told
 
@@ -315,8 +316,8 @@ def test_the_lead_is_told_of_the_first_rewrite_and_the_first_reread_of_a_run_and
 def test_a_rewritten_history_and_a_history_read_again_are_recorded_and_told_to_the_lead():
     name = a_run("reuse-2")
     told = []
-    teller = delegate_notices.Teller(name, lambda about, text: told.append((about, text)))
-    going = delegate_recorder.of(name).of_pass(WORK)
+    teller = agent_task_notices.Teller(name, lambda about, text: told.append((about, text)))
+    going = agent_task_recorder.of(name).of_pass(WORK)
     finished(going, 30_000, 0, 100)   # the first step reads all of its prompt, as every first one does
     finished(going, 200, 30_000, 100)
     finished(going, 40_000, 30_300, 100)   # a long new tool result is read once, with everything before it still reused
@@ -325,7 +326,7 @@ def test_a_rewritten_history_and_a_history_read_again_are_recorded_and_told_to_t
     going.beat(True, look(20, rewrites=["PLUMBING: differs at tool 2"]))
     finished(going, 160_000, 4_000, 100)
     teller.look()
-    kinds = [each["kind"] for each in delegate_record.read(name)[0]]
+    kinds = [each["kind"] for each in agent_task_record.read(name)[0]]
     assert kinds.count("rewrite") == 1 and kinds.count("reread") == 1, kinds
     assert [about for about, _ in told] == ["history rewritten", "prompt read again"], told
     assert "differs at tool 2" in told[0][1] and "160,000" in told[1][1], told
@@ -341,11 +342,11 @@ def test_a_lease_that_cannot_be_given_up_leaves_the_stop_that_was_on_its_way(mon
         finally:
             raise RuntimeError("PLUMBING: no broker is running on this machine")
 
-    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda *_: canned.CANNED_MODEL_ID)
-    with pytest.raises(SystemExit) as stopped, delegate_resume.Model(leased, lambda _model: None):
+    monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda *_: canned.CANNED_MODEL_ID)
+    with pytest.raises(SystemExit) as stopped, agent_task_resume.Model(leased, lambda _model: None):
         raise SystemExit(143)
     assert stopped.value.code == 143
-    with delegate_resume.Model(leased, lambda _model: None):
+    with agent_task_resume.Model(leased, lambda _model: None):
         pass
 
 
@@ -355,7 +356,7 @@ KV = 26_000 * 262_144
 
 @pytest.mark.parametrize("total_gib,left_gib,kv,expected", [
     (128, 100, KV, 4 * KV // 2**20),   # two conversations
-    (128, 30, KV, 15 * 1024),          # half of what the model leaves of the memory servers are admitted against
+    (128, 30, KV, 22 * 1024),          # what the model leaves, less a sixteenth of the machine for later servers
     (64, 60, KV, 16 * 1024),           # a quarter of the machine
     (128, 16, KV, None),               # llama-server's own 8192 MiB holds as much
     (128, -5, KV, None),
@@ -394,13 +395,32 @@ def sizing(monkeypatch, tmp_path, serve_leases):
 
 
 def test_a_coding_session_asks_for_that_prompt_cache_when_it_starts_the_server(sizing):
-    got = sizing(62)
-    assert got.serving.cache_ram_mb == 14 * 1024 and got.lease()["cache_ram_mb"] == 14 * 1024
+    got = sizing(55)   # leaves 35 GiB: room for both conversations of `KV` bytes, twice each
+    assert got.serving.cache_ram_mb == 4 * KV // 2**20 == got.lease()["cache_ram_mb"]
+
+
+@pytest.mark.parametrize("flags,env", [(("--cache-ram", "4096"), None), (("-cram", "0"), None), ((), "4096")])
+def test_a_prompt_cache_the_person_set_is_left_as_set(sizing, monkeypatch, flags, env):
+    config = harnessing.Config(serving=harnessing.Serving(model="/PLUMBING/m.gguf", slot_context=262_144, extra_args=flags))
+    monkeypatch.setattr(harnessing.profile, "profile_for", lambda *_a, **_k: SimpleNamespace(config=lambda **_k: config))
+    monkeypatch.setattr(harnessing.profile, "said", lambda _measured: "PLUMBING")
+    if env:
+        monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", env)
+    assert sizing(40).serving.cache_ram_mb is None
+
+
+def test_a_delegate_and_its_reviewer_are_told_to_batch_reads_and_run_only_affected_tests():
+    for brief in (agent_task_passes.BRIEF, agent_task_review.BRIEF, agent_task_review.FIX):
+        said = " ".join(brief.split())
+        assert "in one step" in said and "never read again what the conversation already holds" in said
+    assert "not shell commands" in " ".join(agent_task_passes.BRIEF.split())
+    work = " ".join(agent_task_passes.SHELL_WORK.split())
+    assert "`scripts/test quick`" in work and "only to reproduce a failure" in work and "never a whole tier" in work
 
 
 @pytest.mark.parametrize("need_gib,other_gib,cache_gib", [
-    (40, 30, 10),     # half of the 20 GiB the two servers leave
-    (40, 40, None),   # half of what is left is under llama-server's own 8192 MiB
+    (40, 30, 12),     # the 20 GiB the two servers leave, less the 8 GiB kept for later ones
+    (40, 40, None),   # what is left after that is under llama-server's own 8192 MiB
     (55, 20, None),
     (30, 55, None),
     (55, 40, None),   # does not fit with or without a cache
@@ -418,7 +438,7 @@ def test_the_prompt_cache_is_sized_from_what_the_live_servers_leave(sizing, need
 def test_the_prompt_cache_leaves_the_memory_a_lease_that_is_no_server_holds(sizing, serve_leases):
     serve_leases.budget(90 * 1024)
     assert serve_leases.acquire([leasetable.memory(30 * 1024)], leasetable.Terms(pid=os.getpid()))["state"] == "held"
-    assert sizing(40).serving.cache_ram_mb == 10 * 1024
+    assert sizing(40).serving.cache_ram_mb == 12 * 1024
 
 
 def test_a_build_without_the_prompt_cache_flag_is_asked_for_no_prompt_cache(sizing, monkeypatch, tmp_path):

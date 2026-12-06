@@ -11,14 +11,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home
+from poolhouse import home, shellcalls
 from poolhouse.board import credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
 
 __all__ = ["AGENT_ENV", "SUBAGENT_ENV", "TOKEN_ENV", "UNKNOWN_TOKEN", "Agent", "Claim", "Entry", "Native", "Note", "Page", "Registration",
-           "Sent", "Session", "connect", "find", "register", "revive"]
+           "Sent", "Session", "connect", "device", "find", "refuse_unnamed_helper", "register", "register_native", "revive"]
 
 AGENT_ENV = "POOLHOUSE_WORKSPACE_AGENT"
 SUBAGENT_ENV = "POOLHOUSE_SUBAGENT"
@@ -28,6 +28,12 @@ PAGE = 1000
 CHUNK = 256 * 1024
 TOKEN_ENV = "POOLHOUSE_WORKSPACE_TOKEN"  # noqa: S105 - the name of a variable, not a credential
 UNKNOWN_TOKEN = "the token is not known"  # noqa: S105 - the start of the node's sentence for a token it does not hold (`UNKNOWN_TOKEN` in node.rs)
+VERDICTS = frozenset({"land_review", "task_review"})
+"""The node methods that record a review verdict under the session's name."""
+UNNAMED_HELPER = ("this is a helper's command in a shell that was not told it is the helper's, so the verdict would be recorded as the "
+                  "session that started it, which could then accept its own work. Restart, resume or clear the session (compacting is "
+                  "not enough) so its shells name helpers, or hand the review to the session that started you. If you are no helper, a "
+                  "helper's call with this same command is unfinished: change the command's text, such as its note, and run it again")
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +94,8 @@ class Agent:
     idle: bool = False
     person: bool = False
     """Whether the node marked this as the person's own session (`register_person`); no claim sets it."""
+    provisional: bool = False
+    """Whether the parent was read from native metadata and not proven by the parent's own token; it gates nothing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +137,12 @@ class Native:
     model: str
     harness: str
     id: str
+    inherit_model: bool = True
+    """False keeps a missing model unknown instead of borrowing the parent's model."""
+
+    def __post_init__(self) -> None:
+        if type(self.inherit_model) is not bool:
+            raise ValueError("inherit_model is a boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +163,7 @@ def _entry(raw: dict[str, Any]) -> Entry:
 def _agent(raw: dict[str, Any]) -> Agent:
     return Agent(raw["name"], raw["parent"], raw["family"], raw["model"], raw["model_state"], raw["harness"],
                  raw["retired"], raw["seen_ms"], raw.get("retired_reason", ""),
-                 bool(raw.get("idle", False)), bool(raw.get("person", False)))
+                 bool(raw.get("idle", False)), bool(raw.get("person", False)), bool(raw.get("provisional", False)))
 
 
 def _claim(raw: dict[str, Any], changed: bool = True) -> Claim:
@@ -161,6 +175,15 @@ def _note(raw: dict[str, Any]) -> Note:
     names = ("id", "ref", "kind", "title", "body", "author", "source", "tags", "trust", "stale", "ttl_days",
              "supersedes", "superseded_by", "verify_cmd", "last_verified")
     return Note(*(raw[n] for n in names))
+
+
+def refuse_unnamed_helper(client: Client | None = None) -> None:
+    """Raise `Denied` when this process runs a subagent's command in a shell that was not told it is the subagent's
+    (`shellcalls.helper_above`), whatever form the command takes and whatever its environment says of the hooks' folder: what it
+    records on the node of ``client`` (default this device's) would carry the name of the session that started the subagent."""
+    helper = shellcalls.helper_above((client or Client(autostart=False)).state)
+    if helper and helper != os.environ.get(SUBAGENT_ENV, "").strip():
+        raise Denied("denied", UNNAMED_HELPER)
 
 
 @dataclass(slots=True)
@@ -188,7 +211,10 @@ class Session:
             return send(self.token)
 
     def call(self, method: str, **params: Any) -> Any:
-        """One node method as this session; a token the node does not know is replaced once by `renew` and the call sent again."""
+        """One node method as this session; a token the node does not know is replaced once by `renew` and the call sent again. A
+        review verdict is recorded only where the caller is known (`refuse_unnamed_helper`)."""
+        if method in VERDICTS:
+            refuse_unnamed_helper(self.client)
         return self._healed(lambda token: self.client.call(method, self.board, token, **params))
 
     @property
@@ -430,6 +456,38 @@ def register(client: Client, board: str, native: Native, parent_token: str = "",
     ended moves to this one, a live sibling gets a token of its own, and a session it retired comes back under its name. ``person``
     registers the person's own session, which the node marks."""
     method, params = ("register_person", {"session": native.id, "proof": credentials.person_secret(client.state)}) if person else ("register", {"model": native.model, "harness": native.harness, "session": native.id})
+    if not person and not native.inherit_model:
+        params['inherit_model'] = False
+    return _registered(client, board, method, params, parent_token)
+
+
+def register_native(client: Client, board: str, native: Native, expected_parent: str = '') -> Registration:
+    """Register this actual native context; the node derives parentage and no parent token is read. ``expected_parent`` is the parent a
+    harness event names: the node refuses the registration when its own record of the child names another."""
+    params = {'model': native.model, 'harness': native.harness, 'session': native.id, 'codex_home': codex_home()}
+    if expected_parent:
+        params['expected_parent'] = expected_parent
+    if not native.inherit_model or not native.model:
+        params['inherit_model'] = False
+    return _registered(client, board, 'register_native', params)
+
+
+def codex_home() -> str:
+    """The Codex home the node reads this caller's native records from: the caller's own `CODEX_HOME`, else empty for the account's `~/.codex`.
+    It is the caller's, never the node's environment, which whoever started the node chose; the registration proof binds it."""
+    return os.environ.get('CODEX_HOME', '').strip()
+
+
+def record_model(actor: Session, native: str) -> None:
+    """Refresh this native Codex thread's configured model from its own record, which the node reads: claimed, never verified, and a
+    refusal or an unreadable record cannot block the work that asked."""
+    try:
+        actor.call('whoami', session=native, codex_home=codex_home())
+    except (NodeError, OSError, ValueError) as error:
+        warn(f'Codex model metadata could not be recorded: {error}')
+
+
+def _registered(client: Client, board: str, method: str, params: dict, parent_token: str = '') -> Registration:
     got = client.call(method, board, parent_token, **params)
     credentials.store(client.state, board, got["name"], got["token"], got["parent"])
     return Registration(got["name"], got["token"], got["parent"], got["created"], board)
@@ -563,15 +621,19 @@ def revive(node: Client, where: str, *, strict: bool = False, named: str = "") -
 
 
 def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -> Session:
-    """Resolve an already registered Codex session; other selectors must corroborate it.
+    """Resolve this actual Codex actor, registering native root or child on first explicit workspace use.
 
-    The native environment selects credentials, not authority. Node grants and process-lineage
-    checks remain responsible for privileged operations; this lookup registers no session of its own: a session the node already
-    registered, whose token it no longer knows, registers again under its name.
+    The node derives parentage from its own native record and checks the calling process lineage. Hooks remain optional.
     """
-    name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    try:
+        name = str(node.call("session_lookup", where, harness="codex", session=native)["name"])
+    except Denied:
+        if (_ONLY_EXISTING.is_set() or agent or token_file or any(os.environ.get(key, '').strip()
+                for key in (AGENT_ENV, TOKEN_ENV, SUBAGENT_ENV, *(identity for _, identity in NATIVE_SESSIONS)))):
+            raise
+        name = register_native(node, where, Native('', 'codex', native)).name
     def renew() -> str:
-        return register(node, where, Native("", "codex", native)).token
+        return register_native(node, where, Native("", "codex", native)).token
     actor = Session(node, where, credentials.load(node.state, where, name), name, renew=renew)
     identity = actor.whoami()
     if identity.name != name or identity.harness != "codex" or identity.retired:
@@ -592,13 +654,26 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         supplied = Session(node, where, token).whoami()
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
+    record_model(actor, native)
     return actor
+
+
+def device(client: Client | None = None, *, cwd: Path | None = None) -> Session:
+    """The session for what belongs to this device and to no project (the tests it takes or sends, its pool): the caller's session on the project
+    its directory is in, else its own session on the device's board (`place.DEVICE`), which the harness's native session id registers by itself the
+    first time. No project is added and no directory needs to be one."""
+    node = client or Client()
+    try:
+        place.at_path(node, cwd or Path.cwd())
+    except Denied:
+        return connect(board=place.DEVICE, client=node)
+    return connect(cwd=cwd, client=node)
 
 
 def connect(*, token_file: str = "", agent: str = "", board: str = "", cwd: Path | None = None,
             client: Client | None = None) -> Session:
-    """Connect on an existing project or selected board without creating a project or session.
-    Codex resolves its registered native thread first
+    """Connect on an existing project or selected board without creating a project.
+    Codex resolves its native thread first (a proven root registers on first use without hooks)
     and requires supplied selectors to match. Other harnesses use their subagent context, token file,
     named workspace session, token environment or registered native session, in that order.
     """

@@ -1,12 +1,11 @@
-"""A pool is founded on this device at once: the node drafts the charter, this computer's own key signs it, the node takes it back (docs/pools-and-serving.md, 2 and 3).
+"""Found a pool: as the calling agent (this device becomes its admission signer and no person's key is made), or, for the person's own process, with a key this computer makes or one another computer holds.
 
-Nobody is asked and nothing waits. The signature that makes the pool true is this computer's own admin key (`computer_key`: the node makes it,
-enrols it and hands it to the local user's session once, and it is kept in the keystore). `Admin` is another computer's key, when that key governs
-the pool (docs/design-phone-free-pools.md). How a key counts, the node says: the draft of the charter carries the claim the node derives for it. Every refusal is a `Refusal`: one sentence an agent passes on and what is missing.
+Nobody is asked and nothing waits. `found_here` picks the path from who calls; every refusal is a `Refusal`: one sentence an agent passes on and what is missing.
 """
 
 from __future__ import annotations
 
+import os
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,7 +18,9 @@ from poolhouse.board import (
     computer_key,
     credentials,
     grants,
+    place,
     presence,
+    session as board_session,
 )
 from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.session import Session
@@ -268,12 +269,12 @@ def pool_session(client: Client, *, person_session: bool = False) -> Session:
     native = f"python-api-{terminal_id()}"
     if person_session:
         try:
-            got = client.call("register_person", "pool", "", session=native, proof=credentials.person_secret(client.state))
+            got = client.call("register_person", place.DEVICE, "", session=native, proof=credentials.person_secret(client.state))
         except Denied:
             raise Refusal(NOT_THE_DEVICE, needs="device", then="stop") from None
     else:
-        got = client.call("register", "pool", "", model="poolhouse-api", harness="poolhouse-api", session=native)
-    return Session(client, "pool", got["token"], got["name"])
+        got = client.call("register", place.DEVICE, "", model="poolhouse-api", harness="poolhouse-api", session=native)
+    return Session(client, place.DEVICE, got["token"], got["name"])
 
 
 def asking_session(client: Client) -> Session:
@@ -291,12 +292,24 @@ def device_name() -> str:
     return host[:40] or "home"
 
 
-def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None) -> Founded:
-    """What an agent does when asked to "make a pool": found it on the device ``client`` reaches, with ``admin`` (another computer's key) or, by
-    default, a key this computer makes. Nobody is asked: the node confirms at once for the local user's session (`pool_session`)."""
-    if admin is not None:
-        return found(pool_session(client), admin, name or device_name(), policy)
-    return found_on_computer(asking_session(client), name or device_name(), policy)
+def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None, person: Session | None = None) -> Founded:
+    """Found this device's pool. The calling agent's own session founds it by default: the node makes this device the pool's admission signer, makes
+    no key and asks nobody, and the local person claims ownership later (`ph.pool.claim_owner`). ``admin`` is a key another computer holds, which
+    governs the pool instead. ``person`` is the device's own session, given by a caller that is the person's (the app's page, a terminal of the
+    person's): the pool is then governed by a key this computer makes (`found_on_computer`) or by ``admin``."""
+    name = name or device_name()
+    if person is not None:
+        return found(person, admin, name, policy) if admin is not None else found_on_computer(person, name, policy)
+    try:
+        actor = board_session.connect(client=client) if os.environ.get(place.BOARD_ENV) else board_session.device(client)
+        if admin is not None:
+            return found(actor, admin, name, policy)
+        if (done := _checked(actor, policy)) is not None:
+            return done
+        made = client.call("pool_create", "", actor.token, title=name, policy=policy, project="")
+        return Founded(str(made["pool"]), str(made["name"]), str(made["policy"]), int(made["epoch"]))
+    except NodeError as err:
+        raise _refused(err, needs="none") from None
 
 
 def govern(client: Client, kind: str, body: dict[str, Any], *, ks: keystore.Keystore | None = None) -> dict[str, Any]:

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import testnode
+import testprocess
 
 
 def identity(app: Path) -> str:
@@ -31,8 +32,7 @@ def identity(app: Path) -> str:
     for command in (['/usr/bin/swiftc', '-target', target, '-print-target-info'],
                     ['/usr/bin/xcrun', '--show-sdk-path'], ['/usr/bin/xcrun', '--show-sdk-build-version']):
         try:
-            done = subprocess.run(command, env=environment, capture_output=True, text=True,
-                                  timeout=testnode.PROBE_TIMEOUT_S, check=False)
+            done = testprocess.run(command, env=environment, timeout=testnode.PROBE_TIMEOUT_S)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise testnode.BuildError('The app Swift/SDK cache identity is unavailable') from error
         if done.returncode or not done.stdout.strip():

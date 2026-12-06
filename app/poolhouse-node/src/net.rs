@@ -64,12 +64,29 @@ pub struct NetConfig {
     /// where the devices of a pool are processes of one machine (a test). Whatever forwards a connection to this listener calls from
     /// loopback, so it is false otherwise.
     pub loopback_is_segment: bool,
+    /// The ports tried in turn when another program holds ``listen``'s: a second node on one computer (Windows beside WSL, whose mirrored
+    /// networking shares the ports). The beacon advertises the port that was taken.
+    pub spare_ports: Vec<u16>,
+}
+
+/// A listener on ``listen``, else on the first of ``spare`` ports that is free when another program holds it.
+fn listen_on(listen: SocketAddr, spare: &[u16]) -> std::io::Result<TcpListener> {
+    let mut found = TcpListener::bind(listen);
+    for port in spare {
+        match &found {
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied) => {
+                found = TcpListener::bind(SocketAddr::new(listen.ip(), *port));
+            }
+            _ => break,
+        }
+    }
+    found
 }
 
 impl NetConfig {
     /// Listen on every interface on ``port`` with the default beacon on ``beacon_port``.
     pub fn standard(port: u16, beacon_port: u16) -> NetConfig {
-        NetConfig { listen: SocketAddr::from(([0, 0, 0, 0], port)), beacon: Some(BeaconConfig::multicast(beacon_port)), sync_every: Some(SYNC_EVERY), project: None, loopback_is_segment: false }
+        NetConfig { listen: SocketAddr::from(([0, 0, 0, 0], port)), beacon: Some(BeaconConfig::multicast(beacon_port)), sync_every: Some(SYNC_EVERY), project: None, loopback_is_segment: false, spare_ports: Vec::new() }
     }
 }
 
@@ -183,9 +200,20 @@ fn refusal_hint(e: &Error) -> String {
     text
 }
 
+/// How the network starts one of its threads, by name; a test names one that cannot start.
+type Spawn<'a> = &'a dyn Fn(&str, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()>;
+
+fn spawn_thread(name: &str, work: Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
+    std::thread::Builder::new().name(name.into()).spawn(work).map(drop)
+}
+
 impl Net {
     /// Start listening (and beaconing and syncing, as configured) for ``node``.
     pub fn start(node: Arc<Mutex<Node>>, cfg: NetConfig) -> Result<Arc<Net>> {
+        Net::start_with(node, cfg, &spawn_thread)
+    }
+
+    fn start_with(node: Arc<Mutex<Node>>, cfg: NetConfig, spawn: Spawn<'_>) -> Result<Arc<Net>> {
         let (me, stop, dir, activity) = {
             let n = tracked_node(&node, Source::Network)?;
             (n.cert.clone(), n.stop.clone(), n.dir.clone(), n.activity.clone())
@@ -194,7 +222,7 @@ impl Net {
         let standing_of = node.clone();
         // Asked during a handshake, whose deadline is the peer's: the wait for the node's lock is not counted in it.
         let standing: StandingFn = Arc::new(move |fp| unhurried(|| tracked_node(&standing_of, Source::Peer)).map_or(Standing::Revoked, |n| n.members.standing(fp)));
-        let listener = TcpListener::bind(cfg.listen)?;
+        let listener = listen_on(cfg.listen, &cfg.spare_ports)?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let net = Arc::new(Net {
@@ -206,20 +234,40 @@ impl Net {
         });
         let _ = net.this.set(Arc::downgrade(&net));
         net.vouch_recorded()?;
-        tracked_node(&net.node, Source::Network)?.facts.listen = Some(listener.local_addr()?.to_string());
-        let n = net.clone();
-        std::thread::Builder::new().name("peer-listener".into()).spawn(move || n.accept_loop(listener))?;
-        if let Some(project) = cfg.project.as_deref().filter(|_| cfg.beacon.is_some()) {
-            tracked_node(&net.node, Source::Network)?.members.claim_project(project);
-        }
-        if let Some(b) = cfg.beacon {
-            net.start_beacon(b)?;
-        }
-        if let Some(every) = cfg.sync_every {
-            let n = net.clone();
-            std::thread::Builder::new().name("peer-sync".into()).spawn(move || n.sync_loop(every))?;
+        // Starting is all or nothing: a step that fails after the listener runs stops the threads begun and takes back what was recorded,
+        // so the caller that reports "the network is off" is right.
+        let abort = Arc::new(AtomicBool::new(false));
+        if let Err(error) = net.begin(cfg, listener, &abort, spawn) {
+            abort.store(true, Ordering::SeqCst);
+            if let Ok(mut node) = locked(&net.node) {
+                node.facts.listen = None;
+                node.facts.beacon = false;
+            }
+            return Err(error);
         }
         Ok(net)
+    }
+
+    /// Record where this node listens and start its threads: the listener, then the sync loop, then the beacon, which advertises the port
+    /// and is last because its own two threads are not ended by ``abort``. A thread ends when the node stops or ``abort`` is set.
+    fn begin(self: &Arc<Net>, cfg: NetConfig, listener: TcpListener, abort: &Arc<AtomicBool>, spawn: Spawn<'_>) -> Result<()> {
+        {
+            let mut node = tracked_node(&self.node, Source::Network)?;
+            node.facts.listen = Some(listener.local_addr()?.to_string());
+            if let Some(project) = cfg.project.as_deref().filter(|_| cfg.beacon.is_some()) {
+                node.members.claim_project(project);
+            }
+        }
+        let (n, stopped) = (self.clone(), abort.clone());
+        spawn("peer-listener", Box::new(move || n.accept_loop(listener, &stopped)))?;
+        if let Some(every) = cfg.sync_every {
+            let (n, stopped) = (self.clone(), abort.clone());
+            spawn("peer-sync", Box::new(move || n.sync_loop(every, &stopped)))?;
+        }
+        if let Some(b) = cfg.beacon {
+            self.start_beacon(b)?;
+        }
+        Ok(())
     }
 
     pub fn shutdown(&self) {
@@ -258,8 +306,8 @@ impl Net {
         Ok(c)
     }
 
-    fn accept_loop(self: Arc<Net>, listener: TcpListener) {
-        while !self.stop.load(Ordering::SeqCst) {
+    fn accept_loop(self: Arc<Net>, listener: TcpListener, abort: &AtomicBool) {
+        while !self.stop.load(Ordering::SeqCst) && !abort.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((tcp, from)) => {
                     let tcp = Arc::new(tcp);
@@ -321,7 +369,7 @@ impl Net {
         json!({
             "beacon_sent": count(|s| &s.sent), "beacon_send_errors": count(|s| &s.send_errors), "beacon_heard": count(|s| &s.heard),
             "beacon_own": count(|s| &s.own), "beacon_rejected": count(|s| &s.rejected),
-            "beacon_last_send_error": text(|s| &s.last_send_error), "beacon_last_reject": text(|s| &s.last_reject),
+            "beacon_last_send_error": text(|s| &s.last_send_error), "beacon_last_reject": text(|s| &s.last_reject), "beacon_listen_error": text(|s| &s.listen_error),
             "nearby": if alone { self.nearby.list() } else { json!([]) },
         })
     }
@@ -385,15 +433,15 @@ impl Net {
     fn adopt(&self, c: &PeerClient, reply: &Value, addr: SocketAddr) -> Result<()> {
         let read = |key: &str| -> Result<Vec<crate::gov::act::Act>> { serde_json::from_value(reply[key].clone()).map_err(|_| Error::Invalid(format!("{key} is a list of acts"))) };
         let found: crate::gov::act::Act = serde_json::from_value(reply["found"].clone()).map_err(|_| Error::Invalid("found is an act".into()))?;
-        let (settled, delegates, rest) = (read("settled")?, read("delegates")?, read("acts")?);
+        let (settled, admission_signers, rest) = (read("settled")?, read("admission_signers")?, read("acts")?);
         let mut node = tracked_node(&self.node, Source::Network)?;
         if reply["pool"].as_str() != Some(found.pool.as_str()) {
             return Err(Error::Denied("the pool the device named is not the pool its founding act makes".into()));
         }
         if node.members.gov().is_some_and(|g| g.id == found.pool) {
-            node.gov_ingest_many(delegates.into_iter().chain(rest).collect(), false)?;
+            node.gov_ingest_many(admission_signers.into_iter().chain(rest).collect(), false)?;
         } else {
-            node.adopt_governed(found, settled, delegates, rest)?;
+            node.adopt_governed(found, settled, admission_signers, rest)?;
         }
         node.facts.set_addr(&c.fingerprint, &addr.to_string())?;
         node.facts.peer(&c.fingerprint).last_seen_ms = wall_ms();
@@ -782,11 +830,12 @@ impl Net {
         Ok(())
     }
 
-    fn sync_loop(self: Arc<Net>, every: Duration) {
-        while !self.stop.load(Ordering::SeqCst) {
+    fn sync_loop(self: Arc<Net>, every: Duration, abort: &AtomicBool) {
+        let running = || !self.stop.load(Ordering::SeqCst) && !abort.load(Ordering::SeqCst);
+        while running() {
             let _ = self.sync_due();
             let mut waited = Duration::ZERO;
-            while waited < every && !self.stop.load(Ordering::SeqCst) {
+            while waited < every && running() {
                 std::thread::sleep(Duration::from_millis(50));
                 waited += Duration::from_millis(50);
             }
@@ -845,10 +894,28 @@ impl Net {
             node.gov_tick()?;
             let ticket=text("ticket");
             if ticket.is_empty() {
-                if c.method=="add_device" && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
+                let founding_signer = node.members.gov().is_some_and(|g| {
+                    let charter = &g.state().chain.latest().charter;
+                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der) && g.state().roster.admission_signers.contains_key(&node.cert.fingerprint())
+                }) && node.can_admit(false).is_ok();
+                if c.method=="add_device" && !founding_signer && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
                     return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
                 }
-                authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                if c.method == "add_device" && founding_signer {
+                    let holder = node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+                    if crate::lineage::ENFORCED && !node.tokens.lineage_of(&c.token).is_some_and(|bound| crate::lineage::shares(bound, &peer.lineage())) {
+                        return Err(Error::Denied("the session token is not bound to this process lineage".into()));
+                    }
+                    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+                        return Err(Error::Denied("a live session is needed".into()));
+                    }
+                    if !crate::presence::main_session(&mut node, &holder) {
+                        return Err(Error::say("denied", "Only a main session opens a window for another device without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
+                    }
+                    node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
+                } else {
+                    authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                }
             } else {
                 // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
                 // very operation, which the node checks against the call it received.
@@ -948,7 +1015,7 @@ mod activity_tests {
         let directory=tempfile::tempdir().unwrap();
         let node=Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
         let net=Net::start(node,NetConfig { listen:"127.0.0.1:0".parse().unwrap(),
-            beacon:None,sync_every:None,project:None,loopback_is_segment:false }).unwrap();
+            beacon:None,sync_every:None,project:None,loopback_is_segment:false,spare_ports:Vec::new() }).unwrap();
         Running { net, _directory:directory }
     }
     #[test]
@@ -1149,4 +1216,43 @@ mod activity_tests {
         assert_eq!(net.activity.active_writer_count_for_test(),0);
     }
 
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    /// A way to start threads that cannot start the one named ``refused``.
+    fn refusing(refused: &'static str) -> impl Fn(&str, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
+        move |name, work| if name == refused { Err(std::io::Error::other("no thread can be started")) } else { spawn_thread(name, work) }
+    }
+
+    fn config(listen: SocketAddr) -> NetConfig {
+        NetConfig { listen, beacon: None, sync_every: Some(Duration::from_secs(60)), project: None, loopback_is_segment: false, spare_ports: Vec::new() }
+    }
+
+    /// Start a network that cannot start the thread ``refused`` and check that nothing of it is left: no listener, none recorded.
+    fn a_failed_start_leaves_nothing(refused: &'static str) {
+        let directory = tempfile::tempdir().unwrap();
+        let node = Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
+        let listen = SocketAddr::from(([127, 0, 0, 1], TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()));
+        let Err(error) = Net::start_with(node.clone(), config(listen), &refusing(refused)) else { panic!("the {refused} thread could not start, so the network did not") };
+        assert!(error.to_string().contains("no thread can be started"), "{error}");
+        assert_eq!(node.lock().unwrap().facts.listen, None, "a network that did not start is not listening");
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while TcpListener::bind(listen).is_err() {
+            assert!(std::time::Instant::now() < until, "{listen} is still held by a network that did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_network_whose_sync_thread_cannot_start_leaves_no_listener() {
+        a_failed_start_leaves_nothing("peer-sync");
+    }
+
+    #[test]
+    fn a_network_whose_listener_thread_cannot_start_leaves_no_listener() {
+        a_failed_start_leaves_nothing("peer-listener");
+    }
 }

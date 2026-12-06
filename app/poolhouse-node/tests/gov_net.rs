@@ -1,5 +1,5 @@
 //! Governed pools across real nodes: founding, joining, the acts exchange, removal reaching a third device, a malicious member, two
-//! people signing one act on two devices, a delegate, and the plain refusals.
+//! people signing one act on two devices, an admission signer, and the plain refusals.
 
 mod kit;
 
@@ -291,7 +291,7 @@ fn an_act_a_person_signed_with_a_key_of_their_own_is_submitted_without_any_signe
 }
 
 fn beacon_config(beacon_cfg: poolhouse_node::beacon::BeaconConfig, project: Option<&str>) -> NetConfig {
-    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true }
+    NetConfig { listen: "127.0.0.1:0".parse().unwrap(), beacon: Some(beacon_cfg), sync_every: None, project: project.map(project_key), loopback_is_segment: true, spare_ports: Vec::new() }
 }
 
 #[test]
@@ -385,30 +385,30 @@ fn one_address_and_the_whole_pool_may_only_ask_so_often_to_join_an_open_pool_wit
     assert!(outcomes[5..].iter().all(|ok| !ok), "{outcomes:?}");
 }
 
-// -- the delegate ----------------------------------------------------------------------------------------------------------
+// -- the admission signer ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_delegate_needs_a_keystore_bound_device_key_and_each_of_its_admits_is_noted_on_the_pool_board() {
+fn a_admission_signer_needs_a_keystore_bound_device_key_and_each_of_its_admits_is_noted_on_the_pool_board() {
     let (a, b, _) = pool_of_three();
-    assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a member that is not a delegate opens no window");
+    assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a member that is not a admission_signer opens no window");
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
     for d in [&a, &b] {
         pass(d, HELD);
     }
-    assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a device key held in a file makes no delegate: a copy of its state signs nothing");
+    assert_eq!(b.call("add_device", "", &b.token, json!({}))["ok"], false, "a device key held in a file makes no admission_signer: a copy of its state signs nothing");
     b.node.lock().unwrap().rig_bind_device_key();
     let guest = device();
     b.join_with_code(&guest);
     assert!(b.is_member(&guest.fp()) && guest.is_member(&b.fp()));
     sync(&a);
-    assert!(a.is_member(&guest.fp()), "a takes the admit the delegate signed");
+    assert!(a.is_member(&guest.fp()), "a takes the admit the admission_signer signed");
     let board = a.node.lock().unwrap().view("pool").unwrap();
-    assert!(board.iter().any(|e| e.fields.get("event").and_then(Value::as_str) == Some("delegate_admit")), "the notice the phone shows with [Remove]");
+    assert!(board.iter().any(|e| e.fields.get("event").and_then(Value::as_str) == Some("admission_signer_admit")), "the notice the phone shows with [Remove]");
 }
 
 #[test]
-fn a_cloned_state_directory_has_no_keystore_bound_key_and_signs_no_delegate_admit() {
+fn a_cloned_state_directory_has_no_keystore_bound_key_and_signs_no_admission_signer_admit() {
     let (a, b, _) = pool_of_three();
     a.ok("pool_propose", "", &a.token, json!({"kind": "delegate", "body": {"fingerprint": b.fp()}}));
     sync(&b);
@@ -416,11 +416,11 @@ fn a_cloned_state_directory_has_no_keystore_bound_key_and_signs_no_delegate_admi
         pass(d, HELD);
     }
     b.node.lock().unwrap().rig_bind_device_key();
-    assert!(b.node.lock().unwrap().can_admit(false).is_ok(), "the delegate itself, its key the keystore's, signs an admit");
+    assert!(b.node.lock().unwrap().can_admit(false).is_ok(), "the admission_signer itself, its key the keystore's, signs an admit");
     let copy = tempfile::tempdir().unwrap();
     copy_dir(b.dir.path(), copy.path());
     let clone = poolhouse_node::node::Node::open(copy.path()).unwrap();
-    assert!(clone.members.gov().unwrap().state().roster.delegates.contains_key(&b.fp()), "the copy holds the delegation");
+    assert!(clone.members.gov().unwrap().state().roster.admission_signers.contains_key(&b.fp()), "the copy holds the delegation");
     assert!(clone.can_admit(false).is_err(), "the copy holds the files, not a keystore");
 }
 

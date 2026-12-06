@@ -4,7 +4,6 @@ slots in place, stopping it, and switching the binary it is served by."""
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import threading
 from dataclasses import replace
@@ -17,6 +16,7 @@ from poolhouse.log import say, warn
 from poolhouse.serve import (
     build,
     engines,
+    freeing,
     guarded,
     holding,
     kvcache,
@@ -35,7 +35,6 @@ from poolhouse.serve.ops import Refused
 from poolhouse.serve.profile import ASK, WORKLOADS, profile_for, resolved
 from poolhouse.serve.quant_guard import BlockedQuant
 from poolhouse.serve.serving import split_cache_type
-from poolhouse.serve.weights import DEFAULT_TIMEOUT_S
 from poolhouse.units import human_bytes, parse_duration
 
 __all__ = ["OPTIONS_BUILD", "OPTIONS_DOWN", "OPTIONS_ESCALATE", "OPTIONS_UP",
@@ -45,7 +44,6 @@ _SPEC = ServerSpec(model="")
 DEFAULT_PORT = _SPEC.port
 DEFAULT_CONTEXT = _SPEC.context
 DEFAULT_PARALLEL = _SPEC.parallel
-DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_S
 
 
 def from_profile(args: argparse.Namespace, model: str,
@@ -526,8 +524,10 @@ def cmd_hold(args: argparse.Namespace) -> int:
 
 OPTIONS_DOWN = [
     flag("target", nargs="?", default="", metavar="MODEL_OR_PORT_OR_LEASE",
-         help="the lease to release: a lease id, a port, or part of a model name. The "
-              "server is stopped only when no other lease uses it"),
+         help="what to free: a lease id, a port, or part of a model name; nothing named frees every "
+              "server of this machine. Every lease on the server is ended, whoever holds it and "
+              "whether or not its holder still runs, and the server stops. An agent's `down` leaves a "
+              "server whose holder still runs, and says who"),
     option("port", default=0, help="a port, as an alternative to the positional"),
     flag("--orphans", action="store_true",
          help="instead of a port: stop every recorded server whose leasing process has "
@@ -546,39 +546,24 @@ def cmd_down(args: argparse.Namespace) -> int:
         for stopped, said in found:
             if said:
                 warn(said)
+            if stopped.still_running:
+                warn(f"error: {stopped.base_url} is still running (pid {stopped.pid}): it did not end when it was stopped")
+                continue
             say(f"stopped {stopped.base_url} (pid {stopped.pid}), orphaned by pid "
                 f"{stopped.owner_pid}")
-        return 0
+        return int(any(stopped.still_running for stopped, _said in found))
 
     which = str(getattr(args, "target", "") or (args.port or ""))
-    manager = ops.manager_for()
-    found = [h for h in holding.holds() if h.id == which] or holding.target(which)
-    if found:
-        for released, said_of in holding.down(found, manager=manager):
-            say(f"released lease {released.id} on port {released.port}: {said_of}")
-            with contextlib.suppress(OSError):
-                warn(ops.withdraw(args.root, released.port))
-        return 0
-    if not which.isdigit():
-        say(f"no lease held for {which or 'anything'}; `poolhouse-serve status` lists them")
-        return 1
-    try:
-        stopped, said = ops.down(int(which), root=args.root)
-    except Refused as no:
-        if len(no.lines) == 1:
-            say(no.lines[0])
-            return 1
-        warn(f"error: {no.lines[0]}")
-        for line in no.lines[1:]:
+    freed = freeing.free(which, root=args.root, manager=ops.manager_for())
+    if not freed:
+        say(f"no lease held for {which}; `poolhouse-serve status` lists them" if which else "no model server is held on this machine")
+        return int(bool(which))
+    for one in freed:
+        for line in one.lines:
+            say(line)
+        for line in one.warnings:
             warn(line)
-        return 2
-    if said:
-        warn(said)
-    if stopped.was_running:
-        say(f"stopped {stopped.base_url} (pid {stopped.pid})")
-    else:
-        say(f"nothing was running on port {stopped.port}; removed the record")
-    return 0
+    return max(one.code for one in freed)
 
 
 OPTIONS_ESCALATE = [

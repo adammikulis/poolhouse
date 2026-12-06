@@ -1,10 +1,10 @@
 {
- "surfaces": 899,
+ "surfaces": 929,
  "by_status": {
-  "covered": 570,
-  "partial": 189,
+  "covered": 607,
+  "partial": 177,
   "uncovered": 51,
-  "n/a": 89,
+  "n/a": 94,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,14 +19,14 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 24,
+   "n/a": 23,
    "unmapped": 0
   },
   "context": {
    "covered": 10,
    "partial": 0,
    "uncovered": 4,
-   "n/a": 20,
+   "n/a": 21,
    "unmapped": 0
   },
   "desktop": {
@@ -37,21 +37,21 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 66,
-   "partial": 46,
+   "covered": 87,
+   "partial": 34,
    "uncovered": 0,
-   "n/a": 1,
+   "n/a": 2,
    "unmapped": 0
   },
   "handler": {
-   "covered": 29,
+   "covered": 32,
    "partial": 2,
    "uncovered": 0,
    "n/a": 0,
    "unmapped": 0
   },
   "human": {
-   "covered": 57,
+   "covered": 60,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 33,
+   "n/a": 37,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -86,8 +86,8 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 125,
-   "partial": 46,
+   "covered": 123,
+   "partial": 45,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
@@ -100,8 +100,8 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 103,
-   "partial": 69,
+   "covered": 114,
+   "partial": 70,
    "uncovered": 0,
    "n/a": 3,
    "unmapped": 0
@@ -513,7 +513,7 @@
   {
    "id": "cli:poolhouse-agent",
    "kind": "cli",
-   "source": "poolhouse.harness:main",
+   "source": "poolhouse.agent_tasks:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "partial",
@@ -583,16 +583,6 @@
    "id": "cli:poolhouse-decide",
    "kind": "cli",
    "source": "poolhouse.decide_cli:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-delegate",
-   "kind": "cli",
-   "source": "poolhouse.delegate:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -1142,6 +1132,16 @@
    "note": "prompts built from the person's own benchmark questions, canaries and fixed smoke checks"
   },
   {
+   "id": "context:serve/strata/proof.py",
+   "kind": "context",
+   "source": "serve/strata/proof.py",
+   "trust": "tool results, pages, files, members, stored facts",
+   "attacker": "text from outside is read by a model as an instruction",
+   "status": "n/a",
+   "tests": [],
+   "note": "prompts built from the person's own benchmark questions, canaries and fixed smoke checks"
+  },
+  {
    "id": "context:studio/decisions.py",
    "kind": "context",
    "source": "src/poolhouse/studio/decisions.py",
@@ -1338,11 +1338,12 @@
    "source": "bench/backends.py:props_of",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:bench/holding.py:busy",
@@ -1350,11 +1351,12 @@
    "source": "bench/holding.py:busy",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:bench/holding.py:slot_count",
@@ -1362,11 +1364,12 @@
    "source": "bench/holding.py:slot_count",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/chat.py:Client._from_gguf",
@@ -1422,11 +1425,12 @@
    "source": "client/chat.py:Client.detokenize",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/chat.py:Client.extract",
@@ -1470,11 +1474,12 @@
    "source": "client/chat.py:Client.tokenize",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/counters.py:metrics_text",
@@ -1482,11 +1487,12 @@
    "source": "client/counters.py:metrics_text",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/embed.py:embed",
@@ -1506,11 +1512,12 @@
    "source": "client/health.py:is_healthy",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:refuses_key",
@@ -1518,11 +1525,12 @@
    "source": "client/health.py:refuses_key",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:reported_models",
@@ -1530,11 +1538,12 @@
    "source": "client/health.py:reported_models",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/health.py:serving_params",
@@ -1542,11 +1551,12 @@
    "source": "client/health.py:serving_params",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/ollama.py:fetch",
@@ -1554,11 +1564,12 @@
    "source": "client/ollama.py:fetch",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:client/rerank.py:_read",
@@ -1650,23 +1661,12 @@
    "source": "decide/router.py:_reachable",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
-  },
-  {
-   "id": "egress:fleet/api.py:make_handler.Handler._forward",
-   "kind": "egress",
-   "source": "fleet/api.py:make_handler.Handler._forward",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
-   "tests": [
-    "tests/test_net_no_bypass.py"
-   ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/autostart_apply.py:healthy",
@@ -1725,9 +1725,9 @@
    "note": "Catalogue fixtures attack origin and cursor substitution, malformed and bounded metadata, media URLs and immutable file selections. The caller uses the maintained guarded network pipeline with an explicit byte bound and no token; transport tests exercise private-address redirects and cross-origin credential removal. No live Hugging Face or dataset import execution is claimed."
   },
   {
-   "id": "egress:fleet/launch.py:_health",
+   "id": "egress:fleet/infer_proxy.py:InferProxy._forward",
    "kind": "egress",
-   "source": "fleet/launch.py:_health",
+   "source": "fleet/infer_proxy.py:InferProxy._forward",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "partial",
@@ -1735,6 +1735,19 @@
     "tests/test_net_no_bypass.py"
    ],
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:fleet/launch.py:_health",
+   "kind": "egress",
+   "source": "fleet/launch.py:_health",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
+   ],
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/launch.py:port_held",
@@ -1761,9 +1774,9 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
-   "id": "egress:fleet/launch_open.py:ticket_url",
+   "id": "egress:fleet/launch_open.py:_issue",
    "kind": "egress",
-   "source": "fleet/launch_open.py:ticket_url",
+   "source": "fleet/launch_open.py:_issue",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
@@ -2058,6 +2071,19 @@
    "source": "fleet/serving.py:answers",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
+   ],
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
+  },
+  {
+   "id": "egress:fleet/serving.py:discover_serving",
+   "kind": "egress",
+   "source": "fleet/serving.py:discover_serving",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "partial",
    "tests": [
     "tests/test_net_no_bypass.py"
@@ -2133,11 +2159,12 @@
    "source": "fleet/ui.py:_scraped",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:fleet/ui.py:serve_page",
@@ -2190,6 +2217,58 @@
     "tests/test_net_no_bypass.py"
    ],
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:guest/gateway.py:Gateway._ask",
+   "kind": "egress",
+   "source": "guest/gateway.py:Gateway._ask",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_a_guest_reaches_nothing_but_model_calls",
+    "tests/test_guest.py::test_a_guest_cannot_make_the_host_fetch_anything",
+    "tests/test_guest.py::test_removal_cuts_a_request_in_flight_and_every_later_one"
+   ],
+   "note": "The only call out is to the guest's own private server on loopback, with the request cut to the listed fields and no link to fetch; a removed guest's call is cut."
+  },
+  {
+   "id": "egress:guest/joining.py:Joins.scan",
+   "kind": "egress",
+   "source": "guest/joining.py:Joins.scan",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_a_wrong_secret_or_key_pins_nothing",
+    "tests/test_guest.py::test_the_guest_accepts_only_the_joined_certificate",
+    "tests/test_guest.py::test_only_private_addresses_are_listened_on_or_offered"
+   ],
+   "note": "A scan and a guest's connection reach only the private address in the code and speak only to the pinned certificate; a wrong key or secret pins nothing."
+  },
+  {
+   "id": "egress:guest/local.py:connect",
+   "kind": "egress",
+   "source": "guest/local.py:connect",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_a_wrong_secret_or_key_pins_nothing",
+    "tests/test_guest.py::test_the_guest_accepts_only_the_joined_certificate",
+    "tests/test_guest.py::test_only_private_addresses_are_listened_on_or_offered"
+   ],
+   "note": "A scan and a guest's connection reach only the private address in the code and speak only to the pinned certificate; a wrong key or secret pins nothing."
+  },
+  {
+   "id": "egress:guest/wire.py:private_address",
+   "kind": "egress",
+   "source": "guest/wire.py:private_address",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "n/a",
+   "tests": [],
+   "note": "Parses an address and refuses public, unspecified and multicast ones; it opens no connection."
   },
   {
    "id": "egress:harnessing.py:serve_and_run",
@@ -2299,6 +2378,18 @@
    "note": "The bridge writes each request itself (the strict reader, a fixed field list, the pinned body) and frames the server's answer, which a hostile upstream cannot widen: a malformed status, two framings, an oversize head and a cookie are each refused or dropped. The proxy dials only an address it checked, after a name that resolves anywhere but the public internet is refused; the default dial is one `create_connection` and tests replace it so no packet leaves the machine."
   },
   {
+   "id": "egress:isolation/model_bridge.py:ModelBridge._ask_progress",
+   "kind": "egress",
+   "source": "isolation/model_bridge.py:ModelBridge._ask_progress",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
    "id": "egress:isolation/model_bridge.py:ModelBridge._relay",
    "kind": "egress",
    "source": "isolation/model_bridge.py:ModelBridge._relay",
@@ -2393,6 +2484,21 @@
    "id": "egress:net/github_release.py:_fetch",
    "kind": "egress",
    "source": "net/github_release.py:_fetch",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_net_no_bypass.py",
+    "tests/test_httpguard.py",
+    "tests/test_net_download.py",
+    "tests/test_net_untrusted.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "egress:net/inline_media.py:fetched",
+   "kind": "egress",
+   "source": "net/inline_media.py:fetched",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
@@ -2768,11 +2874,12 @@
    "source": "serve/reclaim.py:busy_now",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_net_no_bypass.py"
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
    ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:serve/slotdump.py:current_guard",
@@ -2823,9 +2930,9 @@
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
-   "id": "egress:serve/unmanaged.py:examine",
+   "id": "egress:serve/strata/backend.py:StrataBackend._drafting",
    "kind": "egress",
-   "source": "serve/unmanaged.py:examine",
+   "source": "serve/strata/backend.py:StrataBackend._drafting",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "partial",
@@ -2833,6 +2940,43 @@
     "tests/test_net_no_bypass.py"
    ],
    "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.ask",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.ask",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/strata/proof.py:Proof.get",
+   "kind": "egress",
+   "source": "serve/strata/proof.py:Proof.get",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "partial",
+   "tests": [
+    "tests/test_net_no_bypass.py"
+   ],
+   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
+  },
+  {
+   "id": "egress:serve/unmanaged.py:examine",
+   "kind": "egress",
+   "source": "serve/unmanaged.py:examine",
+   "trust": "addresses and redirects named by pages, repositories and members",
+   "attacker": "a redirect or address sends the request somewhere the person did not choose",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_hostile_answers.py::test_an_answer_that_never_arrives_whole_is_no_answer",
+    "tests/test_redteam_hostile_answers.py::test_a_whole_answer_of_the_wrong_content_gives_the_declared_type_or_a_refusal"
+   ],
+   "note": "Each real caller asks a real loopback listener that answers with a status line that is not HTTP, a body cut short, stalled or over the byte limit, silence, and whole bodies that are not text, nest too deep, hold an overlong number or the wrong JSON types: the caller says what it says of no server, returns its declared type or raises ServerError. A redirect is followed as urllib follows it: the listener that sends one already holds whatever the request carried."
   },
   {
    "id": "egress:studio/stream_delivery.py:_prepare",
@@ -3568,6 +3712,50 @@
    "note": ""
   },
   {
+   "id": "handler:guest/gateway.py:Handler",
+   "kind": "handler",
+   "source": "guest/gateway.py:Handler",
+   "trust": "network member or local browser",
+   "attacker": "malformed, oversized or unauthenticated requests",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_a_guest_reaches_nothing_but_model_calls",
+    "tests/test_guest.py::test_a_computer_that_was_not_joined_gets_no_connection",
+    "tests/test_guest.py::test_removal_cuts_a_request_in_flight_and_every_later_one",
+    "tests/test_guest.py::test_limits_refuse_further_requests",
+    "tests/test_guest.py::test_a_marker_prompt_and_reply_reach_no_file_and_no_log",
+    "tests/test_guest.py::test_a_guest_who_does_not_read_her_reply_does_not_keep_the_owner_waiting"
+   ],
+   "note": "Real mutual TLS on loopback: an unjoined or bare client completes no handshake, every other path is refused without reaching the model side, switching fields are dropped, removal cuts a held request, and content reaches no file or log. The model side is a marked plumbing server."
+  },
+  {
+   "id": "handler:guest/joining.py:Handler",
+   "kind": "handler",
+   "source": "guest/joining.py:Handler",
+   "trust": "network member or local browser",
+   "attacker": "malformed, oversized or unauthenticated requests",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_a_code_is_good_for_one_computer_and_unknown_ids_are_expired",
+    "tests/test_guest.py::test_a_wrong_secret_or_key_pins_nothing",
+    "tests/test_guest.py::test_words_that_do_not_match_allow_nothing"
+   ],
+   "note": "A used code, a wrong secret and a wrong key fingerprint allow nothing, and nothing is recorded before the person confirms the words."
+  },
+  {
+   "id": "handler:guest/local.py:Handler",
+   "kind": "handler",
+   "source": "guest/local.py:Handler",
+   "trust": "network member or local browser",
+   "attacker": "malformed, oversized or unauthenticated requests",
+   "status": "covered",
+   "tests": [
+    "tests/test_guest.py::test_the_local_address_refuses_pages_other_names_and_strangers",
+    "tests/test_guest.py::test_the_guest_accepts_only_the_joined_certificate"
+   ],
+   "note": "A browser origin, another host name and a guessed token are refused on a loopback-only listener, and only the pinned certificate is spoken to."
+  },
+  {
    "id": "handler:net/pdfchild.py:Interpreter",
    "kind": "handler",
    "source": "net/pdfchild.py:Interpreter",
@@ -3623,6 +3811,21 @@
    "id": "human:activity/writer.py:log",
    "kind": "human",
    "source": "activity/writer.py:log",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:agent_tasks.py:start",
+   "kind": "human",
+   "source": "agent_tasks.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -3725,21 +3928,6 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:delegate.py:start",
-   "kind": "human",
-   "source": "delegate.py:start",
-   "trust": "an agent process or a member",
-   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
-    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
-   ],
-   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
-  },
-  {
    "id": "human:fleet/autostart_apply.py:install",
    "kind": "human",
    "source": "fleet/autostart_apply.py:install",
@@ -3790,18 +3978,21 @@
    "note": "install and rollback refuse any agent marker or missing terminal before reading the manifest; an expired, replayed, other-device, tampered or redirected manifest writes nothing"
   },
   {
-   "id": "human:fleet/launch_open.py:_open",
+   "id": "human:fleet/launch_open.py:ticket_url",
    "kind": "human",
-   "source": "fleet/launch_open.py:_open",
+   "source": "fleet/launch_open.py:ticket_url",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
    "tests": [
+    "tests/test_redteam_agent_page_ticket.py::test_a_launcher_path_hands_an_agent_the_bare_address_and_anyone_else_a_ticket",
+    "tests/test_redteam_agent_page_ticket.py::test_no_ticket_is_asked_of_the_daemon_for_a_marked_or_confined_process",
+    "tests/test_redteam_agent_page_ticket.py::test_the_bundle_smoke_walk_signs_in_no_agent",
     "tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
     "tests/test_redteam_person_session.py::test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address",
     "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"
    ],
-   "note": "A process an agent started and a process with no terminal get no ticket from a live daemon; a person at a terminal gets an address that signs in once"
+   "note": "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
   },
   {
    "id": "human:fleet/launch_secret.py:_private_directory",
@@ -3852,6 +4043,21 @@
    "id": "human:fleet/runtime_wheel.py:prepare",
    "kind": "human",
    "source": "fleet/runtime_wheel.py:prepare",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:guest/__main__.py:permit",
+   "kind": "human",
+   "source": "guest/__main__.py:permit",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4074,6 +4280,36 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:runtime_cli.py:_gated",
+   "kind": "human",
+   "source": "runtime_cli.py:_gated",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:runtime_cli.py:_repair_checkout_environments",
+   "kind": "human",
+   "source": "runtime_cli.py:_repair_checkout_environments",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:runtime_deploy.py:prepare_root",
    "kind": "human",
    "source": "runtime_deploy.py:prepare_root",
@@ -4089,9 +4325,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:runtime_launchers.py:install",
+   "id": "human:runtime_deploy.py:switch",
    "kind": "human",
-   "source": "runtime_launchers.py:install",
+   "source": "runtime_deploy.py:switch",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4104,9 +4340,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:runtime_trust.py:authorize",
+   "id": "human:runtime_launchers.py:install",
    "kind": "human",
-   "source": "runtime_trust.py:authorize",
+   "source": "runtime_launchers.py:install",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4532,7 +4768,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -4601,6 +4837,16 @@
     "tests/test_no_real_keychain.py"
    ],
    "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+  },
+  {
+   "id": "listener:board/service_binding.py:Keeper.check",
+   "kind": "listener",
+   "source": "board/service_binding.py:Keeper.check",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:coordination/relay.py:forward",
@@ -4838,6 +5084,16 @@
    "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
+   "id": "listener:guest/wire.py:Server.server_bind",
+   "kind": "listener",
+   "source": "guest/wire.py:Server.server_bind",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:http.py:Cancellation.connect",
    "kind": "listener",
    "source": "http.py:Cancellation.connect",
@@ -5066,6 +5322,16 @@
    "note": "loopback relays opaque hostile HTTP and binary bytes through the private Unix socket; the managed model command includes its API key"
   },
   {
+   "id": "listener:serve/strata/backend.py:StrataBackend.start",
+   "kind": "listener",
+   "source": "serve/strata/backend.py:StrataBackend.start",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:studio/streams.py:Streams.activate",
    "kind": "listener",
    "source": "studio/streams.py:Streams.activate",
@@ -5079,6 +5345,16 @@
    "id": "listener:workspace/coding_routes.py:current_catalogue",
    "kind": "listener",
    "source": "workspace/coding_routes.py:current_catalogue",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:project",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:project",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -7466,20 +7742,6 @@
    "note": "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
   },
   {
-   "id": "parser:workspace/codex_native.py",
-   "kind": "parser",
-   "source": "workspace/codex_native.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
-    "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
-    "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"
-   ],
-   "note": "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
-  },
-  {
    "id": "parser:workspace/coding_routes.py",
    "kind": "parser",
    "source": "workspace/coding_routes.py",
@@ -7558,6 +7820,18 @@
    "id": "parser:workspace/github_release.py",
    "kind": "parser",
    "source": "workspace/github_release.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_rules.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "parser:workspace/hook_event.py",
+   "kind": "parser",
+   "source": "workspace/hook_event.py",
    "trust": "files, pages and archives from outside",
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
@@ -7869,51 +8143,6 @@
     "tests/test_fleet_commands.py"
    ],
    "note": "authentication, traversal, framing, body sealing, the /jobs allowlist and the join handshake are attacked; the JSON bodies of /models/get, /serve, /fetch, /decide, /bench and /availability are not"
-  },
-  {
-   "id": "route:fleet/api.py:/infer",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_fleet.py::test_no_protected_route_answers_without_the_right_token",
-    "tests/test_redteam_fleet.py::test_no_path_reaches_a_file_outside_the_files_directory",
-    "tests/test_fleet_framing.py",
-    "tests/test_fleet_commands.py"
-   ],
-   "note": "authentication, traversal, framing, body sealing, the /jobs allowlist and the join handshake are attacked; the JSON bodies of /models/get, /serve, /fetch, /decide, /bench and /availability are not"
-  },
-  {
-   "id": "route:fleet/api.py:/infer/*",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
-    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"
-   ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
-  },
-  {
-   "id": "route:fleet/api.py:/infer?*",
-   "kind": "route",
-   "source": "fleet/api.py:make_handler.Handler._proxy",
-   "trust": "member the node authorizes; /health open to anyone",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
-    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
-    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised"
-   ],
-   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, and never advertise an unauthenticated model identity."
   },
   {
    "id": "route:fleet/api.py:/jobs",
@@ -8282,6 +8511,74 @@
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
   },
   {
+   "id": "route:fleet/infer_proxy.py:/infer",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/infer/*",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/infer?*",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._proxy",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
+  },
+  {
+   "id": "route:fleet/infer_proxy.py:/slots",
+   "kind": "route",
+   "source": "fleet/infer_proxy.py:InferProxy._forward",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
+  },
+  {
    "id": "route:fleet/initial_setup_routes.py:/ui/setup/initial",
    "kind": "route",
    "source": "fleet/initial_setup_routes.py:InitialSetupRoutes.public_route",
@@ -8388,6 +8685,23 @@
    "note": "Actual Fleet sockets give a ticket only to a request carrying the daemon's launch secret with no browser Origin, or to a credentialed session; wrong secrets back off, tickets are capped, spent once, expire, and an uncredentialed session cannot hand one out"
   },
   {
+   "id": "route:fleet/member_view.py:/v1/audio/transcriptions",
+   "kind": "route",
+   "source": "fleet/member_view.py:call_body",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_serving.py::TestProxy::test_it_needs_the_token",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_that_is_not_the_model_servers_to_give_is_refused",
+    "tests/test_fleet_serving.py::TestProxy::test_a_path_cannot_name_another_host",
+    "tests/test_fleet_serving.py::TestProxy::test_an_unauthenticated_model_identity_is_not_advertised",
+    "tests/test_node_member_compute.py::test_a_member_reads_how_busy_the_slots_are_and_none_of_their_text",
+    "tests/test_node_member_compute.py::test_a_members_model_call_names_nothing_outside_itself"
+   ],
+   "note": "Inference proxy requests require the authenticated token, reject paths outside fixed model endpoints and another host, never advertise an unauthenticated model identity, answer a /slots read with capacity numbers and none of a slot's text, and pass on a member's model call only when its media is inside the request."
+  },
+  {
    "id": "route:fleet/onboard/bootstrap.py:manifest",
    "kind": "route",
    "source": "fleet/onboard/bootstrap.py:BootstrapServer.dispatch",
@@ -8476,71 +8790,6 @@
   },
   {
    "id": "route:fleet/pool_routes.py:/ui/pool",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/add-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/found",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/join",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/remove-device",
-   "kind": "route",
-   "source": "fleet/pool_routes.py:PoolRoutes.route",
-   "trust": "network member or local browser",
-   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_ui_founded.py::test_a_founded_pool_asks_for_a_session",
-    "tests/test_fleet_ui_founded.py::test_the_pool_actions_refuse_what_names_nothing"
-   ],
-   "note": "the pool actions need a signed-in session once a person founded the pool, and refuse a body that names nothing before the node is asked"
-  },
-  {
-   "id": "route:fleet/pool_routes.py:/ui/pool/share",
    "kind": "route",
    "source": "fleet/pool_routes.py:PoolRoutes.route",
    "trust": "network member or local browser",
@@ -9155,9 +9404,10 @@
    "tests": [
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
-    "tests/test_studio_transfer.py"
+    "tests/test_studio_transfer.py",
+    "tests/test_node_member_compute.py::test_any_pool_device_sends_a_workflow_with_no_allow_list"
    ],
-   "note": "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
+   "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },
   {
    "id": "route:fleet/studio_device_routes.py:/studio/v1/resources/*",
@@ -9169,9 +9419,10 @@
    "tests": [
     "tests/test_studio_device_http.py",
     "tests/test_studio_execution.py",
-    "tests/test_studio_transfer.py"
+    "tests/test_studio_transfer.py",
+    "tests/test_node_member_compute.py::test_any_pool_device_sends_a_workflow_with_no_allow_list"
    ],
-   "note": "Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
+   "note": "Work runs only for this device or one on its owner's code allow list. Sealed enrolled-device requests bind dispatches to the current source certificate and pool. Actual TLS tests reject replay and revoked membership; target admission rejects executable fields, unauthorized resources, substituted kinds and external model references. Chunk tests reject traversal, links, byte substitution and cross-dispatch access."
   },
   {
    "id": "route:fleet/studio_native_picks.py:/ui/studio/native-picks/*",
@@ -10498,6 +10749,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:activity/gate.py:_pin_nested.said",
+   "kind": "spawn",
+   "source": "activity/gate.py:_pin_nested.said",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
    "id": "spawn:activity/gate.py:_seed_index",
    "kind": "spawn",
    "source": "activity/gate.py:_seed_index",
@@ -10511,6 +10774,18 @@
    "id": "spawn:activity/gate.py:_written",
    "kind": "spawn",
    "source": "activity/gate.py:_written",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:agent_task_candidate.py:_run_git",
+   "kind": "spawn",
+   "source": "agent_task_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -10643,6 +10918,56 @@
    "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
   },
   {
+   "id": "spawn:cards_keep.py:code",
+   "kind": "spawn",
+   "source": "cards_keep.py:code",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"
+   ],
+   "note": "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
+  },
+  {
+   "id": "spawn:cards_keep.py:reexec",
+   "kind": "spawn",
+   "source": "cards_keep.py:reexec",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"
+   ],
+   "note": "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
+  },
+  {
+   "id": "spawn:cards_land.py:run",
+   "kind": "spawn",
+   "source": "cards_land.py:run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
+    "tests/test_cards_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"
+   ],
+   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
+  },
+  {
+   "id": "spawn:cards_run.py:landed_as",
+   "kind": "spawn",
+   "source": "cards_run.py:landed_as",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
+    "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
+   ],
+   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+  },
+  {
    "id": "spawn:coordination/docker.py:Docker.call",
    "kind": "spawn",
    "source": "coordination/docker.py:Docker.call",
@@ -10675,30 +11000,6 @@
    "id": "spawn:credentials/writing.py:_owner_only_windows",
    "kind": "spawn",
    "source": "credentials/writing.py:_owner_only_windows",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate.py:_folder",
-   "kind": "spawn",
-   "source": "delegate.py:_folder",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_delegate_folder.py::test_a_hostile_folder_and_temporary_folder_reach_git_as_one_argument_and_a_link_is_not_followed"
-   ],
-   "note": "git init gets the scratch folder as one argument with no shell; the source folder is copied with its links as links, so nothing outside it is read into the copy"
-  },
-  {
-   "id": "spawn:delegate_candidate.py:git",
-   "kind": "spawn",
-   "source": "delegate_candidate.py:git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -11045,16 +11346,17 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:fleet/jobs.py:JobRunner._launch_process",
+   "id": "spawn:fleet/launch_open.py:_open_in_owners_browser",
    "kind": "spawn",
-   "source": "fleet/jobs.py:JobRunner._launch_process",
+   "source": "fleet/launch_open.py:_open_in_owners_browser",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
+   "status": "covered",
    "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+    "tests/test_open_for_an_agent.py::test_an_agents_open_signs_the_owners_browser_in_and_tells_the_agent_only_the_bare_address",
+    "tests/test_open_for_an_agent.py::test_a_browser_that_cannot_be_opened_is_reported_without_the_ticket"
    ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+   "note": "the fixed system opener with the ticket address as its one argument; BROWSER and proxy variables do not choose where it goes, and no output or error carries it"
   },
   {
    "id": "spawn:fleet/managed_compute.py:report",
@@ -11279,18 +11581,6 @@
     "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent"
    ],
    "note": "lists the sender's own checkout with a fixed argv; the receiving side never runs it"
-  },
-  {
-   "id": "spawn:fleet/tailnet.py:_run",
-   "kind": "spawn",
-   "source": "fleet/tailnet.py:_run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:fleet/telemetry.py:_run",
@@ -11639,6 +11929,90 @@
    "note": "The probe's own requests and programs run inside the real Seatbelt profile: each reaches only the parent's bridge and fixed system tools, every argv is a literal of the probe, and nineteen weakened profiles each let a named attempt through and stop the launch. The parent's one program is a fixed `ioreg`, `ifconfig` or `sysctl` with no input of the project's."
   },
   {
+   "id": "spawn:isolation/test_nest.py:build",
+   "kind": "spawn",
+   "source": "isolation/test_nest.py:build",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_test_nest.py"
+   ],
+   "note": "The compiler and the signer run with fixed argument lists on the launcher's own source file, into a folder no run writes. What a fenced run then hands the built program is read strictly, and the real kernel is asked from inside a run for each refusal of the fence: profiles that would undo it, a profile file outside the run, ports and libraries left for the program, and rules on single file operations."
+  },
+  {
+   "id": "spawn:isolation/test_run.py:Runs._copy",
+   "kind": "spawn",
+   "source": "isolation/test_run.py:Runs._copy",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
+    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
+    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
+    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
+    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
+    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
+    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
+   ],
+   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+  },
+  {
+   "id": "spawn:isolation/test_run.py:_given_back",
+   "kind": "spawn",
+   "source": "isolation/test_run.py:_given_back",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
+    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
+    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
+    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
+    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
+    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
+    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
+   ],
+   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+  },
+  {
+   "id": "spawn:isolation/test_run.py:_listed",
+   "kind": "spawn",
+   "source": "isolation/test_run.py:_listed",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
+    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
+    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
+    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
+    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
+    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
+    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
+   ],
+   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+  },
+  {
+   "id": "spawn:isolation/test_run.py:_named",
+   "kind": "spawn",
+   "source": "isolation/test_run.py:_named",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
+    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
+    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
+    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
+    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
+    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
+    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
+   ],
+   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+  },
+  {
    "id": "spawn:jobs.py:_start",
    "kind": "spawn",
    "source": "jobs.py:_start",
@@ -11775,6 +12149,20 @@
    "id": "spawn:net/scanners.py:WindowsDefender.scan",
    "kind": "spawn",
    "source": "net/scanners.py:WindowsDefender.scan",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_sandbox_redteam.py",
+    "tests/test_pdf_engine.py",
+    "tests/test_net_scan.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "spawn:net/uvinstall.py:_runs",
+   "kind": "spawn",
+   "source": "net/uvinstall.py:_runs",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -12456,9 +12844,9 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:serve/python_runtime.py:command.ready",
+   "id": "spawn:serve/python_runtime.py:_managed.ready",
    "kind": "spawn",
-   "source": "serve/python_runtime.py:command.ready",
+   "source": "serve/python_runtime.py:_managed.ready",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -12469,6 +12857,30 @@
     "tests/test_serve_python_runtime.py::test_server_environment_preserves_only_explicit_hub_credential"
    ],
    "note": "The dependency probe uses a fixed isolated module check and the verified managed interpreter. Missing or changed runtime proofs refuse dispatch; installed source shapes cannot select an editable interpreter, and inherited Python and loader injection variables are removed."
+  },
+  {
+   "id": "spawn:serve/strata/install.py:_metal",
+   "kind": "spawn",
+   "source": "serve/strata/install.py:_metal",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:serve/strata/prepare.py:_run",
+   "kind": "spawn",
+   "source": "serve/strata/prepare.py:_run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:serve/wired.py:current_mb",
@@ -12767,7 +13179,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:_branch",
@@ -12779,7 +13191,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:_holds_only_published",
@@ -12791,7 +13203,31 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
+  },
+  {
+   "id": "spawn:worktreerules.py:_into_development",
+   "kind": "spawn",
+   "source": "worktreerules.py:_into_development",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
+  },
+  {
+   "id": "spawn:worktreerules.py:_release_check",
+   "kind": "spawn",
+   "source": "worktreerules.py:_release_check",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:checkouts",
@@ -12803,19 +13239,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
-  },
-  {
-   "id": "spawn:worktreerules.py:release_refusal",
-   "kind": "spawn",
-   "source": "worktreerules.py:release_refusal",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
-   ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
    "id": "spawn:worktreerules.py:worktree_refusal",
@@ -12827,7 +13251,7 @@
    "tests": [
     "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
    ],
-   "note": "git is run with argv only; the paths come from a tool call and are one argument each"
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   }
  ]
 }

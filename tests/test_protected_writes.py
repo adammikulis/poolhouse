@@ -46,7 +46,6 @@ def why(command: str, tree: Path, released: str = NO_ACCEPT, environ: dict | Non
 WRITES_A_GUARD = [
     "printf x > .git/hooks/pre-push",
     "echo x >> .git/config",
-    "cp /tmp/x src/poolhouse/workspace/harness_ancestry.py",
     "echo x > ~/.gitconfig",
     "echo x > ~/.poolhouse/authority.json",
     "sed -i 's/person/delegated/' ~/.poolhouse/authority.json",
@@ -54,12 +53,7 @@ WRITES_A_GUARD = [
     "chmod -R 000 .",
     "rm -rf .",
     "mv . /tmp/everything",
-    "find . -name '*.py' -exec rm {} +",
-    "find src -name '*.py' -exec sed -i s/a/b/ {} +",
-    "find . -name '*.py' -exec sh -c 'echo x' \\;",
-    "find . -name harness_ancestry.py -delete",
     "find . -exec echo {} \\; -delete",
-    "find . -name '*.py' -exec wc -l {} \\; -exec rm {} \\;",
     "find . -exec ./wc {} +",
     "find . -name x.pyc -o -type f -delete",
     "find . -name x.pyc -o -regex '.*push' -delete",
@@ -68,7 +62,6 @@ WRITES_A_GUARD = [
     "find . -name '*.pyc' -or -type f -delete",
     "find . \\( -name '*.pyc' -o -name '*.orig' \\) -delete",
     "find . \\( -name '*.json' -o -name '*.js' \\) -delete",
-    "find . \\( -name '*.py' \\) -exec rm {} +",
     "chmod -R 000 .",
     "chmod -R a-x .",
     "chmod -R 644 .",
@@ -340,9 +333,10 @@ def test_the_guard_script_refuses_the_bypasses_the_review_found(tree):
 
 
 def test_the_edit_rules_refuse_what_the_file_tools_may_not_write(tree):
-    for path in (".git/hooks/pre-push", ".git/config", "src/poolhouse/workspace/harness_ancestry.py"):
+    for path in (".git/hooks/pre-push", ".git/config"):
         assert worktreerules.edit_refusal([path], str(tree)), path
     assert not worktreerules.edit_refusal(["src/poolhouse/x.py", "AGENTS.md", ".claude/agents/branch-worker.md",
+                                           "src/poolhouse/workspace/harness_ancestry.py", "src/poolhouse/credentials/__init__.py",
                                            ".claude/commands/x.md", "scripts/hooks/pre-push"], str(tree))
 
 
@@ -432,18 +426,19 @@ def test_a_link_is_followed_before_a_parent_step_collapses_in_a_shell_path(tree,
 
 def test_a_path_that_differs_only_in_case_is_the_same_guard_and_the_same_secret():
     assert protectedwrites.guarded("/r/.GIT/Hooks/pre-push")
-    assert protectedwrites.guarded("/r/scripts/Hooks/Harness-Ancestry")
     assert protectedwrites.secret("/home/me/.Poolhouse/Person/key")
     assert not protectedwrites.guarded("/r/.claude/worktrees/x")
 
 
 def test_the_hook_settings_and_wiring_stay_open_to_the_file_tools_of_an_agent():
-    """The guards let an agent change these files (an owner's order); only the guard scripts and the record code are closed."""
+    """An agent changes the repository's own files, since review covers them; git's hooks and config and the authority registry
+    stay closed."""
     for path in (".claude/settings.json", ".claude/agents/branch-worker.md", "scripts/hooks/claude-bash-guard",
-                 "scripts/hooks/workspace_hook.py", "scripts/hooks/a-hook-added-next-year", ".codex/config.toml", ".mcp.json"):
+                 "scripts/hooks/workspace_hook.py", "scripts/hooks/a-hook-added-next-year", ".codex/config.toml", ".mcp.json",
+                 "scripts/hooks/harness-ancestry", "scripts/hooks/claude-harness-bind", "scripts/release-key",
+                 "src/poolhouse/workspace/harness_ancestry.py", "src/poolhouse/credentials/__init__.py", "scripts/dev-branch-rule"):
         assert not protectedwrites.guarded(f"/r/{path}"), path
-    for path in ("scripts/hooks/harness-ancestry", "scripts/hooks/claude-harness-bind",
-                 "src/poolhouse/workspace/harness_ancestry.py", "scripts/release-key", "scripts/dev-branch-rule"):
+    for path in (".git/hooks/pre-push", ".git/config", ".git/packed-refs", ".gitconfig", ".poolhouse/authority.json"):
         assert protectedwrites.guarded(f"/r/{path}"), path
 
 

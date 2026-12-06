@@ -81,7 +81,7 @@ fn shared_bytes_are_the_nodes_bytes_and_normalized_signatures_verify() {
     for candidate in v["ed25519_keys"].as_array().unwrap() {
         assert_eq!(Alg::of_public(candidate["key"].as_str().unwrap()) == Some(Alg::Ed25519), candidate["valid"].as_bool().unwrap());
     }
-    assert!(poolhouse_node::gov::charter::First { cert: v["other_certificate"].as_str().unwrap().into(), name: "other".into(), delegate: false }.device().is_some());
+    assert!(poolhouse_node::gov::charter::First { cert: v["other_certificate"].as_str().unwrap().into(), name: "other".into(), admission_signer: false }.device().is_some());
     let key = c.admin(v["selected_key"].as_str().unwrap()).unwrap();
     let message = key.acceptance_message(&c.anchor(), "");
     assert_eq!(hex(&message), v["signing_bytes"]);

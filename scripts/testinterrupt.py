@@ -1,10 +1,12 @@
-"""Pytest plugin: when SIGTERM or Ctrl-C ends a run, print the test that was running."""
+"""Pytest plugin: when SIGTERM (Ctrl+Break on Windows) or Ctrl-C ends a run, print the test that was running."""
 
 from __future__ import annotations
 
 import signal
 
 import pytest
+
+from poolhouse.platform import quit_signals
 
 current = [""]
 
@@ -25,7 +27,8 @@ def stop(number, frame):
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
     if not hasattr(config, "workerinput"):
-        signal.signal(signal.SIGTERM, stop)
+        for number in quit_signals():   # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows
+            signal.signal(number, stop)
 
 
 def pytest_keyboard_interrupt(excinfo):

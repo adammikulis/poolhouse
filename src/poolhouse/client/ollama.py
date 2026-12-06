@@ -185,7 +185,8 @@ def runtime_for(format: str | None, platform: str = PLATFORM) -> str:
 def fetch(path: str, payload: dict[str, Any] | None = None, *, base_url: str,
           timeout: float = 5.0) -> dict[str, Any]:
     """One ``/api/...`` call, parsed; ``payload`` makes it a POST."""
-    return request_json(f"{base_url}{path}", payload=payload, options=Options(timeout=timeout)) or {}
+    answer = request_json(f"{base_url}{path}", payload=payload, options=Options(timeout=timeout))
+    return answer if isinstance(answer, dict) else {}
 
 
 def served_by(base_url: str, model: str | None, *, timeout: float = 5.0) -> dict[str, Any]:

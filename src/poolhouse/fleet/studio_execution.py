@@ -51,8 +51,11 @@ def checked_inputs(spec: dict, inputs: dict) -> None:
 class DeviceExecutions:
     """Persist source-scoped dispatches and use the target's maintained job runner."""
 
-    def __init__(self, ui, admitted, origin_authorized) -> None:
+    def __init__(self, ui, admitted, origin_authorized, *, own=lambda source: False, boxes=None) -> None:
+        """``own`` says a source is this device; a node from any other source starts only in the box ``boxes`` makes
+        (`isolation.member_jobs`), and not at all without one."""
         self.ui, self.admitted, self.origin_authorized = ui, admitted, origin_authorized
+        self.own, self.boxes = own, boxes
         self.store = StudioStore(Path(ui.root) / "studio-executions.ladybug")
         root = ui.runner.files_root / "studio-device-resources"
         root.mkdir(parents=True, exist_ok=True)
@@ -105,17 +108,35 @@ class DeviceExecutions:
                 return self.status(source, request)
             inputs = self._inputs(source, ident, request, node)
             context = self._context(source, ident, inputs)
+            boxed = self._boxed(source)
             command = self.adapters.prepare(node, inputs, context)
             row = {"id": ident, "scope": source, "node": node, "inputs": request["inputs"],
                    "spec_digest": request["spec_digest"], "request_digest": fingerprint,
                    "state": "dispatching", "job_id": "studio-remote-" + digest({"source": source, "id": ident})[:40],
                    "implementation": request["implementation"],
-                   "command_digest": digest(command), "created_at": time.time()}
+                   "command_digest": digest(command), "python": command["argv"][0], "created_at": time.time()}
             self.store.put("execution", row)
-            self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"])
+            self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"],
+                                  confine=self._confine(row, context) if boxed else None)
             row["state"] = "queued"
             self.store.put("execution", row)
             return self._public(row)
+
+    def _boxed(self, source: str) -> bool:
+        """Whether ``source``'s work starts in a box, as every device's but this one's does; `PermissionError` when none can be made."""
+        if self.own(source):
+            return False
+        why = self.boxes.unavailable() if self.boxes is not None else "this device runs no other device's work"
+        if why:
+            raise PermissionError(why)
+        return True
+
+    def _confine(self, row: dict, context: dict):
+        """What boxes the node of dispatch ``row``: it reads the resources staged for it and its runtime, and writes its output."""
+        output = Path(context["output_dir"])
+        return lambda job_id: self.boxes.confine_work(job_id, output=output, staged=output.parent / "resources",
+                                                      python=Path(row["python"]),
+                                                      hidden=(self.ui.runner.root, self.ui.runner.files_root))
 
     def _inputs(self, source: str, ident: str, request: dict, node: dict) -> dict:
         spec = node_spec(node["type"], node["version"])
@@ -201,7 +222,8 @@ class DeviceExecutions:
                 raise PermissionError("This execution is no longer authorized on the selected runtime.")
             status = self.status(source, request)
             if status["state"] == "interrupted":
-                self.ui.runner.reauthorize_studio(row["job_id"])
+                confine = self._confine(row, self._context(source, row["id"])) if self._boxed(source) else None
+                self.ui.runner.reauthorize_studio(row["job_id"], confine=confine)
             return self.status(source, request)
 
     def authorize_read(self, source: str, dispatch: str) -> None:

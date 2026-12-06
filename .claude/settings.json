@@ -57,11 +57,25 @@
             "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-session-start"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-hook-failures",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-hook-failures",
+            "timeout": 10
+          },
           {
             "type": "command",
             "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-harness-bind",
@@ -80,12 +94,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-lead-attention",
-            "timeout": 15
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-hook-failures",
+            "timeout": 10
           },
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-tool-milestones",
+            "command": "$CLAUDE_PROJECT_DIR/scripts/hooks/claude-lead-attention",
             "timeout": 15
           }
         ]
@@ -114,7 +128,6 @@
     ]
   },
   "env": {
-    "POOLHOUSE_WINDOW_POSITION": "5180,20",
-    "POOLHOUSE_TOOL_MILESTONE_EVERY": "50"
+    "POOLHOUSE_WINDOW_POSITION": "5180,20"
   }
 }

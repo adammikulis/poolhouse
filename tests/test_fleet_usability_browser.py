@@ -114,16 +114,22 @@ def test_settings_failure_is_visible_and_only_selected_libraries_install(usabili
 def _assert_workspace_pages(page, primary, expect):
     headings = {'Models': ('models-view', 'Models'), 'Training': ('training-view', 'Fine-tuning'),
                 'Gym': ('gym-view', 'Reinforcement learning'), 'Evaluation': ('benchmarks-view', 'Benchmarks'),
-                'Delegates': ('delegates-view', 'Delegates'), 'Scheduled': ('schedule-view', 'Scheduled jobs'),
+                'Agent tasks': ('agent-tasks-view', 'Agent tasks'), 'Scheduled': ('schedule-view', 'Scheduled jobs'),
                 'Projects': ('projects-view', 'Projects'),
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
                 'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
     for group, titles in [('Studio', ['Canvas', 'Training', 'Gym', 'Evaluation', 'Datasets']),
-                          ('Work', ['Tasks', 'Delegates', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
+                          ('Chats and work', ['Model chats', 'Team channels', 'Tasks', 'Agent tasks', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
                           ('Pool', ['Devices', 'Capacity'])]:
         primary.get_by_role('link', name=group, exact=True).click()
         context = page.get_by_role('navigation', name='Workspace pages')
-        assert context.locator('a').all_text_contents() == titles
+        listed = titles
+        if group == 'Chats and work':
+            expect(context).to_be_hidden()
+            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Tasks', exact=True).click()
+            expect(context).to_be_visible()
+            titles = titles[2:]
+        assert context.locator('a').all_text_contents() == listed
         for title in titles:
             context.get_by_role('link', name=title, exact=True).click()
             expect(context.get_by_role('link', name=title, exact=True)).to_have_attribute('aria-current', 'page')
@@ -150,23 +156,24 @@ def test_primary_workspaces_context_pages_and_theme_navigation(usability_page, t
     context_box = page.locator('#nav-context').bounding_box()
     assert page.locator('#workspace').bounding_box()['y'] == context_box['y'] + context_box['height']
     primary = page.get_by_role('navigation', name='Main navigation')
-    expect(primary.locator('a')).to_have_count(5)
+    expect(primary.locator('a')).to_have_count(4)
     assert page.get_by_role('searchbox', name='Find a page').count() == 0
     _assert_workspace_pages(page, primary, expect)
     page.get_by_role('link', name='Settings', exact=True).click()
     expect(page.locator('#app')).to_have_attribute('data-workspace', 'settings')
     assert page.locator('#workspace').bounding_box()['y'] == 0
-    primary.get_by_role('link', name='Conversations', exact=True).click()
-    expect(page.get_by_role('navigation', name='Workspace pages', include_hidden=True)).to_be_hidden()
+    primary.get_by_role('link', name='Chats and work', exact=True).click()
+    expect(page.get_by_role('navigation', name='Workspace pages')).to_be_visible()
     page.evaluate("location.hash = 'board'")
     expect(page.locator('#app')).to_have_attribute('data-workspace', 'conversations')
+    expect(page.get_by_role('navigation', name='Workspace pages', include_hidden=True)).to_be_hidden()
     assert page.locator('#workspace').bounding_box()['y'] == 0
     page.get_by_role('button', name='Explore Poolhouse', exact=True).click()
     expect(page.locator('.demo-slice')).to_have_count(10)
     page.locator('.demo-slice').filter(has_text='Fine-tune a model').click()
     assert page.url.endswith('#training')
     expect(page.get_by_role('button', name='Jobs:', exact=False)).to_be_visible()
-    primary.get_by_role('link', name='Conversations', exact=True).click()
+    primary.get_by_role('link', name='Chats and work', exact=True).click()
     for theme in ('light', 'dark'):
         page.evaluate('(theme)=>window.fleetModel.setPreferences({...window.fleetModel.preferences,resolved_theme:{base:theme}})', theme)
         expect(page.locator('html')).to_have_attribute('data-theme', theme)
@@ -185,7 +192,7 @@ def test_primary_workspaces_context_pages_and_theme_navigation(usability_page, t
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--poolhouse-yellow-ink').trim()") == '#1b1f3a'
     page.set_viewport_size({'width': 390, 'height': 844})
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    expect(primary.locator('a')).to_have_count(5)
+    expect(primary.locator('a')).to_have_count(4)
     page.screenshot(path=str(tmp_path / 'rebuild-shell-narrow.png'), full_page=True)
     assert not errors
 

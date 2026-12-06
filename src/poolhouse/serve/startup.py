@@ -169,6 +169,8 @@ class Capture:
 
 
 def _native(binary: Path) -> bool:
+    if os.name == 'nt':  # This receipt currently recognizes Mach-O binaries only.
+        return False
     descriptor = os.open(binary.resolve(strict=True), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):

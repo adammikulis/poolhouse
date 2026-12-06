@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import MappingProxyType
@@ -27,6 +27,8 @@ from typing import Any
 
 from poolhouse import errors, lazy, macauth, sealing, serverkeys
 from poolhouse.httpguard import Limits, Refused, resolve, split
+from poolhouse.log import warn
+from poolhouse.scopedflag import bound
 
 USER_AGENT = "poolhouse"
 
@@ -243,9 +245,26 @@ def build_request(url: str, *, data: bytes | None = None, method: str | None = N
         sent["Authorization"] = f"Bearer {token}"
     elif "Authorization" not in sent and (leased := serverkeys.for_url(url)):
         sent["Authorization"] = f"Bearer {leased}"
+    if not secret and (data or "Authorization" in sent):
+        _say_readable(url)
     request = _Request(url, data=data, method=verb, headers=sent)
     request.sealed = opens
     return request
+
+
+_READABLE: set[str] = set()
+"""The hosts already named by `_say_readable`."""
+
+
+def _say_readable(url: str) -> None:
+    """Warn, once a host, that what is sent in plain http to another machine, and any key with it, can be read on the network.
+    Not refused: the address is the user's own choice, and a model server on their network may offer nothing else."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "http" or _this_computer(url) or parts.netloc.lower() in _READABLE:
+        return
+    _READABLE.add(parts.netloc.lower())
+    warn(f"plain http to {urllib.parse.urlsplit(shown(url)).netloc}: what is sent, and any key with it, can be read on the network; "
+         "use https where that server offers it")
 
 
 class _Guarded(urllib.request.HTTPRedirectHandler):
@@ -335,7 +354,7 @@ def open_stream(url: str, *, data: bytes | None = None, method: str | None = Non
 
         except urllib.error.HTTPError as exc:
             with exc:
-                content = exc.read() if options.error_body_limit is None else exc.read(options.error_body_limit + 1)
+                content = exc.read((MOST_BODY if options.error_body_limit is None else options.error_body_limit) + 1)
             if options.error_body_limit is not None and len(content) > options.error_body_limit:
                 raise ServerError("HTTP error body exceeds the byte limit", status=exc.code) from exc
             raw = request.sealed.open(exc.code, exc.headers, content)
@@ -345,7 +364,7 @@ def open_stream(url: str, *, data: bytes | None = None, method: str | None = Non
             if exc.code not in options.retry.on_status:
                 raise last from exc
 
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, HTTPException) as exc:
             last = ServerUnreachable(f"cannot reach {shown(url)} ({exc})")
             if not options.retry.when_unreachable:
                 raise last from exc
@@ -401,15 +420,33 @@ def head_once(url: str, *, headers: dict[str, str] | None = None, token: str = "
         raise ServerUnreachable(f"cannot reach {url} ({exc})") from exc
 
 
+def _whole(url: str, response: Any) -> bytes:
+    """The body of ``response``, all of it and no more than `MOST_BODY` (and what sealing it adds)."""
+    most = 2 * MOST_BODY
+    try:
+        body = response.read(most + 1)
+    except (OSError, HTTPException) as exc:
+        raise ServerUnreachable(f"the answer of {shown(url)} stopped ({exc})") from exc
+    if len(body) > most:
+        raise ServerError(f"the answer of {shown(url)} exceeds the byte limit")
+    if getattr(response, "length", None):  # http.client leaves what a bounded read was still owed
+        raise ServerUnreachable(f"the answer of {shown(url)} stopped before its end")
+    return body
+
+
 def request_bytes(url: str, *, data: bytes | None = None, method: str | None = None,
                   options: Options = DEFAULT_OPTIONS) -> Reply:
-    """Send a request and read the whole answer, opened when the server sealed it."""
+    """Send a request and read the whole answer, opened when the server sealed it. An answer that is cut short, stalls
+    or is larger than `MOST_BODY` raises `ServerError`."""
     asking = {**options.headers, sealing.HEADER: "2"}
     with _queued(url), open_stream(url, data=data, method=method,
                                    options=replace(options, headers=asking)) as response:
         status = int(response.status)
         opens = getattr(response, "sealed", Sealed())
-        return Reply(status, opens.open(status, response.headers, response.read()), response.headers)
+        body = opens.open(status, response.headers, _whole(url, response))
+        if len(body) > MOST_BODY:
+            raise ServerError(f"the answer of {shown(url)} exceeds the byte limit", status=status)
+        return Reply(status, body, response.headers)
 
 
 def request_json(url: str, *, payload: dict[str, Any] | None = None,
@@ -420,10 +457,10 @@ def request_json(url: str, *, payload: dict[str, Any] | None = None,
     sent.update(options.headers)
 
     reply = request_bytes(url, data=data, method=method, options=replace(options, headers=sent))
-    body = reply.body.decode("utf-8")
     try:
+        body = reply.body.decode("utf-8")
         return json.loads(body) if body else None
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # not text, not JSON, a number too long or nesting too deep to read
         raise ServerError(f"{shown(url)} returned non-JSON: {exc}") from exc
 
 
@@ -451,7 +488,7 @@ def request_stream(url: str, *, payload: dict[str, Any], timeout: float | None =
                     said = said.get("message", said) if isinstance(said, dict) else said
                     raise ServerError(f"{shown(url)} -> error mid-stream: {said}", body=body)
                 yield event
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, HTTPException) as exc:
         raise ServerUnreachable(f"cannot reach {shown(url)} ({exc})") from exc
 
 
@@ -611,11 +648,8 @@ class Cancellation:
 @contextmanager
 def cancel_scope(control: Cancellation):
     """Bind one request-opening thread to its cancellation handle."""
-    token = _CURRENT.set(control)
-    try:
+    with bound(_CURRENT, control):
         yield
-    finally:
-        _CURRENT.reset(token)
 
 
 def active_cancellation() -> Cancellation | None:

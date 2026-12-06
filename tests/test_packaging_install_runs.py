@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -124,6 +125,8 @@ def test_the_headless_installer_leaves_a_machine_that_works(tmp_path):
     assert (venv / "bin" / "python").is_file(), "no virtualenv where POOLHOUSE_PREFIX said"
     linked = {name for name in SCRIPTS if (tmp_path / "bin" / name).exists()}
     assert linked == set(SCRIPTS), f"not linked into POOLHOUSE_DEST: {sorted(set(SCRIPTS) - linked)}"
+    declared = set(tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"])
+    assert {path.name for path in (tmp_path / "bin").iterdir()} >= declared, "a console script of pyproject.toml was not linked"
 
     # Every step after the install runs under `|| true`, so a crash is printed to
     # stderr rather than returned; the run merges it into stdout for that reason.

@@ -383,6 +383,19 @@ fn cancel_ends_the_executor_and_everything_it_started() {
     assert!(leases["leases"].as_array().unwrap().is_empty(), "the lease went with it: {leases}");
 }
 
+#[test]
+fn pool_status_counts_the_shards_run_here_for_another_device_while_they_run() {
+    let rig = rig();
+    rig.enable();
+    let i = id(31);
+    assert_eq!(rig.run(&i, &b"w".repeat(64), "slow", &[], 600)["ok"], true);
+    assert_eq!(rig.b.status()["leases"]["shards"], 1);
+    assert_eq!(rig.a.status()["leases"]["shards"], 0, "the device that sent it runs none");
+    rig.ok("shard_cancel", json!({"id": i}));
+    rig.wait_for(&i, "cancelled");
+    eventually("the shard's lease is given back", 30, || rig.b.status()["leases"]["shards"] == 0);
+}
+
 fn kit_identity(seed: u8) -> Identity {
     let dir = tempfile::tempdir().unwrap();
     poolhouse_node::cert::load_or_create(dir.path(), &kit::key(seed)).unwrap()

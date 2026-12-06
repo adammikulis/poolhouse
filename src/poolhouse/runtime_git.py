@@ -12,8 +12,9 @@ from pathlib import Path
 from poolhouse.lock import Busy, held_by, only_one
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
-BOUNDARY_WAIT_S = 120.0
-BOUNDARY_WAIT_MAX_S = 900.0
+# Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
+BOUNDARY_WAIT_S = 5.0
+BOUNDARY_WAIT_MAX_S = 10.0
 
 
 class DeployError(RuntimeError):
@@ -33,7 +34,8 @@ def object_view(checkout: Path, directory: Path, *, branch: str = "runtime-sourc
     directory.mkdir(parents=True, exist_ok=True)
     git(directory, "init", "--quiet", "--template=", f"--initial-branch={branch}")
     objects = Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
-    (directory / ".git/objects/info/alternates").write_text(str(objects) + "\n")
+    # Bytes, not text: text mode writes CRLF on Windows, and git reads the CR as part of the path.
+    (directory / ".git/objects/info/alternates").write_bytes(str(objects).encode() + b"\n")
 
 
 def git(checkout: Path, *words: str, check: bool = True) -> str:

@@ -35,10 +35,10 @@ fn a_typed_yes_floor_is_allowed_only_where_no_key_above_a_typed_yes_is_listed() 
 #[test]
 fn a_pool_approved_by_a_typed_yes_gives_no_device_the_power_to_admit_without_asking() {
     let mut c = typed(&[weak(A, "ann")], Policy::Secure);
-    c.first = c.first.delegating();
+    c.first = c.first.admission_signer_enabled();
     let anchor = c.anchor();
     c.admins = vec![entry(weak(A, "ann"), 1, &anchor)];
-    let refused = c.check_founding().expect_err("a no-wait delegate with a typed yes");
+    let refused = c.check_founding().expect_err("a no-wait admission_signer with a typed yes");
     assert!(refused.to_string().contains("does not let any device admit others without asking"), "{refused}");
 }
 
@@ -54,21 +54,21 @@ fn a_typed_yes_pool_counts_its_key_and_keeps_every_wait() {
     assert!(matches!(g.status(&id), ActStatus::Pending), "a governance act is held: {:?}", g.status(&id));
     advance(&mut g, HELD);
     assert!(matches!(g.status(&id), ActStatus::Effective), "and takes effect when the hold has run: {:?}", g.status(&id));
-    assert!(g.state().roster.delegates.is_empty(), "no device is a delegate until a held `delegate` act says so");
+    assert!(g.state().roster.admission_signers.is_empty(), "no device is a admission_signer until a held `admission_signer` act says so");
 }
 
 #[test]
 fn the_cards_say_when_a_pool_is_open_and_when_the_computer_may_admit_for_thirty_days() {
-    let delegating = |mut c: Charter| {
-        c.first = c.first.delegating();
+    let admission_signer_enabled = |mut c: Charter| {
+        c.first = c.first.admission_signer_enabled();
         let anchor = c.anchor();
         c.admins = c.admins.iter().map(|k| entry(K(if k.key == public(A) { A } else { B }, "ann", k.role, poolhouse_node::gov::keys::Level::Computer), 1, &anchor)).collect();
         c
     };
-    let open = delegating(charter(&[computer_admin(A, "ann")], Policy::Open, Unit::Person));
+    let open = admission_signer_enabled(charter(&[computer_admin(A, "ann")], Policy::Open, Unit::Person));
     let line = founding_line(&open);
     assert!(line.contains("(open)") && line.contains("Anyone on this network can join it.") && line.contains("This computer may admit devices without asking for 30 days."), "{line}");
-    let secure = delegating(charter(&[computer_admin(A, "ann")], Policy::Secure, Unit::Person));
+    let secure = admission_signer_enabled(charter(&[computer_admin(A, "ann")], Policy::Secure, Unit::Person));
     let line = founding_line(&secure);
     assert!(line.contains("(secure)") && !line.contains("Anyone on this network") && line.contains("30 days"), "{line}");
     let plain = typed(&[weak(A, "ann")], Policy::Secure);
@@ -87,7 +87,7 @@ fn the_sentence_of_the_longest_pool_always_fits_the_prompt_whole() {
     assert!(shown_whole(&name) && !shown_whole(&format!("{name}A")));
     let mut c = charter(&[computer_admin(A, "ann")], Policy::Open, Unit::Person);
     c.name = name;
-    c.first = c.first.delegating();
+    c.first = c.first.admission_signer_enabled();
     let said = founding_prompt(&c);
     assert!(said.chars().count() <= MOST_SENTENCE && shows_whole(&said), "{} characters: {said}", said.chars().count());
 }
@@ -106,17 +106,17 @@ fn a_name_the_prompt_could_not_show_whole_is_no_pool_name() {
 }
 
 #[test]
-fn a_delegate_that_needs_two_signers_starts_its_wait_when_the_second_signature_arrives() {
+fn a_admission_signer_that_needs_two_signers_starts_its_wait_when_the_second_signature_arrives() {
     let (_d, mut g) = pool(&[computer_admin(A, "p1"), computer_admin(B, "p2")], Policy::Secure);
-    let delegate = ident(20);
-    put_admit(&mut g, &delegate, &[A]);
-    let mut act = make(&g, "delegate", json!({"fingerprint": delegate.fingerprint()}), &[A]);
+    let admission_signer = ident(20);
+    put_admit(&mut g, &admission_signer, &[A]);
+    let mut act = make(&g, "delegate", json!({"fingerprint": admission_signer.fingerprint()}), &[A]);
     take(&mut g, act.clone());
     advance(&mut g, 5 * DAY);
     sign(&mut act, B);
     take(&mut g, act);
     advance(&mut g, 5 * DAY);
-    assert!(!g.state().roster.delegates.contains_key(&delegate.fingerprint()), "ten days after the first signature but five after the act was complete: still held");
+    assert!(!g.state().roster.admission_signers.contains_key(&admission_signer.fingerprint()), "ten days after the first signature but five after the act was complete: still held");
     advance(&mut g, 2 * DAY + HOUR);
-    assert!(g.state().roster.delegates.contains_key(&delegate.fingerprint()), "seven days after it was complete it is live");
+    assert!(g.state().roster.admission_signers.contains_key(&admission_signer.fingerprint()), "seven days after it was complete it is live");
 }
