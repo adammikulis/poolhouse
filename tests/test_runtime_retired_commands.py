@@ -87,3 +87,102 @@ def test_retired_bridge_is_removed_and_restored_if_publication_fails(tmp_path):
     assert not target.exists()
     runtime_bridges.restore(previous, expected)
     assert target.read_bytes() == original
+
+
+def _older_template(target, module, function, chosen):
+    """A launcher an earlier template wrote: the same command, a body no current template reproduces byte for byte."""
+    runtime.write_launcher(target, module, function, chosen, follow_selection=True)
+    body = target.read_bytes()
+    assert b"'--background']" in body
+    target.write_bytes(body.replace(b"'--background']", b"'--background', '--now']"))
+    target.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+def test_a_launcher_of_a_command_removed_long_ago_is_retired_whatever_template_wrote_it(versions):
+    """`poolhouse-bench` stayed in the installed bin folder for weeks after the wheel stopped holding the bench: it was
+    written by an earlier template and named by no runtime still current, so only the previous runtime's own body was ever
+    retired, and the command died with `No module named 'poolhouse.bench'`."""
+    directory, target, old, new = versions
+    ancient = directory / "poolhouse-bench"
+    _older_template(ancient, "poolhouse.bench.run", "main", old)
+    assert runtime_launchers.managed_target(ancient) == "poolhouse.bench.run:main"
+    runtime_launchers.install(directory, new)
+    assert not ancient.exists()
+    assert not target.exists()
+    assert (directory / "poolhouse-agent").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+def test_a_file_that_only_mentions_a_launcher_is_not_one(versions):
+    directory, _target, _old, new = versions
+    for name, body in (("poolhouse-bench", b"#!/bin/sh\necho no usable poolhouse runtime\n"),
+                       ("poolhouse-world", b"#!/usr/bin/env -S python3 -I -S\nprint('mine')\n")):
+        (directory / name).write_bytes(body)
+        (directory / name).chmod(0o700)
+    runtime_launchers.install(directory, new)
+    assert (directory / "poolhouse-bench").read_bytes().startswith(b"#!/bin/sh")
+    assert (directory / "poolhouse-world").read_bytes().endswith(b"print('mine')\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="shared shell command bridges are POSIX only")
+def test_the_bridge_of_a_long_retired_command_is_planned_for_removal(versions, monkeypatch, tmp_path):
+    directory, _target, old, _new = versions
+    ancient = directory / "poolhouse-bench"
+    bridges = tmp_path / ".local" / "bin"
+    bridges.mkdir(parents=True)
+    bridge = bridges / "poolhouse-bench"
+    bridge.write_bytes(runtime_bridges._body(ancient))
+    bridge.chmod(0o700)
+    monkeypatch.setattr(runtime_launchers, "directory", lambda: directory)
+    monkeypatch.setattr(runtime_bridges, "declared", lambda checkout, commit: {"poolhouse-agent": "poolhouse.agent_tasks:main"})
+    monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "deep" / "runtimes" / "x")
+    monkeypatch.setattr(runtime_bridges.home, "account_roots", lambda: [tmp_path / "deep"])
+    monkeypatch.setattr(runtime, "confine_tests", lambda path: None)
+    _older_template(ancient, "poolhouse.bench.run", "main", old)   # written in the state root this test names
+    bridge.write_bytes(runtime_bridges._body(ancient))
+    expected = runtime_bridges.planned(tmp_path, "c" * 40, directory)
+    assert bridge in expected and expected[bridge] is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+@pytest.mark.parametrize("edit", ["middle", "minimal"])
+def test_an_edited_or_imitated_launcher_is_left_alone(versions, edit):
+    """Only the exact bytes a template wrote are Poolhouse's: extra code in the middle, or a file made of the head, a comment holding the
+    refusal text and the closing call, is somebody's own."""
+    directory, _target, old, new = versions
+    mine = directory / "poolhouse-bench"
+    runtime.write_launcher(mine, "poolhouse.bench.run", "main", old, follow_selection=True)
+    body = mine.read_bytes()
+    if edit == "middle":
+        body = body.replace(b"exec(reader)\n", b"exec(reader)\nopen('/tmp/mine', 'w')\n", 1)
+    else:
+        refusal = b"no usable poolhouse runtime; recovery started if a source checkout is recorded"
+        body = b"#!/usr/bin/env -S python3 -I -S\n# " + refusal + b"\n" + body[body.rindex(b"os.execve("):]
+    mine.write_bytes(body)
+    mine.chmod(0o700)
+    assert runtime_launchers.managed_target(mine) is None
+    runtime_launchers.install(directory, new)
+    assert mine.read_bytes() == body
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+@pytest.mark.parametrize("name", ["weird name", ".hidden", "poolhouse-\u00e9", "poolhouse-Bench", "Poolhouse-bench", "other-bench"])
+def test_a_file_whose_name_is_no_command_name_is_never_retired(versions, name):
+    directory, _target, old, new = versions
+    odd = directory / name
+    runtime.write_launcher(odd, "poolhouse.bench.run", "main", old, follow_selection=True)
+    body = odd.read_bytes()
+    assert runtime_launchers.managed_target(odd) is None
+    runtime_launchers.install(directory, new)
+    assert odd.read_bytes() == body
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
+def test_a_launcher_named_in_another_case_never_takes_the_declared_one_with_it(versions):
+    """On a case-insensitive folder `Poolhouse-Agent` is the file `poolhouse-agent`: retiring the one must not delete what install wrote."""
+    directory, _target, old, new = versions
+    runtime.write_launcher(directory / "Poolhouse-Agent", "poolhouse.agent_tasks", "main", old, follow_selection=True)
+    runtime_launchers.install(directory, new)
+    assert (directory / "poolhouse-agent").is_file()
+    assert runtime_launchers.managed_target(directory / "poolhouse-agent") == "poolhouse.agent_tasks:main"

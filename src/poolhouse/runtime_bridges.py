@@ -33,7 +33,7 @@ def planned(checkout: Path, commit: str, launchers: Path | None) -> dict[Path, b
         raise OSError("the command folder must be an owned directory")
     entries = declared(checkout, commit)
     expected: dict[Path, bytes | None] = {directory / name: _body(launchers / name) for name in entries}
-    _previous, retired = runtime_launchers.retired_entries(entries)
+    _previous, retired = runtime_launchers.retired_entries(entries, launchers)
     for name in retired:
         path = directory / name
         try:

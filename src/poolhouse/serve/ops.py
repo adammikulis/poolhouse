@@ -12,7 +12,7 @@ import os
 import platform
 import struct
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -743,11 +743,13 @@ def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
     return reclaim_mod.reclaim_idle(older_than=older, idleness=watcher, say=say)
 
 
-def down(port: int, *, root: str | Path | None = None, manager: ServerManager | None = None) -> tuple[Stopped, str]:
+def down(port: int, *, root: str | Path | None = None, manager: ServerManager | None = None,
+         leaving: Collection[str] = ()) -> tuple[Stopped, str]:
     """Stop the server this machine recorded on ``port``, remove its record and withdraw it from the fleet. `Refused`, with
     the broker's answer where it gave one, when the broker will not stop it or its process runs on. A recorded pid that is no
     longer that server is not signalled: only the record is removed. ``manager`` is the one whose records and broker hold the server
-    when this process started it through its own broker (the app does); the machine's records and broker otherwise."""
+    when this process started it through its own broker (the app does); the machine's records and broker otherwise. ``leaving`` are
+    the leases of the caller's own that this stop ends, which an agent's stop does not count as somebody else's use."""
     state_file = manager.state_file if manager is not None else lease_file()
     entry = recorded_servers(state_file).get(port)
     url = base_url_for(port)
@@ -771,7 +773,7 @@ def down(port: int, *, root: str | Path | None = None, manager: ServerManager | 
            else own if isinstance(own, Broker) and port in own.servers else None)
     # a person's `down` stops the server; an agent's never takes one from under whoever holds it. The broker that owns the record is
     # not a user of the server it manages: only a lease somebody else holds is.
-    if caller.marked() and (used := inuse.why_in_use(port, entry, state_file, inuse.Asking(asker=owner if via is not None else 0))):
+    if caller.marked() and (used := inuse.why_in_use(port, entry, state_file, inuse.Asking(asker=owner if via is not None else 0, leaving=leaving))):
         raise Left(f"{url} is left running: {used}.", "  it stops once they let go.")
     if pid is None and admission.live(entry):
         raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
