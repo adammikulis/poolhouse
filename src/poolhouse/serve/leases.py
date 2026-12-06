@@ -10,6 +10,15 @@ from poolhouse.serve.process import pid_exists
 __all__ = ["already_up", "merge_state", "orphaned"]
 
 
+def _held(entry: dict) -> bool:
+    """Whether a record still has somebody behind it: a server process that is the one it was written for, or an owner that
+    is not that server's recycled number (an owner that is the server itself is the same process, asked once)."""
+    owner, pid = entry.get("owner_pid"), entry.get("pid")
+    if isinstance(pid, int) and owner == pid:
+        return same_process(entry)
+    return pid_exists(owner) or same_process(entry)
+
+
 def merge_state(on_disk: dict, mine: dict, owner_pid: int, *, holder: str = "") -> dict:
     """The servers of one holder in this process (the manager's, or the core's), merged over every other record whose owner
     or server is alive. Two holders in one process keep each other's records."""
@@ -18,7 +27,7 @@ def merge_state(on_disk: dict, mine: dict, owner_pid: int, *, holder: str = "") 
         for key, entry in on_disk.items()
         if isinstance(entry, dict)
         and (entry.get("owner_pid") != owner_pid or str(entry.get("holder") or "") != holder)
-        and (pid_exists(entry.get("owner_pid")) or pid_exists(entry.get("pid")))
+        and _held(entry)
     }
     merged.update(mine)
     return merged
