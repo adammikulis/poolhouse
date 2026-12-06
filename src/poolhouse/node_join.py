@@ -8,6 +8,7 @@ of this on one device and says which fails and what to change.
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from pathlib import Path
 
@@ -63,14 +64,24 @@ def status(state: Path) -> dict:
     return call(state, "pool_status")
 
 
+def _every_interface(host: str) -> bool:
+    """Whether ``host`` is the address that stands for all of a computer's interfaces, IPv4 or IPv6."""
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
 def _wants_restart(state: Path, port: int) -> bool:
-    """Whether a running node has its network off, or on another port than the one asked for. A spare port stands for the default one."""
+    """Whether a running node has its network off, on another port than the one asked for, or on one address alone (`--lan` listens on
+    every interface). A spare port stands for the default one."""
     try:
         listen = status(state).get("listen")
     except (OSError, ValueError):
         return False
     wanted = (port, *(SPARE_PORTS if port == DEFAULT_PORT else ()))
-    return str(listen or "").rpartition(":")[2] not in {str(one) for one in wanted}
+    host, _, bound = str(listen or "").rpartition(":")
+    return bound not in {str(one) for one in wanted} or not _every_interface(host)
 
 
 def start(state: Path, *, port: int = DEFAULT_PORT, binary: Path | None = None,
