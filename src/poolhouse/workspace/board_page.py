@@ -11,6 +11,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from poolhouse import delegate_record, delegate_steer
 from poolhouse.board import client
 from poolhouse.board.session import Agent, Entry, Session
 from poolhouse.workspace import board_mentions, board_pages, filecli, inbound, plain
@@ -239,7 +240,9 @@ def post(s: Session, doc: dict[str, Any]) -> dict[str, Any]:
         s.room("join", to)
     replied, root = _reply(s, to, doc.get("reply_to", 0))
     sent = s.post(to, kind, doc["body"], subject=doc.get("subject", ""), reply_id=replied)
-    number = Log(s.read_all(by=s.name, kind="message")).of(str(sent["id"]))
+    if delegate_record.NAME.fullmatch(to) and delegate_record.view(to, whole=False).get("live"):
+        delegate_steer.from_person(to, doc["body"])   # this page is the app's signed-in one: a running delegate hears the owner's message as theirs
+    number =Log(s.read_all(by=s.name, kind="message")).of(str(sent["id"]))
     return {"seq": number, "to": to, "thread": root or number}
 
 
