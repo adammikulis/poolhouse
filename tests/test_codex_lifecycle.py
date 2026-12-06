@@ -509,10 +509,12 @@ def test_native_child_needs_its_live_registered_parent_without_creating_another_
 def test_a_native_root_its_record_and_root_proof_establish_stands_as_a_main_session_and_may_review(node):
     actor = session.connect(client=node.client)
     assert not actor.whoami().provisional and actor.whoami().parent == ''
-    try:
-        actor.call('land_review', branch='review/scratch', sha='a' * 40, verdict='accept')
-    except session.Denied as error:
-        assert 'provisional' not in str(error), 'an established root is never refused as provisional'
+    sha = 'a' * 40
+    author = node.session(node.member('author-of-the-commit'))  # another session, which the commit is for: the root created nothing on this branch
+    said = actor.call('land_review', branch='review/scratch', sha=sha, verdict='accept')
+    assert (said['sha'], said['verdict']) == (sha, 'accept'), "the root's review is written, not refused for any reason"
+    counted = author.call('land_accepts', branch='review/scratch', sha=sha)['reviews']
+    assert [(r['by'], r['verdict']) for r in counted] == [(actor.name, 'accept')], 'and it counts for a different session as an independent accept'
     assert not actor.whoami().provisional
 
 
