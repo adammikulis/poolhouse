@@ -1,15 +1,41 @@
 title = "Split the world consistency check by what it checks"
 row = "Three functions over 80 statements"
 task = """
-`consistency` in src/poolhouse/world/check.py has over 80 statements: one block of it for each thing it holds against the graph, each under its own
-comment. Move each block into a private function in the same file that adds to the `Report`, so that no function is over 80 statements and no
-signature has over 8 parameters (pass a small dataclass where it would). The order of the misses, the counts and public names stay as they are.
-Change no test. Confirm the gate no longer lists the file:
-`python3 -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; from gates import long_functions as a, wide_signatures as b; print([(f.path, f.line) for g in (a, b) for f in g.find(Path('.')) if 'world/check' in str(f.path)])"`
-prints []. A pure refactor: report it as exempt from fail first.
+Problem. `consistency` in src/poolhouse/world/check.py (line 107) has 92 statements, over the 80 the `long-functions` gate allows. It is one block for
+each thing it holds against the graph, each under its own comment.
+
+Rules.
+1. Move each block into a private function in the same file that adds to the `Report`, so that no function in the file is over 80 statements and no
+   signature has over 8 parameters (pass a small dataclass where it would).
+2. The order of the misses, the counts and the public names stay as they are; `consistency` keeps its signature.
+3. Import rule (AGENTS.md): add no import statement inside a function (the file has two today and keeps no more).
+4. Change no existing test and no other file than the two named in `write`.
+
+Outcome. Write tests/test_world_check_split.py first and watch it fail. It holds this one test (copy it as it is):
+
+    from pathlib import Path
+    import sys
+
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+    from gates import long_functions, wide_signatures  # noqa: E402
+
+
+    def test_world_check_has_no_function_over_80_statements_or_signature_over_8_parameters():
+        found = [(str(f.path), f.line) for gate in (long_functions, wide_signatures) for f in gate.find(ROOT)
+                 if str(f.path).replace("\\\\", "/").endswith("world/check.py")]
+        assert found == []
+
+The existing tests of the file (tests/test_world_check.py) pass unchanged. A pure refactor otherwise: say in your report that the behaviour
+tests are exempt from fail first (the split test is not: it fails first).
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. Landing
+finishes the row only with the two other split cards (split-world-questions, split-ingest-imported): the last of the three to land deletes the
+row "Three functions over 80 statements" from HANDOFF.md. Delete this card file in your commit.
 """
 read = []
-write = ["src/poolhouse/world/check.py"]
-check = "scripts/test all tests/test_world_check.py"
-closes = true
+write = ["src/poolhouse/world/check.py", "tests/test_world_check_split.py"]
+creates = ["tests/test_world_check_split.py"]
+check = "scripts/test all tests/test_world_check_split.py tests/test_world_check.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false

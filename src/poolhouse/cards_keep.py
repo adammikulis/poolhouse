@@ -24,7 +24,6 @@ from poolhouse import (
     agent_task_record,
     cards_ledger,
     files,
-    harnessing,
     jobs,
     node_launch,
     paths,
@@ -36,6 +35,7 @@ from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
 from poolhouse.serve import holding, public
+from poolhouse.serve.matching import model_matches
 
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
            "wanted"]
@@ -47,6 +47,11 @@ LOW = 2
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
+CARD_MODEL = "Qwen4-35B-A3B"
+"""The model cards are written for: any quant of it a server holds."""
+CARD_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
+"""What the runner asks the broker for when no server of `CARD_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
+the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
 HOLD_IDLE_S = 15 * 60.0
 """How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
 NOTICE_KIND = "task"
@@ -95,7 +100,8 @@ def served_shape(entry: dict[str, Any] | None = None) -> dict[str, Any]:
             files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "shape": shape})
         return shape
     found = files.read_json(_served_file(), {})
-    return dict(found.get("shape") or {}) if isinstance(found, dict) else {}
+    kept = dict(found.get("shape") or {}) if isinstance(found, dict) else {}
+    return kept if model_matches(str(kept.get("model") or ""), CARD_MODEL) else {}   # the shape of another model is not the card model's
 
 
 def serve() -> str:
@@ -104,10 +110,11 @@ def serve() -> str:
     the device's memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's
     alone (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up.
     What came of it."""
-    shape = served_shape() or {"model": harnessing.default_model(), "context": harnessing.PREFERRED_WINDOW, "parallel": 1}
+    shape = served_shape() or CARD_SERVE
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
                           reason="the card runner: a card is ready and nobody else asks for the device")
-    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms)
+    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,
+                       ahead=int(shape.get("ahead") or 0) or None)
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
     return f"asked the broker for {made.model}: {made.state}"
 

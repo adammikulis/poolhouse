@@ -25,9 +25,9 @@ from poolhouse import (
     agent_task_record,
     agent_task_store as store,
     cards,
+    cards_keep,
     cards_ledger,
     cards_run,
-    harnessing,
     jobs,
 )
 from poolhouse.board import session as sessions
@@ -35,7 +35,7 @@ from poolhouse.serve import broker_wire, holding
 from poolhouse.serve.broker import Broker
 from poolhouse.workspace import screen
 
-MODEL = f"{harnessing.PREFERRED_MODEL}.gguf"
+MODEL = f"{cards_keep.CARD_SERVE['model']}.gguf"
 HOLDER = 4321
 """The pid of the runner's own hold's holder, by which the broker's queue names its ask."""
 

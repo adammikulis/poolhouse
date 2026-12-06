@@ -68,8 +68,6 @@ UNUSING = ("poolhouse-serve up ", CANARY)
 canary check is Poolhouse's own. A server left up holds itself (its holder's process is the server's), which is no use either."""
 DEFERRED = "llamacpp:requests_deferred"
 UNAVAILABLE = (BrokerError, OSError, RuntimeError, ValueError)
-CARD_MODEL = "Qwen3.8-Flash-Next"
-"""The model cards are written for: any quant of it a server holds."""
 
 
 def queued(base_url: str) -> int:
@@ -142,7 +140,7 @@ class Host:
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`cards_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
-    model: str = CARD_MODEL
+    model: str = cards_keep.CARD_MODEL
     idle_s: float = IDLE_S
 
     def __post_init__(self) -> None:

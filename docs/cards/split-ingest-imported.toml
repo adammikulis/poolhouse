@@ -1,17 +1,43 @@
 title = "Split the CSV import into functions of at most 80 statements"
 row = "Three functions over 80 statements"
 task = """
-`imported` in src/poolhouse/ingest/imports.py has over 80 statements, with several functions nested in it. Split it into private functions of the
-module (a small class or dataclass may hold what the nested ones share), so that no function is over 80 statements, no signature you add has over 8
-parameters and the file stays under 900 lines. `imported` keeps its signature, and what it returns, in order, stays the same. Change no test. Confirm
-the gate no longer lists the file:
-`python3 -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; from gates import long_functions as a; print([(f.path, f.line) for f in a.find(Path('.')) if 'ingest/imports' in str(f.path)])"`
-prints []. A pure refactor: report it as exempt from fail first. The tests of that file that write a graph store cannot run in your sandbox and are
-not in your check: say so in your report, and your lead runs them.
+Problem. `imported` in src/poolhouse/ingest/imports.py (line 399) has 87 statements, over the 80 the `long-functions` gate allows, with several
+functions nested in it.
+
+Rules.
+1. Split it into private functions of the module (a small class or dataclass may hold what the nested ones share), so that no function in the
+   file is over 80 statements, no signature you add has over 8 parameters (`bring`, line 603, has 9 already and is not yours) and the file stays
+   under 900 lines.
+2. `imported` keeps its signature, and what it returns, in order, stays the same.
+3. Import rule (AGENTS.md): add no import statement inside a function (the file has five today and keeps no more).
+4. Change no existing test and no other file than the two named in `write`.
+
+Outcome. Write tests/test_ingest_imports_split.py first and watch it fail. It holds this one test (copy it as it is):
+
+    from pathlib import Path
+    import sys
+
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+    from gates import long_functions  # noqa: E402
+
+
+    def test_imported_is_not_over_80_statements():
+        found = [(str(f.path), f.line) for f in long_functions.find(ROOT)
+                 if str(f.path).replace("\\\\", "/").endswith("ingest/imports.py")]
+        assert found == []
+
+All of tests/test_ingest_import.py passes unchanged (it writes graph stores, which run here). A pure refactor otherwise: say in your report that
+those tests are exempt from fail first (the split test is not: it fails first).
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The last of
+the three cards of the row (split-world-check, split-world-questions, split-ingest-imported) to land deletes the row "Three functions over 80
+statements" from HANDOFF.md. Delete this card file in your commit.
 """
 read = []
-write = ["src/poolhouse/ingest/imports.py"]
-check = "scripts/test all tests/test_ingest_import.py::test_a_flipped_predicate_is_written_with_its_ends_the_other_way tests/test_ingest_import.py::test_a_specific_predicate_outside_the_core_verbs_is_written_as_it_stands tests/test_ingest_import.py::test_a_vague_predicate_is_counted_by_name_and_not_carried_across tests/test_ingest_import.py::test_keep_vague_takes_them_anyway_and_marks_every_edge tests/test_ingest_import.py::test_core_only_leaves_the_predicates_outside_those_verbs tests/test_ingest_import.py::test_core_only_wins_over_keep_vague tests/test_ingest_import.py::test_the_confidence_filter_leaves_the_rows_under_it tests/test_ingest_import.py::test_no_provisional_leaves_the_rows_their_extractor_left_provisional tests/test_ingest_import.py::test_a_malformed_row_is_refused_by_name tests/test_ingest_import.py::test_a_dry_run_says_what_it_would_write_and_writes_nothing"
+write = ["src/poolhouse/ingest/imports.py", "tests/test_ingest_imports_split.py"]
+creates = ["tests/test_ingest_imports_split.py"]
+check = "scripts/test all tests/test_ingest_imports_split.py tests/test_ingest_import.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 step = 3
-closes = true
 memory = false

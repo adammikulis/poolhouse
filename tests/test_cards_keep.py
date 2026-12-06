@@ -56,8 +56,8 @@ def test_a_low_queue_is_news_until_more_cards_come():
 
 def test_the_shape_of_the_card_models_server_is_kept_for_the_runner_to_ask_for():
     assert cards_keep.served_shape() == {}
-    cards_keep.served_shape({"model": "Flash.gguf", "context": 262_144, "parallel": 1, "port": 8080})
-    assert cards_keep.served_shape() == {"model": "Flash.gguf", "context": 262_144, "parallel": 1}
+    cards_keep.served_shape({"model": "Qwen4-35B-A3B-UD-Q6_K_XL.gguf", "context": 262_144, "parallel": 1, "port": 8080})
+    assert cards_keep.served_shape() == {"model": "Qwen4-35B-A3B-UD-Q6_K_XL.gguf", "context": 262_144, "parallel": 1}
 
 
 def test_the_devices_host_starts_a_runner_that_is_wanted_and_not_running(tmp_path, monkeypatch):
@@ -88,7 +88,7 @@ def test_the_code_a_runner_from_a_checkout_runs_is_its_commit_a_packed_ref_too(t
 def test_the_runners_hold_is_found_by_its_own_id_with_its_holders_pid_and_given_back_by_that_id(monkeypatch):
     """The record `holding.up` keeps, as it keeps it; the hold's id is no broker lease."""
     pid = os.getpid()
-    made = holding.Hold(id=os.urandom(4).hex(), shape="shape", model="Flash.gguf", context=262_144, parallel=1, status="queued", pid=pid,
+    made = holding.Hold(id=os.urandom(4).hex(), shape="shape", model="Qwen4-35B-A3B-UD-Q6_K_XL.gguf", context=262_144, parallel=1, status="queued", pid=pid,
                         started=started_at(pid) or 0.0, since=time.time())
     holding._write(made)
     files.write_json(cards_ledger.folder() / cards_keep.SERVED, {"hold": made.id})
@@ -103,9 +103,9 @@ def test_the_runners_hold_is_found_by_its_own_id_with_its_holders_pid_and_given_
 
 def test_the_runners_server_is_given_back_by_its_holder_once_unused(monkeypatch):
     seen: list = []
-    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms: seen.append(terms) or types.SimpleNamespace(
+    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms, **_more: seen.append(terms) or types.SimpleNamespace(
         lease="1a2b3c4d", model=model, state="queued"))
-    monkeypatch.setattr(cards_keep, "served_shape", lambda: {"model": "Flash.gguf", "context": 262_144, "parallel": 1})
+    monkeypatch.setattr(cards_keep, "served_shape", lambda: {"model": "Qwen4-35B-A3B-UD-Q6_K_XL.gguf", "context": 262_144, "parallel": 1})
     cards_keep.serve()
     [terms] = seen
     assert terms.idle_s == cards_keep.HOLD_IDLE_S > 0 and not terms.wait, "a runner that ends or is held leaves nothing up for long"
@@ -116,3 +116,30 @@ def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch
     monkeypatch.setattr(daemon_cli.runtime, "forward", lambda *_a: False)
     monkeypatch.setattr(daemon_cli.daemon, "run", lambda argv, **more: given.update(more) or 0)
     assert daemon_cli.main([]) == 0 and given["handed"].keepers == (cards_keep.keep,)
+
+
+def test_the_runner_with_no_server_seen_asks_for_the_owners_card_model(monkeypatch):
+    """Plumbing only: the broker is replaced by a recorder, so no model is loaded."""
+    seen: list = []
+    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms, **more: seen.append((model, size, more)) or types.SimpleNamespace(
+        lease="1a2b3c4d", model=model, state="queued"))
+    cards_keep.serve()
+    assert seen == [("Qwen4-35B-A3B-UD-Q6_K_XL", (1_048_576, 1), {"ahead": 2})]
+
+
+def test_a_kept_shape_of_another_model_is_not_the_card_models(monkeypatch):
+    files.write_json(cards_ledger.folder() / cards_keep.SERVED,
+                     {"shape": {"model": "Qwen3.8-Flash-Next-UD-IQ2_XS.gguf", "context": 262_144, "parallel": 1}})
+    assert cards_keep.served_shape() == {}
+    seen: list = []
+    monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms, **more: seen.append(model) or types.SimpleNamespace(
+        lease="1a2b3c4d", model=model, state="queued"))
+    cards_keep.serve()
+    assert seen == ["Qwen4-35B-A3B-UD-Q6_K_XL"]
+
+
+def test_every_quant_of_the_card_model_is_the_card_model():
+    from poolhouse.serve.matching import model_matches
+
+    assert model_matches("Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf", cards_keep.CARD_MODEL)
+    assert not model_matches("Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", cards_keep.CARD_MODEL)

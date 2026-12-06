@@ -1,19 +1,29 @@
 title = "bench reads a reply's cached tokens without building a telemetry record"
 row = "`bench` builds a `telemetry.Call` itself"
 task = """
-In src/poolhouse/bench/backends.py, `timings_of` handles a reply with neither llama.cpp's `timings` nor Ollama's counts by building
-`telemetry.Call.from_reply(reply, 0.0)` itself (`_call_of`) and picking fields off it (`_reported`). For such a reply the only figure that can come
-out is `cache_n`, from `usage.prompt_tokens_details.cached_tokens` when it is not 0, which the llama.cpp branch of the same function already reads.
-Replace both functions with one small helper that reads that figure from `usage`, used by both branches: the llama.cpp branch keeps writing 0 when
-none is said, and the other branch leaves None unless the figure is above 0. Remove `_call_of` and `_reported` and anything only they used
-(`git grep -n -w -e _call_of -e _reported -- src tests`; the `_call_of` under src/poolhouse/ingest is another function and stays).
+Problem. In src/poolhouse/bench/backends.py, `timings_of` (line 195) handles a reply with neither llama.cpp's `timings` nor Ollama's counts by
+building `telemetry.Call.from_reply(reply, 0.0)` itself (`_call_of`, line 245) and picking fields off it (`_reported`, line 254). For such a reply
+the only figure that can come out is `cache_n`, from `usage.prompt_tokens_details.cached_tokens` when it is above 0, which the llama.cpp branch of
+the same function already reads (lines 225 to 228).
 
-A refactor: report it as exempt from fail first. Add to tests/test_graph_bench_backends.py one test that a reply holding only
-`usage.prompt_tokens_details.cached_tokens` of 7 gives `cache_n == 7` and None for every other figure, and with 0 gives None everywhere. Run it before
-your change too.
+Rules.
+1. Replace both functions with one small private helper that reads that figure from the reply's `usage`; the llama.cpp branch uses it too (it keeps
+   writing 0 when none is said), and the last branch leaves `cache_n` None unless the figure is above 0 and every other figure None.
+2. Delete `_call_of` and `_reported` and anything only they used (`git grep -n -w -e _call_of -e _reported -- src tests`; the `_call_of` under
+   src/poolhouse/ingest is another function and stays). `poolhouse.telemetry` is no longer named in this file.
+3. Import rule (AGENTS.md): add no import statement inside a function; the file has three today and has fewer after.
+4. Change only src/poolhouse/bench/backends.py and tests/test_graph_bench_backends.py. No other test is changed.
+
+Outcome. This is a refactor of behaviour that tests/test_card_rules.py already pins (a reply with only `cached_tokens` 7 gives `cache_n == 7` and
+None for every other figure; with 0, None everywhere), so it is exempt from fail first, and you say so in your report. Add to
+tests/test_graph_bench_backends.py `test_timings_of_has_no_telemetry_record_helpers`: `_call_of` and `_reported` are not attributes of
+`poolhouse.bench.backends`, and the module has no attribute `telemetry`. Run that one before your change too: it fails then.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. Landing
+finishes the row: delete its row from HANDOFF.md ("`bench` builds a `telemetry.Call` itself") and this card file in your commit.
 """
 read = ["src/poolhouse/bench/backends.py:20-40", "src/poolhouse/bench/backends.py:190-265", "tests/test_graph_bench_backends.py:200-290"]
 write = ["src/poolhouse/bench/backends.py", "tests/test_graph_bench_backends.py"]
-check = "scripts/test all tests/test_graph_bench_backends.py"
+check = "scripts/test all tests/test_graph_bench_backends.py tests/test_card_rules.py::test_a_cached_token_count_alone_is_the_bench_reply_figure_and_zero_is_none tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 closes = true
 memory = false

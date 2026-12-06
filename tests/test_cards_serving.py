@@ -111,7 +111,7 @@ def root(tmp_path):
 @pytest.fixture
 def served(device) -> str:
     """The card model, whose shape the runner is to ask for as it last saw it served."""
-    path = device("cardmodel.gguf")
+    path = device(f"{cards_keep.CARD_SERVE['model']}.gguf")
     cards_keep.served_shape({"model": path, "context": CONTEXT, "parallel": 1})
     return path
 
@@ -123,7 +123,7 @@ def runner() -> cards_run.Host:
 
     return cards_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
                           session=lambda _release, _root: types.SimpleNamespace(name="cards-runner-1"), tell=lambda _root, _news: [],
-                          model="cardmodel")
+                          model=cards_keep.CARD_MODEL)
 
 
 def ready_hold() -> holding.Hold:

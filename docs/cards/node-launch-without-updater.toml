@@ -1,19 +1,30 @@
 title = "Reaching the node does not load the updater"
 row = "A workspace command a hook runs"
 task = """
-`import poolhouse.node_launch`, which every node client does, loads the build updater: src/poolhouse/node_supervise.py imports
-`poolhouse.build_update`, which brings `poolhouse.fleet.updates` and the download pipeline. Only the supervisor uses it, in three places
-(`build_update.node_args`, `build_update.OFF_ENV`, `build_update.watch`). Take `build_update` out of the module's import list and load it where those
-lines run, with `poolhouse.lazy.load("poolhouse.build_update")`. Add no import statement inside a function (a check counts those). Behaviour stays
-the same.
+Problem. `import poolhouse.node_launch`, which every node client does, loads the build updater: src/poolhouse/node_supervise.py imports
+`build_update` (line 22 of its import list), which brings `poolhouse.fleet.updates` and the download pipeline. Today, in a fresh process, after
+`import poolhouse.node_launch` both `poolhouse.build_update` and `poolhouse.fleet.updates` are in `sys.modules`. Only the supervisor uses the module,
+in four places: `build_update.node_args()` (line 177), `build_update.OFF_ENV` and `build_update.watch` (lines 263 and 264) and
+`build_update.advertises_other` (line 430).
 
-Write tests/test_node_launch_imports.py first and watch it fail: in a `sys.executable -c` subprocess, after `import poolhouse.node_launch`, neither
-`poolhouse.build_update` nor `poolhouse.fleet.updates` is in `sys.modules`. If something else still loads one of them, name the chain in your report
-and remove it only if it is in the files you may change. Tests that start the node cannot run in your sandbox: say so, and your lead runs them.
+Rules.
+1. Take `build_update` out of the module's import list and load it where those lines run, with `poolhouse.lazy.load("poolhouse.build_update")`
+   (read src/poolhouse/lazy.py; import `load` at the top of the file).
+2. Import rule (AGENTS.md): add no import statement inside a function; a test counts them in this file.
+3. Behaviour stays the same. Change only src/poolhouse/node_supervise.py and the new test.
+4. If something else still loads one of the two modules after your change, name the chain in your report and remove it only if it is in the files
+   you may change.
+
+Outcome. Write tests/test_node_launch_imports.py first and watch it fail: in a `sys.executable -I -c` subprocess with PYTHONPATH set to the project's
+src, after `import poolhouse.node_launch`, neither `poolhouse.build_update` nor `poolhouse.fleet.updates` is in `sys.modules`
+(`test_reaching_the_node_does_not_load_the_updater`). The node tests run here too: run the check below.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays, other cards of it remain. Landing deletes this card file; add that deletion to your commit.
 """
-read = ["src/poolhouse/lazy.py", "src/poolhouse/node_supervise.py:1-45", "src/poolhouse/node_supervise.py:150-290"]
+read = ["src/poolhouse/lazy.py", "src/poolhouse/node_supervise.py:1-45", "src/poolhouse/node_supervise.py:170-180", "src/poolhouse/node_supervise.py:255-270", "src/poolhouse/node_supervise.py:424-434"]
 write = ["src/poolhouse/node_supervise.py", "tests/test_node_launch_imports.py"]
 creates = ["tests/test_node_launch_imports.py"]
-check = "scripts/test all tests/test_node_launch_imports.py"
+check = "scripts/test all tests/test_node_launch_imports.py tests/test_card_rules.py::test_node_supervise_and_the_workspace_command_modules_add_no_import_inside_a_function"
 step = 2
 memory = false

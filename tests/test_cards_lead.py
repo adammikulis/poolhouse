@@ -26,7 +26,6 @@ from poolhouse import (
     cards_keep,
     cards_ledger,
     cards_run,
-    harnessing,
     isolation,
     jobs,
 )
@@ -104,7 +103,7 @@ def test_a_detached_runner_the_node_places_nowhere_starts_the_card_under_its_own
     assert agent_tasks.main(["cards", "release", "--why", "go", "--project", str(root)]) == 0, said(capsys)
     here = Path(__file__).resolve().parent
     code = DETACHED % {"paths": [str(here.parent / "src"), str(here), str(here.parent)], "state": str(node.state), "root": str(root),
-                       "lead": lead.name, "model": f"{harnessing.PREFERRED_MODEL}.gguf", "board": node.board}
+                       "lead": lead.name, "model": f"{cards_keep.CARD_SERVE['model']}.gguf", "board": node.board}
     out = tmp_path / "runner.log"
     env = node.env(None, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": lead.session})
     subprocess.run([sys.executable, "-c", STARTS, code, str(out)], env=env, cwd=root, check=True, timeout=60)
@@ -167,7 +166,7 @@ def test_a_live_main_session_that_did_not_release_the_runner_grades_and_accepts_
     assert state(root) == "review", said(capsys)
     for name in ("POOLHOUSE_SUBAGENT", "POOLHOUSE_WORKSPACE_AGENT"):
         monkeypatch.delenv(name)
-    local = node.member("a-local-lead", model=f"{harnessing.PREFERRED_MODEL}.gguf")
+    local = node.member("a-local-lead", model=f"{cards_keep.CARD_SERVE['model']}.gguf")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", local.session)
     agent_tasks.main(ACCEPTING)
     assert state(root) == "review", "a main session on the card model's family judges no card"

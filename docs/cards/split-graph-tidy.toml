@@ -1,0 +1,48 @@
+title = "Split the graph tidy pass by its numbered steps"
+row = "The `absorb` and `tidy` splits are not carded"
+task = """
+Problem. `tidy` in src/poolhouse/graph/tidy.py (line 86) has 171 statements, over the 80 the `long-functions` gate allows. After its setup (lines 86
+to 125) it is eight numbered steps, each under its own comment: 1 duplicate nodes within a kind (126 to 218, with the chains followed at 198), 2
+relation spellings (219), 3 inverse pairs (235), 4 suspect labels (258), 5 to 7 verb conflicts, orphans and self-loops (274), 8 hierarchy cycles
+(306), then the recount and the store's own check after the writes (312 to the end, 322).
+
+Rules.
+1. Move the steps into private functions of the module, so that no function in the file is over 80 statements and no signature has over 8
+   parameters (step 1 is itself near 90 lines: split it again, by the duplicates, the close spellings and the chain-following; carry the state the
+   steps share, the report, the store, `note` and the maps, in a small dataclass of the module).
+2. `tidy` keeps its signature and docstring; the steps run in the same order, write the same things to the store in the same order, and the
+   `Report` and every line said through `log` stay the same. The path form (a store opened and rechecked by `_recheck`) stays as it is.
+3. The comment of 2026-09-03 above the final store check stays above it: it says why the check exists.
+4. Import rule (AGENTS.md): add no import statement inside a function (the file has none).
+5. Change no existing test and no other file than the two named in `write`.
+
+Outcome. Write tests/test_graph_tidy_split.py first and watch it fail. It holds this one test (copy it as it is):
+
+    from pathlib import Path
+    import sys
+
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+    from gates import long_functions, wide_signatures  # noqa: E402
+
+
+    def test_tidy_has_no_function_over_80_statements_or_signature_over_8_parameters():
+        found = [(str(f.path), f.line) for gate in (long_functions, wide_signatures) for f in gate.find(ROOT)
+                 if str(f.path).replace("\\\\", "/").endswith("graph/tidy.py")]
+        assert found == []
+
+tests/test_graph_tidy.py and tests/test_graph_tidy_judge.py (about 80 tests on real graph stores, which run here) pass unchanged. A pure
+refactor otherwise: say in your report that those tests are exempt from fail first (the split test is not).
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. Landing
+finishes the row: delete the row "The `absorb` and `tidy` splits are not carded" from HANDOFF.md and this card file in your commit.
+"""
+read = ["src/poolhouse/graph/tidy.py:1-353"]
+write = ["src/poolhouse/graph/tidy.py", "tests/test_graph_tidy_split.py"]
+creates = ["tests/test_graph_tidy_split.py"]
+check = "scripts/test all tests/test_graph_tidy_split.py tests/test_graph_tidy.py tests/test_graph_tidy_judge.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+after = ["split-graph-absorb"]
+step = 2
+closes = true
+memory = false
