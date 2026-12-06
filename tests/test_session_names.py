@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -198,9 +200,27 @@ def test_codex_native_id_never_selects_a_different_harness(workspace_node, monke
         board_session.connect(client=node.client, board=node.board)
 
 
-def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_registered_one_does_not(workspace_node, monkeypatch):
+@pytest.fixture
+def native_home(tmp_path, monkeypatch):
+    """The real scratch node inherits only this test's native metadata home, never the account's."""
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
+    return tmp_path / 'codex'
+
+
+def native_root(home, identifier):
+    """The metadata line Codex itself writes for a native root session; registration again is corroborated by it alone."""
+    today = datetime.datetime.now(datetime.UTC).date()
+    folder = home / 'sessions' / f'{today.year:04d}' / f'{today.month:02d}' / f'{today.day:02d}'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f'rollout-test-{identifier}.jsonl').write_text(
+        json.dumps({'type': 'session_meta', 'payload': {'id': identifier, 'source': 'cli'}}) + '\n')
+
+
+def test_a_retired_codex_context_registers_again_under_its_name_and_a_never_registered_one_does_not(native_home, workspace_node, monkeypatch):
     node = workspace_node
-    own = node.member('codex-current', harness='codex', model='gpt-6')
+    native = str(uuid.uuid4())
+    native_root(native_home, native)
+    own = node.member(native, harness='codex', model='gpt-6')
     node.session(own).retire()
     codex_context(monkeypatch, own.session)
     actor = board_session.connect(client=node.client, board=node.board)

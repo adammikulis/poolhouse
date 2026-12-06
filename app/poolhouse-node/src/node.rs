@@ -42,6 +42,12 @@ pub(crate) mod update_activity;
 #[allow(dead_code)] // Private pending data only; no RPC, caller issuer or execution consumer.
 mod managed_jobs;
 
+enum RegistrationParent<'a> {
+    Token(Option<&'a str>),
+    Native(String, Vec<Anchor>),
+    NativeRoot,
+}
+
 pub const INSTANCE_LOCK: &str = "node.lock";
 
 pub const READ_DEFAULT: usize = 200;
@@ -416,7 +422,38 @@ impl Node {
         if identity::is_person_harness(&identity::clean(native.harness)?) {
             return Err(Error::Denied(format!("the harness {} is the person's own session, which only the person's own call registers", identity::PERSON_HARNESS)));
         }
-        self.enter(board, parent_token, native, peer, false)
+        self.enter(board, RegistrationParent::Token(parent_token), native, peer, false)
+    }
+
+    /// Register an actual Codex root or child from node-read native metadata and the OS peer.
+    /// Parent credentials never leave the node; metadata corroborates context, not same-account integrity.
+    pub fn register_native(&mut self, board: &str, native: Native, codex_home: &str, expected_parent: &str, peer: &Peer) -> Result<Value> {
+        if native.harness != "codex" {
+            return Err(Error::Denied("native registration requires the Codex harness".into()));
+        }
+        let here = peer.lineage();
+        if here.is_empty() {
+            return Err(Error::Denied("native registration requires an actual local process lineage".into()));
+        }
+        let found = crate::codex_native::parent(codex_home, native.session)?;
+        // A parent the harness's event names is only a claim to check against the record, which only ever makes the request stricter.
+        if !expected_parent.is_empty() && found.as_deref() != Some(expected_parent) {
+            return Err(Error::Denied("the native parent the event names conflicts with the actual child record".into()));
+        }
+        let Some(parent_id) = found else {
+            return self.enter(board, RegistrationParent::NativeRoot, native, peer, false);
+        };
+        let hosted = self.boards.get(board).ok_or_else(|| Error::Denied("the native parent has no board registration".into()))?;
+        let parent = hosted.names.find("codex", &parent_id).ok_or_else(|| Error::Denied("the native parent is not registered on this board".into()))?;
+        let identity = hosted.names.get(parent).ok_or_else(|| Error::Denied("the native parent identity is missing".into()))?;
+        if identity.retired || identity.person || identity.harness != "codex" {
+            return Err(Error::Denied("the native parent is not a live Codex agent".into()));
+        }
+        if !shares(&identity.lineage, &here) {
+            return Err(Error::Denied("the native child does not run in its registered parent's process lineage".into()));
+        }
+        let parent = RegistrationParent::Native(parent.to_string(), here);
+        self.enter(board, parent, native, peer, false)
     }
 
     /// Register the person's own session of the native id ``session`` on ``board``: a main session of the harness and model the person's
@@ -430,10 +467,10 @@ impl Node {
             return Err(Error::Denied("The person's own session is registered with the secret this node keeps for the person (in its `person` folder); this process does not hold it, so it is an agent's session.".into()));
         }
         let native = Native { model: identity::PERSON_MODEL, harness: identity::PERSON_HARNESS, session, inherit_model: false };
-        self.enter(board, own_token, native, peer, true)
+        self.enter(board, RegistrationParent::Token(own_token), native, peer, true)
     }
 
-    fn enter(&mut self, board: &str, parent_token: Option<&str>, native: Native, peer: &Peer, person: bool) -> Result<Value> {
+    fn enter(&mut self, board: &str, registration: RegistrationParent<'_>, native: Native, peer: &Peer, person: bool) -> Result<Value> {
         let Native { model, harness, session, inherit_model } = native;
         let (model, harness) = (identity::clean_model(model)?, identity::clean(harness)?);
         if !valid_name(board) {
@@ -447,7 +484,17 @@ impl Node {
         if fresh {
             self.make_room_for_a_board(&lineage)?;
         }
-        let (parent, bound) = self.parent_of(board, parent_token, (&harness, session), &lineage)?;
+        // Only a parent read from metadata is an inference: a root proven by the node's root proof and its process lineage stands on its own.
+        let inferred = matches!(&registration, RegistrationParent::Native(..));
+        let parent_credential = if let RegistrationParent::Token(token) = &registration { *token } else { None };
+        let (parent, bound) = match registration {
+            RegistrationParent::Token(token) => self.parent_of(board, token, (&harness, session), &lineage)?,
+            RegistrationParent::Native(parent, bound) => (parent, bound),
+            RegistrationParent::NativeRoot => (String::new(), lineage.clone()),
+        };
+        let parent_provisional = self.boards.get(board).and_then(|h| h.names.get(&parent)).is_some_and(|i| i.provisional);
+        let established_parent = !parent.is_empty() && !parent_provisional && parent_credential
+            .and_then(|token| self.tokens.resolve(token)).is_some_and(|holder| holder.name == parent);
         if person && !parent.is_empty() {
             return Err(Error::Denied("the person's session has no parent: it is registered with no token, or with its own".into()));
         }
@@ -469,10 +516,17 @@ impl Node {
         let now = hosted.board.now_ms();
         let Assigned { name, created, moved } = hosted.names.assign(Who { harness: &harness, session, parent: &parent }, &model, state, now, &lineage)?;
         hosted.board.group(&name, &hosted.names.tree(&name));
+        if created && (inferred || parent_provisional) {
+            hosted.names.set_provisional(&name, true)?;
+        } else if established_parent {
+            hosted.names.set_provisional(&name, false)?;
+        }
         if person {
             hosted.names.mark_person(&name)?;
         }
-        if created || revived {
+        let parentage_changed = before.as_ref().is_some_and(|(_, was)|
+            hosted.names.get(&name).is_some_and(|now| now.provisional != was.provisional));
+        if created || revived || parentage_changed {
             let written = if person { self.write_person_identity(board, &name) } else { self.write_identity(board, &name) };
             if let Err(refused) = written {
                 self.host(board)?.names.restore(&name, before.map(|(_, i)| i))?;
@@ -606,5 +660,5 @@ impl Node {
 /// The body of an identity entry.
 pub fn identity_body(name: &str, i: &Ident) -> Result<Value> {
     Ok(json!({"name": name, "parent": i.parent, "family": i.family, "model": i.model, "model_state": serde_json::to_value(i.model_state)?,
-              "harness": i.harness, "retired": i.retired, "retired_reason": i.retired_reason}))
+              "harness": i.harness, "retired": i.retired, "retired_reason": i.retired_reason, "provisional": i.provisional}))
 }

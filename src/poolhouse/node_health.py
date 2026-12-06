@@ -156,7 +156,7 @@ def _root_frame(state: Path, frame: bytes, send: Callable[[bytes], object], recv
     """Sign a registration on this connection; a child may register without the root key."""
     try:
         request = json.loads(frame[4:])
-        if not isinstance(request, dict) or request.get("method") != "register" or not isinstance(request.get("params"), dict):
+        if not isinstance(request, dict) or request.get("method") not in {"register", "register_native"} or not isinstance(request.get("params"), dict):
             return frame
         key = _root_key(state)
         if len(key) != 32:
@@ -176,8 +176,13 @@ def _root_frame(state: Path, frame: bytes, send: Callable[[bytes], object], recv
 
     fields = [nonce, server_pid(), text(request.get("board")), text(request.get("token")), text(params.get("model")),
               text(params.get("harness")), text(params.get("session"))]
+    if request['method'] == 'register_native' or params.get('inherit_model') is False:
+        fields.append(params.get('inherit_model', False) is True)
+    if request['method'] == 'register_native':
+        fields.append(text(params.get('codex_home')))  # the home the node reads the record from is the caller's claim, so the proof binds it
     body = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()
-    params["root_proof"] = hmac.new(key, b"poolhouse/root-register/v1\n" + body, hashlib.sha256).hexdigest()
+    domain = b"poolhouse/native-register/v1\n" if request["method"] == "register_native" else b"poolhouse/root-register/v1\n"
+    params["root_proof"] = hmac.new(key, domain + body, hashlib.sha256).hexdigest()
     encoded = json.dumps(request).encode()
     if len(encoded) > MAX_FRAME:
         raise ValueError("the signed registration exceeds the node frame limit")
