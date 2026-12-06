@@ -5,16 +5,18 @@
     worktrees close TREE --landed         remove a clean tree whose commits are all in the development branch
     worktrees close TREE --bundle         bundle its unlanded commits, verify the bundle, then remove
     worktrees close TREE --abandon WHY    save the uncommitted changes, remove the tree, keep its branch with WHY as the description
-    worktrees sweep [--min-age SECONDS]   remove every landed tree untouched for ten minutes (600 seconds)
-                                          that no process is working in; a new tree, and one a live agent or
-                                          claim holds, is removed only after a day untouched
+    worktrees sweep [--min-age SECONDS]   the tidy (poolhouse.tidy): remove every finished landed tree at once and
+                                          any other landed tree untouched for ten minutes (600 seconds) that no
+                                          process is working in (a new tree, and one a live agent or claim holds,
+                                          only after a day untouched), then delete the branches development holds
 
 A tree is landed when it is clean (ignored files that a build or a test run recreates do not count) and
 every commit is in the development branch, the branch the primary checkout is on; it is new when it is clean
 and its branch has no commit or other history since it was created; any other tree is work
-and is never removed except by ``close``. Notes (information only, listed in docs/limits.md): more than 10 commits
-ahead, more than 30 ahead (split or land part), more than 20 behind, and behind without a merge of the development
-branch within a day. See docs/worktrees.md.
+and is never removed except by ``close``. An agent closes its own work with ``scripts/close-work``.
+Notes (information only, listed in docs/limits.md): more than 10 commits ahead, more than 30 ahead (split or
+land part), more than 20 behind, and behind without a merge of the development branch within a day.
+See docs/worktrees.md.
 """
 
 from __future__ import annotations
@@ -29,11 +31,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import sealed_git as lg
 import primary_sync
+import sealed_git as lg
 import tree_owners
 
-from poolhouse import trees
+from poolhouse import tidy, trees
 from poolhouse.serve.process import working_directories
 
 NOTE_COMMITS = 10
@@ -90,15 +92,13 @@ def command(argv: list[str]) -> int:
             mode = "landed" if args.landed else "bundle" if args.bundle else "abandon"
             print(json.dumps(trees.close(root, args.tree, (mode, args.abandon or ""))))
             return 0
-        closed, stayed = trees.sweep(root, time.time(), working_directories, args.min_age,
-                                    functools.cache(tree_owners.owned))
+        lines = tidy.run(root, tidy.Probes(owned=functools.partial(tree_owners.owned, root), working=working_directories,
+                                           minimum=args.min_age))
     except (trees.Refused, RuntimeError) as error:
         print(f"worktrees: {error}", file=sys.stderr)
         return 2
-    for done in closed:
-        print(f"swept {done['path']} ({done['branch']})")
-    for path, why in stayed:
-        print(f"worktrees: kept {path}: {why}", file=sys.stderr)
+    for line in lines:
+        print(line, file=sys.stderr if line.startswith("kept ") else sys.stdout)
     print(primary_sync.follow_origin(root))
     return 0
 

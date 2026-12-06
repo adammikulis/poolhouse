@@ -15,7 +15,7 @@ Classes
 - **C, plain config**: a path, a name, a limit, an address; no safety consequence.
 - **D, opt-in speed-up**: faster when set and off by default. The decision column says why it stays off or why it was turned on.
 
-Counts: A 34, B 35, C 120, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
+Counts: A 34, B 39, C 119, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
 
 ## A: opt-in safety
 
@@ -43,6 +43,7 @@ Counts: A 34, B 35, C 120, D 6 (a variable name counts once, a row naming no var
 | --- | --- | --- | --- | --- | --- | --- |
 | `POOLHOUSE_GUARD` (`off`) | `worktreerules.switched_off`, both Claude guards | soft rules on | a person at launch or in `.claude/settings.json` | no: a hook reads its own harness's environment, and the edit guard refuses edits to settings | no | kept; the hard rules (main, tags, force, identities, person record, hook skips) stay on when it is off |
 | `POOLHOUSE_PUSH_MAIN` | nothing: inert | nothing | nobody | its use is refused | no | documented as inert; release-main approval replaced it |
+| `POOLHOUSE_DELETE_BRANCH` | `scripts/hooks/pre-push` | an agent's deletion push is refused | the close-out and the tidy (`poolhouse.branches.delete_remote`), for the one ref it names | the Bash guard refuses a command that sets it; a program an agent writes can set it, and the hook still deletes only a branch it proves development holds | no | kept; it opens nothing without the hook's own proof (`poolhouse.branches.push_refusal`) |
 | `POOLHOUSE_BUDGET_RISE` | `scripts/hooks/budgets-only-fall` | a rise is refused | a person at a terminal | refused under `CLAUDECODE` by the hook | no | kept |
 | `SKIP_BUDGETS`, `SKIP_NAME_CHECK`, `--no-verify`, `commit -n` | the commit hooks | all hooks run | a person at a terminal | **fixed**: the Bash guard refuses all four spellings (hard rule, on even with `POOLHOUSE_GUARD=off`), and the budgets hook ignores `SKIP_BUDGETS` under `CLAUDECODE` or `POOLHOUSE_AGENT`; the hook's own message used to tell the committer to set it | no | closed |
 | `POOLHOUSE_BUILD_UPDATE` (`off`), `POOLHOUSE_BUILD_PINNED` | `poolhouse.build_update` | the device follows its pool's build | a person, `runtime pin` | can set it for its own process only | the activity log records an update, not a pin | kept; pinning is a person's and shown in status |

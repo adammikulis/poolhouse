@@ -33,7 +33,7 @@ Merged, not yet in effect: larger prompt cache and prompt wording (#212). Instal
 
 ## Landing
 
-Review the exact commit, `scripts/lead-review N FULLSHA --verdict accept --note "..."`, then `gh pr merge N --merge --delete-branch --match-head-commit FULLSHA` once `gates`, `privacy` and `licenses` pass. Authors do not merge their own. The `gates` job judges guard files from development.
+Review the exact commit, `scripts/lead-review N FULLSHA --verdict accept --note "..."`, then `gh pr merge N --merge --match-head-commit FULLSHA` once `gates`, `privacy` and `licenses` pass. Authors do not merge their own. The `gates` job judges guard files from development.
 
 ## Also open
 

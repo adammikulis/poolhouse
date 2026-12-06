@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from poolhouse import agent_hooks
+from poolhouse import agent_hooks, tidy
 from poolhouse.board import client, credentials, session
 from poolhouse.errors import Denied
 from poolhouse.log import say
@@ -136,7 +136,9 @@ def handle(event: dict, assigned: str = '', *, node: client.Client | None = None
     resolved = context(event, assigned, node)
     if resolved is None:
         return {}
-    stage, actor, _cwd = resolved
+    stage, actor, cwd = resolved
+    if stage in ('Stop', 'SubagentStop'):
+        tidy.start(cwd)
     child = event.get('agent_id')
     if stage == 'SubagentStop' and not child:
         raise ValueError('subagent stop has no native child identifier')
@@ -162,9 +164,11 @@ def handle(event: dict, assigned: str = '', *, node: client.Client | None = None
 
 
 def completion(event: dict, assigned: str = '', *, node: client.Client | None = None) -> dict:
-    """Compatibility for cached Stop commands: ending a turn needs no workspace admission."""
+    """The cached Stop command: ending a turn needs no workspace admission; it starts the project's worktree tidy."""
     if event.get('hook_event_name') != 'Stop':
         raise ValueError('completion notification requires the native Stop event')
+    if event.get('cwd'):
+        tidy.start(str(event['cwd']))
     return {}
 
 
