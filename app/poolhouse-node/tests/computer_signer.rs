@@ -180,7 +180,8 @@ fn an_agent_session_cannot_draft_a_key_or_a_card_or_get_a_prompt_raised_where_th
         assert!(asked["error"]["message"].as_str().unwrap().contains("person's own session"), "{asked}");
     }
     let drawn = req(&mut node, "op_draft", "", &agent, json!({"op": "add_device", "args": {}}));
-    assert_eq!(code(&drawn), "denied", "{drawn}");
+    assert_eq!(drawn["ok"], false, "this node's network is off, so no operation is drafted for anyone: {drawn}");
+    assert!(drawn["result"]["card"].is_null(), "and an agent is given no card: {drawn}");
     assert_eq!(prompt.raised.load(Ordering::SeqCst), 0, "no prompt was raised for an agent");
     assert!(prompt.shown.lock().unwrap().is_empty());
 }
