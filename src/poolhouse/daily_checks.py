@@ -1,0 +1,57 @@
+"""What the daily checks of the core flows are, and what each last came to (`poolhouse.schedule.checks` runs them).
+
+Kept apart from the checks themselves so the app's routes, which sit below the scheduler, can list the answers.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from poolhouse import schedule_record as record
+
+__all__ = ["DEFINITIONS", "job_name", "report"]
+
+DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
+    ("free-card", "Free the graphics card", "card", True),
+    ("agent-round-trip", "A local agent task round trip", "card", False),
+    ("host-runtime", "The installed host follows the selected runtime", "core", False),
+    ("app-answers", "The app answers and its log has no traceback", "core", False),
+    ("test-hygiene", "A test run signals no process outside itself", "core", False),
+)
+"""Each check: its name, the flow it proves in the words the app shows, the job file that holds it (`daily/NAME.job`) and whether it
+needs the device to itself."""
+
+
+def job_name(job: str) -> str:
+    return f"daily-{job}-checks"
+
+
+def report() -> list[dict[str, Any]]:
+    """What each check last came to, for the app: ``pass``, ``fail``, ``skipped`` or ``pending`` (not run yet), and why. A run that
+    was missed, or whose process ended first, is a skip or a failure of each of its checks, with the run's reason."""
+    mark = {"ok": "pass", "failed": "fail", "skipped": "skipped", "running": "running"}
+    jobs = sorted((one for one in record.jobs() if one.get("every")), key=lambda one: one.get("created", 0.0))
+    out = []
+    for name, flow, job_file, _alone in DEFINITIONS:
+        held = [one for one in jobs if one.get("name") == job_name(job_file)]
+        row = {"name": name, "flow": flow, "state": "pending", "why": "has not run yet", "at": ""}
+        if held:
+            job = held[-1]
+            n = next((str(step["n"]) for step in job["steps"] if step.get("check") == name), "")
+            if job["state"] == "running" and job.get("results", {}).get(n, {}).get("state") == "running":
+                row.update(state="running", why="running now")
+            for past in reversed(job.get("runs") or []):
+                result = (past.get("results") or {}).get(n)
+                if result and result.get("state") in mark:
+                    row.update(state=mark[result["state"]], why=str(result.get("why") or ""), at=record.when(past.get("ended", 0.0)))
+                elif past["state"] == "missed":
+                    row.update(state="skipped", why=f"the run was missed: {past.get('why') or 'the device was not free'}",
+                               at=record.when(past["at"]))
+                else:
+                    row.update(state="fail", why=f"the run {past['state']} before this check: {past.get('why') or 'its process ended'}",
+                               at=record.when(past.get("ended", 0.0)))
+                break
+            if row["state"] == "pending":
+                row["why"] = f"has not run yet; due {record.when(job.get('at', 0.0))}"
+        out.append(row)
+    return out

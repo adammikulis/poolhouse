@@ -27,6 +27,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
+| Each core flow has a daily automatic check | The device now schedules `daily-core-checks` and `daily-card-checks` itself (free the card, host follows the runtime, app answers with a clean log, a local agent round trip, test-run hygiene). Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 
 ## 1. Speed of the local model (paused)
 
@@ -76,7 +77,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Private compute-only guest access with a one-scan join | #165 merged. Open: app screens; one shared server keeping each person's context apart | `src/poolhouse/guest` |
 | Tailscale inside Poolhouse | Compile the helper, daemon control, sign-in and share screens | #115 (draft) |
 | Screens saying what each device can do | Show only what works across devices | #117 |
-| Poolhouse runs its own commands later, when the device is free | Settle three failing tests, attack pass, merge | #107 |
 
 ## 5. Landing, checks and friction (paused)
 

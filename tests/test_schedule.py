@@ -30,7 +30,7 @@ from poolhouse import (
 from poolhouse.bench import keep
 from poolhouse.isolation import ancestry
 from poolhouse.lock import only_one
-from poolhouse.schedule import cli, code, execute, runner, spawn, steps, who
+from poolhouse.schedule import cli, code, execute, keeper, runner, spawn, steps, who
 from poolhouse.serve import broker_wire
 
 pytest_plugins = ["schedule_kit"]
@@ -374,7 +374,8 @@ def test_keeping_jobs_looks_at_once_and_goes_on_after_a_failure(monkeypatch):
             raise OSError("the state could not be read")
 
     monkeypatch.setattr(spawn, "ensure", ensure)
-    spawn.keep(every=0.01, rounds=2).join(10)
+    monkeypatch.setattr(keeper, "install", lambda: [])
+    keeper.keep(every=0.01, rounds=2).join(10)
     assert len(looked) == 2
 
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -19,7 +18,7 @@ from poolhouse.log import warn
 from poolhouse.schedule import who
 
 __all__ = ["AGAIN_S", "HELD_WAIT_S", "KEEP_S", "KEPT", "NOTICE_AGAIN_S", "NOTICE_DAYS", "adopted", "begin", "ensure",
-           "environment", "handover", "keep", "runs_jobs", "start", "stored", "taken"]
+           "environment", "handover", "runs_jobs", "start", "stored", "taken"]
 
 KEEP_S = 30.0
 AGAIN_S = 30.0
@@ -186,21 +185,3 @@ def ensure(*, begin: Callable[[str], None] | None = None, now: float | None = No
             continue
         started.append(one["id"])
     return started
-
-
-def keep(every: float = KEEP_S, rounds: int = 0) -> threading.Thread:
-    """Start, from the device's own long-lived host, a thread that runs `ensure` now and every ``every`` seconds (``rounds`` times,
-    or for as long as the host runs when 0): a job whose process is gone, as after a restart, is started again with no session open."""
-    def loop() -> None:
-        seen = 0
-        while not rounds or seen < rounds:
-            seen += 1
-            try:
-                ensure()
-            except (OSError, ValueError, RuntimeError) as why:
-                warn(f"scheduled jobs could not be looked after: {why}")
-            time.sleep(every)
-
-    thread = threading.Thread(target=loop, daemon=True, name="scheduled-jobs")
-    thread.start()
-    return thread

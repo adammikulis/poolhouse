@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from poolhouse import schedule_record as record
+from poolhouse import daily_checks, schedule_record as record
 
 ROUTE = re.compile(r"/ui/schedule(?:/([^/]+)(/cancel)?)?")
 BY = "the person in the app"
@@ -34,7 +34,7 @@ class ScheduleRoutes:
             return True
         try:
             if job is None:
-                self.send(200, {"jobs": [record.view(one) for one in reversed(record.jobs())]})
+                self.send(200, {"jobs": [record.view(one) for one in reversed(record.jobs())], "checks": daily_checks.report()})
             elif not record.ID.fullmatch(job) or (found := record.load(job)) is None:
                 self.send(404, {"error": "no such scheduled job"})
             elif cancel:

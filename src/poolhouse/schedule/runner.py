@@ -24,7 +24,7 @@ from typing import Any
 from poolhouse import agent_task_record, caller, runtime, schedule_record as record
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.log import say, warn
-from poolhouse.schedule import execute, notice, spawn, who
+from poolhouse.schedule import checks, execute, notice, spawn, steps, who
 from poolhouse.schedule.device import Device
 from poolhouse.schedule.power import SOON_S, Awake
 from poolhouse.serve.process import kill_process_tree, started_at
@@ -45,7 +45,7 @@ RUNS = 20
 """How many past runs of a job that repeats are kept."""
 LOG_MOST = 8 * 1024 * 1024
 """Past this size the log of a job that repeats keeps only its newer half."""
-STEPS = {"bench": execute.bench, "agent-task": execute.agent_task, "remove-model": execute.remove}
+STEPS = {"bench": execute.bench, "agent-task": execute.agent_task, "check": checks.step, "remove-model": execute.remove}
 Change = Callable[[dict[str, Any]], object]
 
 
@@ -177,7 +177,7 @@ class Runner:
                 self.world.sleep(min(POLL_S, early))
                 continue
             self.awake.hold("waiting")
-            if not (why := self.device.take(alone=any(step["kind"] == "bench" for step in job["steps"]))):
+            if not (why := self.device.take(alone=any(steps.alone(step) for step in job["steps"]))):
                 outcome, why = self._begin()
                 if outcome:
                     return outcome
@@ -304,7 +304,7 @@ class Runner:
                     proven = proven or not lack
                     lacking = lacking or (f"step {step['n']} {lack}" if lack else "")
                 self._note(step, state, why, self.world.clock() - began, **more)
-                if state != "ok":
+                if state not in ("ok", "skipped"):   # a check that could not be made says why and fails nothing
                     bad = True
                     failed_smoke = step["n"] if step["role"] == "smoke" else 0
             ran = True
@@ -321,7 +321,7 @@ class Runner:
         return self._end("failed" if bad or held_back or stopped else "done", stopped or "; ".join(short)[:600])
 
     def _one(self, run: execute.Run, step: dict[str, Any]) -> tuple[str, str]:
-        if step["kind"] == "bench":
+        if steps.alone(step):
             if why := self._device_again():
                 return "failed", why
         else:

@@ -4,6 +4,9 @@ schedule-view .schedule-heading { margin-bottom:18px; }
 schedule-view .schedule-heading h1 { margin:0 0 8px; } schedule-view .schedule-heading p { margin:0; }
 schedule-view .schedule-list { display:grid; gap:12px; min-width:0; }
 schedule-view .schedule-job { min-width:0; }
+schedule-view .schedule-checks { margin:0 0 18px; } schedule-view .schedule-checks h2 { margin:0 0 8px; font-size:1.143rem; }
+schedule-view .schedule-checks ul { margin:0; padding-left:20px; } schedule-view .schedule-checks li { overflow-wrap:anywhere; }
+schedule-view .schedule-checks li[data-state=fail] { color:var(--bad); }
 schedule-view .schedule-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 schedule-view .schedule-top h2 { margin:0; font-size:1.143rem; overflow-wrap:anywhere; }
 schedule-view .schedule-state { font-size:0.786rem; padding:2px 8px; border-radius:20px; border:1px solid var(--line); background:var(--bg-sunken); }
@@ -21,6 +24,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
 <section class="workspace page-shell" hidden>
   <header class="schedule-heading page-heading"><div><h1>Scheduled jobs</h1><p class="intro">Poolhouse's own commands set to run later on this computer, once it is free: when each starts, why it waits and what came of it.</p></div></header>
   <p class="status" id="schedule-status" role="status">Loading scheduled jobs…</p>
+  <section class="schedule-checks workspace-card" aria-label="Daily checks"><h2>Daily checks of the core flows</h2><ul id="schedule-checks"></ul></section>
   <div class="schedule-list" id="schedule-list" aria-label="Scheduled jobs"></div>
 </section>
 </template>
@@ -31,7 +35,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
  class ScheduleView extends HTMLElement {
   connectedCallback(){
    if(this.wired)return;this.wired=true;
-   this.host=this.querySelector('section');this.note=this.querySelector('#schedule-status');this.list=this.querySelector('#schedule-list');this.cards=new Map();
+   this.host=this.querySelector('section');this.note=this.querySelector('#schedule-status');this.list=this.querySelector('#schedule-list');this.checks=this.querySelector('#schedule-checks');this.cards=new Map();
    W.route(this.host,'schedule',()=>this.load());
    this.timer=setInterval(()=>{if(!this.host.hidden&&!document.hidden)this.load();},5000);
   }
@@ -39,8 +43,8 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
   async load(){
    if(this.loading)return;this.loading=true;
    try{
-    const found=(await W.api('/ui/schedule')).jobs||[];
-    this.paint(found);
+    const said=await W.api('/ui/schedule'),found=said.jobs||[];
+    this.paint(found);this.paintChecks(said.checks||[]);
     for(const [id,card] of this.cards)if(card.about.open)await this.output(id,card);
     if(this.refused)W.status(this.note,this.refused);else this.note.textContent=found.length?'':'No job is scheduled. Add one with: poolhouse schedule add FILE --at TIME';
    }catch(error){W.status(this.note,error);}
@@ -61,6 +65,9 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
     card.steps.replaceChildren(...job.steps.map(step=>E('li',{'data-state':step.state},`${step.words}: ${step.state}${step.why?' · '+step.why:''}`)));
     if(this.list.children[index]!==card.node)this.list.insertBefore(card.node,this.list.children[index]||null);
    });
+  }
+  paintChecks(rows){
+   this.checks.replaceChildren(...rows.map(row=>E('li',{'data-state':row.state},`${row.flow}: ${row.state}${row.why?' · '+row.why:''}${row.at?' · '+row.at:''}`)));
   }
   card(id){
    const name=E('h2'),state=E('span',{class:'schedule-state'}),when=E('p',{class:'schedule-when'}),why=E('p',{class:'schedule-why'}),steps=E('ol'),text=E('pre');

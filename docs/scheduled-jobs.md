@@ -51,6 +51,7 @@ One command a line, read like a bench queue file (`poolhouse.joblines`): `#` com
 |---|---|
 | `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`. A bench queue file works unchanged |
 | `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours 4]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse-agent` run: `poolhouse-agent record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
+| `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
 | `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 
 There is no shell line. A bench line may not name a program or module to run (`--binary`, `--tool`, `--tool-arg`, `--client`,
@@ -64,6 +65,27 @@ not. A step that kept nothing usable says so, and the removal is `skipped` with 
 them.
 
 [The 27B comparison](examples/qwen3.8-27b-quants.queue) is a file in use.
+
+## The daily checks of the core flows
+
+HANDOFF.md, section 0, asks every core flow for a check that runs by itself each day. The definitions are data the repository ships:
+`src/poolhouse/schedule/daily/core.job` and `card.job` (lines of `check NAME`), and `poolhouse.daily_checks.DEFINITIONS` (each check's
+name, flow and job). The daemon installs each file as a job that repeats every 24 hours, from now, with a start window of 23 hours, as
+the device itself: nobody is asked and no session is needed. It looks again at every start and every 30 seconds, so a job that was
+cancelled, or whose shipped file changed with an update, comes back. Nothing is installed from a sandboxed process.
+
+| check | flow | answers |
+|---|---|---|
+| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` exits 0 and the broker shows no server and no claim but this job's own reservation |
+| `agent-round-trip` | a local agent task takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
+| `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds; skipped with no installed runtime or no host |
+| `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
+| `test-hygiene` | an ordinary test run signals no process outside itself | `scripts/test all tests/test_budget_floors.py --no-reuse` runs beside three processes of their own, and every one is alive and not stopped after; skipped without a source checkout |
+
+A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. The Scheduled page
+lists each check's last answer (`pass`, `fail`, `skipped` or `pending`) with why and when, from `/ui/schedule` (`checks`); a run that
+was missed (the device was never free in its window) is each of its checks skipped, with the run's reason. `poolhouse schedule list`
+shows the jobs `daily-core-checks` and `daily-card-checks`.
 
 ## What is fixed when a job is scheduled
 

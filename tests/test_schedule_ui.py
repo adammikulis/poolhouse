@@ -111,6 +111,26 @@ def test_the_page_says_how_often_a_job_repeats_and_how_its_last_run_ended(servin
 
 
 @pytest.mark.slow
+def test_the_page_lists_each_daily_check_with_pass_fail_or_skipped_and_why(serving, playwright, monkeypatch):
+    from poolhouse.fleet import schedule_routes
+
+    rows = [{"name": "free-card", "flow": "Free the graphics card", "state": "pass", "why": "nothing holds the card", "at": "today 03:10"},
+            {"name": "app-answers", "flow": "The app answers", "state": "fail", "why": f"a traceback {HOSTILE}", "at": "today 03:11"},
+            {"name": "agent-round-trip", "flow": "A local agent task round trip", "state": "skipped", "why": "no model is installed", "at": ""}]
+    monkeypatch.setattr(schedule_routes.daily_checks, "report", lambda: rows)
+    with playwright.chromium.launch(headless=True) as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        ticket, _ = serving.ui.sessions.mint_ticket("launch-secret")
+        page.goto(f"http://127.0.0.1:{serving.port}/ui/?launch_ticket={ticket}#schedule")
+        checks = page.locator("schedule-view .schedule-checks")
+        expect(checks).to_contain_text("Free the graphics card: pass")
+        expect(checks).to_contain_text("The app answers: fail")
+        expect(checks).to_contain_text("A local agent task round trip: skipped · no model is installed")
+        assert page.locator("schedule-view img").count() == 0 and page.title() != "owned"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_page_shows_when_a_job_starts_why_it_waits_and_cancels_it(serving, playwright, width):
     job = waiting()

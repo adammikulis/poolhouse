@@ -1,4 +1,4 @@
-"""What a scheduled job may run, read from its file. Three kinds of Poolhouse's own commands, and no shell.
+"""What a scheduled job may run, read from its file. Four kinds of Poolhouse's own commands, and no shell.
 
 A job file has the lines of a bench queue (`poolhouse.joblines`): one command each, ``#`` comments, ``set`` and ``${NAME}``
 (expanded when the job is scheduled), and ``smoke:`` whose failure skips the ``then:`` under it. A line is
@@ -6,6 +6,7 @@ A job file has the lines of a bench queue (`poolhouse.joblines`): one command ea
     [bench] SUBCOMMAND ...                    one ``python -m poolhouse.bench`` measurement or report
     agent-task --model M --model N --task T     the same task to each model's agent task, one after the other
     remove-model hf:owner/repo/file.gguf      ``poolhouse-models remove``, run only when every step before it passed
+    check NAME                                one of the daily checks of the core flows (`poolhouse.schedule.checks`)
 
 A bench line of a queue file works unchanged. One that names a program or code to run, or that would leave the job's process, is
 refused (`CODE_FLAGS`).
@@ -23,8 +24,9 @@ from typing import Any
 
 from poolhouse import joblines
 from poolhouse.home import expand
+from poolhouse.schedule import checks
 
-__all__ = ["BENCH", "CODE_FLAGS", "INPUTS", "REF", "bench_rows", "judge", "parse"]
+__all__ = ["BENCH", "CODE_FLAGS", "INPUTS", "REF", "alone", "bench_rows", "judge", "parse"]
 
 BENCH = ("run", "sweep", "concurrent", "drafts", "retrieval", "speed", "quants", "show", "report", "compare")
 """The bench subcommands a job may run: measurements and the reports on them."""
@@ -100,7 +102,7 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for line in joblines.read_lines(text):
         kind, argv = "bench", line.argv
-        if argv[0] in ("agent-task", "remove-model"):
+        if argv[0] in ("agent-task", "remove-model", "check"):
             kind, argv = argv[0], argv[1:]
         elif argv[0] == "bench":
             argv = argv[1:]
@@ -110,11 +112,15 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
         try:
             if kind == "bench":
                 if not argv or argv[0] not in BENCH:
-                    raise joblines.LineError(f"a job runs {', '.join(BENCH)} of the bench, `agent task` and `remove-model`, "
+                    raise joblines.LineError(f"a job runs {', '.join(BENCH)} of the bench, `agent-task`, `check` and `remove-model`, "
                                              f"and nothing else: not {' '.join(line.argv[:2])!r}")
                 step["argv"] = argv
             elif kind == "agent-task":
                 step["agent-task"] = _agent_task(argv, base)
+            elif kind == "check":
+                if len(argv) != 1 or argv[0] not in checks.names():
+                    raise joblines.LineError(f"check takes one name of {', '.join(checks.names())}")
+                step["check"] = argv[0]
             else:
                 if len(argv) != 1 or not REF.fullmatch(argv[0]) or ".." in argv[0]:
                     raise joblines.LineError("remove-model takes one hf:owner/repo/file.gguf")
@@ -126,6 +132,11 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
     if not out:
         raise joblines.LineError("the job file names nothing to run")
     return out
+
+
+def alone(step: dict[str, Any]) -> bool:
+    """Whether ``step`` needs the device to itself: a bench step does, and so does a check that says it does."""
+    return step["kind"] == "bench" or (step["kind"] == "check" and any(one.alone for one in checks.CHECKS if one.name == step["check"]))
 
 
 def judge(step: dict[str, Any], read: dict[str, Any]) -> list[str]:
