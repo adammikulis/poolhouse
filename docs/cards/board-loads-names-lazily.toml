@@ -1,20 +1,32 @@
 title = "Importing the node client does not load the whole board package"
 row = "A workspace command a hook runs"
 task = """
-Importing any module of `poolhouse.board` first runs src/poolhouse/board/__init__.py, which imports `poolhouse.board.public` and through it
-approval, grants, presence and automatic approval. So `import poolhouse.board.client` loads all of them. Make the package's names load on first use,
-as src/poolhouse/serve/__init__.py does: a `TYPE_CHECKING` block with the imports, a `_HOME` mapping and `poolhouse.lazy.exports`. `__all__` stays,
-`ph.board(...)` stays callable (`_CallableBoard.__call__` can no longer read `connect` as a module global: read it from the module), and no import
-statement moves inside a function (a check counts those). Then find code that reads a submodule as an attribute without importing it
-(`git grep -n -E 'board\\.(approval|autoapprove|client|credentials|grants|person|person_key|place|presence|public|session|tasks|taskspec|terminal)\\b'
--- src tests`, and check that each file imports what it reads); if a file you may not change relies on it, say which in your report.
+Problem. Importing any module of `poolhouse.board` first runs src/poolhouse/board/__init__.py, which imports `poolhouse.board.public` and through it
+approval, grants, presence and automatic approval. Today, in a fresh process, `import poolhouse.board.client` leaves both `poolhouse.board.public`
+and `poolhouse.board.autoapprove` in `sys.modules`; every hook command pays for them.
 
-Write tests/test_board_package.py first and watch it fail: each case runs `sys.executable -c` in a subprocess. After `import poolhouse.board.client`,
-`poolhouse.board.public` and `poolhouse.board.autoapprove` are not in `sys.modules`; every name of `poolhouse.board.__all__` resolves; `import
-poolhouse` still gives a callable `poolhouse.board`. Most board tests start the node and cannot run in your sandbox: say so, and your lead runs them.
+Rules.
+1. Make the package's names load on first use, as src/poolhouse/serve/__init__.py does: a `TYPE_CHECKING` block with the imports, a `_HOME`
+   mapping and `poolhouse.lazy.exports` (read src/poolhouse/lazy.py and tests/test_lazy_exports.py first).
+2. `__all__` keeps every name it has (Agent, Approval, Ask, Board, Claim, Message, Note, Task, connect, register) and each still resolves.
+3. `import poolhouse` still gives a callable `poolhouse.board` (`ph.board(...)`); `_CallableBoard.__call__` can no longer read `connect` as a
+   module global: read it through the module.
+4. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+5. Then find code that reads a submodule as an attribute without importing it (run `git grep -n -E 'board[.](approval|autoapprove|client|credentials|grants|person|person_key|place|presence|public|session|tasks|taskspec|terminal)([^_a-z]|$)' -- src tests`
+   and check that each file imports what it reads). If a file you may not change relies on it, say which in your report.
+6. Change only src/poolhouse/board/__init__.py and the new test.
+
+Outcome. Write tests/test_board_package.py first and watch it fail. Each case runs `sys.executable -I -c` in a subprocess with
+PYTHONPATH set to the project's src: `test_importing_the_client_loads_neither_public_nor_autoapprove` (after `import poolhouse.board.client`,
+`poolhouse.board.public` and `poolhouse.board.autoapprove` are not in `sys.modules`); `test_every_name_of_the_package_resolves` (each name of
+`poolhouse.board.__all__` resolves); `test_poolhouse_board_stays_callable`. Tests that start the node run here too: run the check below.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays, other jobs of it remain. Landing deletes this job's file; add that deletion to your commit.
 """
-read = ["src/poolhouse/serve/__init__.py:70-150", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
+read = ["src/poolhouse/serve/__init__.py:70-150", "src/poolhouse/board/__init__.py", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
 write = ["src/poolhouse/board/__init__.py", "tests/test_board_package.py"]
 creates = ["tests/test_board_package.py"]
-check = "scripts/test all tests/test_board_package.py tests/test_lazy_exports.py"
+check = "scripts/test all tests/test_board_package.py tests/test_lazy_exports.py tests/test_card_rules.py::test_board_package_names_resolve_and_poolhouse_board_is_callable tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had tests/test_board_first_command.py"
 memory = false

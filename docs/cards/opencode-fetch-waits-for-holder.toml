@@ -1,15 +1,31 @@
 title = "Waiting for another process's OpenCode fetch is not ended by a fixed time"
-row = "A delegate is cut off only for want of progress"
+row = "An agent is cut off only for want of progress"
 task = """
-In src/poolhouse/opencode_install.py `ensure` waits on `fetch.lock` with `only_one(..., timeout=WAIT_S)`: after 1800 seconds a delegate fails while
-another process is still downloading. Read `only_one` in src/poolhouse/lock.py: a lock whose holder has ended is freed by the system, so a wait for
-a live holder needs no total time. Make the wait have no limit (use what `only_one` takes for that) and remove `WAIT_S` and its row in
-docs/limits.md if it has one. Write the test first in tests/test_opencode_fetch_wait.py with isolated temporary state: it replaces `only_one` with a
-stand-in that records its arguments, then asserts no finite timeout is asked. See it fail, then fix. Download nothing.
+Problem. `ensure` in src/poolhouse/opencode_install.py (line 119) waits for `fetch.lock` with `only_one(..., wait=True, timeout=WAIT_S)`, and
+`WAIT_S = 1800.0` is at line 64. After 30 minutes an agent that needs OpenCode fails with "still held" while another process is still downloading it.
+`only_one` (src/poolhouse/lock.py line 158) waits as long as it takes when `timeout` is 0 (its default), and a lock whose holder has ended is freed
+by the system, so a wait for a live holder needs no total time.
+
+Rules.
+1. In `ensure`, call `only_one` with no `timeout` argument. Keep `wait=True`, the lock path `root() / "fetch.lock"` and `note="fetching OpenCode"`.
+2. Delete the name `WAIT_S` from src/poolhouse/opencode_install.py. Nothing else uses it (check with `git grep -n -w WAIT_S -- src tests`; the
+   other `WAIT_S` names in scripts/ are other constants and stay).
+3. Change nothing else in that file and nothing in src/poolhouse/lock.py. Download nothing; no test fetches.
+4. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+
+Outcome. A fetch waits for a live holder with no total time. Write tests/test_opencode_fetch_wait.py first and watch it fail (on the code as it is,
+`WAIT_S` exists and 1800.0 is passed). It uses isolated temporary state (`tmp_path`, `monkeypatch`), replaces `only_one` in
+`poolhouse.opencode_install` with a stand-in context manager that records its arguments and yields a path, makes `kept` return "" first and a
+file after the (also replaced) `keep`, so `ensure` runs without any network (mark every stand-in PLUMBING in the docstring: no download, no
+model), and asserts: (a) `test_the_fetch_wait_has_no_total_time`: the recorded call has no `timeout` or a timeout of 0; (b)
+`test_the_fixed_wait_constant_is_gone`: `not hasattr(opencode_install, "WAIT_S")`.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: it holds other limits. Landing deletes this job's file; add that deletion to your commit.
 """
-read = ["src/poolhouse/opencode_install.py:55-130"]
-write = ["src/poolhouse/opencode_install.py", "docs/limits.md"]
+read = ["src/poolhouse/opencode_install.py:55-130", "src/poolhouse/lock.py:155-200"]
+write = ["src/poolhouse/opencode_install.py", "tests/test_opencode_fetch_wait.py"]
 creates = ["tests/test_opencode_fetch_wait.py"]
-check = "scripts/test all tests/test_opencode_fetch_wait.py"
-step = 2
+check = "scripts/test all tests/test_opencode_fetch_wait.py tests/test_opencode_pinned.py tests/test_opencode_harness.py tests/test_card_rules.py::test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false

@@ -54,11 +54,12 @@ def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,
     return held(model, (context, parallel), holding.Terms(wait_s=600.0, wait=wait, reason=reason))
 
 
-def held(model: str, size: tuple[int, int], terms: holding.Terms) -> Served:
-    """`up` with every one of the hold's ``terms`` (its idle time too) and ``size`` as ``(context, parallel)``; the weight is worked out here."""
+def held(model: str, size: tuple[int, int], terms: holding.Terms, *, ahead: int | None = None) -> Served:
+    """`up` with every one of the hold's ``terms`` (its idle time too) and ``size`` as ``(context, parallel)``; the weight is worked out here.
+    ``ahead`` is the tokens the multi-token head guesses ahead (None leaves the server's own default)."""
     found = str(hub.located(model) or model)
     asked = ServerSpec(model=found)
-    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel)
+    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, spec_draft_max=ahead)
     manager = ops.manager_for()
     spec = fitted(ops.resolve_spec(spec_in, manager=manager).spec)[0]
     weight = holding.check_fits(spec, ask=model)
