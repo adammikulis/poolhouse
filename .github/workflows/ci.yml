@@ -419,7 +419,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
 
       # The ladybug wheel imports OpenSSL 3 by name and carries none (src/poolhouse/native_libs.py): the graph store must open both on
-      # a machine that has one installed (this runner) and on one that has none, where the pinned build is fetched into the state root.
+      # a machine that has one installed (this runner) and on one that has none, where Python's own OpenSSL is copied into the state root under the names the wheel imports.
       - name: the graph store opens with and without an OpenSSL on the machine
         if: ${{ !cancelled() }}
         shell: pwsh
