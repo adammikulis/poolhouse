@@ -483,7 +483,7 @@ def gate_steps(workers: int, rest: list[str]) -> list[tuple[str, list[str]]]:
                                              "tests/test_redteam_automatic_floor.py",
                                              "tests/test_onboard_human.py",
                                              "tests/test_cli_reference.py", "tests/test_documented_env_vars.py",
-                                             "tests/test_net_no_bypass.py", *rest)]),
+                                             "tests/test_net_no_bypass.py", "tests/test_ci_runs_the_gate.py", *rest)]),
     ]
 
 

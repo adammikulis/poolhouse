@@ -516,29 +516,18 @@ jobs:
       - name: preflight
         run: python scripts/preflight gate
 
-      # `scripts/test gate` and this job run the same checks: tests/test_ci_runs_the_gate.py fails when a step of
-      # `gate_steps` in scripts/test is missing here. --gate runs the tests marked gate (whole-tree scans), which
-      # pytest leaves out otherwise.
+      # The gate's script steps run here; its structure tests run in gate-node (tests/test_ci_runs_the_gate.py fails when a step of
+      # `gate_steps` in scripts/test is missing from the two jobs).
       - name: red-team coverage map is complete and docs/redteam/coverage.json is current
         run: python scripts/redteam_coverage.py --check
 
       - name: docs/commands.md is current
         run: python scripts/reference --check
 
+      # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
+      # minutes, and the job has five.
       - name: gate tests
-        run: |
-          python -m pytest -q --gate \
-            tests/test_layers.py \
-            tests/test_budgets.py \
-            tests/test_no_data_files.py \
-            tests/test_affected_scripts.py \
-            tests/test_budget_floors.py \
-            tests/test_budget_ratchet.py \
-            tests/test_onboard_human.py \
-            tests/test_cli_reference.py \
-            tests/test_documented_env_vars.py \
-            tests/test_net_no_bypass.py \
-            tests/test_wiring.py
+        run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
 
       - name: the base commit's gate over this tree
         if: github.event_name == 'pull_request'
@@ -576,9 +565,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
-  # The one structure test file of `scripts/test gate` that starts a node: it needs the Rust binary, whose build does not fit the five
-  # minutes the `gates` job has (a run without it fails its four tests at setup). tests/test_ci_runs_the_gate.py holds that this is the
-  # only file kept out of `gates`.
+  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no five minutes for: they take four on
+  # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
+  # of the local gate and that `gates` names none that starts the node.
   gate-node:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -591,7 +580,10 @@ jobs:
         with:
           python-version: "3.13"
       - name: install pytest and what the test kernel imports
-        run: python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography
+        run: python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml
+      # the node's supervisor starts `python -m poolhouse.node_launch`
+      - name: install the library
+        run: python -m pip install -e .
 
       # scripts/testnode.py names a build by the cargo workspace's files and the compiler, and keeps the binary of each key and the compiled
       # dependencies under ~/.cache/test-cargo. The key here is the same inputs, so a run that changes none of them builds nothing; a change to
@@ -610,7 +602,20 @@ jobs:
           binary=$(python scripts/testnode.py build)
           echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
       - name: gate tests that start the node
-        run: python -m pytest -q --gate tests/test_redteam_automatic_floor.py
+        run: |
+          python -m pytest -q --gate \
+            tests/test_layers.py \
+            tests/test_budgets.py \
+            tests/test_no_data_files.py \
+            tests/test_affected_scripts.py \
+            tests/test_budget_floors.py \
+            tests/test_budget_ratchet.py \
+            tests/test_redteam_automatic_floor.py \
+            tests/test_onboard_human.py \
+            tests/test_cli_reference.py \
+            tests/test_documented_env_vars.py \
+            tests/test_net_no_bypass.py \
+            tests/test_ci_runs_the_gate.py
 
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not

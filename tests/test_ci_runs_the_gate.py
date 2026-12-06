@@ -80,14 +80,18 @@ def test_the_files_that_start_the_node_are_found_from_the_tests_and_are_few():
     assert "tests/test_redteam_automatic_floor.py" in needing and len(needing) < len(files)
 
 
-def test_every_structure_test_file_of_the_local_gate_runs_with_the_gate_marked_tests_in_a_job_that_has_what_it_needs():
-    plain, node = pytest_of(PLAIN_JOB), pytest_of(NODE_JOB)
-    assert "--gate" in plain and "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
+def test_every_structure_test_file_of_the_local_gate_runs_with_the_gate_marked_tests_in_the_node_job():
+    node = pytest_of(NODE_JOB)
+    assert "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
     for name in (t for t in local_gate()[1] if t.startswith("tests/")):
-        if testnode.needed(ROOT, [name]):
-            assert name in node and name not in plain, f"{name} starts the node: it runs in {NODE_JOB}, which builds it, and not in {PLAIN_JOB}"
-        else:
-            assert name in plain, f"the {PLAIN_JOB} job does not run {name}, which `scripts/test gate` runs"
+        assert name in node, f"the {NODE_JOB} job does not run {name}, which `scripts/test gate` runs"
+
+
+def test_the_gates_job_keeps_the_files_it_always_ran_and_names_none_that_starts_the_node():
+    plain = [w for w in pytest_of(PLAIN_JOB) if w.startswith("tests/")]
+    assert {"tests/test_budgets.py", "tests/test_wiring.py", "tests/test_layers.py"} <= set(plain)
+    for name in plain:
+        assert not testnode.needed(ROOT, [name]), f"{name} starts the node, which the {PLAIN_JOB} job does not build"
 
 
 def test_a_job_that_runs_a_file_that_starts_the_node_builds_it_and_names_it_to_pytest():
