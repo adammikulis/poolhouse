@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import home, shellcalls
-from poolhouse.board import codex_model, codex_native, credentials, place
+from poolhouse.board import credentials, place
 from poolhouse.board.client import Client, Conflict, Denied, NodeError
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
@@ -461,12 +461,30 @@ def register(client: Client, board: str, native: Native, parent_token: str = "",
     return _registered(client, board, method, params, parent_token)
 
 
-def register_native(client: Client, board: str, native: Native) -> Registration:
-    """Register this actual native context; the node derives parentage and no parent token is read."""
-    params = {'model': native.model, 'harness': native.harness, 'session': native.id}
+def register_native(client: Client, board: str, native: Native, expected_parent: str = '') -> Registration:
+    """Register this actual native context; the node derives parentage and no parent token is read. ``expected_parent`` is the parent a
+    harness event names: the node refuses the registration when its own record of the child names another."""
+    params = {'model': native.model, 'harness': native.harness, 'session': native.id, 'codex_home': codex_home()}
+    if expected_parent:
+        params['expected_parent'] = expected_parent
     if not native.inherit_model or not native.model:
         params['inherit_model'] = False
     return _registered(client, board, 'register_native', params)
+
+
+def codex_home() -> str:
+    """The Codex home the node reads this caller's native records from: the caller's own `CODEX_HOME`, else empty for the account's `~/.codex`.
+    It is the caller's, never the node's environment, which whoever started the node chose; the registration proof binds it."""
+    return os.environ.get('CODEX_HOME', '').strip()
+
+
+def record_model(actor: Session, native: str) -> None:
+    """Refresh this native Codex thread's configured model from its own record, which the node reads: claimed, never verified, and a
+    refusal or an unreadable record cannot block the work that asked."""
+    try:
+        actor.call('whoami', session=native, codex_home=codex_home())
+    except (NodeError, OSError, ValueError) as error:
+        warn(f'Codex model metadata could not be recorded: {error}')
 
 
 def _registered(client: Client, board: str, method: str, params: dict, parent_token: str = '') -> Registration:
@@ -613,10 +631,6 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         if (_ONLY_EXISTING.is_set() or agent or token_file or any(os.environ.get(key, '').strip()
                 for key in (AGENT_ENV, TOKEN_ENV, SUBAGENT_ENV, *(identity for _, identity in NATIVE_SESSIONS)))):
             raise
-        try:
-            codex_native.metadata(native)
-        except (OSError, ValueError, TypeError) as error:
-            raise Denied('denied', str(error)) from error
         name = register_native(node, where, Native('', 'codex', native)).name
     def renew() -> str:
         return register_native(node, where, Native("", "codex", native)).token
@@ -640,7 +654,7 @@ def _codex(node: Client, where: str, native: str, agent: str, token_file: str) -
         supplied = Session(node, where, token).whoami()
         if supplied.name != name or supplied.harness != "codex" or supplied.retired:
             raise Denied("denied", "provided credentials conflict with the native Codex session")
-    codex_model.record(actor, native)
+    record_model(actor, native)
     return actor
 
 

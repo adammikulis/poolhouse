@@ -196,6 +196,10 @@ pub fn bytes(nonce: &str, server_pid: u32, request: &Value) -> Vec<u8> {
     if native || p.get("inherit_model") == Some(&Value::Bool(false)) {
         body.as_array_mut().expect("proof fields are an array").push(json!(p.get("inherit_model").and_then(Value::as_bool).unwrap_or(false)));
     }
+    if native {
+        // The Codex home the node will read the session's record from is the caller's claim, so the proof binds it.
+        body.as_array_mut().expect("proof fields are an array").push(json!(text(&p["codex_home"])));
+    }
     let domain = if request["method"] == "register_native" { "poolhouse/native-register/v1\n" } else { DOMAIN };
     format!("{domain}{}", crate::row::canonical(&body)).into_bytes()
 }
@@ -244,5 +248,8 @@ mod native_proof_tests {
         assert_ne!(native, bytes("nonce", 124, &request));
         request["params"]["inherit_model"] = json!(true);
         assert_ne!(native, bytes("nonce", 123, &request), "effective inheritance is bound to the proof");
+        let before = bytes("nonce", 123, &request);
+        request["params"]["codex_home"] = json!("/elsewhere/.codex");
+        assert_ne!(before, bytes("nonce", 123, &request), "the Codex home the record is read from is bound to the proof");
     }
 }

@@ -178,6 +178,8 @@ def _root_frame(state: Path, frame: bytes, send: Callable[[bytes], object], recv
               text(params.get("harness")), text(params.get("session"))]
     if request['method'] == 'register_native' or params.get('inherit_model') is False:
         fields.append(params.get('inherit_model', False) is True)
+    if request['method'] == 'register_native':
+        fields.append(text(params.get('codex_home')))  # the home the node reads the record from is the caller's claim, so the proof binds it
     body = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()
     domain = b"poolhouse/native-register/v1\n" if request["method"] == "register_native" else b"poolhouse/root-register/v1\n"
     params["root_proof"] = hmac.new(key, domain + body, hashlib.sha256).hexdigest()

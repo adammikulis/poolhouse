@@ -427,7 +427,7 @@ impl Node {
 
     /// Register an actual Codex root or child from node-read native metadata and the OS peer.
     /// Parent credentials never leave the node; metadata corroborates context, not same-account integrity.
-    pub fn register_native(&mut self, board: &str, native: Native, peer: &Peer) -> Result<Value> {
+    pub fn register_native(&mut self, board: &str, native: Native, codex_home: &str, expected_parent: &str, peer: &Peer) -> Result<Value> {
         if native.harness != "codex" {
             return Err(Error::Denied("native registration requires the Codex harness".into()));
         }
@@ -435,7 +435,12 @@ impl Node {
         if here.is_empty() {
             return Err(Error::Denied("native registration requires an actual local process lineage".into()));
         }
-        let Some(parent_id) = crate::codex_native::parent(native.session)? else {
+        let found = crate::codex_native::parent(codex_home, native.session)?;
+        // A parent the harness's event names is only a claim to check against the record, which only ever makes the request stricter.
+        if !expected_parent.is_empty() && found.as_deref() != Some(expected_parent) {
+            return Err(Error::Denied("the native parent the event names conflicts with the actual child record".into()));
+        }
+        let Some(parent_id) = found else {
             return self.enter(board, RegistrationParent::NativeRoot, native, peer, false);
         };
         let hosted = self.boards.get(board).ok_or_else(|| Error::Denied("the native parent has no board registration".into()))?;
@@ -479,7 +484,8 @@ impl Node {
         if fresh {
             self.make_room_for_a_board(&lineage)?;
         }
-        let inferred = !matches!(&registration, RegistrationParent::Token(_));
+        // Only a parent read from metadata is an inference: a root proven by the node's root proof and its process lineage stands on its own.
+        let inferred = matches!(&registration, RegistrationParent::Native(..));
         let parent_credential = if let RegistrationParent::Token(token) = &registration { *token } else { None };
         let (parent, bound) = match registration {
             RegistrationParent::Token(token) => self.parent_of(board, token, (&harness, session), &lineage)?,

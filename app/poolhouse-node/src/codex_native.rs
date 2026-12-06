@@ -1,10 +1,12 @@
-//! Corroborate a native Codex session and its parent from its own metadata line.
+//! Corroborate a native Codex session, its parent and its configured model from its own rollout record.
 //!
-//! These account-owned records are not credentials. Registration still needs the node's
-//! fresh root proof and independently checked process lineage; a request supplies no parent.
+//! The only reader of that record: Python asks the node. These account-owned records are not credentials.
+//! Registration still needs the node's fresh root proof and independently checked process lineage; a request
+//! supplies no parent. The Codex home is the caller's (its own `CODEX_HOME`, bound into the registration proof),
+//! never the node's environment, which whoever started the node chose.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,7 +16,9 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 
 const MAX_FILES: usize = 2048; // Bound one native day directory, never the session history.
-const MAX_HEADER: u64 = 65_536; // Only session_meta is needed, never conversation contents.
+const MAX_HEADER: u64 = 65_536; // Only session_meta is needed for parentage, never conversation contents.
+const MAX_SCAN: u64 = 1_048_576; // The model is read from the record's first mebibyte at most.
+const MAX_ROW: usize = 262_144; // A longer row is skipped unparsed: only `turn_context` rows are read, and they are short.
 
 fn denied(message: &str) -> Error { Error::Denied(message.into()) }
 
@@ -27,25 +31,50 @@ fn uuid(text: &str) -> bool {
 fn dates(session: &str) -> Vec<NaiveDate> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let today = DateTime::<Utc>::from_timestamp(seconds.min(i64::MAX as u64) as i64, 0).expect("system time fits a date").date_naive();
-    let mut out = vec![today, today - Duration::days(1)];
+    let mut anchors = vec![today];
     if session.as_bytes()[14] == b'7' { // UUIDv7 stores creation milliseconds in its first 48 bits.
         let prefix = format!("{}{}", &session[..8], &session[9..13]);
         if let Ok(ms) = i64::from_str_radix(&prefix, 16) {
-            if let Some(created) = DateTime::<Utc>::from_timestamp_millis(ms) {
-                if !out.contains(&created.date_naive()) { out.push(created.date_naive()); }
-            }
+            if let Some(created) = DateTime::<Utc>::from_timestamp_millis(ms) { anchors.push(created.date_naive()); }
+        }
+    }
+    // Codex names a day folder by the LOCAL date, which is within a day of the UTC date of the same instant, whatever the zone.
+    let mut out = Vec::new();
+    for offset in [0, -1, 1] {
+        for anchor in &anchors {
+            let date = *anchor + Duration::days(offset);
+            if !out.contains(&date) { out.push(date); }
         }
     }
     out
 }
 
+/// The Codex home of the caller: its own `CODEX_HOME` when it names one, else `.codex` of the account's home. The node's own
+/// environment never says, because whoever started the node chose that.
+fn home(caller: &str) -> Result<PathBuf> {
+    if caller.is_empty() { return Ok(crate::sys::home_dir().join(".codex")); }
+    let path = PathBuf::from(caller);
+    if !path.is_absolute() { return Err(denied("native Codex home must be an absolute path")); }
+    Ok(path)
+}
+
 /// The verified native parent, or None for an explicitly recognized native root source.
-pub fn parent(session: &str) -> Result<Option<String>> {
-    let root = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| crate::sys::home_dir().join(".codex"));
-    parent_in(&root, session)
+pub fn parent(codex_home: &str, session: &str) -> Result<Option<String>> {
+    parent_in(&home(codex_home)?, session)
+}
+
+/// The model this thread is configured to run, claimed by the thread's own record and not verified: the last `turn_context` row in the
+/// record's first mebibyte, or "" when it holds none. Rows other than that are never parsed.
+pub fn model(codex_home: &str, session: &str) -> Result<String> {
+    let (_, file) = find_in(&home(codex_home)?, session)?;
+    Ok(configured_model(file))
 }
 
 fn parent_in(root: &Path, session: &str) -> Result<Option<String>> {
+    classify(&find_in(root, session)?.0)
+}
+
+fn find_in(root: &Path, session: &str) -> Result<(Value, File)> {
     if !uuid(session) { return Err(denied("native session identifier must be a UUID")); }
     if !root.is_absolute() { return Err(denied("native Codex home must be an absolute path")); }
     let sessions = root.join("sessions");
@@ -57,16 +86,43 @@ fn parent_in(root: &Path, session: &str) -> Result<Option<String>> {
         let folder = sessions.join(date.format("%Y").to_string()).join(date.format("%m").to_string()).join(date.format("%d").to_string());
         match day(&folder, &suffix, session) {
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            other => if let Some(payload) = other? {
+            other => if let Some(record) = other? {
                 if found.is_some() { return Err(denied("native session has duplicate metadata headers")); }
-                found = Some(payload);
+                found = Some(record);
             },
         }
     }
-    classify(&found.ok_or_else(|| denied("native session provenance is not available"))?)
+    found.ok_or_else(|| denied("native session provenance is not available"))
 }
 
-fn day(folder: &Path, suffix: &str, session: &str) -> Result<Option<Value>> {
+fn configured_model(file: File) -> String {
+    let mut reader = BufReader::new(file.take(MAX_SCAN));
+    let (mut row, mut model) = (Vec::new(), String::new());
+    loop {
+        row.clear();
+        if !matches!((&mut reader).take(MAX_ROW as u64 + 1).read_until(b'\n', &mut row), Ok(n) if n > 0) { return model; }
+        if row.len() > MAX_ROW && !row.ends_with(b"\n") { skip_row(&mut reader); continue; }
+        if !row.windows(12).any(|part| part == b"turn_context") { continue; }
+        let Ok(value) = serde_json::from_slice::<Value>(&row) else { continue };
+        if value.get("type").and_then(Value::as_str) != Some("turn_context") { continue; }
+        if let Some(said) = value.get("payload").and_then(|p| p.get("model")).and_then(Value::as_str) {
+            if let Ok(clean) = crate::identity::clean_model(said) { if !clean.is_empty() { model = clean; } }
+        }
+    }
+}
+
+fn skip_row(reader: &mut impl BufRead) {
+    loop {
+        let (done, used) = match reader.fill_buf() {
+            Ok(buffer) if !buffer.is_empty() => match buffer.iter().position(|b| *b == b'\n') { Some(at) => (true, at + 1), None => (false, buffer.len()) },
+            _ => return,
+        };
+        reader.consume(used);
+        if done { return; }
+    }
+}
+
+fn day(folder: &Path, suffix: &str, session: &str) -> Result<Option<(Value, File)>> {
     for directory in [folder.parent().and_then(Path::parent), folder.parent(), Some(folder)] {
         open_safe(directory.ok_or_else(|| denied("native date folder is incomplete"))?, true)?;
     }
@@ -79,14 +135,14 @@ fn day(folder: &Path, suffix: &str, session: &str) -> Result<Option<Value>> {
         if !name.starts_with("rollout-") || !name.ends_with(suffix) { continue; }
         if found.is_some() { return Err(denied("native session has duplicate metadata headers")); }
         let file = open_safe(&entry.path(), false)?;
-        let line = first_line(file)?;
+        let line = first_line(&file)?;
         if line.len() as u64 > MAX_HEADER { return Err(denied("native session header exceeds 64 KiB")); }
         let row: Value = serde_json::from_slice(&line).map_err(|_| denied("native session header is not valid metadata"))?;
         let payload = row.get("payload").filter(|p| p.is_object()).ok_or_else(|| denied("native session header must hold a metadata object"))?;
         if row.get("type").and_then(Value::as_str) != Some("session_meta") || payload.get("id").and_then(Value::as_str) != Some(session) {
             return Err(denied("native session header does not match the actual session"));
         }
-        found = Some(payload.clone());
+        found = Some((payload.clone(), file));
     }
     Ok(found)
 }
@@ -261,11 +317,18 @@ mod tests {
     const ROOT: &str = "00000000-0000-4000-8000-000000000001";
     const CHILD: &str = "00000000-0000-4000-8000-000000000002";
 
-    fn header(root: &Path, id: &str, source: Value) -> PathBuf {
+    fn header(root: &Path, id: &str, source: Value) -> PathBuf { header_on(root, id, source, dates(id)[0]) }
+
+    /// A UUIDv7 made at ``created``, as Codex names its sessions.
+    fn v7(created: DateTime<Utc>, tail: u8) -> String {
+        let ms = created.timestamp_millis() as u64;
+        format!("{:08x}-{:04x}-7000-8000-0000000000{tail:02x}", ms >> 16, ms & 0xffff)
+    }
+
+    fn header_on(root: &Path, id: &str, source: Value, date: NaiveDate) -> PathBuf {
         // Rust's Windows temporary directory inherits its parent's ACL. Keep this test's
         // own storage private before creating children; never relax production ownership checks.
         crate::sys::private_dir(root).unwrap();
-        let date = dates(id)[0];
         let folder = root.join("sessions").join(date.format("%Y/%m/%d").to_string());
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join(format!("rollout-test-{id}.jsonl"));
@@ -353,6 +416,52 @@ mod tests {
             .arg(&link).arg(&target).output().unwrap();
         assert!(status.status.success());
         assert!(open_safe(&link.join("sessions"), true).is_err());
+    }
+
+    #[test]
+    fn a_day_folder_named_by_the_local_date_is_found_whatever_the_zone() {
+        // Codex names the folder by the local date; a session made at 23:30 UTC on the 20th is the 21st in UTC+10 and the 20th in UTC-8,
+        // and one made at 01:00 UTC on the 21st is still the 20th in UTC-8. Long after the session, only its id can say where to look.
+        let created = DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap();
+        let day = created.date_naive();
+        for (tail, date) in [(1u8, day - Duration::days(1)), (2, day), (3, day + Duration::days(1))] {
+            let root = tempfile::tempdir().unwrap();
+            let id = v7(created, tail);
+            header_on(root.path(), &id, json!("cli"), date);
+            assert_eq!(parent_in(root.path(), &id).unwrap(), None, "folder {date} for a session created on {day}");
+        }
+        let root = tempfile::tempdir().unwrap();
+        let id = v7(created, 4);
+        header_on(root.path(), &id, json!("cli"), day + Duration::days(2));
+        assert!(parent_in(root.path(), &id).is_err(), "two days from the creation is no local date of it");
+    }
+
+    #[test]
+    fn the_caller_names_the_codex_home_and_it_must_be_absolute() {
+        let root = tempfile::tempdir().unwrap();
+        header(root.path(), ROOT, json!("cli"));
+        assert_eq!(parent(root.path().to_str().unwrap(), ROOT).unwrap(), None);
+        assert!(parent("relative/.codex", ROOT).unwrap_err().to_string().contains("absolute"));
+        assert_eq!(home("").unwrap(), crate::sys::home_dir().join(".codex"), "no claim is the account's own home, never the node's environment");
+    }
+
+    #[test]
+    fn the_model_is_the_last_turn_context_of_the_first_mebibyte_and_no_other_row_is_read() {
+        let root = tempfile::tempdir().unwrap();
+        let path = header(root.path(), ROOT, json!("cli"));
+        assert_eq!(model(root.path().to_str().unwrap(), ROOT).unwrap(), "", "a record with no turn context names no model");
+        let turn = |model: &str| format!("{}\n", json!({"timestamp": "t", "type": "turn_context", "payload": {"model": model}}));
+        let said = format!("{}\n", json!({"type": "event_msg", "payload": {"text": "mentions turn_context but is no such row"}}));
+        let huge = format!("{}\n", json!({"type": "response_item", "payload": {"text": "x".repeat(MAX_ROW + 10), "note": "turn_context"}}));
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&said); text.push_str(&turn("gpt-6.1-terra")); text.push_str(&huge); text.push_str(&turn("<not a model id>"));
+        fs::write(&path, text).unwrap();
+        assert_eq!(model(root.path().to_str().unwrap(), ROOT).unwrap(), "gpt-6.1-terra");
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&turn("gpt-6.2-switched"));
+        fs::write(&path, text).unwrap();
+        assert_eq!(model(root.path().to_str().unwrap(), ROOT).unwrap(), "gpt-6.2-switched", "a model switched mid-thread is the one claimed");
+        assert!(model(root.path().to_str().unwrap(), CHILD).is_err(), "a thread with no record has no model");
     }
 
     #[test]

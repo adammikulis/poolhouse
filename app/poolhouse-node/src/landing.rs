@@ -136,7 +136,7 @@ fn on_creator_side(node: &mut Node, board: &str, creators: &[String], name: &str
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
     if node.host(board)?.names.get(&actor).is_some_and(|i| i.provisional) {
-        return Err(Error::Denied("metadata-inferred session parentage is provisional, so this session cannot assert independent review standing; use the explicitly authorized solo development review workflow".into()));
+        return Err(Error::Denied("this session's parentage was inferred from native metadata and is provisional, so it cannot assert independent review standing until its authenticated parent session registers it".into()));
     }
     let (branch, sha, verdict) = (text(p, "branch"), text(p, "sha"), text(p, "verdict"));
     let body = json!({"ev": "review", "branch": branch, "sha": sha, "verdict": verdict, "standing": stamp(node, board, &actor)?});

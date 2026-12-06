@@ -14,7 +14,7 @@ pub const METHODS: [&str; 5] = ["whoami", "session_lookup", "agents", "retire", 
 
 pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
-        "whoami" => &["model", "harness"],
+        "whoami" => &["model", "harness", "session", "codex_home"],
         "session_lookup" => &["harness", "session"],
         "agents" => &["retired"],
         "retire" => &["target", "reason"],
@@ -121,6 +121,17 @@ pub fn carry_out(node: &mut Node, board: &str, name: &str, lineage: &[Anchor], b
 fn whoami(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let access = node.access(token, board, false)?;
     let (model, harness) = (text(p, "model")?, text(p, "harness")?);
+    // A native Codex session names itself (`session`) and the Codex home of its caller: the node then reads the model from that
+    // thread's own record. What the record says is claimed like any model; a record the node cannot read changes nothing.
+    let native = text(p, "session")?;
+    let read;
+    let (model, harness) = if native.is_empty() { (model, harness) } else {
+        if node.host(board)?.names.find("codex", native) != Some(access.actor.as_str()) {
+            return Err(Error::Denied("a native model is read for the session's own native thread".into()));
+        }
+        read = crate::codex_native::model(text(p, "codex_home")?, native).unwrap_or_default();
+        (read.as_str(), if read.is_empty() { "" } else { "codex" })
+    };
     if !(model.is_empty() && harness.is_empty()) {
         if access.holder.board != board {
             return Err(Error::Denied("a model is claimed on the session's own board".into()));

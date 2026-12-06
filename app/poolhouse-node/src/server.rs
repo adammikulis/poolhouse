@@ -162,7 +162,7 @@ fn register(node: &mut Node, request: &serde_json::Value, peer: &Peer, challenge
         let verified = challenge.filter(|(_, at)| at.elapsed() <= crate::root_auth::CHALLENGE_TTL)
             .is_some_and(|(nonce, _)| crate::root_auth::verifies(&node.dir, &nonce, &clean, &proof).unwrap_or(false));
         if !verified {
-            return (crate::api::respond(request, Err(Error::Denied("a main session needs a fresh root credential response".into()))), true);
+            return (crate::api::respond(request, Err(Error::Denied("a main session needs a fresh root credential response; this process did not give one, which is so for a process that is denied the node's root credential (a sandboxed one): a session the launcher assigned needs none, and a main session is registered from outside the sandbox".into()))), true);
         }
     }
     (handle(node, &clean, peer), false)

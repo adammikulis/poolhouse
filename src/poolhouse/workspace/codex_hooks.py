@@ -4,13 +4,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import agent_hooks
-from poolhouse.board import client, codex_model, codex_native, credentials, session
+from poolhouse.board import client, credentials, session
 from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.workspace import (
@@ -26,12 +27,32 @@ from poolhouse.workspace.nudge import warning
 
 EVENTS = tuple(event for event, _, _ in agent_hooks.CODEX_EVENTS)
 WAIT = 3.0
+UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 
 def native_id(value: object) -> str:
-    if not isinstance(value, str) or not codex_native.UUID.fullmatch(value):
+    if not isinstance(value, str) or not UUID.fullmatch(value):
         raise ValueError('native session identifier is missing or invalid')
     return value
+
+
+def registered_name(node: client.Client, board: str, identifier: str) -> str:
+    """The name the node gave this native Codex session, or empty when it has none."""
+    try:
+        return str(node.call('session_lookup', board, harness='codex', session=identifier)['name'])
+    except Denied:
+        return ''
+
+
+def belongs(actor: session.Session, root: str) -> None:
+    """Refuse an ambient child whose parent chain, as the node registered it from the native records, does not reach the event's root."""
+    parents = {who.name: who.parent for who in actor.agents(True)}
+    cursor = actor.name
+    for _ in range(8):
+        cursor = parents.get(cursor, '')
+        if cursor and cursor == root:
+            return
+    raise ValueError('native child lineage does not reach the event session within eight parents')
 
 
 def own(node: client.Client, board: str, identifier: str, expected: str = '') -> session.Session:
@@ -63,14 +84,11 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
     if stage == 'SubagentStart':
         if child is None:
             raise ValueError('subagent start has no native child identifier')
-        parent_id = codex_native.parent(event)
-        if event.get('parent_agent_id') and native_id(event['parent_agent_id']) != parent_id:
-            raise ValueError('native parent event conflicts with the actual child header')
-        if parent_id == child:
-            raise ValueError('a subagent cannot spawn itself')
-        if assigned and parent_id == identifier:
+        claimed = native_id(event['parent_agent_id']) if event.get('parent_agent_id') else ''
+        # The node reads the child's own record: its parent, its process lineage and any parent this event claims are checked there.
+        made = session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', child, inherit_model=False), claimed)
+        if assigned and made.parent and made.parent == registered_name(node, board, identifier):
             assigned_session(node, board, assigned, identifier)
-        session.register_native(node, board, session.Native(str(event.get('model') or ''), 'codex', child, inherit_model=False))
         actor = own(node, board, child)
     elif child:
         actor = own(node, board, child)
@@ -81,7 +99,7 @@ def actor_for(event: dict, node: client.Client, board: str, child: str | None, a
         actor = own(node, board, identifier)
     else:
         actor = own(node, board, identifier)
-    codex_model.record(actor, child or identifier)
+    session.record_model(actor, child or identifier)
     return actor
 
 
@@ -105,8 +123,8 @@ def context(event: dict, assigned: str, node: client.Client | None = None) -> tu
         if ambient and ambient != identifier:
             if stage == 'SessionStart' or (child and child != ambient):
                 raise ValueError('native hook event conflicts with the actual thread context')
-            codex_native.belongs(event, ambient)
             child = native_id(ambient)
+            belongs(own(node, board, child), registered_name(node, board, identifier))
         elif not ambient and not child and stage != 'SessionStart':
             raise ValueError('native notification context is ambiguous; no parent identity used')
     actor = actor_for(event, node, board, child, assigned)
