@@ -207,7 +207,6 @@ names its end to the agent. The owner's orders: "I should never silently have th
 | `pytest timeout` | 120 s a test | `pyproject.toml:268` | one test that hangs; a longer one carries `@pytest.mark.timeout(N)` | the owner |
 | `CI test timeout` | 120 s a test | `.github/workflows/ci.yml:108` | the same limit on the pushed commit | the owner |
 | `CI shard timeout` | 30 minutes | `.github/workflows/ci.yml:46` | one of the eight test shards that hangs | the owner |
-| `REFUSALS` | 2 | `scripts/hooks/stop_landed.py:16` | stops of one subagent refused for work development lacks before it may stop; the stop hook's other refusal is a test job it could not cancel (`scripts/hooks/stop_jobs.py`) | the owner |
 | `ci_watch WAIT_S` | 180 | `scripts/ci_watch.py:34` | seconds the watcher waits for a run to appear | the owner |
 | `ci_watch POLL_S` | 60 | `scripts/ci_watch.py:35` | seconds between asks of GitHub while a run is watched | the owner |
 | `ci_watch RUN_TIMEOUT_S` | 130 * 60 | `scripts/ci_watch.py:36` | seconds a run is watched before the watcher gives up | the owner |
@@ -215,10 +214,10 @@ names its end to the agent. The owner's orders: "I should never silently have th
 | `ci_watch BLOCK_S` | 35 * 60 | `scripts/ci_watch.py:38` | seconds into a run when the watcher says it is stuck | the owner |
 | `ci_watch MIN_WATCH_S` | 60.0 | `scripts/ci_watch.py:39` | the shortest a run is watched | the owner |
 | `primary_sync WAIT_S` | 60.0 s | `scripts/primary_sync.py:29` | seconds the primary checkout waits for a lock before it skips a sync | the owner |
-| `NOTE_COMMITS` | 10 | `scripts/worktrees:35` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
-| `NOTE_AHEAD` | 30 | `scripts/worktrees:36` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
-| `NOTE_BEHIND` | 20 | `scripts/worktrees:37` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
-| `NOTE_AGE_BEHIND_DAYS` | 1.0 | `scripts/worktrees:38` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
+| `NOTE_COMMITS` | 10 | `scripts/worktrees:41` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
+| `NOTE_AHEAD` | 30 | `scripts/worktrees:42` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
+| `NOTE_BEHIND` | 20 | `scripts/worktrees:43` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
+| `NOTE_AGE_BEHIND_DAYS` | 1.0 | `scripts/worktrees:44` | a note printed under a worktree that is far ahead of or behind development; nothing is refused | the owner |
 | `queue_doctor QUIET_ALERT_S` | 900.0 s | `scripts/queue_doctor.py:17` | when the queue doctor tells the owner of a quiet, long or old test job; only a dead or ownerless job is ended | the owner |
 | `queue_doctor ESTIMATE_ALERT_S` | 1200.0 s | `scripts/queue_doctor.py:18` | when the queue doctor tells the owner of a quiet, long or old test job; only a dead or ownerless job is ended | the owner |
 | `queue_doctor OVERRUN_ALERT_S` | 1200.0 s | `scripts/queue_doctor.py:19` | when the queue doctor tells the owner of a quiet, long or old test job; only a dead or ownerless job is ended | the owner |

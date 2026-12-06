@@ -1,0 +1,4 @@
+# Poolhouse checks the card every day, once the broker grants the device to this job: `poolhouse-serve down` leaves no lease held, and
+# then, when a model is installed, a local agent task answers (skipped, with why, when none is installed or the card is busy).
+check free-card
+check agent-round-trip

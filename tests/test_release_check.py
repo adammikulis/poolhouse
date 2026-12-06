@@ -365,7 +365,7 @@ def test_a_git_bash_drive_is_spelled_as_windows_spells_it_and_the_refusal_names_
     assert native("/c/Users/a b/repo", windows=True) == "C:/Users/a b/repo" and native("/d", windows=True) == "D:/"
     assert native("/cache/x", windows=True) == "/cache/x" and native("/c/Users", windows=False) == "/c/Users"
     refused = guard(merge, "gh pr merge 12")
-    assert "gh pr merge N --merge --delete-branch --match-head-commit SHA" in refused.stderr, refused.stderr
+    assert "gh pr merge N --merge --match-head-commit SHA" in refused.stderr, refused.stderr
     assert len(refused.stderr.strip().splitlines()) == 1, refused.stderr
 
 

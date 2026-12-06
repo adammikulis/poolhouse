@@ -56,6 +56,13 @@ tests = ["tests/test_guest.py::test_the_local_address_refuses_pages_other_names_
 note = "A browser origin, another host name and a guessed token are refused on a loopback-only listener, and only the pinned certificate is spoken to."
 
 [[group]]
+match = ["spawn:schedule/code.py:*"]
+status = "covered"
+count = 2
+tests = ["tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job", "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled", "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"]
+note = "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+
+[[group]]
 match = ["egress:isolation/model_bridge.py:ModelBridge._relay", "egress:isolation/egress_proxy.py:_dial"]
 status = "covered"
 count = 2
@@ -751,6 +758,22 @@ tests = [
   "tests/test_harness_rails.py::TestHook::test_no_environment_variable_or_argument_lifts_the_policy",
 ]
 note = "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
+
+# -- the live preview of a project's web page ----------------------------------------------
+[[group]]
+match = ["route:fleet/html_preview.py:handle_starttag"]
+status = "covered"
+tests = [
+  "tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files",
+  "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+  "tests/test_html_preview.py::test_hardlinked_external_asset_is_not_returned",
+  "tests/test_html_preview.py::test_snapshot_includes_static_local_fetch_and_blocks_hidden_files",
+  "tests/test_html_preview.py::test_root_preview_does_not_expose_project_configuration",
+  "tests/test_html_preview.py::test_output_folder_is_explicit_and_confined",
+  "tests/test_html_preview.py::test_a_preview_is_bounded_in_bytes_per_file_and_in_assets",
+  "tests/test_html_preview.py::test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets",
+]
+note = "Not an HTTP route: the HTMLParser callback that reads the src, href, poster and style url() references out of a page the project's code wrote, which the scanner lists because the method is named handle_*. Every reference is resolved against the page, refused unless it is a relative web file that is not hidden or named like a secret, and read through descriptors that follow no link and take no file with a second link, so a reference to another folder, a symlink, a hard link or a device name returns no byte; the number and size of the files it names are bounded. Native Windows junctions are attacked by a test that runs only there"
 
 # -- coding harnesses on a local model -----------------------------------------------------
 [[group]]
@@ -1484,6 +1507,16 @@ count = 1
 tests = ["tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
          "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
 note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+
+[[group]]
+match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
+status = "covered"
+count = 4
+tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+         "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+         "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+         "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"]
+note = "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
 
 [[group]]
 match = ["spawn:*"]
