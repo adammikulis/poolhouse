@@ -18,6 +18,7 @@ from poolhouse.command import flag
 from poolhouse.errors import Denied
 from poolhouse.isolation.refusals import IsolationRefused
 from poolhouse.log import say, warn
+from poolhouse.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace import (
     agent_display,
     agent_filter,
@@ -32,7 +33,6 @@ from poolhouse.workspace import (
     worktree_lifecycle,
 )
 from poolhouse.workspace.cli_options import FOR_AGENT, READ
-from poolhouse.workspace.modelid import clean_harness, clean_model, safe
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import Refused, fence, refusals
 
@@ -95,7 +95,8 @@ def connect(args: argparse.Namespace, *, notification: bool = False) -> Session 
         board = notification_context.existing_board(node, Path.cwd())
         if not board:
             return None
-        return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
+        with session.only_existing():
+            return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
     node = Client(state, person=person_key.provider(state, acting=person.acting(state)))
     board = place.resolve(node, Path.cwd(), args.board)  # the first command in a repository the node does not hold yet registers it as a project
     return session.connect(token_file=args.token_file, agent=args.agent, board=board, client=node)
@@ -178,13 +179,13 @@ def whoami(args: argparse.Namespace, s: Session) -> Any:
     """Who the token says you are; --model and --harness record what you say you run on."""
     a = s.whoami(clean_model(args.model) if args.model else "", clean_harness(args.harness))
     return {"id": a.name, "parent": a.parent, "board": s.board, "model": safe(a.model) or "unknown", "model_state": a.model_state,
-            "harness": a.harness}
+            "harness": a.harness, "provisional": a.provisional}
 
 
 def agents(args: argparse.Namespace, s: Session) -> Any:
     """Every live identity with its model, harness and whether it is a main session or a subagent."""
     return [{"id": a.name, "role": "agent", "parent": a.parent, "model": safe(a.model), "model_state": a.model_state,
-             "harness": a.harness, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
+             "harness": a.harness, "provisional": a.provisional, "last_acted": a.seen_ms / 1000, "retired": a.retired, "idle": a.idle,
              **agent_display.describe(a)}
             for a in s.agents()]
 

@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from poolhouse import darwin_group, owned_windows, platform
@@ -17,6 +18,7 @@ class Run:
     def __init__(self, process: subprocess.Popen):
         self.process = process
         self._closed = False
+        self._lock = threading.RLock()
 
     @property
     def pid(self):
@@ -31,13 +33,14 @@ class Run:
         return self.poll()
 
     def poll(self) -> int | None:
-        if self._closed:
-            return self.process.returncode
-        result = (darwin_group.wait_child(self.process.pid) if sys.platform == 'darwin' else
-                  os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT))
-        if result is None:
-            return None
-        return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
+        with self._lock:
+            if self._closed:
+                return self.process.returncode
+            result = (darwin_group.wait_child(self.process.pid) if sys.platform == 'darwin' else
+                      os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT))
+            if result is None:
+                return None
+            return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
 
     def _signal(self, number: int) -> None:
         try:
@@ -55,22 +58,24 @@ class Run:
         return self.process.returncode
 
     def cancel(self) -> None:
-        if self._closed:
-            return
-        if self.poll() is None:
-            self._signal(signal.SIGTERM)
-            deadline = time.monotonic() + GRACE_S
-            while self.poll() is None and time.monotonic() < deadline:
-                time.sleep(.02)
-        self.close()
+        with self._lock:
+            if self._closed:
+                return
+            if self.poll() is None:
+                self._signal(signal.SIGTERM)
+                deadline = time.monotonic() + GRACE_S
+                while self.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.02)
+            self.close()
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self.poll()
-        self._signal(signal.SIGKILL)
-        self.process.wait()
-        self._closed = True
+        with self._lock:
+            if self._closed:
+                return
+            self.poll()
+            self._signal(signal.SIGKILL)
+            self.process.wait()
+            self._closed = True
 
 
 def start(argv, **kwargs) -> Run | owned_windows.OwnedProcess:

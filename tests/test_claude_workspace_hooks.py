@@ -239,15 +239,16 @@ def test_actual_hooks_record_claimed_metadata_and_authenticated_subagent_brief(t
     done = invoke('claude-session-start', {'model': 'claude-sonnet-4-6', 'session_id': 'native-real-1'})
     assert done.returncode == 0 and not done.stderr
     me = board_session.find('claude-code', 'native-real-1', client=workspace_node.client)
-    assert re.fullmatch(r'claude-[0-9a-f]{6}', me)
+    assert re.fullmatch(r'agent-[0-9a-f]{6}', me)
     agents = {a.name: a for a in workspace_node.session(workspace_node.adopt(me)).agents()}
     assert (agents[me].model, agents[me].model_state, agents[me].harness) == ('claude-sonnet-4-6', 'claimed', 'claude-code')
+    assert agents[me].family == 'claude'
     brief = invoke('claude-subagent-start', {'agent_type': 'Explore', 'agent_id': 'abcdef12345', 'cwd': str(repository),
                                               'session_id': 'native-real-1'})
     assert brief.returncode == 0 and not brief.stderr
     context = json.loads(brief.stdout)['hookSpecificOutput']['additionalContext']
     child = board_session.find('claude-code', 'abcdef12345', client=workspace_node.client)
-    assert re.fullmatch(r'claude-[0-9a-f]{6}', child) and child != me
+    assert re.fullmatch(r'agent-[0-9a-f]{6}', child) and child != me
     assert f'You are the subagent {child}' in context and 'runs every workspace command you type as you' in context
     assert f'spawned by {me}' in context and '--label' not in context
     assert 'Your registration and model are recorded for you' in context
@@ -255,7 +256,7 @@ def test_actual_hooks_record_claimed_metadata_and_authenticated_subagent_brief(t
     assert 'A name grants no rights' in context
     agents = {a.name: a for a in workspace_node.session(workspace_node.adopt(me)).agents()}
     assert agents[child].parent == me
-    assert (agents[child].model, agents[child].model_state) == ('claude-sonnet-4-6', 'inherited')
+    assert (agents[child].model, agents[child].model_state, agents[child].family) == ('claude-sonnet-4-6', 'inherited', 'claude')
     assert 'Acquire authenticated claims before mutation' in context
 
 

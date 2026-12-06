@@ -21,7 +21,8 @@ const FORBIDDEN: [&str; 9] = ["sender", "name", "parent", "label", "from", "auth
 fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "hello" | "status" | "shutdown" | "links" | "lineage" => &[],
-        "register" => &["model", "harness", "session"],
+        "register" => &["model", "harness", "session", "inherit_model"],
+        "register_native" => &["model", "harness", "session", "inherit_model", "codex_home", "expected_parent"],
         "register_person" => &["session", "proof"],
         "post" => &["kind", "idem", "fields"],
         "read" => &["since", "kind", "channel", "by", "limit", "inbox", "with", "thread", "digest", "mentions", "head", "files"],
@@ -57,6 +58,15 @@ fn str_of<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
 pub fn entry_json(e: &Entry) -> Value {
     json!({"id": e.id, "origin": e.origin, "seq": e.seq, "hlc": [e.hlc.0, e.hlc.1], "kind": e.kind, "sender": e.sender,
            "foreign": e.foreign, "channel": e.channel, "fields": e.fields})
+}
+
+fn native_of(p: &Map<String, Value>, inherited_by_default: bool) -> Result<Native<'_>> {
+    let inherit_model = match p.get("inherit_model") {
+        None => inherited_by_default,
+        Some(Value::Bool(flag)) => *flag,
+        _ => return Err(Error::Invalid("inherit_model is a boolean".into())),
+    };
+    Ok(Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")?, inherit_model })
 }
 
 fn read(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>) -> Result<Value> {
@@ -221,9 +231,10 @@ fn dispatch(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
         "hello" => Ok(json!({"v": API_VERSION, "node": "poolhouse-node", "version": env!("CARGO_PKG_VERSION"),
                              "pid": std::process::id(), "fingerprint": node.fingerprint(), "device": node.cert.fingerprint(),
                              "build": node.build.id, "build_seq": node.build.seq, "wire": node.build.wire})),
-        "register" => {
-            let native = Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")? };
-            node.register(board, (!token.is_empty()).then_some(token), native, peer)
+        "register" => node.register(board, (!token.is_empty()).then_some(token), native_of(p, true)?, peer),
+        "register_native" => {
+            if !token.is_empty() { return Err(Error::Denied("native registration selects no parent token".into())); }
+            node.register_native(board, native_of(p, false)?, str_of(p, "codex_home")?, str_of(p, "expected_parent")?, peer)
         }
         "register_person" => node.register_person(board, (!token.is_empty()).then_some(token), str_of(p, "session")?, str_of(p, "proof")?, peer),
         "status" => status(node, token, board),

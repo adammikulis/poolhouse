@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ctypes
+import sys
+import threading
 from ctypes import wintypes
 from typing import ClassVar
 
@@ -77,6 +79,7 @@ class OwnedProcess:
         self._handle = handle
         self._terminate_job = terminate_job
         self._close_handle = close_handle
+        self._lock = threading.RLock()
 
     @property
     def pid(self):
@@ -91,9 +94,10 @@ class OwnedProcess:
         return self.process.returncode
 
     def terminate(self):
-        if self._handle is None:
-            raise ValueError("the process job is closed")
-        self._terminate_job(self._handle)
+        with self._lock:
+            if self._handle is None:
+                raise ValueError("the process job is closed")
+            self._terminate_job(self._handle)
 
     def poll(self):
         return self.process.poll()
@@ -102,21 +106,31 @@ class OwnedProcess:
         return self.process.wait(timeout=timeout)
 
     def cancel(self):
-        if self._handle is None:
-            return
-        try:
-            self.terminate()
-            self.process.wait()
-        finally:
-            self.close()
+        with self._lock:
+            if self._handle is None:
+                return
+            completed = False
+            try:
+                self.terminate()
+                self.process.wait()
+                completed = True
+            finally:
+                failure = None if completed else sys.exception()
+                try:
+                    self.close()
+                except OSError as cleanup_error:
+                    if failure is None:
+                        raise
+                    failure.add_note(f"job close also failed: {cleanup_error}")
 
     def kill(self):
         self.terminate()
 
     def close(self):
-        if self._handle is not None:
-            handle, self._handle = self._handle, None
-            self._close_handle(handle)
+        with self._lock:
+            if self._handle is not None:
+                self._close_handle(self._handle)
+                self._handle = None
 
 
 def start(argv, **kwargs):
