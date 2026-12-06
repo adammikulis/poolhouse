@@ -135,13 +135,15 @@ def private_namespace(environment: dict[str, str], prefix: str) -> Path:
         except FileExistsError:
             pass
         else:
-            windows_private.restrict(base)
+            windows_private.restrict(base, take=True)
         windows_private.validate(base)
         base = validate_storage(base, protected)
     else:
         base = validate_storage(Path(tempfile.gettempdir()), protected)
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base)).resolve()
     directory.chmod(0o700)
+    if os.name == "nt":   # mkdtemp's mode grants the system and administrators too, and chmod changes no grant: this account alone
+        windows_private.restrict(directory, take=True)
     return directory
 
 
