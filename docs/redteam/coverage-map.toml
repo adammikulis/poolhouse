@@ -1696,7 +1696,9 @@ match = ["keystore:sentinel/member_work.py:<module>"]
 status = "covered"
 count = 1
 tests = ["tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
-         "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has"]
+         "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+         "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+         "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"]
 note = "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
 
 [[group]]
@@ -1884,3 +1886,11 @@ match = ["route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_rou
 status = "partial"
 tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
+
+[[group]]
+match = ["route:fleet/html_preview.py:handle_starttag"]
+status = "covered"
+tests = ["tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
+         "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+         "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"]
+note = "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"

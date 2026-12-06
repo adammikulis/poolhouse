@@ -1,10 +1,10 @@
 {
- "surfaces": 931,
+ "surfaces": 934,
  "by_status": {
-  "covered": 608,
+  "covered": 609,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 95,
+  "n/a": 97,
   "unmapped": 0
  },
  "by_kind": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 37,
+   "n/a": 39,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 123,
+   "covered": 124,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -4857,7 +4857,9 @@
    "status": "covered",
    "tests": [
     "tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
-    "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has"
+    "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+    "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+    "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"
    ],
    "note": "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
   },
@@ -4886,6 +4888,16 @@
     "tests/test_local_coordination.py::test_relay_connection_deadline_closes_without_waiting_for_client_data"
    ],
    "note": "Only the claimed IPv4 loopback port accepts opaque TLS, with current own resource claims, verified immutable executable custody, one active connection, bounded bytes and cancellation cleanup; no HTTP parsing or alternate destination."
+  },
+  {
+   "id": "listener:fleet/board_routes.py:BoardRoutes.route",
+   "kind": "listener",
+   "source": "fleet/board_routes.py:BoardRoutes.route",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:fleet/chat.py:stream",
@@ -5363,6 +5375,16 @@
    "status": "n/a",
    "tests": [],
    "note": "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:_preview",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:_preview",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:workspace/coding_routes.py:current_catalogue",
@@ -8532,6 +8554,20 @@
     "tests/test_fleet_workspace_routes.py"
    ],
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
+  },
+  {
+   "id": "route:fleet/html_preview.py:handle_starttag",
+   "kind": "route",
+   "source": "fleet/html_preview.py:handle_starttag",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
+    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+    "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"
+   ],
+   "note": "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",

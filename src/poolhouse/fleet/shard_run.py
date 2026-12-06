@@ -175,7 +175,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
             result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
                       "state": "failed"}
         (folder / RESULT).write_text(json.dumps(result))
-        watch.ended(log)
+        watch.ended(member_watch.tail(log))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return result

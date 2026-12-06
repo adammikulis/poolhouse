@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shlex
 import sys
 import tarfile
@@ -33,7 +34,9 @@ from poolhouse.sentinel import member_work
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.policy import Mode
 
-__all__ = ["SENDER", "Sender", "Shard", "Watch", "dispatched", "sent", "shard"]
+from . import shard_tree
+
+__all__ = ["SENDER", "Sender", "Shard", "Watch", "dispatched", "sent", "shard", "tail"]
 
 SENDER = "sender.json"
 """The file the node writes in a shard's folder to say which member sent it (`shard/host.rs`)."""
@@ -45,6 +48,7 @@ MOST_COMMANDS = 60
 MOST_FILE = 1 << 20
 MOST_READ = 32 << 20
 MOST_OUTPUT = 16 << 20
+MOST_NAME = 40
 RUN_SIGHT = frozenset({"process", "open file", "connection", "decoy file"})
 """Where a finding was seen while the work ran; every other place is what was read of what arrived."""
 LIVE = ("queued", "launching", "preparing", "running")
@@ -83,7 +87,10 @@ class Sender:
 
     @property
     def label(self) -> str:
-        return f"{member_work.redacted_line(self.name, 16) or 'unnamed'} (device {self.fingerprint[:8] or 'unknown'})"
+        """The device's name as the pool knows it and the first eight digits of its fingerprint. A device's name is no secret and is not
+        masked as one: letters, digits, spaces and common punctuation stay, control and bidirectional characters are left out."""
+        name = " ".join("".join(c for c in self.name if c.isalnum() or c in " .,'_()+@-").split())[:MOST_NAME]
+        return f"{name or 'unnamed'} (device {re.sub('[^0-9a-fA-F]', '', self.fingerprint)[:8] or 'unknown'})"
 
 
 class Watch:
@@ -107,6 +114,10 @@ class Watch:
         self._threads: list[threading.Thread] = []
         self._decoys = self._decoy_state()
 
+    def own(self, *paths: Path) -> None:
+        """More folders that are the work's own (the scratch checkout of a shard lies outside its job folder)."""
+        self.here = self.here.with_run(*paths)
+
     @property
     def on(self) -> bool:
         return self.node.mode != Mode.OFF
@@ -121,9 +132,10 @@ class Watch:
         activity.record("fleet.work", actor=self.sender.label, subject=self.work, outcome=outcome,
                         refs={"member": self.sender.fingerprint}, meta=meta)
 
-    def received(self, what: str) -> None:
-        """Record who sent this work and what it asks to run, before it runs."""
-        what = member_work.redacted_line(what)
+    def received(self, what: str, *, built_here: bool = False) -> None:
+        """Record who sent this work and what it asks to run, before it runs. ``built_here``: ``what`` was put together by this device from
+        what it had checked (a shard's tier and file names), so it is shown as it is and not masked as a sender's command is."""
+        what = escape(what, member_work.MOST_LINE) if built_here else member_work.redacted_line(what)
         self._event("work.received", {"command": what})
         self.background(lambda: self._log("received", command=what))
 
@@ -161,8 +173,11 @@ class Watch:
         """Look at code or a request's text that arrived as ``name``."""
         if not self.on:
             return
-        for category, number, found in member_work.in_text(body, self.here):
-            self._report(category, found, f"{name}:{number}")
+        found, complete = member_work.scan(body, self.here)
+        if not complete:
+            self.unread += 1
+        for category, number, line in found:
+            self._report(category, line, f"{name}:{number}")
         self._decoy(body, "tool_args", name)
 
     def argv(self, words: Sequence[str], cwd: str = "", where: str = "process") -> None:
@@ -261,17 +276,16 @@ class Watch:
         except (OSError, ValueError, KeyError):
             return set()
 
-    def ended(self, log: Path | None = None) -> None:
-        """The work is over, its output in ``log``: look at the output, say how many findings there were and how much was left unread.
+    def ended(self, output: str = "") -> None:
+        """The work is over and ``output`` is what it printed (the end of it: see `tail`): look at it, say how many findings there were and
+        how much was left unread. The output is handed over and not read from a file, which the one that ran the work may delete.
         Nothing waits for the looks beside the work that have not finished; they are counted."""
         self._stop.set()
-        _guard(self._finish, log)
+        _guard(self._finish, output)
 
-    def _finish(self, log: Path | None) -> None:
-        if self.on and log is not None and log.is_file():
-            with log.open("rb") as handle:
-                handle.seek(max(0, log.stat().st_size - MOST_OUTPUT))
-                self._decoy(handle.read(MOST_OUTPUT).decode("utf-8", "replace"), "tool_result", f"the output of {self.work}")
+    def _finish(self, output: str) -> None:
+        if self.on and output:
+            self._decoy(output[-MOST_OUTPUT:], "tool_result", f"the output of {self.work}")
         if self.on:
             for kind, decoy in sorted(self._decoy_state() - self._decoys):
                 self._report("decoy", f"decoy file {decoy}: {kind.rpartition('.')[2].replace('_', ' ')} during {self.work}",
@@ -285,6 +299,7 @@ class Watch:
     def tree(self, data: bytes, mine: Path = CHECKOUT) -> None:
         """Look at the code of a sent tree: only the lines this device's own checkout ``mine`` does not have in that file."""
         read = 0
+        shard_tree.check_inflation(data)
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             for member in archive:
                 name = PurePosixPath(member.name)
@@ -310,13 +325,18 @@ class Watch:
 class Shard:
     """The watch over one test shard. Everything it does (reading the sender, setting the watch up, reading the code that arrived,
     sampling the run) happens in threads beside the work, none of which the work waits for, and every entry is a boundary that cannot
-    raise: `start` when the run's first process exists, `ended` once its result is written."""
+    raise. The executor calls `own` with the folders it makes for the run outside the job folder, `start` with the pid of the run's first
+    process once it exists, and `ended` with the output once the result is written. `ended` may come before the watch is built: the
+    thread that builds it then ends it."""
 
-    def __init__(self, folder: Path, spec: Mapping[str, Any], data: bytes) -> None:
+    def __init__(self, folder: Path, spec: Mapping[str, Any], data: bytes, run: Sequence[Path] = ()) -> None:
         self._watch: Watch | None = None
         self._pid: int | None = None
+        self._output = ""
+        self._run_dirs = list(run)
         self._over = threading.Event()
-        _launch(threading.Thread(target=_guard, args=(self._run, folder, spec, data), name="member-watch", daemon=True))
+        self._lock = threading.Lock()
+        self.thread = _launch(threading.Thread(target=_guard, args=(self._run, folder, spec, data), name="member-watch", daemon=True))
 
     def _run(self, folder: Path, spec: Mapping[str, Any], data: bytes) -> None:
         try:
@@ -324,29 +344,60 @@ class Shard:
             sender = Sender(str(said.get("fingerprint", "")), str(said.get("device", "")))
         except (OSError, ValueError, AttributeError):
             sender = Sender()
-        watch = Watch(sender, f"test shard {str(spec['id'])[:8]}", [folder])
-        self._watch = watch
-        watch.received(f"scripts/test {spec['tier']} {' '.join(spec['files'])}".strip())
+        with self._lock:
+            known = list(self._run_dirs)
+        watch = Watch(sender, f"test shard {str(spec['id'])[:8]}", [folder, *known])
+        with self._lock:
+            watch.own(*self._run_dirs[len(known):])
+            self._watch = watch
+            over, output = self._over.is_set(), self._output
+        watch.received(f"scripts/test {spec['tier']} {' '.join(spec['files'])}".strip(), built_here=True)
+        if over:
+            _guard(watch.tree, data)
+            watch.ended(output)
+            return
         watch.background(watch.tree, data)
         while self._pid is None and not self._over.wait(0.02):
             pass
         if self._pid is not None and watch.on:
             watch.follow(lambda: self._pid)
 
+    def own(self, *paths: Path) -> None:
+        """More folders that are the run's own."""
+        with self._lock:
+            self._run_dirs.extend(paths)
+            watch = self._watch
+        if watch:
+            watch.own(*paths)
+
     def start(self, pid: int) -> None:
         """The run's first process started."""
         self._pid = pid
 
-    def ended(self, log: Path | None = None) -> None:
-        """The run is over and its result written; ``log`` is its output, which is read now and not later."""
-        self._over.set()
-        if watch := self._watch:
-            watch.ended(log)
+    def ended(self, output: str = "") -> None:
+        """The run is over and its result written; ``output`` is what it printed (`tail`), handed over now so that nothing is read later."""
+        with self._lock:
+            self._output = output
+            self._over.set()
+            watch = self._watch
+        if watch:
+            watch.ended(output)
 
 
-def shard(folder: Path, spec: Mapping[str, Any], data: bytes) -> Shard:
-    """Watch the test shard in ``folder`` (its checked ``spec``, its tree ``data``). The shard runs whatever happens to the watch."""
-    return Shard(folder, spec, data)
+def tail(log: Path) -> str:
+    """The last MOST_OUTPUT bytes of the output file ``log`` as text, or nothing when it cannot be read. The one that ran the work reads
+    it before the file is deleted and hands the text to `Watch.ended` or `Shard.ended`."""
+    def read() -> str:
+        with log.open("rb") as handle:
+            handle.seek(max(0, log.stat().st_size - MOST_OUTPUT))
+            return handle.read(MOST_OUTPUT).decode("utf-8", "replace")
+    return _guard(read, default="")
+
+
+def shard(folder: Path, spec: Mapping[str, Any], data: bytes, run: Sequence[Path] = ()) -> Shard:
+    """Watch the test shard in ``folder`` (its checked ``spec``, its tree ``data``); ``run`` are folders of the run outside ``folder``.
+    The shard runs whatever happens to the watch."""
+    return Shard(folder, spec, data, run)
 
 
 def _job(roster: Any, fingerprint: str, runner: Any, job: Any, details: Any) -> None:
@@ -363,7 +414,7 @@ def _job(roster: Any, fingerprint: str, runner: Any, job: Any, details: Any) -> 
     if runner is None:
         return
     watch.follow(lambda: job.pid if job.state == "running" else None, lambda: job.state in LIVE)
-    watch.ended(Path(runner.log_path(ident)))
+    watch.ended(tail(Path(runner.log_path(ident))))
 
 
 def dispatched(roster: Any, fingerprint: str, runner: Any, job: Any, details: Any = "") -> threading.Thread | None:

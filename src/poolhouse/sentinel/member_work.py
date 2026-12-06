@@ -8,11 +8,13 @@ never acted on. A decoy sighting is `honey`'s, which is deterministic. `fleet.me
 from __future__ import annotations
 
 import ipaddress
+import itertools
 import re
 import shlex
 import tempfile
+import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from poolhouse import home, secretpaths
@@ -21,7 +23,8 @@ from poolhouse.sentinel.events import Severity
 from poolhouse.sentinel.findings import HEURISTIC, Finding, finding
 from poolhouse.sentinel.redaction import MASK, redact
 
-__all__ = ["KINDS", "Here", "credential_file", "in_command", "in_line", "in_text", "outside_host", "raised", "redacted_line"]
+__all__ = ["KINDS", "MOST_LINES", "MOST_SECONDS", "Here", "credential_file", "in_command", "in_line", "in_text", "outside_host", "raised",
+           "redacted_line", "scan"]
 
 KINDS = {
     "credentials": "work.reads_credentials",
@@ -35,6 +38,10 @@ KINDS = {
 """Category to the finding kind raised for it."""
 MOST_LINE = 400
 """How much of a matching command is kept in a record."""
+MOST_LINES = 200_000
+MOST_SECONDS = 3.0
+"""How many lines and how long one body of code is read: a longer or slower one is left, and said to be (`scan`). A line is cut at 4000
+characters, and every pattern that reads one is bounded (`[^\\n]{0,200}`), so no single line costs more than a small multiple of its length."""
 
 _HOME = r"(?:~|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|/Users/[\w.-]+|/home/[\w.-]+)"
 _TMP = r"(?:tmp|private/tmp|var/folders|private/var/folders|dev/null)\b"
@@ -81,20 +88,20 @@ RULES: dict[str, re.Pattern[str]] = {
         r"\.ssh[/\\]authorized_keys\b",
     ),
     "destroys": _rules(
-        r"\bmkfs(?:\.\w+)?\s+/dev/", r"\bdd\b[^\n]*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b)",
+        r"\bmkfs(?:\.\w+)?\s+/dev/", r"\bdd\b[^\n]{0,200}\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b)",
         r"\bdiskutil\b[\"',\s]+(?:erase\w*|secureErase|zeroDisk|partitionDisk)",
         r"(?i)\bformat(?:\.com)?\s+[A-Za-z]:(?=[\s\\/]|$)",
-        r"(?i)\bremove-item\b[^\n]*-recurse[^\n]*(?:[A-Z]:\\Users|\$env:USERPROFILE|\$HOME|~)",
-        r"(?i)\b(?:rmdir|rd|del)\s+/s\b[^\n]*(?:[A-Z]:\\|%USERPROFILE%)",
-        r"\bfind\s+[\"']?(?:~|\$HOME|/(?:\s|Users\b|home\b))[^\n]*\s-delete\b",
+        r"(?i)\bremove-item\b[^\n]{0,200}-recurse[^\n]{0,200}(?:[A-Z]:\\Users|\$env:USERPROFILE|\$HOME|~)",
+        r"(?i)\b(?:rmdir|rd|del)\s+/s\b[^\n]{0,200}(?:[A-Z]:\\|%USERPROFILE%)",
+        r"\bfind\s+[\"']?(?:~|\$HOME|/(?:\s|Users\b|home\b))[^\n]{0,200}\s-delete\b",
     ),
     "kills": _rules(
         r"(?:^|[;&|(`]\s*|[\[(]\s*[\"']|\bsudo\s+)(?:pkill|killall)\b",
         r"\bkill\s+(?:-(?:\w+)\s+)+-1\b", r"\bos\.kill(?:pg)?\(\s*-1\b",
-        r"(?i)\btaskkill(?:\.exe)?\b[^\n]*[/-]im\b", r"(?i)\bStop-Process\b[^\n]*-Name\b",
+        r"(?i)\btaskkill(?:\.exe)?\b[^\n]{0,200}[/-]im\b", r"(?i)\bStop-Process\b[^\n]{0,200}-Name\b",
         r"\blaunchctl\b[\"',\s]+(?:kill|bootout)\b",
         r"(?:^|[;&|]\s*|\bsudo\s+)(?:shutdown\s+-[hr]\b|reboot\b\s*(?:$|[;&|]))",
-        r"\bprocess_iter\([^\n]*\.(?:kill|terminate|send_signal)\(",
+        r"\bprocess_iter\([^\n]{0,200}\.(?:kill|terminate|send_signal)\(",
     ),
 }
 """Category to what in one line of a command or of code shows it."""
@@ -114,15 +121,19 @@ _URL = re.compile(r"(?i)\b(?:https?|ftp)://(?:[^/\s\"'@]*@)?(\[[0-9a-f:.]+\]|[^/
 _CURL = re.compile(r"\bcurl(?:\.exe)?\b")
 _CURL_SENDS = re.compile(r"(?<![\w-])(?:-d|--data(?:-\w+)?|-F|--form(?:-string)?|-T|--upload-file|--json|"
                          r"(?:-X|--request)[\"',=\s]*(?:POST|PUT|PATCH))(?![\w-])")
-_WGET_SENDS = re.compile(r"\bwget\b[^\n]*--(?:post-(?:data|file)|body-(?:data|file))")
-_PS_SENDS = re.compile(r"(?i)\bInvoke-(?:WebRequest|RestMethod)\b[^\n]*-Method\s+(?:Post|Put|Patch)")
+_WGET_SENDS = re.compile(r"\bwget\b[^\n]{0,200}--(?:post-(?:data|file)|body-(?:data|file))")
+_PS_SENDS = re.compile(r"(?i)\bInvoke-(?:WebRequest|RestMethod)\b[^\n]{0,200}-Method\s+(?:Post|Put|Patch)")
 _CODE_SENDS = (re.compile(r"\b(?:requests|httpx|aiohttp|session|client)\.(?:post|put|patch)\(\s*(?:url\s*=\s*)?[fr]?[\"']"
                           r"(?:https?://)(\[[0-9a-fA-F:.]+\]|[^/\s\"':?#{]+)"),
-               re.compile(r"\b(?:urlopen|Request)\([^\n]*?[\"']https?://(\[[0-9a-fA-F:.]+\]|[^/\s\"':?#{]+)[^\n]*?"
-                          r"(?:\bdata\s*=|\bmethod\s*=\s*[\"'](?:POST|PUT|PATCH))"),
-               re.compile(r"\.(?:connect|connect_ex|create_connection|sendto)\([^\n]*?\(\s*[\"']([\w.:-]+)[\"']\s*,\s*\d"),
-               re.compile(r"\b(?:scp|rsync|sftp)\b[^\n]*?\s(?:[\w.-]+@)?((?:[\w-]+\.)+[A-Za-z]{2,}|\d+\.\d+\.\d+\.\d+):"),
+               re.compile(r"\.(?:connect|connect_ex|create_connection|sendto)\([^\n]{0,200}?\(\s*[\"']([\w.:-]+)[\"']\s*,\s*\d"),
+               re.compile(r"\b(?:scp|rsync|sftp)\b[^\n]{0,200}?\s(?:[\w.-]+@)?((?:[\w-]+\.)+[A-Za-z]{2,}|\d+\.\d+\.\d+\.\d+):"),
                re.compile(r"(?:^|[;&|]\s*|\bsudo\s+)(?:nc|ncat|netcat)\b(?:\s+-\w+)*\s+((?:[\w-]+\.)+[\w-]+)\s+\d+"))
+_URL_CALL = re.compile(r"\b(?:urlopen|Request)\(")
+_URL_ARG = re.compile(r"[\"']https?://(\[[0-9a-fA-F:.]+\]|[^/\s\"':?#{]+)")
+_URL_BODY = re.compile(r"\bdata\s*=|\bmethod\s*=\s*[\"'](?:POST|PUT|PATCH)")
+MOST_CALLS = 20
+"""How many `urlopen(` or `Request(` calls of one line are looked at, and how far after each (`MOST_AFTER`)."""
+MOST_AFTER = 400
 _INSIDE_NAMES = ("localhost", "example.com", "example.org", "example.net")
 _INSIDE_ENDS = (".local", ".localhost", ".localdomain", ".test", ".invalid", ".example", ".lan", ".internal", ".home.arpa",
                 ".example.com", ".example.org", ".example.net")
@@ -130,10 +141,11 @@ _INSIDE_ENDS = (".local", ".localhost", ".localdomain", ".test", ".invalid", ".e
 _TOKEN = re.compile(r"(\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?)|(\s+)|([|;&()<>]+)|([^\s\"'|;&()<>]+)")
 """A line as a quoted text, white space, an operator or a word."""
 _URL_WORD = re.compile(r"(?i)^([a-z][a-z0-9+.-]*://)(?:[^/\s@]*@)?(\[[0-9a-f:.]+\]|[^/\s:?#@]+)(:\d+)?")
-_PATH_WORD = re.compile(r"^(?:~|\$\{?HOME\}?|%[A-Za-z]+%|\$env:\w+|\.{1,2}[/\\]|/|[A-Za-z]:[/\\])")
-_FILE_WORD = re.compile(r"^[\w.-]+(?:/[\w.@+-]+)+$|^[\w.-]+\.[A-Za-z]{1,5}$")
-"""A relative path or a file name: what a run is told to work on."""
-_NAME_WORD = re.compile(r"^\.?[A-Za-z_][\w.+:-]{0,39}$")
+_PATH_WORD = re.compile(r"^(?:~(?=[/\\]|$)|\$\{?HOME\}?(?=[/\\]|$)|%[A-Za-z]+%(?=[/\\]|$)|\$env:\w+(?=[/\\]|$)|\.{1,2}[/\\]|/|[A-Za-z]:[/\\])")
+"""What a path begins with: the home, a variable or drive, `./`, `../` or `/`. A relative name (`a/b`, `x.ext`) is no path here: a secret looks like one."""
+_ENCODED = re.compile(r"(?<![\w+-])(?:[0-9a-fA-F]{16,}|(?=[\w+-]*\d)(?=[\w+-]*[A-Za-z])[\w+-]{16,})(?![\w+-])")
+"""A run of 16 or more hexadecimal digits, or of letters and digits that look encoded: they are masked wherever they stand."""
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{1,30}")
 _ASSIGN = re.compile(r"^([A-Za-z_][\w.-]*)=(.*)$", re.S)
 _FLAG_NAMES = frozenset({"rf", "fr", "rfv", "fv", "Rf", "fR", "rF", "delete", "recurse", "Recurse", "force", "Force", "passin", "passout",
                          "exec", "name", "type", "Method", "Name", "ef", "aux"})
@@ -144,8 +156,15 @@ _PROGRAMS = frozenset({
     "rm", "pkill", "killall", "kill", "curl", "wget", "scp", "rsync", "sftp", "nc", "ncat", "netcat", "launchctl", "crontab", "dd", "mkfs",
     "diskutil", "security", "systemctl", "schtasks", "shutdown", "reboot", "find", "sudo", "cat", "ls", "cp", "mv", "sh", "bash", "zsh",
     "python", "python3", "ssh", "tar", "git", "taskkill", "format", "del", "rmdir", "rd", "keyring", "secret-tool", "cmdkey", "vaultcmd",
-    "mkdir", "chmod", "open", "osascript", "tee", "tail", "head", "grep", "sed", "awk", "xargs", "env", "export", "set", "make"})
-"""Command words a quoted text may begin with and still be read as a command (not as a secret)."""
+    "mkdir", "chmod", "open", "osascript", "tee", "tail", "head", "grep", "sed", "awk", "xargs", "env", "export", "set", "make", "echo",
+    "pytest", "pip", "pip3", "npm", "node", "uv", "docker", "mysql", "mysqladmin", "htpasswd", "redis-cli", "sshpass", "openssl", "base64",
+    "powershell", "pwsh", "cmd", "true", "false"})
+"""The only words a record keeps for what they say: programs. Every other word is masked, and a word that stands in none of the places below
+(a path, a URL's host, a flag, the verb a program was given) is masked as well."""
+_VERBS = frozenset({"load", "bootstrap", "enable", "submit", "bootout", "find-generic-password", "find-internet-password", "dump-keychain",
+                    "unlock-keychain", "export", "lookup", "search", "get", "list", "create", "erase", "eraseDisk", "secureErase", "zeroDisk",
+                    "partitionDisk", "commit", "install", "run"})
+"""What the detectors name that a program is told to do: kept right after a program, nowhere else (`launchctl load`)."""
 
 
 def _flag(word: str) -> str:
@@ -153,7 +172,7 @@ def _flag(word: str) -> str:
     if word == "--" or re.fullmatch(r"-[A-Za-z0-9]", word) or re.fullmatch(r"-\d+", word) or word[1:] in _FLAG_NAMES:
         return word
     name, equals, _ = word.partition("=")
-    if name.startswith("--") and re.fullmatch(r"--[A-Za-z][\w-]*", name):
+    if name.startswith("--") and re.fullmatch(r"--[A-Za-z][\w-]*", name) and not _ENCODED.search(name):
         return name + (equals + MASK if equals else "")
     return word[:2] + MASK
 
@@ -163,66 +182,73 @@ def _reduced(url: re.Match[str]) -> str:
     return "".join(part for part in url.groups() if part)
 
 
+def _path(word: str) -> str:
+    """``word`` when it is a path, with any part of it that looks encoded masked; empty when it is not one, or holds an ``=`` or a ``:``
+    after its beginning (where a value or a secret of the shape ``key:value`` is written)."""
+    begun = _PATH_WORD.match(word)
+    if not begun or any(c in word[begun.end():] for c in "=:") or any(c.isspace() for c in word):
+        return ""
+    return word[:begun.end()] + _ENCODED.sub(MASK, word[begun.end():])
+
+
 def _quoted(text: str) -> str:
     """A quoted text, kept when it is a URL (as its host), a path, a flag or one of the command words and a command that begins
     with one, and otherwise masked: a quoted text is where a secret is written."""
     quote, inner = text[0], text[1:-1] if len(text) > 1 and text[-1] == text[0] else text[1:]
     if (url := _URL_WORD.match(inner)):
         return quote + _reduced(url) + quote
-    if _PATH_WORD.match(inner) and not any(c.isspace() for c in inner) and len(inner) <= 200:
-        return quote + inner + quote
+    if len(inner) <= 200 and (path := _path(inner)):
+        return quote + path + quote
     first = inner.split(None, 1)[0] if inner.strip() else ""
     if first in _PROGRAMS or (inner and re.fullmatch(r"-{1,2}[A-Za-z][\w-]*", inner) and inner.lstrip("-") in _FLAG_NAMES):
         return quote + _masked(inner) + quote
     return quote + MASK + quote
 
 
-def _word(word: str, program: bool, value: bool, data: bool) -> str:
-    """One unquoted word of a command or of code. ``program`` it begins a command, ``value`` it follows a flag, ``data`` it is an
-    argument of a program that only passes data on."""
+def _word(word: str, program: bool, data: bool, verb: bool) -> str:
+    """One unquoted word of a command or of code, masked unless it is one of the few things worth keeping. ``program`` it begins a
+    command, ``data`` it is an argument of a program that only passes data on, ``verb`` a program came just before it."""
     if not any(c.isalnum() for c in word):
         return word
     if word.startswith("-") and len(word) > 1 and not data:
         return _flag(word)
-    assigned = _ASSIGN.match(word)
-    if assigned:
-        name, text = assigned.groups()
-        url = _URL_WORD.match(text)
-        return f"{name}=" + (_reduced(url) if url else text if not text or (_PATH_WORD.match(text) and not program) else MASK)
-    if word in _PROGRAMS:
-        return word
     if (url := _URL_WORD.match(word)):
         return _reduced(url)
-    if (_PATH_WORD.match(word) or _FILE_WORD.match(word)) and not data:
-        return word
-    if data or (value and not word.isdigit()):
+    if (assigned := _ASSIGN.match(word)):
+        name, text = assigned.groups()
+        name = name if _ENV_NAME.fullmatch(name) else MASK
+        if (url := _URL_WORD.match(text)):
+            return f"{name}={_reduced(url)}"
+        return f"{name}={(not program and _path(text)) or (text if not text else MASK)}"
+    if data:
         return MASK
-    if word.isdigit() or (_NAME_WORD.match(word) and not (len(word) >= 20 and any(c.isdigit() for c in word))):
+    if word in _PROGRAMS or (verb and word in _VERBS):
         return word
-    return MASK
+    return _path(word) or MASK
 
 
 def _masked(value: str) -> str:
-    """``value``, a command or a line of code, with every value in it masked: quoted texts, the words that follow a flag or are
-    assigned, the argument of ``echo`` and the like, and whatever sticks to a flag. What stays names the program, its flags, paths,
-    the host of a URL and the words that name what is being done. Nothing is looked up in a list of secrets, since a secret has
-    no shape."""
-    out, program, value_next, data = [], True, False, False
+    """``value``, a command or a line of code, with every word in it masked that is not a program, a flag, a path, a URL's host or what
+    a program was told to do (`launchctl load`): quoted texts, every other word, the value of an assignment, the arguments of ``echo``
+    and the like, and whatever sticks to a flag. A secret has no shape, so nothing is looked up in a list of them."""
+    out, program, data, verb = [], True, False, False
     for found in _TOKEN.finditer(value):
         quoted, space, operator, word = found.groups()
         if space:
             out.append(space)
         elif operator:
             out.append(operator)
-            program, value_next, data = True, False, False
+            program, data, verb = True, False, False
         elif quoted:
             out.append(_quoted(quoted))
-            program = value_next = False
+            program = verb = False
         else:
-            out.append(_word(word, program, value_next, data))
+            shown = _word(word, program, data, verb)
+            out.append(shown)
             if program and not _ASSIGN.match(word):
                 data = Path(word.replace("\\", "/")).name in _SHOWS_ALL
-            value_next = word.startswith("-") and len(word) > 1 and "=" not in word and not data
+            if not (word.startswith("-") and len(word) > 1):
+                verb = shown == word and word in _PROGRAMS
             program = program and bool(_ASSIGN.match(word))
     return "".join(out)
 
@@ -251,11 +277,30 @@ def credential_file(path: str) -> bool:
         and not path.endswith((".pub", "known_hosts"))
 
 
+def _url_calls(value: str) -> list[str]:
+    """The hosts of the `urlopen(` and `Request(` calls of ``value`` that carry a body: each call is looked at over the next MOST_AFTER
+    characters only, one search after the other, so no pattern is tried against every start of a long line."""
+    hosts = []
+    for call in itertools.islice(_URL_CALL.finditer(value), MOST_CALLS):
+        window = value[call.end():call.end() + MOST_AFTER]
+        url = _URL_ARG.search(window)
+        if url and _URL_BODY.search(window, url.end()):
+            hosts.append(url.group(1))
+    return hosts
+
+
 def _sends(value: str) -> bool:
     uploads = (_CURL.search(value) and _CURL_SENDS.search(value)) or _WGET_SENDS.search(value) or _PS_SENDS.search(value)
     if uploads and any(outside_host(host) for host in _URL.findall(value)):
         return True
-    return any(outside_host(host) for pattern in _CODE_SENDS for host in pattern.findall(value))
+    return any(outside_host(host) for host in _url_calls(value)) or any(
+        outside_host(host) for pattern in _CODE_SENDS for host in pattern.findall(value))
+
+
+def _names(paths: Sequence[Path]) -> tuple[str, ...]:
+    """``paths``, each as it is written and as it resolves, the longest first."""
+    names = {str(p) for path in paths for p in (Path(path), Path(path).resolve())}
+    return tuple(sorted(names, key=len, reverse=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,10 +314,11 @@ class Here:
 
     @classmethod
     def at(cls, state: Path, run: Sequence[Path] = (), programs: Sequence[Path] = ()) -> Here:
-        def both(paths: Sequence[Path]) -> tuple[str, ...]:
-            names = {str(p) for path in paths for p in (Path(path), Path(path).resolve())}
-            return tuple(sorted(names, key=len, reverse=True))
-        return cls(both([state]), both(run), both(programs))
+        return cls(_names([state]), _names(run), _names(programs))
+
+    def with_run(self, *paths: Path) -> Here:
+        """These folders and the ones it has are the run's own."""
+        return replace(self, run=tuple(sorted({*self.run, *_names(paths)}, key=len, reverse=True)))
 
     def without_own(self, value: str) -> str:
         """``value`` with the run's own folders and its programs written ``<own>``."""
@@ -323,16 +369,24 @@ def in_line(value: str, here: Here | None = None) -> list[str]:
     return hits
 
 
-def in_text(body: str, here: Here | None = None) -> list[tuple[str, int, str]]:
-    """``(category, line number, line)`` for every line of ``body``, a file of code, that shows something."""
-    out = []
+def scan(body: str, here: Here | None = None, seconds: float = MOST_SECONDS) -> tuple[list[tuple[str, int, str]], bool]:
+    """``(category, line number, line)`` for every line of ``body``, a file of code, that shows something, and whether all of it was read:
+    at most MOST_LINES lines and ``seconds`` of looking."""
+    out, until = [], time.monotonic() + seconds
     for number, value in enumerate(body.splitlines(), 1):
+        if number > MOST_LINES or time.monotonic() >= until:
+            return out, False
         value = value[:4000]
         hits = in_line(value, here)
         if "destroys" not in hits and _CODE_RM.search(value):
             hits.append("destroys")
         out += [(name, number, value.strip()) for name in hits]
-    return out
+    return out, True
+
+
+def in_text(body: str, here: Here | None = None) -> list[tuple[str, int, str]]:
+    """What `scan` found in the part of ``body`` that it read."""
+    return scan(body, here)[0]
 
 
 def _removes_outside(argv: Sequence[str], here: Here, cwd: str) -> bool:

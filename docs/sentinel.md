@@ -111,10 +111,18 @@ nothing waits for a look that has not finished: it is counted as `unfinished` in
 
 What is recorded: who sent it and what it asked to run (`work.received` here, `fleet.work` in the activity log), each command
 line seen running (activity log, up to 60 for a piece of work), and how it ended (`work.ended`, with the number of findings and
-of files too large to read). No command or line of code is stored as it was sent: a record keeps the program, its flags, paths, the
-host of a URL and the words that say what is done, and masks every other value (quoted texts, what follows a flag or an
-assignment, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`). It does not look values up in a list of
-secrets, since a secret has no shape. File names a sender chose are written with control and bidirectional characters visible.
+of files too large to read). No command or line of code is stored as it was sent, and a word is masked unless it is one of the few that are kept: a program from
+a short list of names (`curl`, `rm`, `launchctl`, `git` and the like), what the detectors name that a program is told to do right after
+it (`launchctl load`), a flag, a path that begins with the home, `/`, `./`, `../` or a drive, and the scheme and host of a URL. Everything
+else is `<redacted>`: quoted texts, the value of an assignment (and a name that is not an upper-case variable name), what follows a
+flag, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`, any other word (a relative name such as
+`a/b` or `x.ext` included, since a secret looks like one), numbers, and any run of 16 or more hexadecimal digits or encoded-looking
+characters, in a path as well. It does not look values up in a list of secrets, since a secret has no shape; what it loses is the
+detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`scripts/test` with the tier and
+file names this device checked) is shown as it is. A device's name is shown as the pool knows it, with control and bidirectional characters
+taken out, and the first eight digits of its fingerprint. File names a sender chose are written with control and bidirectional
+characters visible. The code that arrived is read within a budget of lines and of time (`MOST_LINES`, `MOST_SECONDS`), every pattern
+that reads a line is bounded, and an archive that inflates past what a shard may carry is not read; what was left unread is counted.
 At most five findings of a kind are raised from the code that arrived and five more from what the run did.
 
 The `fleet.work` activity records need this process to use the keystore. A shard's executor that was started from a source
