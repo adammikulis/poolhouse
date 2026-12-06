@@ -433,15 +433,15 @@ impl Net {
     fn adopt(&self, c: &PeerClient, reply: &Value, addr: SocketAddr) -> Result<()> {
         let read = |key: &str| -> Result<Vec<crate::gov::act::Act>> { serde_json::from_value(reply[key].clone()).map_err(|_| Error::Invalid(format!("{key} is a list of acts"))) };
         let found: crate::gov::act::Act = serde_json::from_value(reply["found"].clone()).map_err(|_| Error::Invalid("found is an act".into()))?;
-        let (settled, delegates, rest) = (read("settled")?, read("delegates")?, read("acts")?);
+        let (settled, admission_signers, rest) = (read("settled")?, read("admission_signers")?, read("acts")?);
         let mut node = tracked_node(&self.node, Source::Network)?;
         if reply["pool"].as_str() != Some(found.pool.as_str()) {
             return Err(Error::Denied("the pool the device named is not the pool its founding act makes".into()));
         }
         if node.members.gov().is_some_and(|g| g.id == found.pool) {
-            node.gov_ingest_many(delegates.into_iter().chain(rest).collect(), false)?;
+            node.gov_ingest_many(admission_signers.into_iter().chain(rest).collect(), false)?;
         } else {
-            node.adopt_governed(found, settled, delegates, rest)?;
+            node.adopt_governed(found, settled, admission_signers, rest)?;
         }
         node.facts.set_addr(&c.fingerprint, &addr.to_string())?;
         node.facts.peer(&c.fingerprint).last_seen_ms = wall_ms();
@@ -894,10 +894,28 @@ impl Net {
             node.gov_tick()?;
             let ticket=text("ticket");
             if ticket.is_empty() {
-                if c.method=="add_device" && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
+                let founding_signer = node.members.gov().is_some_and(|g| {
+                    let charter = &g.state().chain.latest().charter;
+                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der) && g.state().roster.admission_signers.contains_key(&node.cert.fingerprint())
+                }) && node.can_admit(false).is_ok();
+                if c.method=="add_device" && !founding_signer && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
                     return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
                 }
-                authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                if c.method == "add_device" && founding_signer {
+                    let holder = node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+                    if crate::lineage::ENFORCED && !node.tokens.lineage_of(&c.token).is_some_and(|bound| crate::lineage::shares(bound, &peer.lineage())) {
+                        return Err(Error::Denied("the session token is not bound to this process lineage".into()));
+                    }
+                    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+                        return Err(Error::Denied("a live session is needed".into()));
+                    }
+                    if !crate::presence::main_session(&mut node, &holder) {
+                        return Err(Error::say("denied", "Only a main session opens a window for another device without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
+                    }
+                    node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
+                } else {
+                    authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
+                }
             } else {
                 // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
                 // very operation, which the node checks against the call it received.

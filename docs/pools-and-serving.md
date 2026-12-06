@@ -595,13 +595,23 @@ heard of the removal still syncs with it, and it used to take the entries the re
 ### 1.17 The agent's founding path, as built (2026-10-11), and what remains
 
 `ph.pool.found(name, policy)` and `poolhouse-workspace pool found [NAME] [--policy open|secure]` (`src/poolhouse/board/founding.py`) are the Python
-client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`. The agent drafts the charter on the node, the person's key signs
+client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`. A draft is open to the live session of a vouched pool member, and only the
+device's own session gets a card or a key the node makes for this computer: an agent's draft carries `card: null` and a `{"computer": true}` key is refused to it.
+The agent drafts the charter on the node, the person's key signs
 the acceptance and the first `admit` of this device outside the node, and the node takes them back; the node holds no key and the agent signs
 nothing. Order of what it asks of the person: (1) a linked phone is asked for the `pool_create` grant on its card (one tap; the card's number is
 told to the agent for its person); (2) with no phone, the first key goes in after the person says yes to the node's own question (the operating
 system's prompt on the real home), and that key signs the grant. A device already in a founded pool answers "This device is already in the pool
 X" and changes nothing. Every refusal is a `Refusal` (an `ph.Denied`): one sentence of at most 160 characters, what is needed, where the person
 taps and what the agent does next. The node writes the `pool_created` event to the pool board's audit.
+
+**An agent founds a pool of its own session.** `ph.pool.found` in an agent's process and `poolhouse-workspace pool found` call `pool_create` with the agent's own
+token; the node makes this device the pool's admission signer (charter `device_founder`), asks nobody, and makes no key for a person. The agent then opens join
+windows with `add_device` (the node checks that the caller is a live main session registered from the process tree it runs in, never a subagent or task worker, and writes `admission_window` to the audit), and the devices that join are admitted by
+the signer. The agent signs no governance act: until the local person claims ownership (`ph.pool.claim_owner`, with a key held in the OS keystore for this pool)
+the pool has no admin key and `pool_status` says `owner_claim`. A stranger admitted by an `open` pool gets none of this, and an agent's `op_draft`, `pool_draft`
+and `pool_draft_found` carry no card for a person's yes and refuse a key asked for with `computer`. A person's own process (the app's page, a terminal of theirs) still founds
+with a key this computer makes and holds.
 
 **What remains, exactly.** A pool needs a strong admin key (1.3). The node takes a charter whose admin key is a phone's P-256 key (`alg: p256`,
 signatures in strict DER with `s` in the lower half of the group, an acceptance that names the charter it follows) and derives the key as strong when a

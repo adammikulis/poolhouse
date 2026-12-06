@@ -19,12 +19,32 @@ import psutil
 
 from poolhouse import errors, hub, node_join, node_launch, node_pool
 from poolhouse.api import _node
-from poolhouse.board import founding
+from poolhouse.board import computer_key, founding, person_key
 from poolhouse.board.client import Client, NodeError
 from poolhouse.fleet.onboard.lan import primary_ip
+from poolhouse.fleet.onboard.signing import KeyStoreError
 
-__all__ = ["Capacity", "Founding", "Member", "Nearby", "Pool", "Refusal", "add_device", "capacity", "found", "join", "leave", "listen",
-           "members", "policy", "remove", "renew", "share", "status"]
+__all__ = [
+    "Capacity",
+    "Founding",
+    "Member",
+    "Nearby",
+    "Pool",
+    "Refusal",
+    "add_device",
+    "capacity",
+    "claim_owner",
+    "found",
+    "join",
+    "leave",
+    "listen",
+    "members",
+    "policy",
+    "remove",
+    "renew",
+    "share",
+    "status",
+]
 Refusal = founding.Refusal
 """A call that could not go on: ``str`` is one sentence to pass on; ``needs`` (`approval`, `device`, `time`, `none`), ``where`` (what is missing,
 and where) and ``then`` (`wait`, `retry`, `ask-owner`, `stop`) say what happens next. A subclass of `ph.Denied`."""
@@ -99,6 +119,8 @@ class Pool:
     """This device's fingerprint words, to compare with what a device that wants to join shows."""
     nearby: tuple[Nearby, ...] = ()
     """The pools heard on the network while this device is in none; joining one is `join` with its fingerprint."""
+    owner_claim: str = ""
+    """``anchored`` or ``unanchored`` while the pool an agent founded awaits its person's claim (`claim_owner`); empty when nothing is awaited."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +178,7 @@ def status() -> Pool:
                 str(raw.get("listen") or ""), bool(raw.get("join_code_open")),
                 tuple(_member(m) for m in raw.get("members", [])), "governed" if gov.get("mode") == "governed" else "unfounded",
                 str(gov.get("name") or ""), _missing(gov), _words(str(raw["fingerprint"])),
-                tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])))
+                tuple(Nearby(str(n["words"]), str(n["fingerprint"]), str(n["pool"]), str(n["host"]), int(n["port"])) for n in raw.get("nearby", [])), str(gov.get("owner_claim") or ""))
 
 
 def _words(fingerprint: str) -> str:
@@ -299,17 +321,18 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
 
 
 def found(name: str | None = None, policy: str = "secure", *, admin: founding.Admin | None = None) -> Founding:
-    """Make this device's pool, governed by the person's key: the one step that turns a pool of one into a pool others can join.
+    """Make this device's pool: the one step that turns a pool of one into a pool others can join.
 
     ``policy`` is ``secure`` (devices join with a code, the default) or ``open`` (a device on this network can join without a code, and is
-    shared no board until `share`). Nobody is asked
-    and nothing waits: this computer makes its own key for the pool and signs the charter with it (``admin`` names another key, another computer's, that
-    signs instead). A device that is in a founded pool says so and changes nothing. Raises `Refusal` (an `ph.Denied`) whose message is one
+    shared no board until `share`). Nobody is asked and nothing waits. Called by an agent, its own session founds the pool and this device
+    becomes its admission signer: no key is made for a person, and the local person claims ownership later (`claim_owner`). Called by the
+    person's own process (the app, a terminal of theirs), this computer makes its own key for the pool and signs the charter with it. ``admin``
+    names another key, another computer's, that signs instead. A device that is in a founded pool says so and changes nothing. Raises `Refusal` (an `ph.Denied`) whose message is one
     sentence an agent passes on, with ``needs``, ``where`` and ``then`` for what to do next.
     """
     state = node_launch.default_state()
     node_launch.ensure_node(state)
-    made = founding.found_here(Client(state), name, policy, admin=admin)
+    made = founding.found_here(Client(state), name, policy, admin=admin, person=_node.person_session())
     return Founding(status(), made.already, made.say())
 
 
@@ -349,9 +372,9 @@ def share(device: str, shared: bool = True, *, board: str = "") -> Member:
 
 
 def renew() -> Member:
-    """Give this device another 30 days of admitting devices without asking (the delegate a pool starts with): a change to who governs the pool, so
-    this computer's key signs it at once and it takes effect after the pool's wait. Until then a window is still opened with a ticket (`add_device`).
-    Raises `Refusal`."""
+    """Give this device another 30 days as the admission signer of a pool a person founded: a change to who governs the pool, so this computer's key
+    signs it at once and it takes effect after the pool's wait. Until then a window is still opened with a ticket (`add_device`). The signer of a pool
+    an agent founded does not expire, so there is nothing to renew and no key of this computer to sign it: `NoComputerKey`. Raises `Refusal`."""
     this = next(m for m in members() if m.this_device)
     founding.govern(Client(node_launch.default_state()), "delegate", {"fingerprint": this.fingerprint})
     return this
@@ -382,3 +405,47 @@ def capacity() -> Capacity:
 
 def _this_name(pool: Pool) -> str:
     return next((m.name for m in pool.members if m.this_device), pool.fingerprint[:12])
+
+
+def _owner_signature(key, data: bytes) -> str:
+    try:
+        return key.sign_bytes(data).hex()
+    except KeyStoreError as exc:
+        raise Refusal(str(exc), needs="device", then="stop") from None
+
+
+def claim_owner() -> dict:
+    """Claim a device-founded pool using the local person's enrolled key."""
+    person = _node.person_session()
+    if person is None:
+        raise Refusal("The local person's session is required to claim this pool.", needs="device", then="stop")
+    mode = status().owner_claim
+    if mode not in ("anchored", "unanchored"):
+        raise Refusal("This device is not awaiting an owner claim.", needs="none", then="stop")
+    if mode == "unanchored":
+        current = person.client.call("pool_status")
+        pool_id, charter = str(current["pool"]), str(current["governance"]["charter_hash"])
+        try:
+            key = computer_key.PoolKeys(person.client.state, person.client, person.token).owner(pool_id)
+        except KeyStoreError as exc:
+            raise Refusal(str(exc), needs="device", then="stop") from None
+        public = key.public.hex()
+        message = f"poolhouse/owner-provision/v1:{pool_id}:{charter}:{public}".encode()
+        person.client.call("owner_provision", "", person.token, pool=pool_id, charter=charter, public=public,
+                           proof=_owner_signature(key, message), sealed=True)
+    else:
+        key = person_key.enrolled(person.client, person)
+        public = key.public.hex()
+    prefix = "owner_enrollment" if mode == "anchored" else "owner_claim"
+    params = {"person": "owner", "key_label": "this device's owner key"}
+    if mode == "unanchored":
+        params["public"] = public
+    draft = person.client.call(prefix + "_draft", "", person.token, **params)
+    entry = dict(draft["entry"])
+    if entry.get("key") != public:
+        raise Refusal("The pool requires a different enrolled owner key.", needs="device", then="stop")
+    entry["acceptance"] = _owner_signature(key, bytes.fromhex(draft["acceptance_bytes"]))
+    prepared = person.client.call(prefix + "_act", "", person.token, entry=entry)
+    act = dict(prepared["act"])
+    act["signatures"] = [{"kind": "admin", "key": public, "sig": _owner_signature(key, bytes.fromhex(prepared["sign_bytes"]))}]
+    return dict(person.client.call("pool_submit" if mode == "anchored" else "owner_claim", "", person.token, act=act))

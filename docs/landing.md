@@ -9,7 +9,7 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
    description holds one `Author-agent: <name>` line for each agent that wrote the change. The author never merges it.
 3. **Review.** "Review of a pull request" below. A new commit needs a new review.
 4. **Merge.** The reviewer waits for the required checks and runs the printed command.
-   A session card's accepted work takes steps 2 to 4 in one command, `poolhouse-delegate cards land ID`, which a lead runs after its grade and the
+   A session card's accepted work takes steps 2 to 4 in one command, `poolhouse-agent cards land ID`, which a lead runs after its grade and the
    card runner finishes with no session open (docs/cards/README.md).
 5. **Clean up.** `git fetch origin`, then `scripts/worktrees sweep`, which removes the landed worktree and branch and
    fast-forwards the primary checkout (docs/worktrees.md).

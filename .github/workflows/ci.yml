@@ -80,7 +80,7 @@ jobs:
           sudo apt-get install -y bubblewrap rustc cargo
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
@@ -164,7 +164,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -205,9 +205,9 @@ jobs:
           pids=$(pgrep -d, -if 'python|llama') && ps -o pid,ppid,rss,etime,command -p "$pids" || true
           vm_stat
 
-  # A delegate can run every test it is assigned: the whole suite, nightly, as a delegate's launcher runs it (a copy of the commit inside the
-  # fence, scripts/delegate_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
-  delegate-suite:
+  # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
+  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  agent-task-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
@@ -229,14 +229,14 @@ jobs:
           python -m playwright install chromium
           python -m pip install torch
 
-      - name: what a delegate's computer already holds
+      - name: what an agent's computer already holds
         run: |
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
 
-      - name: the suite, as a delegate runs it
-        run: python scripts/delegate_suite.py -n 3
+      - name: the suite, as an agent runs it
+        run: python scripts/agent_task_suite.py -n 3
 
   # The language registry snapshot (docs/design-isolated-launcher.md, 4.4.2): nightly, the committed `contracts/language-kinds.json` must equal the one
   # generated from GitHub's public registry, so a registry change is a red job and a reviewed diff and never a silent drift; then the oracle runs the
@@ -582,7 +582,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm

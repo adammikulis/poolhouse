@@ -1,4 +1,4 @@
-"""The OpenCode binary a launch needs, at the one pinned release: ``poolhouse-opencode`` and ``poolhouse-delegate`` take no install step.
+"""The OpenCode binary a launch needs, at the one pinned release: ``poolhouse-opencode`` and ``poolhouse-agent`` take no install step.
 
 A launch runs the copy this module keeps under the state root for the pinned tag (``tools/opencode/<VERSION>/bin/opencode``) and no other: an
 ``opencode`` on PATH never stands in for it, and a later pin names another folder, so it takes effect at the next launch. ripgrep, which OpenCode's
@@ -29,7 +29,7 @@ __all__ = ["PINNED", "REPO", "RIPGREP", "VERSION", "InstallFailed", "asset_name"
 REPO = "anomalyco/opencode"
 """The project's releases (the former sst/opencode, which redirects here)."""
 VERSION = "v2.4.2"
-"""The one release a launch runs: its config, plugin and event formats are what `poolhouse.opencode` and the delegate are written against."""
+"""The one release a launch runs: its config, plugin and event formats are what `poolhouse.opencode` and the agent are written against."""
 RIPGREP = "15.1.0"
 """The ripgrep release that OpenCode of `VERSION` pins for itself."""
 PINNED = {

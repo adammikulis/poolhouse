@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import delegate_candidate
+from poolhouse import agent_task_candidate
 
 pytestmark = pytest.mark.redteam
 
@@ -89,7 +89,7 @@ def test_a_delegates_reader_runs_nothing_a_nested_repository_configures(tmp_path
     (inner / ".git" / "info" / "attributes").write_text("* filter=x\n")
     time.sleep(1.1)   # past the second the index was written in, so git reads the rewritten file's content
     (inner / "a.txt").write_text("b\n")
-    delegate_candidate.git(root, *words)
+    agent_task_candidate.git(root, *words)
     assert not trap.ran.exists(), trap.ran.read_text()
 
 
@@ -102,7 +102,7 @@ def test_a_delegates_diff_of_a_moved_nested_repository_opens_nothing_in_it(tmp_p
     (inner / "a.txt").write_text("moved\n")
     git(inner, "commit", "-q", "-am", "feat: moved")
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "diff.external", "diff.x.textconv", "diff.x.command")
-    patch = delegate_candidate.git(root, "diff", "--binary", "HEAD", "--", "nested")
+    patch = agent_task_candidate.git(root, "diff", "--binary", "HEAD", "--", "nested")
     assert ran(traps) == set()
     assert f"+Subproject commit {git(inner, '-c', 'core.fsmonitor=false', 'rev-parse', 'HEAD')}".encode() in patch
 
@@ -117,7 +117,7 @@ def test_diff_options_cannot_enable_external_programs(tmp_path):
     git(root, "config", "diff.external", str(trap.program))
     git(root, "config", "diff.x.textconv", str(trap.program))
     (root / "a.txt").write_text("changed\n")
-    result = delegate_candidate.git(root, "diff", "--ext-diff", "--textconv", "HEAD", "--", "a.txt")
+    result = agent_task_candidate.git(root, "diff", "--ext-diff", "--textconv", "HEAD", "--", "a.txt")
     assert b"+changed" in result
     assert not trap.ran.exists()
 
@@ -126,12 +126,12 @@ def test_diff_options_cannot_enable_external_programs(tmp_path):
 
 def private_index(root: Path, tmp_path: Path) -> Path:
     index = tmp_path / "snapshot-index"
-    delegate_candidate.git(root, "read-tree", "HEAD", env={"GIT_INDEX_FILE": str(index)})
+    agent_task_candidate.git(root, "read-tree", "HEAD", env={"GIT_INDEX_FILE": str(index)})
     return index
 
 
 def private_staged(root: Path, index: Path) -> str:
-    return delegate_candidate.git(root, "diff", "--cached", "--name-only", env={"GIT_INDEX_FILE": str(index)}).decode().strip()
+    return agent_task_candidate.git(root, "diff", "--cached", "--name-only", env={"GIT_INDEX_FILE": str(index)}).decode().strip()
 
 
 @untried_on_windows
@@ -142,7 +142,7 @@ def test_snapshot_stages_an_unrelated_file_without_reading_nested_config(tmp_pat
     real = (root / ".git" / "index").read_bytes()
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "filter.x.process")
     (root / "a.txt").write_text("changed\n")
-    delegate_candidate.stage(root, "a.txt", index)
+    agent_task_candidate.stage(root, "a.txt", index)
     assert private_staged(root, index) == "a.txt"
     assert (root / ".git" / "index").read_bytes() == real
     assert not ran(traps)
@@ -154,7 +154,7 @@ def test_snapshot_stages_unrelated_file_with_unborn_nested_checkout(tmp_path):
     index = private_index(root, tmp_path)
     (inner / ".git" / "HEAD").write_text("ref: refs/heads/unborn\n")
     (root / "a.txt").write_text("changed\n")
-    delegate_candidate.stage(root, "a.txt", index)
+    agent_task_candidate.stage(root, "a.txt", index)
     assert private_staged(root, index) == "a.txt"
 
 
@@ -167,8 +167,8 @@ def test_snapshot_stages_changed_nested_commit_without_running_nested_config(tmp
     git(inner, "commit", "-q", "-am", "feat: moved")
     expected = git(inner, "rev-parse", "HEAD")
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
-    delegate_candidate.stage(root, "nested", index)
-    row = delegate_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
+    agent_task_candidate.stage(root, "nested", index)
+    row = agent_task_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
     assert row.split()[1] == expected
     assert not ran(traps)
 
@@ -180,27 +180,27 @@ def test_snapshot_stages_new_nested_repository_without_running_its_config(tmp_pa
     index = private_index(root, tmp_path)
     expected = git(inner, "rev-parse", "HEAD")
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean")
-    delegate_candidate.stage(root, "nested", index)
-    row = delegate_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
+    agent_task_candidate.stage(root, "nested", index)
+    row = agent_task_candidate.git(root, "ls-files", "-s", "nested", env={"GIT_INDEX_FILE": str(index)}).decode()
     assert row.split()[1] == expected
     assert not ran(traps)
 
 
 @untried_on_windows
 def test_populated_nested_checkout_is_retained_without_running_its_config(tmp_path):
-    from poolhouse import delegate_tree
+    from poolhouse import agent_task_tree
 
     root = repository(tmp_path / "project")
     inner = linked(root)
     traps = armed(inner, tmp_path / "trap", "core.fsmonitor", "filter.x.clean", "filter.x.process")
     (inner / "a.txt").write_text("uncommitted\n")
-    assert delegate_tree._nested_worktrees(str(root)) == ["nested"]
+    assert agent_task_tree._nested_worktrees(str(root)) == ["nested"]
     assert not ran(traps)
 
 
 @untried_on_windows
 def test_nested_gitlink_symlink_is_retained_without_listing_its_target(tmp_path, monkeypatch):
-    from poolhouse import delegate_tree
+    from poolhouse import agent_task_tree
 
     root = repository(tmp_path / "project")
     inner = linked(root)
@@ -215,4 +215,4 @@ def test_nested_gitlink_symlink_is_retained_without_listing_its_target(tmp_path,
         return original(path)
 
     monkeypatch.setattr(Path, "iterdir", no_external_listing)
-    assert delegate_tree._nested_worktrees(str(root)) == ["nested"]
+    assert agent_task_tree._nested_worktrees(str(root)) == ["nested"]
