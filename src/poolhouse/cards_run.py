@@ -68,8 +68,6 @@ UNUSING = ("poolhouse-serve up ", CANARY)
 canary check is Poolhouse's own. A server left up holds itself (its holder's process is the server's), which is no use either."""
 DEFERRED = "llamacpp:requests_deferred"
 UNAVAILABLE = (BrokerError, OSError, RuntimeError, ValueError)
-CARD_MODEL = "Qwen3.8-Flash-Next"
-"""The model cards are written for: any quant of it a server holds."""
 
 
 def queued(base_url: str) -> int:
@@ -135,14 +133,13 @@ class Host:
     unserve: Callable[[], str] = cards_keep.unserve
     hold: Callable[[], Any] = cards_keep.own_hold
     """The runner's own hold on the card model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
-    remember: Callable[[dict[str, Any]], object] = cards_keep.served_shape
     land: Callable[[Path], list[str]] = cards_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`cards_keep.Teller`)."""
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`cards_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
-    model: str = CARD_MODEL
+    model: str = cards_keep.CARD_MODEL
     idle_s: float = IDLE_S
 
     def __post_init__(self) -> None:
@@ -317,12 +314,10 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
 
 
 def _serving(host: Host) -> tuple[str, str]:
-    """``(model, base URL)`` of a live server of the card model whose slot holds a card's session, whose shape is kept for when the runner asks
-    for one itself; empty when there is none."""
+    """``(model, base URL)`` of a live server of the card model whose slot holds a card's session; empty when there is none."""
     for port, entry in host.servers().items():
         window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
         if not entry.get("embedding") and window >= cards.CAP * 2 and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
-            host.remember(entry)
             return str(entry["model"]), f"http://127.0.0.1:{port}"
     return "", ""
 

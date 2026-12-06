@@ -1,22 +1,38 @@
 title = "The node's start request takes a serving engine, such as strata"
 row = "Strata engine choice in the app"
 task = """
-The app starts a model through the node's `POST /serve` (src/poolhouse/fleet/api.py, `_post_serve`) and `Hosting.start` / `start_model`
-(src/poolhouse/fleet/serving.py), which always serve llama.cpp; `poolhouse-serve up --engine strata` is the only way to start Strata there. Let both
-take an engine. `ServeSettings` gains `engine: str = ""`. With an engine, `start_model` leases `ServerSpec(model=..., port=...,
-context=context * parallel, parallel=parallel, engine=engine)` and nothing of llama.cpp's: no `ensure_server`, draft head, projector, KV cache types
-or `estimate` / `verdict` check (the engine estimates and fits itself at the lease; a context of 0 stays 0), with `escalate=False`; `Hosting.start`
-skips `fitted_settings` and `fits_in` for it. The check that the selected model is unchanged and the release of an unused lease stay. A later
-llama.cpp start on the same `Hosting` must still get a manager made with `ensure_server(root)`. Without an engine, behaviour is unchanged. The
-request reads `engine` (a string, default empty) and answers 400 naming the engines there are (`poolhouse.serve.engines.ENGINES`) for another word.
-Change nothing else in api.py: not authentication, not other routes. The app's screens are not part of this card.
+Problem. The app starts a model through the node's `POST /serve` (`_post_serve`, src/poolhouse/fleet/api.py line 710) and `Hosting.start` /
+`start_model` (src/poolhouse/fleet/serving.py lines 226 and 322), which always serve llama.cpp: `ServeSettings` (line 170) has no engine, and
+`start_model` always builds a llama.cpp `ServerSpec` after `ensure_server`, a draft head, a projector, KV cache types and an `estimate` / `verdict`
+check. `poolhouse-serve up --engine strata` is the only way to start Strata there.
 
-Write tests/test_fleet_serve_engine.py first and watch it fail. It is plumbing only, say so in its docstring: a manager object that records the spec
-it is asked to lease and returns a lease with a port, no server, no Strata install and no network. Cover `start_model` and `Hosting.start`, with and
-without a context.
+Rules.
+1. `ServeSettings` gains `engine: str = ""` after its existing fields; none of the other fields moves or changes.
+2. With an engine, `start_model` leases `ServerSpec(model=..., port=..., context=context * parallel, parallel=parallel, engine=engine)` and nothing
+   of llama.cpp's: no `ensure_server`, no draft head, no projector, no KV cache types, no `estimate` / `verdict` (the engine estimates and fits
+   itself at the lease; a context of 0 stays 0), with `escalate=False`. The check that the selected model is unchanged
+   (`_check_context_model`) and the release of an unused lease stay.
+3. `Hosting.start` skips `fitted_settings` and `fits_in` for an engine.
+4. A later llama.cpp start on the same `Hosting` must still get a manager made with `ensure_server(root)`: an engine start must not leave a manager
+   behind that a later llama.cpp start would reuse.
+5. Without an engine, behaviour is unchanged (tests/test_fleet_serve_context.py stays green).
+6. `_post_serve` reads `engine` (a string, default empty) and answers 400 naming the engines there are (`poolhouse.serve.engines.ENGINES`) for
+   another word. It passes the engine into `ServeSettings`.
+7. In api.py change only `_post_serve`; authentication and every other route stay as they are. The app's screens are not part of this job.
+8. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
+   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+
+Outcome. Write tests/test_fleet_serve_engine.py first and watch it fail. It is plumbing only, say so in its docstring: a manager object that
+records the spec it is asked to lease and returns a lease with a port; no server, no Strata install, no network, no model. Cases:
+`test_an_engine_start_leases_a_spec_with_only_the_engine_and_sizes` (spec fields as in rule 2, with a context and with context 0),
+`test_hosting_start_with_an_engine_skips_fitting`, `test_a_llamacpp_start_after_an_engine_start_makes_its_manager_with_ensure_server`,
+`test_the_start_request_refuses_an_engine_it_does_not_have_naming_the_engines` (400 and the names), `test_a_start_request_with_no_engine_is_the_same`.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: the app's own start control is later work. Landing deletes this job's file; add that deletion to your commit.
 """
-read = ["src/poolhouse/fleet/serving.py:160-360", "src/poolhouse/fleet/api.py:60-90", "src/poolhouse/fleet/api.py:728-775", "src/poolhouse/serve/engines.py"]
+read = ["src/poolhouse/fleet/serving.py:165-175", "src/poolhouse/fleet/serving.py:226-290", "src/poolhouse/fleet/serving.py:322-345", "src/poolhouse/fleet/api.py:705-745", "src/poolhouse/serve/engines.py"]
 write = ["src/poolhouse/fleet/serving.py", "src/poolhouse/fleet/api.py", "tests/test_fleet_serve_engine.py"]
 creates = ["tests/test_fleet_serve_engine.py"]
-check = "scripts/test all tests/test_fleet_serve_engine.py tests/test_fleet_serve_context.py"
+check = "scripts/test all tests/test_fleet_serve_engine.py tests/test_fleet_serve_context.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false
