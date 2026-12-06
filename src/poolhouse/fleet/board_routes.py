@@ -52,7 +52,7 @@ class BoardRoutes:
                 try:
                     stamp = Path(project.root).stat()
                     verified = projects.resolve_coding_project(match[1], current=context.current)
-                    result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), output=self.asked("output", "root"), known=self.asked("known"))
+                    result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), self.asked("output", "public"), self.asked("known"))
                 except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
                     self.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
                     return True

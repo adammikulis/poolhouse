@@ -174,7 +174,7 @@ def _preview(request, manager, cid) -> None:
         project = registry.resolve_coding_project(identifier, current=context.current)
         if context.current() is not True:
             raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
-        result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), output=request.asked("output", "root"), known=request.asked("known"))
+        result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), request.asked("output", "public"), request.asked("known"))
     except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
         request.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
         return

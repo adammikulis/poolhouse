@@ -1,6 +1,7 @@
 """Person-authorized Coding route schemas and native subprocess lifecycle."""
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 import time
@@ -110,21 +111,25 @@ def test_preview_choice_must_be_a_boolean(coding_api, preview):
 def test_preview_snapshot_is_the_selected_projects_page_for_the_signed_in_page_only(coding_api):
     server, conversation, _node = coding_api
     folder = server.ui.root / "project"
-    (folder / "index.html").write_text('<script src="game.js"></script><img src="https://elsewhere.invalid/x.png">', encoding="utf-8")
-    (folder / "game.js").write_text("play()", encoding="utf-8")
-    (folder / ".env").write_text("TOKEN=hunter2", encoding="utf-8")
-    (folder / "credentials.json").write_text("hunter2", encoding="utf-8")
-    path = f"/ui/coding/{conversation.id}/preview"
+    site = folder / "public"
+    site.mkdir()
+    (site / "index.html").write_text('<script src="game.js"></script><script src="../notes.js"></script><img src="https://elsewhere.invalid/x.png">', encoding="utf-8")
+    (site / "game.js").write_text("play()", encoding="utf-8")
+    (site / ".env").write_text("TOKEN=hunter2", encoding="utf-8")
+    (site / "credentials.json").write_text("hunter2", encoding="utf-8")
+    (folder / "notes.js").write_text("OUTSIDE-THE-SITE-FOLDER", encoding="utf-8")
+    path =f"/ui/coding/{conversation.id}/preview"
     window = {"Sec-Fetch-Site": "same-origin"}
     status, shown, headers = server.call(path, headers=window)
     assert status == 200 and headers["Cache-Control"] == "no-store", shown
     assert [asset["path"] for asset in shown["assets"]] == ["game.js"] and "hunter2" not in json.dumps(shown)
+    assert "OUTSIDE-THE-SITE-FOLDER" not in json.dumps(shown) and base64.b64encode(b"OUTSIDE-THE-SITE-FOLDER").decode() not in json.dumps(shown)
     for refused in (server.call(path, cookie="", headers=window), server.call(path, cookie="poolhouse_session=not-a-session", headers=window),
                     server.call(path, headers={"Sec-Fetch-Site": "cross-site"}), server.call(path, ui_header=False, headers=window),
                     server.call(path, headers={**window, "Origin": "https://evil.invalid"})):
         assert refused[0] in (401, 403) and "html" not in refused[1], refused
     assert server.call(path + "?output=../..", headers=window)[0] != 200
-    by_project = f"/ui/projects/{conversation.settings['project_id']}/preview"   # the project route answers the same window and nothing else
+    by_project = f"/ui/projects/{conversation.settings['project_id']}/preview"   # the chat before it has a conversation asks here
     assert server.call(by_project, headers=window)[1]["assets"] == shown["assets"]
     for asked in (path, by_project):   # a poll that holds the last stamp is told nothing changed, with no file read or sent
         assert server.call(f"{asked}?known={shown['stamp']}", headers=window)[1] == {"unchanged": True, "stamp": shown["stamp"]}

@@ -38,7 +38,7 @@ def allowed(name: str) -> tuple[str, ...]:
     return parts
 
 
-def _read(root: Path, name: str, pinned: int | None = None, *, check_only: bool = False) -> bytes:
+def _read(root: Path, name: str, pinned: int | None = None, output: str = '', metadata_only: bool = False) -> bytes:
     parts = allowed(name)
     if os.name == 'nt':
         # Verify the final opened handle, rather than trusting a path that can change between checks.
@@ -56,11 +56,14 @@ def _read(root: Path, name: str, pinned: int | None = None, *, check_only: bool 
             actual = Path(buf.value.removeprefix('\\\\?\\')).resolve()
             if not actual.is_relative_to(root):
                 raise ValueError('preview file leaves the workspace')
-            allowed(actual.relative_to(root).as_posix())
+            canonical = actual.relative_to(root).as_posix()
+            allowed(canonical)
+            if output and not canonical.startswith(output + '/'):
+                raise ValueError('preview asset leaves the public output')
             details = os.fstat(f.fileno())
             if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
                 raise ValueError('preview file must be a regular file with one link')
-            raw = b'' if check_only else f.read(MAX_FILE + 1)
+            raw = b'' if metadata_only else f.read(MAX_FILE + 1)
     else:
         flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
         directory = os.dup(pinned) if pinned is not None else os.open(root, flags | os.O_DIRECTORY)
@@ -74,7 +77,7 @@ def _read(root: Path, name: str, pinned: int | None = None, *, check_only: bool 
                 details = os.fstat(f.fileno())
                 if not stat.S_ISREG(details.st_mode) or details.st_nlink != 1:
                     raise ValueError('preview file must be a regular file with one link')
-                raw = b'' if check_only else f.read(MAX_FILE + 1)
+                raw = b'' if metadata_only else f.read(MAX_FILE + 1)
         finally:
             os.close(directory)
     if len(raw) > MAX_FILE:
@@ -132,18 +135,21 @@ def _relative(base: str, value: str) -> str | None:
     return path
 
 
-def _snapshot(root: Path, pinned: int | None, folder: str) -> dict:
+def _snapshot(root: Path, pinned: int | None, output: str) -> dict:
     info = root.stat()
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError('workspace is unavailable')
+    # Only the person's selected site output is made available to generated code.
+    prefix = output + '/' if output else ''
     try:
-        html = _read(root, (folder + '/' if folder else '') + 'index.html', pinned).decode('utf-8')
+        html = _read(root, prefix + 'index.html', pinned, output).decode('utf-8')
     except FileNotFoundError:
-        return {'html': '', 'assets': [], 'revision': '', 'error': 'Waiting for index.html'}
+        return {'html': '', 'assets': [], 'revision': '', 'error': f'Waiting for {prefix}index.html'}
     parser = _References()
     parser.feed(html)
     pending = [('index.html', path) for path in parser.paths[:MAX_REFERENCES]]
     pending.extend(('index.html', path) for path in re.findall(r'url\(\s*[\"\']?([^\"\')]+)', html, re.I)[:MAX_REFERENCES])
+    pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', html)[:MAX_REFERENCES])
     seen = {'index.html'}
     assets = []
     size = len(html.encode())
@@ -157,7 +163,7 @@ def _snapshot(root: Path, pinned: int | None, folder: str) -> dict:
         if len(seen) > MAX_ASSETS:
             raise ValueError('The preview has too many assets')
         try:
-            data = _read(root, (folder + '/' if folder else '') + relative, pinned)
+            data = _read(root, prefix + relative, pinned, output)
         except (OSError, ValueError):
             continue
         size += len(data)
@@ -171,6 +177,7 @@ def _snapshot(root: Path, pinned: int | None, folder: str) -> dict:
         elif suffix in ('.js', '.mjs'):
             text = data.decode('utf-8', 'replace')
             pending.extend((relative, path) for path in script_references(text))
+            pending.extend(('index.html', path) for path in re.findall(r'''\bfetch\s*\(\s*["']([^"']+)["']''', text)[:MAX_REFERENCES])
         digest.update(relative.encode() + b'\0' + data)
         assets.append({'path': relative, 'type': mimetypes.guess_type(relative)[0] or 'application/octet-stream',
                        'data': base64.b64encode(data).decode('ascii')})
@@ -212,7 +219,7 @@ def discover(root: Path, pinned: int | None) -> list[str]:
                 pending.append(path)
             elif name == 'index.html' and relative:
                 try:
-                    _read(root, path, pinned, check_only=True)
+                    _read(root, path, pinned, metadata_only=True)
                 except (OSError, ValueError):
                     continue
                 found.append('root/' if relative == 'root' else relative)
@@ -332,7 +339,7 @@ def stamp(root: Path, folder: str) -> str:
     return hashlib.sha256('\n'.join(sorted(lines)).encode()).hexdigest()
 
 
-def snapshot(root: Path, expected=None, *, output: str = "root", known: str = '') -> dict:
+def snapshot(root: Path, expected=None, output: str = 'public', known: str = '') -> dict:
     """Return referenced web files while holding the workspace identity. With the ``stamp`` of the last answer as ``known`` and nothing changed
     since, only that is returned."""
     root = root.resolve(strict=True)
@@ -351,7 +358,7 @@ def snapshot(root: Path, expected=None, *, output: str = "root", known: str = ''
         if known and known == listed:
             return {'unchanged': True, 'stamp': listed}
         folders = discover(root, pinned)
-        if output not in folders:
+        if output != 'public' and output not in folders:
             raise ValueError('Preview folder is unavailable')
         return {**_snapshot(root, pinned, folder), 'folders': folders, 'stamp': listed}
 
