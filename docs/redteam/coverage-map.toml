@@ -284,9 +284,9 @@ tests = []
 note = "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
 
 [[group]]
-match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue"]
+match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue", "listener:workspace/coding_routes.py:project"]
 status = "n/a"
-count = 2
+count = 3
 tests = []
 note = "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
 

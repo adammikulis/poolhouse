@@ -10,7 +10,7 @@ from person_kit import member_on
 from poolhouse import node_launch
 from poolhouse.board import person
 from poolhouse.fleet import extension_routes
-from poolhouse.workspace import board_page, fleet_routes
+from poolhouse.workspace import board_page, fleet_routes, task_routes
 from poolhouse.workspace.agent_display import describe
 
 chat_browser, founded_node, governed = chat_fixtures.chat_browser, chat_fixtures.founded_node, chat_fixtures.governed
@@ -22,8 +22,8 @@ pytestmark = pytest.mark.slow
 def team(workspace_node, monkeypatch):
     """The node the page reads; ``team.me`` is the person's session on its board."""
     monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
-    entry = SimpleNamespace(name='board', load=lambda: fleet_routes.route)
-    monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: [entry])
+    entries = [SimpleNamespace(name='board', load=lambda: fleet_routes.route), SimpleNamespace(name='tasks', load=lambda: task_routes.route)]
+    monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: entries)
     workspace_node.me = person.session(Path.cwd(), workspace_node.client)
     return workspace_node
 
@@ -211,7 +211,7 @@ def test_project_selection_never_falls_back_to_local_board(chat_browser):
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(project)
     expect(page.locator('#conversation-channels')).to_contain_text('Board identity is unavailable')
     assert seen and all(f'/ui/projects/{project}/board/' in url for url in seen)
-    assert page.locator('chat-view poolhouse-board').get_attribute('endpoint') == f'/ui/projects/{project}/board'
+    assert page.locator('chat-view poolhouse-board').count() == 0
     assert page.get_by_label('Workspace', exact=True).input_value() != 'local'
 
 
