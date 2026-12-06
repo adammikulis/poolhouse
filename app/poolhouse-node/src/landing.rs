@@ -1,8 +1,9 @@
 //! Reviews of commits as board entries. A review names a commit, the branch it was written under and a
 //! verdict, and the node stamps it with the reviewer's name and model. A review is advice; the push check asks
 //! which reviews of the commit being pushed stand, and a runtime deployment of an unmerged commit asks for an accept.
-//! Given a branch or a worktree, the node leaves out every session that ever held its claim, every session started by
-//! one of those (through any number of subagents), and the caller itself.
+//! Given a branch or a worktree, the node leaves out every session that ever held its claim (its authors) and the caller itself.
+//! A review counts when its reviewer is any other session: a different identity is a different context window, wherever it
+//! stands in the tree of who started whom, and whatever its model, family or harness.
 
 use std::collections::BTreeMap;
 
@@ -109,8 +110,9 @@ fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
     Ok(access.actor)
 }
 
-/// Every session of this device that ever acquired the claim on ``branch`` (from the board's lease entries) or on the worktree
-/// ``worktree`` (from this device's record of worktree claims, which write no entry).
+/// The authors of record: every session of this device that ever acquired the claim on ``branch`` (from the board's lease entries) or on
+/// the worktree ``worktree`` (from this device's record of worktree claims, which write no entry). A session that registers again, resumed
+/// or after it ended, has the same name and so is the same author.
 fn creators(node: &mut Node, board: &str, branch: &str, worktree: &str) -> Result<Vec<String>> {
     let mut keys = Vec::new();
     if !branch.is_empty() {
@@ -128,21 +130,12 @@ fn creators(node: &mut Node, board: &str, branch: &str, worktree: &str) -> Resul
     Ok(who)
 }
 
-/// Whether ``name`` is one of ``creators`` or was started by one, through any number of subagents.
-fn on_creator_side(node: &mut Node, board: &str, creators: &[String], name: &str) -> Result<bool> {
-    Ok(node.host(board)?.names.line_of(name).iter().any(|up| creators.contains(up)))
-}
-
 fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
-    if node.host(board)?.names.get(&actor).is_some_and(|i| i.provisional) {
-        return Err(Error::Denied("this session's parentage was inferred from native metadata and is provisional, so it cannot assert independent review standing until its authenticated parent session registers it".into()));
-    }
     let (branch, sha, verdict) = (text(p, "branch"), text(p, "sha"), text(p, "verdict"));
     let body = json!({"ev": "review", "branch": branch, "sha": sha, "verdict": verdict, "standing": stamp(node, board, &actor)?});
-    let creators = creators(node, board, branch, "")?;
-    if on_creator_side(node, board, &creators, &actor)? {
-        return Err(Error::Denied("a session that held the claim on a branch, or one started by it, does not review it".into()));
+    if creators(node, board, branch, "")?.contains(&actor) {
+        return Err(Error::Denied("a session that held the claim on a branch is its author and does not review it".into()));
     }
     write(node, board, &actor, body)?;
     audit(node, board, &actor, "land.review", &format!("{branch}@{sha}"), verdict)?;
@@ -150,8 +143,8 @@ fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
 }
 
 /// The reviews of ``sha`` written on this device under any branch name that stand for the caller: the last of each reviewer, left
-/// out when the reviewer is the caller or, given ``branch`` or ``worktree``, ever held the claim on it or was started by a session
-/// that did. The creators of record of ``branch`` and ``worktree`` come back with them.
+/// out when the reviewer is the caller or, given ``branch`` or ``worktree``, ever held the claim on it. The authors of record of
+/// ``branch`` and ``worktree`` come back with them, as ``creators``.
 fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let caller = member(node, token, board)?;
     let (branch, sha, worktree) = (text(p, "branch"), text(p, "sha"), text(p, "worktree"));
@@ -167,15 +160,8 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
             last.insert(e.sender.clone(), e);
         }
     }
-    let mut barred = Vec::new();
-    for by in last.keys() {
-        if node.host(board)?.names.get(by).is_some_and(|i| i.provisional)
-                || on_creator_side(node, board, &creators, by)? {
-            barred.push(by.clone());
-        }
-    }
     let reviews: Vec<Value> = last.into_iter()
-        .filter(|(by, _)| *by != caller && !barred.contains(by))
+        .filter(|(by, _)| *by != caller && !creators.contains(by))
         .map(|(by, e)| json!({"by": by, "branch": field(e, "branch"), "verdict": field(e, "verdict"), "ts_ms": e.hlc.0, "standing": e.fields.get("standing").cloned().unwrap_or(Value::Null)}))
         .collect();
     Ok(json!({"sha": sha, "branch": branch, "reviews": reviews, "creators": creators}))

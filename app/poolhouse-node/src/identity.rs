@@ -66,7 +66,8 @@ pub struct Ident {
     /// Whether this is the person's own session, made by `register_person`; no claim sets it and no other device's entry carries it.
     #[serde(default)]
     pub person: bool,
-    /// Metadata-inferred registration: usable for work, never evidence of independent review standing.
+    /// The parent was read from native metadata and not proven by the parent's own token: shown so until that parent registers the session.
+    /// It gates nothing: a review counts for any session other than its authors, wherever it stands in the tree.
     #[serde(default)]
     pub provisional: bool,
     /// Wall milliseconds of the last request this session made (written at most every 30 s).
@@ -178,15 +179,6 @@ impl Registry {
 
     pub fn all(&self) -> &BTreeMap<String, Ident> {
         &self.names
-    }
-
-    /// ``name`` and every session above it by parent links, nearest first; a name the registry does not hold is alone.
-    pub fn line_of(&self, name: &str) -> Vec<String> {
-        let mut line = vec![name.to_string()];
-        while let Some(parent) = self.names.get(line[line.len() - 1].as_str()).map(|i| i.parent.as_str()).filter(|p| !p.is_empty() && line.len() <= self.names.len()) {
-            line.push(parent.to_string());
-        }
-        line
     }
 
     /// What the share of a log is kept under for ``name``: the process tree its main session was registered from, or that main session

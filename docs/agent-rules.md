@@ -125,7 +125,7 @@ gate.
   throughout merges and cleanup; report the resulting commit and final upstream state.
 - **Keep landing short.** Throughput is limited by unmerged work, not typing speed. Branches are cut from
   current development, stay under ten commits, and become a pull request the moment they are ready and verified. A ready
-  pull request never waits for a day, an hour or another task: the agent that spawned its author reviews and merges it.
+  pull request never waits for a day, an hour or another task: a session other than its authors reviews and merges it (by default the agent that spawned its author).
   Land a stack bottom-up, one layer at a time. Past the branch notes (more than 30 commits ahead or 20
   behind development; `scripts/worktrees` `NOTE_AHEAD` = 30; AGENTS.md, "Branch hygiene and landing"), split a branch into
   separately landing batches instead of carrying it. Run `git cherry <dev> <branch>` before porting and

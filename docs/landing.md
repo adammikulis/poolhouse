@@ -16,8 +16,9 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 
 ## Review of a pull request
 
-The agent that spawned the author reviews the change; a main agent's own pull request is reviewed by an agent that did
-not write it. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
+The agent that spawned the author reviews the change by default, and any session other than the authors may instead: a
+subagent of the author, a sibling, or another agent of the same model, whatever its model, harness or place in the tree of
+who started whom, because a different session is a different context window. The owner is never required. One command records the verdict on the exact commit that was read, and it is the only way an agent posts the
 `lead-review` status:
 
 ```sh
@@ -25,8 +26,9 @@ scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and
 ```
 
 It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
-nothing for an author the description names, for an agent that a subagent author started, or from a subagent that is not
-above a subagent author (a main session may review any subagent's work); a pull request that names no author is accepted
+nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
+registered again), and nothing from a card runner's session; every other session may accept. The node adds the same rule
+for the branch: a session that ever held its claim does not review it. A pull request that names no author is accepted
 only when a bot opened it. It then records the `land-review` verdict on the board, posts the note as a comment on the pull
 request (the repository is public) and sets the `lead-review` commit status on that commit. After an accept it prints:
 

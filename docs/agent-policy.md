@@ -129,10 +129,13 @@ capabilities, not only the feature.
 
 ### Review scope
 
-**Every change to the development branch is reviewed on its pull request.** The agent that spawned the author reviews it,
-comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4, "Landing"); a
-new commit needs a new review. A main agent's own pull request is reviewed by an agent that did not write it. No agent
-accepts its own work, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
+**Every change to the development branch is reviewed on its pull request.** The agent that spawned the author reviews it by
+default, and any other session may instead: a subagent of the author, a sibling, another agent of the same model, whatever its
+model, harness or place in the tree of who started whom, since a different session is a different context window (a different
+KV cache). It comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4,
+"Landing"); a new commit needs a new review. The author's own session never reviews its work, however it comes back (the same
+name, resumed, or ended and registered again); a reject by any reviewer stands until that reviewer accepts the rejected commit.
+Nobody merges their own pull request, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 
 Any other review is advice: an agent may post `poolhouse-workspace land-review BRANCH SHA --verdict accept` or
@@ -620,7 +623,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
    tests with `scripts/test all <files>`, commit by named files.
 2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>` with an
    `Author-agent: <your name>` line in the description. Never merge your own. The pre-push hook guards refs only.
-3. **Review.** The agent that spawned the author reads the diff and records its verdict on that commit:
+3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
    reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`

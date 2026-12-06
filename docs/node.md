@@ -382,8 +382,9 @@ never runs `verify_cmd`: a client does and records `exit` and the SHA-256 of the
 (the sender's name, model and model state at that moment, never taken from the caller). `land_review` writes one for the
 live session behind the token. `land_accepts` (`sha`, and optionally `branch` and `worktree`) answers the push hook and the unmerged runtime deployment: the last review of
 each reviewer of this device for exactly that commit under any branch name, without the caller and, given a branch or worktree,
-without any session that ever held its claim or was started by one (through any number of subagents); a session of that kind
-cannot write a review of the branch either, and the creators of record come back with the answer. A landing entry that is not a
+without any session that ever held its claim (its authors; a session registered again keeps its name, so it stays one); such a session
+cannot write a review of the branch either, and the creators of record come back with the answer. A session the author started, the session that started the author, a sibling and any other
+session of the same model all count: a review needs a different session, wherever it stands in the spawn tree. A landing entry that is not a
 review of a branch, a commit and a verdict is refused.
 `landing.rejected` and `landing.standing` drop a reviewer retired as `revoked` or `forged`. No model identifier decides who may land, review or
 coordinate: the model on a review is the id the session claimed, kept as a label.
