@@ -151,7 +151,7 @@ pub(crate) fn act_prompt(act: &Act, g: &GovPool) -> String {
 }
 
 /// What a drafted change says of a card when the session that drafted it is not the person's own: only that session is asked at the prompt.
-const NO_CARD_FOR_AN_AGENT: &str = "Only the person's own session answers a change at the computer's prompt: an agent asks the person to run the command.";
+pub(crate) const NO_CARD_FOR_AN_AGENT: &str = "Only the person's own session answers a change at the computer's prompt, so a draft made for any other session carries no card.";
 const OVERSTATED_KEY: &str = "That charter says a key is held in a way this device did not record for it, so I will not make that pool.";
 const OTHER_FIRST: &str = "That charter puts another computer in the pool first, and a pool is made on the computer it names: draft it again here.";
 

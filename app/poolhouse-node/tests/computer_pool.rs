@@ -435,33 +435,17 @@ fn base_join() -> Value {
 }
 
 #[test]
-fn an_agents_session_founds_a_pool_and_opens_a_window_where_the_prompt_is_the_systems_own_and_only_the_persons_answer_signs() {
+fn an_agent_cannot_create_a_person_credential_to_found_a_pool() {
     let a = device();
-    let (raised, shown) = at_the_prompt(&a);
+    let (raised, _) = at_the_prompt(&a);
     let (_, agent) = a.session("demo", "an-agent");
-    // The node raises the dialog itself for the agent's card; the stand-in person answers it, and the pool is founded by that answer.
-    let seed = found(&a, &agent, "home");
-    assert_eq!(raised.load(Ordering::SeqCst), 1, "founding is one prompt, raised by the node for the agent's session");
-    assert!(shown.lock().unwrap()[0].contains("home"), "the sentence is the node's, from the charter: {:?}", shown.lock().unwrap());
-    assert_eq!(a.status()["governance"]["name"], "home");
-    let ticket = ticket_for(&a, &agent, "add_device", json!({"ttl_s": 120}));
-    let opened = a.ok("add_device", "", &agent, json!({"ttl_s": 120, "ticket": ticket}));
-    assert!(opened["code"].is_string(), "{opened}");
-    assert_eq!(raised.load(Ordering::SeqCst), 2, "and a window is one more answer");
-    assert_eq!(seed.len(), 64, "the seed went to the session the person's yes was for");
-    // The first key and the first phone stay the person's own session's.
+    let draft = a.call("pool_draft_found", "", &agent, json!({"title":"home", "policy":"secure", "project":"", "keys":[{"computer":true,"person":"owner","label":"owner"}]}));
+    assert_eq!(draft["error"]["code"], "denied", "the agent cannot create a person credential");
+    assert_eq!(raised.load(Ordering::SeqCst), 0, "the node does not ask a person to approve the agent's action");
     for purpose in ["key", "phone"] {
         let asked = a.call("presence_ask", "", &agent, json!({"purpose": purpose, "public": "00".repeat(32), "terminal": ""}));
         assert_eq!(asked["ok"], false, "{purpose}: {asked}");
     }
-    // A subagent is no main session.
-    let kid = a.ok("register", "demo", &agent, json!({"model": "claude-haiku-5-5", "harness": "claude-code", "session": "kid"}))["token"].as_str().unwrap().to_string();
-    let draft = a.call("op_draft", "", &kid, json!({"op": "add_device", "args": {}}));
-    assert_eq!(draft["ok"], false, "{draft}");
-    let before = raised.load(Ordering::SeqCst);
-    let asked = a.call("presence_ask", "", &kid, json!({"purpose": "card", "card": "a".repeat(64), "terminal": ""}));
-    assert_eq!(asked["ok"], false, "{asked}");
-    assert_eq!(raised.load(Ordering::SeqCst), before);
 }
 
 #[test]
@@ -485,7 +469,7 @@ fn an_agents_session_is_refused_where_the_only_prompt_is_a_typed_yes_whatever_te
 }
 
 #[test]
-fn every_agent_session_that_asks_raises_its_own_prompt_and_none_is_held_back() {
+fn agents_can_prepare_operation_details_without_person_approval_cards() {
     let a = device();
     let (raised, _) = at_the_prompt(&a);
     let me = person(&a, "the-person");
@@ -494,10 +478,10 @@ fn every_agent_session_that_asks_raises_its_own_prompt_and_none_is_held_back() {
     for n in 0..6 {
         let (_, agent) = a.session("demo", &format!("agent-{n}"));
         let drawn = a.ok("op_draft", "", &agent, json!({"op": "add_device", "args": {"ttl_s": 60}}));
-        let asked = a.call("presence_ask", "", &agent, json!({"purpose": "card", "card": drawn["card"], "terminal": ""}));
-        assert_eq!(asked["ok"], true, "agent {n} is asked about like the first: {asked}");
+        assert!(drawn["card"].is_null(), "agent {n} gets operation details without a person card: {drawn}");
+        assert!(drawn["sentence"].is_string());
     }
-    assert_eq!(raised.load(Ordering::SeqCst) - before, 6, "a request that needs the person's answer is never suppressed; a flood of sessions is six dialogs the person sees, not six they never learn of");
+    assert_eq!(raised.load(Ordering::SeqCst), before, "agent drafts do not ask a person");
 }
 
 /// What the stand-in dialog does the next time the node raises it.
