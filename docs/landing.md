@@ -41,7 +41,7 @@ gh pr merge <PR> --merge --match-head-commit <SHA>
 The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that command, alone on its line but for a leading
 `cd PATH &&` and output redirects, when the pull request targets the development branch. It asks `gh` for that branch and nothing else, with the standard library, so
 it works under whatever Python runs the hook. The review and the checks are GitHub's to require: the development branch's
-rule asks for a pull request and the `gates`, `privacy`, `licenses` and `lead-review` checks (`scripts/dev-branch-rule`
+rule asks for a pull request and the `gates`, `gate-node` (once `scripts/dev-branch-rule --apply` has added it, an owner step), `privacy`, `licenses` and `lead-review` checks (`scripts/dev-branch-rule`
 applies it, to the branch it names), and `--match-head-commit` makes GitHub refuse a head that moved. No agent skips a
 required check: `gh pr merge --admin` and a write to the merge API are refused. Any other
 `gh pr merge`, a pull request into another branch and one `gh` cannot read keep the rule for `main`: a standing
@@ -114,8 +114,8 @@ schedule and manual runs. It is not a condition of development:
 
 | Event | Jobs |
 | --- | --- |
-| Pull request into development | `gates`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`), `windows` and `affected` (informational); `shards` and `test` report as skipped |
-| Push of development (a merged pull request) | `gates`, `privacy`, `licenses`; a change of only `**.md` and `docs/**` starts none |
+| Pull request into development | `gates`, `gate-node`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`; `gate-node` once the rule is applied again), `windows` and `affected` (informational); `shards` and `test` report as skipped |
+| Push of development (a merged pull request) | `gates`, `gate-node`, `privacy`, `licenses`; a change of only `**.md` and `docs/**` starts none |
 | Pull request into `main`, push of `main` | the whole suite |
 
 The `redteam`, `pool-check` and `release-dry-run` workflows run on pull requests into `main` and their schedules.

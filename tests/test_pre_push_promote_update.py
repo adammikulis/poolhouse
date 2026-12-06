@@ -87,9 +87,13 @@ def test_a_new_promote_branch_still_goes_through(hooks, checkout):
     assert push(hooks, checkout, "promote/new", git(checkout, "rev-parse", "HEAD"), ZERO).returncode == 0
 
 
-def test_main_and_a_work_branch_stay_refused(hooks, checkout):
+def test_main_stays_refused_and_a_work_branch_moves_forward_and_never_back(hooks, checkout):
+    """Development takes work by pull request (79484be5b): the hook lets an agent push its own branch forward and keeps main to a reviewed commit."""
     first = git(checkout, "rev-parse", "HEAD")
     second = commit(checkout, "later.txt")
     assert push(hooks, checkout, "main", second, first).returncode != 0
-    assert push(hooks, checkout, "split-something", second, first).returncode != 0
-    assert push(hooks, checkout, "work/promote/x", second, first).returncode != 0
+    assert push(hooks, checkout, "split-something", second, first).returncode == 0
+    assert push(hooks, checkout, "work/promote/x", second, first).returncode == 0
+    git(checkout, "checkout", "-q", "-b", "other", first)
+    other = commit(checkout, "diverged.txt")
+    assert push(hooks, checkout, "split-something", other, second).returncode != 0

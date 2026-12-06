@@ -164,6 +164,10 @@ own:
   over its LAN or tailnet address after `lan.py` has refused public addresses; a tailnet address
   is a route, not a trust grant, and is learned only from a status device
   whose certificate matched, never from an announcement. See `docs/onboarding.md`.
+- **Guest access** (`guest/joining.py`, `guest/local.py`, `guest/gateway.py`). Joining and a guest's calls go to one IP
+  address that `guest/wire.private_address` accepts (loopback, private, link-local or a tailnet's; a name, "every address" and a
+  public address are refused), and only the certificate pinned at joining is accepted (`joining` holds it to the code's fingerprint
+  before anything is sent). The gateway reaches only the guest's own model server that this machine leased, at the address the lease returned.
 - **The red-team lab** (`redteam/tools.py`, `redteam/scenarios/fleet.py`,
   `redteam/scenarios/isolation.py`), which only connects to servers it started on 127.0.0.1.
 
