@@ -44,7 +44,7 @@ No other device sets them, and no session of this device does.
 
 Invited members can send tests with no approval. Their tests execute as this device's user, with a scratch checkout and a cleaned environment. On macOS, Seatbelt additionally restricts access to credential folders, Poolhouse state, keychain services and agent sockets. Windows, Linux and WSL do not currently have that fence: an invited member's test code can access files and credentials available to the device user. Pool membership should therefore be limited to people trusted to run code on the device. Open-joined devices and outsiders cannot send tests.
 
-The receiver selects the interpreter and command. Results are read as regular files without following links; runs are limited in size and duration. The Windows Job contains descendant processes. On POSIX, a child that leaves the owned process group may outlive the run; its termination is not confirmed. A device can turn test sharing off.
+The receiver selects the interpreter and command. Results are read as regular files without following links; runs are limited in size and duration. The Windows Job contains descendant processes. On POSIX, a child that leaves the owned process group may outlive the run; its termination is not confirmed, and the result says that a process of the run was left (the output tail ends with that line). A program under the sandbox a test applied to it (`sandbox-exec` on macOS) stays in the run's group and ends with it. A Mac that cannot apply the fence runs no received test at all. A device can turn test sharing off.
 
 ## What runs where
 
