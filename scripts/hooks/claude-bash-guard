@@ -48,7 +48,9 @@ MOVE_REMOTE_REFS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(update-ref|symbo
 # continuation too; `fix/main-menu` is not it.
 PUSH_MAIN = PUSHER + GIT_PUSH + r"[^;&|\n]*(?<=[\s:+\"'{},])(refs/heads/|heads/)?main(?=$|[\s;&|<>()\"'`,}\\])"
 PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--delete\b"
-              r"|--force|\s-f\b|\s-d\b)")
+              r"|--force|\s-f\b|\s-d\b|\s['\"]?\+?:[^\s;&|])"
+              r"|\bPOOLHOUSE_DELETE_BRANCH=")
+"""A deletion however it is spelled, and the variable `scripts/close-work` marks its own proven deletion with."""
 MINT = RUN + r"(\S*/)?poolhouse-workspace\s+(-\S+\s+)*(mint|delegate)\b"
 HOME_ITSELF = (r"(~|\$\{?(HOME|USERPROFILE)\}?|" + re.escape(Path.home().as_posix())
                + r"|(/[a-zA-Z]|[a-zA-Z]:)?[\\/](Users|home)[\\/][^\\/\s\"';&|]+)")
@@ -86,7 +88,8 @@ REFUSE = [
     (r"\bpkill\b[^|;]*llama|\bkillall\b[^|;]*llama",
      "Do not pkill llama-server: run `poolhouse-serve down --port N`, which releases the lease too."),
     (PUSH_FLAGS,
-     "Push one branch by name, `git push origin <branch>`: force, tags, deletion and every-branch pushes are refused to an agent."),
+     "Push one branch by name, `git push origin <branch>`: force, tags, deletion and every-branch pushes are refused to an agent. "
+     "`scripts/close-work` deletes a branch development holds, after proving it."),
     (MOVE_REMOTE_REFS,
      "Run `git fetch origin` instead: writing main, a release, a tag or a remote-tracking ref by hand is refused to an agent."),
     (PUSH_MAIN,
@@ -193,9 +196,10 @@ def unidentified(why: Exception) -> int:
 
 ACTS_AS_A_SESSION = re.compile(
     r"(?:^|[\s;&|(`'\"=]|bin/)poolhouse(?:-[a-z]+)*(?=$|[\s;&|)`'\"<>])|-m\s*poolhouse\b|\bgit\b[^;&|\n]*\b(?:commit|push)\b"
-    r"|\blead-review\b", re.M)
-"""A command that acts as a session: it runs a poolhouse program or module, commits or pushes (whose hooks do), or reviews a pull
-request (`scripts/lead-review` refuses the author, so it must know who runs it)."""
+    r"|\blead-review\b|\bclose-work\b", re.M)
+"""A command that acts as a session: it runs a poolhouse program or module, commits or pushes (whose hooks do), reviews a pull
+request (`scripts/lead-review` refuses the author, so it must know who runs it) or closes work (`scripts/close-work` releases the
+caller's claims)."""
 
 REREAD = ("Claude Code reads a session's shell environment again after one command of the session that started you ends in another "
           "directory (`cd docs`)")

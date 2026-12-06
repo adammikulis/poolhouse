@@ -83,7 +83,7 @@ def test_the_spawning_leads_verdict_is_recorded_commented_and_set_on_the_head_co
     sent = json.loads(status[2])
     assert sent["state"] == state and sent["context"] == "lead-review" and world.lead.name in sent["description"]
     assert len(sent["description"]) <= 140
-    merge = f"gh pr merge 12 --merge --delete-branch --match-head-commit {world.head}"
+    merge = f"gh pr merge 12 --merge --match-head-commit {world.head}"
     assert (merge in done.stdout) is (verdict == "accept"), done.stdout
 
 

@@ -1501,6 +1501,16 @@ tests = ["tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_ori
 note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
 
 [[group]]
+match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
+status = "covered"
+count = 4
+tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+         "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+         "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+         "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"]
+note = "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+
+[[group]]
 match = ["spawn:*"]
 status = "partial"
 tests = ["tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
