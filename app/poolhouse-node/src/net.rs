@@ -990,11 +990,7 @@ impl Net {
             // and any device that is not such a member, is refused here.
             let consent=shard::consent::load_or_off(&node.dir);
             if !consent.reaches(&node,&fp) {
-                return Err(Error::Denied(if consent.mode==shard::consent::Mode::Off {
-                    "test shards are off on this device; its person turns them back on with `python -m poolhouse.testfarm.consent on`".into()
-                } else {
-                    "tests go only to members of this device's pool that a person let in; that device is not one (a device that joined under policy open is not)".into()
-                }));
+                return Err(Error::Denied(shard::host::not_taken(&consent)));
             }
             if request["op"]=="shard_start" {
                 node.record_event("shard_send",&fp,&format!("{}/{} asked {} to run tests",who.board,who.name,name.chars().take(60).collect::<String>()))?;

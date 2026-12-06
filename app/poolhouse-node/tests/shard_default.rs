@@ -207,7 +207,7 @@ fn a_session_cannot_send_to_a_device_nobody_vouched_for_or_that_is_not_a_member(
     let (_name, plain) = a.session("demo", "plain");
     let asked = a.call("shard_call", "", &plain, json!({"device": guest.fp(), "op": "shard_caps", "args": {}}));
     assert_eq!(asked["error"]["code"], "denied", "{asked}");
-    assert!(asked["error"]["message"].as_str().unwrap().contains("a person let in"), "{asked}");
+    assert!(asked["error"]["message"].as_str().unwrap().contains("that were invited, by a join code or at founding"), "{asked}");
     let nobody = a.call("shard_call", "", &plain, json!({"device": "f".repeat(64), "op": "shard_caps", "args": {}}));
     assert_eq!(nobody["error"]["code"], "invalid", "{nobody}");
 }

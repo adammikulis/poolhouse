@@ -180,8 +180,11 @@ names its end to the agent. The owner's orders: "I should never silently have th
 | `MOST_KEPT` | 40 | `app/poolhouse-node/src/shard/host.rs:33` | finished shards kept: disk | the owner, in source |
 | `MOST_RESULT` | 900 << 10 | `app/poolhouse-node/src/shard/host.rs:35` | bytes of one shard result | the owner, in source |
 | `STALE_UPLOAD` | Duration::from_secs(600) | `app/poolhouse-node/src/shard/host.rs:36` | an upload with no chunk for this long is dropped: disk | the owner, in source |
-| `GRACE_S` | 120 | `app/poolhouse-node/src/shard/host.rs:38` | seconds a shard gets to stop before it is killed | the owner, in source |
-| `KILL_AFTER` | Duration::from_secs(45) | `app/poolhouse-node/src/shard/host.rs:39` | seconds after a stop request that a shard is killed | the owner, in source |
+| `GRACE_S` | 120 | `app/poolhouse-node/src/shard/host.rs:38` | seconds past its limit that a shard runs before it is asked to cancel | the owner, in source |
+| `KILL_AFTER` | Duration::from_secs(15) | `app/poolhouse-node/src/shard/host.rs:41` | seconds after a cancel request that an executor which has not ended has its group ended: the executor's own grace (10 s runner, two 2 s output waits) and one | the owner, in source |
+| `GONE_WITHIN` | Duration::from_secs(30) | `app/poolhouse-node/src/shard/host.rs:44` | seconds an ended executor's group gets to be empty before the shard stays unresolved: a process in a slow system call needs that long for the signal to land | the owner, in source |
+| `MOST_PROCESSES` | 1024 | `app/poolhouse-node/src/shard/proc.rs:15` | processes of one received run (the Job of a Windows executor): a fork loop; macOS refuses a user 2,666 | the owner, in source |
+| `MOST_PROCESSES` | 1024 | `src/poolhouse/fleet/shard_limits.py:25` | processes of one received run on POSIX, read once a second: the same number as the Job | the owner, in source |
 | `MOST_KEYS (rates)` | 1024 | `app/poolhouse-node/src/limits.rs:10` | keys the in-memory rate table holds; a new key past it drops the least recently used | the owner, in source |
 | `OPEN_JOINS_PER_SOURCE` | 5 | `app/poolhouse-node/src/peer.rs:87` | open-pool joins from one address in `OPEN_JOIN_WINDOW`: a flood of strangers asking to join | the owner, in source; a security floor no agent loosens |
 | `OPEN_JOINS_PER_POOL` | 10 | `app/poolhouse-node/src/peer.rs:88` | open-pool joins in all in `OPEN_JOIN_WINDOW` | the owner, in source; a security floor no agent loosens |

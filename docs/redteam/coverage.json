@@ -1,10 +1,10 @@
 {
- "surfaces": 929,
+ "surfaces": 932,
  "by_status": {
   "covered": 607,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 97,
   "unmapped": 0
  },
  "by_kind": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 37,
+   "n/a": 39,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -89,7 +89,7 @@
    "covered": 123,
    "partial": 45,
    "uncovered": 0,
-   "n/a": 1,
+   "n/a": 2,
    "unmapped": 0
   },
   "slash-command": {
@@ -4865,6 +4865,16 @@
    "note": "Only the claimed IPv4 loopback port accepts opaque TLS, with current own resource claims, verified immutable executable custody, one active connection, bounded bytes and cancellation cleanup; no HTTP parsing or alternate destination."
   },
   {
+   "id": "listener:fleet/board_routes.py:BoardRoutes.route",
+   "kind": "listener",
+   "source": "fleet/board_routes.py:BoardRoutes.route",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:fleet/chat.py:stream",
    "kind": "listener",
    "source": "fleet/chat.py:stream",
@@ -5340,6 +5350,16 @@
    "status": "n/a",
    "tests": [],
    "note": "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:_preview",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:_preview",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:workspace/coding_routes.py:current_catalogue",
@@ -8511,6 +8531,16 @@
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
   },
   {
+   "id": "route:fleet/html_preview.py:handle_starttag",
+   "kind": "route",
+   "source": "fleet/html_preview.py:handle_starttag",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "n/a",
+   "tests": [],
+   "note": "the parser only collects the relative asset names of a page the project owns; reading them is the snapshot's, which refuses a link, a junction and a hardlink out of the workspace (the tests beside it); no red-team test attacks the parser's own input yet"
+  },
+  {
    "id": "route:fleet/infer_proxy.py:/infer",
    "kind": "route",
    "source": "fleet/infer_proxy.py:InferProxy._proxy",
@@ -11559,11 +11589,12 @@
     "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
     "tests/test_testfarm.py::test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read",
     "tests/test_testfarm.py::test_no_agent_marker_and_no_credential_reaches_the_runner",
-    "tests/test_redteam_test_shards.py::test_a_member_that_is_not_on_the_allowed_list_is_refused_every_op_but_the_question",
-    "tests/test_redteam_test_shards.py::test_allowing_a_device_names_a_pool_member_and_never_everyone",
+    "tests/test_redteam_test_shards.py::test_a_device_a_person_let_in_is_taken_and_one_put_out_of_the_pool_asks_nothing",
+    "tests/test_redteam_test_shards.py::test_a_member_that_is_not_joined_is_refused_before_anything_is_read",
     "tests/test_testfarm.py::test_the_consent_command_line_refuses_what_it_cannot_read",
     "tests/test_testfarm_nodes.py::test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device",
-    "tests/test_testfarm_nodes.py::test_cancel_ends_the_runner_and_the_child_it_started",
+    "tests/test_testfarm_nodes.py::test_cancel_ends_the_run_and_gives_its_slots_back",
+    "tests/test_shard_resource_caps.py::test_a_run_that_starts_more_processes_than_it_may_is_ended_and_says_so",
     "tests/test_testfarm_nodes.py::test_at_most_two_run_at_once_and_a_third_is_told_to_wait",
     "tests/test_shard_limits.py::test_a_runner_that_floods_its_output_is_cancelled"
    ],
@@ -12370,11 +12401,12 @@
     "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
     "tests/test_testfarm.py::test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read",
     "tests/test_testfarm.py::test_no_agent_marker_and_no_credential_reaches_the_runner",
-    "tests/test_redteam_test_shards.py::test_a_member_that_is_not_on_the_allowed_list_is_refused_every_op_but_the_question",
-    "tests/test_redteam_test_shards.py::test_allowing_a_device_names_a_pool_member_and_never_everyone",
+    "tests/test_redteam_test_shards.py::test_a_device_a_person_let_in_is_taken_and_one_put_out_of_the_pool_asks_nothing",
+    "tests/test_redteam_test_shards.py::test_a_member_that_is_not_joined_is_refused_before_anything_is_read",
     "tests/test_testfarm.py::test_the_consent_command_line_refuses_what_it_cannot_read",
     "tests/test_testfarm_nodes.py::test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device",
-    "tests/test_testfarm_nodes.py::test_cancel_ends_the_runner_and_the_child_it_started",
+    "tests/test_testfarm_nodes.py::test_cancel_ends_the_run_and_gives_its_slots_back",
+    "tests/test_shard_resource_caps.py::test_a_run_that_starts_more_processes_than_it_may_is_ended_and_says_so",
     "tests/test_testfarm_nodes.py::test_at_most_two_run_at_once_and_a_third_is_told_to_wait",
     "tests/test_shard_limits.py::test_a_runner_that_floods_its_output_is_cancelled"
    ],

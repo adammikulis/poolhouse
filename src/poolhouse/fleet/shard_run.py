@@ -18,7 +18,7 @@ from pathlib import Path
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
-from . import shard_box, shard_result, shard_tree
+from . import shard_box, shard_limits, shard_result, shard_tree
 
 CUT_S = 2.0
 """How long to wait for the output of a run that has ended, whether it ended itself, ran out of time or was cancelled: what an ended process
@@ -104,14 +104,16 @@ def keep_output(pipe, out, flooded: threading.Event, stop: threading.Event) -> N
 
 @dataclass
 class Limit:
-    """How long a run may take, and the event that cancels it from outside."""
+    """How long a run may take, the event that cancels it from outside, and what else it may spend (``caps``, read in ``scratch``)."""
 
     seconds: int
     cancel: threading.Event = field(default_factory=threading.Event)
+    caps: shard_limits.Caps = field(default_factory=shard_limits.Caps)
+    scratch: Path | None = None
 
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
-    """Run ``argv`` under an owned handle; return 124 on limit, 130 on cancellation."""
+    """Run ``argv`` under an owned handle; return 124 on the time limit, 125 over a cap of processes, memory or scratch disk, 130 on cancellation."""
     flooded, stop = threading.Event(), threading.Event()
     with log.open("wb") as out:
         proc = start(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -119,15 +121,21 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded, stop), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
+        watch = shard_limits.Watch(limit.caps, proc.pid, limit.scratch or tree, time.monotonic)
         code = None
         try:
             while code is None:
                 code = proc.poll()
                 if code is not None:
                     break
+                over = watch.breach()
                 if limit.cancel.is_set():
                     proc.cancel()
                     code = 130
+                elif over:
+                    proc.cancel()
+                    out.write(f"\n[the run was ended: {over}]\n".encode())
+                    code = shard_limits.LIMITED
                 elif time.monotonic() >= deadline or flooded.is_set():
                     proc.cancel()
                     code = 124
@@ -162,7 +170,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event()))
+                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

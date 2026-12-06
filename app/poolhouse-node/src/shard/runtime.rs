@@ -74,6 +74,37 @@ pub fn python_version(python: &str) -> Result<String> {
     Ok(found)
 }
 
+/// Asks `shard_box` whether a received run can start on this device: macOS fences a received run and starts none it cannot fence, every other
+/// platform has no fence to apply. The one answer that `shard_caps` advertises and `shard_start` obeys, so a device never says it takes tests it
+/// then refuses to start. Only a macOS device spawns Python for it.
+pub fn fence_ready(python: &str, repo: &str) -> Result<()> {
+    if std::env::consts::OS != "macos" {
+        return Ok(());
+    }
+    const ASK: &str = "import sys; sys.path.insert(0, sys.argv[1]); from poolhouse.fleet import shard_box; raise SystemExit(0 if (shard_box.boxes() or not shard_box.needs_fence()) else 3)";
+    let mut child = Command::new(python).args(["-E", "-c", ASK]).arg(Path::new(repo).join("src"))
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        .map_err(|e| Error::Invalid(format!("the fence of test runs could not be asked: {python} did not run ({e})")))?;
+    let end = Instant::now() + PROBE_LIMIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() > end => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Invalid("the fence of test runs did not answer in 10 seconds".into()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(e) => return Err(Error::Invalid(format!("the fence of test runs could not be asked: {e}"))),
+        }
+    };
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::Invalid("this Mac takes a received test only inside the fence of test runs, and the fence cannot be applied here: /usr/bin/sandbox-exec and this checkout's poolhouse.isolation.test_fence are both needed".into()))
+    }
+}
+
 /// The executor's result file, if it wrote one; `Err` when it is larger than a reply may carry.
 pub fn read_result(dir: &Path) -> Result<Option<Value>> {
     let path = dir.join("result.json");

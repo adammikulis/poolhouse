@@ -36,6 +36,12 @@ pub const MOST_RESULT: u64 = 900 << 10;
 const STALE_UPLOAD: Duration = Duration::from_secs(600);
 /// Seconds past the shard time limit before requesting cancellation.
 const GRACE_S: u64 = 120;
+/// How long an executor that was asked to cancel may take to end before its group is ended for it: what the executor itself allows (the 10 s the
+/// runner gets after SIGTERM in `poolhouse.owned_process.GRACE_S`, two 2 s waits for its output in `shard_run.CUT_S`) and a second over.
+const KILL_AFTER: Duration = Duration::from_secs(15);
+/// How long the group of an ended executor gets to be empty after it was signalled: the time a process in the middle of a slow system call
+/// (a stalled network disk) needs to come out of it so that the signal lands.
+const GONE_WITHIN: Duration = Duration::from_secs(30);
 const SHARDS: &str = "shards";
 /// What the holder name of a shard's lease starts with.
 const HOLDER: &str = "shard-";
@@ -128,11 +134,12 @@ fn unknown() -> Error {
     Error::Invalid("no such shard".into())
 }
 
-/// Why this device does not take the tests of a device, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`).
-fn not_taken(consent: &Consent) -> String {
+/// Why this device does not take the tests of a device, in the words the sender is shown (it is `denied` or the `reason` of `shard_caps`). Membership
+/// is the only rule: a device that turned sharing off is the one exception, and that is a setting of the device.
+pub(crate) fn not_taken(consent: &Consent) -> String {
     match consent.mode {
-        consent::Mode::Off => "test shards are off on this device; its person turns them back on with `python -m poolhouse.testfarm.consent on`".into(),
-        consent::Mode::On => "this device takes tests only from members of its pool that a person let in (a device that joined under policy open is not one), and you are not one here".into(),
+        consent::Mode::Off => "test shards are off on this device: it turned test sharing off, and the members of its pool send it tests again once it is on".into(),
+        consent::Mode::On => "this device takes tests only from the members of its pool that were invited, by a join code or at founding (a device that joined under policy open is not one), and you are not one here".into(),
     }
 }
 
@@ -185,7 +192,9 @@ impl Shards {
         if !allowed {
             reason = not_taken(&consent);
         } else {
-            match node.shard_places.usable().and_then(|()| runtime::python_version(&node.shard_places.python)) {
+            let places = &node.shard_places;
+            // The same question `shard_start` asks, so that what this device advertises is what it then starts.
+            match places.usable().and_then(|()| runtime::python_version(&places.python)).and_then(|v| runtime::fence_ready(&places.python, &places.repo).map(|()| v)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
@@ -249,6 +258,7 @@ impl Shards {
         places.usable()?;
         let spec = spec::parse(req)?;
         let version = runtime::python_version(&places.python)?;
+        runtime::fence_ready(&places.python, &places.repo)?;
         let by = label(req);
         let dir = {
             let mut jobs = lock(&self.jobs)?;
@@ -271,7 +281,7 @@ impl Shards {
         let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
         std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
             if let Ok((child, owner, lease)) = handed.recv() {
-                host.watch(&id, (child, owner), &lease, allowed_s);
+                host.watch(&id, (child, owner), &lease, allowed_s, KILL_AFTER);
             }
         })?;
         let lease = self.take_slots(node, &spec)?;
@@ -321,7 +331,9 @@ impl Shards {
         }
     }
 
-    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64) {
+    /// Follow one executor to its end: ask it to cancel when told to (or past its time), end its group when it has not ended ``kill_after`` later, then
+    /// end whatever it left in the group and say whether the group is gone.
+    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64, kill_after: Duration) {
         let mut ticks = 0u32;
         let deadline = Instant::now() + Duration::from_secs(allowed_s);
         let mut asked: Option<Instant> = None;
@@ -340,18 +352,28 @@ impl Shards {
                         let _ = child.cancel();
                         asked = Some(Instant::now());
                     }
+                    Some(at) if at.elapsed() > kill_after => {
+                        // A hung executor does not read its control pipe: end it through the group this node owns.
+                        let _ = child.kill_group();
+                        asked = Some(Instant::now());
+                    }
                     Some(_) => {}
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        self.finish(id, code, cancelled, lease);
+        // The executor ended its own run's group before it exited; what is left in the executor's group is what a test left behind it.
+        let signalled = child.kill_group().is_ok();
+        let gone = signalled && child.group_gone(GONE_WITHIN);
+        self.finish(id, code, cancelled, gone, lease);
     }
 
-    fn finish(&self, id: &str, code: Option<i32>, cancelled: bool, lease: &str) {
+    /// Settle a shard whose executor ended. ``gone``: nothing of its group is left, so its slots and tree are given back; otherwise it stays
+    /// unresolved, holding both, which is said in its error.
+    fn finish(&self, id: &str, code: Option<i32>, cancelled: bool, gone: bool, lease: &str) {
         let Some((phase, owner, dir)) = lock(&self.jobs).ok().and_then(|mut jobs| {
             jobs.get_mut(id).map(|job| {
-                let (phase, result, error) = outcome(&job.dir, code, cancelled || job.cancel);
+                let (phase, result, error) = outcome(&job.dir, code, cancelled || job.cancel, gone);
                 job.phase = phase;
                 job.result = result;
                 job.error = error;
@@ -406,10 +428,14 @@ impl Shards {
     }
 }
 
-/// How a finished executor ended: its result when it wrote one that fits, else why it did not.
-fn outcome(dir: &Path, code: Option<i32>, cancelled: bool) -> (Phase, Option<Value>, String) {
+/// How a finished executor ended: its result when it wrote one that fits, else why it did not. ``gone``: nothing of its group is left; when
+/// something is, the shard stays unresolved (it keeps its slots and counts as running), whatever else is known.
+fn outcome(dir: &Path, code: Option<i32>, cancelled: bool, gone: bool) -> (Phase, Option<Value>, String) {
+    if !gone {
+        return (Phase::Unresolved, None, "the executor ended but a process of its group is still there after it was ended; its slots stay held".into());
+    }
     if cancelled {
-        return (Phase::Unresolved, None, "cancellation requested; descendant custody is unconfirmed".into());
+        return (Phase::Cancelled, None, "cancelled; the executor and everything in its group are gone (a process that left the group on its own is not tracked)".into());
     }
     match runtime::read_result(dir) {
         Ok(Some(result)) => (Phase::Done, Some(result), String::new()),
@@ -445,27 +471,25 @@ mod custody_tests {
     use super::*;
 
     #[test]
-    fn cancelled_executor_is_not_reported_as_confirmed_stopped() {
+    fn a_cancelled_executor_is_unresolved_until_its_group_is_gone_and_cancelled_after() {
         let temp = tempfile::tempdir().unwrap();
-        let (phase, _, _) = outcome(temp.path(), Some(0), true);
-        assert_eq!(phase, Phase::Unresolved);
+        assert_eq!(outcome(temp.path(), Some(0), true, false).0, Phase::Unresolved);
+        assert_eq!(outcome(temp.path(), Some(0), true, true).0, Phase::Cancelled);
+        assert!(!Phase::Cancelled.open(), "a cancelled shard no longer counts toward what may run");
     }
 
-    #[test]
-    fn cancelled_run_retains_lease_and_artifact_until_custody_is_resolved() {
+    /// A node, its shard host and a held lease for the shard ``id``, with a running job whose executor wrote nothing and whose tree is on disk.
+    fn running(temp: &Path, id: &str, lease: &str) -> (Arc<Mutex<Node>>, Arc<Shards>, PathBuf) {
         use crate::lease::table::Foreign;
-        let temp = tempfile::tempdir().unwrap();
-        let node = Arc::new(Mutex::new(Node::open(temp.path()).unwrap()));
-        let host = Shards::new(node.clone(), temp.path(), Arc::new(AtomicBool::new(false))).unwrap();
-        let id = "a".repeat(32);
-        let dir = host.root.join(&id);
+        let node = Arc::new(Mutex::new(Node::open(temp).unwrap()));
+        let host = Shards::new(node.clone(), temp, Arc::new(AtomicBool::new(false))).unwrap();
+        let dir = host.root.join(id);
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("tree.tgz"), b"retained work").unwrap();
-        let lease = "shard-fixture-lease";
         {
             let mut node = node.lock().unwrap();
             node.leases.clock = Box::new(|| 1000);
-            let request = Request { board: POOL_BOARD.into(), name: "shard-aaaaaaaa".into(),
+            let request = Request { board: POOL_BOARD.into(), name: format!("shard-{}", &id[..8]),
                 resources: vec![Resource::CpuSlots { device: LOCAL.into(), count: 1 }],
                 class: Class::Interactive, estimate_s: None, ttl_s: Some(60), pid: 0,
                 remote: true, local: true, wait: true, tag: String::new(), quiet: false };
@@ -473,13 +497,73 @@ mod custody_tests {
             node.leases.tick(&Foreign::new()).unwrap();
             assert_eq!(node.leases.table.find(lease).unwrap().state, State::Held);
         }
-        host.jobs.lock().unwrap().insert(id.clone(), Job { owner: String::new(), phase: Phase::Running,
+        host.jobs.lock().unwrap().insert(id.into(), Job { owner: String::new(), phase: Phase::Running,
             dir: dir.clone(), got: 0, hasher: Sha256::new(), cancel: true, touched: Instant::now(),
             result: None, error: String::new(), created_ms: 0 });
-        host.finish(&id, Some(0), false, lease);
+        (node, host, dir)
+    }
+
+    #[test]
+    fn a_cancelled_run_whose_group_is_not_gone_keeps_its_lease_and_tree() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "a".repeat(32);
+        let (node, host, dir) = running(temp.path(), &id, "shard-fixture-lease");
+        host.finish(&id, Some(0), false, false, "shard-fixture-lease");
         assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Unresolved);
-        assert_eq!(node.lock().unwrap().leases.table.find(lease).unwrap().state, State::Held);
+        assert_eq!(node.lock().unwrap().leases.table.find("shard-fixture-lease").unwrap().state, State::Held);
         assert_eq!(std::fs::read(dir.join("tree.tgz")).unwrap(), b"retained work");
+    }
+
+    #[test]
+    fn two_cancelled_runs_whose_groups_are_gone_leave_the_device_able_to_take_tests_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let (first, second) = ("a".repeat(32), "b".repeat(32));
+        let (node, host, dir) = running(temp.path(), &first, "shard-fixture-one");
+        {
+            // The second shard is on the same node and host: a second job, lease and tree.
+            use crate::lease::table::Foreign;
+            let mut held = node.lock().unwrap();
+            let request = Request { board: POOL_BOARD.into(), name: format!("shard-{}", &second[..8]),
+                resources: vec![Resource::CpuSlots { device: LOCAL.into(), count: 1 }],
+                class: Class::Interactive, estimate_s: None, ttl_s: Some(60), pid: 0,
+                remote: true, local: true, wait: true, tag: String::new(), quiet: false };
+            held.leases.enqueue(1000, &request, ("shard-fixture-two".into(), 0)).unwrap();
+            held.leases.tick(&Foreign::new()).unwrap();
+        }
+        let other = host.root.join(&second);
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("tree.tgz"), b"more work").unwrap();
+        host.jobs.lock().unwrap().insert(second.clone(), Job { owner: String::new(), phase: Phase::Running, dir: other.clone(), got: 0,
+            hasher: Sha256::new(), cancel: true, touched: Instant::now(), result: None, error: String::new(), created_ms: 1 });
+        let busy = host.caps(&node.lock().unwrap(), "x").unwrap();
+        assert_eq!(busy["active"], MOST_RUNNING, "two running shards fill the device");
+        host.finish(&first, Some(0), false, true, "shard-fixture-one");
+        host.finish(&second, Some(0), false, true, "shard-fixture-two");
+        let free = host.caps(&node.lock().unwrap(), "x").unwrap();
+        assert_eq!((free["active"].clone(), free["free"].clone()), (json!(0), json!(MOST_RUNNING)), "two cancels no longer wedge the device: {free}");
+        assert!(!dir.join("tree.tgz").exists() && !other.join("tree.tgz").exists(), "their trees are deleted");
+        assert!(host.jobs.lock().unwrap().values().all(|j| !j.phase.open() && j.phase == Phase::Cancelled));
+        let node = node.lock().unwrap();
+        assert!(["shard-fixture-one", "shard-fixture-two"].iter().all(|l| node.leases.table.find(l).is_none_or(|l| l.state != State::Held)), "their slots are given back");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_executor_is_ended_through_its_group_after_the_grace_and_the_shard_is_cancelled() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "c".repeat(32);
+        let (node, host, dir) = running(temp.path(), &id, "shard-fixture-hung");
+        // An executor that never reads its control pipe and holds a child in its group.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 300 & sleep 300"]).current_dir(&dir);
+        let executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
+        let began = Instant::now();
+        host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500));
+        assert!(began.elapsed() < Duration::from_secs(20), "the watch ended the hung executor: {:?}", began.elapsed());
+        let jobs = host.jobs.lock().unwrap();
+        assert_eq!(jobs.get(&id).unwrap().phase, Phase::Cancelled, "{}", jobs.get(&id).unwrap().error);
+        assert!(!dir.join("tree.tgz").exists());
+        assert!(node.lock().unwrap().leases.table.find("shard-fixture-hung").is_none_or(|l| l.state != State::Held), "its slots are given back");
     }
 
     #[test]

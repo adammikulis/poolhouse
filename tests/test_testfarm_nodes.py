@@ -107,7 +107,7 @@ def test_the_person_turns_a_device_off_and_on_and_off_stops_the_next_upload(pool
     assert consent.run(["off"]) == 0 and "test shards: off" in capsys.readouterr().out
     at(a)
     asked = shards.capability(fp)
-    assert asked["accepts"] is False and asked["allowed"] is False and "consent on" in asked["reason"]
+    assert asked["accepts"] is False and asked["allowed"] is False and "turned test sharing off" in asked["reason"]
     at(b)
     assert consent.run(["on"]) == 0 and "takes tests from 1 device" in capsys.readouterr().out
     at(a)
@@ -169,7 +169,7 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
     assert not list(b.root.rglob("escape.py")) and not (b.root.parent / "escape.py").exists()
 
 
-def test_cancel_preserves_unconfirmed_custody_and_its_lease(pool):
+def test_cancel_ends_the_run_and_gives_its_slots_back(pool):
     a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     shard = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
@@ -179,10 +179,10 @@ def test_cancel_preserves_unconfirmed_custody_and_its_lease(pool):
     runner, child = (int(p) for p in pids.read_text().split())
     assert not gone(runner) and not gone(child)
     shards.cancel(fp, shard)
-    with pytest.raises(ShardError, match="unresolved"):
+    with pytest.raises(ShardError, match="cancelled"):
         shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
     until("the fixture runner and its child to be gone", 30, lambda: gone(runner) and gone(child))
-    assert shards.capability(fp)["free"] == 1
+    until("the slots to be given back", 30, lambda: shards.capability(fp)["free"] == 2)
 
 
 def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
@@ -195,9 +195,14 @@ def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
     for shard in held:
         shards.cancel(fp, shard)
     for shard in held:
-        with pytest.raises(ShardError, match="unresolved"):
+        with pytest.raises(ShardError, match="cancelled"):
             shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
-    assert shards.capability(fp)["free"] == 0
+    # Two cancels leave the device able to take tests again: a third starts at once.
+    until("the device has its capacity again", 30, lambda: shards.capability(fp)["free"] == 2)
+    again = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
+    shards.cancel(fp, again)
+    with pytest.raises(ShardError, match="cancelled"):
+        shards.wait(fp, again, timeout_s=60, poll_s=0.2)
 
 
 def test_a_requester_cannot_name_who_asks_and_only_the_node_ops_exist(pool):

@@ -21,6 +21,7 @@ use tempfile::TempDir;
 
 const STUB: &str = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then echo "${STUB_VERSION:-3.13}"; exit 0; fi
+if [ "$1" = "-E" ] && [ "$2" = "-c" ]; then [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
 dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
@@ -347,8 +348,7 @@ fn a_shard_runs_under_a_lease_with_a_clean_environment_and_its_result_comes_back
     let done = rig.wait_for(&i, "done");
     assert_eq!(done["result"]["exit"], 0);
     assert_eq!(done["result"]["seen"], "unsetunset", "no agent marker and no PYTHONPATH reached the run");
-    let leases = rig.b.ok("lease_list", "demo", &rig.b.token, json!({}));
-    assert!(leases["leases"].as_array().unwrap().is_empty(), "the lease is given back: {leases}");
+    eventually("the lease is given back", 20, || rig.b.ok("lease_list", "demo", &rig.b.token, json!({}))["leases"].as_array().unwrap().is_empty());
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
     let events: Vec<&str> = trail.iter().filter_map(|e| e.fields.get("event").and_then(Value::as_str)).collect();
     assert!(events.contains(&"shard_start") && events.contains(&"shard_done"), "{events:?}");
@@ -364,6 +364,21 @@ fn a_run_that_leaves_no_result_is_failed_with_the_executors_own_words() {
     assert!(failed["error"].as_str().unwrap().contains("the executor stub stops here"), "{failed}");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_that_cannot_apply_the_fence_neither_advertises_nor_starts_a_run() {
+    let rig = rig();
+    assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], true);
+    std::fs::write(rig.tools.path().join("no-fence"), "").unwrap();
+    let caps = rig.ok("shard_caps", json!({}));
+    assert_eq!(caps["accepts"], false, "{caps}");
+    assert!(caps["reason"].as_str().unwrap().contains("fence"), "{caps}");
+    let started = rig.run(&id(70), &b"t".repeat(64), "all", &[], 60);
+    assert_eq!(started["ok"], false, "{started}");
+    assert!(started["error"]["message"].as_str().unwrap().contains("fence"), "{started}");
+    assert_eq!(rig.b.status()["leases"]["shards"], 0, "no slot was taken");
+}
+
 #[test]
 fn at_most_two_shards_run_at_once() {
     let rig = rig();
@@ -376,12 +391,17 @@ fn at_most_two_shards_run_at_once() {
     assert_eq!(rig.ok("shard_caps", json!({}))["free"], 0);
     for n in [20, 21] {
         rig.ok("shard_cancel", json!({"id": id(n)}));
-        rig.wait_for(&id(n), "unresolved");
+        rig.wait_for(&id(n), "cancelled");
     }
+    // Two cancels do not wedge the device: it takes a third shard at once, and a cancelled one no longer counts as running.
+    eventually("the device has its capacity again", 20, || rig.ok("shard_caps", json!({}))["free"] == 2);
+    assert_eq!(rig.run(&id(23), &tree, "slow", &[], 600)["ok"], true);
+    rig.ok("shard_cancel", json!({"id": id(23)}));
+    rig.wait_for(&id(23), "cancelled");
 }
 
 #[test]
-fn cancel_retains_the_lease_until_descendant_custody_is_resolved() {
+fn cancel_gives_the_lease_and_the_tree_back_when_the_group_is_gone() {
     let rig = rig();
     let tree = b"w".repeat(64);
     let i = id(30);
@@ -390,10 +410,10 @@ fn cancel_retains_the_lease_until_descendant_custody_is_resolved() {
     let (executor, grandchild) = (pid_in(&dir, "executor.pid"), pid_in(&dir, "grandchild.pid"));
     assert!(!dead(executor) && !dead(grandchild));
     assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "cancelling");
-    rig.wait_for(&i, "unresolved");
+    rig.wait_for(&i, "cancelled");
     eventually("the fixture executor and its own child are gone", 30, || dead(executor) && dead(grandchild));
-    let leases = rig.b.ok("lease_list", "demo", &rig.b.token, json!({}));
-    assert!(!leases["leases"].as_array().unwrap().is_empty(), "the lease remains while custody is unconfirmed: {leases}");
+    eventually("the lease is given back", 20, || rig.b.ok("lease_list", "demo", &rig.b.token, json!({}))["leases"].as_array().unwrap().is_empty());
+    assert!(!dir.join("tree.tgz").exists(), "the tree is deleted with it");
 }
 
 #[test]
@@ -404,8 +424,8 @@ fn pool_status_counts_the_shards_run_here_for_another_device_while_they_run() {
     assert_eq!(rig.b.status()["leases"]["shards"], 1);
     assert_eq!(rig.a.status()["leases"]["shards"], 0, "the device that sent it runs none");
     rig.ok("shard_cancel", json!({"id": i}));
-    rig.wait_for(&i, "unresolved");
-    assert_eq!(rig.b.status()["leases"]["shards"], 1, "unconfirmed custody retains the lease");
+    rig.wait_for(&i, "cancelled");
+    eventually("the slots are given back", 20, || rig.b.status()["leases"]["shards"] == 0);
 }
 
 fn kit_identity(seed: u8) -> Identity {
@@ -430,7 +450,7 @@ fn a_device_that_is_turned_off_refuses_every_op_but_the_question_and_the_refusal
     rig.b.ok("shard_consent", "", &rig.b.token, json!({"mode": "off"}));
     let caps = client.call(&json!({"op": "shard_caps"})).unwrap();
     assert_eq!((caps["accepts"].clone(), caps["allowed"].clone()), (json!(false), json!(false)));
-    assert!(caps["reason"].as_str().unwrap().contains("consent on"), "{caps}");
+    assert!(caps["reason"].as_str().unwrap().contains("turned test sharing off"), "{caps}");
     for req in [json!({"op": "shard_put", "id": id(60), "offset": 0, "data": "00"}), json!({"op": "shard_status", "id": id(60)}),
                 json!({"op": "shard_cancel", "id": id(60)}), json!({"op": "shard_start", "id": id(60)}), json!({"op": "shard_put"})] {
         assert!(matches!(client.call(&req), Err(Error::Denied(_))), "{req}");

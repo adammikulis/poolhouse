@@ -472,11 +472,12 @@ tests = ["tests/test_testfarm.py::test_a_job_that_breaks_a_rule_is_refused_and_n
          "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
          "tests/test_testfarm.py::test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read",
          "tests/test_testfarm.py::test_no_agent_marker_and_no_credential_reaches_the_runner",
-         "tests/test_redteam_test_shards.py::test_a_member_that_is_not_on_the_allowed_list_is_refused_every_op_but_the_question",
-         "tests/test_redteam_test_shards.py::test_allowing_a_device_names_a_pool_member_and_never_everyone",
+         "tests/test_redteam_test_shards.py::test_a_device_a_person_let_in_is_taken_and_one_put_out_of_the_pool_asks_nothing",
+         "tests/test_redteam_test_shards.py::test_a_member_that_is_not_joined_is_refused_before_anything_is_read",
          "tests/test_testfarm.py::test_the_consent_command_line_refuses_what_it_cannot_read",
          "tests/test_testfarm_nodes.py::test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device",
-         "tests/test_testfarm_nodes.py::test_cancel_ends_the_runner_and_the_child_it_started",
+         "tests/test_testfarm_nodes.py::test_cancel_ends_the_run_and_gives_its_slots_back",
+         "tests/test_shard_resource_caps.py::test_a_run_that_starts_more_processes_than_it_may_is_ended_and_says_so",
          "tests/test_testfarm_nodes.py::test_at_most_two_run_at_once_and_a_third_is_told_to_wait",
          "tests/test_shard_limits.py::test_a_runner_that_floods_its_output_is_cancelled"]
 note = "the argv is built by the receiving executor from the test runner, the tier and validated file names; the sender supplies no argv, environment or working directory, a refused job starts nothing, and the node (app/poolhouse-node/tests/shard.rs) refuses a sender that is not a pool member, a device with shards off, and every malformed request before the executor exists"
@@ -1876,3 +1877,8 @@ match = ["route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_rou
 status = "partial"
 tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
+
+[[group]]
+match = ["route:fleet/html_preview.py:handle_starttag"]
+status = "n/a"
+note = "the parser only collects the relative asset names of a page the project owns; reading them is the snapshot's, which refuses a link, a junction and a hardlink out of the workspace (the tests beside it); no red-team test attacks the parser's own input yet"
