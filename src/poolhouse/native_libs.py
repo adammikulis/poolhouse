@@ -105,6 +105,7 @@ def keep(pin: Pinned, fetch: Fetch = _download) -> Path:
                 os.replace(staged, target)
     finally:
         archive.unlink(missing_ok=True)
+        archive.with_name(archive.name + ".provenance.json").unlink(missing_ok=True)
     return folder
 
 
