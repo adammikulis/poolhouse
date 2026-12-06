@@ -32,7 +32,7 @@ def test_every_class_named_job_counts_nested_and_dataclass_ones_too(tmp_path: Pa
 
 
 @pytest.mark.parametrize("source", [
-    "class JobRecord:\n    pass\n", "class SetupJob:\n    pass\n", "class JobRunner:\n    pass\n",
+    "class JobRecord:\n    pass\n", "class BuildJob:\n    pass\n", "class JobRunner:\n    pass\n",
     "def Job():\n    pass\n", "Job = 1\n", "x = 'class Job:'\n",
 ])
 def test_a_name_that_only_contains_job_is_not_a_job_type(tmp_path: Path, source: str) -> None:
