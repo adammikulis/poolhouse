@@ -351,6 +351,7 @@ def test_pruning_never_forgets_a_persons_cancel_of_a_daily_job():
     core = next(job for job in installed([]) if job["name"] == "daily-core-checks")
     record.cancel(core["id"], "a person")
     now = time.time()
+    record.update(core["id"], lambda kept: kept.update(ended=now - 30 * 86400, notice={"sent": now, "error": ""}))   # long ago, told
     for n in range(record.KEEP_ENDED + 1):   # thirty-one ended jobs after it, so it is the oldest of them all
         other = record.create({"name": f"other{n}", "at": now, "latest": now, "max_hours": 1.0, "created": now + n + 1, "steps": [],
                                "by": {"cwd": "/"}, "code": {}, "pins": {}, "child": None})
