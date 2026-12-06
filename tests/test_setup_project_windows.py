@@ -2,6 +2,32 @@ import os
 
 import pytest
 
+
+def test_a_chosen_folder_becomes_a_registered_project_and_repeats_attach(tmp_path):
+    """The whole flow, on every system: the pull request's Windows job runs it where the receipt and git's paths differ."""
+    from poolhouse.fleet.projects import ProjectRegistry
+    from poolhouse.fleet.setup_projects import Projects
+
+    root = tmp_path.resolve() / 'state'
+    root.mkdir(mode=0o700)
+    projects = Projects(root, ProjectRegistry(root, 'fixture-device'))
+    chosen = tmp_path.resolve() / 'chosen'
+    chosen.mkdir()
+    assert projects.select(chosen, 'a' * 32, current=lambda: True)['status'] == 'needs-project'
+    result = projects.create('a' * 32, current=lambda: True)
+    assert (chosen / '.git' / 'poolhouse-setup-receipt').is_file()
+    assert projects.create('a' * 32, current=lambda: True) == result
+    assert projects.select(chosen, 'b' * 32, current=lambda: True) == {'status': 'complete', 'project': result}
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='native Windows receipt')
+def test_a_missing_receipt_is_an_os_error_the_setup_route_answers(tmp_path):
+    from poolhouse.fleet.setup_projects import Projects
+
+    with pytest.raises(OSError):
+        Projects(tmp_path, None)._receipt(tmp_path, 'a' * 64, lambda: True, write=False)
+
+
 @pytest.mark.skipif(os.name != 'nt', reason='native Windows receipt')
 def test_new_project_receipt_is_private_and_reusable_on_windows(tmp_path):
     from poolhouse import windows_private

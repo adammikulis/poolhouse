@@ -417,6 +417,15 @@ jobs:
           $env:PYTHONPATH = "src"
           python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
+      - name: a chosen folder becomes a project
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install "ladybug>=0.20.4,<0.24"
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_setup_project_windows.py -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "creating a project on Windows failed" }
 
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}
