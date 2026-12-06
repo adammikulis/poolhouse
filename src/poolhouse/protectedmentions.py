@@ -11,9 +11,9 @@ import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
-KEPT = re.compile(r"\.poolhouse/(person|node/client|node/person|authority)", re.I)
+KEPT = re.compile(r"\.poolhouse/(person|node/client|node/person|authority|schedule/)", re.I)
 MENTION = re.compile(r"\.git/hooks|" + KEPT.pattern, re.I)
-"""What code run from a shell may not reach: git's hooks, the owner's keys, the session tokens and the authority registry. Code that only
+"""What code run from a shell may not reach: git's hooks, the owner's keys, the session tokens, the authority registry and stored jobs. Code that only
 names git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy, edit in place or `git config`
 is refused."""
 SCRIPT_BYTES = 65536
