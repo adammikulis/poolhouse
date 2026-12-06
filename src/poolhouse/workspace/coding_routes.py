@@ -8,6 +8,7 @@ from pathlib import Path
 
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
+from poolhouse.fleet.html_preview import UNAVAILABLE, snapshot
 from poolhouse.workspace import localagent, localmodel, localroute
 from poolhouse.workspace.boardroute import Request
 from poolhouse.workspace.coding_turns import Manager
@@ -84,7 +85,9 @@ def route(request) -> bool:
     manager = request.ui.coding_turns
     path = request.path[len(prefix):].strip("/").split("/")
     try:
-        if path == ["catalogue"] and request.method == "GET":
+        if len(path) == 2 and path[1] == "preview" and request.method == "GET":
+            _preview(request, manager, path[0])
+        elif path == ["catalogue"] and request.method == "GET":
             request.send(200, current_catalogue(request))
         elif len(path) == 2 and path[1] == "events" and request.method == "GET":
             _events(request, manager, path[0])
@@ -151,3 +154,30 @@ def _events(request, manager, cid) -> None:
             handler.wfile.flush()
     except (BrokenPipeError, ConnectionResetError):
         return
+
+
+def _preview(request, manager, cid) -> None:
+    """The page of the conversation's selected project, which the owner's coding turn edits in place. The folder is resolved on the server from the
+    conversation; the browser names none and only chooses among the folders found under it."""
+    conversation = manager.store.get(cid)
+    if conversation is None:
+        raise ValueError("no such conversation")
+    context = setup_context.bind(request)
+    registry = request.ui.projects
+    identifier = conversation.settings.get("project_id", "")
+    if registry is None or not identifier:
+        request.send(200, {"html": "", "assets": [], "revision": "", "error": "Choose a project to preview."})
+        return
+    selected = registry.get(identifier)
+    try:
+        stamp = Path(selected.root).stat()
+        project = registry.resolve_coding_project(identifier, current=context.current)
+        if context.current() is not True:
+            raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
+        result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), output=request.asked("output", "root"), known=request.asked("known"))
+    except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
+        request.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
+        return
+    if context.current() is not True:
+        raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
+    request.send(200, result, {"Cache-Control": "no-store"})
