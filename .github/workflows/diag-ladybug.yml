@@ -1,0 +1,53 @@
+name: diag-ladybug
+on:
+  push:
+    branches: [fix/windows-ladybug-load]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: where is OpenSSL 3
+        shell: pwsh
+        run: |
+          Get-ChildItem C:\Windows\System32 -Filter "libcrypto*" -ErrorAction SilentlyContinue | ForEach-Object { "system32: $($_.FullName)" }
+          $base = python -c "import sys; print(sys.base_prefix)"
+          Get-ChildItem "$base" -Recurse -Filter "libcrypto*" -ErrorAction SilentlyContinue | ForEach-Object { "python: $($_.FullName)" }
+          Get-ChildItem "C:\Program Files\OpenSSL*" -Recurse -Filter "libcrypto*" -ErrorAction SilentlyContinue | ForEach-Object { "programfiles: $($_.FullName)" }
+          Get-ChildItem "C:\Program Files\Git" -Recurse -Filter "libcrypto-3*" -ErrorAction SilentlyContinue | ForEach-Object { "git: $($_.FullName)" }
+          (Get-Item C:\Windows\System32\vcruntime140.dll -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+          (Get-Item C:\Windows\System32\msvcp140.dll -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+          (Get-Item C:\Windows\System32\vcruntime140_1.dll -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+          Get-Content $env:ImageOS -ErrorAction SilentlyContinue
+          "$env:ImageVersion"
+      - name: import matrix
+        shell: pwsh
+        run: |
+          $probe = @'
+          import os, sys, tempfile, importlib
+          mode = sys.argv[1]
+          if mode == "ssl":
+              import ssl, hashlib  # noqa
+          if mode == "dlldir":
+              os.add_dll_directory(os.path.join(sys.base_prefix, "DLLs"))
+          import ladybug as lb
+          d = tempfile.mkdtemp()
+          db = lb.Database(os.path.join(d, "x.db"), buffer_pool_size=64 * 1024 * 1024) if hasattr(lb, "Database") else None
+          c = lb.Connection(db)
+          c.execute("RETURN 1")
+          print("LOADED", lb.__version__ if hasattr(lb, "__version__") else "?")
+          '@
+          Set-Content probe.py $probe
+          foreach ($v in "0.20.4", "0.22.1", "0.23.0", "0.23.1") {
+            python -m venv "v$v"
+            & ".\v$v\Scripts\python.exe" -m pip install -q "ladybug==$v" 2>&1 | Out-Null
+            foreach ($mode in "plain", "ssl", "dlldir") {
+              "=== ladybug $v mode $mode"
+              & ".\v$v\Scripts\python.exe" probe.py $mode 2>&1 | Select-Object -Last 3
+            }
+          }
