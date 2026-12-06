@@ -38,7 +38,7 @@ def test_frozen_daemon_keeps_graph_conversations_after_restart(tmp_path):
         assert board["agents"] == [] and board["owner_id"]
         assert call(port, "GET", f"/ui/conversations/{seeded.id}")["messages"] == seeded.public()["messages"]
         made = call(port, "POST", "/ui/conversations", {"operation_id": "a" * 32, "model": "chosen-model", "title": "Packaged chat",
-                    "settings": {"project": "/tmp/project", "temperature": .4}})
+                    "settings": {"project_id": "a" * 32, "temperature": .4}})
         assert made["settings"]["temperature"] == .4
         call(port, "POST", f"/ui/conversations/{made['id']}", {"title": "Renamed packaged chat"})
         call(port, "DELETE", f"/ui/conversations/{seeded.id}")
@@ -48,7 +48,7 @@ def test_frozen_daemon_keeps_graph_conversations_after_restart(tmp_path):
         saved = call(port, "GET", f"/ui/conversations/{made['id']}")
         assert saved["title"] == "Renamed packaged chat"
         assert saved["model"] == "chosen-model"
-        assert saved["settings"]["project"] == "/tmp/project"
+        assert saved["settings"]["project_id"] == "a" * 32
         assert saved["settings"]["temperature"] == .4
     assert (root / "chats" / "conversations.db").exists()
 

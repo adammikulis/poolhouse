@@ -8,6 +8,7 @@ of this on one device and says which fails and what to change.
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from poolhouse.node_launch import NodeUnavailable, ensure_node, stop_node
 
 DEFAULT_PORT = 7447
 DEFAULT_BEACON_PORT = 7448
+SPARE_PORTS = range(7460, 7470)
+"""Where a node started on `DEFAULT_PORT` listens when another program holds it (`LAN_SPARE_PORTS` in `poolhouse-node`)."""
 POLL_S = 1.0
 
 
@@ -61,13 +64,24 @@ def status(state: Path) -> dict:
     return call(state, "pool_status")
 
 
+def _every_interface(host: str) -> bool:
+    """Whether ``host`` is the address that stands for all of a computer's interfaces, IPv4 or IPv6."""
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_unspecified
+    except ValueError:
+        return False
+
+
 def _wants_restart(state: Path, port: int) -> bool:
-    """Whether a running node has its network off, or on another port than the one asked for."""
+    """Whether a running node has its network off, on another port than the one asked for, or on one address alone (`--lan` listens on
+    every interface). A spare port stands for the default one."""
     try:
         listen = status(state).get("listen")
     except (OSError, ValueError):
         return False
-    return not listen or not str(listen).endswith(f":{port}")
+    wanted = (port, *(SPARE_PORTS if port == DEFAULT_PORT else ()))
+    host, _, bound = str(listen or "").rpartition(":")
+    return bound not in {str(one) for one in wanted} or not _every_interface(host)
 
 
 def start(state: Path, *, port: int = DEFAULT_PORT, binary: Path | None = None,

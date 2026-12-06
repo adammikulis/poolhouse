@@ -14,7 +14,7 @@ from typing import Any
 from poolhouse.board import client
 from poolhouse.board.session import Agent, Entry, Session
 from poolhouse.workspace import board_mentions, board_pages, filecli, inbound, plain
-from poolhouse.workspace.agent_display import describe
+from poolhouse.workspace.agent_display import describe, label
 from poolhouse.workspace.plain import data_line
 from poolhouse.workspace.screen import Refused
 
@@ -75,7 +75,7 @@ def _plain(log: Log, who: Mapping[str, Agent], row: dict[str, Any], me: str) -> 
              "personal_thread": log.personal_thread(e, me), "reply_to": log.of(str(e.fields.get("reply_id", ""))), "mentions": [me] if board_mentions.mentions(e.text, me) else [],
              "subject": plain.line(str(e.fields.get("subject", "")), SUBJECT_CHARS), "body": body,
              "held": inbound.judge(e)[2], "truncated": cut, "model": agent.model if agent else "",
-             "model_state": agent.model_state if agent else ""}
+             "model_state": agent.model_state if agent else "", "harness": agent.harness if agent else ""}
     meta = e.fields.get("file")
     if isinstance(meta, dict):
         found["file"] = {k: meta[k] for k in ("id", "name", "size", "type", "text")}
@@ -120,7 +120,7 @@ def agents(s: Session) -> dict[str, Any]:
     now = time.time()
     found = sorted((a for a in s.agents(retired=True) if a.name != s.name), key=lambda a: -a.seen_ms)
     rows = [{"id": a.name, "role": "human" if a.person else "agent", "device": "", "display_name": describe(a)["display_name"],
-             "session_kind": describe(a)["session_kind"], "parent": a.parent, "model": a.model, "harness": a.harness,
+             "session_kind": describe(a)["session_kind"], "parent": a.parent, "model": a.model, "harness": a.harness, "label": label(a),
              "seen": a.seen_ms / 1000, "live": not a.retired and now - a.seen_ms / 1000 <= LIVE_S} for a in found]
     ended = {a.name for a in found if a.retired}
     return {"owner_id": s.name, "agents": [r for r in rows if r["id"] not in ended][:200],

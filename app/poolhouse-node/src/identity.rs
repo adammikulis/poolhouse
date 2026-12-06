@@ -1,5 +1,5 @@
-//! Names and tokens. A session gets one unique readable name per board, made from its model
-//! family and a suffix of the hash of its native identity; the node stamps every write with
+//! Names and tokens. A session gets one neutral readable name per board, made from a suffix
+//! of the hash of its native identity; model and harness are separate metadata. The node stamps every write with
 //! the name its token resolves to, so no request ever says who it is.
 
 use std::collections::BTreeMap;
@@ -66,6 +66,9 @@ pub struct Ident {
     /// Whether this is the person's own session, made by `register_person`; no claim sets it and no other device's entry carries it.
     #[serde(default)]
     pub person: bool,
+    /// Metadata-inferred registration: usable for work, never evidence of independent review standing.
+    #[serde(default)]
+    pub provisional: bool,
     /// Wall milliseconds of the last request this session made (written at most every 30 s).
     pub seen_ms: u64,
     /// The processes the session was registered from (`lineage`); empty when they were not known.
@@ -127,13 +130,13 @@ pub fn clean(text: &str) -> Result<String> {
 }
 
 /// A model id as it is kept: the trimmed claim when it is 1 to 80 characters of letters, digits and `._:/+@-` starting with a letter
-/// or digit, with `:`, `+` and `@` as hyphens and at most `MOST_WORD` characters; anything else is no model, so no sentence a session
+/// or digit. Valid ids are retained exactly; anything else is no model, so no sentence a session
 /// writes reaches a reader through it.
 pub fn clean_model(text: &str) -> Result<String> {
     let text = text.trim();
     let first = text.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
     let id = first && text.len() <= 80 && text.chars().all(|c| c.is_ascii_alphanumeric() || "._:/+@-".contains(c));
-    Ok(if id { clean(text)? } else { String::new() })
+    Ok(if id { text.to_string() } else { String::new() })
 }
 
 /// The names of one board.
@@ -261,6 +264,16 @@ impl Registry {
         Ok(())
     }
 
+    /// Record inferred parentage, or its establishment by the actual authenticated parent.
+    pub fn set_provisional(&mut self, name: &str, provisional: bool) -> Result<()> {
+        let ident = self.names.get_mut(name).ok_or_else(|| Error::Denied("no such session".into()))?;
+        if ident.provisional != provisional {
+            ident.provisional = provisional;
+            self.save()?;
+        }
+        Ok(())
+    }
+
     /// Mark ``name`` retired for ``reason`` (``done``, ``revoked`` or ``forged``); true when it was not already.
     pub fn retire(&mut self, name: &str, reason: &str) -> Result<bool> {
         let incarnation = random_hex(16)?;
@@ -339,12 +352,12 @@ impl Registry {
         if self.names.len() >= MAX_IDENTITIES {
             return Err(crate::limits::refuse("this board holds as many sessions as it may", MAX_IDENTITIES, "MAX_IDENTITIES", "identity.rs"));
         }
-        let name = (SHORT..=full.len()).step_by(2).map(|w| format!("{word}-{}", &full[..w])).find(|n| !self.names.contains_key(n))
+        let name = (SHORT..=full.len()).step_by(2).map(|w| format!("agent-{}", &full[..w])).find(|n| !self.names.contains_key(n))
             .ok_or_else(|| crate::limits::refuse("no free name is left for this session", format!("names of {SHORT} to {} characters", full.len()), "SHORT", "identity.rs"))?;
         let state = if model.is_empty() { ModelState::Unknown } else { state };
         self.names.insert(name.clone(), Ident {
             digest: full, family: word.into(), parent: parent.into(), model, model_state: state, harness: clean(harness)?,
-            retired: false, retired_reason: String::new(), person: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
+            retired: false, retired_reason: String::new(), person: false, provisional: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
         });
         self.save()?;
         Ok(Assigned { name, created: true, moved: false })
@@ -543,6 +556,31 @@ impl Tokens {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_identity_keeps_neutral_names_exact_models_and_native_harnesses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identities.json");
+        let mut names = Registry::open(&path).unwrap();
+        let made = names.assign(Who { harness: "opencode", session: "native-qwen", parent: "" },
+            "Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", ModelState::Claimed, 1, &[]).unwrap();
+        assert!(made.name.starts_with("agent-"));
+        assert_eq!(names.get(&made.name).unwrap().harness, "opencode");
+        assert_eq!(names.get(&made.name).unwrap().model, "Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf");
+        assert!(names.claim_model(&made.name, "gpt-6:high+local@1", "opencode").unwrap());
+        let ident = names.get(&made.name).unwrap();
+        assert_eq!((&*ident.model, &*ident.family, &*ident.harness), ("gpt-6:high+local@1", "qwen", "opencode"));
+        assert!(names.claim_model(&made.name, "other-model", "").unwrap());
+        assert_eq!(names.get(&made.name).unwrap().harness, "opencode");
+        let again = names.assign(Who { harness: "opencode", session: "native-qwen", parent: "" },
+            "Qwen3.8-Flash", ModelState::Claimed, 2, &[]).unwrap();
+        assert_eq!(again.name, made.name);
+        let reopened = Registry::open(&path).unwrap();
+        assert_eq!(reopened.get(&made.name).unwrap().model, "other-model");
+        assert_eq!(reopened.get(&made.name).unwrap().harness, "opencode");
+        assert_eq!(clean_model(&"x".repeat(80)).unwrap(), "x".repeat(80));
+        assert_eq!(clean_model("<model>").unwrap(), "");
+    }
 
     #[test]
     fn a_token_keeps_the_lineage_it_was_made_for_across_a_reopen_and_a_node_holds_a_bounded_number() {

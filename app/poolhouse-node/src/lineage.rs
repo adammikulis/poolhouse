@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
+#[cfg(not(windows))]
 use crate::lease::live::inspect;
 use crate::sys::Stream;
 
@@ -96,6 +97,12 @@ impl Peer {
 }
 
 /// ``pid`` and its parents up to and including the leader of its terminal session, or up to the top without one.
+#[cfg(windows)]
+pub fn of(pid: u32) -> Vec<Anchor> {
+    crate::sys::process_ancestors(pid, MOST_ANCHORS).into_iter().map(|(pid, start)| Anchor { pid, start }).collect()
+}
+
+#[cfg(not(windows))]
 pub fn of(pid: u32) -> Vec<Anchor> {
     let mut out = Vec::new();
     let mut at = pid;

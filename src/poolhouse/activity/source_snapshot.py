@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import uuid
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,10 +110,40 @@ def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
     return tuple(sorted(roots))
 
 
+def _local_appdata() -> Path:
+    """Ask Windows for this account's LocalAppData without trusting environment overrides."""
+    identifier = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091").bytes_le)
+    result = ctypes.c_wchar_p()
+    status = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(identifier), 0, None, ctypes.byref(result))
+    if status:
+        raise OSError(f"LocalAppData lookup failed: {status}")
+    try:
+        return Path(result.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(result)
+
+
 def private_namespace(environment: dict[str, str], prefix: str) -> Path:
-    base = validate_storage(Path(tempfile.gettempdir()), protected_roots(environment))
+    protected = protected_roots(environment)
+    if os.name == "nt":
+        parent = _local_appdata()
+        windows_private.validate(parent)
+        parent = validate_storage(parent, protected)
+        base = parent / "PoolhouseWorkspaces"
+        try:
+            base.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        else:
+            windows_private.restrict(base, take=True)
+        windows_private.validate(base)
+        base = validate_storage(base, protected)
+    else:
+        base = validate_storage(Path(tempfile.gettempdir()), protected)
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=base)).resolve()
     directory.chmod(0o700)
+    if os.name == "nt":   # mkdtemp's mode grants the system and administrators too, and chmod changes no grant: this account alone
+        windows_private.restrict(directory, take=True)
     return directory
 
 
@@ -220,6 +251,35 @@ def _apple_git(image: Path) -> Path:
 
 def actual_git() -> Path:
     """Resolve fixed owned Git assets; macOS runs a Homebrew git or the one of Apple's command-line developer tools, never the Apple selector shim."""
+    if sys.platform == "win32":
+        import winreg
+
+        roots = []
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\GitForWindows") as key:
+                    named, _ = winreg.QueryValueEx(key, "InstallPath")
+                if isinstance(named, str) and Path(named).is_absolute():
+                    roots.append(Path(named))
+            except OSError:
+                continue
+        errors = []
+        for root in roots:
+            image = root / "cmd" / "git.exe"
+            try:
+                for path in (image, *image.parents):
+                    entry = path.lstat()
+                    if stat.S_ISLNK(entry.st_mode) or entry.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        raise RuntimeError("source snapshot: Git path is redirected")
+                    if windows_private.storage_problem(path, base=path == image):
+                        raise RuntimeError("source snapshot: Git path is writable by another account")
+                if image.is_file():
+                    return image
+            except FileNotFoundError:
+                continue
+            except RuntimeError as error:
+                errors.append(str(error))
+        raise RuntimeError(errors[0] if errors else "source snapshot: Git unavailable")
     if sys.platform != "darwin":
         program = shutil.which("git", path=os.defpath)
         if program is None:
