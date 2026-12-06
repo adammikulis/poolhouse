@@ -147,6 +147,11 @@ path = ["docs/agent-roles.md", "docs/agent.md", "docs/assistant-security.md", "d
 words = ["pair"]
 reason = "a pair of values or tools in prose about models, serving, tests and tools"
 
+[[allow]]
+path = ["src/poolhouse/fleet/web/components/chat-preview.html", "tests/test_chat_preview_browser.py"]
+words = ["peer"]
+reason = "the browser's WebRTC names (RTCPeerConnection and its prefixed forms), which the preview frame removes and its test uses"
+
 [[token]]
 token = "object_pairs_hook"
 reason = "the json module's own argument name"
