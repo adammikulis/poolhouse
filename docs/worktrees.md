@@ -6,7 +6,7 @@ Code: `src/poolhouse/trees.py`, `src/poolhouse/gitstate.py` and `scripts/worktre
 
 | state | meaning |
 | --- | --- |
-| landed | clean, and every commit is in the development branch: `git cherry` shows no patch the branch lacks and no merge commit is outside it |
+| landed | clean, and every commit is in the development branch history; equivalent patches alone do not establish this |
 | new | clean, and its branch (HEAD when detached) has no history beyond its creation: a tree nobody has committed in yet |
 | work | anything else: a commit development lacks, a changed or untracked file, an ignored file that is not rebuildable, an edit the index hides, a merge or rebase in progress, a tree git cannot read |
 
