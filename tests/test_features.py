@@ -132,4 +132,13 @@ def test_a_malformed_or_repeated_registration_is_refused(scratch, args):
 def test_a_new_feature_starts_off(machine, scratch):
     features.register("tidy-things", "beta", "Tidies.", "Moves files.")
     assert features.enabled("tidy-things") is False
-    assert [r["name"] for r in features.listing() if r["enabled"]] == []
+    assert [r["name"] for r in features.listing() if r["enabled"]] == [name for name, one in features.FEATURES.items() if one.default]
+
+
+def test_a_feature_registered_on_by_default_is_on_until_it_is_turned_off_and_can_be_turned_on_again(machine, scratch):
+    features.register("always-there", "stable", "A thing the device does itself.", "None to speak of.", default=True)
+    assert features.enabled("always-there") is True and features.turned_off("always-there") is False
+    assert features.switch("always-there", False) is True
+    assert features.enabled("always-there") is False and features.turned_off("always-there") is True
+    assert features.switch("always-there", True) is True and features.enabled("always-there") is True
+    assert {row["name"]: row["enabled"] for row in features.listing()}["always-there"] is True
