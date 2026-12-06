@@ -238,3 +238,22 @@ fn agents_show_parent_last_seen_and_a_session_lookup_finds_a_name_without_a_toke
     assert_eq!(code(&req(&mut n, "session_lookup", "nope", "", json!({"harness": "claude-code", "session": "kid"}))), "denied");
     assert_eq!(code(&req(&mut n, "agents", "demo", "not-a-token", json!({}))), "denied");
 }
+
+#[test]
+fn explicit_unknown_model_is_not_inherited_from_a_successor_lead() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let lead = ok(req(&mut n, "register", "demo", "", json!({"model":"gpt-6", "harness":"codex", "session":"successor"})));
+    let token = lead["token"].as_str().unwrap();
+    let child = ok(req(&mut n, "register", "demo", token, json!({"model":"", "harness":"opencode", "session":"unknown-task", "inherit_model":false})));
+    let own = ok(req(&mut n, "whoami", "demo", child["token"].as_str().unwrap(), json!({})));
+    assert_eq!(own["identity"]["model"], "");
+    assert_eq!(own["identity"]["model_state"], "unknown");
+    assert_eq!(own["identity"]["harness"], "opencode");
+    assert_eq!(own["identity"]["parent"], lead["name"]);
+    let inherited = ok(req(&mut n, "register", "demo", token, json!({"model":"", "harness":"codex", "session":"inherited-task"})));
+    let inherited = ok(req(&mut n, "whoami", "demo", inherited["token"].as_str().unwrap(), json!({})));
+    assert_eq!(inherited["identity"]["model"], "gpt-6");
+    assert_eq!(inherited["identity"]["model_state"], "inherited");
+    assert_eq!(code(&req(&mut n, "register", "demo", token, json!({"model":"", "harness":"opencode", "session":"invalid-flag", "inherit_model":"false"}))), "invalid");
+}
