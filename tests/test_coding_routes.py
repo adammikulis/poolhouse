@@ -13,6 +13,8 @@ from test_fleet_ui import Serving
 from poolhouse import coding_policy
 from poolhouse.board import person
 from poolhouse.fleet.conversations import Conversations
+from poolhouse.fleet.projects import ProjectRegistry, identity
+from poolhouse.net import git
 from poolhouse.workspace import coding_turns
 
 
@@ -23,13 +25,16 @@ def coding_api(tmp_path, monkeypatch, workspace_node):  # noqa: F811
     monkeypatch.setattr(coding_turns.harnessing, "binary_for", lambda name: "fixture-cli" if name == "codex" else "")
     server = signed(Serving(tmp_path))
     server.ui.settings.setup_done = True
+    server.ui.root = tmp_path
     server.ui.conversations = Conversations(tmp_path / "chats")
     folder = tmp_path / "project"
     repository(folder)
+    git.run(["remote", "add", "origin", "https://code.example.invalid/team/repo.git"], cwd=folder)
     owner = workspace_node.member("project-owner")
     workspace_node.allow(owner, "source_add")
     workspace_node.client.call("project_add", "", owner.token, id=workspace_node.board, kind="folder", path=str(folder))
-    made =server.ui.conversations.start(model="test-model", settings={"project": str(folder), "permissions": "read-only", "execution_mode": "execute", "harness": "codex"})
+    server.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device", (folder,))
+    made =server.ui.conversations.start(model="test-model", settings={"project_id": identity(folder), "permissions": "read-only", "execution_mode": "execute", "harness": "codex"})
     try:
         yield server, made, workspace_node
     finally:
@@ -72,8 +77,8 @@ def test_native_turns_resume_and_revoke_only_their_agent(coding_api):
     assert final["state"] == "completed"
     assert final["session"] == SESSION
     saved = server.ui.conversations.get(conversation.id)
-    assert [message.content for message in saved.messages] == ["inspect the brakes", "Inspected: inspect the brakes",
-                                                              "inspect the sensors", "Inspected: inspect the sensors"]
+    assert [message.content for message in saved.messages] == ["inspect the brakes", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the brakes",
+                                                              "inspect the sensors", "[CANNED RESPONSE, NOT A MODEL] Inspected: inspect the sensors"]
     persons = person.on(node.client, node.board)
     live = {a.name: a for a in sessions(node)}
     assert [a.harness for a in live.values()] == ["poolhouse-ui"] and persons.name in live
@@ -81,6 +86,23 @@ def test_native_turns_resume_and_revoke_only_their_agent(coding_api):
     assert [a.parent for a in ended] == [persons.name, persons.name]
     kept = {path.name for path in (node.state / "client" / node.board).glob("*.token")}
     assert kept == {f"{persons.name}.token", *(f"{member.name}.token" for member in node.members.values())}
+
+
+def test_preview_turn_keeps_the_users_message_and_delivers_preview_instructions(coding_api):
+    server, conversation, _node = coding_api
+    assert post(server, conversation.id, "start", {"message": "Make a game", "preview": True})[0] == 202
+    assert finished(server, conversation.id)["state"] == "completed"
+    messages = server.ui.conversations.get(conversation.id).messages
+    assert messages[0].content == "Make a game"
+    assert messages[1].content.startswith("[CANNED RESPONSE, NOT A MODEL] Inspected: Make a game")
+    assert "public/" in messages[1].content
+
+
+@pytest.mark.parametrize("preview", ["yes", 1, None, [], {}])
+def test_preview_choice_must_be_a_boolean(coding_api, preview):
+    server, conversation, _node = coding_api
+    assert post(server, conversation.id, "start", {"message": "Make a game", "preview": preview})[0] == 400
+    assert server.ui.conversations.get(conversation.id).messages == []
 
 
 def test_cancel_stops_native_process_and_the_next_turn_can_start(coding_api):
@@ -207,7 +229,7 @@ def test_cancel_and_status_stay_responsive_while_conversation_graph_is_locked(co
     assert finished(server, conversation.id)["state"] == "completed"
 
 
-@pytest.mark.parametrize("settings", [{"harness": ""}, {"harness": "missing-runtime"}, {"project": "/missing-project"}])
+@pytest.mark.parametrize("settings", [{"harness": ""}, {"harness": "missing-runtime"}, {"project_id": ""}])
 def test_incomplete_tool_capability_never_appends_or_launches(coding_api, settings):
     server, conversation, _node = coding_api
     server.ui.conversations.update(conversation.id, settings=settings, expected_revision=conversation.policy_revision)

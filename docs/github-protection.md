@@ -276,7 +276,7 @@ signs in as the repository owner) and the checks `gates`, `privacy`, `licenses` 
 repository, branch, name and rules are constants in it, it runs isolated on the standard library, it removes nothing and
 it never changes another ruleset. An agent may not edit it, so a new development branch needs the owner's order.
 Administrators may bypass this ruleset only while merging a pull request, so a check broken on the base branch cannot
-block its own fix; the bypass reaches no other rule. `lead-review` records that the spawning agent reviewed the commit;
+block its own fix; the bypass reaches no other rule. `lead-review` records that a session other than the authors reviewed the commit;
 it is no security boundary, since anything with the owner's sign-in can set it. Turn it on only once the pull request
 landing flow is on the branch: with it in force, a direct push is refused, and no agent can remove it.
 

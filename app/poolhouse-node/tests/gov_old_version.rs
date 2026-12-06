@@ -2,7 +2,7 @@
 //! does not start beside it as an unfounded device, and the files of the old pool are the bytes they were.
 //!
 //! The pool is made by this build (a real founded pool of the test kit) and then made over into a pool of charter version 3 in two ways:
-//! only its version number changed, and a whole version 3 charter (`strength` for `claim`, no `floors`, no `first.delegate`) whose pool
+//! only its version number changed, and a whole version 3 charter (`strength` for `claim`, no `floors`, no `first.admission_signer`) whose pool
 //! id, directory and founding act agree with each other, so nothing but the version tells it from a pool of its own version.
 
 mod kit;

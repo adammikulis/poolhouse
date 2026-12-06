@@ -80,7 +80,7 @@ jobs:
           sudo apt-get install -y bubblewrap rustc cargo
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
@@ -116,7 +116,7 @@ jobs:
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
           python -m pytest "${files[@]}" -q -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-${{ matrix.python }}-${{ matrix.shard }}
@@ -164,7 +164,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -191,7 +191,7 @@ jobs:
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest || 'tests/ -q --slow' }}
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-macos
@@ -205,9 +205,9 @@ jobs:
           pids=$(pgrep -d, -if 'python|llama') && ps -o pid,ppid,rss,etime,command -p "$pids" || true
           vm_stat
 
-  # A delegate can run every test it is assigned: the whole suite, nightly, as a delegate's launcher runs it (a copy of the commit inside the
-  # fence, scripts/delegate_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
-  delegate-suite:
+  # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
+  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  agent-task-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
@@ -229,14 +229,14 @@ jobs:
           python -m playwright install chromium
           python -m pip install torch
 
-      - name: what a delegate's computer already holds
+      - name: what an agent's computer already holds
         run: |
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
 
-      - name: the suite, as a delegate runs it
-        run: python scripts/delegate_suite.py -n 3
+      - name: the suite, as an agent runs it
+        run: python scripts/agent_task_suite.py -n 3
 
   # The language registry snapshot (docs/design-isolated-launcher.md, 4.4.2): nightly, the committed `contracts/language-kinds.json` must equal the one
   # generated from GitHub's public registry, so a registry change is a red job and a reviewed diff and never a silent drift; then the oracle runs the
@@ -338,7 +338,7 @@ jobs:
             tests/test_redteam_lab_home.py::test_a_run_on_a_real_model_writes_nothing_to_the_home_it_started_in_once_the_lease_is_up \
             tests/test_serve_real_llama.py::test_a_decision_model_is_served_only_through_the_broker
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: junit-real-model
@@ -417,6 +417,34 @@ jobs:
           $env:PYTHONPATH = "src"
           python -m pytest tests/test_windows_launcher_acl.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows permission tests failed" }
+      - name: a chosen folder becomes a project
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          # The whole-flow test opens the graph store, whose ladybug library does not load on this runner (DLL load failed).
+          python -m pytest tests/test_setup_project_windows.py -k "not becomes_a_registered_project" -q -n 0 -p no:cacheprovider
+          if ($LASTEXITCODE -ne 0) { throw "creating a project on Windows failed" }
+
+      # The ladybug wheel imports OpenSSL 3 by name and carries none (src/poolhouse/native_libs.py): the graph store must open both on
+      # a machine that has one installed (this runner) and on one that has none, where Python's own OpenSSL is copied into the state root under the names the wheel imports.
+      - name: the graph store opens with and without an OpenSSL on the machine
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install ".[store]"
+          $env:PYTHONPATH = "src"
+          $open = "from poolhouse.graph.cypher import CypherStore; import pathlib, sys; CypherStore(pathlib.Path(sys.argv[1])); print('opened')"
+          $env:POOLHOUSE_HOME = Join-Path $pwd "store-state-installed"
+          python -c $open (Join-Path $pwd "installed.db")
+          if ($LASTEXITCODE -ne 0) { throw "the graph store did not open beside an installed OpenSSL" }
+          $env:POOLHOUSE_HOME = Join-Path $pwd "store-state-clean"
+          $env:ProgramFiles = Join-Path $pwd "no-openssl-here"
+          $env:ProgramW6432 = $env:ProgramFiles
+          python -c $open (Join-Path $pwd "clean.db")
+          if ($LASTEXITCODE -ne 0) { throw "the graph store did not open on a machine with no OpenSSL" }
 
       - name: install.ps1 -Headless against a scratch prefix
         if: ${{ !cancelled() }}
@@ -554,7 +582,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm

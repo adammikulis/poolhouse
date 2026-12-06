@@ -1,7 +1,7 @@
 {
- "surfaces": 930,
+ "surfaces": 929,
  "by_status": {
-  "covered": 608,
+  "covered": 607,
   "partial": 177,
   "uncovered": 51,
   "n/a": 94,
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 24,
+   "n/a": 23,
    "unmapped": 0
   },
   "context": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 36,
+   "n/a": 37,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -79,7 +79,7 @@
    "unmapped": 0
   },
   "parser": {
-   "covered": 90,
+   "covered": 89,
    "partial": 0,
    "uncovered": 47,
    "n/a": 0,
@@ -513,7 +513,7 @@
   {
    "id": "cli:poolhouse-agent",
    "kind": "cli",
-   "source": "poolhouse.harness:main",
+   "source": "poolhouse.agent_tasks:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "partial",
@@ -583,16 +583,6 @@
    "id": "cli:poolhouse-decide",
    "kind": "cli",
    "source": "poolhouse.decide_cli:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-delegate",
-   "kind": "cli",
-   "source": "poolhouse.delegate:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -3833,6 +3823,21 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:agent_tasks.py:start",
+   "kind": "human",
+   "source": "agent_tasks.py:start",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:authority.py:require",
    "kind": "human",
    "source": "authority.py:require",
@@ -3911,21 +3916,6 @@
    "id": "human:chatpolicy.py:ProtectedRail.before_tool_call",
    "kind": "human",
    "source": "chatpolicy.py:ProtectedRail.before_tool_call",
-   "trust": "an agent process or a member",
-   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
-    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
-   ],
-   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
-  },
-  {
-   "id": "human:delegate.py:start",
-   "kind": "human",
-   "source": "delegate.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4778,7 +4768,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -5355,6 +5345,16 @@
    "id": "listener:workspace/coding_routes.py:current_catalogue",
    "kind": "listener",
    "source": "workspace/coding_routes.py:current_catalogue",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:project",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:project",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -7731,20 +7731,6 @@
    "id": "parser:workspace/codex_hooks.py",
    "kind": "parser",
    "source": "workspace/codex_hooks.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
-    "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
-    "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"
-   ],
-   "note": "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
-  },
-  {
-   "id": "parser:workspace/codex_native.py",
-   "kind": "parser",
-   "source": "workspace/codex_native.py",
    "trust": "files, pages and archives from outside",
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
@@ -10763,6 +10749,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:activity/gate.py:_pin_nested.said",
+   "kind": "spawn",
+   "source": "activity/gate.py:_pin_nested.said",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
    "id": "spawn:activity/gate.py:_seed_index",
    "kind": "spawn",
    "source": "activity/gate.py:_seed_index",
@@ -10776,6 +10774,18 @@
    "id": "spawn:activity/gate.py:_written",
    "kind": "spawn",
    "source": "activity/gate.py:_written",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:agent_task_candidate.py:_run_git",
+   "kind": "spawn",
+   "source": "agent_task_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -10990,18 +11000,6 @@
    "id": "spawn:credentials/writing.py:_owner_only_windows",
    "kind": "spawn",
    "source": "credentials/writing.py:_owner_only_windows",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate_candidate.py:git",
-   "kind": "spawn",
-   "source": "delegate_candidate.py:git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -11583,18 +11581,6 @@
     "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent"
    ],
    "note": "lists the sender's own checkout with a fixed argv; the receiving side never runs it"
-  },
-  {
-   "id": "spawn:fleet/tailnet.py:_run",
-   "kind": "spawn",
-   "source": "fleet/tailnet.py:_run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:fleet/telemetry.py:_run",

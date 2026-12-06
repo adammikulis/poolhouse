@@ -63,7 +63,7 @@ def edit(project: Path, change: Callable[[dict[str, Any]], Any]) -> Any:
 
 
 def landing(entry: dict[str, Any]) -> dict[str, Any]:
-    """The landing of the work ``entry`` holds now: the one recorded for the delegate and commit it has accepted. Empty for none, and for one of
+    """The landing of the work ``entry`` holds now: the one recorded for the agent and commit it has accepted. Empty for none, and for one of
     work the card no longer holds, which nothing merges."""
     found = entry.get("landing")
     if entry.get("state") != "accepted" or not isinstance(found, dict):
@@ -82,7 +82,7 @@ def _rejected(card: str, entry: dict[str, Any], grade: dict[str, Any]) -> str:
 
 
 def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Collection[str] = ()) -> str:
-    """What a lead's ``grade`` of delegate ``name`` does to ``card``, as a sentence; empty when it changes nothing. A checked `correct` accepts work
+    """What a lead's ``grade`` of agent ``name`` does to ``card``, as a sentence; empty when it changes nothing. A checked `correct` accepts work
     that waits for review, and the accept stays that lead's, which lands it, until it is one of ``gone`` (the sessions that have ended). Work that
     was sent back is accepted by no grade. A lower verdict rejects the work, accepted work and its proposed landing too, and the next run is given
     the reasons."""
@@ -93,7 +93,7 @@ def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Col
         if grade["verdict"] != "correct":
             return _rejected(card, entry, grade)
         if entry["state"] == "returned":
-            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse-delegate cards retry {card}`"
+            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse-agent cards retry {card}`"
         grader, first = str(grade.get("grader") or ""), str(entry.get("accepted_by") or "")
         if entry["state"] == "accepted" and first and first not in gone:
             return "" if first == grader else f"card {card} is accepted by {first}, which lands it"

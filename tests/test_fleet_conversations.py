@@ -105,13 +105,13 @@ class TestSearching:
 
 
 def test_conversation_settings_and_model_survive_reopening(store, tmp_path):
-    made = store.start(model="small", settings={"project": "/tmp/project", "effort": "low", "max_output_tokens": 23456})
+    made = store.start(model="small", settings={"project_id": "a" * 32, "effort": "low", "max_output_tokens": 23456})
     store.append(made.id, "user", "Review the brakes")
     store.update(made.id, model="large", settings={"temperature": .3, "max_effort": "high"}, title="Brake review")
     again = Conversations(tmp_path / "chats").get(made.id)
     assert again.model == "large"
     assert "mode" not in again.settings
-    assert again.settings["project"] == "/tmp/project"
+    assert again.settings["project_id"] == "a" * 32
     assert again.settings["temperature"] == .3
     assert again.settings["effort"] == "low"
     assert again.settings["max_effort"] == "high"
@@ -138,14 +138,14 @@ def test_invalid_settings_leave_the_conversation_unchanged(store, settings):
 def test_conversations_link_messages_models_and_projects_in_the_graph(store):
     from poolhouse.graph.store import GraphStore
 
-    made = store.start(model="chosen-model", settings={"project": "/tmp/project"})
+    made = store.start(model="chosen-model", settings={"project_id": "a" * 32})
     store.append(made.id, "user", "Inspect the sensors")
     with GraphStore(store.root / "conversations.db", buffer_pool_size=32 << 20) as graph:
         rows = graph.query("MATCH (c:Node {id:$id})-[e:Edge]->(n:Node) "
                            "RETURN e.rel AS relation, n.label AS label", {"id": "conversation:" + made.id})
     assert {(row["relation"], row["label"]) for row in rows} == {
         ("contains", "Inspect the sensors"), ("uses-model", "chosen-model"),
-        ("in-project", "/tmp/project")}
+        ("in-project", "a" * 32)}
 
 
 def test_concurrent_handles_append_without_overwriting_messages(store):

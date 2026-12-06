@@ -65,10 +65,10 @@ def validate(approval: Approval, primary: Path, commit: str) -> None:
         scope = authority.Scope(cwd=primary)
         authority.require("runtime.deploy", f"runtime deploy {commit} from {primary}", scope=scope)
         authority.require(GATE, f"runtime deploy {commit} from {primary} review {approval.branch}", scope=scope)
-        if landing.standing(caller.session, landing.accepts(caller.session, commit, approval.branch)):
-            raise DeployError("the runtime commit has no standing independent approval")
         if git(primary, "rev-parse", "--verify", "--end-of-options", f"refs/heads/{approval.branch}") != commit:
             raise DeployError("the reviewed runtime branch changed")
+        if landing.standing(caller.session, landing.accepts(caller.session, commit, approval.branch)):
+            raise DeployError("the runtime commit has no standing independent approval")
     except (board.client.NodeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise DeployError(f"reviewed runtime admission is unavailable: {exc}") from exc
 

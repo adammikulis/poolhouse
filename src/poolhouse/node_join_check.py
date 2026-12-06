@@ -140,7 +140,11 @@ def step_beacon_send(c: Check) -> Step:
 
 
 def step_beacon_receive(c: Check) -> Step:
-    shown = _until(c, lambda s: s["beacon_own"] > 0, 15)
+    shown = _until(c, lambda s: s["beacon_own"] > 0 or bool(s.get("beacon_listen_error")), 15)
+    if held := shown.get("beacon_listen_error"):
+        return Step("beacon-receive", False, f"this node sends beacons and hears none: {held}",
+                    "another program holds the beacon port, usually a second Poolhouse node on this computer (Windows beside WSL): "
+                    "stop that one and start this one again, or join by the other device's address")
     if shown["beacon_own"] == 0:
         return Step("beacon-receive", False, "this device does not hear its own beacon on the network", firewall_fix(c.port, c.beacon_port))
     return Step("beacon-receive", True, f"heard its own beacon {shown['beacon_own']} times (multicast and broadcast arrive)")

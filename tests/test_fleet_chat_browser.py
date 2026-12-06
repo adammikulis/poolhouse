@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from person_kit import install_tasks_extension
 from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real node in a founded pool)
     founded_node,
@@ -18,7 +19,8 @@ pytestmark = pytest.mark.slow
 
 
 @pytest.fixture
-def chat_browser(tmp_path, browser_owner, governed):  # noqa: F811
+def chat_browser(tmp_path, browser_owner, governed, monkeypatch):  # noqa: F811
+    install_tasks_extension(monkeypatch)  # the unified Chat page asks for the selected project's tasks
     served = Serving(tmp_path)
     try:
         served.ui.settings.setup_done = True

@@ -55,7 +55,7 @@ def test_in_a_pool_the_board_refuses_at_once_what_reaches_beyond_the_device_and_
     monkeypatch.setattr(keystore, "default", lambda: KS)
     team = workspace_node
     board = ph.board.Board(team.session(team.member("lead")))
-    founding.found_here(team.client, "home", "secure")
+    founding.found_here(team.client, "home", "secure", person=founding.pool_session(team.client, person_session=True))
     with pytest.raises(ph.Denied) as refused:
         board.request_approval([ph.board.Ask("note_verify", lasts="10m", uses=1)])
     assert grants.POOL_GRANTS in str(refused.value) and "phone" not in str(refused.value).lower()

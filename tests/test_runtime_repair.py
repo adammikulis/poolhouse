@@ -266,7 +266,7 @@ def test_missing_runtime_install_runs_in_background_and_readiness_enables_chat(t
         expect(page.locator("settings-view")).to_be_visible()
         served.ui.setup_jobs._update(row, state="done", note="Agent runtime ready")
         ready["value"] = True
-        page.get_by_role("link", name="Conversations", exact=True).click()
+        page.get_by_role("link", name="Chats and work", exact=True).click()
         expect(page.locator("chat-view #chat-send")).to_be_enabled(timeout=10000)
         expect(page.get_by_role("button", name="Install agent runtime", exact=True)).to_have_count(0)
         assert not model.sent_to("/v1/chat/completions")

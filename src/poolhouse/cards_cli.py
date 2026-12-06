@@ -1,10 +1,10 @@
-"""``poolhouse-delegate cards ACTION``: the session cards of the project's backlog, and the runner that works them (`poolhouse.cards_run`).
+"""``poolhouse-agent cards ACTION``: the session cards of the project's backlog, and the runner that works them (`poolhouse.cards_run`).
 
     list     check     show ID     next     split ID
     release --why TEXT [--tier N ...]     hold --why TEXT     retry ID     run [--once | --detach]     wait     land ID [--once]
     answer ID --why TEXT
 
-`release`, `hold`, `retry`, `run`, `wait`, `land` and `answer` are a lead's: a delegate, and whatever it starts, is refused. A release records each card as it
+`release`, `hold`, `retry`, `run`, `wait`, `land` and `answer` are a lead's: an agent, and whatever it starts, is refused. A release records each card as it
 stands; one added or changed since runs once it lands on the development branch by a reviewed pull request, or at the next release. `land` does
 everything after a lead's accepting grade (`poolhouse.cards_land`), for that lead; `hold` stops a landing too.
 """
@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import (
+    agent_task_store as store,
     authority,
     caller,
     cards,
@@ -26,7 +27,6 @@ from poolhouse import (
     cards_land,
     cards_ledger,
     cards_run,
-    delegate_store as store,
     harnessid,
     isolation,
     jobs,
@@ -109,7 +109,7 @@ def _check(root: Path, _args: argparse.Namespace) -> int:
 def _known(root: Path, ident: str) -> cards_run.Standing:
     found = next((each for each in cards_run.standing(root) if each.card.id == ident), None)
     if found is None:
-        raise ValueError(f"no card {ident!r}; `poolhouse-delegate cards list` lists them")
+        raise ValueError(f"no card {ident!r}; `poolhouse-agent cards list` lists them")
     return found
 
 
@@ -156,14 +156,14 @@ def _release(root: Path, args: argparse.Namespace) -> int:
     board = place.at_path(client, root)
     lead = harnessid.launcher(client, board, args.parent).name
     if store.load(lead) is not None:
-        raise ValueError(f"{lead} is a delegate, which leads no card")
+        raise ValueError(f"{lead} is an agent, which leads no card")
     release = {"lead": lead, "board": board, "why": why, "tiers": sorted(set(args.tier)), "at": time.time(),
                "hold": cards.digest(cards.stated(root)),
                "cards": {card.id: cards_run.card_digest(root, card) for card in cards.load(root)[0]}}
     cards_ledger.edit(root, lambda ledger: ledger.update(release=release, hold=""))
     caller.record("cards.release", lead=lead, project=str(root), why=why, tiers=release["tiers"])
-    say(f"released: ready cards run as delegates of {lead}" + (f", paused tier(s) {', '.join(release['tiers'])} included" if args.tier else ""))
-    say("`poolhouse-delegate cards run --detach` starts the runner, which needs no session after this; the device's Poolhouse host starts it "
+    say(f"released: ready cards run as agents of {lead}" + (f", paused tier(s) {', '.join(release['tiers'])} included" if args.tier else ""))
+    say("`poolhouse-agent cards run --detach` starts the runner, which needs no session after this; the device's Poolhouse host starts it "
         "again after a restart. Any live lead is told what waits for one")
     for line in cards_run.needs(root):
         say(f"waits for you: {line}")
@@ -176,7 +176,7 @@ def _hold(root: Path, args: argparse.Namespace) -> int:
     why = _reason(args)
     cards_ledger.edit(root, lambda ledger: ledger.update(hold=why))
     caller.record("cards.hold", project=str(root), why=why)
-    say("held: no further card starts and nothing lands; a delegate that is running goes on (`poolhouse-delegate stop NAME` ends it)")
+    say("held: no further card starts and nothing lands; an agent that is running goes on (`poolhouse-agent stop NAME` ends it)")
     cards_run.listing(root)
     return 0
 
@@ -185,7 +185,7 @@ def _retry(root: Path, args: argparse.Namespace) -> int:
     _leads("returning a card to the queue")
     each = _known(root, args.card)
     if each.state == "running":
-        raise ValueError(f"{args.card} is running; `poolhouse-delegate stop {each.entry.get('delegate')}` ends it")
+        raise ValueError(f"{args.card} is running; `poolhouse-agent stop {each.entry.get('delegate')}` ends it")
 
     def requeue(ledger: dict) -> dict:
         entry = ledger["cards"].setdefault(args.card, {})
@@ -264,20 +264,20 @@ def _land(root: Path, args: argparse.Namespace) -> int:
 
 
 def _answer(root: Path, args: argparse.Namespace) -> int:
-    """Answer the question the running delegate of a card asked, as the runner's session it asked, from whichever lead reads it: a question
+    """Answer the question the running agent of a card asked, as the runner's session it asked, from whichever lead reads it: a question
     waits in that session's inbox until its own wait is over, and a lead that comes in the meantime answers it."""
-    _leads("answering a card's delegate")
+    _leads("answering a card's agent")
     text = _reason(args)
     each = _known(root, args.card)
     name = str(each.entry.get("delegate") or "")
     rec = store.load(name) if each.state == "running" and name else None
     if rec is None:
-        raise ValueError(f"{args.card} is {each.state}: only a running card's delegate is answered")
+        raise ValueError(f"{args.card} is {each.state}: only a running card's agent is answered")
     client = Client(node_launch.default_state())
     with sessions.only_existing():
         me = sessions.connect(board=rec.board, client=client).whoami()
         if me.retired or me.parent or me.harness == cards_keep.HARNESS:
-            raise ValueError(f"{me.name} is not a live main session: a lead answers its cards' delegates")
+            raise ValueError(f"{me.name} is not a live main session: a lead answers its cards' agents")
         runner = sessions.connect(agent=rec.lead, board=rec.board, client=client)
         found = runner.whoami()
     if found.harness != cards_keep.HARNESS or found.parent or found.retired:
@@ -302,7 +302,7 @@ def _wait(root: Path, host: cards_run.Host) -> int:
 
 
 def command(args: argparse.Namespace, start: Callable[[list[str]], int]) -> int:
-    """Run the action ``args`` names; ``start`` is `poolhouse-delegate`'s own command line, which the runner starts and stops delegates by."""
+    """Run the action ``args`` names; ``start`` is `poolhouse-agent`'s own command line, which the runner starts and stops agents by."""
     root = project_of(args.project)
     if args.action == "wait":
         return _wait(root, cards_run.Host(start))
@@ -315,7 +315,7 @@ def command(args: argparse.Namespace, start: Callable[[list[str]], int]) -> int:
         words = ["cards", "run", "--project", str(root), "--idle-minutes", str(args.idle_minutes), *(["--once"] if args.once else [])]
         log = cards_ledger.folder() / "runner.log"
         with contextlib.chdir(root):   # it outlives the command and the folder that ran it, which may be a worktree removed later
-            job = jobs.detach("poolhouse.delegate", words, log=log, kind=JOB, home=cards_ledger.folder(), same_interpreter=True)
+            job = jobs.detach("poolhouse.agent_tasks", words, log=log, kind=JOB, home=cards_ledger.folder(), same_interpreter=True)
         say(f"the card runner runs as pid {job.pid}; its output is in {log}")
         return 0
     return cards_run.run(root, cards_run.Host(start, idle_s=args.idle_minutes * 60), say, once=args.once)

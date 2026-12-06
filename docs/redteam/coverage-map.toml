@@ -284,9 +284,9 @@ tests = []
 note = "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
 
 [[group]]
-match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue"]
+match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue", "listener:workspace/coding_routes.py:project"]
 status = "n/a"
-count = 2
+count = 3
 tests = []
 note = "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
 
@@ -456,9 +456,9 @@ tests = ["tests/test_codex_lifecycle.py::test_hostile_worker_arguments_are_singl
 note = "Native event JSON travels on stdin; launcher-bound names remain individual argv values, no shell runs, worker time is bounded, notices remain advisory and completion failures block."
 
 [[group]]
-match = ["parser:workspace/codex_hooks.py", "parser:workspace/codex_native.py"]
+match = ["parser:workspace/codex_hooks.py"]
 status = "covered"
-count = 2
+count = 1
 tests = ["tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
          "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
          "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"]
@@ -1688,7 +1688,7 @@ note = "refusal, rate ceiling, background process, other-purpose key, label coll
 match = ["keystore:guard/unboxed.py:<module>"]
 status = "covered"
 count = 1
-tests = ["tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
+tests = ["tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
 note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]

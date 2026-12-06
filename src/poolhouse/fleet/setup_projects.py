@@ -5,11 +5,12 @@ import hashlib
 import os
 import secrets
 import stat
+import sys
 import tempfile
 import threading
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import home, windows_private
 from poolhouse.activity import source_snapshot
 from poolhouse.files import promote_new
 from poolhouse.graph.store import GraphStore
@@ -169,15 +170,20 @@ class Projects:
 
     def _receipt(self, folder, value, current, *, write):
         marker = folder / 'poolhouse-setup-receipt'
-        flags = (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
-        try:
-            descriptor = os.open(marker, flags | (os.O_CREAT | os.O_EXCL if write else 0), 0o600)
-        except FileExistsError:
-            descriptor = os.open(marker, flags)
+        if sys.platform == 'win32':
+            if marker.exists():
+                windows_private.validate(marker)
+            descriptor = windows_private.open_private_file(marker, write=write)
+        else:
+            flags = (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
+            try:
+                descriptor = os.open(marker, flags | (os.O_CREAT | os.O_EXCL if write else 0), 0o600)
+            except FileExistsError:
+                descriptor = os.open(marker, flags)
         try:
             info = os.fstat(descriptor)
             if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 64
-                    or info.st_uid != os.getuid() or info.st_mode & 0o077):
+                    or (os.name != 'nt' and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
                 raise ValueError(ERROR)
             existing = os.read(descriptor, 65).decode('ascii')
             retained = marker.lstat()
@@ -207,7 +213,8 @@ class Projects:
         """Reconcile only our fixed, empty initial repository; foreign content is refused."""
         def read(*args):
             return git.run(list(args), cwd=path, protocols='').stdout.strip()
-        if read('rev-parse', '--show-toplevel') != str(path) or read('symbolic-ref', 'HEAD') != 'refs/heads/workspace':
+        # Compared as paths: git for Windows answers with forward slashes.
+        if Path(read('rev-parse', '--show-toplevel')) != path or read('symbolic-ref', 'HEAD') != 'refs/heads/workspace':
             raise ValueError('This folder changed. Choose it again.')
         if read('remote') or read('ls-files'):
             raise ValueError('This folder changed. Choose it again.')
