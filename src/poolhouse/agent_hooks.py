@@ -34,10 +34,10 @@ _TABLE = re.compile(r"(?m)^\[")
 
 
 def command(agent: str, hook: str) -> str:
-    """The command an ``agent``'s ``hook`` event runs."""
+    """The command an ``agent``'s ``hook`` event runs; none names a session, which the harness's own environment decides."""
     if agent == "codex":
         return f"{BINARY} codex-hook"
-    return f"{BINARY} nudge --agent {agent} --hook {hook}"
+    return f"{BINARY} nudge --hook {hook}"
 
 
 def _same(one: Path, other: Path) -> bool:

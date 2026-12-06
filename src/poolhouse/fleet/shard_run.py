@@ -158,23 +158,24 @@ def run_shard(shard: dict, data: bytes, folder: Path,
               command: Callable[[Path, str, list[str], Path], list[str]] = shard_command,
               cancel: threading.Event | None = None) -> dict:
     """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there. `member_watch` looks on, at the sent
-    code and the run's processes, and changes nothing."""
+    code and the run's processes, and changes nothing: it starts beside the work, the result is written before it looks at the
+    output, and nothing waits for it."""
     watch = member_watch.shard(folder, shard, data)
     scratch = Path(tempfile.mkdtemp(prefix="shard-", dir=folder))
     began, cpu = time.monotonic(), cpu_seconds()
     tree, junit, log = scratch / "tree", scratch / "junit.xml", scratch / "output.log"
     try:
-        checkout(data, shard["tree_sha256"], tree)
-        code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event(), watch.start if watch else None))
-        tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
-        result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
-                  "state": "failed"}
+        try:
+            checkout(data, shard["tree_sha256"], tree)
+            code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
+                           Limit(shard["timeout_s"], cancel or threading.Event(), watch.start))
+            tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
+            result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
+                      "state": "failed"}
+        (folder / RESULT).write_text(json.dumps(result))
+        watch.ended(log)
     finally:
-        if watch:
-            watch.ended(log)
         shutil.rmtree(scratch, ignore_errors=True)
-    (folder / RESULT).write_text(json.dumps(result))
     return result

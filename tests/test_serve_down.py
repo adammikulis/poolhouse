@@ -133,15 +133,24 @@ def test_the_library_down_releases_a_lease_and_names_it(tmp_path, machine, capsy
     assert not holding.holds() and not pid_exists(pid)
 
 
-def test_down_of_a_lease_says_still_running_when_the_server_was_left_up(tmp_path, machine, monkeypatch, capsys):
+def test_an_agents_down_says_the_server_was_left_up_for_a_request_in_progress(tmp_path, machine, monkeypatch, capsys):
     monkeypatch.setattr(stopping, "END_WAIT_S", 0.5, raising=False)
+    monkeypatch.setattr(caller, "marked", lambda env=None: "claude")
     port, pid = leased(tmp_path, capsys)
-    with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request in progress: the broker leaves the server up
+    with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request in progress: an agent's down leaves the server up
         code = cli.main(["down", str(port)])
         said = capsys.readouterr().out
         assert pid_exists(pid)
     assert code == 1 and "server stopped" not in said
-    assert f"still running (pid {pid}): a request is in progress on it" in said
+    assert "is left running: a request is in progress on it" in said
+
+
+def test_a_persons_down_stops_a_server_whose_request_never_ends(tmp_path, machine, monkeypatch, capsys):
+    monkeypatch.setattr(caller, "marked", lambda env=None: "")
+    port, pid = leased(tmp_path, capsys)
+    with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request that never ends is no reason to keep the card
+        assert cli.main(["down", str(port)]) == 0
+    assert not pid_exists(pid) and f"stopped http://127.0.0.1:{port} (pid {pid})" in capsys.readouterr().out
 
 
 @pytest.fixture
@@ -195,6 +204,23 @@ def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of
     capsys.readouterr()
     assert cli.main(["down", "--port", str(port)]) == 1
     assert f"nothing is serving on port {port}" in capsys.readouterr().out
+
+
+def test_an_agents_down_stops_a_server_whose_only_recorded_holder_is_the_broker_that_owns_it(of_the_broker, monkeypatch, sleeper, another,
+                                                                                          capsys):
+    # The broker that owns a server's record started it and manages it: it is not a user of it. An agent's `down` counted it as one
+    # ("held by lease ... of pid <broker> (recorded owner)") and refused for as long as the broker lived.
+    port = free_port()
+    entry = record_server(lease_file(), port, pid=sleeper.pid, owner_pid=another.pid, **written_for(sleeper))
+    broker = a_broker()
+    broker.manager._mine[str(port)] = dict(entry)
+    of_the_broker(broker, another.pid)
+    monkeypatch.setattr(caller, "marked", lambda env=None: "claude")
+
+    assert cli.main(["down", "--port", str(port)]) == 0
+
+    assert not pid_exists(sleeper.pid)
+    assert "is left running" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("case", [(owner, wrong) for owner in ("broker", "gone") for wrong in ("started", "cmdline")],

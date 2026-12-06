@@ -26,12 +26,12 @@ pub const WINDOW_MS: u64 = 3_600_000;
 pub const LONG_WINDOW_MS: u64 = 7 * 24 * WINDOW_MS;
 
 /// Every kind of act this build knows.
-pub const KINDS: [&str; 16] = [
-    "found", "admit", "remove", "leave", "admin_add", "admin_remove", "veto", "cancel", "set_threshold", "set_holds", "set_mode", "set_floors", "recovery_replace", "delegate",
+pub const KINDS: [&str; 17] = [
+    "found", "owner_enroll", "admit", "remove", "leave", "admin_add", "admin_remove", "veto", "cancel", "set_threshold", "set_holds", "set_mode", "set_floors", "recovery_replace", "delegate",
     "delegate_end", "window",
 ];
 /// The kinds that change the admin set, a threshold, a hold, a floor or the mode: they form one chain, an epoch each.
-pub const CHAIN: [&str; 7] = ["admin_add", "admin_remove", "set_threshold", "set_holds", "set_mode", "set_floors", "recovery_replace"];
+pub const CHAIN: [&str; 8] = ["owner_enroll", "admin_add", "admin_remove", "set_threshold", "set_holds", "set_mode", "set_floors", "recovery_replace"];
 
 /// Who signed: an admin key (by its public key) or a device (by the fingerprint of its certificate).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

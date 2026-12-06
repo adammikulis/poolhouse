@@ -150,7 +150,7 @@ def test_a_session_other_than_the_named_actor_cannot_use_the_approval(reviewed, 
         runtime_unmerged.approve(project.root, sha, branch)
 
 
-def test_a_session_started_by_the_claim_holder_does_not_make_a_review_stand(reviewed):
+def test_a_session_started_by_the_claim_holder_makes_a_review_stand_and_the_claim_holder_itself_does_not(reviewed):
     project, node, _, _, _, _ = reviewed
     author = node.member("source-author")
     helper = node.member("author-helper", parent=author)
@@ -158,9 +158,11 @@ def test_a_session_started_by_the_claim_holder_does_not_make_a_review_stand(revi
     sha = git(project.root, "rev-parse", "helped")
     node.session(author).claim("branch", "helped")
     with pytest.raises(Denied):
-        landing.review(node.session(helper), "helped", sha, "accept")
+        landing.review(node.session(author), "helped", sha, "accept")
     with pytest.raises(runtime_source.DeployError, match="standing independent"):
         runtime_unmerged.approve(project.root, sha, "helped")
+    landing.review(node.session(helper), "helped", sha, "accept")
+    assert runtime_unmerged.approve(project.root, sha, "helped").branch == "helped"
 
 
 def test_offline_node_cannot_reuse_approval(reviewed):

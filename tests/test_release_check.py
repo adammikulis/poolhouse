@@ -8,14 +8,19 @@ import json
 import os
 import subprocess
 import sys
+import venv
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from git_world import DEV, ROOT, Project, git
 from github_support import pull, serve
+from harness_support import bind, environment
+from test_hook_python import installed_runtime
 
-from poolhouse import authority, caller
+from poolhouse import authority, caller, worktreerules
 from poolhouse.board import place
+from poolhouse.board.client import Denied
 from poolhouse.workspace import landing, release_check
 
 pytest_plugins = ["node_kit"]
@@ -80,6 +85,58 @@ def test_a_reviewer_session_the_lead_started_is_an_independent_reviewer_like_any
     assert why(merge) == ""
 
 
+def test_an_author_or_its_helper_cannot_write_an_accept_for_main_under_a_branch_name_nobody_claimed(merge):
+    """The authors are found by the commit: every session that held a claim on a branch carrying it, whatever branch a review names."""
+    for name in ("work/author", "work/helper"):
+        git(merge.project.root, "branch", name)
+    author = merge.node.member("merge-author")
+    helper = merge.node.member("merge-author-helper", parent=author)
+    merge.node.session(author).claim("branch", "work/author")
+    merge.node.session(helper).claim("branch", "work/helper")
+    for who in (author, helper):
+        with pytest.raises(Denied):
+            landing.review(merge.node.session(who), "made-up-name", merge.head, "accept")
+    assert "needs review" in why(merge)
+    review(merge, merge.head)
+    assert why(merge) == ""
+
+
+def test_a_review_stands_whatever_its_reviewer_claims_afterwards(merge):
+    """Authorship is judged when a review is written: a reviewer that later cuts a branch from the commit neither loses its accept nor lifts its reject."""
+    critic = merge.node.member("merge-critic")
+    review(merge, merge.head)
+    review(merge, merge.head, "reject", critic)
+    for who, name in ((merge.reviewer, "work/later-a"), (critic, "work/later-b")):
+        git(merge.project.root, "branch", name)
+        merge.node.session(who).claim("branch", name)
+    assert "an independent reviewer rejected it" in why(merge), "claiming a branch from the commit does not lift a reject"
+    with pytest.raises(Denied):
+        review(merge, merge.head, "accept", critic)   # a claimant writes no new review of it, so the reject cannot be replaced either
+    assert "an independent reviewer rejected it" in why(merge)
+
+
+def test_an_accept_still_counts_after_its_reviewer_cuts_a_branch_from_the_commit(merge):
+    review(merge, merge.head)
+    git(merge.project.root, "branch", "work/later")
+    merge.node.session(merge.reviewer).claim("branch", "work/later")
+    assert why(merge) == ""
+
+
+def test_no_accept_counts_for_a_commit_no_local_branch_carries_and_a_branch_at_it_restores_the_answer(merge):
+    """The authors cannot be told without a local branch that carries the commit: the gate fails closed and says what to do."""
+    git(merge.project.root, "checkout", "--detach", "-q")
+    merge.project.write(merge.project.root, "docs/detached.md", "d\n")
+    detached = merge.project.commit(merge.project.root, "docs: detached")
+    review(merge, detached)
+    refused = why(merge)
+    assert refused.startswith(detached[:7]) and "no local branch of the project carries this commit" in refused
+    review(merge, detached, "reject", merge.node.member("merge-critic"))
+    assert "an independent reviewer rejected it" in why(merge), "a reject stands all the same"
+    git(merge.project.root, "branch", "work/detached", detached)
+    review(merge, detached, "accept", merge.node.member("merge-critic"))
+    assert why(merge) == ""
+
+
 def test_a_reviewer_ended_for_cause_after_accepting_no_longer_counts(merge):
     parent = merge.node.member("merge-review-parent")
     forged = merge.node.member("merge-forged", parent=parent)
@@ -128,20 +185,25 @@ def test_a_process_with_no_agent_marker_is_not_asked_at_all(merge, monkeypatch):
 
 def test_a_board_that_cannot_be_read_and_a_directory_that_is_no_repository_are_refused_not_allowed(merge, monkeypatch, tmp_path):
     review(merge, merge.head)
-    assert release_check.refusal(str(tmp_path), AGENT).startswith("git cannot name the commit")
+    unnamed = release_check.refusal(str(tmp_path), AGENT)
+    assert unnamed.startswith("git cannot name the commit") and "not a git repository" in unnamed, unnamed
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "nowhere"))
     refused = release_check.refusal(merge.root, AGENT)
-    assert refused.startswith(f"no land-review for {merge.head[:7]} could be read")
+    assert refused.startswith(f"no land-review for {merge.head[:7]} could be read (")
+    assert refused.split("could be read (", 1)[1].partition(": ")[2], refused
 
 
-def guard(merge, command, cwd=None, marked=True):
+def guard(merge, command, cwd=None, marked=True, **how):
     """The Bash guard as a child process of the agent, in the environment of the lead on this node (with its harness marker, or
-    without every marker: the guard runs only for an agent's calls and judges them as an agent's)."""
-    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or merge.root}
-    env = {**merge.node.env(merge.lead), **(AGENT if marked else {})}
-    for name in ("POOLHOUSE_GUARD", *([] if marked else caller.AGENT_MARKERS)):
+    without every marker: the guard runs only for an agent's calls and judges them as an agent's). ``how`` may name the ``python``
+    that runs it, more fields of the ``event`` and more of the environment."""
+    python = how.pop("python", sys.executable)
+    event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or merge.root, **how.pop("event", {})}
+    env = {**merge.node.env(merge.lead), **(AGENT if marked else {}), **how}
+    dropped = ["PYTHONPATH"] if python != sys.executable else []
+    for name in ("POOLHOUSE_GUARD", *dropped, *([] if marked else caller.AGENT_MARKERS)):
         env.pop(name, None)
-    return subprocess.run([sys.executable, str(BASH)], input=json.dumps(event), text=True, capture_output=True, timeout=120,
+    return subprocess.run([python, str(BASH)], input=json.dumps(event), text=True, capture_output=True, timeout=120,
                           check=False, env=env)
 
 
@@ -205,11 +267,13 @@ HOOK = ROOT / "scripts" / "hooks" / "pre-push"
 ZERO = "0" * 40
 
 
-def hook(merge, sha, base=ZERO, ref="refs/heads/main"):
-    """The pre-push hook as git runs it for an agent pushing ``sha`` to ``ref`` of the project."""
+def hook(merge, sha, base=ZERO, ref="refs/heads/main", python=sys.executable):
+    """The pre-push hook as git runs it for an agent pushing ``sha`` to ``ref`` of the project, with ``python`` as its Python."""
     root = merge.project.root
     git(root, "config", "--local", "poolhouse.hooks.repository", str((root / ".git").resolve()))
-    env = {**merge.node.env(merge.lead), **AGENT, "PYTHON": sys.executable}
+    env = {**merge.node.env(merge.lead), **AGENT, "PYTHON": python}
+    if python != sys.executable:
+        env.pop("PYTHONPATH", None)
     return subprocess.run(["sh", str(HOOK), "origin", "https://example.invalid/x.git"], input=f"{ref} {sha} {ref} {base}\n", cwd=root,
                           text=True, capture_output=True, timeout=120, check=False, env=env)
 
@@ -255,7 +319,7 @@ def test_a_work_branch_is_pushed_without_a_review_since_its_pull_request_is_wher
     assert refused.returncode == 1 and "only branches are pushed" in refused.stderr
 
 
-# A pull request into the development branch: its review is the `lead-review` status on its head commit (docs/landing.md).
+# A pull request into the development branch: GitHub requires its review and checks, the guard asks only its base (docs/landing.md).
 
 
 @pytest.fixture
@@ -285,20 +349,33 @@ def test_a_pull_request_into_development_with_a_passed_review_of_its_head_may_be
     assert allowed.returncode == 0, allowed.stderr
 
 
-@pytest.mark.parametrize("found", [{}, {"review": "FAILURE"}, {"review": "PENDING"}, {"check_run": "SUCCESS"}],
-                         ids=["unreviewed", "failed", "pending", "a job of the same name"])
-def test_a_pull_request_into_development_without_a_passed_review_status_is_refused(merge, pulls, found):
-    control(merge, pulls)
+@pytest.mark.parametrize("around", [
+    "cd {root} && {merge}", "cd '{root}' && {merge} 2>&1", "{merge} > /dev/null 2>&1", "{merge} 2>/dev/null >> merge.log"])
+def test_a_reviewed_merge_keeps_its_cd_and_redirects(merge, pulls, tmp_path, around):
+    pulls(12, merge.head, DEV)
+    command = around.format(root=merge.root, merge=development_merge(merge.head))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    allowed = guard(merge, command, cwd=str(elsewhere) if command.startswith("cd ") else None)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_a_git_bash_drive_is_spelled_as_windows_spells_it_and_the_refusal_names_the_printed_command(merge):
+    native = worktreerules.protected().native
+    assert native("/c/Users/a b/repo", windows=True) == "C:/Users/a b/repo" and native("/d", windows=True) == "D:/"
+    assert native("/cache/x", windows=True) == "/cache/x" and native("/c/Users", windows=False) == "/c/Users"
+    refused = guard(merge, "gh pr merge 12")
+    assert "gh pr merge N --merge --delete-branch --match-head-commit SHA" in refused.stderr, refused.stderr
+    assert len(refused.stderr.strip().splitlines()) == 1, refused.stderr
+
+
+@pytest.mark.parametrize("found", [{}, {"review": "FAILURE"}, {"review": "PENDING"}],
+                         ids=["unreviewed", "failed", "pending"])
+def test_the_review_and_checks_of_a_pull_request_into_development_are_left_to_github(merge, pulls, found):
     pulls(12, merge.head, DEV, **found)
-    review(merge, merge.head)
-    refused = guard(merge, development_merge(merge.head))
-    assert refused.returncode == 2 and "scripts/lead-review" in refused.stderr, refused.stderr
-
-
-def test_a_development_merge_that_names_another_commit_than_the_head_is_refused(merge, pulls):
-    control(merge, pulls)
-    refused = guard(merge, development_merge("0" * 40))
-    assert refused.returncode == 2 and merge.head[:7] in refused.stderr, refused.stderr
+    merge.project.write(merge.project.root, "docs/uncommitted.md", "not committed\n")
+    allowed = guard(merge, development_merge("0" * 40))
+    assert allowed.returncode == 0, allowed.stderr
 
 
 @pytest.mark.parametrize("base", ["main", "master", "9.9dev", "work/stacked"])
@@ -320,7 +397,9 @@ OTHER_FORMS = [
     "gh pr merge 12 --merge --match-head-commit {sha}; gh pr merge 13 --merge",
     "GH_REPO=other/repo gh pr merge 12 --merge --match-head-commit {sha}",
     "export GH_REPO=other/repo\ngh pr merge 12 --merge --match-head-commit {sha}",
-    "cd /tmp && gh pr merge 12 --merge --match-head-commit {sha}",
+    "cd /tmp ; gh pr merge 12 --merge --match-head-commit {sha}",
+    "cd \"$(gh pr edit 12 --base main)\" && gh pr merge 12 --merge --match-head-commit {sha}",
+    "gh pr merge 12 --merge --match-head-commit {sha} > $(gh pr edit 12 --base main)",
     "gh pr merge 12 --merge --match-head-commit {sha} --body $(gh pr edit 12 --base main)",
 ]
 
@@ -333,8 +412,93 @@ def test_only_the_one_plain_command_the_review_prints_is_a_development_merge(mer
     assert refused.returncode == 2 and "land-review" in refused.stderr, refused.stderr
 
 
-def test_a_pull_request_that_cannot_be_read_falls_to_the_rule_of_the_other_branches(merge, pulls, tmp_path):
+def test_a_pull_request_that_cannot_be_read_falls_to_the_rule_of_the_other_branches_and_names_ghs_error(merge, pulls, tmp_path):
     control(merge, pulls)
     (tmp_path / "replies" / "pr_12.json").unlink()
     refused = guard(merge, development_merge(merge.head))
     assert refused.returncode == 2 and "needs review" in refused.stderr, refused.stderr
+    assert "Not Found (HTTP 404)" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    assert guard(merge, development_merge(merge.head)).returncode == 0
+
+
+# The guards under a Python without the project's dependencies, as a harness whose `python3` is a newly installed one runs them.
+
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory):
+    """A real Python with none of the dependencies: a new virtual environment."""
+    prefix = tmp_path_factory.mktemp("bare") / "venv"
+    venv.create(prefix, with_pip=False)
+    python = str(prefix / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    assert subprocess.run([python, "-I", "-c", "import psutil"], capture_output=True, check=False).returncode
+    return python
+
+
+def runtime_of(merge):
+    """Select a runtime that has the dependencies under the state root of the guards of ``merge``."""
+    installed_runtime(Path(merge.node.env(merge.lead)["POOLHOUSE_HOME"]))
+
+
+@pytest.mark.parametrize("agent", [{}, {"agent_id": "a1b2c3"}], ids=["session", "subagent"])
+def test_a_python_without_the_dependencies_merges_into_development_with_nothing_but_gh(merge, pulls, bare, agent):
+    pulls(12, merge.head, DEV)
+    allowed = guard(merge, development_merge(merge.head), python=bare, event=agent)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+@pytest.mark.parametrize("command", ["git push origin main", "gh pr merge 12"])
+def test_a_python_without_the_dependencies_asks_the_release_check_under_the_installed_runtime(merge, bare, command):
+    runtime_of(merge)
+    refused = guard(merge, command, python=bare)
+    assert refused.returncode == 2 and "needs review" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    allowed = guard(merge, command, python=bare)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_with_no_runtime_a_refused_merge_names_what_is_missing(merge, bare):
+    refused = guard(merge, "gh pr merge 12", python=bare)
+    assert refused.returncode == 2, refused.stderr
+    assert "psutil" in refused.stderr and "no installed Poolhouse runtime is selected" in refused.stderr, refused.stderr
+
+
+def test_the_push_hook_under_a_python_without_the_dependencies_asks_under_the_installed_runtime(merge, bare):
+    runtime_of(merge)
+    refused = hook(merge, merge.head, python=bare)
+    assert refused.returncode == 1 and "needs review" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    allowed = hook(merge, merge.head, python=bare)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_the_push_hook_with_no_runtime_names_what_is_missing(merge, bare):
+    refused = hook(merge, merge.head, python=bare)
+    assert refused.returncode == 1 and "no installed Poolhouse runtime is selected" in refused.stderr, refused.stderr
+
+
+def test_the_push_hook_sees_the_harness_above_an_unmarked_push_from_a_python_without_the_dependencies(merge, bare, tmp_path):
+    state = tmp_path / "state"
+    installed_runtime(state)
+    assert bind(state).returncode == 0
+    root = merge.project.root
+    git(root, "config", "--local", "poolhouse.hooks.repository", str((root / ".git").resolve()))
+    env = environment(state, PYTHON=bare, POOLHOUSE_HOOK_STATE=str(tmp_path / "hookstate"))
+    env.pop("PYTHONPATH", None)
+    refused = subprocess.run(["sh", str(HOOK), "origin", "https://example.invalid/x.git"],
+                             input=f"refs/tags/v9 {merge.head} refs/tags/v9 {ZERO}\n", cwd=root, text=True, capture_output=True,
+                             timeout=120, check=False, env=env)
+    assert refused.returncode == 1 and "only branches are pushed" in refused.stderr, refused.stderr
+
+
+def test_a_subagents_merge_is_not_refused_when_who_issued_it_cannot_be_recorded(merge, pulls, tmp_path):
+    pulls(12, merge.head, DEV, review="SUCCESS")
+    blocked = tmp_path / "a-file-where-the-hook-state-belongs"
+    blocked.write_text("not a folder\n")
+    state = {"POOLHOUSE_HOOK_STATE": str(blocked)}
+    allowed = guard(merge, development_merge(merge.head), event={"agent_id": "a1b2c3"}, **state)
+    assert allowed.returncode == 0 and "it runs" in allowed.stderr, allowed.stderr
+    refused = guard(merge, "git commit -m x", event={"agent_id": "a1b2c3"}, **state)
+    assert refused.returncode == 2 and blocked.name in refused.stderr, refused.stderr
+    ordinary = guard(merge, "git status", event={"agent_id": "a1b2c3"}, **state)
+    assert ordinary.returncode == 0 and "it runs" in ordinary.stderr, ordinary.stderr

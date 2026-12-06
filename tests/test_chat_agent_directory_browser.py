@@ -92,3 +92,25 @@ def test_person_required_is_distinct_from_connection_failure_without_enrollment(
     expect(page.locator('#conversation-channels').get_by_role('button', name='Join workspace as person')).to_be_visible()
     expect(page.locator('#conversation-directory button')).to_have_count(0)
     assert enrolled == []
+
+
+def test_ended_agents_go_to_history_unless_they_left_an_unread_result(activity_workspace, team):
+    app, page, _identifier, member = activity_workspace
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    directory, history = page.locator('#conversation-directory'), page.locator('#conversation-history')
+    row = f'button[title="{member.name}"]'
+    expect(directory.locator(row)).to_contain_text('claude-code')
+    expect(page.locator('#conversation-directory h3').first).to_have_text('Lead')
+    expect(history).to_be_hidden()
+    me = page.locator('chat-view poolhouse-board').evaluate('board => board.me')
+    member.post(me, 'note', 'PLUMBING result')
+    member.retire()
+    page.locator('chat-view poolhouse-board').evaluate('board => board.load()')
+    expect(directory.locator(row)).to_contain_text('1 unread')
+    expect(history).to_be_hidden()
+    directory.locator(row).click()
+    expect(page.locator('chat-view poolhouse-board').get_by_text('PLUMBING result')).to_be_visible()
+    page.locator('chat-view poolhouse-board').evaluate('board => board.markRead()')
+    expect(history.locator('summary')).to_have_text('History (1)')
+    expect(directory.locator(row)).to_have_count(0)
+    assert not history.evaluate('node => node.open')

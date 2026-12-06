@@ -105,11 +105,22 @@ behaviour shows, and can drop its key from this device, but a stolen key is a ro
 
 Test shards, member jobs and Studio device executions are watched (`fleet/member_watch.py`, detectors in
 `sentinel/member_work.py`). Watching never refuses, delays, asks or stops anything: a member uses the pool as before, and a
-watch that fails leaves the work as it was.
+watch that fails leaves the work as it was. Every entry from a path that does the work is a boundary that cannot raise (a thread
+that cannot be started included), a failure is said once, the shard's result is written before the watch looks at the output, and
+nothing waits for a look that has not finished: it is counted as `unfinished` in `work.ended`.
 
 What is recorded: who sent it and what it asked to run (`work.received` here, `fleet.work` in the activity log), each command
 line seen running (activity log, up to 60 for a piece of work), and how it ended (`work.ended`, with the number of findings and
-of files too large to read). Secrets are masked before anything is stored.
+of files too large to read). No command or line of code is stored as it was sent: a record keeps the program, its flags, paths, the
+host of a URL and the words that say what is done, and masks every other value (quoted texts, what follows a flag or an
+assignment, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`). It does not look values up in a list of
+secrets, since a secret has no shape. File names a sender chose are written with control and bidirectional characters visible.
+At most five findings of a kind are raised from the code that arrived and five more from what the run did.
+
+The `fleet.work` activity records need this process to use the keystore. A shard's executor that was started from a source
+checkout cannot (`real_machine`), and then only the sentinel's own events (`work.received`, the findings, `work.ended`, in
+`poolhouse-security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
+not been shown on a live device.
 
 | Finding | Looked for | Acts |
 |---|---|---|

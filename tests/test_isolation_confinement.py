@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import coding_policy, isolation
-from poolhouse.isolation import confinement as launch
+from poolhouse.isolation import confinement as launch, test_run
 from poolhouse.isolation.environment import allowed
 from poolhouse.isolation.grants import Grant
 from poolhouse.isolation.notices import Notice
@@ -176,6 +176,28 @@ def test_a_launch_with_a_granted_toolchain_folder_runs_its_program_in_the_proof_
     grant = Grant("toolchain", str(tmp_path / "toolchain"), "this launch", "lead", "argument", "toolchain:test", "a toolchain for this test")
     with isolation.prepare(plan(rig, hostile(rig, tmp_path), grants=(grant,))) as confinement:
         assert confinement.popen().communicate(timeout=60)[0]
+
+
+def test_a_sessions_test_runs_read_what_its_box_was_granted_and_its_linked_environment_and_nothing_else_of_the_home(rig, tmp_path, monkeypatch):
+    """The launcher's test runs (`isolation.test_run`) are fenced from the person's home: what the session was given is all they read of it."""
+    monkeypatch.setenv("HOME", str(rig.person))
+    for name, text in (("data/granted.txt", "granted\n"), ("notes.txt", "not granted\n")):
+        (rig.person / name).parent.mkdir(exist_ok=True)
+        (rig.person / name).write_text(text)
+    (rig.project / ".venv" / "lib").mkdir(parents=True)
+    (rig.project / ".venv" / "lib" / "linked.py").write_text("linked\n")
+    (rig.project / ".git" / "info" / "exclude").write_text(".venv\n")
+    folder = str((rig.person / "data").resolve())
+    grant = Grant("read", folder, "this launch", "lead", "argument", "read:test", "a folder for this test")
+    with isolation.prepare(plan(rig, hostile(rig, tmp_path), grants=(grant,))) as confinement:
+        entry = Path(confinement.cwd) / "scripts" / "test"
+        entry.parent.mkdir(exist_ok=True)
+        entry.write_text(f"#!/bin/sh\n# PLUMBING: a project's test runner\ncat .venv/lib/linked.py {folder}/granted.txt\n"
+                         f"cat {rig.person}/notes.txt 2>/dev/null; echo \"notes $?\"\n")
+        entry.chmod(0o755)
+        runs = next(each for each in confinement.made.services if isinstance(each, test_run.Runs))
+        said = runs(["scripts/test", "all"])["output"].split("\n")
+    assert said == ["linked", "granted", "notes 1", ""], said
 
 
 def test_a_computer_that_cannot_confine_refuses_before_a_stage_a_service_or_a_harness_exists(rig, tmp_path, monkeypatch):

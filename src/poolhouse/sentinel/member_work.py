@@ -127,24 +127,111 @@ _INSIDE_NAMES = ("localhost", "example.com", "example.org", "example.net")
 _INSIDE_ENDS = (".local", ".localhost", ".localdomain", ".test", ".invalid", ".example", ".lan", ".internal", ".home.arpa",
                 ".example.com", ".example.org", ".example.net")
 
-_THEN = r"(?:[\"']?\s*,\s*[\"']?|\s+[\"']?|=[\"']?)"
-"""What lies between an argument and its value, on a command line or in a list of one."""
-_SECRET_ARGUMENT = (re.compile(r"(?i)((?<![\w-])--?[\w-]*(?:password|passwd|passphrase|token|secret|api-?key|auth)[\w-]*"
-                               rf"{_THEN})(?!-)[^\s\"',]+"),
-                    re.compile(rf"(?i)((?<![\w-])(?:-u|--user|--proxy-user){_THEN})[^\s:\"',]+:[^\s\"',]+"),
-                    re.compile(r"(?i)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY)[A-Z0-9_]*=)[^\s\"']+"),
-                    re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s\"'@]+(?=@)"),
-                    re.compile(r"(?i)((?:authorization|x-api-key|cookie)\s*:\s*)[^\"'\n]+"))
+_TOKEN = re.compile(r"(\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?)|(\s+)|([|;&()<>]+)|([^\s\"'|;&()<>]+)")
+"""A line as a quoted text, white space, an operator or a word."""
+_URL_WORD = re.compile(r"(?i)^([a-z][a-z0-9+.-]*://)(?:[^/\s@]*@)?(\[[0-9a-f:.]+\]|[^/\s:?#@]+)(:\d+)?")
+_PATH_WORD = re.compile(r"^(?:~|\$\{?HOME\}?|%[A-Za-z]+%|\$env:\w+|\.{1,2}[/\\]|/|[A-Za-z]:[/\\])")
+_FILE_WORD = re.compile(r"^[\w.-]+(?:/[\w.@+-]+)+$|^[\w.-]+\.[A-Za-z]{1,5}$")
+"""A relative path or a file name: what a run is told to work on."""
+_NAME_WORD = re.compile(r"^\.?[A-Za-z_][\w.+:-]{0,39}$")
+_ASSIGN = re.compile(r"^([A-Za-z_][\w.-]*)=(.*)$", re.S)
+_FLAG_NAMES = frozenset({"rf", "fr", "rfv", "fv", "Rf", "fR", "rF", "delete", "recurse", "Recurse", "force", "Force", "passin", "passout",
+                         "exec", "name", "type", "Method", "Name", "ef", "aux"})
+"""Single-dash words that are a flag and never a value stuck to a flag (`-pSECRET`)."""
+_SHOWS_ALL = frozenset({"echo", "printf", "cat", "yes", "print", "tee"})
+"""Programs whose every argument is data a record does not need (`echo SECRET | sudo -S`)."""
+_PROGRAMS = frozenset({
+    "rm", "pkill", "killall", "kill", "curl", "wget", "scp", "rsync", "sftp", "nc", "ncat", "netcat", "launchctl", "crontab", "dd", "mkfs",
+    "diskutil", "security", "systemctl", "schtasks", "shutdown", "reboot", "find", "sudo", "cat", "ls", "cp", "mv", "sh", "bash", "zsh",
+    "python", "python3", "ssh", "tar", "git", "taskkill", "format", "del", "rmdir", "rd", "keyring", "secret-tool", "cmdkey", "vaultcmd",
+    "mkdir", "chmod", "open", "osascript", "tee", "tail", "head", "grep", "sed", "awk", "xargs", "env", "export", "set", "make"})
+"""Command words a quoted text may begin with and still be read as a command (not as a secret)."""
+
+
+def _flag(word: str) -> str:
+    """A command-line flag with what sticks to it masked: ``-pSECRET`` is ``-p``, ``--token=SECRET`` is ``--token=``."""
+    if word == "--" or re.fullmatch(r"-[A-Za-z0-9]", word) or re.fullmatch(r"-\d+", word) or word[1:] in _FLAG_NAMES:
+        return word
+    name, equals, _ = word.partition("=")
+    if name.startswith("--") and re.fullmatch(r"--[A-Za-z][\w-]*", name):
+        return name + (equals + MASK if equals else "")
+    return word[:2] + MASK
+
+
+def _reduced(url: re.Match[str]) -> str:
+    """A URL as its scheme and host: the path and query, which carry hooks and tokens, and the user are left out."""
+    return "".join(part for part in url.groups() if part)
+
+
+def _quoted(text: str) -> str:
+    """A quoted text, kept when it is a URL (as its host), a path, a flag or one of the command words and a command that begins
+    with one, and otherwise masked: a quoted text is where a secret is written."""
+    quote, inner = text[0], text[1:-1] if len(text) > 1 and text[-1] == text[0] else text[1:]
+    if (url := _URL_WORD.match(inner)):
+        return quote + _reduced(url) + quote
+    if _PATH_WORD.match(inner) and not any(c.isspace() for c in inner) and len(inner) <= 200:
+        return quote + inner + quote
+    first = inner.split(None, 1)[0] if inner.strip() else ""
+    if first in _PROGRAMS or (inner and re.fullmatch(r"-{1,2}[A-Za-z][\w-]*", inner) and inner.lstrip("-") in _FLAG_NAMES):
+        return quote + _masked(inner) + quote
+    return quote + MASK + quote
+
+
+def _word(word: str, program: bool, value: bool, data: bool) -> str:
+    """One unquoted word of a command or of code. ``program`` it begins a command, ``value`` it follows a flag, ``data`` it is an
+    argument of a program that only passes data on."""
+    if not any(c.isalnum() for c in word):
+        return word
+    if word.startswith("-") and len(word) > 1 and not data:
+        return _flag(word)
+    assigned = _ASSIGN.match(word)
+    if assigned:
+        name, text = assigned.groups()
+        url = _URL_WORD.match(text)
+        return f"{name}=" + (_reduced(url) if url else text if not text or (_PATH_WORD.match(text) and not program) else MASK)
+    if word in _PROGRAMS:
+        return word
+    if (url := _URL_WORD.match(word)):
+        return _reduced(url)
+    if (_PATH_WORD.match(word) or _FILE_WORD.match(word)) and not data:
+        return word
+    if data or (value and not word.isdigit()):
+        return MASK
+    if word.isdigit() or (_NAME_WORD.match(word) and not (len(word) >= 20 and any(c.isdigit() for c in word))):
+        return word
+    return MASK
+
+
+def _masked(value: str) -> str:
+    """``value``, a command or a line of code, with every value in it masked: quoted texts, the words that follow a flag or are
+    assigned, the argument of ``echo`` and the like, and whatever sticks to a flag. What stays names the program, its flags, paths,
+    the host of a URL and the words that name what is being done. Nothing is looked up in a list of secrets, since a secret has
+    no shape."""
+    out, program, value_next, data = [], True, False, False
+    for found in _TOKEN.finditer(value):
+        quoted, space, operator, word = found.groups()
+        if space:
+            out.append(space)
+        elif operator:
+            out.append(operator)
+            program, value_next, data = True, False, False
+        elif quoted:
+            out.append(_quoted(quoted))
+            program = value_next = False
+        else:
+            out.append(_word(word, program, value_next, data))
+            if program and not _ASSIGN.match(word):
+                data = Path(word.replace("\\", "/")).name in _SHOWS_ALL
+            value_next = word.startswith("-") and len(word) > 1 and "=" not in word and not data
+            program = program and bool(_ASSIGN.match(word))
+    return "".join(out)
 
 
 def redacted_line(value: str, limit: int = MOST_LINE) -> str:
-    """``value`` as one line for a record: secrets masked, including those passed as arguments, headers, variables and in a URL,
-    control characters made visible, at most ``limit`` characters. The home folder is written ``~``, so a long path in it is not
-    taken for a key and masked whole."""
+    """``value`` as one line for a record: every value in it masked (`_masked`), the home folder written ``~``, control and bidi
+    characters made visible, at most ``limit`` characters. A record never keeps a command or a line of code as it was sent."""
     value = value[:limit * 4].replace(str(home.user_home()), "~")
-    for pattern in _SECRET_ARGUMENT:
-        value = pattern.sub(lambda m: m.group(1) + MASK, value)
-    return escape(redact(value), limit)
+    return escape(redact(_masked(value)), limit)
 
 
 def outside_host(host: str) -> bool:

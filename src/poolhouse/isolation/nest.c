@@ -10,12 +10,12 @@
  * nothing in it can redefine `deny`, leave a comment or a string open over the fence's rules, or ask for a program to start with no sandbox,
  * but for this program itself, which applies the fence again. A rule on one operation beats a later rule on its family (checked on 26.6:
  * `(allow file-write-create ...)` outlives a later `(deny file-write* ...)`), so each file operation the profile names is refused again by
- * its own name. A fence may ask for two programs to start outside it, itself among them: this one, which applies it again, and `ps`, which
- * the system installs to run as root and starts in no sandbox. The paths and the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
+ * its own name; the fence names each operation on processes itself. No other program may a profile start outside the fence. The paths and
+ * the fence's rules are compiled in: where it is run from, its arguments and its environment change neither.
  *
  * Compiled with `-include rules.h`, which defines SELF (this program's path), ROOT and TEMP (the folders a profile file may be read from,
- * the run's own and its temporary one), PREDICATE (below), FOLDER (its own folder), FENCE (the rules written after every profile), and READS and WRITES (the filters of its refusals to read and to write), each a
- * char array ending in NUL.
+ * the run's own and its temporary one), PREDICATE (below), FOLDER (its own folder), FENCE (the rules written after every profile), and
+ * READS, WRITES and LOOKS (the filters of its refusals to read, to write and to look at a file), each a char array ending in NUL.
  *
  * `--system-log` is the one other thing it does: `log stream` refuses to run in any sandbox, so it is started outside the fence, with no
  * word and no variable of the caller's, reading the refusals PREDICATE names, which tests of a sandbox read.
@@ -280,9 +280,8 @@ static void argument(const struct node *node) {
     filter(node);
 }
 
-/* `(allow process-exec (literal PATH) (with no-sandbox))`, exactly, PATH this program's or `ps`'s: the only rules that have a program
- * start with no sandbox. This one applies the fence again, which is how a fenced run inside a fenced run still applies sandboxes; `ps`
- * only prints. */
+/* `(allow process-exec (literal PATH) (with no-sandbox))`, exactly, PATH this program's: the only rule that has a program start with no
+ * sandbox. This one applies the fence again, which is how a fenced run inside a fenced run still applies sandboxes. */
 static int back_here(const struct node *form) {
     const struct node *head = form->first, *operation = head ? head->next : NULL, *where = operation ? operation->next : NULL;
     const struct node *how = where ? where->next : NULL;
@@ -291,11 +290,8 @@ static int back_here(const struct node *form) {
     if (!is(how->first, "with") || !is(how->first->next, "no-sandbox") || how->first->next->next) return 0;
     const struct node *call = where->first, *path = call ? call->next : NULL;
     if (!is(call, "literal") || !path || path->kind != STRING || path->next) return 0;
-    for (const char *const *program = (const char *const[]){SELF, "/bin/ps", NULL}; *program; program++) {
-        snprintf(quoted, sizeof quoted, "\"%s\"", *program);
-        if (strlen(quoted) == path->length && memcmp(quoted, path->text, path->length) == 0) return 1;
-    }
-    return 0;
+    snprintf(quoted, sizeof quoted, "\"%s\"", SELF);
+    return strlen(quoted) == path->length && memcmp(quoted, path->text, path->length) == 0;
 }
 
 static void form_allowed(const struct node *form) {
@@ -347,20 +343,30 @@ static void write_out(struct text *out, const struct node *node) {
     put(out, ")", 1);
 }
 
+static void deny(struct text *out, const char *operation, size_t length, const char *over) {
+    put(out, "(deny ", 6);
+    put(out, operation, length);
+    put(out, " ", 1);
+    put(out, over, strlen(over));
+    put(out, ")\n", 2);
+}
+
 /* Refuse each file operation the profile named by that name too: reading what the fence refuses to read, writing where it refuses to write,
- * and both for any other, which only refuses more. */
+ * and both for any other, which only refuses more. Looking at a file (its metadata, whether it is there) is refused only where the fence
+ * refuses that. */
 static void again(struct text *out) {
     for (size_t at = 0; at < names; at++) {
         const struct node *each = named[at];
         if (!begins(each, "file") || is(each, "file*") || is(each, "file-ioctl") || is(each, "file-map-executable")) continue;
-        const char *over[] = {begins(each, "file-write") ? NULL : READS, begins(each, "file-read") ? NULL : WRITES};
-        for (int which = 0; which < 2; which++) {
-            if (!over[which]) continue;
-            put(out, "(deny ", 6);
-            put(out, each->text, each->length);
-            put(out, " ", 1);
-            put(out, over[which], strlen(over[which]));
-            put(out, ")\n", 2);
+        if (is(each, "file-read-metadata") || is(each, "file-test-existence")) {
+            deny(out, each->text, each->length, LOOKS);
+        } else if (is(each, "file-read*")) {
+            deny(out, "file-read-data", strlen("file-read-data"), READS);
+            deny(out, "file-read-xattr", strlen("file-read-xattr"), READS);
+            deny(out, "file-read-metadata", strlen("file-read-metadata"), LOOKS);
+        } else {
+            if (!begins(each, "file-write")) deny(out, each->text, each->length, READS);
+            if (!begins(each, "file-read")) deny(out, each->text, each->length, WRITES);
         }
     }
 }

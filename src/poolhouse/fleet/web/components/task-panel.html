@@ -1,0 +1,87 @@
+<style>
+chat-view task-panel { display:contents; }
+chat-view .chatmain:has(task-panel) { grid-template-columns:260px minmax(0,1fr) minmax(240px,320px); grid-template-rows:auto minmax(0,1fr); }
+chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) minmax(240px,320px); }
+chat-view .chatmain[data-tasks=closed] { grid-template-columns:260px minmax(0,1fr); }
+chat-view .chatmain[data-list=closed][data-tasks=closed] { grid-template-columns:minmax(0,1fr); }
+chat-view .chatmain[data-list=closed] .chats,chat-view .chatmain[data-tasks=closed] .task-panel { display:none; }
+chat-view .conversation-panel-controls { grid-column:1/-1; min-width:0; display:flex; justify-content:flex-end; gap:6px; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg-raised); }
+chat-view .conversation-panel-controls button { margin:0; }
+chat-view .conversation-pages { display:flex; align-items:center; gap:18px; margin-right:auto; flex:1 1 0; min-width:0; overflow-x:auto; scrollbar-width:none; }
+chat-view .conversation-pages a { white-space:nowrap; color:var(--muted); font-size:13px; font-weight:600; text-decoration:none; }
+chat-view .conversation-pages a:hover { color:var(--text); }
+chat-view .task-panel { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; overflow-y:auto; padding:calc(16px * var(--ui-density,1)); background:var(--bg-sunken); border-left:1px solid var(--line); }
+chat-view .task-panel h2 { margin:0; font-size:1rem; }
+chat-view .chat-task-list { display:grid; gap:6px; }
+chat-view .chat-task-list button { display:block; width:100%; text-align:left; margin:0; padding:10px; color:var(--text); background:var(--bg-raised); border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+chat-view .chat-task-list button[aria-pressed=true] { border-color:var(--accent); }
+chat-view .chat-task-list small { display:block; color:var(--muted); margin-top:4px; }
+chat-view .chat-task-detail { overflow-wrap:anywhere; border-top:1px solid var(--line); padding-top:10px; }
+chat-view .chat-task-detail h3 { margin:0 0 8px; font-size:1rem; }
+chat-view .chat-task-form label { display:block; margin:8px 0; }
+chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:block; width:100%; }
+@media(max-width:850px) { chat-view .chatmain:has(task-panel) { grid-template-columns:200px minmax(0,1fr) 240px; } chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) 240px; } chat-view .chatmain[data-tasks=closed] { grid-template-columns:200px minmax(0,1fr); } chat-view .chatmain[data-list=closed][data-tasks=closed] { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) { chat-view .chatmain.chatmain:has(task-panel) { grid-template-columns:1fr; grid-template-rows:auto auto auto minmax(0,1fr); } chat-view .conversation-panel-controls { grid-row:1; } chat-view .chatmain .conversation-mobile-nav { grid-column:1; grid-row:2; } chat-view .chatmain .chats { grid-column:1; grid-row:3; } chat-view .chatmain #conversation-team,chat-view .chatmain .talk,chat-view .chatmain .task-panel { grid-column:1; grid-row:4; } chat-view .task-panel { z-index:2; border:0; } chat-view .chatmain[data-list=closed] .chats { display:none; } chat-view .chatmain[data-list=closed][data-sidebar=true] .chats { display:flex; } chat-view #conversation-list-toggle { display:none; } }
+</style>
+<template>
+  <aside id="conversation-tasks" class="task-panel" aria-label="Workspace tasks">
+    <h2>Tasks</h2><p class="hint" role="status"></p>
+    <div class="chat-task-list" aria-label="Tasks"></div>
+    <section class="chat-task-detail" aria-live="polite"></section>
+    <details class="chat-task-create"><summary>Create a task</summary>
+      <form class="chat-task-form"><label>Title<input name="title" required maxlength="200"></label><label>Description<textarea name="description" maxlength="20000"></textarea></label><label>Acceptance criteria, one per line<textarea name="acceptance" required></textarea></label><button>Create task</button></form>
+    </details>
+  </aside>
+</template>
+<script>
+(function(){
+ const M=window.fleetModel,W=window.workspaceModel,E=M.el,PHONE=matchMedia('(max-width:600px)'),KEY='poolhouse.chat.panels';
+ const saved=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{};}catch{return {};}};
+ class TaskPanel extends HTMLElement {
+  connectedCallback(){
+   if(this.wired)return;this.wired=true;this.main=this.closest('.chatmain');this.project=this.main.querySelector('#conversation-project');
+   this.list=this.querySelector('.chat-task-list');this.detail=this.querySelector('.chat-task-detail');this.note=this.querySelector('[role=status]');this.form=this.querySelector('form');this.selected='';this.rows=[];
+   const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
+   this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
+   this.toggle(controls,'conversation-tasks-toggle','Tasks','tasks',saved().tasks!==false&&!PHONE.matches);
+   const pages=E('nav',{class:'conversation-pages','aria-label':'Other pages'},...(M.workspacePages?.('conversations')||[]).filter(([,key])=>!['chat','board'].includes(key)).map(([name,key])=>E('a',{href:`#${key}`,onclick:event=>{event.preventDefault();M.go(key);}},name)));controls.prepend(pages);
+   this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
+   this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;
+    const spec={title:form.elements.namedItem('title').value.trim(),description:form.elements.namedItem('description').value.trim(),acceptance:form.elements.namedItem('acceptance').value.split('\n').map(line=>line.trim()).filter(Boolean)};
+    if(!spec.title||!spec.acceptance.length){this.note.textContent='Enter a title and at least one acceptance criterion.';return;}
+    this.busy=true;form.querySelector('button').disabled=true;
+    try{const result=await W.post(path,{spec});if(path!==this.endpoint())return;this.selected=result.id;form.reset();this.querySelector('details').open=false;await this.load();}catch(error){W.status(this.note,error);}finally{this.busy=false;form.querySelector('button').disabled=false;}};
+   this.timer=setInterval(()=>{if(!this.main.hidden&&!document.hidden)this.load();},5000);
+   this.observer=new MutationObserver(()=>{if(!this.main.hidden)this.load();});this.observer.observe(this.main,{attributes:true,attributeFilter:['hidden']});
+   if(!this.main.hidden)this.load();
+  }
+  disconnectedCallback(){clearInterval(this.timer);this.observer?.disconnect();}
+  toggle(host,id,label,panel,open){const button=E('button',{type:'button',id,class:'ghost','aria-controls':panel==='tasks'?'conversation-tasks':'conversation-sidebar',onclick:()=>{
+   set(this.main.dataset[panel]==='closed');try{localStorage.setItem(KEY,JSON.stringify({...saved(),[panel]:this.main.dataset[panel]==='open'}));}catch{} if(panel==='tasks'&&this.main.dataset[panel]==='open')this.load();}},label);
+   const set=value=>{this.main.dataset[panel]=value?'open':'closed';button.setAttribute('aria-expanded',String(value));};set(open);host.append(button);}
+  endpoint(){const id=this.project.value;return /^[a-f0-9]{32}$/.test(id)?`/ui/projects/${encodeURIComponent(id)}/tasks`:'';}
+  async load(){if(this.loading){this.pendingLoad=true;return;}const path=this.endpoint();this.form.closest('details').hidden=!path;
+   if(!path){this.rows=[];this.selected='';this.note.textContent='Choose a project workspace to see its tasks.';this.paint();return;}
+   this.loading=true;try{const result=await W.api(path);if(path!==this.endpoint())return;this.form.closest('details').hidden=false;this.rows=result.tasks||[];this.note.textContent=this.rows.length?'':'No tasks yet.';this.paint();}
+   catch(error){if(path===this.endpoint()){this.form.closest('details').hidden=true;this.rows=[];this.selected='';this.paint();W.status(this.note,error);}}finally{this.loading=false;if(this.pendingLoad){this.pendingLoad=false;this.load();}}}
+  async action(body){const path=this.endpoint();if(!path||this.busy)return;this.busy=true;
+   try{await W.post(path,body);if(path===this.endpoint()){this.detail.dataset.task='';await this.load();}}catch(error){if(path===this.endpoint())W.status(this.note,error);}finally{this.busy=false;}}
+  paint(){this.list.replaceChildren(...this.rows.map(row=>E('button',{type:'button','aria-pressed':String(row.id===this.selected),onclick:()=>{this.selected=row.id;this.paint();}},row.title,E('small',{},`${row.state}${row.worker?' · '+row.worker:''}`))));
+   const row=this.rows.find(item=>item.id===this.selected);if(row&&this.detail.dataset.task===row.id&&this.detail.contains(document.activeElement)&&document.activeElement.closest('form'))return;this.detail.replaceChildren();this.detail.dataset.task=row?.id||'';if(!row)return;
+   this.detail.append(E('h3',{},row.title),E('p',{},row.description||''),E('p',{},`Status: ${row.state}${row.worker?' · Agent: '+row.worker:''}`));
+   if(row.acceptance?.length)this.detail.append(E('strong',{},'Acceptance criteria'),E('ul',{},...row.acceptance.map(item=>E('li',{},item))));
+   const index=this.rows.indexOf(row),button=(label,action,disabled=false)=>E('button',{type:'button',class:'ghost',disabled,onclick:action},label);
+   const edit=E('details',{},E('summary',{},'Edit task')),form=E('form',{class:'chat-task-form'}),title=E('input',{required:true,maxlength:200}),description=E('textarea',{maxlength:20000}),acceptance=E('textarea',{required:true});
+   title.value=row.title||'';description.value=row.description||'';acceptance.value=(row.acceptance||[]).join('\n');
+   form.append(E('label',{},'Title',title),E('label',{},'Description',description),E('label',{},'Acceptance criteria, one per line',acceptance),E('button',{type:'submit'},'Save task'));
+   form.onsubmit=event=>{event.preventDefault();const criteria=acceptance.value.split('\n').map(line=>line.trim()).filter(Boolean);if(!title.value.trim()||!criteria.length){this.note.textContent='Enter a title and at least one acceptance criterion.';return;}this.action({action:'edit',id:row.id,changes:{title:title.value.trim(),description:description.value.trim(),acceptance:criteria}});};edit.append(form);this.detail.append(edit);
+   this.detail.append(button(row.held?'Resume':'Hold',()=>this.action({action:'hold',id:row.id,held:!row.held})),
+    button('Move up',()=>this.action({action:'order',id:row.id,before:this.rows[index-1].id}),index===0),
+    button('Move down',()=>this.action({action:'order',id:row.id,before:this.rows[index+2]?.id||null}),index===this.rows.length-1),
+    button('Delete',()=>this.action({action:'delete',id:row.id})),
+    button('Open task details',()=>{document.querySelector('tasks-view')?.openTask(this.project.value,row.id);M.go('tasks');}));
+  }
+ }
+ customElements.define('task-panel',TaskPanel);
+})();
+</script>

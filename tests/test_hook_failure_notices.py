@@ -120,12 +120,12 @@ def test_the_settings_wire_the_reader_at_the_events_that_follow_a_failure():
 
 def test_a_subagent_hears_its_own_and_the_lead_hears_them_all(session):
     append(session, timeout())
-    append(child(session), crash(name="claude-tool-milestones"))
+    append(child(session), crash(name="claude-tool-guard"))
     append(child(session, "ffff0000ffff0000"), crash(name="claude-bash-guard"))
     own = told(session, agent=AGENT)
-    assert "claude-tool-milestones" in own and "claude-harness-bind" not in own and "claude-bash-guard" not in own, own
+    assert "claude-tool-guard" in own and "claude-harness-bind" not in own and "claude-bash-guard" not in own, own
     lead = told(session)
-    assert all(name in lead for name in ("claude-tool-milestones", "claude-harness-bind", "claude-bash-guard")), lead
+    assert all(name in lead for name in ("claude-tool-guard", "claude-harness-bind", "claude-bash-guard")), lead
     assert "in 1 subagent" in lead
 
 
@@ -295,22 +295,6 @@ def test_an_ordinary_tool_call_costs_only_what_was_added_since_and_loads_no_pack
     loaded = {line.rsplit("|", 1)[-1].strip() for line in done.stderr.splitlines() if line.startswith("import time:")}
     assert "hook_failures" in loaded
     assert not {name for name in loaded if name.split(".")[0] in ("poolhouse", "subprocess", "asyncio", "socket")}, loaded
-
-
-def test_the_milestone_post_ends_within_the_hooks_limit(monkeypatch):
-    monkeypatch.syspath_prepend(str(HOOKS))
-    import milestones
-    import workspace_hook
-    asked = []
-    monkeypatch.setattr(workspace_hook, "own_environment", lambda event, stage: {"POOLHOUSE_WORKSPACE_AGENT": "claude-aaaaaa"})
-    monkeypatch.setattr(workspace_hook, "attempt", lambda command, stage, **given: asked.append(given["timeout"]))
-    monkeypatch.setattr(milestones, "notice", lambda *given: "milestone")
-    milestones.tell({}, 100)
-    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
-    limit = next(h["timeout"] for g in settings["hooks"]["PostToolUse"] for h in g["hooks"]
-                 if h["command"].endswith("/claude-tool-milestones"))
-    lookups = 4 * 2.0  # two board lookups for the session and two for the subagent, each ended after 2 s
-    assert asked[0] + lookups < limit
 
 
 UNITS = ("token-", "-token", "a-", "a.", "eyJ-", "x ", "password=", "'", "--token ", "sk-", "a://a:", "-----BEGIN ",

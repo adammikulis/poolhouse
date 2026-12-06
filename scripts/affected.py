@@ -13,11 +13,11 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import affected_rules as rules
+import testprocess
 
 PACKAGE_ROOTS = (("src", "poolhouse"), ("scripts", "gates"))
 SCRIPT_TABLE = re.compile(r'''\[["']project["']\]\[["']scripts["']\]''')
@@ -78,12 +78,12 @@ def index(root: Path) -> dict[str, str]:
     """Every importable module in the repo, dotted name to repo-relative path."""
     out: dict[str, str] = {}
     for base, _ in PACKAGE_ROOTS:
-        for path in sorted((root / base).rglob("*.py")):
+        for path in sorted(testprocess.checked((root / base).rglob("*.py"))):
             rel = path.relative_to(root).as_posix()
             name = module_of(rel)
             if name:
                 out[name] = rel
-    for path in sorted((root / "tests").glob("*.py")):
+    for path in sorted(testprocess.checked((root / "tests").glob("*.py"))):
         rel = path.relative_to(root).as_posix()
         out[module_of(rel) or path.stem] = rel
     return out
@@ -137,7 +137,7 @@ def reexports(root: Path, known: dict[str, str]) -> dict[tuple[str, str], str]:
     not only on the package that forwards it, so a change there reaches the importer in one step.
     """
     out: dict[tuple[str, str], str] = {}
-    for name, rel in known.items():
+    for name, rel in testprocess.checked(known.items()):
         if not rel.endswith("__init__.py"):
             continue
         try:
@@ -215,8 +215,7 @@ MEMO_SLACK = 3
 def memo_path(root: Path) -> Path | None:
     """Where the parsed references of ``root``'s sources are kept: beside the objects every worktree of it shares; None outside one."""
     try:
-        done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
-                              capture_output=True, text=True, check=False)
+        done = testprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root)
     except OSError:
         return None
     return Path(done.stdout.strip()) / MEMO_NAME if done.returncode == 0 and done.stdout.strip() else None
@@ -257,7 +256,7 @@ def graph(root: Path, known: dict[str, str], memo: dict[str, Raw] | None = None,
     edges: dict[str, set[str]] = {}
     forwards = reexports(root, known)
     used: dict[str, Raw] = {}
-    for name, rel in known.items():
+    for name, rel in testprocess.checked(known.items()):
         if name == "tests.conftest":
             edges[name] = set()
             continue
@@ -501,7 +500,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
 
 def lines(root: Path, *args: str) -> list[str]:
     """Output lines of a git command run in ``root``."""
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    done = testprocess.run(["git", *args], cwd=root)
     if done.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {done.stderr.strip()}")
     return [x for x in done.stdout.splitlines() if x]

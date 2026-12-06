@@ -71,8 +71,10 @@ def test_a_subagent_posts_as_itself_never_as_its_parent_or_another_subagent(fami
 def test_a_main_session_and_two_subagents_one_nested_have_three_different_names(family):
     node = family
     assert len({node.lead.name, node.first.name, node.nested.name}) == 3
-    assert all(name.startswith("claude-") for name in (node.first.name, node.nested.name))
-    parents = {a.name: a.parent for a in node.session(node.lead).agents()}
+    assert all(name.startswith("agent-") for name in (node.first.name, node.nested.name))
+    listed = {a.name: a for a in node.session(node.lead).agents()}
+    assert all(listed[name].family == "claude" for name in (node.first.name, node.nested.name))
+    parents = {name: a.parent for name, a in listed.items()}
     assert parents[node.first.name] == node.lead.name and parents[node.nested.name] == node.first.name
     assert parents[node.lead.name] == ""
 

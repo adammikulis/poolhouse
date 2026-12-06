@@ -395,7 +395,7 @@ def test_term_resistant_helper_is_killed_before_owned_leader_is_reaped(monkeypat
 
 @pytest.mark.skipif(sys.platform != 'darwin', reason='Darwin inventory failure path')
 def test_unavailable_inventory_preserves_original_failure_and_cleanup_note(tmp_path, monkeypatch):
-    from poolhouse.net import darwin_group
+    from poolhouse import darwin_group
 
     process = Process(None)
     monkeypatch.setattr(net.os, 'waitid', lambda *args: types.SimpleNamespace(si_pid=process.pid))

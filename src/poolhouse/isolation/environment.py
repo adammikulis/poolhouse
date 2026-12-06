@@ -24,7 +24,7 @@ startup file the profile does not read without a word."""
 SHELL_DEFAULT_S = IDLE_SECONDS
 """Seconds a shell command of a confined session may run when it names no timeout: the project's one request timeout (`serving.IDLE_SECONDS`)."""
 SHELL_MAX_S = 600.0
-"""The longest timeout a shell command may ask for: Claude Code's own default maximum, set here so the delegate's no-progress limit knows it."""
+"""The longest timeout a shell command may ask for: Claude Code's own default maximum, set here so the agent's no-progress limit knows it."""
 SHELL_BOUNDS = {
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "BASH_DEFAULT_TIMEOUT_MS": str(int(SHELL_DEFAULT_S * 1000)),

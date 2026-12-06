@@ -192,7 +192,7 @@ def python() -> Path:
 
 
 ISOLATED_MODULES = frozenset({"poolhouse.harnesshook", "poolhouse.pi_tools", "poolhouse.workspace.notification_reader",
-                               "poolhouse.workspace.task_caps", "poolhouse.delegate_guard", "poolhouse.lead_mcp"})
+                               "poolhouse.workspace.task_caps", "poolhouse.agent_task_guard", "poolhouse.agent_task_shell", "poolhouse.lead_mcp"})
 
 
 def module_argv(module: str, selected_root: Path, *arguments: str) -> list[str]:
@@ -381,13 +381,22 @@ def confine_tests(path: Path) -> None:
         raise OSError("a test may not write launchers outside the state root or the temporary directory")
 
 
-def write_launcher(target: Path, module: str, function: str, chosen: Runtime, *, follow_selection: bool = False) -> None:
-    """Atomically write a launcher for an already verified runtime."""
-    confine_tests(target)
+def launcher_body(target: Path, module: str, function: str, chosen: Runtime, *, follow_selection: bool = False) -> bytes:
+    """The exact owned launcher bytes, shared by writing and retiring a managed command."""
     if not re.fullmatch(r"poolhouse(?:\.[a-z_][a-z0-9_]*)+", module):
         raise ValueError("launcher module must belong to poolhouse")
     if function and not re.fullmatch(r"[a-z_][a-z0-9_]*", function):
         raise ValueError("launcher function must be an identifier")
+    arguments = (["-c", f"import sys;sys.argv[0]={target.name!r};from {module} import {function};sys.exit({function}())"]
+                 if function else ["-m", module])
+    return LAUNCHER.format(root=str(directory()), python=str(chosen.python),
+                           arguments=repr(arguments), name=target.name, follow_selection=follow_selection).encode("utf-8")
+
+
+def write_launcher(target: Path, module: str, function: str, chosen: Runtime, *, follow_selection: bool = False) -> None:
+    """Atomically write a launcher for an already verified runtime."""
+    confine_tests(target)
+    body = launcher_body(target, module, function, chosen, follow_selection=follow_selection)
     plain(target)
     if target.exists():
         info = target.lstat()
@@ -395,12 +404,8 @@ def write_launcher(target: Path, module: str, function: str, chosen: Runtime, *,
                 or (os.name == "nt" and windows_private.launcher_problem(target))):
             raise OSError("runtime launcher must be an owned regular file")
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    arguments = (["-c", f"import sys;sys.argv[0]={target.name!r};from {module} import {function};sys.exit({function}())"]
-                 if function else ["-m", module])
-    text = LAUNCHER.format(root=str(directory()), python=str(chosen.python),
-                           arguments=repr(arguments), name=target.name, follow_selection=follow_selection)
     with writing(target) as temporary:
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_bytes(body)
         protect(temporary)
         if os.name != "nt":
             temporary.chmod(0o700)

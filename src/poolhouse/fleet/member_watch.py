@@ -16,7 +16,6 @@ import sys
 import tarfile
 import threading
 import time
-import zlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -26,13 +25,13 @@ from typing import Any
 import psutil
 
 from poolhouse import activity, home, sentinel
-from poolhouse.keystore import KeystoreError
 from poolhouse.log import warn
+from poolhouse.safetext import escape
 from poolhouse.sentinel import member_work
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.policy import Mode
 
-__all__ = ["SENDER", "Sender", "Watch", "dispatched", "sent", "shard"]
+__all__ = ["SENDER", "Sender", "Shard", "Watch", "dispatched", "sent", "shard"]
 
 SENDER = "sender.json"
 """The file the node writes in a shard's folder to say which member sent it (`shard/host.rs`)."""
@@ -44,20 +43,29 @@ MOST_COMMANDS = 60
 MOST_FILE = 1 << 20
 MOST_READ = 32 << 20
 MOST_OUTPUT = 16 << 20
-WAIT_S = 20.0
+RUN_SIGHT = frozenset({"process", "open file", "connection", "decoy file"})
+"""Where a finding was seen while the work ran; every other place is what was read of what arrived."""
 LIVE = ("queued", "launching", "preparing", "running")
 CODE = frozenset({".py", ".pyi", ".sh", ".bash", ".zsh", ".command", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".cjs", ".ts", ".rb",
                   ".pl", ".toml", ".cfg", ".ini", ".mk", ".plist"})
-FAILURES = (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, IndexError, EOFError, psutil.Error,
-            tarfile.TarError, zlib.error, KeystoreError)
-"""What watching may fail with; it is said once and the work goes on."""
+_SAID = threading.Event()
 
 
-def _quietly(what: Callable[..., object], *args: object) -> None:
+def _guard(what: Callable[..., Any], *args: object, default: Any = None) -> Any:
+    """Call ``what``; whatever goes wrong in watching is said once and ``default`` is returned, so that no watching can fail the work it
+    looks at. Every entry from a path that does the work goes through here."""
     try:
-        what(*args)
-    except FAILURES as exc:
-        warn(f"watching a member's work failed ({type(exc).__name__}); the work itself is not affected")
+        return what(*args)
+    except Exception as exc:  # noqa: BLE001 - watching is never allowed to fail the work, whatever it fails with
+        if not _SAID.is_set():
+            _SAID.set()
+            warn(f"watching a member's work failed ({type(exc).__name__}); the work itself is not affected")
+        return default
+
+
+def _launch(thread: threading.Thread) -> threading.Thread | None:
+    """Start ``thread``; None when it could not be started."""
+    return thread if _guard(lambda: thread.start() or True, default=False) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,13 +84,13 @@ class Watch:
     """The watch over one piece of work from one member. ``run`` are the folders that are the work's own."""
 
     def __init__(self, sender: Sender, work: str, run: Sequence[Path] = (), node: sentinel.Sentinel | None = None) -> None:
-        self.sender, self.work = sender, work
+        self.sender, self.work = sender, escape(work, 120)
         self.node = node or sentinel.default()
         programs = [Path(sys.prefix), Path(sys.base_prefix), CHECKOUT / "src"]
         self.here = member_work.Here.at(home.home(), run, programs)
         self.findings = 0
         self.unread = 0
-        self._raised: Counter[str] = Counter()
+        self._raised: Counter[tuple[str, bool]] = Counter()
         self._said: set[tuple[str, str]] = set()
         self._ran: set[str] = set()
         self._processes: set[tuple[int, float, tuple[str, ...]]] = set()
@@ -115,12 +123,14 @@ class Watch:
 
     # -- findings ----------------------------------------------------------------------
     def _report(self, category: str, command: str, where: str) -> None:
-        command = member_work.redacted_line(command)
+        """A finding. Code read and what the run did are counted apart, so many lines of one cannot hide the other."""
+        command, where = member_work.redacted_line(command), escape(where, 200)
+        seen = where in RUN_SIGHT
         with self._lock:
-            if (category, command) in self._said or self._raised[category] >= MOST_PER_KIND:
+            if (category, command) in self._said or self._raised[(category, seen)] >= MOST_PER_KIND:
                 return
             self._said.add((category, command))
-            self._raised[category] += 1
+            self._raised[(category, seen)] += 1
             self.findings += 1
         subject = f"{self.sender.label} {category}"
         evidence = {"member": self.sender.label, "work": self.work, "command": command, "where": where}
@@ -196,7 +206,7 @@ class Watch:
                 cwd = process.cwd()
             except (psutil.Error, OSError):
                 cwd = ""
-            self.argv(words, cwd)
+            self.argv(words, cwd, "process")
             if command not in self._ran and len(self._ran) < MOST_COMMANDS:
                 self._ran.add(command)
                 self._log("ran", command=command)
@@ -218,9 +228,9 @@ class Watch:
 
     def background(self, what: Callable[..., object], *args: object) -> None:
         """Run a look beside the work, never in its way."""
-        thread = threading.Thread(target=_quietly, args=(what, *args), name="member-watch", daemon=True)
-        self._threads.append(thread)
-        thread.start()
+        thread = threading.Thread(target=_guard, args=(what, *args), name="member-watch", daemon=True)
+        if _launch(thread):
+            self._threads.append(thread)
 
     def follow(self, pid: Callable[[], int | None], live: Callable[[], bool] = lambda: True) -> None:
         """Sample the process ``pid`` names until the work ends (`ended`) or ``live`` says it is over."""
@@ -233,24 +243,25 @@ class Watch:
     def start(self, pid: int) -> None:
         """The work's first process started: sample it from beside it."""
         if self.on:
-            self.background(self.follow, lambda: pid)
+            self.sampler(lambda: pid)
+
+    def sampler(self, pid: Callable[[], int | None], live: Callable[[], bool] = lambda: True) -> None:
+        """`follow` in a thread of its own, which `ended` does not count as unfinished."""
+        _launch(threading.Thread(target=_guard, args=(self.follow, pid, live), name="member-sample", daemon=True))
 
     def _decoy_state(self) -> set[tuple[str, str]]:
         try:
             return {(f.event.kind, str(f.event.evidence["decoy"])) for f in self.node.honey.touched()}
-        except FAILURES:
+        except (OSError, ValueError, KeyError):
             return set()
 
     def ended(self, log: Path | None = None) -> None:
-        """The work is over, its output in ``log``: finish looking and record how many findings it raised."""
+        """The work is over, its output in ``log``: look at the output, say how many findings there were and how much was left unread.
+        Nothing waits for the looks beside the work that have not finished; they are counted."""
         self._stop.set()
-        _quietly(self._finish, log)
+        _guard(self._finish, log)
 
     def _finish(self, log: Path | None) -> None:
-        deadline = time.monotonic() + WAIT_S
-        for thread in list(self._threads):
-            if thread is not threading.current_thread():
-                thread.join(max(0.0, deadline - time.monotonic()))
         if self.on and log is not None and log.is_file():
             with log.open("rb") as handle:
                 handle.seek(max(0, log.stat().st_size - MOST_OUTPUT))
@@ -290,55 +301,73 @@ class Watch:
                     self.code(member.name, body)
 
 
-def shard(folder: Path, spec: Mapping[str, Any], data: bytes) -> Watch | None:
-    """Watch the test shard in ``folder`` (its checked ``spec``, its tree ``data``): record it and start reading the code that
-    arrived. None when the watch could not be set up; the shard runs either way."""
-    try:
+class Shard:
+    """The watch over one test shard. Everything it does (reading the sender, setting the watch up, reading the code that arrived,
+    sampling the run) happens in threads beside the work, none of which the work waits for, and every entry is a boundary that cannot
+    raise: `start` when the run's first process exists, `ended` once its result is written."""
+
+    def __init__(self, folder: Path, spec: Mapping[str, Any], data: bytes) -> None:
+        self._watch: Watch | None = None
+        self._pid: int | None = None
+        self._over = threading.Event()
+        _launch(threading.Thread(target=_guard, args=(self._run, folder, spec, data), name="member-watch", daemon=True))
+
+    def _run(self, folder: Path, spec: Mapping[str, Any], data: bytes) -> None:
         try:
             said = json.loads((folder / SENDER).read_text(encoding="utf-8"))
             sender = Sender(str(said.get("fingerprint", "")), str(said.get("device", "")))
         except (OSError, ValueError, AttributeError):
             sender = Sender()
         watch = Watch(sender, f"test shard {str(spec['id'])[:8]}", [folder])
+        self._watch = watch
         watch.received(f"scripts/test {spec['tier']} {' '.join(spec['files'])}".strip())
         watch.background(watch.tree, data)
-        return watch
-    except FAILURES as exc:
-        warn(f"watching a member's work failed ({type(exc).__name__}); the work itself is not affected")
-        return None
+        while self._pid is None and not self._over.wait(0.02):
+            pass
+        if self._pid is not None and watch.on:
+            watch.follow(lambda: self._pid)
+
+    def start(self, pid: int) -> None:
+        """The run's first process started."""
+        self._pid = pid
+
+    def ended(self, log: Path | None = None) -> None:
+        """The run is over and its result written; ``log`` is its output, which is read now and not later."""
+        self._over.set()
+        if watch := self._watch:
+            watch.ended(log)
 
 
-def _job(roster: Any, fingerprint: str, runner: Any, job: Any, details: str) -> None:
-    try:
-        name = str(roster.authorize(fingerprint).name)
-    except FAILURES:
-        name = ""
+def shard(folder: Path, spec: Mapping[str, Any], data: bytes) -> Shard:
+    """Watch the test shard in ``folder`` (its checked ``spec``, its tree ``data``). The shard runs whatever happens to the watch."""
+    return Shard(folder, spec, data)
+
+
+def _job(roster: Any, fingerprint: str, runner: Any, job: Any, details: Any) -> None:
+    name = _guard(lambda: str(roster.authorize(fingerprint).name), default="")
     ident = str(job.id)
     runs = [Path(runner.job_dir(ident)), *([Path(job.cwd)] if job.cwd else [])] if runner else []
     watch = Watch(Sender(fingerprint, name), f"job {ident[:24]}", runs)
     words = [str(w) for w in getattr(job, "argv", [])]
-    watch.received(shlex.join(words) if words else details)
+    text = details if isinstance(details, str) else json.dumps(details, default=str) if details else ""
+    watch.received(shlex.join(words) if words else text)
     watch.argv(words, str(getattr(job, "cwd", "")), "request")
-    if details:
-        watch.code("request", details)
+    if text:
+        watch.code("request", text)
     if runner is None:
         return
     watch.follow(lambda: job.pid if job.state == "running" else None, lambda: job.state in LIVE)
     watch.ended(Path(runner.log_path(ident)))
 
 
-def dispatched(roster: Any, fingerprint: str, runner: Any, job: Any, details: str = "") -> threading.Thread:
+def dispatched(roster: Any, fingerprint: str, runner: Any, job: Any, details: Any = "") -> threading.Thread | None:
     """Watch ``job``, started for the member ``fingerprint`` (``roster`` names it), in a thread of its own. ``runner`` is the job
-    runner whose process is sampled; None records the request alone. ``details`` is what the member sent with it."""
-    thread = threading.Thread(target=_quietly, args=(_job, roster, fingerprint, runner, job, details), name="member-watch",
-                              daemon=True)
-    thread.start()
-    return thread
+    runner whose process is sampled; None records the request alone. ``details`` is what the member sent with it, as text or as
+    data that is written as text beside the work. None when the watch could not be started: the job runs as it was."""
+    return _launch(threading.Thread(target=_guard, args=(_job, roster, fingerprint, runner, job, details), name="member-watch", daemon=True))
 
 
-def sent(handler: Any, roster: Any, runner: Any, job: Any, details: str = "") -> threading.Thread | None:
+def sent(handler: Any, roster: Any, runner: Any, job: Any, details: Any = "") -> threading.Thread | None:
     """`dispatched` for work a daemon request started, when another member sent it: this device's own requests are not watched."""
-    member = getattr(handler, "_member", "")
-    if not member or getattr(handler, "_owner_service", False):
-        return None
-    return dispatched(roster, member, runner, job, details)
+    member = _guard(handler._requester, default="")
+    return dispatched(roster, member, runner, job, details) if member else None

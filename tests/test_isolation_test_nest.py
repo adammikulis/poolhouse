@@ -6,6 +6,7 @@ are PLUMBING scripts in place of a project's `scripts/test`."""
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -94,9 +95,37 @@ def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_fami
     assert not list(outside.iterdir())
 
 
+def test_a_sandbox_applied_inside_a_fenced_run_reads_no_more_of_the_home_or_of_another_process_than_the_fence(tmp_path, machine):
+    """A rule on one operation of a family outlives a later rule on the family: each one the profile names is refused again by its own name,
+    for what the run reads of the home and for what it is told of a process outside it. The process asked about is this test's own."""
+    notes = machine[0].parent.parent / "notes.txt"
+    notes.write_text("CANARY, NOT A REAL SECRET\n")
+    theirs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    asking = ("import psutil\n"
+              f"try:\n    psutil.Process({theirs.pid}).{{}}()\n    print('done')\nexcept psutil.AccessDenied:\n    print('refused')")
+    named = "".join(f'(allow {each} (literal "{notes}"))' for each in ("file-read*", "file-read-data", "file-read-xattr"))
+    others = ('(allow process-info*)(allow process-info-pidinfo)(allow process-info-pidfdinfo)'
+              '(allow sysctl-read (sysctl-name-prefix "kern.procargs"))')
+    try:
+        said = inside(tmp_path, [
+            ("home", ALL + named, tried(f"open({str(notes)!r}).read()")),
+            ("looked at", "(version 1)(deny default)(allow process*)(allow sysctl-read)(allow file-read*)",
+             f"import os\nos.stat({str(notes)!r})\nprint('done')"),
+            ("arguments", ALL + others, asking.format("cmdline")),
+            ("environment", ALL + others, asking.format("environ")),
+            ("open files", ALL + others, asking.format("open_files")),
+        ])
+    finally:
+        theirs.kill()
+        theirs.wait()
+    assert {name: each[1] for name, each in said.items()} == {
+        "home": "refused", "looked at": "done", "arguments": "refused", "environment": "refused", "open files": "refused"}, said
+
+
 @pytest.mark.parametrize("profile", [
     "(define deny allow)", "(define names-1 file-write-create)", "(define (names-1 . a) 1)", "(define names-1 (begin))",
     "(allow process-exec (with no-sandbox))", "(allow process-exec no-sandbox)", '(allow process-exec (literal "/bin/sh") (with no-sandbox))',
+    '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
     '(allow process-exec (subpath "/") (with no-sandbox))', "(allow default) #| ", "(allow file-read* '(a))", "(allow file-read* (begin 1))",
     "(allow file-read* ((lambda () 1)))", "(set-car! deny allow)", "(allow (apply allow default))", '(import "system.sb")',
     '(allow file-read* (subpath "/\\x22"))', '(allow file-read* (subpath "/"', "(allow file-read* . default)",
@@ -199,7 +228,7 @@ def test_the_systems_program_is_used_outside_a_fence_whatever_the_environment_sa
 def test_the_program_compiles_without_a_warning_into_a_folder_no_run_writes(tmp_path):
     folder = tmp_path / "built"
     folder.mkdir()
-    rules = test_nest.Rules("(deny lsopen)", '(subpath "/x")', '(subpath "/y")', 'sender == "Sandbox"')
+    rules = test_nest.Rules("(deny lsopen)", '(subpath "/x")', '(subpath "/y")', '(subpath "/z")', 'sender == "Sandbox"')
     program = test_nest.build(folder, (tmp_path / "run", tmp_path / "temporary"), rules, flags=("-Werror",))
     assert program.is_file() and program.stat().st_mode & 0o222 == 0
     fence = test_fence.Fence(tmp_path / "run")

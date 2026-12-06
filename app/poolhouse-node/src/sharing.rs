@@ -1,7 +1,7 @@
 //! With which member devices this device shares each of its boards. The device that serves a board decides, for a list, a pull and a
 //! push, and its own sync keeps to the same answer; nothing a member says changes it, and the choices are never replicated.
 //!
-//! A member a person or a delegate let in is shared every board unless this device says otherwise. A member nobody vouched for (it
+//! A member a person or an admission signer let in is shared every board unless this device says otherwise. A member nobody vouched for (it
 //! joined an `open` pool without a code) is shared nothing until this device shares it (`board_share`).
 
 use std::collections::BTreeMap;

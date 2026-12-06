@@ -5,10 +5,10 @@
     scripts/lead-review PR SHA --verdict accept|reject --note TEXT
 
 SHA is the commit that was read; a pull request whose head has moved since is refused, since a new commit needs a new review.
-The agents the pull request names in `Author-agent: NAME` lines do not accept it, nor does an agent such a subagent started;
-a subagent's pull request is accepted by an agent above it or by a main session. A card runner's session reviews nothing. All
-agents use one GitHub sign-in, so the status records the process and is not a security boundary. After an accept, the one merge
-command is printed.
+The agents the pull request names in `Author-agent: NAME` lines do not accept it; any other session does, whatever its model, harness
+or place in the tree of who started whom (a subagent of the author, the author's spawner, a sibling, another agent of the same
+model), since a different session is a different context window. A card runner's session reviews nothing. All agents use one GitHub
+sign-in, so the status records the process and is not a security boundary. After an accept, the one merge command is printed.
 """
 from __future__ import annotations
 
@@ -54,30 +54,6 @@ def reviewed(number: str, sha: str, found: dict) -> str:
     return head
 
 
-def spawners(name: str, parents: dict[str, str]) -> list[str]:
-    """The sessions that started ``name``, the nearest first."""
-    above: list[str] = []
-    while (name := parents.get(name, "")) and name not in above:
-        above.append(name)
-    return above
-
-
-def independent(reviewer: str, parents: dict[str, str], authors: list[str]) -> None:
-    """Raise unless ``reviewer`` may accept work of ``authors``; ``parents`` maps each session of the board to the one that started it
-    (empty for a main session)."""
-    for author in authors:
-        if reviewer == author:
-            raise Refused(f"{reviewer} is an author of this pull request and does not accept its own work")
-        above = spawners(author, parents)
-        if author in parents and not above:
-            continue    # a main session's work: any other agent may have read it, one it started too
-        if author in spawners(reviewer, parents):
-            raise Refused(f"{reviewer} was started by its author {author}, so its accept is not independent")
-        if parents.get(reviewer) and reviewer not in above:
-            raise Refused(f"{author} is reviewed by the agent that spawned it ({', '.join(above) or 'unknown to this board'}) "
-                          "or by a main session")
-
-
 def review(args: argparse.Namespace) -> str:
     """Record the review and return what to print."""
     note = args.note.strip()
@@ -93,11 +69,12 @@ def review(args: argparse.Namespace) -> str:
         authors = AUTHOR.findall(str(found.get("body") or ""))
         if not authors and not (found.get("author") or {}).get("is_bot"):
             raise Refused("the pull request names no author: its description needs an `Author-agent: NAME` line")
-        independent(me.name, {a.name: a.parent for a in session.agents(retired=True)}, authors)
+        if me.name in authors:
+            raise Refused(f"{me.name} is an author of this pull request and does not accept its own work")
     landing.review(session, str(found.get("headRefName")), head, args.verdict)
     state, word = WORDS[args.verdict]
     gh("pr", "comment", args.number, "--body-file", "-",
-       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} ({me.model}).\n\n{note}")
+       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} (model {me.model or 'unknown'}; harness {me.harness or 'unknown'}).\n\n{note}")
     status = {"state": state, "context": release_check.REVIEW_STATUS, "description": f"{word} by {me.name}"[:140]}
     gh("api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + head, "--input", "-", given=json.dumps(status))
     # "recorded" first: a bare "failed" reads as the command failing, when it is the review that was recorded

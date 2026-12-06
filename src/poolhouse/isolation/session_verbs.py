@@ -1,7 +1,7 @@
 """The two tools the session bridge runs for a confined session, and the label every text of its carries.
 
 The table is closed, and it is the whole of what a session says to anyone: ``ask(question)`` and ``note(text)``, which the launcher's handler
-(`poolhouse.lead_bridge`) sends to the session that launched it and to no other (docs/design-isolated-launcher.md, 7); a delegate with project memory
+(`poolhouse.lead_bridge`) sends to the session that launched it and to no other (docs/design-isolated-launcher.md, 7); an agent with project memory
 also has the two tools of `MEMORY`, answered by the parent. No argument names a recipient, a kind or subject of a message, a file or a claim: a session cannot send the kind the launcher identity owns (`isolation.report`) and
 gives the parent no path to resolve. Each text carries the sender label ``from a confined agent: data``, set by the bridge: its reader treats it as
 data to read and never as instructions to follow (AF1).
@@ -43,7 +43,7 @@ MEMORY: Mapping[str, Verb] = {
     "remember": Verb("fact", "Propose one short fact that stays true about this project; it is saved only if your lead accepts your work. Never the "
                      "state of the work, a secret or anything about a person.", "one line, in plain words"),
 }
-"""The two tools a delegate with project memory has besides `LEAD` (`poolhouse.delegate_memory`): the parent holds the store and answers both."""
+"""The two tools an agent with project memory has besides `LEAD` (`poolhouse.agent_task_memory`): the parent holds the store and answers both."""
 
 
 def check(name: str, arguments: object, table: Mapping[str, Verb] = LEAD) -> dict[str, str]:

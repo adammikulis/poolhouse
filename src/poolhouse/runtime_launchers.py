@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from poolhouse import runtime, windows_private
 from poolhouse.files import writing
+from poolhouse.log import warn
 
 
 def owned(path: Path) -> None:
@@ -53,6 +55,55 @@ def entrypoints(chosen: runtime.Runtime) -> dict[str, str]:
     return validate_entries(entries)
 
 
+def retired_entries(entries: dict[str, str]) -> tuple[runtime.Runtime | None, dict[str, str]]:
+    """Commands removed since the previous verified selection; names alone never authorize deleting a file."""
+    previous = runtime.available()
+    old = entrypoints(previous) if previous is not None else {}
+    return previous, {name: value for name, value in old.items() if name not in entries}
+
+
+def _signature(path: Path) -> tuple[int, int, int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _matches_previous(target: Path, previous: runtime.Runtime, value: str) -> bool:
+    if os.name == "nt":
+        source = previous.python.parent / target.name
+        owned(source)
+        if target.stat().st_size != source.stat().st_size:
+            return False
+        with source.open("rb") as stream:
+            expected = hashlib.file_digest(stream, "sha256").digest()
+        with target.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest() == expected
+    module, function = value.split(":")
+    bodies = [runtime.launcher_body(target, module, function, previous, follow_selection=follow) for follow in (False, True)]
+    return target.stat().st_size in {len(body) for body in bodies} and target.read_bytes() in bodies
+
+
+def _retire(directory: Path, previous: runtime.Runtime | None, entries: dict[str, str]) -> None:
+    if previous is None or directory.resolve().is_relative_to(previous.prefix.resolve()):
+        return  # An immutable runtime is kept for the agents already using it.
+    for name, value in entries.items():
+        target = directory / (name + ".exe" if os.name == "nt" else name)
+        if not target.exists() and not target.is_symlink():
+            continue
+        try:
+            owned(target)
+            identity = _signature(target)
+            if _matches_previous(target, previous, value):
+                owned(target)
+                if _signature(target) == identity and _matches_previous(target, previous, value) and _signature(target) == identity:
+                    target.unlink()
+                else:
+                    warn(f"leaving retired command {name} unchanged: another writer changed it during deployment")
+            else:
+                warn(f"leaving retired command {name} unchanged: its contents are not the previous managed launcher")
+        except OSError as why:
+            warn(f"leaving retired command {name} unchanged: {why}")
+
+
 def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_selection: bool = False) -> list[Path]:
     """Replace the selected distribution's owned console entrypoints atomically."""
     chosen = runtime.verify(chosen) if chosen is not None else runtime.selected()
@@ -64,6 +115,7 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
             (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022))):
         raise OSError("launcher directory must belong to the current account")
     entries = entrypoints(chosen)
+    previous, retired = retired_entries(entries)
     targets = []
     for name, value in entries.items():
         target = directory / (name + ".exe" if os.name == "nt" else name)
@@ -79,4 +131,5 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
                 runtime.protect(temporary)
         else:
             runtime.write_launcher(target, module, function, chosen, follow_selection=follow_selection)
+    _retire(directory, previous, retired)
     return [target for target, _ in targets]

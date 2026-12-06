@@ -87,11 +87,11 @@ def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tm
     project.mkdir()
     store = Conversations(tmp_path / 'chats')
     conversation = store.start(model='qwen', settings={
-        'harness': 'pi', 'project': str(project),
+        'harness': 'pi', 'project_id': 'a' * 32,
         'effort': 'high', 'max_effort': 'low', 'max_output_tokens': 32000})
     saved = store.get(conversation.id)
     assert saved.settings['harness'] == 'pi'
-    assert saved.settings['project'] == str(project)
+    assert saved.settings['project_id'] == 'a' * 32
     assert saved.settings['max_output_tokens'] == 32000
     assert saved.settings['effort'] == 'high' and saved.settings['max_effort'] == 'low'
     assert 'mode' not in saved.settings
@@ -107,7 +107,7 @@ def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tm
     agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi', max_output_tokens=32000)
     manager = task_coding.TaskManager(store, owning_session(), None, agent)
     turn = task_coding.Turn(conversation.id)
-    manager._run(turn, conversation, 'Implement a queue')
+    manager._run(turn, conversation, 'Implement a queue', str(project))
     assert turn.state == 'failed' and 'exited with status 2' in turn.error
     assert any('built-in sandbox tool is missing' in str(event.get('status', '')) for event in turn.events), 'the sentence is told at once'
     assert store.get(conversation.id).settings == saved.settings

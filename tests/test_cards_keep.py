@@ -39,10 +39,10 @@ class Board:
 def test_each_live_lead_is_told_once_and_a_lead_that_comes_later_is_told_what_still_waits():
     board = Board()
     teller = cards_keep.Teller(lambda: board)
-    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-one"]
-    assert teller.tell({"one": "review branch delegate/run-1"}) == [], "told once"
+    assert teller.tell({"one": "review branch agent/run-1"}) == ["lead-one"]
+    assert teller.tell({"one": "review branch agent/run-1"}) == [], "told once"
     board.live.append(board.agent("lead-two"))
-    assert teller.tell({"one": "review branch delegate/run-1"}) == ["lead-two"]
+    assert teller.tell({"one": "review branch agent/run-1"}) == ["lead-two"]
     assert [to for to, _body in board.posts] == ["lead-one", "lead-two"], "never the runner's own session or a subagent"
     assert board.posts[0][1].startswith("[from the card runner]")
 
@@ -115,4 +115,4 @@ def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch
     given: dict = {}
     monkeypatch.setattr(daemon_cli.runtime, "forward", lambda *_a: False)
     monkeypatch.setattr(daemon_cli.daemon, "run", lambda argv, **more: given.update(more) or 0)
-    assert daemon_cli.main([]) == 0 and given["keepers"] == (cards_keep.keep,)
+    assert daemon_cli.main([]) == 0 and given["handed"].keepers == (cards_keep.keep,)

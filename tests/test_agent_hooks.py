@@ -77,7 +77,7 @@ def test_install_writes_the_projects_own_local_settings_and_nothing_of_the_users
     assert sorted(str(p.relative_to(project)) for p in project.rglob("*") if p.is_file()) == [".claude/settings.local.json", ".codex/config.toml"]
     assert user_files(machine) == USERS_OWN
     claude = json.loads((real / ".claude" / "settings.local.json").read_text())
-    assert commands(claude, "Stop") == ["poolhouse-workspace nudge --agent claude --hook stop"]
+    assert commands(claude, "Stop") == ["poolhouse-workspace nudge --hook stop"]
     codex = tomllib.loads((real / ".codex" / "config.toml").read_text())
     assert codex["features"] == {"hooks": True} and commands(codex, "PostToolUse") == ["poolhouse-workspace codex-hook"]
 
@@ -139,9 +139,9 @@ def test_claude_hooks_are_idempotent_keep_other_hooks_and_replace_earlier_nudges
     assert path.read_text() == first
     data = json.loads(first)
     assert data["model"] == "x"
-    assert commands(data, "PostToolUse") == ["other-tool", "poolhouse-workspace nudge --agent claude --hook post"]
-    assert commands(data, "Stop") == ["keep-me", "poolhouse-workspace nudge --agent claude --hook stop"]
-    assert commands(data, "UserPromptSubmit") == ["poolhouse-workspace nudge --agent claude --hook prompt"]
+    assert commands(data, "PostToolUse") == ["other-tool", "poolhouse-workspace nudge --hook post"]
+    assert commands(data, "Stop") == ["keep-me", "poolhouse-workspace nudge --hook stop"]
+    assert commands(data, "UserPromptSubmit") == ["poolhouse-workspace nudge --hook prompt"]
     assert data["hooks"]["PostToolUse"][-1]["matcher"] == "*"
     assert not (machine / "project" / ".codex").exists()
 
@@ -257,8 +257,8 @@ def test_the_workspace_doctor_does_not_look_for_hooks(machine, workspace_node): 
 
 
 @pytest.mark.parametrize('foreign', ['echo "poolhouse-workspace nudge"',
-    'poolhouse-workspace nudge --agent claude --hook post && foreign-tool',
-    '/foreign/poolhouse-workspace nudge --agent claude --hook post',
+    'poolhouse-workspace nudge --hook post && foreign-tool',
+    '/foreign/poolhouse-workspace nudge --hook post',
     'other-tool --note "claude-nudge.sh"', 'sh ~/.poolhouse/hooks/claude-nudge.sh'])
 def test_install_preserves_foreign_commands_that_only_mention_owned_hooks(machine, foreign):
     path = machine / 'project' / '.claude' / 'settings.local.json'
