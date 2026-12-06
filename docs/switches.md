@@ -15,7 +15,7 @@ Classes
 - **C, plain config**: a path, a name, a limit, an address; no safety consequence.
 - **D, opt-in speed-up**: faster when set and off by default. The decision column says why it stays off or why it was turned on.
 
-Counts: A 33, B 35, C 120, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
+Counts: A 33, B 38, C 122, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
 
 ## A: opt-in safety
 
@@ -77,6 +77,7 @@ Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONI
 | `POOLHOUSE_CORE_LIMIT_TEST_CHILD` | internal Unix Rust test-child marker in `app/poolhouse-node/src/main.rs`; the core-limit test sets it on its isolated child to run the zero-core-limit assertion instead of spawning again. Compiled only for tests; not product configuration or a protection bypass |
 | `POOLHOUSE_STATUS_COMMAND` | a JSON list that replaces the command the lead's attention hook runs to read the stuck-run verdict line (`scripts/hooks/stuck_verdict.py`) |
 | `POOLHOUSE_ATTENTION_WAIT_S` | seconds the event that starts an attention check waits for its answer (4 when unset); a later answer is shown at the next event (`scripts/hooks/claude-lead-attention`) |
+| `POOLHOUSE_HOOK_FAILURES_DEADLINE_S` | seconds `scripts/hooks/claude-hook-failures` may run before it says in the agent's context that it did not finish and exits 0 (5 when unset or not a number); a test sets it to stand for a slow or a hung state folder |
 | `POOLHOUSE_LEAD_ASK_WAIT_S` | seconds a delegate's question waits for its lead's answer, set on the launching command; the project's one request timeout when unset (`poolhouse.lead_bridge`) |
 | `POOLHOUSE_LOOPBACK_PORTS` | the window of loopback ports a sandboxed coding session may serve on, and the socket that hands it a bound one; set by the launcher inside the box, never typed (`poolhouse.loopback_window`) |
 | `POOLHOUSE_STUDIO_LAUNCH_FD` | the descriptor number of the private socket on which a Studio worker's parent sends its launch message; `poolhouse.fleet.studio_worker_launch` sets it for the one child it starts and `poolhouse.studio_launch` reads it there; set by the launcher, never typed |
@@ -90,6 +91,8 @@ Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONI
 | `POOLHOUSE_WSL_DISTRO`, `POOLHOUSE_WSL_NETWORK`, `POOLHOUSE_WSL_VENV`, `POOLHOUSE_WINDOWS_PYTHON`, `POOLHOUSE_WINDOWS_USER`, `POOLHOUSE_DEV_BRANCH`, `POOLHOUSE_DEV_ROOT`, `POOLHOUSE_DEV_VENV`, `POOLHOUSE_LINUX_IMAGE`, `POOLHOUSE_LINUX_PLATFORM`, `POOLHOUSE_LINUX_REBUILD`, `POOLHOUSE_LINUX_SINGLE`, `POOLHOUSE_LINUX_VOLUME`, `POOLHOUSE_GYM_FILES_ROOT`, `POOLHOUSE_GYM_PYTHON`, `POOLHOUSE_GYM_PYTHONS`, `POOLHOUSE_FILES_ROOT`, `POOLHOUSE_JOB_DIR`, `POOLHOUSE_JOB_ID`, `POOLHOUSE_OUT` | ports, WSL and Linux test-container shapes, worlds and job files |
 | `POOLHOUSE_TREES_MAX_AHEAD`, `POOLHOUSE_TREES_REPEAT_MIN` | the post-commit hook's commit threshold and its minutes between runs |
 | `POOLHOUSE_TEST_HOLDER_MANIFEST`, `POOLHOUSE_TEST_HOLDER_ROLE_BANK`, `POOLHOUSE_TEST_ROLE_CONTROL_REPORT`, `POOLHOUSE_TEST_ROLE_IMPORT_REPORT`, `POOLHOUSE_FROZEN_BINARY`, `POOLHOUSE_FROZEN_CODING_BINARY`, `POOLHOUSE_ACCEPTANCE_DECIDE_CACHE`, `POOLHOUSE_ACCEPTANCE_DECISION_DEVICE`, `POOLHOUSE_ACCEPTANCE_VISION` | inputs of the test kernel and the acceptance runs |
+| `POOLHOUSE_TEST_LLAMA_SERVER` | the llama-server binary the real-model tests start in place of `~/.poolhouse/llama.cpp/current/llama-server` or the one on `PATH`; a file named here that is missing fails the test, never skips it. `isolation.test_fence` hands it to a fenced run unchanged and the run only reads it (`tests/real_model.py`) |
+| `POOLHOUSE_TEST_RUN` | the token of one test run: `tests/machine_guard.py` makes a new one for each pytest run and `isolation.test_fence` sets the fenced run's. A process whose environment carries the run's token is the run's own, so the machine guard lets a test signal it and `isolation.test_run` ends what a fenced run left behind by it; set by the launcher and the test kernel, never typed |
 
 ## D: opt-in speed-ups
 

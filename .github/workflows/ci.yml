@@ -516,13 +516,28 @@ jobs:
       - name: preflight
         run: python scripts/preflight gate
 
+      # `scripts/test gate` and this job run the same checks: tests/test_ci_runs_the_gate.py fails when a step of
+      # `gate_steps` in scripts/test is missing here. --gate runs the tests marked gate (whole-tree scans), which
+      # pytest leaves out otherwise.
+      - name: red-team coverage map is complete and docs/redteam/coverage.json is current
+        run: python scripts/redteam_coverage.py --check
+
+      - name: docs/commands.md is current
+        run: python scripts/reference --check
+
       - name: gate tests
         run: |
-          files=()
-          for f in tests/test_budgets.py tests/test_wiring.py tests/test_layers.py; do
-            [ -f "$f" ] && files+=("$f")
-          done
-          python -m pytest "${files[@]}" -q
+          python -m pytest -q --gate \
+            tests/test_layers.py \
+            tests/test_budgets.py \
+            tests/test_no_data_files.py \
+            tests/test_affected_scripts.py \
+            tests/test_budget_floors.py \
+            tests/test_budget_ratchet.py \
+            tests/test_redteam_automatic_floor.py \
+            tests/test_onboard_human.py \
+            tests/test_cli_reference.py \
+            tests/test_wiring.py
 
       - name: the base commit's gate over this tree
         if: github.event_name == 'pull_request'

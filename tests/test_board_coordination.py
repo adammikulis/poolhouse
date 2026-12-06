@@ -333,7 +333,10 @@ def spawn_events(tmp_path, nested):
     (folder / 'agent-aaaaaa111.meta.json').write_text(json.dumps(
         {'agentType': 'branch-worker', 'toolUseId': 'toolu_top', 'spawnDepth': 1}))
     (folder / 'agent-bbbbbb222.meta.json').write_text(json.dumps(
-        {'agentType': 'Explore', 'toolUseId': 'toolu_child', 'spawnDepth': 2 if nested else 1}))
+        {'agentType': 'Explore', 'toolUseId': 'toolu_child', 'spawnDepth': 2 if nested else 1,
+         **({'parentAgentId': 'aaaaaa111'} if nested else {})}))
+    if nested:   # a fork starts with its parent's whole conversation, so a sibling's transcript also holds the tool use that started this one
+        (folder / 'agent-aaaaaa000.jsonl').write_text('{"tool":"toolu_child"}\n')
     common = {'session_id': 'sess1', 'transcript_path': str(tmp_path / 'session.jsonl'), 'cwd': str(tmp_path)}
     return {'child': {**common, 'agent_type': 'branch-worker', 'agent_id': 'aaaaaa111'},
             'grandchild': {**common, 'agent_type': 'Explore', 'agent_id': 'bbbbbb222'}}
