@@ -9,7 +9,13 @@ from typing import Any
 
 from poolhouse import schedule_record as record
 
-__all__ = ["DEFINITIONS", "job_name", "report"]
+__all__ = ["DEFINITIONS", "FEATURE", "OFF", "WHO", "job_name", "names_in", "report"]
+
+FEATURE = "daily-checks"
+"""The feature (`poolhouse.features`) that is on until the owner turns it off: the device installs the daily jobs only while it is on."""
+WHO = "Poolhouse (the daily checks)"
+OFF = "Poolhouse: the daily-checks setting is off"
+"""What the cancel of a daily job says when the setting ended it, so a person's cancel can be told from it."""
 
 DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("free-card", "Free the graphics card", "card", True),
@@ -26,6 +32,11 @@ def job_name(job: str) -> str:
     return f"daily-{job}-checks"
 
 
+def names_in(job: str) -> list[str]:
+    """The checks the shipped file ``job`` holds, in order."""
+    return [name for name, _flow, held, _alone in DEFINITIONS if held == job]
+
+
 def report() -> list[dict[str, Any]]:
     """What each check last came to, for the app: ``pass``, ``fail``, ``skipped`` or ``pending`` (not run yet), and why. A run that
     was missed, or whose process ended first, is a skip or a failure of each of its checks, with the run's reason."""
@@ -33,7 +44,8 @@ def report() -> list[dict[str, Any]]:
     jobs = sorted((one for one in record.jobs() if one.get("every")), key=lambda one: one.get("created", 0.0))
     out = []
     for name, flow, job_file, _alone in DEFINITIONS:
-        held = [one for one in jobs if one.get("name") == job_name(job_file)]
+        held = [one for one in jobs if one.get("name") == job_name(job_file) and (one.get("by") or {}).get("who") == WHO
+                and [step.get("check") for step in one["steps"]] == names_in(job_file)]
         row = {"name": name, "flow": flow, "state": "pending", "why": "has not run yet", "at": ""}
         if held:
             job = held[-1]

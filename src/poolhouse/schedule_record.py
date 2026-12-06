@@ -138,6 +138,30 @@ def update(job: str, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]
     return record
 
 
+KEEP_ENDED = 30
+"""How many ended jobs are kept, newest first, for `prune`."""
+
+
+def delete(job: str) -> bool:
+    """Remove the record, log and copies of ``job`` once it has ended and no process holds it; whether they were removed."""
+    with _locked():
+        found = load(job)
+        if found is None or found["state"] not in ENDED or alive(job):
+            return False
+        shutil.rmtree(folder(job), ignore_errors=True)
+    return True
+
+
+def prune(keep: int = KEEP_ENDED, *, unsent_days: float = 7.0) -> list[str]:
+    """Remove the ended jobs past the newest ``keep``, so a computer that keeps scheduling keeps only so many folders; one whose
+    notice is still to be tried (for ``unsent_days`` after it ended) stays, and so does a record that could not be trusted."""
+    now = time.time()
+    ended = sorted((one for one in jobs() if one["state"] in ENDED and not one.get("refused") and not alive(one["id"])),
+                   key=lambda one: one.get("ended") or 0.0)
+    owed = lambda one: not (one.get("notice") or {}).get("sent") and now - (one.get("ended") or 0.0) < unsent_days * 86400   # noqa: E731
+    return [one["id"] for one in ended[: max(0, len(ended) - keep)] if not owed(one) and delete(one["id"])]
+
+
 def alive(job: str) -> bool:
     """Whether a process holds the job, to wait for it or to run it."""
     return bool(held_by(folder(job) / RUNNER_LOCK))

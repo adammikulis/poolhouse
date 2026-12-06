@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from poolhouse import node_launch, schedule_record as record
+from poolhouse import daily_checks, node_launch, schedule_record as record
 from poolhouse.board import session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
@@ -39,6 +39,8 @@ def send(job: dict[str, Any], client: Client | None = None) -> str:
     """Send the notice of ``job``; "" once the node took it, else why it did not."""
     by = job.get("by") or {}
     board, agent = str(by.get("board") or ""), str(by.get("agent") or "")
+    if not board and by.get("who") == daily_checks.WHO:
+        return ""   # the device's own daily check has nobody to write to: the Scheduled page lists what each came to
     try:
         node = client or Client(node_launch.default_state())
         if not board:

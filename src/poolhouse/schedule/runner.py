@@ -326,6 +326,8 @@ class Runner:
                 return "failed", why
         else:
             self.device.give_back()   # an agent task leases its own model, and a removal needs no device
+        if step.get("kind") not in STEPS:   # a record edited or from another Poolhouse: fail the step, never the process
+            return "failed", f"this Poolhouse does not run a step of kind {step.get('kind')!r}"
         try:
             return STEPS[step["kind"]](run, step)
         except (OSError, ValueError, RuntimeError) as why:

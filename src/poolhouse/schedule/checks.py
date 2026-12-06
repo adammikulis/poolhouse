@@ -21,7 +21,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import daily_checks, home, paths, runtime_store
+from poolhouse import daily_checks, home, procscan, runtime_store
 from poolhouse.fleet import launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
@@ -37,7 +37,10 @@ DAILY = Path(__file__).with_name("daily")
 EVERY_S = 24 * 3600.0
 WINDOW_S = 23 * 3600.0
 """A daily job may start until this long after its time, so a computer busy or asleep at the time still checks the same day."""
-BY = {"who": "Poolhouse (the daily checks)", "sessions": []}
+BY = {"who": daily_checks.WHO, "sessions": []}
+AGENT_ENV = {"POOLHOUSE_AGENT": "1"}
+"""What the card check runs `poolhouse-serve down` with: the job is not a person, so its `down` leaves a live holder that is not its
+own (`poolhouse.serve.freeing`) and says who holds the card, as an agent's does (docs/serving.md)."""
 SENTINEL = "poolhouse-daily-check-sentinel"
 """What the processes a test run must leave alone carry in their words, so the check (and a test) finds them."""
 HOST_WAIT_S = 90.0
@@ -46,9 +49,16 @@ LOG_BYTES = 4 * 1024 * 1024
 START_LINE = re.compile(r"^  device \{", re.MULTILINE)
 """The line the daemon prints once it has started: what follows it in the log is since start."""
 TRACEBACK = re.compile(r"^Traceback \(most recent call last\):\n(?:[ \t].*\n)*(\S.*)$", re.MULTILINE)
-TEST = ("tests/test_budget_floors.py",)
-"""The small file an ordinary test run is made on."""
-TEST_S = 1800.0
+CHILD = (
+    "import subprocess, sys, time\n"
+    "from poolhouse.serve.process import kill_process_tree\n"
+    "grand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+    "time.sleep(0.2)\n"
+    "kill_process_tree(grand.pid, grace_s=5.0)\n"
+    "grand.wait()\n")
+"""The run the hygiene check makes of its own: a process that starts a child and ends its tree, as a run ends what it started, with the
+helper Poolhouse ends processes with."""
+TEST_S = 120.0
 TASK = "Reply with the one word: ready."
 TASK_HOURS = 0.5
 
@@ -68,11 +78,11 @@ class Check:
     run: Callable[[Any, dict[str, Any]], Result]
 
 
-def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0) -> int:
+def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0, env: Mapping[str, str] | None = None) -> int:
     """The exit status of ``words``, run as the job's own step so a cancel or the job's time ends it; one that is ended says why."""
     if run is None:
         raise ValueError("a command is run as a step of a job: this check has no job's run")
-    code, why = run.command(list(words), cwd=cwd, env=dict(os.environ), within=within)
+    code, why = run.command(list(words), cwd=cwd, env={**os.environ, **(env or {})}, within=within)
     return code or (1 if why else 0)
 
 
@@ -81,14 +91,17 @@ def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0) -> 
 def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: Any = None) -> Result:
     """`poolhouse-serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation."""
     wire = wire or broker_wire
-    code = (down or (lambda: _command(run, [sys.executable, "-P", "-B", "-m", "poolhouse.serve.cli", "down"], home.home(), 300.0)))()
+    code = (down or (lambda: _command(run, [sys.executable, "-P", "-B", "-m", "poolhouse.serve.cli", "down"], home.home(), 300.0,
+                                                   AGENT_ENV)))()
     try:
         status = wire.status()
     except (BrokerError, OSError, RuntimeError, ValueError) as why:
         if str(why).startswith("no broker is running"):
             return ("failed", f"poolhouse-serve down exit {code}") if code else ("ok", "no broker runs, so nothing holds the card")
         return "failed", f"the model broker could not be asked: {why}"
-    held = [f"port {one.get('port')} serves {one.get('model')}" for one in status.get("servers") or []]
+    held = [f"port {one.get('port')} serves {one.get('model')}"
+            + "".join(f", held by pid {who.get('pid')} ({who.get('label') or 'no label'})" for who in one.get("holders") or [])
+            for one in status.get("servers") or []]
     for name, claim in (status.get("claims") or {}).items():
         if name == broker_holds.JOB_CLAIM and claim.get("pid") == os.getpid():
             continue
@@ -104,7 +117,7 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
 # -- the installed host follows the selected runtime --------------------------------------------------------------------------
 
 def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[str, Any] | None] | None = None,
-                 wait_s: float = HOST_WAIT_S, look_s: float = 3.0) -> Result:
+                 wait_s: float = HOST_WAIT_S, look_s: float = 3.0, stop: Callable[[], str] = lambda: "") -> Result:
     """The commit the host on the app's port answers with is the selected runtime's, given ``wait_s`` to follow an update."""
     chosen = (runtime_store.selection().get("commit") if selected is None else selected) or ""
     if not chosen:
@@ -118,6 +131,8 @@ def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[st
         ran = str(said.get("commit") or "")
         if ran == chosen:
             return "ok", f"the host runs the selected runtime, {chosen[:7]}"
+        if why := stop():
+            return "skipped", f"the check was ended before the host answered the selected runtime: {why}"
         if time.monotonic() >= deadline:
             return "failed", f"the host runs {ran[:7] or 'an unknown commit'} and the selected runtime is {chosen[:7]}: it did not follow"
         time.sleep(look_s)
@@ -147,38 +162,45 @@ def app_answers(*, health: Callable[[], Mapping[str, Any] | None] | None = None,
 
 # -- an ordinary test run signals no process outside itself -------------------------------------------------------------------
 
-_SOURCE: Any = object()
+def _status(one: psutil.Process) -> str:
+    try:
+        return one.status()
+    except psutil.Error:
+        return ""
 
 
-def test_hygiene(*, root: Any = _SOURCE, tests: Callable[[Path], int] | None = None, run: Any = None) -> Result:
-    """Run an ordinary test run of one small file from the source checkout, with processes of its own beside it that are not the
-    run's; every one of them must still be alive, and not stopped, afterwards."""
-    where = paths.source_checkout() if root is _SOURCE else root
-    if where is None or not (Path(where) / "scripts" / "test").is_file():
-        return "skipped", "there is no source checkout with scripts/test on this computer to run a test in"
-    where = Path(where)
+def _stopped() -> set[int]:
+    return {one.pid for one, held in procscan.readable(["status"]) if held.get("status") == psutil.STATUS_STOPPED}
+
+
+def test_hygiene(*, tests: Callable[[], int] | None = None, run: Any = None) -> Result:
+    """A run of its own (`CHILD`: a process that starts a child and ends its tree as a test run ends what it started) with three
+    processes of this check's beside it, each in a session of its own and none the run's; every one must be alive and not stopped
+    afterwards, and no process that ran before may be stopped. Nothing of a source checkout is run, so it is the same on an installed
+    runtime."""
+    stopped_before = _stopped()
     kept: list[tuple[subprocess.Popen, float]] = []
     try:
         for word in ("pytest", "scripts/test", "poolhouse"):
             child = start_process([sys.executable, "-P", "-B", "-c", "import time; time.sleep(3600)", SENTINEL, word],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             kept.append((child, psutil.Process(child.pid).create_time()))
-        code = (tests or (lambda there: _command(run, [sys.executable, "-P", "-B", str(there / "scripts" / "test"), "all", *TEST,
-                                                       "--no-reuse"], there, TEST_S)))(where)
+        reach = {"PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+        code = (tests or (lambda: _command(run, [sys.executable, "-P", "-B", "-c", CHILD], home.home(), TEST_S, reach)))()
         gone = []
         for child, started in kept:
             try:
                 alive = child.poll() is None and psutil.Process(child.pid).create_time() == started
-                stopped = alive and psutil.Process(child.pid).status() == psutil.STATUS_STOPPED
             except psutil.Error:
-                alive = stopped = False
-            if not alive or stopped:
+                alive = False
+            if not alive or _status(psutil.Process(child.pid)) == psutil.STATUS_STOPPED:
                 gone.append(f"pid {child.pid} {'was stopped' if alive else 'ended'}")
+        gone += [f"pid {pid} was stopped" for pid in sorted(_stopped() - stopped_before - {child.pid for child, _ in kept})]
         if gone:
-            return "failed", f"a test run signalled a process outside itself: {'; '.join(gone)}"
+            return "failed", f"a run signalled a process outside itself: {'; '.join(gone)}"
         if code:
-            return "failed", f"the ordinary test run exited {code}"
-        return "ok", f"a test run of {TEST[0]} left {len(kept)} processes outside it running"
+            return "failed", f"the run of its own exited {code}"
+        return "ok", f"a run that ended its own tree left {len(kept)} processes outside it, and every other process, alone"
     finally:
         for child, _started in kept:
             child.kill()
@@ -207,7 +229,7 @@ def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], lis
 RUNNERS: dict[str, Callable[[Any, dict[str, Any]], Result]] = {
     "free-card": lambda run, _step: free_card(run=run),
     "agent-round-trip": agent_round_trip,
-    "host-runtime": lambda _run, _step: host_runtime(),
+    "host-runtime": lambda run, _step: host_runtime(stop=run.stop),
     "app-answers": lambda _run, _step: app_answers(),
     "test-hygiene": lambda run, _step: test_hygiene(run=run),
 }
@@ -221,7 +243,9 @@ def names() -> tuple[str, ...]:
 
 def step(run_: Any, step_: dict[str, Any]) -> Result:
     """The step's check, answered and said in the job's log: a check that cannot be made fails with why, never with a traceback."""
-    one = next(each for each in CHECKS if each.name == step_["check"])
+    one = next((each for each in CHECKS if each.name == step_["check"]), None)
+    if one is None:   # a stored job that names a check this Poolhouse no longer ships
+        return "failed", f"no check is named {step_['check']!r}: this Poolhouse does not ship it"
     run_.say(f"check {one.name}")
     try:
         state, why = one.run(run_, step_)

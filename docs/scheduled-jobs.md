@@ -69,23 +69,34 @@ them.
 ## The daily checks of the core flows
 
 HANDOFF.md, section 0, asks every core flow for a check that runs by itself each day. The definitions are data the repository ships:
-`src/poolhouse/schedule/daily/core.job` and `card.job` (lines of `check NAME`), and `poolhouse.daily_checks.DEFINITIONS` (each check's
-name, flow and job). The daemon installs each file as a job that repeats every 24 hours, from now, with a start window of 23 hours, as
-the device itself: nobody is asked and no session is needed. It looks again at every start and every 30 seconds, so a job that was
-cancelled, or whose shipped file changed with an update, comes back. Nothing is installed from a sandboxed process.
+`src/poolhouse/schedule/daily/core.job` and `card.job` (lines of `check NAME`, and nothing else is accepted there), and
+`poolhouse.daily_checks.DEFINITIONS` (each check's name, flow and job). The daemon installs each file as a job that repeats every 24
+hours, from now, with a start window of 23 hours, as the device itself: nobody is asked and no session is needed. It looks at every
+start and every 30 seconds, so a job whose shipped file changed with an update comes back with the new checks. Nothing is installed
+from a sandboxed process.
+
+**The owner decides.** The feature `daily-checks` (`poolhouse features disable daily-checks`, or the app's Settings) is on until it is
+turned off. While it is on, **a daily job that a person cancels (`poolhouse schedule cancel ID`, or Cancel on the Scheduled page) stays
+cancelled**; turning the feature off ends the jobs, removes their records, and installs nothing; turning it on again installs them
+afresh. A job that no process could take (the runtime's processes do not start) is not made again for 5 minutes, then 10, doubling to
+6 hours, so a broken start leaves one failed record a try and not one every pass. The record of ended jobs is kept to the newest 30
+(`record.prune`, run with the same loop); an ended job whose notice is still being tried, for up to 7 days, stays.
 
 | check | flow | answers |
 |---|---|---|
-| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` exits 0 and the broker shows no server and no claim but this job's own reservation |
+| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when `down` exits 0 and the broker shows no server and no claim but this job's own reservation |
 | `agent-round-trip` | a local agent task takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
-| `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds; skipped with no installed runtime or no host |
+| `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
-| `test-hygiene` | an ordinary test run signals no process outside itself | `scripts/test all tests/test_budget_floors.py --no-reuse` runs beside three processes of their own, and every one is alive and not stopped after; skipped without a source checkout |
+| `test-hygiene` | an ordinary test run signals no process outside itself | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own that starts a child and ends its tree with Poolhouse's own helper; every one must be alive and not stopped after, and no process that ran before may be stopped |
 
-A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. The Scheduled page
-lists each check's last answer (`pass`, `fail`, `skipped` or `pending`) with why and when, from `/ui/schedule` (`checks`); a run that
-was missed (the device was never free in its window) is each of its checks skipped, with the run's reason. `poolhouse schedule list`
-shows the jobs `daily-core-checks` and `daily-card-checks`.
+A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. A stored step of a
+kind, or a check, this Poolhouse does not have fails that step and nothing else. The Scheduled page lists each check's last answer
+(`pass`, `fail`, `skipped` or `pending`) with why and when, from `/ui/schedule` (`checks`); it matches a daily job by who made it and
+the checks it holds, not by its name. A run that was missed (the device was never free in its window) is each of its checks skipped,
+with the run's reason. A daily job tells nobody else when its outcome changes (it has no board to write to; the page is where a failing
+check is read); a person's job with no board is still tried again for seven days. `poolhouse schedule list` shows the jobs
+`daily-core-checks` and `daily-card-checks`.
 
 ## What is fixed when a job is scheduled
 
