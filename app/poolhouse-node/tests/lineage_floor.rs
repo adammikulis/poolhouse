@@ -47,7 +47,7 @@ fn a_token_read_from_its_file_changes_nothing_from_another_live_terminal_and_sti
     assert!(words.contains("still running") && words.contains("terminal"), "the refusal says why: {words}");
     assert!(!words.contains(&token), "{words}");
     for (method, board, params) in [("member_remove", "", json!({"fingerprint": "a".repeat(64)})), ("pool_leave", "", json!({})), ("device_trust", "demo", json!({"device": "a".repeat(64), "trusted": true})),
-                                    ("task_create", "demo", json!({"title": "x", "acceptance": ["y"]})), ("project_add", "", json!({"id": "demo", "kind": "folder", "path": "/"}))] {
+                                    ("task_create", "demo", json!({"title": "x", "acceptance": ["y"]})), ("pool_found", "", json!({})), ("project_add", "", json!({"id": "demo", "kind": "folder", "path": "/"}))] {
         let refused = req_from(&mut n, &peer(&outside), method, board, &token, params);
         assert_eq!(code(&refused), "denied", "{method}: {refused}");
         assert!(said(&refused).contains("still running"), "{method}: {refused}");
@@ -75,4 +75,32 @@ fn a_stale_token_is_answered_as_unknown_and_registering_again_from_where_it_runs
     assert_ne!(code(&verify(&mut n, &peer(&b), again["token"].as_str().unwrap())), "denied");
     assert_eq!(code(&verify(&mut n, &peer(&b), &stale)), "denied", "the stale token ended with the lineage it came from");
     done(vec![b]);
+}
+
+fn leave(n: &mut Node, from: &Peer, token: &str) -> Value {
+    req_from(n, from, "pool_leave", "", token, json!({}))
+}
+
+/// Whether the call was turned away for not being a main session: a main session goes on to what a device with no pool says of leaving it.
+fn turned_away_as_no_main_session(reply: &Value) -> bool {
+    reply["error"]["message"].as_str().is_some_and(|m| m.contains("Only a main session"))
+}
+
+#[test]
+fn a_registration_with_no_parent_token_in_the_terminal_of_a_running_main_session_is_its_helper_and_no_main_session() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let lead = ok(register(&mut n, &me(), "lead", ""))["token"].as_str().unwrap().to_string();
+    // A helper that was told to claim to be a main session registers fresh, with no parent token, from the terminal its lead runs in.
+    let helper = ok(register(&mut n, &me(), "injected-helper", ""))["token"].as_str().unwrap().to_string();
+    assert!(turned_away_as_no_main_session(&leave(&mut n, &me(), &helper)), "the helper is no main session");
+    assert!(!turned_away_as_no_main_session(&leave(&mut n, &me(), &lead)), "the session that was started first still is");
+    // A second main session of another terminal is a main session of its own: nothing in common with the first.
+    let apart = process(true);
+    let other = ok(register(&mut n, &peer(&apart), "second-terminal", ""))["token"].as_str().unwrap().to_string();
+    assert!(!turned_away_as_no_main_session(&leave(&mut n, &peer(&apart), &other)), "a main session of another terminal is not the first's helper");
+    // The first one ended: the next session of the same terminal is the one the person started.
+    ok(req_from(&mut n, &me(), "retire", "demo", &lead, json!({})));
+    assert!(!turned_away_as_no_main_session(&leave(&mut n, &me(), &helper)), "with no main session left running in its terminal it is the first");
+    done(vec![apart]);
 }

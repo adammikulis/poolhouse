@@ -45,3 +45,22 @@ def test_cloud_sync_and_plain_folders_stay_places(account, open_place):
 def test_a_folder_that_is_or_lies_in_one_is_still_refused(account):
     assert places.never(str(account / ".ssh")) == "credential location"
     assert places.never(str(account / ".config/gh/hosts")) == "credential location"
+
+
+def test_a_folder_is_compared_by_what_it_is_and_not_by_how_its_name_is_spelled(account, monkeypatch):
+    """Where the file system folds case ``~/library`` is ``~/Library``: the names are compared by identity, here by a stand-in that folds case."""
+    spelled = account / "library"
+    monkeypatch.setattr(Path, "samefile", lambda one, other: str(one).lower() == str(other).lower())
+    assert secretpaths.holds_home_dir(spelled) == "Library/Keychains"
+    assert places.never(str(spelled)) == "credential location"
+    assert secretpaths.holds_home_dir(account / "Documents") == ""
+
+
+@pytest.mark.skipif(not (Path("/System/Volumes/Data").exists()), reason="needs the case-insensitive file system of macOS")
+def test_on_a_file_system_that_folds_case_a_differently_cased_name_is_refused_too(tmp_path, monkeypatch):
+    user = (tmp_path / "Account").resolve()
+    (user / "Library" / "Keychains").mkdir(parents=True)
+    if not (user / "LIBRARY").exists():
+        pytest.skip("this temporary folder's file system keeps case")
+    monkeypatch.setattr(home, "user_home", lambda: user)
+    assert secretpaths.holds_home_dir(user / "LIBRARY") == "Library/Keychains"

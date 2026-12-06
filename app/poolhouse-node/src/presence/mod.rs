@@ -168,9 +168,10 @@ pub(crate) fn may_ask(node: &mut Node, holder: &crate::identity::Holder) -> bool
     matches!(node.firsts.kind(), "os" | "auto") && main_session(node, holder)
 }
 
-/// Whether ``holder`` is a live main session: it was registered with no parent (a subagent or a task worker a session started has one) and has not ended.
+/// Whether ``holder`` is a live main session: it was registered with no parent (a subagent or a task worker a session started has one), has not ended,
+/// and is not the helper of an older main session of its own terminal that still runs (a helper that registers with no parent token).
 pub(crate) fn main_session(node: &mut Node, holder: &crate::identity::Holder) -> bool {
-    node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired)).unwrap_or(false)
+    node.host(&holder.board).ok().and_then(|hosted| hosted.names.get(&holder.name).map(|i| i.parent.is_empty() && !i.retired && !hosted.names.helper_of_a_live_session(&holder.name))).unwrap_or(false)
 }
 
 /// Whether ``holder`` is the person's own session: registered with the secret the node keeps for the person (`Node::register_person`), which

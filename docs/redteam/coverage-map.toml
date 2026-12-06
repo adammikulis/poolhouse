@@ -1875,6 +1875,6 @@ note = "The shared UI-header boundary and prejoin discovery boundary are attacke
 
 [[group]]
 match = ["route:fleet/html_preview.py:handle_starttag"]
-status = "partial"
-tests = ["tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files", "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes", "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"]
-note = "The references a page names (src, href, poster, style urls) are read through the confined snapshot: a link, a junction and a private file are attacked; the attribute parser itself has no hostile-markup matrix."
+status = "covered"
+tests = ["tests/test_redteam_html_preview.py::test_a_reference_that_leaves_the_site_or_names_a_hidden_or_remote_file_is_not_followed", "tests/test_redteam_html_preview.py::test_the_parser_collects_only_the_references_of_a_page_and_the_check_refuses_every_hostile_one"]
+note = "Absolute, remote, scheme, traversal, hidden-file and empty references in src, href, poster and style urls are refused before any file is read."

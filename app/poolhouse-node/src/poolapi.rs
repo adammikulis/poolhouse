@@ -198,9 +198,10 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             node.pool_leave()
         }
         "pool_found" => {
+            let holder = session(node, token)?;
+            let by = format!("{}/{}", holder.board, holder.name);
             let act = crate::gov::ops::founding_act(p.get("act"), p.get("charter"))?;
             let (_, anchor) = crate::gov::ops::founding_name(&act)?;
-            let by = label(node, token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
             let now = node.now_ms();
             // A key the node made for this very charter is enrolled when the pool is founded and not before.
             let yes = node.firsts.founding_yes(&by, &anchor, now);

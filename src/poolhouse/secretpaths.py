@@ -246,19 +246,30 @@ def find_hit(pattern: str) -> str:
     return next((name for name in GUESSES if fnmatch.fnmatchcase(name, pattern)), "")
 
 
+def _same(one: Path, other: Path) -> bool:
+    """Whether the two names are the one file or folder: by identity, so a link, another case of a name on a file system that folds case
+    (macOS, Windows) and another spelling of the same folder are the same."""
+    try:
+        return one.samefile(other)
+    except (OSError, ValueError):
+        return False
+
+
 def holds_home_dir(path: Path) -> str:
     """The folder of ``HOME_DIRS`` that exists below the home and lies in ``path`` (a folder that holds a credential location is as open as the
-    location), or an empty string. A link is followed, so the folder is found by what it is and not by its spelling."""
+    location), or an empty string. Each folder around a listed one is compared with ``path`` by identity (`_same`), as the node does, so
+    ``~/library`` is ``~/Library`` where the file system folds case."""
     user = home.user_home()
-    try:
-        real = path.resolve()
-    except (OSError, ValueError):
-        return ""
     for entry in HOME_DIRS:
         folder = user / entry
-        for form in (folder, folder.resolve()) if exists(folder) else ():
-            if real in form.parents:
-                return entry
+        if not exists(folder):
+            continue
+        for form in dict.fromkeys((folder, folder.resolve())):
+            for around in (form, *form.parents):
+                if around == user or around in user.parents:
+                    break
+                if _same(around, path):
+                    return entry
     return ""
 
 
