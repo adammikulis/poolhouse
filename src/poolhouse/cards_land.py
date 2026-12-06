@@ -196,10 +196,10 @@ def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], c
         return {**landing, "state": "failed" if state == "fail" else "checks", "why": why}
     if not stands():
         return landing
-    code, said = call(["gh", "pr", "merge", number, "--merge", "--delete-branch", "--match-head-commit", commit], root)
+    code, said = call(["gh", "pr", "merge", number, "--merge", "--match-head-commit", commit], root)
     again, view = call(["gh", "pr", "view", number, "--json", "state,mergeCommit"], root)
     found = json.loads(view) if again == 0 else {}
-    if found.get("state") != "MERGED":   # a branch a worktree still holds is not deleted locally, and the merge is still done
+    if found.get("state") != "MERGED":   # the merge may be done though `gh` said otherwise: ask
         return {**landing, "why": f"the merge of pull request {number} was refused: {_first(said)}" if code else "merged; GitHub has not said so yet"}
     done = str((found.get("mergeCommit") or {}).get("oid") or "")
     return {**landing, "state": "merged", "merged": done, "why": _after(root, done, call)}

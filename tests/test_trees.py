@@ -458,7 +458,7 @@ def test_rebuildable_caches_allow_a_normal_landed_close(main, monkeypatch):
 
     monkeypatch.setattr(trees, "git", checked)
     assert trees.close(main, path, ("landed", ""))["mode"] == "landed"
-    assert ("branch", "-d", "cached") in calls and not path.exists()
+    assert not git(main, "branch", "--list", "cached") and not path.exists()
 
 
 SCRIPT = ("import runpy, sys\n"
@@ -598,11 +598,11 @@ def test_sweep_leaves_every_tree_while_a_process_of_this_user_hides_its_director
         process.wait()
 
 
-def test_sweep_removes_a_young_tree_and_keeps_its_branch(main):
+def test_sweep_removes_a_landed_tree_and_its_branch_however_young_it_is(main):
     path = landed(main, "fresh")
     closed, stayed = trees.sweep(main, time.time() + LATER, visible)
     assert not stayed and not path.exists()
-    assert "day" in closed[0]["branch_kept"] and git(main, "branch", "--list", "fresh")
+    assert "branch_kept" not in closed[0] and not git(main, "branch", "--list", "fresh")
     again = tree(main, "older")
     closed, _ = trees.sweep(main, time.time() + OLD, visible)
     assert "branch_kept" not in closed[0] and not git(main, "branch", "--list", "older") and not again.exists()

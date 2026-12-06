@@ -291,25 +291,22 @@ def spawner_id(event: dict) -> str:
     """The agent id of the subagent that started this one, or an empty string when the main session did.
 
     The event itself may name it (`parent_agent_id`); otherwise the subagent's meta file in its session
-    directory names the tool use that started it (`toolUseId`, with `spawnDepth`), and the transcript that
-    holds that tool use is the spawner's.
+    directory does (`parentAgentId`, with `spawnDepth` above 1). The transcript that holds the tool use that started it is not a
+    way to find it: a fork starts with its parent's whole conversation, so a sibling's transcript holds that tool use too, and a
+    subagent filed under the wrong parent is refused when it is registered again ("already registered under another parent").
+    A nested subagent (`spawnDepth` above 1) whose meta file names no `parentAgentId` has no known spawner: this answers an empty
+    string and the main session is its parent, a parent the board never has to refuse and a subagent never has to guess.
     """
     if event.get('parent_agent_id'):
         return str(event['parent_agent_id'])
     session, agent = Path(str(event.get('transcript_path') or '')), str(event.get('agent_id') or '')
     if not session.name or not agent:
         return ''
-    folder = session.with_suffix('') / 'subagents'
     try:
-        meta = json.loads((folder / f'agent-{agent}.meta.json').read_text())
-        if int(meta.get('spawnDepth') or 1) <= 1 or not meta.get('toolUseId'):
-            return ''
-        for other in sorted(folder.glob('agent-*.jsonl')):
-            if other.stem != f'agent-{agent}' and meta['toolUseId'] in other.read_text(errors='replace'):
-                return other.stem.removeprefix('agent-')
+        meta = json.loads((session.with_suffix('') / 'subagents' / f'agent-{agent}.meta.json').read_text())
+        return str(meta.get('parentAgentId') or '') if int(meta.get('spawnDepth') or 1) > 1 else ''
     except (OSError, ValueError, TypeError):
         return ''
-    return ''
 
 
 def parent_environment(event: dict, stage: str) -> dict | None:
