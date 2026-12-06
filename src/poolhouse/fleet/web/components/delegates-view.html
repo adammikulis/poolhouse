@@ -77,10 +77,12 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
  const span=seconds=>{const s=Math.max(Math.round(seconds||0),0);return s<60?`${s}s`:s<3600?`${Math.floor(s/60)}m ${s%60}s`:`${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`;};
  const counts=e=>{const found=['passed','failed','errors','skipped'].filter(k=>Number.isInteger(e[k])&&(e[k]||k==='passed'||k==='failed')).map(k=>`${e[k]} ${k}`);return found.join(', ')||(e.ok?'ended well, with no counts':`failed with no counts (exit ${e.exit})`);};
  const named=e=>`${e.phase} pass${e.round?' '+e.round:''}, attempt ${e.attempt}`;
+ /** Whose a message was: the owner's only when the record says this page sent it. */
+ const from=e=>e.owner===true?'From you (owner)':e.sender?`From agent ${e.sender}`:'Sender not recorded';
  /** Each kind of event as [tone, head, command or file, output or message, whether that is shown open]. Every value is text, never markup. */
  const SAID={
-  steer:e=>['warn','From you (owner): sent, waiting for its next tool call','',e.text,true],
-  steered:e=>['good','Your message was delivered to the agent'],
+  steer:e=>['warn',`${from(e)}: sent, waiting for its next tool call`,'',e.text,true],
+  steered:e=>['good','The message was delivered to the agent'],
   run:e=>['quiet',`Run started for ${e.lead} on ${e.model} (${e.tier})`,'',e.task,false],
   state:e=>['quiet',`State: ${e.state}${e.detail?' · '+e.detail:''}`],
   model:e=>['quiet',`Model leased: ${e.file}, window ${e.window}`],
@@ -178,7 +180,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
     const atEnd=this.next>0&&window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-40;
     this.timeline.append(...found.events.map(event=>this.row(event)));
     for(const event of found.events)this.delivery(event);
-    if(!found.run.live)for(const row of this.sent.values())row.querySelector('.delegate-head').textContent='From you (owner): not seen delivered before the run ended';
+    if(!found.run.live)for(const row of this.sent.values())row.querySelector('.delegate-head').textContent=`${row.dataset.from}: not seen delivered before the run ended`;
     this.next=found.next;more=found.more;
     if(atEnd&&found.events.length)this.timeline.lastElementChild?.scrollIntoView({block:'end'});
     if(!more)this.paintEmpty(found.run);
@@ -197,7 +199,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
    if(event.kind==='steer'){this.sent.set(event.id,this.timeline.querySelector(`[data-message="${CSS.escape(String(event.id))}"]`));return;}
    for(const [id,row] of this.sent){
     if(!(event.kind==='steered'&&event.id===id)&&!(event.kind==='result'&&String(event.output||'').includes(`[poolhouse message ${id}]`)))continue;
-    row.querySelector('.delegate-head').textContent='From you (owner): delivered';row.dataset.tone='good';this.sent.delete(id);
+    row.querySelector('.delegate-head').textContent=`${row.dataset.from}: delivered`;row.dataset.tone='good';this.sent.delete(id);
    }
   }
   /** A run with no step to show says why, and opens what it did leave, once. */
@@ -232,7 +234,7 @@ delegates-view .delegate-event summary { cursor:pointer; color:var(--muted); fon
     if(event.kind==='text'||event.kind==='steer')inside.append(text);
     else inside.append(E('details',{open:!!open},E('summary',{},event.kind==='result'?'End of the output':'Details'),text));
    }
-   return E('li',{class:'delegate-event','data-tone':tone,'data-kind':event.kind,'data-message':event.kind==='steer'?String(event.id):null},E('time',{datetime:time.toISOString()},clock(event.at)),inside);
+   return E('li',{class:'delegate-event','data-tone':tone,'data-kind':event.kind,'data-message':event.kind==='steer'?String(event.id):null,'data-from':event.kind==='steer'?from(event):null},E('time',{datetime:time.toISOString()},clock(event.at)),inside);
   }
  }
  customElements.define('delegates-view',DelegatesView);
