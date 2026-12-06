@@ -22,6 +22,7 @@ from poolhouse.client.chat import forget_server
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.files import write_json
 from poolhouse.hub import free_memory, room as machine_room, uploads
+from poolhouse.lazy import load
 from poolhouse.limits import read as limits_read
 from poolhouse.lock import only_one
 from poolhouse.ownership import lease_file, recorded_servers, same_process
@@ -851,6 +852,14 @@ def serve(
         context=context,
         **spec_kwargs,  # type: ignore[arg-type]
     )
+    if "auto" in (str(spec.draft or "").lower(), str(spec.mmproj or "").lower()):
+        # `ops` imports this module, so it loads on first use; it is what `poolhouse-serve up` asks.
+        resolved = load("poolhouse.serve.ops").resolve_spec(spec, manager=manager)
+        spec = replace(spec, draft=resolved.spec.draft, mmproj=resolved.spec.mmproj,
+                       spec_type=resolved.spec.spec_type)
+        if say is not None:
+            for note in resolved.notes:
+                say(note)
     info = manager.lease(spec, timeout=timeout, roam=roam, escalate=escalate,
                          anyway=anyway, iq=iq, on_event=on_event, say=say, reason=reason, adopt_only=adopt_only)
     try:
