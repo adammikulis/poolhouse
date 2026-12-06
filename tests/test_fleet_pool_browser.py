@@ -65,7 +65,7 @@ def test_benchmark_rejection_and_stop_error_are_visible(pool_page):
     assert not errors
 
 
-def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page, tmp_path):
+def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page):
     from playwright.sync_api import expect
 
     answer = pool_answer('governed')
@@ -79,7 +79,6 @@ def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page, tmp
     expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
     page.get_by_role('button', name='Copy fingerprint').click()
     expect(page.locator('.device-fingerprint [role=status]')).to_have_text('Copied')
-    page.screenshot(path=str(tmp_path / 'pool-fingerprint.png'))
     assert page.evaluate('navigator.clipboard.readText()') == 'a' * 64
     page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('unavailable')); }")
     page.get_by_role('button', name='Copy fingerprint').click()
