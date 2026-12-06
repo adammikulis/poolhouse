@@ -57,6 +57,7 @@ pub struct Key {
 pub struct Persons {
     path: PathBuf,
     keys: BTreeMap<String, Key>,
+    uncertain: bool,
     /// Fingerprint to the wall time the key was removed. A removed key is not enrolled again, so nothing it signed counts, whatever
     /// time the entry claims.
     removed: BTreeMap<String, u64>,
@@ -108,12 +109,12 @@ pub fn fingerprint_of(alg: &str, public: &str) -> Result<String> {
 
 impl Persons {
     pub fn open(path: &Path) -> Result<Persons> {
-        let keys = match std::fs::read(path) {
+        let mut keys: BTreeMap<String, Key> = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| Error::Damaged(format!("persons unreadable: {e}")))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(e) => return Err(e.into()),
         };
-        let removed = match std::fs::read(path.with_file_name(REMOVED_FILE)) {
+        let removed: BTreeMap<String, u64> = match std::fs::read(path.with_file_name(REMOVED_FILE)) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| Error::Damaged(format!("removed person keys unreadable: {e}")))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(e) => return Err(e.into()),
@@ -123,7 +124,8 @@ impl Persons {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(e) => return Err(e.into()),
         };
-        Ok(Persons { path: path.into(), keys, removed, used })
+        keys.retain(|fingerprint, _| !removed.contains_key(fingerprint));
+        Ok(Persons { path: path.into(), keys, removed, used, uncertain: false })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -164,16 +166,27 @@ impl Persons {
 
     /// Remove the enrolled key ``fingerprint`` at ``now_ms``; the last key stays.
     pub fn remove(&mut self, fingerprint: &str, now_ms: u64) -> Result<Key> {
+        self.remove_with(fingerprint, now_ms, write_atomic)
+    }
+
+    fn remove_with(&mut self, fingerprint: &str, now_ms: u64, mut write: impl FnMut(&std::path::Path, &[u8]) -> Result<()>) -> Result<Key> {
+        self.reconcile()?;
         if !self.keys.contains_key(fingerprint) {
             return Err(Error::Invalid("no such person key is enrolled on this node".into()));
         }
         if self.keys.len() == 1 {
             return Err(Error::Denied("the last person key stays: to start again, stop the node and delete persons.json (docs/node.md, \"Standing grants\")".into()));
         }
+        // The tombstone is authoritative if the active-key write is interrupted.
         let key = self.keys.remove(fingerprint).expect("held above");
         self.removed.insert(fingerprint.into(), now_ms);
-        write_atomic(&self.path.with_file_name(REMOVED_FILE), &serde_json::to_vec(&self.removed)?)?;
-        write_atomic(&self.path, &serde_json::to_vec(&self.keys)?)?;
+        let result: Result<()> = (|| {
+            write(&self.path.with_file_name(REMOVED_FILE), &serde_json::to_vec(&self.removed)?)?;
+            write(&self.path, &serde_json::to_vec(&self.keys)?)?;
+            Ok(())
+        })();
+        if result.is_err() { self.uncertain = true; }
+        result?;
         Ok(key)
     }
 
@@ -198,7 +211,19 @@ impl Persons {
         self.enrol(alg, public, label, at_ms, claim)
     }
 
+    fn reconcile(&mut self) -> Result<()> {
+        if self.uncertain {
+            *self = Self::open(&self.path)?;
+        }
+        Ok(())
+    }
+
     fn enrol(&mut self, alg: &str, public: &str, label: &str, at_ms: u64, claim: Claim) -> Result<String> {
+        self.enrol_with(alg, public, label, at_ms, claim, write_atomic)
+    }
+
+    fn enrol_with(&mut self, alg: &str, public: &str, label: &str, at_ms: u64, claim: Claim, write: impl FnOnce(&std::path::Path, &[u8]) -> Result<()>) -> Result<String> {
+        self.reconcile()?;
         let fingerprint = fingerprint_of(alg, public)?;
         if self.removed.contains_key(&fingerprint) {
             return Err(Error::Denied("that key was removed from this node and is not enrolled again: make a new key on that device".into()));
@@ -207,8 +232,13 @@ impl Persons {
             if self.keys.len() >= MOST_KEYS {
                 return Err(crate::limits::refuse("this node holds as many person keys as it may", MOST_KEYS, "MOST_KEYS", "grants/person.rs"));
             }
-            self.keys.insert(fingerprint.clone(), Key { public: public.to_ascii_lowercase(), label: label.into(), at_ms, alg: alg.into(), claim });
-            write_atomic(&self.path, &serde_json::to_vec(&self.keys)?)?;
+            let mut updated = self.keys.clone();
+            updated.insert(fingerprint.clone(), Key { public: public.to_ascii_lowercase(), label: label.into(), at_ms, alg: alg.into(), claim });
+            if let Err(err) = write(&self.path, &serde_json::to_vec(&updated)?) {
+                self.uncertain = true;
+                return Err(err);
+            }
+            self.keys = updated;
         }
         Ok(fingerprint)
     }
@@ -250,6 +280,75 @@ mod tests {
         assert!(!persons.once("0123456789abcdef", 1_100_000).unwrap(), "the node remembers it after a restart");
         assert!(persons.once("fedcba9876543210", 1_100_000).unwrap(), "another nonce is free");
         assert!(persons.once("0123456789abcdef", 1_000_000 + 2 * SKEW_MS + 1).unwrap(), "ten minutes on, a nonce is forgotten: no signature is fresh that long");
+    }
+
+    #[test]
+    fn failed_enrollment_is_not_visible_and_retry_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("persons.json");
+        let mut persons = Persons::open(&path).unwrap();
+        std::fs::create_dir(path.with_extension("tmp")).unwrap();
+        assert!(persons.add_phone_key(ED25519, &public(7), "key", 1).is_err());
+        assert!(persons.claim_of(&public(7)).is_none());
+        std::fs::remove_dir(path.with_extension("tmp")).unwrap();
+        persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
+        assert_eq!(Persons::open(&path).unwrap().claim_of(&public(7)), Some(Claim::phone_keystore()));
+    }
+
+    #[test]
+    fn retry_after_an_ambiguous_enrollment_write_preserves_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("persons.json");
+        let mut persons = Persons::open(&path).unwrap();
+        let failed = persons.enrol_with(ED25519, &public(7), "key", 1, Claim::phone_keystore(), |path, bytes| {
+            write_atomic(path, bytes)?;
+            Err(std::io::Error::other("directory sync failed").into())
+        });
+        assert!(failed.is_err());
+        assert!(persons.claim_of(&public(7)).is_none());
+        assert_eq!(Persons::open(&path).unwrap().claim_of(&public(7)), Some(Claim::phone_keystore()));
+        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        let reopened = Persons::open(&path).unwrap();
+        assert_eq!(reopened.claim_of(&public(7)), Some(Claim::phone_keystore()));
+        assert_eq!(reopened.claim_of(&public(8)), Some(Claim::phone_keystore()));
+    }
+
+    #[test]
+    fn a_durable_revocation_takes_effect_even_if_keys_file_was_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("persons.json");
+        let mut persons = Persons::open(&path).unwrap();
+        let revoked = persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
+        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        let removed = BTreeMap::from([(revoked.clone(), 3_u64)]);
+        write_atomic(&path.with_file_name(REMOVED_FILE), &serde_json::to_vec(&removed).unwrap()).unwrap();
+        let mut reopened = Persons::open(&path).unwrap();
+        assert!(reopened.claim_of(&public(7)).is_none());
+        assert!(!reopened.signed(&revoked, b"message", ""));
+        assert!(reopened.claim_of(&public(8)).is_some());
+        assert!(reopened.add_phone_key(ED25519, &public(7), "key", 4).is_err());
+    }
+
+    #[test]
+    fn interrupted_removal_reconciles_before_later_enrollment() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("persons.json");
+        let mut persons = Persons::open(&path).unwrap();
+        let revoked = persons.add_phone_key(ED25519, &public(7), "key", 1).unwrap();
+        persons.add_phone_key(ED25519, &public(8), "other", 2).unwrap();
+        let mut calls = 0;
+        let failed = persons.remove_with(&revoked, 3, |path, bytes| {
+            calls += 1;
+            if calls == 2 { return Err(std::io::Error::other("key replacement failed").into()); }
+            write_atomic(path, bytes)
+        });
+        assert!(failed.is_err());
+        assert!(persons.claim_of(&public(7)).is_none());
+        persons.add_phone_key(ED25519, &public(9), "new", 4).unwrap();
+        let reopened = Persons::open(&path).unwrap();
+        assert!(reopened.claim_of(&public(7)).is_none());
+        assert!(reopened.claim_of(&public(8)).is_some());
+        assert!(reopened.claim_of(&public(9)).is_some());
     }
 
     #[test]

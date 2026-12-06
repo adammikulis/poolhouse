@@ -119,7 +119,7 @@ REPORT_CAP = 2**31 - 1
 
 
 def default_model(machine: MachineMemory | None = None) -> str:
-    """The model a coding session or delegate takes when none is named: `PREFERRED_MODEL` when it is installed and
+    """The model a coding session or agent takes when none is named: `PREFERRED_MODEL` when it is installed and
     ``suggest.largest_fit`` rates it green at its full `PREFERRED_WINDOW` on ``machine`` (this one by default), else the first of
     `hub.naming.DENSE_27B` that is installed, else `DEFAULT_MODEL`."""
     for one in hub.installed_find(PREFERRED_MODEL, hub.discover(formats=("gguf",))):
@@ -200,7 +200,7 @@ def window_of(base_url: str) -> int:
 
 def binary_for(name: str, *, pinned: bool = False) -> str:
     """The installed harness executable: the one on PATH, else the maintained Claude SDK's bundled CLI or the OpenCode release this install keeps
-    (`opencode_install.VERSION`). ``pinned`` (a sandboxed run and a delegate, whose files are written against that release) takes the kept
+    (`opencode_install.VERSION`). ``pinned`` (a sandboxed run and an agent, whose files are written against that release) takes the kept
     OpenCode and nothing on PATH."""
     if name == "opencode" and pinned:
         return opencode_install.kept()
@@ -264,11 +264,11 @@ class Want:
     no_profile: bool = False
     draft: str = "auto"
     keep: bool = False
-    """Leave a server this session started up when it ends, so the next session takes it warm (a delegate's)."""
+    """Leave a server this session started up when it ends, so the next session takes it warm (an agent's)."""
     engine: str = ""
     """Another engine than llama.cpp to serve with (`poolhouse.serve.engines`)."""
     adopt_only: bool = False
-    """Take a server already up as it stands and never start, grow or replace one (a session card's delegate)."""
+    """Take a server already up as it stands and never start, grow or replace one (a session card's agent)."""
 
 
 MIN_WINDOW = 65_536
@@ -325,7 +325,7 @@ def adopted(found: str, want: Want, patched: Path | None, say: Callable[[str], N
 
 
 def takes_up(model: str) -> bool:
-    """Whether a delegate on ``model`` would take a server already up as it stands, so that it starts none."""
+    """Whether an agent on ``model`` would take a server already up as it stands, so that it starts none."""
     found = str(hub.located(model, loose=True) or model)
     return adopted(found, Want(keep=True), chat_template.written_beside(found), lambda _line: None) is not None
 
@@ -513,7 +513,7 @@ def session_files(cwd: Path | None) -> SessionFiles:
 
 
 def check_project(project: str, *, sandbox: bool = True) -> Path:
-    """The coding root, checked before any model workload is admitted. A run in place works in any folder; a sandboxed one (and a delegate) only
+    """The coding root, checked before any model workload is admitted. A run in place works in any folder; a sandboxed one (and an agent) only
     in one that holds neither the state root, credentials nor Poolhouse's own runtime."""
     root = Path(project or Path.cwd()).resolve(strict=True)
     if not root.is_dir():

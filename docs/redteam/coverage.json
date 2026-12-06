@@ -1,10 +1,10 @@
 {
- "surfaces": 930,
+ "surfaces": 929,
  "by_status": {
   "covered": 607,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 95,
+  "n/a": 94,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 24,
+   "n/a": 23,
    "unmapped": 0
   },
   "context": {
@@ -513,7 +513,7 @@
   {
    "id": "cli:poolhouse-agent",
    "kind": "cli",
-   "source": "poolhouse.harness:main",
+   "source": "poolhouse.agent_tasks:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "partial",
@@ -583,16 +583,6 @@
    "id": "cli:poolhouse-decide",
    "kind": "cli",
    "source": "poolhouse.decide_cli:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-delegate",
-   "kind": "cli",
-   "source": "poolhouse.delegate:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -3833,6 +3823,21 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:agent_tasks.py:start",
+   "kind": "human",
+   "source": "agent_tasks.py:start",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:authority.py:require",
    "kind": "human",
    "source": "authority.py:require",
@@ -3911,21 +3916,6 @@
    "id": "human:chatpolicy.py:ProtectedRail.before_tool_call",
    "kind": "human",
    "source": "chatpolicy.py:ProtectedRail.before_tool_call",
-   "trust": "an agent process or a member",
-   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
-    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
-   ],
-   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
-  },
-  {
-   "id": "human:delegate.py:start",
-   "kind": "human",
-   "source": "delegate.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4778,7 +4768,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -10793,6 +10783,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:agent_task_candidate.py:_run_git",
+   "kind": "spawn",
+   "source": "agent_task_candidate.py:_run_git",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
    "id": "spawn:app_bundle.py:tool",
    "kind": "spawn",
    "source": "app_bundle.py:tool",
@@ -10998,18 +11000,6 @@
    "id": "spawn:credentials/writing.py:_owner_only_windows",
    "kind": "spawn",
    "source": "credentials/writing.py:_owner_only_windows",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate_candidate.py:_run_git",
-   "kind": "spawn",
-   "source": "delegate_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",

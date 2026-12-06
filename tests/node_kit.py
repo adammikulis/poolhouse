@@ -98,6 +98,18 @@ def enrol_as_phone_key(node: WorkspaceNode, key: Signer) -> None:
     node.start()
 
 
+def enrol_as_computer_key(node: WorkspaceNode, key: Signer) -> None:
+    """Like `enrol_as_phone_key`, with the claim of a key this computer made through its own prompt: the one kind of enrolled key a pool founded by an agent
+    commits to as its owner, since this computer can sign with it."""
+    node.stop()
+    path = node.state / "persons.json"
+    held = json.loads(path.read_text()) if path.exists() else {}
+    here = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    held[board_grants.fingerprint(key.public)] = {"public": key.public.hex(), "label": "a test computer key", "at_ms": 1, "alg": "ed25519", "claim": {"method": "keystore-prompt", "os": here, "prompt": "os-dialog"}}
+    path.write_text(json.dumps(held))
+    node.start()
+
+
 def allow(carrier: board_session.Session, person: Signer, *actions: str, to: dict | None = None, **limits: Any) -> list[str]:
     """``person`` (a test key, enrolled on the node first) grants the session ``carrier`` (or ``to``) every action of the
     registry, or just ``actions``, within ``limits`` (``resource``, ``uses``, ``lasts_ms``); the grant ids. The carrier

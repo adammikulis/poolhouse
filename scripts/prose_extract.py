@@ -17,13 +17,13 @@ DOCUMENTS = ("AGENTS.md", "CLAUDE.md", "*/AGENTS.md", "*/CLAUDE.md", "CONTRIBUTI
 """Documents that are guidance by where they are; the ones the seeds link or name, two steps deep, are added."""
 NOT_FOLLOWED = ("docs/notes/*", "docs/research/*", "docs/experiments/*", "docs/design-*", "README.md", "CHANGELOG.md")
 LINK_DEPTH = 2
-SOURCES = ("src/poolhouse/briefing.py", "src/poolhouse/delegate*.py", "src/poolhouse/worktreerules.py",
+SOURCES = ("src/poolhouse/briefing.py", "src/poolhouse/agent_task*.py", "src/poolhouse/worktreerules.py",
            "src/poolhouse/protectedwrites.py", "src/poolhouse/harnesshook.py", "src/poolhouse/rules.py",
            "src/poolhouse/coding_policy.py", "src/poolhouse/agent_hooks.py", "src/poolhouse/guard/*.py",
            "src/poolhouse/workspace/*nudge*.py", "src/poolhouse/workspace/*brief*.py",
            "src/poolhouse/workspace/onboard.py", "src/poolhouse/workspace/codex_hooks.py", "scripts/hooks/*",
            "scripts/lead-review")
-"""Source files whose strings reach an agent: briefs, delegate briefs, hook and guard messages."""
+"""Source files whose strings reach an agent: briefs, agent task briefs, hook and guard messages."""
 
 VERBS = frozenset(re.findall(r"[a-z']+", """account act add always announce answer apply ask avoid brief build call
 cancel check cite claim classify clean collect commit complete confirm consider copy count cover create declare define

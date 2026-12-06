@@ -7,7 +7,7 @@ Design of the sandbox of a coding agent: isolation the operating system enforces
 and network (docs/harnesses.md, "In place"), on every platform and in any folder. This design is what `--sandbox` (`sandbox=True`)
 asks for, and what a coding turn started in the browser (it is reached through Poolhouse's web surface), the workspace's own coding
 workers run in; where that sandbox cannot be used (a nested one, a missing tool, a failed probe) they are refused. A delegate
-(`poolhouse-delegate`) and a session card are not launches of this design: on every platform they run on the folder itself, with no sandbox
+(`poolhouse-agent`) and a session card are not launches of this design: on every platform they run on the folder itself, with no sandbox
 (the owner: "ugh omg get rid of the effing sandbox"), behind the blocks of docs/harnesses.md ("A delegate"), which are not a boundary. In
 the rest of this document a
 launch means a sandboxed one: a platform that cannot enforce what is claimed refuses it, with the exact reason, and no sandboxed
@@ -1173,9 +1173,9 @@ reported to no one: only a refused publication is reported to the launching sess
 refused for every caller: a credential location, an ancestor of the state root or of the person's home, a control name, a
 special file.
 
-**What an agent with nobody at it is refused.** A delegate and a local agent of a board read outside content unattended. A process the operating system's process
+**What an agent with nobody at it is refused.** An agent task and a local agent of a board read outside content unattended. A process the operating system's process
 table shows below the runner of one (`ancestry.UNATTENDED`: the delegate runner and the two local-agent runners), at any depth, is refused a coding agent from a
-launcher, `poolhouse-delegate start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
+launcher, `poolhouse-agent start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
 project and the writing of a project policy (`ancestry.require_attended`), whatever sessions the node finds above it and whatever its environment says. The evidence
 is the command line of each process above the caller (`ancestry.unattended`). The runner is not one it started: it launches the agent it was made to run. I17 also
 refuses a confined process every widening, registration, removal and policy write, wherever it is in the tree. **The gap:** outside a sandbox (a delegate;

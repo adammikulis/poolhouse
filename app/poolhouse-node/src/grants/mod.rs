@@ -100,6 +100,16 @@ fn lineage_refusal(node: &Node, holder: &Holder) -> Option<Refusal> {
     own.filter(|i| running(&i.lineage) && !shares(&i.lineage, bound)).map(|_| Refusal::Sibling)
 }
 
+/// Refuse a call that needs no grant when its token is used where ``holder``'s session does not run (see `lineage_refusal`): a token is a bearer secret in
+/// a file, and what it may do is bound to the process tree it was registered from, with or without a grant.
+pub(crate) fn require_lineage(node: &Node, holder: &Holder) -> Result<()> {
+    match lineage_refusal(node, holder) {
+        None => Ok(()),
+        Some(Refusal::Ended) => Err(Error::Denied(format!("{NOT_KNOWN}: it was registered from a terminal or process tree that has ended, so this process registers the session again and gets a token of its own"))),
+        Some(Refusal::Sibling) => Err(Error::Denied(format!("{} is in use in another terminal or process tree that is still running; a session is used only where it runs", holder.name))),
+    }
+}
+
 /// The id of the live grant that lets ``holder`` take ``action`` on ``scope`` now, if one does and the token asking is used from
 /// the lineage that registered it.
 pub fn find(node: &mut Node, holder: &Holder, action: &str, scope: &Scope) -> Result<Option<String>> {

@@ -138,7 +138,7 @@ fn admits_that_stand_nowhere_do_not_count_toward_the_four_thousand() {
 }
 
 #[test]
-fn a_pool_is_folded_again_when_a_hold_or_a_delegate_ends_and_not_for_the_time_that_passes() {
+fn a_pool_is_folded_again_when_a_hold_or_a_admission_signer_ends_and_not_for_the_time_that_passes() {
     let (_d, mut g) = pool(&[phone_admin(A, "ann")], Policy::Secure);
     let folds = g.folds();
     g.clock.advance_ms(10_000);
