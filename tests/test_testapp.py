@@ -193,18 +193,21 @@ def test_cargo_reported_artifact_cannot_escape_or_alias_the_owned_target(prepara
 
 def test_cancelled_compilation_terminates_owned_process_group(monkeypatch):
     calls = []
-    process = SimpleNamespace(returncode=None)
-    def communicate(**kwargs):
-        calls.append('communicate')
-        if len(calls) == 1:
+    process = SimpleNamespace(poll=lambda: None, cancel=lambda: calls.append('cancel'))
+
+    def check():
+        calls.append('check')
+        if len(calls) == 2:
             raise KeyboardInterrupt
-        return '', ''
-    process.communicate = communicate
-    monkeypatch.setattr(testapp, 'start_process', lambda *args, **kwargs: process)
-    monkeypatch.setattr(testapp, 'terminate_process_group', lambda p, **kw: calls.append('terminated'))
-    with pytest.raises(KeyboardInterrupt):
-        testapp.run(['cargo'], '.', {})
-    assert calls == ['communicate', 'terminated', 'communicate']
+
+    monkeypatch.setattr(testapp.testprocess.owned_process, 'start', lambda *args, **kwargs: process)
+    token = testapp.testprocess.testslots.CHECK_CANCELLED.set(check)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            testapp.run(['cargo'], '.', {})
+    finally:
+        testapp.testprocess.testslots.CHECK_CANCELLED.reset(token)
+    assert calls == ['check', 'check', 'cancel']
 
 
 def test_changed_swift_sdk_identity_rebuilds_app_without_changing_dependency_target(preparation, monkeypatch):

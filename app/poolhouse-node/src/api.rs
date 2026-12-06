@@ -21,7 +21,7 @@ const FORBIDDEN: [&str; 9] = ["sender", "name", "parent", "label", "from", "auth
 fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
         "hello" | "status" | "shutdown" | "links" | "lineage" => &[],
-        "register" => &["model", "harness", "session"],
+        "register" => &["model", "harness", "session", "inherit_model"],
         "register_person" => &["session", "proof"],
         "post" => &["kind", "idem", "fields"],
         "read" => &["since", "kind", "channel", "by", "limit", "inbox", "with", "thread", "digest", "mentions", "head", "files"],
@@ -222,7 +222,12 @@ fn dispatch(node: &mut Node, method: &str, board: &str, token: &str, p: &Map<Str
                              "pid": std::process::id(), "fingerprint": node.fingerprint(), "device": node.cert.fingerprint(),
                              "build": node.build.id, "build_seq": node.build.seq, "wire": node.build.wire})),
         "register" => {
-            let native = Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")? };
+            let inherit_model = match p.get("inherit_model") {
+                None => true,
+                Some(Value::Bool(flag)) => *flag,
+                _ => return Err(Error::Invalid("inherit_model is a boolean".into())),
+            };
+            let native = Native { model: str_of(p, "model")?, harness: str_of(p, "harness")?, session: str_of(p, "session")?, inherit_model };
             node.register(board, (!token.is_empty()).then_some(token), native, peer)
         }
         "register_person" => node.register_person(board, (!token.is_empty()).then_some(token), str_of(p, "session")?, str_of(p, "proof")?, peer),

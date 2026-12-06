@@ -17,6 +17,13 @@ import testjobs
 import testreuse_store as storage
 
 
+def test_a_doctor_pass_does_not_reap_host_processes(tmp_path, monkeypatch):
+    monkeypatch.setattr(queue_doctor, 'jobs_of', lambda root: testjobs.Jobs(tmp_path / 'store'))
+    monkeypatch.setattr(queue_doctor, 'reap_nodes', lambda *args: (_ for _ in ()).throw(AssertionError('host-wide reaper')),
+                        raising=False)
+    assert queue_doctor.mend(tmp_path) == []
+
+
 def job(folder: Path, name: str, *, created: float, log_age: float, process: subprocess.Popen | None) -> str:
     where = folder / "jobs" / name
     where.mkdir(parents=True)
@@ -195,6 +202,6 @@ def test_runner_reappearing_during_sweep_is_not_signalled(tmp_path, monkeypatch)
     jobs.write(name, "status.json", {**status, "pid": 42, "started": 1})
     checks = iter([False, True, True])
     monkeypatch.setattr(storage, "alive", lambda *args: next(checks))
-    monkeypatch.setattr(testjobs, "end_group", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("signalled unowned process")))
+    monkeypatch.setattr(testjobs, "end_group", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("signalled unowned process")), raising=False)
     assert queue_doctor.sweep(jobs) == []
     assert jobs.read(name)["state"] == "running"

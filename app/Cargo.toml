@@ -4,7 +4,7 @@ members = ["poolhouse-node", "phone-governance-jni", "src-tauri", "poolhouse-aut
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.88"
 publish = false
 
 [profile.release]

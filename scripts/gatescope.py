@@ -8,17 +8,16 @@ and stops instead of spending a minute re-proving the tree. Anything it cannot p
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import affected
+import testprocess
 
 
 def base_ref(root: Path, base: str) -> str:
     """The remote tip of ``base`` when there is one, since the local branch may lag it."""
     remote = f"origin/{base}"
-    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", remote], cwd=root,
-                           capture_output=True, check=False)
+    found = testprocess.run(["git", "rev-parse", "--verify", "--quiet", remote], cwd=root)
     return remote if found.returncode == 0 else base
 
 

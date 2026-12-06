@@ -17,7 +17,6 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 
-import psutil
 import testreuse_store as storage
 import testscope
 
@@ -28,15 +27,18 @@ KEEP_S = 3 * 86400.0
 POLL_S = 0.4
 WATCH_S = 1.0
 ENDS_S = 60.0
-KILLED_S = 10.0
-START_SLACK_S = 1.0
-"""How far two readings of a process's start time may differ and still be one process (`testreuse_store.alive`)."""
 STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name))
 """The signals that end a run: SIGTERM and SIGHUP on POSIX; SIGTERM and SIGBREAK (Ctrl+Break, a closing console) on Windows."""
 RESEND_S = 10.0
 """How long a job recorded ``cancelling`` is left to its cancel before another cancel stops its runner again."""
+CANCEL_REQUESTED = threading.Event()
 LIVE = ("queued", "running", "cancelling")
 TERMINAL = ("done", "failed", "cancelled")
+
+
+def check_cancelled() -> None:
+    if CANCEL_REQUESTED.is_set():
+        raise KeyboardInterrupt
 
 
 def valid_owner(owner: object) -> bool:
@@ -91,67 +93,30 @@ def stop_as_interrupt() -> Iterator[None]:
             signal.signal(number, handler)
 
 
-def tree_below(root) -> list:
-    """``root`` and every process started below it, found one level at a time, each by its own parent's start.
-
-    A process counts as a child only when it began after its parent did. Windows keeps a dead parent's pid as the ppid of its children,
-    so a pid that has been reused makes the old process's orphans look like the new process's own; `children(recursive=True)` compares
-    every descendant with the root alone, which lets those orphans in, and an unrelated process would be ended with the tree.
-    """
-    found, level, seen = [root], [root], {root.pid}
-    while level:
-        below = []
-        for parent in level:
-            try:
-                began = parent.create_time()
-                children = parent.children()
-                below += [child for child in children if child.pid not in seen and child.create_time() >= began]
-            except psutil.Error:
-                continue
-        seen.update(child.pid for child in below)
-        found += below
-        level = below
-    return found
-
-
-def end_tree(pid: int, started: float | None = None) -> None:
-    """End the process ``pid`` and everything it started; `ProcessLookupError` when it is gone, or is not the process that began at ``started``.
-
-    What Windows has instead of a process group to signal: a signal reaches a process there only when it shares a console and its pid
-    names its process group, which a runner started through the venv's launcher does not (its own pid is not the launcher's, and a
-    Ctrl+Break aimed at it lands on whoever shares the console). The start time is checked on the process object that is then walked and
-    ended, so a pid reused between the check and the kill is never the one ended.
-    """
-    try:
-        runner = psutil.Process(pid)
-        if started is not None and abs(runner.create_time() - started) >= START_SLACK_S:
-            raise ProcessLookupError(pid)
-        victims = tree_below(runner)
-    except psutil.NoSuchProcess:
-        raise ProcessLookupError(pid) from None
-    for victim in reversed(victims):
-        with contextlib.suppress(psutil.Error):
-            victim.kill()
-
-
-def stop(pid: int, started: float | None = None) -> None:
-    """Ask the runner ``pid`` to end: SIGTERM, which it turns into a cancel; on Windows, which has no such signal, `end_tree` (``started``
-    is the start time it must have, when it is not this process)."""
-    end_tree(pid, started) if os.name == "nt" else os.kill(pid, signal.SIGTERM)
-
-
-def end_group(pid: int, *, force: bool, started: float | None = None) -> None:
-    """SIGTERM, or with ``force`` SIGKILL, to the process group ``pid`` leads, else to ``pid`` alone; on Windows `end_tree`."""
-    if os.name == "nt":
-        end_tree(pid, started)
-        return
-    number = signal.SIGKILL if force else signal.SIGTERM
-    os.killpg(pid, number) if os.getpgid(pid) == pid else os.kill(pid, number)
-
-
 def follower() -> dict:
     """This process as the follower of a foreground job."""
     return {"pid": os.getpid(), "started": storage.process_start(os.getpid())}
+
+
+class JobControl:
+    """Watch the cancellation record for one running job."""
+
+    def __init__(self, jobs: Jobs, job: str) -> None:
+        self.done = threading.Event()
+
+        def watch() -> None:
+            while not self.done.wait(0.1):
+                if jobs.read(job).get("state") == "cancelling" and not self.done.is_set():
+                    CANCEL_REQUESTED.set()
+                    return
+
+        self.thread = threading.Thread(target=watch, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        """Stop the watcher and wait for its exit."""
+        self.done.set()
+        self.thread.join()
 
 
 class Jobs:
@@ -353,26 +318,35 @@ class Jobs:
             return 4
         return int(status.get("exit", 1))
 
+    def watch_control(self, job: str) -> JobControl:
+        """Watch this job's cancellation request."""
+        CANCEL_REQUESTED.clear()
+        return JobControl(self, job)
+
+    def finish(self, job: str, status: dict) -> None:
+        """Record the owner's terminal result under the cancellation lock."""
+        with self.locked():
+            self.write(job, "status.json", status)
+
     def watch_follower(self, job: str) -> None:
-        """Stop this process when every foreground run that follows ``job`` has gone; a job nobody follows is left alone."""
+        """Request cancellation when the last follower leaves."""
         if not self.followers(job):
             return
 
         def watch() -> None:
             while self.followers(job):
                 time.sleep(WATCH_S)
+            with self.locked():
+                status = self.read(job)
+                if status.get("state") in ("queued", "running"):
+                    self.write(job, "status.json", {**status, "state": "cancelling", "at": time.time()})
             with contextlib.suppress(OSError), (self.path(job) / "log").open("a", encoding="utf-8") as log:
                 log.write("test: cancelled because the run that was following it ended\n")
-            stop(os.getpid())
 
         threading.Thread(target=watch, daemon=True).start()
 
     def cancel(self, job: str, who: str, leaving: int = 0) -> str:
-        """Stop a job whoever owns it, log who did and wait for its runner to end; returns what happened.
-
-        The process ``leaving`` stops following the job, which keeps running while other runs follow it. The job is recorded
-        ``cancelling`` while its runner ends, so no run joins it, and goes back to its earlier state when the runner does not end.
-        """
+        """Request cancellation from the owner of this job and wait for its result."""
         if not self.read(job, "spec.json"):
             raise Refused(f"no job {job}")
         with self.locked():
@@ -389,40 +363,19 @@ class Jobs:
                 if left:
                     return f"left job {job} running for {len(left)} other follower(s)"
             self.write(job, "status.json", {**before, "state": "cancelling", "at": time.time(), "was": before.get("state")})
-        status = {k: v for k, v in before.items() if k != "was"}
-        with_pid = int(status.get("pid", 0))
-        try:
-            if storage.alive(with_pid, float(status.get("started", 0))):
-                with (self.path(job) / "log").open("a", encoding="utf-8") as log:
-                    log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
-                stop(with_pid, float(status.get("started", 0)))
-                self.reap(job, with_pid, float(status.get("started", 0)))
-        except OSError:
-            self.undo(job, status)
-            raise
-        self.write(job, "status.json", {**status, "state": "cancelled", "exit": 130, "finished": time.time()})
-        return f"job {job} cancelled"
+        with (self.path(job) / "log").open("a", encoding="utf-8") as log:
+            log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
+        status = self.wait_cancelled(job)
+        if status.get("state") == "cancelled":
+            return f"job {job} cancelled"
+        return f"job {job} already {status.get('state', 'ended')}"
 
-    def undo(self, job: str, before: dict) -> None:
-        """Put the job's status back as it was when a cancel could not end its runner."""
-        with self.locked():
-            if self.read(job).get("state") == "cancelling":
-                self.write(job, "status.json", before)
-
-    def reap(self, job: str, pid: int, started: float) -> None:
-        """Wait for the runner ``pid`` to end, kill its process group after ``ENDS_S``, and raise OSError if it stays."""
-        for limit, kill in ((ENDS_S, False), (KILLED_S, True)):
-            if kill:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    end_group(pid, force=True, started=started)
-            deadline = time.monotonic() + limit
-            while storage.alive(pid, started):
-                if time.monotonic() >= deadline:
-                    break
-                time.sleep(0.05)
-            else:
-                return
-        raise OSError(f"job {job}: the runner (pid {pid}) is still running after it was cancelled")
+    def wait_cancelled(self, job: str) -> dict:
+        """Wait for the owner to confirm its cancellation."""
+        status = self.wait(job, ENDS_S)
+        if status.get("state") not in TERMINAL:
+            raise OSError(f"job {job}: the owner did not finish cancelling")
+        return status
 
     def result(self, job: str, root: Path) -> dict:
         """The job's status, summary, failing node ids and junit files."""
