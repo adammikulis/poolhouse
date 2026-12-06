@@ -123,8 +123,23 @@ def test_workspace_wrapper_overrides_are_refused_before_compilation(site, tmp_pa
 
 def test_source_keyed_compiler_controls_reject_links(site, tmp_path):  # noqa: F811
     build = testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
-    wrapper = build.staged.parent / 'rustc-workspace'
+    wrapper = testnode.wrapper_path(build.staged.parent)
     wrapper.unlink()
-    wrapper.symlink_to(site.source)
+    try:
+        wrapper.symlink_to(site.source)
+    except OSError as error:
+        pytest.skip(f'this account may not make symbolic links: {error}')
     with pytest.raises(testnode.BuildError, match='cannot contain links'):
         testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+
+
+def test_the_wrapper_runs_here_passes_arguments_unchanged_and_is_not_rebuilt(site, tmp_path):  # noqa: F811
+    build = testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+    wrapper = testnode.wrapper_path(build.staged.parent)
+    built = wrapper.stat().st_mtime_ns
+    # Cargo hands the wrapper the compiler first; a quoted `--check-cfg` value is what a batch file would mangle.
+    said = subprocess.run([str(wrapper), sys.executable, '-c', 'import sys; print(sys.argv[1]); sys.exit(3)',
+                           'cfg(feature, values("a b", "c%d"))'], capture_output=True, text=True, timeout=60, check=False)
+    assert (said.stdout.strip(), said.returncode) == ('cfg(feature, values("a b", "c%d"))', 3), said.stderr
+    testnode.shared_build(site.root / 'app', root=tmp_path / 'shared')
+    assert wrapper.stat().st_mtime_ns == built
