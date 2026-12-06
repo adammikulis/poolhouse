@@ -11,7 +11,7 @@ Cases:
 
 from __future__ import annotations
 
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
@@ -75,10 +75,7 @@ def test_mmproj_auto_finds_projector(manager, model_file, projector_file):
         pass
 
     assert len(manager.leased) == 1
-    spec = manager.leased[0]
-    assert spec.mmproj is not None
-    assert "mmproj-" in str(spec.mmproj)
-    assert ".gguf" in str(spec.mmproj)
+    assert manager.leased[0].mmproj == str(projector_file)
 
 
 def test_mmproj_auto_when_no_projector(manager, model_file):
@@ -105,7 +102,7 @@ def test_named_draft_passes_through(manager, model_file, projector_file):
     """A named path is passed unchanged."""
     named_draft = str(projector_file.parent / "draft.gguf")
     named_mmproj = str(projector_file)
-    
+
     with serve(str(model_file), port=9003, manager=manager,
                draft=named_draft, mmproj=named_mmproj):
         pass
@@ -114,3 +111,31 @@ def test_named_draft_passes_through(manager, model_file, projector_file):
     spec = manager.leased[0]
     assert spec.draft == named_draft
     assert spec.mmproj == named_mmproj
+
+
+def test_notes_are_said(manager, model_file):
+    """The reason a projector was not found reaches ``say``."""
+    said: list[str] = []
+    with serve(str(model_file), port=9004, manager=manager, mmproj="auto", say=said.append):
+        pass
+
+    assert any("no vision projector" in line for line in said)
+
+
+def test_only_draft_mmproj_and_spec_type_change(manager, model_file, projector_file):
+    """Resolving 'auto' leaves every other field of the spec as it was asked."""
+    asked = ServerSpec(model=str(model_file), port=9005, context=4096, parallel=3, mmproj="auto")
+    with serve(str(model_file), port=9005, manager=manager, context=4096, parallel=3, mmproj="auto"):
+        pass
+
+    assert manager.leased == [replace(asked, mmproj=str(projector_file))]
+
+
+def test_neither_auto_leases_the_spec_as_asked(manager, model_file):
+    """A spec that asks for neither is leased as built, with no resolving and no notes."""
+    said: list[str] = []
+    with serve(str(model_file), port=9006, manager=manager, context=4096, say=said.append):
+        pass
+
+    assert manager.leased == [ServerSpec(model=str(model_file), port=9006, context=4096)]
+    assert said == []
