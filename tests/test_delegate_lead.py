@@ -10,6 +10,8 @@ import os
 import threading
 import time
 
+import pytest
+
 from poolhouse import (
     delegate,
     delegate_passes,
@@ -19,6 +21,7 @@ from poolhouse import (
     jobs,
     lead_bridge,
 )
+from poolhouse.board import person, session as sessions
 from poolhouse.workspace import board_cli
 
 pytest_plugins = ["node_kit", "delegate_kit"]
@@ -26,15 +29,25 @@ pytest_plugins = ["node_kit", "delegate_kit"]
 NAME = "claude-0a0a0a"
 
 
-def orphaned(node, lead, state="working"):
-    """A run on the board whose lead has then ended."""
+def running(node, lead, state="working"):
+    """A run on the board under a live lead, and the bridge that hands it what is sent to it."""
     child = node.member(NAME, harness="poolhouse-agent", parent=lead)
     store.save(store.Delegate(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
     jobs.record(delegate_record.JOB, pid=os.getpid(), home=store.folder(child.name))
     store.set_status(child.name, state, "alias")
-    bridge = lead_bridge.Bridge(node.session(child), lead.name, child.name)
+    return child, lead_bridge.Bridge(node.session(child), lead.name, child.name)
+
+
+def orphaned(node, lead, state="working"):
+    """A run on the board whose lead has then ended."""
+    child, bridge = running(node, lead, state)
     node.session(lead).retire()
     return child, bridge
+
+
+def sent_by(name):
+    [sent] = [each for each in delegate_record.every(name) if each["kind"] == "steer"]
+    return sent["sender"], sent["owner"]
 
 
 def test_with_no_lead_the_run_is_told_it_leads_itself_once_and_a_question_does_not_wait(lead_node):
@@ -53,17 +66,49 @@ def test_with_no_lead_the_run_is_told_it_leads_itself_once_and_a_question_does_n
 def test_the_owners_message_reaches_a_run_whose_lead_has_ended(lead_node):
     node, lead, _project = lead_node
     child, bridge = orphaned(node, lead)
-    tag = delegate_steer.steer(child.name, "PLUMBING stop after the tests")
+    tag = delegate_steer.from_person(child.name, "PLUMBING stop after the tests")
     heard = bridge.news()
     assert f"{lead_bridge.FROM_OWNER}\nPLUMBING stop after the tests\n{delegate_record.SENT.format(tag=tag)}" in heard, heard
     assert "PLUMBING stop" not in bridge.news()
 
 
-def test_the_steer_command_sends_the_owners_message_to_a_running_delegate(lead_node):
+def test_the_leads_steer_command_sends_the_message_as_the_lead_and_never_as_the_owner(lead_node):
     node, lead, _project = lead_node
-    child, bridge = orphaned(node, lead)
+    child, bridge = running(node, lead)
     assert delegate.main(["steer", child.name, "PLUMBING from the command line"]) == 0
-    assert "PLUMBING from the command line" in bridge.news()
+    heard = bridge.news()
+    assert heard.startswith(lead_bridge.FROM_LEAD.format(lead=lead.name) + "\nPLUMBING from the command line\n"), heard
+    assert lead_bridge.FROM_OWNER not in heard, heard
+    [real] = node.session(child).read(inbox=True).entries
+    assert real.sender == lead.name
+    assert sent_by(child.name) == (lead.name, False)
+
+
+@pytest.mark.parametrize("led", [running, orphaned])
+def test_another_agents_steer_command_sends_the_message_as_that_agents(lead_node, monkeypatch, led):
+    node, lead, _project = lead_node
+    child, bridge = led(node, lead)
+    other = node.member("other-main", model="gpt-5.6", harness="claude-code")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", other.session)
+    assert delegate.main(["steer", child.name, "PLUMBING from another agent"]) == 0
+    heard = bridge.news()
+    assert "PLUMBING from another agent" in heard and lead_bridge.FROM_OWNER not in heard, heard
+    assert f"[from agent {other.name}" in heard, heard
+    assert sent_by(child.name) == (other.name, False)
+    assert "PLUMBING from another" not in bridge.news()
+
+
+@pytest.mark.parametrize("led", [running, orphaned])
+def test_a_command_holding_the_persons_session_still_does_not_get_the_owners_label(lead_node, monkeypatch, led):
+    node, lead, _project = lead_node
+    child, bridge = led(node, lead)
+    own = person.on(node.client, node.board)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.setenv(sessions.TOKEN_ENV, own.token)
+    assert delegate.main(["steer", child.name, "PLUMBING with the token of the person"]) == 0
+    heard = bridge.news()
+    assert "PLUMBING with the token of the person" in heard and lead_bridge.FROM_OWNER not in heard, heard
+    assert sent_by(child.name) == (own.name, False)
 
 
 def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(lead_node, monkeypatch):
