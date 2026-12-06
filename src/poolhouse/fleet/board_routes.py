@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import setup_context
 from .extension_routes import load
-from .html_preview import snapshot
+from .html_preview import UNAVAILABLE, snapshot
 from .project_source import ProjectError
 from .projects import AppFolder, own_worktree
 from .session import parse_cookie
@@ -49,9 +49,13 @@ class BoardRoutes:
                     self.send(405, {"error": "GET required"})
                     return True
                 context = setup_context.bind(self)
-                stamp = Path(project.root).stat()
-                verified = projects.resolve_coding_project(match[1], current=context.current)
-                result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), output=self.asked("output", "root"))
+                try:
+                    stamp = Path(project.root).stat()
+                    verified = projects.resolve_coding_project(match[1], current=context.current)
+                    result = snapshot(Path(verified.root), (stamp.st_dev, stamp.st_ino), output=self.asked("output", "root"), known=self.asked("known"))
+                except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
+                    self.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
+                    return True
                 if context.current() is not True:
                     raise PermissionError("Project access changed")
                 self.send(200, result, {"Cache-Control": "no-store"})

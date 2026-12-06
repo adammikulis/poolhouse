@@ -8,7 +8,7 @@ from pathlib import Path
 
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
-from poolhouse.fleet.html_preview import snapshot
+from poolhouse.fleet.html_preview import UNAVAILABLE, snapshot
 from poolhouse.workspace import localagent, localmodel, localroute
 from poolhouse.workspace.boardroute import Request
 from poolhouse.workspace.coding_turns import Manager
@@ -169,11 +169,15 @@ def _preview(request, manager, cid) -> None:
         request.send(200, {"html": "", "assets": [], "revision": "", "error": "Choose a project to preview."})
         return
     selected = registry.get(identifier)
-    stamp = Path(selected.root).stat()
-    project = registry.resolve_coding_project(identifier, current=context.current)
-    if context.current() is not True:
-        raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
-    result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), output=request.asked("output", "root"))
+    try:
+        stamp = Path(selected.root).stat()
+        project = registry.resolve_coding_project(identifier, current=context.current)
+        if context.current() is not True:
+            raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
+        result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), output=request.asked("output", "root"), known=request.asked("known"))
+    except (FileNotFoundError, NotADirectoryError):   # the folder was moved or removed since it was registered
+        request.send(200, UNAVAILABLE, {"Cache-Control": "no-store"})
+        return
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     request.send(200, result, {"Cache-Control": "no-store"})

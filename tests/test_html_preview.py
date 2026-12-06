@@ -145,3 +145,45 @@ def test_folder_discovery_checks_metadata_without_reading_index_bytes(tmp_path, 
     assert 'demo' in snapshot(tmp_path)['folders']
     assert ('demo/index.html', True) in seen
     assert ('demo/index.html', False) not in seen
+
+
+def test_a_script_of_one_repeated_word_cannot_hold_the_daemon_and_real_imports_are_still_followed(tmp_path):
+    import time
+    (tmp_path / 'index.html').write_text('<script type="module" src="game.js"></script><script type="module" src="loop.js"></script>', encoding='utf-8')
+    (tmp_path / 'game.js').write_text('import a from "./a.js";\nexport * from "./b.js";\nimport("./c.js");\nimport "./d.js";\nimport {x, y} from \'./e.js\';\n', encoding='utf-8')
+    for name in 'abcde':
+        (tmp_path / f'{name}.js').write_text('1', encoding='utf-8')
+    (tmp_path / 'loop.js').write_text('import ' * 20000 + 'export ' * 20000 + 'import ' + ' ' * 200000 + 'from', encoding='utf-8')
+    began = time.monotonic()
+    shown = snapshot(tmp_path)
+    assert time.monotonic() - began < 2, 'a hostile script held the scan'
+    assert {asset['path'] for asset in shown['assets']} == {'game.js', 'loop.js', 'a.js', 'b.js', 'c.js', 'd.js', 'e.js'}
+
+
+@pytest.mark.parametrize('name', ['con.js', 'CON.css', 'nul.css', 'dir/com1.png', 'aux.min.js', 'lpt9.html', 'dir./a.js', 'dir /a.js'])
+def test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets(name):
+    from poolhouse.fleet.html_preview import allowed
+    with pytest.raises(ValueError):
+        allowed(name)
+
+
+@pytest.mark.parametrize('name', ['console.js', 'confetti.png', 'icon.png', 'a/nullable.css'])
+def test_ordinary_names_that_start_like_a_device_are_preview_assets(name):
+    from poolhouse.fleet.html_preview import allowed
+    assert allowed(name)[-1] == name.rsplit('/', 1)[-1]
+
+
+def test_a_poll_with_the_last_stamp_reads_no_file_and_an_edit_changes_the_stamp(tmp_path, monkeypatch):
+    from poolhouse.fleet import html_preview
+    (tmp_path / 'index.html').write_text('<script src="game.js"></script>', encoding='utf-8')
+    (tmp_path / 'game.js').write_text('before', encoding='utf-8')
+    first = snapshot(tmp_path)
+    assert first['stamp'] and first['assets']
+    monkeypatch.setattr(html_preview, '_read', lambda *args, **kwargs: pytest.fail('a file was read for an unchanged poll'))
+    assert snapshot(tmp_path, known=first['stamp']) == {'unchanged': True, 'stamp': first['stamp']}
+    monkeypatch.undo()
+    (tmp_path / 'game.js').write_text('after, longer', encoding='utf-8')
+    (tmp_path / 'notes.json').write_text('{}', encoding='utf-8')
+    second = snapshot(tmp_path, known=first['stamp'])
+    assert 'unchanged' not in second and second['stamp'] != first['stamp'] and second['revision'] != first['revision']
+    assert snapshot(tmp_path, known='not-a-stamp')['assets'] == second['assets']
