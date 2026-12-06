@@ -102,7 +102,7 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
     }
 }
 
-/// The local `board_share`: any session of this device shares its boards with a member, or withholds them.
+/// The local `board_share`: the person's own session shares this device's boards with an invited member, or withholds them.
 pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let (device, board, ticket) = (text(p, "device")?, text(p, "board")?, text(p, "ticket")?);
     let shared = p.get("shared").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("shared is true or false".into()))?;
@@ -112,7 +112,8 @@ pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Valu
     if !board.is_empty() && !node.boards.contains_key(board) {
         return Err(Error::Invalid("this device holds no board of that name".into()));
     }
-    let by = crate::poolapi::label(node, token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+    let holder = crate::poolapi::person_only(node, token, SHARE, "it changes which devices get this computer's boards")?;
+    let by = format!("{}/{}", holder.board, holder.name);
     if !ticket.is_empty() {
         let mut args = p.clone();
         args.remove("ticket");

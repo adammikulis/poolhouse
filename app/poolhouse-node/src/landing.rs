@@ -109,6 +109,7 @@ fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
     if access.holder.board != board || retired {
         return Err(Error::Denied("only a live session of this board uses its reviews".into()));
     }
+    crate::grants::require_lineage(node, &access.holder)?;
     Ok(access.actor)
 }
 
@@ -194,11 +195,15 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
 /// Name a device whose entries this device counts, or stop counting them, recorded on the board.
 fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
+    crate::poolapi::person_only(node, token, "device_trust", "it widens which devices' tasks this device counts")?;
     let fingerprint = text(p, "device");
     let on = p.get("trusted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("trusted is true or false".into()))?;
     let device = node.members.get(fingerprint).cloned();
     if on && !device.as_ref().is_some_and(|d| d.status == crate::membership::Status::Active) {
         return Err(Error::Invalid("only an active member of this pool is trusted".into()));
+    }
+    if on && device.as_ref().is_some_and(|d| d.by == "open") {
+        return Err(Error::Denied("a device that `open` admitted is never counted".into()));
     }
     if fingerprint == node.cert.fingerprint() {
         return Err(Error::Invalid("this device's own entries always count".into()));

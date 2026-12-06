@@ -23,8 +23,6 @@ pub const METHODS: [&str; 17] = [
 /// How long one heartbeat extends a task's lease.
 pub const HEARTBEAT_S: u64 = 120;
 pub const MAX_TASKS: usize = 5000;
-/// The grant that lets a session with no parent act as the person for task authority.
-pub const AUTHORITY: &str = "task_authority";
 const OPS: [&str; 12] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "scope", "record", "complete"];
 pub const KEYS: [&str; 43] = [
     "op", "task", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",

@@ -56,7 +56,45 @@ pub fn handles(method: &str) -> bool {
 
 /// The session behind ``token``: what a change to the pool or to what it holds is made by.
 pub fn session(node: &Node, token: &str) -> Result<Holder> {
-    node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))
+    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+    crate::grants::require_lineage(node, &holder)?;
+    Ok(holder)
+}
+
+/// `session` for a request the process ``peer`` made, outside the dispatch of the API (the methods that run without the node lock held).
+pub fn session_from(node: &mut Node, token: &str, peer: &Peer) -> Result<Holder> {
+    node.asking = Asking::of(token, peer);
+    let held = session(node, token);
+    node.asking = Asking::default();
+    held
+}
+
+/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of the session the person started, never of a
+/// subagent or task worker that may have taken an instruction from outside content, which asks the session that started it.
+pub fn main_session(node: &mut Node, token: &str, peer: Option<&Peer>) -> Result<Holder> {
+    let holder = match peer {
+        Some(peer) => session_from(node, token, peer)?,
+        None => session(node, token)?,
+    };
+    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+        return Err(Error::Denied("a live session is needed".into()));
+    }
+    if !crate::presence::main_session(node, &holder) {
+        return Err(Error::say("denied", "Only a main session does this without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
+    }
+    Ok(holder)
+}
+
+/// The person's own session behind ``token``, for what only a person does: ending another device's place in the pool, changing who governs it, widening which
+/// devices count and changing which devices get this computer's boards. Any other session is refused at once, with the reason, and the refusal is
+/// audited with who asked. Nothing is asked of the person: their own session does it with no grant and no approval step.
+pub fn person_only(node: &mut Node, token: &str, action: &str, why: &str) -> Result<Holder> {
+    let holder = session(node, token)?;
+    if !crate::presence::person_session(node, &holder) {
+        node.record_event("person_only_refused", action, &format!("{}/{} asked: {why}", holder.board, holder.name))?;
+        return Err(Error::say("denied", &format!("Only the person's own session does this, because {why}; an agent asks the person to run it in a terminal of their own."), "none", "stop"));
+    }
+    Ok(holder)
 }
 
 /// `board/name` of the session behind ``token``, if it is one of this device's.
@@ -117,7 +155,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "member_remove" => {
             let fingerprint = text(p, "fingerprint")?;
-            let who = session(node, token)?;
+            let who = person_only(node, token, method, "it ends another device's place in the pool")?;
             if !valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("a device is named by its fingerprint, 64 hex digits".into()));
             }
@@ -156,7 +194,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "owner_claim_act" => node.owner_claim_act(token, p.get("entry").cloned().unwrap_or(Value::Null)),
         "owner_claim" => node.owner_claim(token, p.get("act").unwrap_or(&Value::Null)),
         "pool_leave" => {
-            session(node, token)?;
+            main_session(node, token, None)?;
             node.pool_leave()
         }
         "pool_found" => {
@@ -191,11 +229,11 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "pool_propose" => {
             let kind = text(p, "kind")?;
-            session(node, token)?;
+            person_only(node, token, method, "it changes who governs the pool")?;
             node.pool_propose(kind, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "pool_cosign" => {
-            session(node, token)?;
+            person_only(node, token, method, "it changes who governs the pool")?;
             node.pool_cosign(text(p, "act")?)
         }
         "pool_submit" => {

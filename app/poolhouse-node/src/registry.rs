@@ -97,6 +97,14 @@ fn refuse_credentials(home: &Path, path: &Path) -> Result<()> {
             return Err(Error::Invalid(format!("{} holds keys and credentials, so no folder in it is a project's place", dir.display())));
         }
     }
+    // A place that holds one is as open to a confined session as the folder is: `~/Library`, `~/.config`, `~/.cache` and the like. Each folder around a
+    // listed one is compared, in its plain spelling and as the link it may be resolves, with the place.
+    for dir in &kept {
+        let resolved = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        if [dir.as_path(), resolved.as_path()].iter().any(|form| form.ancestors().any(|around| around.parent().is_some() && same_file(around, path))) {
+            return Err(Error::Invalid(format!("this folder holds {}, which keeps keys and credentials, so it is no project's place", dir.display())));
+        }
+    }
     Ok(())
 }
 
@@ -296,6 +304,18 @@ mod credential_tests {
         }
     }
 
+    #[test]
+    fn a_folder_that_holds_a_folder_that_keeps_keys_is_no_place_either() {
+        let home = home_with(&[".ssh", ".config/gh", ".config/nvim", ".cache/huggingface/token", ".local/share/keyrings", "Library/Keychains", "Library/Application Support/Google/Chrome", "Library/CloudStorage/OneDrive-Work/specs", "AppData/Local/Google/Chrome/User Data", "AppData/Local/Temp/run", "Documents"]);
+        let root = home.path().canonicalize().unwrap();
+        for holds in [".config", ".cache", ".cache/huggingface", ".local/share", "Library", "Library/Application Support", "Library/Application Support/Google", "AppData", "AppData/Local", "AppData/Local/Google"] {
+            assert!(refuse_credentials(&root, &root.join(holds)).is_err(), "{holds}");
+        }
+        for open in [".config/nvim", "Library/CloudStorage", "Library/CloudStorage/OneDrive-Work", "AppData/Local/Temp", "AppData/Local/Temp/run", "Documents"] {
+            assert!(refuse_credentials(&root, &root.join(open)).is_ok(), "{open}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_to_a_folder_that_keeps_keys_and_a_place_in_its_target_are_refused_as_the_folder_is() {
@@ -305,7 +325,7 @@ mod credential_tests {
         // The place is spelled as the real folder the link leads to: the home's own name for it is no more than a link.
         assert!(refuse_credentials(&root, &away.join("held/inner")).is_err(), "below the target of a linked .aws");
         assert!(refuse_credentials(&root, &away.join("held")).is_err(), "the target itself");
-        assert!(refuse_credentials(&root, &away).is_ok(), "what holds the target is no folder of credentials");
+        assert!(refuse_credentials(&root, &away).is_err(), "what holds the target of a linked .aws holds a folder of credentials");
     }
 
     #[test]

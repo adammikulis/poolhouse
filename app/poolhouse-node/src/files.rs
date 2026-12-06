@@ -210,6 +210,7 @@ fn get(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Res
 fn permitted(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>, what: &str) -> Result<(crate::node::Access, String)> {
     let access = node.access(token, board, true)?;
     access.of_board(board, what)?;
+    crate::grants::require_lineage(node, &access.holder)?;
     let handle = text(p, "handle")?.to_string();
     if !is_hex(&handle, 12) {
         return Err(Error::Invalid("a file handle is 12 hex characters".into()));

@@ -869,7 +869,7 @@ impl Net {
         if c.method=="sync_now" {
             // Admission precedes any consumptive domain authorization. Descendants borrow this exact operation.
             let effect=self.activity.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-            return self.sync_request_admitted(c,&effect);
+            return self.sync_request_admitted(c,peer,&effect);
         }
         if matches!(c.method.as_str(),"add_device" | "join_pool") {
             let flow=if c.method=="add_device" { EffectFlow::AddDevice } else { EffectFlow::Join };
@@ -894,19 +894,10 @@ impl Net {
             let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
             let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
             if ticket.is_empty() {
+                // A join code lets a device in and a join puts this one in a pool: a live main session of this device does either without the person; a
+                // subagent or task worker, which may have taken an instruction from outside content, asks the session that started it.
+                let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
                 if c.method=="add_device" {
-                    // A join code lets a device in: a live main session of this device mints it without the person; a subagent or task worker, which may
-                    // have taken an instruction from outside content, asks the session that started it.
-                    let holder = crate::poolapi::session(&node, &c.token)?;
-                    if crate::lineage::ENFORCED && !node.tokens.lineage_of(&c.token).is_some_and(|bound| crate::lineage::shares(bound, &peer.lineage())) {
-                        return Err(Error::Denied("the session token is not bound to this process lineage".into()));
-                    }
-                    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
-                        return Err(Error::Denied("a live session is needed".into()));
-                    }
-                    if !crate::presence::main_session(&mut node, &holder) {
-                        return Err(Error::say("denied", "Only a main session opens a window for another device without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
-                    }
                     node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
                 }
             } else {
@@ -930,12 +921,12 @@ impl Net {
         }
     }
 
-    fn sync_request_admitted(&self, c: &Call, effect: &AdmittedEffect) -> Result<Value> {
+    fn sync_request_admitted(&self, c: &Call, peer: &Peer, effect: &AdmittedEffect) -> Result<Value> {
         let _child=self.activity.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
         {
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            crate::poolapi::session(&node,&c.token)?;
+            crate::poolapi::session_from(&mut node,&c.token,peer)?;
         }
         Ok(json!({"reached":self.sync_once_admitted(true,effect)?}))
     }

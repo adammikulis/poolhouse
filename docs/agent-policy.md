@@ -177,8 +177,8 @@ automatically and at once: nothing prompts, asks a phone or waits.
   `POOLHOUSE_AUTHORITY_FLOOR=person` reads every gate as `person`; it only tightens, and the test suite sets it.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
-  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, and the grants that end another device's place in
-  the pool, change who governs it, widen which devices it counts or release what a scan failed (`person_key.AGENT_REFUSED`).
+  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, what ends another device's place in the pool,
+  changes who governs it, widens which devices it counts or changes which devices get this computer's boards (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these too.
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
   privileged step left, the macOS administrator password for the wired memory limit, is the operating system's own prompt.

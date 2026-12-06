@@ -6,12 +6,14 @@ use kit::govnode::*;
 use serde_json::json;
 
 #[test]
-fn a_helper_with_no_grant_syncs_and_shares_boards_and_its_lead_opens_the_window() {
+fn a_helper_with_no_grant_syncs_the_person_shares_boards_and_the_lead_opens_the_window() {
     let (a, b, _) = pool_of_three();
     let lead = a.session("demo", "an-agent").1;
     let helper = a.ok("register", "demo", &lead, json!({"model": "claude-haiku-5-5", "harness": "claude-code", "session": "kid"}))["token"].as_str().unwrap().to_string();
     a.ok("sync_now", "", &helper, json!({}));
-    a.ok("board_share", "", &helper, json!({"device": b.fp(), "board": "demo", "shared": true}));
+    let refused = a.call("board_share", "", &helper, json!({"device": b.fp(), "board": "demo", "shared": true}));
+    assert_eq!(refused["ok"], false, "which devices get the boards is the person's: {refused}");
+    a.ok("board_share", "", &a.token, json!({"device": b.fp(), "board": "demo", "shared": true}));
     // A join code lets a device in: the main session mints it with no grant, and a helper, which may have taken an instruction from
     // outside content, is told to ask the session that started it.
     let asked = a.call("add_device", "", &helper, json!({}));

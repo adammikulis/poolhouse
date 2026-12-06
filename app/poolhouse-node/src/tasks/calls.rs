@@ -31,6 +31,7 @@ fn member(node: &mut Node, token: &str, board: &str) -> Result<String> {
     if access.holder.board != board || retired {
         return denied("only a live session of this board uses its tasks");
     }
+    crate::grants::require_lineage(node, &access.holder)?;
     Ok(access.actor)
 }
 
@@ -87,6 +88,30 @@ fn find<'b>(b: &'b Board, asked: &str) -> Result<&'b Task> {
 }
 
 /// Whether ``who`` may do the work of ``t`` now: assigned to it, or the child of its maker, or nobody is assigned.
+/// Whether ``actor`` has a hand in ``t``: its worker or the worker's parent (``workers`` are those a task is being given to), the one that made it, a
+/// worker it was assigned to, a reviewer it names or the one that reviewed it, or the person's own session. A session that is none of them changes
+/// nothing of the task.
+fn hand(node: &mut Node, board: &str, actor: &str, t: &Task, workers: &[&str]) -> Result<bool> {
+    let verifier = t.review().and_then(|r| r["verifier"].as_str()).unwrap_or("").to_string();
+    let mut named: Vec<String> = vec![t.worker.clone(), t.by.clone(), verifier];
+    named.extend(t.list("assignees").iter().cloned());
+    named.extend(t.list("reviewers").iter().cloned());
+    named.extend(workers.iter().map(|w| w.to_string()));
+    if named.iter().any(|n| !n.is_empty() && n == actor) {
+        return Ok(true);
+    }
+    for worker in std::iter::once(t.worker.as_str()).chain(workers.iter().copied()).chain(t.list("assignees").iter().map(String::as_str)) {
+        if !worker.is_empty() && parent_of(node, board, worker)? == actor {
+            return Ok(true);
+        }
+    }
+    Ok(crate::presence::person_session(node, &crate::identity::Holder { board: board.into(), name: actor.into() }))
+}
+
+fn stranger<T>() -> Result<T> {
+    denied("only the task's worker, the worker's parent, its maker, its reviewers or the person change it")
+}
+
 fn eligible(node: &mut Node, board: &str, who: &str, t: &Task) -> Result<bool> {
     let delegated = t.list("assignees").iter().any(|a| a == who);
     Ok(delegated || t.list("assignees").is_empty() || parent_of(node, board, who)? == t.by)
@@ -214,6 +239,9 @@ fn assign(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     let live = node.host(board)?.names.get(&worker).is_some_and(|i| !i.retired);
     if !live {
         return invalid("the worker is not a live session of this board");
+    }
+    if !hand(node, board, &actor, &t, &[&worker])? {
+        return stranger();
     }
     if t.state != QUEUED || !eligible(node, board, &worker, &t)? {
         return denied("the worker must be eligible for the queued task");
@@ -371,6 +399,9 @@ fn block(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
     let kind = if text(p, "kind").is_empty() { "infrastructure" } else { text(p, "kind") };
+    if !hand(node, board, &actor, &t, &[])? {
+        return stranger();
+    }
     if !matches!(t.state.as_str(), WORKING | REVIEW) {
         return invalid("only an active task may be blocked");
     }
@@ -389,6 +420,9 @@ fn ready(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> R
     let actor = member(node, token, board)?;
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
+    if !hand(node, board, &actor, &t, &[])? {
+        return stranger();
+    }
     let expired = p.get("expired").and_then(Value::as_bool).unwrap_or(false);
     let live = t.lease.as_ref().is_some_and(|l| l.active && b.held.contains(&l.id));
     if expired && t.state != WORKING {
@@ -418,6 +452,9 @@ fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<St
     let actor = member(node, token, board)?;
     let b = fold(node, board)?;
     let t = find(&b, text(p, "task"))?.clone();
+    if !hand(node, board, &actor, &t, &[])? {
+        return stranger();
+    }
     let mut body = step(&method["task_".len()..], &t);
     match method {
         "task_scope" => {

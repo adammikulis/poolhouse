@@ -146,6 +146,7 @@ fn post(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>) -> Re
 /// Make or end a link.
 fn link(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>, make: bool) -> Result<Value> {
     let access = node.access(token, board, true)?;
+    crate::grants::require_lineage(node, &access.holder)?;
     if access.holder.board != board {
         return Err(Error::Denied("only a session of the sharing board makes or revokes its links".into()));
     }
@@ -179,6 +180,7 @@ fn project(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) -
     if holder.board != id {
         return Err(Error::Denied("only a session of a board adds its project or a place to it".into()));
     }
+    crate::grants::require_lineage(node, &holder)?;
     let done = if method == "project_add" { node.projects.add(id, kind, path)? } else { node.projects.add_source(id, kind, path)? };
     node.host(id)?;
     Ok(json!(done))

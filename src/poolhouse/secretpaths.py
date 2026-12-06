@@ -20,7 +20,7 @@ from pathlib import Path
 from poolhouse import home
 
 __all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "exists", "expanded", "find_hit", "glob_hit",
-           "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
+           "holds_home_dir", "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
 
 HOME_DIRS = tuple(json.loads((Path(__file__).resolve().parent / "data" / "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
@@ -244,6 +244,22 @@ def beyond(path: Path | str, roots: Sequence[str]) -> bool:
 def find_hit(pattern: str) -> str:
     """The credential name a ``find -name`` pattern could match (``*`` matches dot files there), or nothing."""
     return next((name for name in GUESSES if fnmatch.fnmatchcase(name, pattern)), "")
+
+
+def holds_home_dir(path: Path) -> str:
+    """The folder of ``HOME_DIRS`` that exists below the home and lies in ``path`` (a folder that holds a credential location is as open as the
+    location), or an empty string. A link is followed, so the folder is found by what it is and not by its spelling."""
+    user = home.user_home()
+    try:
+        real = path.resolve()
+    except (OSError, ValueError):
+        return ""
+    for entry in HOME_DIRS:
+        folder = user / entry
+        for form in (folder, folder.resolve()) if exists(folder) else ():
+            if real in form.parents:
+                return entry
+    return ""
 
 
 def inside_home(path: Path) -> bool:
