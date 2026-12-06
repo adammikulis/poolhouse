@@ -57,6 +57,12 @@ reads its `ENTRY`. It lies under ``bin``, which the box holds read-only as a who
 ENTRY = "index.js"
 BRIEF = "poolhouse-brief.md"
 UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged"
+REPEAT_NOTE = ("poolhouse: this call came back with this same result before; that makes {times} times in this session. "
+               "Nothing new is in it: use what it showed and go on.")
+"""What the plugin adds to the result of a call that came back with a result the session already had, `times` being how often it has now."""
+REPEAT_SEEN = re.compile(r"\n*" + re.escape(REPEAT_NOTE).replace(r"\{times\}", r"\d+"))
+"""`REPEAT_NOTE` as it is found in a result. It differs by its count in each repeat, so a run's progress is judged without it
+(`agent_task_resume.Circles`): with it no two repeats of a call would ever be told the same."""
 
 
 COMPACTION = {"background": False}
@@ -120,7 +126,8 @@ def plugin(settings: dict[str, Any]) -> str:
     prompt the server has already read; ``shell`` (``argv`` of a program that ends a command at its timeout, the ``program`` it runs the command with, and the ``default`` and
     ``most`` seconds) is what every shell command runs under, never in the background."""
     polls = (f"const jobAsked = new RegExp({json.dumps(agent_task_testrun.JOB_COMMAND.pattern)});\n"
-             f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n")
+             f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n"
+             f"const repeatNote = {json.dumps(REPEAT_NOTE)};\n")
     return harness_js.prelude(settings) + polls + r'''const fileTools = ["read", "edit", "write"];
 const quoted = (word) => "'" + String(word).replaceAll("'", "'\\''") + "'";
 const stable = (text) => (cfg.fixed || []).reduce((out, [from, to]) => out.replaceAll(from, to), text);
@@ -161,8 +168,7 @@ function again(event) {
   const mark = key + "\0" + shown.split("\n").filter((line) => !marks.test(line)).join("\n").trim();
   const times = (came.get(mark) || 0) + 1;
   came.set(mark, times);
-  return times < 2 ? "" : "poolhouse: this call came back with this same result before; that makes " + times +
-    " times in this session. Nothing new is in it: use what it showed and go on.";
+  return times < 2 ? "" : repeatNote.replace("{times}", times);
 }
 function before(event) {
   asking.set(event.id, [asked(event), event.tool === "shell" ? String(event.input?.command || "") : ""]);
