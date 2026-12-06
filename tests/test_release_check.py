@@ -20,6 +20,7 @@ from test_hook_python import installed_runtime
 
 from poolhouse import authority, caller, worktreerules
 from poolhouse.board import place
+from poolhouse.board.client import Denied
 from poolhouse.workspace import landing, release_check
 
 pytest_plugins = ["node_kit"]
@@ -81,6 +82,58 @@ def test_a_reviewer_session_the_lead_started_is_an_independent_reviewer_like_any
     """The lead's review subagents are how independent review is done; the node leaves out only the caller and the claimants."""
     helper = merge.node.member("merge-helper", parent=merge.lead)
     review(merge, merge.head, "accept", helper)
+    assert why(merge) == ""
+
+
+def test_an_author_or_its_helper_cannot_write_an_accept_for_main_under_a_branch_name_nobody_claimed(merge):
+    """The authors are found by the commit: every session that held a claim on a branch carrying it, whatever branch a review names."""
+    for name in ("work/author", "work/helper"):
+        git(merge.project.root, "branch", name)
+    author = merge.node.member("merge-author")
+    helper = merge.node.member("merge-author-helper", parent=author)
+    merge.node.session(author).claim("branch", "work/author")
+    merge.node.session(helper).claim("branch", "work/helper")
+    for who in (author, helper):
+        with pytest.raises(Denied):
+            landing.review(merge.node.session(who), "made-up-name", merge.head, "accept")
+    assert "needs review" in why(merge)
+    review(merge, merge.head)
+    assert why(merge) == ""
+
+
+def test_a_review_stands_whatever_its_reviewer_claims_afterwards(merge):
+    """Authorship is judged when a review is written: a reviewer that later cuts a branch from the commit neither loses its accept nor lifts its reject."""
+    critic = merge.node.member("merge-critic")
+    review(merge, merge.head)
+    review(merge, merge.head, "reject", critic)
+    for who, name in ((merge.reviewer, "work/later-a"), (critic, "work/later-b")):
+        git(merge.project.root, "branch", name)
+        merge.node.session(who).claim("branch", name)
+    assert "an independent reviewer rejected it" in why(merge), "claiming a branch from the commit does not lift a reject"
+    with pytest.raises(Denied):
+        review(merge, merge.head, "accept", critic)   # a claimant writes no new review of it, so the reject cannot be replaced either
+    assert "an independent reviewer rejected it" in why(merge)
+
+
+def test_an_accept_still_counts_after_its_reviewer_cuts_a_branch_from_the_commit(merge):
+    review(merge, merge.head)
+    git(merge.project.root, "branch", "work/later")
+    merge.node.session(merge.reviewer).claim("branch", "work/later")
+    assert why(merge) == ""
+
+
+def test_no_accept_counts_for_a_commit_no_local_branch_carries_and_a_branch_at_it_restores_the_answer(merge):
+    """The authors cannot be told without a local branch that carries the commit: the gate fails closed and says what to do."""
+    git(merge.project.root, "checkout", "--detach", "-q")
+    merge.project.write(merge.project.root, "docs/detached.md", "d\n")
+    detached = merge.project.commit(merge.project.root, "docs: detached")
+    review(merge, detached)
+    refused = why(merge)
+    assert refused.startswith(detached[:7]) and "no local branch of the project carries this commit" in refused
+    review(merge, detached, "reject", merge.node.member("merge-critic"))
+    assert "an independent reviewer rejected it" in why(merge), "a reject stands all the same"
+    git(merge.project.root, "branch", "work/detached", detached)
+    review(merge, detached, "accept", merge.node.member("merge-critic"))
     assert why(merge) == ""
 
 
