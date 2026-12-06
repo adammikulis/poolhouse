@@ -142,7 +142,7 @@ counts any such session too; the owner's exact authorization for `main`, tags an
 written (the node refuses a session that held a claim on the branch it names or on any local branch of the project that carries the commit), and a
 review that was written stands, a reject included, whatever its reviewer claims later. That guarantee needs a local branch that carries the commit:
 where the project is on this device and none does (git failed, or `worktrees sweep` deleted the branch), no accept counts for `main` or a promotion and
-the refusal says so; a reject still stands. A board with no git project on this device is judged by the branch named alone.
+the refusal says so; a reject still stands. A board with no git project on this device is judged by the branch named alone. The by-commit rule stops honest or accidental self-review, not a deliberate evasion: an author that makes `git branch unclaimed <sha>` and deletes its claimed branch can still have its own review written and counted (a durable record of which session claimed a commit, taken when the claim is made, is the follow-up).
 Nobody merges their own pull request, and the owner is never required. All agents use the owner's GitHub sign-in, so GitHub cannot record a
 formal approval: the required `lead-review` commit status records the process and is not a security boundary.
 
