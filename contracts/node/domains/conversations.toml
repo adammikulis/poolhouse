@@ -143,7 +143,7 @@ variants = [{tag = "off", type = "Empty"}, {tag = "low", type = "Empty"}, {tag =
 name = "ConversationSettings"
 kind = "record"
 visibility = "public"
-fields = [{name = "temperature", type = "ConversationTemperature"}, {name = "project", type = "ConversationHint"}, {name = "project_id", type = "ConversationRequestedProjectId"}, {name = "role", type = "ConversationRoleLabel"}, {name = "permissions", type = "ConversationPermissions"}, {name = "execution_mode", type = "ConversationExecutionMode"}, {name = "effort", type = "ConversationEffort"}, {name = "max_effort", type = "ConversationMaxEffort"}, {name = "harness", type = "ConversationHarnessLabel"}, {name = "context", type = "ConversationContextTokens"}, {name = "draft", type = "ConversationHint"}, {name = "max_output_tokens", type = "ConversationOutputTokens"}]
+fields = [{name = "temperature", type = "ConversationTemperature"}, {name = "project_id", type = "ConversationRequestedProjectId"}, {name = "role", type = "ConversationRoleLabel"}, {name = "permissions", type = "ConversationPermissions"}, {name = "execution_mode", type = "ConversationExecutionMode"}, {name = "effort", type = "ConversationEffort"}, {name = "max_effort", type = "ConversationMaxEffort"}, {name = "harness", type = "ConversationHarnessLabel"}, {name = "context", type = "ConversationContextTokens"}, {name = "draft", type = "ConversationHint"}, {name = "max_output_tokens", type = "ConversationOutputTokens"}]
 
 [[type]]
 name = "ConversationPatchTemperature"
@@ -226,7 +226,7 @@ variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "Conversation
 name = "ConversationSettingsPatch"
 kind = "record"
 visibility = "public"
-fields = [{name = "temperature", type = "ConversationPatchTemperature"}, {name = "project", type = "ConversationPatchHint"}, {name = "project_id", type = "ConversationPatchRequestedProjectId"}, {name = "role", type = "ConversationPatchRoleLabel"}, {name = "permissions", type = "ConversationPatchPermissions"}, {name = "execution_mode", type = "ConversationPatchExecutionMode"}, {name = "effort", type = "ConversationPatchEffort"}, {name = "max_effort", type = "ConversationPatchMaxEffort"}, {name = "harness", type = "ConversationPatchHarnessLabel"}, {name = "context", type = "ConversationPatchContextTokens"}, {name = "draft", type = "ConversationPatchHint"}, {name = "max_output_tokens", type = "ConversationPatchOutputTokens"}]
+fields = [{name = "temperature", type = "ConversationPatchTemperature"}, {name = "project_id", type = "ConversationPatchRequestedProjectId"}, {name = "role", type = "ConversationPatchRoleLabel"}, {name = "permissions", type = "ConversationPatchPermissions"}, {name = "execution_mode", type = "ConversationPatchExecutionMode"}, {name = "effort", type = "ConversationPatchEffort"}, {name = "max_effort", type = "ConversationPatchMaxEffort"}, {name = "harness", type = "ConversationPatchHarnessLabel"}, {name = "context", type = "ConversationPatchContextTokens"}, {name = "draft", type = "ConversationPatchHint"}, {name = "max_output_tokens", type = "ConversationPatchOutputTokens"}]
 
 [[type]]
 name = "ConversationSettingsUpdate"

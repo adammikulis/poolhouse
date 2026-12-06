@@ -211,3 +211,18 @@ fn a_sibling_of_the_session_that_claimed_the_branch_is_independent_of_it() {
     let found = accepts_for(&mut n, &lander, "feat", &tip, "");
     assert_eq!((reviewers(&found), found["creators"].clone()), (vec![reviewer], json!([worker])), "the creator's own parent and sibling are not below it");
 }
+
+
+#[test]
+fn provisional_relationships_never_issue_or_replay_independent_review_standing() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let (inferred, token) = session(&mut n, "demo", "inferred");
+    let (_, reader) = session(&mut n, "demo", "reader");
+    n.host("demo").unwrap().names.set_provisional(&inferred, true).unwrap();
+    let tip = sha(7);
+    assert_eq!(code(&review(&mut n, &token, "feat", &tip, "accept")), "denied");
+    let body = json!({"ev":"review","branch":"feat","sha":tip,"verdict":"accept", "standing":{"name":inferred,"model":"","model_state":"unknown"}});
+    n.host("demo").unwrap().board.append(Kind::Landing, &inferred, body, "").unwrap();
+    assert!(reviewers(&accepts(&mut n, &reader, &tip)).is_empty(), "a stale or fabricated row cannot grant inferred independence");
+}

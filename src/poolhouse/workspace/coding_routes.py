@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 import time
-from pathlib import Path
 from contextlib import suppress
+from pathlib import Path
 
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
@@ -51,6 +51,20 @@ def current_catalogue(request) -> dict:
     return {**result, "selected_project": {"id": project.id, "title": project.name} if project else None}
 
 
+def project(request, cid, project_id, revision) -> Path:
+    """Resolve the conversation's registered project for this signed-in window."""
+    context = setup_context.bind(request)
+    conversation = request.ui.conversations.get(cid)
+    if conversation is None or request.ui.projects is None or not conversation.settings.get("project_id"):
+        raise ValueError("Choose a registered project for this coding session")
+    if conversation.settings["project_id"] != project_id or conversation.policy_revision != revision:
+        raise ValueError("The coding conversation changed. Choose the project again.")
+    selected = request.ui.projects.resolve_coding_project(project_id, current=context.current)
+    if context.current() is not True:
+        raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
+    return Path(selected.root)
+
+
 def route(request) -> bool:
     prefix = "/ui/coding/"
     if not request.path.startswith("/ui/coding/"):
@@ -88,9 +102,10 @@ def route(request) -> bool:
                     raise ValueError("cancel takes no fields")
                 request.send(200, manager.cancel(path[0]))
             else:
-                if set(body) != {"message"}:
-                    raise ValueError("a coding turn takes only a message")
-                request.send(202, manager.start(path[0], body["message"]).view())
+                if "message" not in body or set(body) - {"message", "preview"} or type(body.get("preview", False)) is not bool:
+                    raise ValueError("a coding turn takes a message and optional preview choice")
+                request.send(202, manager.start(path[0], body["message"], lambda ident, revision: project(request, path[0], ident, revision),
+                                               preview=body.get("preview", False)).view())
         else:
             request.send(404, {"error": "no such Coding route"})
     except PermissionError as error:
@@ -142,7 +157,8 @@ def _events(request, manager, cid) -> None:
 
 
 def _preview(request, manager, cid) -> None:
-    """Resolve the run's own checkout on the server; never accept a browser path."""
+    """The page of the conversation's selected project, which the owner's coding turn edits in place. The folder is resolved on the server from the
+    conversation; the browser names none and only chooses among the folders found under it."""
     conversation = manager.store.get(cid)
     if conversation is None:
         raise ValueError("no such conversation")
@@ -155,13 +171,9 @@ def _preview(request, manager, cid) -> None:
     selected = registry.get(identifier)
     stamp = Path(selected.root).stat()
     project = registry.resolve_coding_project(identifier, current=context.current)
-    turn = manager.turns.get(cid)
-    root = (turn.preview_root if turn and turn.state in ("starting", "running", "cancelling")
-            and turn.preview_root and Path(turn.preview_root).is_dir() else project.root)
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
-    expected = turn.preview_identity if turn and root == turn.preview_root else (stamp.st_dev, stamp.st_ino)
-    result = snapshot(Path(root), expected, output=request.asked("output", "root"))
+    result = snapshot(Path(project.root), (stamp.st_dev, stamp.st_ino), output=request.asked("output", "root"))
     if context.current() is not True:
         raise PermissionError("Coding session access changed. Reopen this Poolhouse window.")
     request.send(200, result, {"Cache-Control": "no-store"})

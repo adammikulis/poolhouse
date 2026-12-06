@@ -1,4 +1,4 @@
-﻿"""Preview data is confined to the chosen workspace, and reflects live edits."""
+"""Preview data is confined to the chosen workspace, and reflects live edits."""
 import base64
 import os
 
@@ -36,7 +36,7 @@ def test_symlink_outside_workspace_never_returns_its_bytes(tmp_path):
     secret = tmp_path / 'secret.js'
     secret.write_text('private bytes', encoding='utf-8')
     try:
-        os.symlink(secret, root / 'public.js')
+        (root / 'public.js').symlink_to(secret)
     except OSError:
         pytest.skip('this account cannot create symlinks')
     assert snapshot(root)['assets'] == []
@@ -68,7 +68,7 @@ def test_referenced_junction_never_reads_outside_workspace(tmp_path):
         assert result['assets'] == []
         assert result['folders'] == ['root']
     finally:
-        os.rmdir(root / 'assets')
+        (root / 'assets').rmdir()
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='native Windows directory handle')

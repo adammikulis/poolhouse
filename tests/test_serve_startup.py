@@ -282,3 +282,15 @@ def test_parser_digest_is_code_owned_and_independent_of_install_prefix(monkeypat
     assert startup.parser_identity() == before
     monkeypatch.setattr(original, '__defaults__', ('changed',))
     assert startup.parser_identity() != before
+def test_windows_native_receipt_does_not_use_unavailable_unix_open_flags(tmp_path):
+    import os
+
+    import pytest
+
+    from poolhouse.serve import startup
+
+    if os.name != 'nt':
+        pytest.skip('Windows native behavior')
+    executable = tmp_path / 'server.exe'
+    executable.write_bytes(b'MZ\x00\x00')
+    assert startup._native(executable) is False

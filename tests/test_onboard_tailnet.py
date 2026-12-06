@@ -1,11 +1,16 @@
 """Tailscale detection through a real executable on PATH, and how a member is reached
 over a tailnet. No Tailscale is needed: the executable is a script that prints canned output."""
 
+import contextlib
+import errno
 import hashlib
 import json
+import os
+import signal
 import socket
 import ssl
 import stat
+import sys
 import threading
 
 import pytest
@@ -24,10 +29,10 @@ def status(**more):
     doc = {"BackendState": "Running", "AuthURL": "https://login.tailscale.com/a/SECRETURL",
            "TailscaleIPs": [ME, "fd7a:115c:a1e0::1"],
            "Self": {"HostName": "laptop", "TailscaleIPs": [ME], "PrivateKey": "privkey:SECRET"},
-           "Member": {"nodekey:SECRET": {"HostName": "kitchen-pi",
-                                       "DNSName": "kitchen-pi.tail1.ts.net.",
-                                       "TailscaleIPs": [MEMBER, "fd7a:115c:a1e0::7"], "Online": True,
-                                       "Key": "SECRETKEY"},
+           "Peer": {"nodekey:SECRET": {"HostName": "kitchen-pi",
+                                     "DNSName": "kitchen-pi.tail1.ts.net.",
+                                     "TailscaleIPs": [MEMBER, "fd7a:115c:a1e0::7"], "Online": True,
+                                     "Key": "SECRETKEY"},
                     "nodekey:2": {"HostName": "attic", "DNSName": "attic.tail1.ts.net.",
                                   "TailscaleIPs": ["100.100.5.8"], "Online": False}}}
     doc.update(more)
@@ -104,8 +109,8 @@ def test_malformed_output_is_down(fake, raw):
 
 def test_a_public_address_is_dropped(fake):
     doc = status()
-    doc["Member"]["nodekey:SECRET"]["TailscaleIPs"] = ["8.8.8.8", MEMBER, "2606:4700::1111"]
-    doc["Member"]["nodekey:2"]["TailscaleIPs"] = ["1.1.1.1"]
+    doc["Peer"]["nodekey:SECRET"]["TailscaleIPs"] = ["8.8.8.8", MEMBER, "2606:4700::1111"]
+    doc["Peer"]["nodekey:2"]["TailscaleIPs"] = ["1.1.1.1"]
     fake.say(doc)
     net = tailnet.detect()
     assert [p.addresses for p in net.members] == [(MEMBER,)]
@@ -119,8 +124,8 @@ def test_a_public_self_address_means_down(fake):
 
 def test_hostile_names_are_neutralised(fake):
     doc = status()
-    doc["Member"]["nodekey:SECRET"]["HostName"] = "pi\x1b[31m\nrm -rf /;$(reboot)`id`‮"
-    doc["Member"]["nodekey:SECRET"]["DNSName"] = "a b;rm.ts.net."
+    doc["Peer"]["nodekey:SECRET"]["HostName"] = "pi\x1b[31m\nrm -rf /;$(reboot)`id`‮"
+    doc["Peer"]["nodekey:SECRET"]["DNSName"] = "a b;rm.ts.net."
     fake.say(doc)
     member = tailnet.detect().members[0]
     assert all(ch.isalnum() or ch in "._- " for ch in member.name)
@@ -139,11 +144,62 @@ def test_a_slow_client_times_out(fake):
     assert not net.up and net.state == "unavailable"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptor polling")
+def test_detection_with_high_numbered_output_fd(fake):
+    fake.say(status())
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = 1120  # Leave room for the pipe and selector after opening descriptor 1100.
+    if hard != resource.RLIM_INFINITY and hard < needed:
+        pytest.skip("hard file descriptor limit cannot accommodate a descriptor above 1100")
+    held = []
+    raised = soft != resource.RLIM_INFINITY and soft < needed
+    try:
+        if raised:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+        try:
+            while not held or held[-1] < 1100:
+                held.append(os.open(os.devnull, os.O_RDONLY))
+        except OSError as exc:
+            if exc.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            pytest.skip(f"cannot allocate high-numbered descriptor: {exc}")
+        assert tailnet.detect().up
+    finally:
+        for fd in held:
+            os.close(fd)
+        if raised:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX detached descendants")
+def test_detached_writer_does_not_keep_a_reader_thread(tmp_path):
+    script = tmp_path / "tailscale"
+    pidfile = tmp_path / "child.pid"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True)\n"
+        f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
+        "time.sleep(30)\n"
+    )
+    script.chmod(0o700)
+    try:
+        assert tailnet.detect(cli=str(script), timeout_s=1).state == "unavailable"
+        assert pidfile.exists()
+        assert not any(t.name == "tailscale-status" for t in threading.enumerate())
+    finally:
+        if pidfile.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
+
 def test_many_members_and_addresses_are_bounded(fake):
     doc = status()
-    doc["Member"] = {f"k{i}": {"HostName": f"h{i}", "Online": True,
-                             "TailscaleIPs": [f"100.65.{i // 250}.{i % 250 + 1}"]
-                             + [f"100.66.0.{j}" for j in range(1, 12)]}
+    doc["Peer"] = {f"k{i}": {"HostName": f"h{i}", "Online": True,
+                           "TailscaleIPs": [f"100.65.{i // 250}.{i % 250 + 1}"]
+                           + [f"100.66.0.{j}" for j in range(1, 12)]}
                    for i in range(600)}
     fake.say(doc)
     net = tailnet.detect()
