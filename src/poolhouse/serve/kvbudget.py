@@ -3,7 +3,8 @@
 Three parts, each read from the header and not assumed: the K/V cache of the layers that
 hold one (which layers is the layer pattern in the metadata), the sparse-attention indexer's
 cache when the header names an indexer, and the fixed recurrent (Gated DeltaNet) state each
-sequence keeps in the other layers.
+sequence keeps in the other layers. The arithmetic is `preflight`'s, which every fit check
+uses; this only lays it out per token for the plan listing.
 """
 
 from __future__ import annotations
@@ -13,8 +14,9 @@ from dataclasses import dataclass
 
 from poolhouse.serve.preflight import (
     _CACHE_BYTES,
+    _indexer_values,
     _per_layer,
-    _recurrent_layers,
+    kv_holding_layers,
     recurrent_state_bytes,
 )
 
@@ -27,9 +29,8 @@ CACHE_TYPES = ("f16", "q8_0", "q4_0")
 class KvRow:
     """The caches at one pair of cache types.
 
-    ``indexer`` is what llama.cpp allocates for the sparse-attention indexer (the same size
-    as the K/V cache; measured, docs/architectures/qwen4exp.md) and ``indexer_floor`` the
-    smallest cache its metadata could imply: one shared key head of ``indexer.key_length``.
+    ``indexer_per_token`` is what llama.cpp allocates for the sparse-attention indexer on the
+    same layers: one key head of ``indexer.key_length`` (and its pooled row), no V.
     """
 
     cache_k: str
@@ -40,7 +41,6 @@ class KvRow:
     value_dim: int
     kv_per_token: int
     indexer_per_token: int
-    indexer_floor_per_token: int
     recurrent_per_seq: int
 
     @property
@@ -53,17 +53,12 @@ class KvRow:
 
 
 def kv_layers(meta: Mapping[str, object]) -> list[bool]:
-    """Which layers hold a K/V cache: those with a nonzero entry in ``attention.compress_ratios``
-    when the header has one, else the ones the layer pattern (``full_attention_interval`` or
-    ``attention.recurrent_layers``) does not make recurrent."""
+    """Which layers keep a K/V cache in the model's own context: the ones the layer pattern
+    (``full_attention_interval`` or ``attention.recurrent_layers``) does not make recurrent,
+    less the shared-cache layers and the prediction block (`preflight.kv_holding_layers`)."""
     arch = str(meta.get("general.architecture") or "")
     count = int(meta.get(f"{arch}.block_count") or 0)  # type: ignore[call-overload]
-    ratios = meta.get(f"{arch}.attention.compress_ratios")
-    if isinstance(ratios, list) and len(ratios) == count and any(ratios):
-        return [bool(r) for r in ratios]
-    shared = int(meta.get(f"{arch}.attention.shared_kv_layers") or 0)  # type: ignore[call-overload]
-    pattern = _recurrent_layers(lambda suffix: meta.get(f"{arch}.{suffix}"), count)
-    return [not pattern[n] and n < count - shared for n in range(count)]
+    return kv_holding_layers(lambda suffix: meta.get(f"{arch}.{suffix}"), count)
 
 
 def kv_row(meta: Mapping[str, object], cache_k: str, cache_v: str) -> KvRow:
@@ -77,10 +72,9 @@ def kv_row(meta: Mapping[str, object], cache_k: str, cache_v: str) -> KvRow:
                        or meta.get(f"{arch}.attention.key_length") or 0, count)
     bytes_k, bytes_v = _CACHE_BYTES.get(cache_k, 2.0), _CACHE_BYTES.get(cache_v, 2.0)
     kv = sum(heads[n] * (key[n] * bytes_k + value[n] * bytes_v) for n in range(count) if holding[n])
-    indexed = meta.get(f"{arch}.attention.indexer.key_length")
-    floor = sum(float(indexed) * bytes_k for n in range(count) if holding[n]) if indexed else 0.0  # type: ignore[arg-type]
     used = [n for n in range(count) if holding[n]]
+    indexer = _indexer_values(lambda suffix: meta.get(f"{arch}.{suffix}"), arch) * bytes_k * len(used)
     first = used[0] if used else 0
     return KvRow(cache_k, cache_v, len(used), int(heads[first]) if count else 0,
                  int(key[first]) if count else 0, int(value[first]) if count else 0,
-                 int(kv), int(kv) if indexed else 0, int(floor), recurrent_state_bytes(dict(meta)))
+                 int(kv), int(indexer), recurrent_state_bytes(dict(meta)))

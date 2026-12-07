@@ -3,6 +3,7 @@ shape and size, without reading a byte of tensor data or starting a server."""
 
 from __future__ import annotations
 
+import functools
 import re
 import struct
 from collections.abc import Iterable
@@ -13,7 +14,7 @@ from poolhouse.hub import pretty_name
 from poolhouse.hub.modelfile import scan_gguf
 from poolhouse.units import human_bytes
 
-__all__ = ["Tensor", "render_tensors", "resident_bytes", "shard_names", "shard_paths", "table_bytes",
+__all__ = ["MTP_SPEC_TYPE", "Tensor", "embeds_head", "render_tensors", "resident_bytes", "shard_names", "shard_paths", "table_bytes",
            "tensors_by_shard", "tensors_of", "totals_by_role", "totals_by_type"]
 
 # ggml's own block quantisation, as (name, values per block, bytes per block). Straight out
@@ -223,3 +224,24 @@ def render_tensors(model: str | Path, *, top: int = 12) -> str:
     for name, count, size in totals_by_role(found):
         lines.append(f"  {human_bytes(size):>8}  {name:<10} {count:>5} tensors")
     return "\n".join(lines)
+
+
+MTP_SPEC_TYPE = "draft-mtp"
+"""The ``--spec-type`` of multi-token prediction (`serve.mtp.KIND`)."""
+
+
+@functools.lru_cache(maxsize=64)
+def _embeds(path: str, mtime_ns: int, size: int) -> bool:
+    try:
+        return any(".nextn." in t.name for t in tensors_of(path))
+    except (OSError, ValueError):
+        return False
+
+
+def embeds_head(model: Path) -> bool:
+    """Whether the weights carry their own prediction layer (``blk.N.nextn.*`` tensors)."""
+    try:
+        info = model.stat()
+    except OSError:
+        return False
+    return _embeds(str(model), info.st_mtime_ns, info.st_size)
