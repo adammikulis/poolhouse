@@ -17,7 +17,7 @@ from poolhouse import cards, cards_keep, cards_ledger, daily_checks
 from poolhouse.schedule import checks, local_compute, steps
 
 DAY = local_compute.DAY_S
-INSTALLED = [types.SimpleNamespace(path=Path("/models/Qwen3.8-Flash-Next-UD-IQ2_XS.gguf"))]
+INSTALLED = [types.SimpleNamespace(path=Path("/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf"))]
 
 
 def used(root: Path, at: float, *, models=lambda: INSTALLED, runner=lambda: True, told: list | None = None):
@@ -53,7 +53,7 @@ def test_a_job_that_ended_in_the_last_day_is_ok_and_one_that_ended_before_it_is_
     assert "the runner is not running" in used(root, at, runner=lambda: False)[1]
 
 
-def test_cards_ready_and_never_run_fail_but_not_where_the_card_model_is_not_installed(root):
+def test_cards_ready_and_never_run_fail_but_not_where_the_job_model_is_not_installed(root):
     card(root, "junk-card")
     release(root)
     assert used(root, time.time())[0] == "failed"

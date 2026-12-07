@@ -12,7 +12,7 @@ Rules.
 3. `import poolhouse` still gives a callable `poolhouse.board` (`ph.board(...)`); `_CallableBoard.__call__` can no longer read `connect` as a
    module global: read it through the module.
 4. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 5. Then find code that reads a submodule as an attribute without importing it (run `git grep -n -E 'board[.](approval|autoapprove|client|credentials|grants|person|person_key|place|presence|public|session|tasks|taskspec|terminal)([^_a-z]|$)' -- src tests`
    and check that each file imports what it reads). If a file you may not change relies on it, say which in your report.
 6. Change only src/poolhouse/board/__init__.py and the new test.
@@ -28,5 +28,5 @@ HANDOFF.md stays, other jobs of it remain. Landing deletes this job's file; add 
 read = ["src/poolhouse/serve/__init__.py:70-150", "src/poolhouse/board/__init__.py", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
 write = ["src/poolhouse/board/__init__.py", "tests/test_board_package.py"]
 creates = ["tests/test_board_package.py"]
-check = "scripts/test all tests/test_board_package.py tests/test_lazy_exports.py tests/test_card_rules.py::test_board_package_names_resolve_and_poolhouse_board_is_callable tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had tests/test_board_first_command.py"
+check = "scripts/test all tests/test_board_package.py tests/test_lazy_exports.py tests/test_rules_of_jobs.py::test_board_package_names_resolve_and_poolhouse_board_is_callable tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had tests/test_board_first_command.py"
 memory = false

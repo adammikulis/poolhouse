@@ -47,10 +47,10 @@ LOW = 2
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
-CARD_MODEL = "Qwen4-35B-A3B"
+JOB_MODEL = "Qwen4-35B-A3B"
 """The model cards are written for: any quant of it a server holds."""
-CARD_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
-"""What the runner asks the broker for when no server of `CARD_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
+JOB_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
+"""What the runner asks the broker for when no server of `JOB_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
 the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
 HOLD_IDLE_S = 15 * 60.0
 """How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
@@ -93,14 +93,14 @@ def _served_file() -> Path:
 
 
 def serve() -> str:
-    """Ask this device's broker for a server of the card model in the owner's shape (`CARD_SERVE`, whatever quant or window of it was seen up),
+    """Ask this device's broker for a server of the job model in the owner's shape (`JOB_SERVE`, whatever quant or window of it was seen up),
     held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
     memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
     (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
-    it; with the card model not installed, one sentence saying so, and nothing is downloaded or asked."""
-    shape = CARD_SERVE
+    it; with the job model not installed, one sentence saying so, and nothing is downloaded or asked."""
+    shape = JOB_SERVE
     if not hub.located(str(shape["model"])):
-        return f"the card model is not installed: {shape['model']}"
+        return f"the job model is not installed: {shape['model']}"
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
                           reason="the card runner: a card is ready and nobody else asks for the device")
     made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,
