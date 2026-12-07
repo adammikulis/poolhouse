@@ -88,8 +88,10 @@ def tested(count, word, status):
 
 
 def circle():
-    for _ in range(30):
-        result("read", "the same lines", None, filePath="src/feature.py")
+    """The same call 30 times; from the second on, its result carries the note the run's own plugin adds to a result it has shown before."""
+    note = json.loads(plugin.split("const repeatNote = ", 1)[1].split(";\n", 1)[0])
+    for number in range(30):
+        result("read", "the same lines" + (chr(10) + note.replace("{{times}}", str(number + 1)) if number else ""), None, filePath="src/feature.py")
 
 
 def many_steps():

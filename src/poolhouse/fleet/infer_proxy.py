@@ -11,6 +11,7 @@ from typing import Any
 
 from poolhouse import gate, serverkeys
 from poolhouse.http import _open
+from poolhouse.media import inline
 
 from . import member_view
 
@@ -60,13 +61,21 @@ class InferProxy:
         if port is None:
             self._send(503, {"error": "no model server is running on this machine"})
             return True
-        if self.command not in ("GET", "HEAD") and self._requester():
-            if len(self.headers.get_all("Content-Type") or ()) > 1:
+        kind = self.headers.get("Content-Type", "")   # the one the body is read by is the one the server is sent
+        if self.command not in ("GET", "HEAD"):
+            if self._requester() and len(self.headers.get_all("Content-Type") or ()) > 1:
                 self._send(400, {"error": "name one Content-Type"})
                 return True
             try:
-                body = member_view.call_body(parsed.path, self.headers.get("Content-Type", ""), body or b"")
-            except ValueError as exc:
+                if self._requester():   # another device's call: each public link is fetched into it first
+                    body = member_view.call_body(parsed.path, kind, body or b"")
+                if body:   # every body, the owner's too, is one JSON document whose media is its own bytes (`media.inline`)
+                    body = inline.relayed(body, parsed.path, kind)
+                    kind = inline.forwarded_type(parsed.path, kind)
+            except inline.Busy as exc:
+                self._send(429, {"error": str(exc)}, headers={"Retry-After": "2"})
+                return True
+            except ValueError as exc:   # `inline.Refused` is one
                 self._send(400, {"error": str(exc)})
                 return True
 
@@ -75,10 +84,12 @@ class InferProxy:
         if leased := serverkeys.for_url(upstream.full_url):
             upstream.add_header("Authorization", f"Bearer {leased}")
         for name, value in self.headers.items():
-            if name.lower() in ("authorization", "host", "content-length",
+            if name.lower() in ("authorization", "host", "content-length", "content-type",
                                 "connection", "x-poolhouse-ui", "accept-encoding", "transfer-encoding", "content-encoding"):
                 continue
             upstream.add_header(name, value)
+        if kind:
+            upstream.add_header("Content-Type", kind)
         if body:
             upstream.add_header("Content-Length", str(len(body)))
 

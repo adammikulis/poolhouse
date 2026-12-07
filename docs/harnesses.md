@@ -499,7 +499,8 @@ reviewer.
 - **How a pass ends.** No count of steps or time ends a work pass, a review or a fix; `--max-turns` bounds the work and its fixes only when the lead
   names it.
   A pass is ended on evidence: it showed no progress (below), or it went in circles (one tool call came back 8 times, told the same but for a
-  command's timings, with nothing new asked or told between, `agent_task_resume.REPEATS`). Its session is then asked, once, for its verdict (a review
+  command's timings and the plugin's note that it came back before, `opencode.REPEAT_NOTE`, which counts its repeats, with nothing new asked or told
+  between, `agent_task_resume.REPEATS`). Its session is then asked, once, for its verdict (a review
   that gave none) or for where it is (work and fixes), and what it had changed is kept. Every later review is told that the pass was ended, why, and
   what the agent said, and to take the task as unfinished unless the files show it done. With no self-check to judge the answer, such a work pass
   still fails and says where it is.
