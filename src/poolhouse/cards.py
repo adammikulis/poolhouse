@@ -146,7 +146,7 @@ def compacts_at(window: int) -> int:
 
 def most(window: int) -> int:
     """The most tokens a card may be estimated at for a slot of ``window`` tokens: half of where it is compacted, so an estimate that is wrong by
-    double still ends before a compaction. It follows the window the card model is served in (`cards_keep.window`), not a number of its own."""
+    double still ends before a compaction. It follows the window the job model is served in (`cards_keep.window`), not a number of its own."""
     return compacts_at(window) // 2
 
 
@@ -370,7 +370,7 @@ def problems(root: Path) -> dict[str, list[str]]:
         else:
             if budget.total > (cap := most(cards_keep.window())):
                 wrong.append(f"too large for one session, split it: {budget.said()}; the most is {cap:,}, half of where the harness compacts "
-                             f"the {cards_keep.window():,} tokens the card model is served in")
+                             f"the {cards_keep.window():,} tokens the job model is served in")
         if wrong:
             found[card.id] = wrong
     return found

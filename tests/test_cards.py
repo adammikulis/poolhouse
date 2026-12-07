@@ -113,13 +113,13 @@ def test_a_card_is_sized_from_what_it_reads_and_the_most_follows_the_window_the_
 
 
 def test_the_card_model_is_sized_by_its_real_served_window_else_by_the_one_the_runner_asks_for(monkeypatch):
-    served = {8080: {"model": f"{cards_keep.CARD_MODEL}-UD-Q6_K_XL.gguf", "context": 524_288, "parallel": 2},
+    served = {8080: {"model": f"{cards_keep.JOB_MODEL}-UD-Q6_K_XL.gguf", "context": 524_288, "parallel": 2},
               8081: {"model": "Other-8B.gguf", "context": 4_000_000, "parallel": 1}}
     monkeypatch.setattr(cards_keep, "recorded_servers", lambda: served)
     monkeypatch.setattr(cards_keep.admission, "live", lambda _entry: True)
     assert cards_keep.window() == 262_144, "a slot of the live server of the card model, never another model's"
     monkeypatch.setattr(cards_keep.admission, "live", lambda _entry: False)
-    assert cards_keep.window() == cards_keep.CARD_SERVE["context"] // cards_keep.CARD_SERVE["parallel"] == 1_048_576
+    assert cards_keep.window() == cards_keep.JOB_SERVE["context"] // cards_keep.JOB_SERVE["parallel"] == 1_048_576
 
 
 def test_a_card_that_waits_for_itself_is_refused(root):

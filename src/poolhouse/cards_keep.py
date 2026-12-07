@@ -56,15 +56,17 @@ JOB_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "paralle
 the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
 
 
-def window() -> int:
-    """The tokens one slot of the card model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
-    the window the runner asks the broker for (`CARD_SERVE`). A card is sized, and a run judged, by this and never by a number of its own."""
-    held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
-            if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), CARD_MODEL) and admission.live(entry)]
-    return max(held, default=0) or int(CARD_SERVE["context"]) // max(1, int(CARD_SERVE["parallel"]))
 HOLD_IDLE_S = 15 * 60.0
 """How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
 NOTICE_KIND = "task"
+
+
+def window() -> int:
+    """The tokens one slot of the job model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
+    the window the runner asks the broker for (`JOB_SERVE`). A job is sized, and a run judged, by this and never by a number of its own."""
+    held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
+            if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), JOB_MODEL) and admission.live(entry)]
+    return max(held, default=0) or int(JOB_SERVE["context"]) // max(1, int(JOB_SERVE["parallel"]))
 
 
 def code() -> str:
