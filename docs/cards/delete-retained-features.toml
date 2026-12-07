@@ -13,7 +13,7 @@ Rules.
    there and in contracts/node/domain-evidence/models.json that mention retained-features.json or whole_inventory (keep what else a sentence says),
    and the path from its entry in contracts/glossary-allowlist.toml.
 4. Change no other pin or hash and no other file. Check each edited JSON file with `python3 -m json.tool FILE`
-   (tests/test_card_rules.py does that for four of them).
+   (tests/test_rules_of_jobs.py does that for four of them).
 5. Leave docs/notes/native-macos-preserved-backend-admission.md and docs/notes/native-macos-preserved-rust-limits.md as they are: they are notes
    of what was true when written. HANDOFF.md names the file in this card's row only.
 
@@ -64,6 +64,6 @@ write = [
   "contracts/node/operation-mapping.json",
   "contracts/glossary-allowlist.toml",
 ]
-check = "test ! -e contracts/node/retained-features.json && scripts/test all tests/test_retained_features_gone.py tests/test_node_contract.py tests/test_glossary.py tests/test_card_rules.py::test_the_contract_files_a_job_edits_are_json"
+check = "test ! -e contracts/node/retained-features.json && scripts/test all tests/test_retained_features_gone.py tests/test_node_contract.py tests/test_glossary.py tests/test_rules_of_jobs.py::test_the_contract_files_a_job_edits_are_json"
 closes = true
 memory = false
