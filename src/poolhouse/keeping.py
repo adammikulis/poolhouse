@@ -43,7 +43,7 @@ def _env() -> dict[str, str]:
 
 def network(folder: str, *words: str, options: tuple[str, ...] = ()) -> tuple[int, str]:
     """``git`` ``words`` in ``folder`` as this account runs git, asked nothing, with no hook of the repository and no program a configuration
-    names for these (``options`` are more `-c` pairs); its exit status and what it printed."""
+    names for these (``options`` are more `-c` settings); its exit status and what it printed."""
     argv = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *options, "-C", folder, *words]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=PUSH_S, check=False, stdin=subprocess.DEVNULL, env=_env())
