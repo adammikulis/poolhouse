@@ -59,14 +59,14 @@ def service_authority(tmp_path, monkeypatch):
     return rows, server_nodes
 
 
-def serve(tmp_path, ident, authority, *, name="d", host="127.0.0.1"):
+def serve(tmp_path, ident, authority, *, name="d", host="127.0.0.1", **daemon):
     root = tmp_path / name
     (root / "files").mkdir(parents=True)
     runner = JobRunner(root)
     owner = load_or_create_token(root)
     pool = Pool(root / "node")
     handler = make_handler(Daemon(runner, root / "files", owner, name=name, members=pool,
-                                 service_identity=lambda: ident))
+                                 service_identity=lambda: ident, **daemon))
     httpd = LimitedServer((host, 0), handler, tls=tls.member_context(ident, pool))
     rows, nodes = authority
     device = str(len(rows) + 1) * 64

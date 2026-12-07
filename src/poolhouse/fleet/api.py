@@ -40,6 +40,7 @@ from . import (
     commands,
     device_auth,
     member_view,
+    member_watch,
     projects as project_routes,
     studio_device_routes,
     studio_library,
@@ -563,9 +564,10 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 self._send(200, as_json(heard))
                 return
 
-        def _submit(self, name, argv, files=()):
+        def _submit(self, name, argv, files=(), details=""):
             """Queue ``argv`` as the sender's job and answer it: in the owner's files for the owner, and for another device in its own folder
-            inside the box (`isolation.member_jobs`), the ``files`` it shipped (flag, filename, text) written into the job's output."""
+            inside the box (`isolation.member_jobs`), the ``files`` it shipped (flag, filename, text) written into the job's output.
+            ``details`` is the text the sender sent with it, which `member_watch` reads when another device sent the work."""
             member = self._requester()
             mine, confine, job_id = member_view.home(files_root, member), None, None
             folder, placed = str(mine), []
@@ -580,6 +582,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 confine = lambda made: member_jobs.confine(mine, made, shared=shared, hidden=hidden)  # noqa: E731
                 job_id, folder, placed = member_view.new_job(files_root, member, files)
             job = runner.submit(name, command([*argv, *placed]), folder, by=submitter(self), confine=confine, job_id=job_id)
+            member_watch.sent(self, roster, runner, job, details)
             self._send(201, job.public())
 
         def _post_jobs(self, body, parsed):
@@ -606,7 +609,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                         # Another device's benchmark is its job: boxed, in its own folder, with a measuring store of its own.
                         bench.admit(asked)
                         self._submit(asked.name, ["python", "-m", "poolhouse.bench", *asked.argv],
-                                     [(flag, SHIPPED[flag], text) for flag, text in asked.files.items()])
+                                     [(flag, SHIPPED[flag], text) for flag, text in asked.files.items()],
+                                     details=body.decode("utf-8", "replace"))
                         return
                     job = bench.submit(asked)
                 except Refused as e:
