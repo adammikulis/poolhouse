@@ -1,11 +1,11 @@
 {
  "surfaces": 943,
  "by_status": {
-  "covered": 617,
+  "covered": 616,
   "partial": 177,
   "uncovered": 51,
   "n/a": 98,
-  "unmapped": 0
+  "unmapped": 1
  },
  "by_kind": {
   "chat-tool": {
@@ -86,11 +86,11 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 124,
+   "covered": 123,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
-   "unmapped": 0
+   "unmapped": 1
   },
   "slash-command": {
    "covered": 10,
@@ -8593,13 +8593,9 @@
    "source": "fleet/html_preview.py:handle_starttag",
    "trust": "network member or local browser",
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
-   "status": "covered",
-   "tests": [
-    "tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
-    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
-    "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"
-   ],
-   "note": "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"
+   "status": "unmapped",
+   "tests": [],
+   "note": ""
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",

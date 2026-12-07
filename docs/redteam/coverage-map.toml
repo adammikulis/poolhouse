@@ -1908,11 +1908,3 @@ match = ["route:fleet/setup_routes.py:/ui/setup/suggest", "route:fleet/setup_rou
 status = "partial"
 tests = ["tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_the_api_is_unreachable_without_the_ui_header", "tests/test_fleet_ui.py::TestFirstRunIsNotUpForGrabs::test_setup_is_refused_from_another_machine"]
 note = "The shared UI-header boundary and prejoin discovery boundary are attacked; individual preference, suggestion and member routes lack a complete hostile-request matrix."
-
-[[group]]
-match = ["route:fleet/html_preview.py:handle_starttag"]
-status = "covered"
-tests = ["tests/test_html_preview.py::test_stylesheet_references_its_own_relative_assets",
-         "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
-         "tests/test_html_preview.py::test_referenced_junction_never_reads_outside_workspace"]
-note = "the parser only collects the references of a page to files of its own workspace; a reference through a link or junction outside it returns no bytes"
