@@ -15,7 +15,6 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{Error, Result};
 use crate::fold::Entry;
-use crate::grants::Scope;
 use crate::fsutil::{hex, private_dir, sha256_hex, unhex, write_atomic};
 use crate::node::Node;
 use crate::row::{is_line, Kind};
@@ -207,17 +206,14 @@ fn get(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Res
     Ok(json!({"data": hex(&bytes[offset.min(end)..end]), "size": bytes.len(), "offset": offset.min(end)}))
 }
 
-/// The session behind ``token`` checked for the grant to delete or restore the file ``handle``.
+/// The session of this board behind ``token`` that deletes or restores the file ``handle``.
 fn permitted(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>, what: &str) -> Result<(crate::node::Access, String)> {
     let access = node.access(token, board, true)?;
     access.of_board(board, what)?;
+    crate::grants::require_lineage(node, &access.holder)?;
     let handle = text(p, "handle")?.to_string();
     if !is_hex(&handle, 12) {
         return Err(Error::Invalid("a file handle is 12 hex characters".into()));
-    }
-    let message = format!("this session may not {what}");
-    if !crate::grants::holds(node, &access.holder, DELETE, &Scope::on(&handle))? {
-        return Err(crate::grants::refused_for(node, token, DELETE, &handle, &message));
     }
     Ok((access, handle))
 }
@@ -227,9 +223,6 @@ fn delete(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     let blobs: BTreeSet<String> = node.view(board)?.iter().filter_map(|e| e.fields.get("file")).filter(|f| f["id"] == handle.as_str()).filter_map(|f| f["blob"].as_str().map(String::from)).collect();
     if blobs.is_empty() {
         return Err(Error::Invalid("no such file".into()));
-    }
-    if !crate::grants::check(node, &access.holder, DELETE, &Scope::on(&handle))? {
-        return Err(crate::grants::refused_for(node, token, DELETE, &handle, "this session may not delete a file"));
     }
     let base = dir(node, board);
     private_dir(&base)?;

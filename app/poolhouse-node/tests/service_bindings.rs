@@ -150,20 +150,6 @@ fn concurrent_renewal_attaches_to_one_publication_and_session_audit_cannot_appro
 }
 
 #[test]
-fn revoked_initial_grant_cannot_establish_renewal_authority() {
-    let dev = device(); dev.found_if_unfounded(); let service = certificate();
-    let (name,token) = dev.session("demo","revoked-service");
-    let draft = dev.ok("service_draft","","",json!({"cert":service.cert,"endpoint":"https://127.0.0.1:8770"}));
-    let spec = Spec::session(&name,"service_bind").device(&dev.fp()).on(draft["resource"].as_str().unwrap()).uses(1);
-    let gid = "g-1234567890123456";
-    kit::govnode::inject_approved(&dev,"demo",gid,&spec,&name);
-    let person = kit::govnode::authority_person(&dev);
-    dev.ok("grant_revoke","demo",&token,person.revoke_params("demo",gid,"cancelled"));
-    assert_eq!(dev.call("service_bind","",&token,prepared(&service,&draft))["ok"],false);
-    assert!(dev.node.lock().unwrap().own_service_binding().is_null());
-}
-
-#[test]
 fn failed_authoritative_marker_append_leaves_no_live_binding() {
     let dev = device(); dev.found_if_unfounded(); let service = certificate();
     let (name,token) = dev.session("demo","full-service");

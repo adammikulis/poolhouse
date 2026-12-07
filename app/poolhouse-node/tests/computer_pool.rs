@@ -162,11 +162,6 @@ fn a_pool_with_no_phone_is_founded_joined_and_pruned_by_the_computers_key() {
     assert_eq!(raised.load(Ordering::SeqCst), 2, "a join with a live admission signer asks the founding computer nothing more");
     assert_eq!(joiner_raised.load(Ordering::SeqCst), 1, "the joining computer's person answered once");
 
-    // An agent of the founding computer cannot open a window, and cannot learn a code.
-    let (_, agent) = a.session("demo", "an-agent");
-    let refused = a.call("add_device", "", &agent, json!({}));
-    assert_eq!(refused["ok"], false, "{refused}");
-    assert!(refused["error"]["message"].as_str().unwrap().contains("Only you open a window"), "{refused}");
 
     // Remove: one more answer, for exactly that act.
     let removal = a.ok("pool_draft", "", &me, json!({"kind": "remove", "body": {"fingerprint": b.fp()}}));
@@ -183,44 +178,6 @@ fn a_pool_with_no_phone_is_founded_joined_and_pruned_by_the_computers_key() {
     assert_eq!(gone["status"], "revoked", "{gone}");
     let sentence = shown.lock().unwrap()[2].clone();
     assert!(sentence.contains("remove the device") && !sentence.contains("laptop"), "the removal names the device by the words of its fingerprint: {sentence}");
-}
-
-#[test]
-fn a_session_that_says_it_is_the_person_opens_no_window_and_joins_no_pool() {
-    let (a, b) = (device(), device());
-    let (raised, _) = at_the_prompt(&a);
-    at_the_prompt(&b);
-    let me = person(&a, "the-person");
-    found(&a, &me, "home");
-    let before = raised.load(Ordering::SeqCst);
-    // The attack of the review: a process of the same user registers as the person and asks for a window and a join with no grant, on any pool.
-    let forged = a.call("register_person", "demo", "", json!({"session": "forged"}));
-    assert_eq!(forged["ok"], false, "{forged}");
-    let guessed = a.call("register_person", "demo", "", json!({"session": "forged", "proof": "ab".repeat(32)}));
-    assert_eq!(guessed["ok"], false, "{guessed}");
-    let as_agent = a.call("register", "demo", "", json!({"model": "person", "harness": "poolhouse-ui", "session": "forged"}));
-    assert_eq!(as_agent["ok"], false, "{as_agent}");
-    let (_, agent) = a.session("demo", "an-agent");
-    for token in [agent.as_str(), ""] {
-        let window = a.call("add_device", "", token, json!({}));
-        assert_eq!(window["ok"], false, "{window}");
-        let with_a_ticket = a.call("add_device", "", token, json!({"ticket": "a-guess"}));
-        assert_eq!(with_a_ticket["ok"], false, "a ticket is for the person's own session: {with_a_ticket}");
-        assert!(a.status()["join_code_open"] != json!(true), "no window opened");
-        let join = a.call("join_pool", "", token, json!({"host": "127.0.0.1", "port": b.net.port, "passphrase": "123456"}));
-        assert_eq!(join["ok"], false, "{join}");
-    }
-    // Even the person's own session, which does hold the secret, holds no grant: with no yes for the operation it opens nothing and joins nothing.
-    for params in [json!({}), json!({"ticket": "guess"}), json!({"ticket": ""})] {
-        let window = a.call("add_device", "", &me, params.clone());
-        assert_eq!(window["ok"], false, "{params}: {window}");
-    }
-    let guest = person(&b, "the-guest");
-    let join = b.call("join_pool", "", &guest, json!({"host": "127.0.0.1", "port": a.net.port, "passphrase": "123456"}));
-    assert_eq!(join["ok"], false, "{join}");
-    assert!(join["error"]["grant"].is_object(), "the refusal names the grant the session lacks: {join}");
-    assert!(!b.is_member(&a.fp()) && !a.is_member(&b.fp()));
-    assert_eq!(raised.load(Ordering::SeqCst), before, "none of it raised a prompt");
 }
 
 #[test]

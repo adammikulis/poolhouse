@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import re
 import time
@@ -19,13 +20,9 @@ from pathlib import Path
 from poolhouse import home
 
 __all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "exists", "expanded", "find_hit", "glob_hit",
-           "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
+           "holds_home_dir", "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
 
-HOME_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".azure", ".password-store", ".docker", ".config/gh", ".config/gcloud",
-             ".config/op", ".config/doctl", ".config/netlify", ".config/huggingface", ".terraform.d", ".vault", ".fly", ".vercel", ".huggingface",
-             ".cache/huggingface/token", ".codex/auth.json", ".m2/settings.xml", ".local/share/keyrings", "Library/Keychains", "Library/Cookies",
-             "Library/Safari", "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox", ".mozilla",
-             ".config/google-chrome", ".config/chromium", ".config/BraveSoftware")
+HOME_DIRS = tuple(json.loads((Path(__file__).resolve().parent / "data" / "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
 NAMES = frozenset({
     ".env", ".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".my.cnf", ".git-credentials", ".htpasswd", ".vault-token",
@@ -247,6 +244,33 @@ def beyond(path: Path | str, roots: Sequence[str]) -> bool:
 def find_hit(pattern: str) -> str:
     """The credential name a ``find -name`` pattern could match (``*`` matches dot files there), or nothing."""
     return next((name for name in GUESSES if fnmatch.fnmatchcase(name, pattern)), "")
+
+
+def _same(one: Path, other: Path) -> bool:
+    """Whether the two names are the one file or folder: by identity, so a link, another case of a name on a file system that folds case
+    (macOS, Windows) and another spelling of the same folder are the same."""
+    try:
+        return one.samefile(other)
+    except (OSError, ValueError):
+        return False
+
+
+def holds_home_dir(path: Path) -> str:
+    """The folder of ``HOME_DIRS`` that exists below the home and lies in ``path`` (a folder that holds a credential location is as open as the
+    location), or an empty string. Each folder around a listed one is compared with ``path`` by identity (`_same`), as the node does, so
+    ``~/library`` is ``~/Library`` where the file system folds case."""
+    user = home.user_home()
+    for entry in HOME_DIRS:
+        folder = user / entry
+        if not exists(folder):
+            continue
+        for form in dict.fromkeys((folder, folder.resolve())):
+            for around in (form, *form.parents):
+                if around == user or around in user.parents:
+                    break
+                if _same(around, path):
+                    return entry
+    return ""
 
 
 def inside_home(path: Path) -> bool:

@@ -1,4 +1,4 @@
-// Generated proposal. No dispatch or authority is implemented. Schema e8a3d23f42b0bee99b433eca239240ed467d759a6bef892c2f8b03e8df950dec
+// Generated proposal. No dispatch or authority is implemented. Schema 6ab05fda7ddfd23707fd675ad600c4176d14b0e69e78a4caa187bbb783955683
 use super::contract::*;
 
 pub trait Operation { type Request; type Response; type Error; const NAME: &'static str; }
@@ -896,12 +896,6 @@ impl Operation for TasksBlock { type Request = TaskBlockRequest; type Response =
 
 pub struct TasksReady;
 impl Operation for TasksReady { type Request = TaskReadyRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.ready"; }
-
-pub struct TasksModeInspect;
-impl Operation for TasksModeInspect { type Request = TaskModeInspectRequest; type Response = TaskModeView; type Error = TaskContractError; const NAME: &'static str = "tasks.mode.inspect"; }
-
-pub struct TasksModeSet;
-impl Operation for TasksModeSet { type Request = TaskModeSetRequest; type Response = TaskModeView; type Error = TaskContractError; const NAME: &'static str = "tasks.mode.set"; }
 
 pub struct TasksComplete;
 impl Operation for TasksComplete { type Request = TaskCompleteRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.complete"; }
