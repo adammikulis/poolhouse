@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from pathlib import Path
 
 from poolhouse import hub, sentinel
@@ -14,13 +13,13 @@ from poolhouse.serve import drafthead
 from poolhouse.serve.backend import ServerSpec, flags_of, help_of
 from poolhouse.serve.mlxref import is_mlx
 from poolhouse.serve.preflight import read_gguf_header
-from poolhouse.serve.tensors import tensors_of
+from poolhouse.serve.tensors import MTP_SPEC_TYPE, embeds_head
 
-__all__ = ["DEPTH", "ENV", "KIND", "Plan", "applied", "depth_for", "enabled", "failed", "plan",
-           "supported"]
+__all__ = ["DEPTH", "ENV", "KIND", "Plan", "applied", "depth_for", "embeds_head", "enabled", "failed",
+           "plan", "supported"]
 
 ENV = "POOLHOUSE_MTP"
-KIND = "draft-mtp"
+KIND = MTP_SPEC_TYPE
 _OFF = frozenset({"0", "off", "no", "false", "none", "disable", "disabled"})
 _SAME = ("embedding_length",)
 # Draft depth per model architecture where kept runs favour one (docs/serving.md, "What has been
@@ -84,23 +83,6 @@ def supported(binary: str | Path | None) -> bool:
         elif block:
             break
     return any(KIND in line for line in block)
-
-
-@lru_cache(maxsize=64)
-def _embeds(path: str, mtime_ns: int, size: int) -> bool:
-    try:
-        return any(".nextn." in t.name for t in tensors_of(path))
-    except (OSError, ValueError):
-        return False
-
-
-def embeds_head(model: Path) -> bool:
-    """Whether the weights carry their own prediction layer (``blk.N.nextn.*`` tensors)."""
-    try:
-        info = model.stat()
-    except OSError:
-        return False
-    return _embeds(str(model), info.st_mtime_ns, info.st_size)
 
 
 def mismatch(model: Path, head: Path) -> str:

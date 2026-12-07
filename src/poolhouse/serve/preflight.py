@@ -23,7 +23,7 @@ from typing import Any
 from poolhouse import home
 from poolhouse.hub.modelfile import scan_gguf
 from poolhouse.serve import kvcache
-from poolhouse.serve.tensors import resident_bytes, shard_names
+from poolhouse.serve.tensors import MTP_SPEC_TYPE, embeds_head, resident_bytes, shard_names
 from poolhouse.units import human_bytes
 
 __all__ = ["Check", "Preflight", "PreflightFailed", "Report", "read_gguf_header"]
@@ -524,13 +524,11 @@ def _embeds_head(spec) -> bool:
     """Whether ``spec`` is served with the weights' own prediction block: no draft file, the
     multi-token-prediction ``--spec-type`` (which `serve.mtp.applied` sets for the head it
     picks), not switched off with ``mtp=False``, and weights that carry ``blk.N.nextn.*``
-    tensors (`serve.mtp.embeds_head`)."""
-    from poolhouse.serve import mtp
-
+    tensors (`serve.tensors.embeds_head`)."""
     if getattr(spec, "draft", None) or getattr(spec, "mtp", None) is False:
         return False
-    return (getattr(spec, "spec_type", "") == mtp.KIND
-            and mtp.embeds_head(Path(str(spec.model))))
+    return (getattr(spec, "spec_type", "") == MTP_SPEC_TYPE
+            and embeds_head(Path(str(spec.model))))
 
 
 def draft_kv_estimate_bytes(
