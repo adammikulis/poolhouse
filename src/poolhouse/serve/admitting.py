@@ -25,7 +25,7 @@ from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.node_health import Refused
 from poolhouse.ownership import recorded_servers, same_process
-from poolhouse.serve import admission, engines, inuse, ledger, node_memory, unmanaged
+from poolhouse.serve import admission, engines, inuse, ledger, node_memory, projector, unmanaged
 from poolhouse.serve.backend import Lease, ServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.events import Event, emit
 from poolhouse.serve.leases import merge_state, orphaned
@@ -53,16 +53,16 @@ class Admitting:
         def _load(self) -> dict: ...
         def _write(self, state: dict) -> None: ...
         def _save(self) -> None: ...
-        def _pending(self, spec: ServerSpec, *, lease: str = "", est_mb: int = 0) -> Lease: ...
+        def _pending(self, spec: ServerSpec, *, lease: str = "", est_mb: int = 0, spare_mb: int = 0) -> Lease: ...
         def backend_for(self, spec: ServerSpec) -> ServerBackend: ...
         def adopt(self, spec: ServerSpec) -> ServerInfo | None: ...
         def _port_lock(self, port: int) -> threading.Lock: ...
 
-    def _admitted(self, spec: ServerSpec, *, on_event: Event | None = None, reuse: bool = False,
-                  load_s: float = 0.0, asked: ServerSpec | None = None) -> Lease | ServerInfo:
+    def _admitted(self, spec: ServerSpec, *, on_event: Event | None = None, reuse: bool = False, load_s: float = 0.0,
+                  asked: ServerSpec | None = None, shared: ServerSpec | None = None) -> Lease | ServerInfo:
         """The record for a server about to start, written once the machine's ledger and the node have given it the memory and the
-        slot; or, with ``reuse``, the running server that already serves ``spec``, or ``asked``, what the lease asked for
-        before a draft head was chosen for it.
+        slot; or, with ``reuse``, the running server that already serves ``shared`` (``spec`` as it is counted and compared, where
+        its projector is not), or ``asked``, what the lease asked for before a draft head was chosen for it.
 
         The ledger (`poolhouse.serve.ledger`, the records every process writes: the core's servers among them) is asked first and
         its reservation written in the same step as the look, so a core server starting at the same moment sees this one. The
@@ -73,8 +73,10 @@ class Admitting:
         told = self.say or logger.info
         began = time.monotonic()
         memory_until = began + admission.wait_s()
-        wanted = engines.wanted_bytes(spec)
+        wanted = engines.wanted_bytes(shared or spec)
         need = -(-wanted // admission.MIB)
+        # a projector ``spec`` holds that ``shared`` does not is kept beside the memory servers are admitted against
+        spare = -(-projector.held_bytes(spec.mmproj) // admission.MIB) if shared and spec.mmproj and not shared.mmproj else 0
         ledger.never_fits(spec.model, need)
         request: dict | None = None
         reserved = handed = False
@@ -83,7 +85,7 @@ class Admitting:
             while True:
                 with ledger.reserving(self.state_file):
                     records = recorded_servers(self.state_file)
-                    found, loading = (self._compatible(spec, records, on_event) if reuse
+                    found, loading = (self._compatible(shared or spec, records, on_event) if reuse
                                       else (None, False))
                     if found is None and reuse and asked is not None:
                         found = self._compatible(asked, records, on_event)[0]
@@ -92,14 +94,14 @@ class Admitting:
                     if not loading or time.monotonic() - began >= load_s:
                         room, said = ledger.fits(records, need, besides=spec.port)
                         if not reserved and room:
-                            self._pending(spec, lease="", est_mb=need)
+                            self._pending(spec, lease="", est_mb=need, spare_mb=spare)
                             reserved = True
                         if reserved:
                             request = request or node_memory.ask(self.table, spec, wanted, pid=os.getpid(),
                                                                  ttl_s=int(load_s) + admission.KEEP_S)
                             if request["state"] == "held":
                                 handed = True
-                                return self._pending(spec, lease=request["id"], est_mb=need)
+                                return self._pending(spec, lease=request["id"], est_mb=need, spare_mb=spare)
                             waiting = f"waiting for memory -- {node_memory.said(self.table, wanted)}"
                         else:
                             waiting = f"waiting for memory -- {said}"

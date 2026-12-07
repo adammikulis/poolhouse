@@ -41,25 +41,28 @@ def _served(h: Hold) -> Served:
     return Served(h.id, h.model, h.status, h.base_url, h.port, h.context, h.parallel, h.adopted)
 
 
-def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,
-       reason: str = "") -> Served:
+def up(model: str, *, context: int = 0, parallel: int = 0, wait: bool = True,  # noqa: PLR0913 - the model, its size, whether to wait, why and its pictures
+       reason: str = "", mmproj: str = "") -> Served:
     """Lease a server of ``model`` (a path, a file name found in the Hub cache, or ``hf:owner/repo/file.gguf``).
 
     ``context`` is tokens across all slots (0 for the largest this machine holds safely for the model and the slots)
     and ``parallel`` the slots (0 for one). With ``wait``
     this returns when the server is ready; without, it returns at once with state ``queued`` when memory is
     short. ``reason`` is one line saying why, kept in the lease's record. Raises `poolhouse.Error` when the
-    request is refused, saying what would fit.
+    request is refused, saying what would fit. ``mmproj="auto"`` asks for pictures (prompt reuse is then off), a path or
+    ``hf:`` reference names a projector and ``"none"`` serves text only; left empty, the shipped one is loaded if it fits.
     """
-    return held(model, (context, parallel), holding.Terms(wait_s=600.0, wait=wait, reason=reason))
+    return held(model, (context, parallel), holding.Terms(wait_s=600.0, wait=wait, reason=reason), mmproj)
 
 
-def held(model: str, size: tuple[int, int], terms: holding.Terms, *, ahead: int | None = None) -> Served:
-    """`up` with every one of the hold's ``terms`` (its idle time too) and ``size`` as ``(context, parallel)``; the weight is worked out here.
-    ``ahead`` is the tokens the multi-token head guesses ahead (None leaves the server's own default)."""
+def held(model: str, size: tuple[int, int], terms: holding.Terms, mmproj: str = "", *, ahead: int | None = None) -> Served:
+    """`up` with every one of the hold's ``terms`` (its idle time too), ``size`` as ``(context, parallel)`` and the vision projector ``mmproj``
+    asked for (as in `up`); the weight is worked out here. ``ahead`` is the tokens the multi-token head guesses ahead (None leaves the
+    server's own default)."""
     found = str(hub.located(model) or model)
     asked = ServerSpec(model=found)
-    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, spec_draft_max=ahead)
+    spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, mmproj=mmproj or None,
+                         spec_draft_max=ahead)
     manager = ops.manager_for()
     spec = fitted(ops.resolve_spec(spec_in, manager=manager).spec)[0]
     weight = holding.check_fits(spec, ask=model)

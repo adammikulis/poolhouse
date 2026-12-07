@@ -96,7 +96,7 @@
  "serve.Served": "(lease: 'str', model: 'str', state: 'str', base_url: 'str', port: 'int', context: 'int', parallel: 'int', adopted: 'bool' = False) -> None",
  "serve.down": "(target: 'str') -> 'list[str]'",
  "serve.status": "() -> 'list[Served]'",
- "serve.up": "(model: 'str', *, context: 'int' = 0, parallel: 'int' = 0, wait: 'bool' = True, reason: 'str' = '') -> 'Served'",
+ "serve.up": "(model: 'str', *, context: 'int' = 0, parallel: 'int' = 0, wait: 'bool' = True, reason: 'str' = '', mmproj: 'str' = '') -> 'Served'",
  "test.Config": "(sha256: 'str', preset: 'str | None' = None, project_name: 'str | None' = None, tree_include: 'tuple[str, ...]' = (), tree_exclude: 'tuple[str, ...]' = (), list: 'ListSpec | None' = None, run: 'RunSpec | None' = None, deps: 'DepsSpec' = <factory>, steps: 'tuple[Step, ...]' = (), labels: 'tuple[LabelSpec, ...]' = (), sets: 'tuple[SetSpec, ...]' = (), reuse: 'ReuseSpec' = <factory>, failfirst: 'FailfirstSpec' = <factory>, schedule: 'ScheduleSpec' = <factory>, requires: 'RequiresSpec' = <factory>, units: 'tuple[CommandUnit, ...]' = (), hooks: 'HooksSpec' = <factory>, notes: 'tuple[str, ...]' = ()) -> None",
  "test.Device": "(name: 'str', fingerprint: 'str', connected: 'bool', accepts: 'bool', reason: 'str', platform: 'str', free_slots: 'int') -> None",
  "test.Result": "(device: 'str', tier: 'str', exit_code: 'int', passed: 'int', failed: 'int', skipped: 'int', wall_s: 'float', failures: 'tuple[str, ...]', summary: 'str') -> None",

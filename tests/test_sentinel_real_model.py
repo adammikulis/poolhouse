@@ -32,7 +32,7 @@ def asker(served):
 
 def test_a_real_model_passes_its_own_baseline_and_a_different_model_drifts(real, tmp_path):
     node = Sentinel(tmp_path / "s", mode=Mode.GUARDED, roots=[tmp_path])
-    with real.serving("vision", context=512, mmproj=None) as served:
+    with real.serving("vision", context=512, mmproj="none") as served:
         ask = asker(served)
         baseline = node.baseline("real", ask, runs=3)
         again = canary.run(ask, runs=3)
