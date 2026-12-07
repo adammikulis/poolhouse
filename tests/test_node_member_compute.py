@@ -89,14 +89,14 @@ class Used:
     hosting: NoModelStarted = field(default_factory=NoModelStarted)
 
 
-def refused_without_the_grant(nodes) -> None:
-    """A session that is not the device's own binds nothing without the grant, whatever it proves about the key."""
+def refused_without_a_session(nodes) -> None:
+    """A caller that holds no registered session of the device binds nothing, whatever it proves about the key: a grant is no longer asked of a session."""
     params = {"cert": nodes.idb.der.hex(), "endpoint": "https://127.0.0.1:9"}
     draft = node_health.call(nodes.b.state, "service_draft", params)
     key = serialization.load_pem_private_key(nodes.idb.keyfile.read_bytes(), password=None)
     proof = key.sign(bytes.fromhex(draft["proof_bytes"]), ec.ECDSA(hashes.SHA256())).hex()
-    with pytest.raises(ValueError, match="grant"):
-        node_health.call(nodes.b.state, "service_bind", {**params, "challenge": draft["challenge"], "proof": proof}, token=nodes.b.token)
+    with pytest.raises(ValueError, match="registered session"):
+        node_health.call(nodes.b.state, "service_bind", {**params, "challenge": draft["challenge"], "proof": proof}, token="not-a-session-token")
     assert not any(row.fingerprint == nodes.idb.fingerprint for row in service_pool.Pool(nodes.b.state).services())
 
 
@@ -130,7 +130,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     try:
         endpoint = f"https://127.0.0.1:{server.server_port}"
         # The keeper each daemon runs binds its own service; the second device holds no admin key of the pool.
-        refused_without_the_grant(nodes)
+        refused_without_a_session(nodes)
         assert Keeper(nodes.a.state, lambda: nodes.ida, lambda: "https://127.0.0.1:9").check() is True
         assert Keeper(nodes.b.state, lambda: nodes.idb, lambda: endpoint).check() is True
         nodes.settle()
