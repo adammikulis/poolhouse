@@ -4,12 +4,11 @@ at once. Nothing is typed: a command that is not an agent's runs, and one that i
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
-from poolhouse import caller, node_launch
-from poolhouse.board import grants as board_grants, person as person_session, person_key
+from poolhouse import caller
+from poolhouse.board import grants as board_grants, person_key
 from poolhouse.board.client import Denied, Invalid
 from poolhouse.fleet.onboard.manifest import Signer
 
@@ -83,27 +82,6 @@ def test_the_kit_text_of_a_grant_is_plain_ascii(team):
     assert board_grants.duration_ms("90m") == 5_400_000
 
 
-def test_a_refusal_names_the_grant_and_this_devices_key_signs_it_for_one_use(team):
-    lead = team.lead
-    team.allow(lead, "sync_now")  # enrols the key, nothing else
-    plain = team.member("plain")
-    call = lambda: team.client.call("pool_leave", "", plain.token)  # noqa: E731 - one request, asked twice
-    with pytest.raises(Denied) as refused:
-        call()
-    assert refused.value.grant["action"] == "pool_leave" and refused.value.grant["name"] == plain.name
-    team.client.person = lambda token, hint: token if board_grants.issue(team.session(plain), team.person, board_grants.Want(
-        hint["action"], {"kind": "session", "name": hint["name"]}, hint["resource"], hint["device"], 120_000, 1)) else ""
-    with pytest.raises(Denied) as spent:  # the one use was spent on a call the node then answered: this device is in no pool
-        team.client.call("pool_leave", "", plain.token)
-    assert "not in a pool" in str(spent.value) and not getattr(spent.value, "grant", None)
-    team.client.person = None
-    with pytest.raises(Denied):
-        call()
-    log = board_grants.log(team.session(plain))
-    assert [e["op"] for e in log if e["action"] == "pool_leave"] == ["use", "issue"]
-    assert [e["user"] for e in log if e["op"] == "use"] == [plain.name]
-
-
 PERSON_COMMANDS = [["grant", "note_verify", "--until", "1h"], ["revoke-grant", "g-0123456789abcdef"], ["distrust", "--key", "ab" * 32], ["grants-setup"],
                    ["person-proof"], ["person-enroll", "--proof", "{}"], ["person-unenroll", "--key", "ab" * 32]]
 
@@ -127,76 +105,6 @@ def test_a_process_with_no_agent_marker_runs_the_same_commands_with_no_terminal_
     assert code == 0 and json.loads(out.strip().splitlines()[-1])["action"] == "note_verify", (out, err)
     assert [g.action for g in board_grants.listing(team.session(lead)).grants] == ["note_verify"]
     assert [r["event"] for r in caller.audit_rows() if r.get("action") == "granting"] == ["ran"]
-
-
-def test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_own_id(team):
-    lead = team.lead
-    code, out, err = setup(team, lead, "--days", "7", "--json")
-    assert code == 0, (out, err)
-    assert "Type yes" not in out + err, "nobody is asked anything"
-    for action in board_grants.DEFAULT_ACTIONS:
-        assert action in out + err, "the exact list is printed"
-    assert json.loads(out.strip().splitlines()[-1])["key_enrolled"] is True, "the device's key was made and enrolled on the way"
-    assert set(board_grants.DEFAULT_ACTIONS) == {"task_authority", "note_verify", "shard_call"}
-    assert "shard_consent" not in out and "sync_now" not in out, "what turns test shards on, and a sync, are granted by a person's own command"
-    held = board_grants.listing(team.session(lead))
-    assert sorted(g.action for g in held.grants) == sorted(board_grants.DEFAULT_ACTIONS)
-    assert all(g.status == "live" and g.to["kind"] == "session" and g.to["name"] == lead.name for g in held.grants)
-    assert {g.to.get("subagents", False) for g in held.grants if g.action == "note_verify"} == {True}
-    assert {g.to.get("subagents", False) for g in held.grants if g.action != "note_verify"} == {False}
-    assert all(g.until_ms - g.at_ms == 7 * 86_400_000 for g in held.grants)
-    code, shown, err = run(team, "grants", "--json")
-    assert code == 0 and {g["action"] for g in json.loads(shown.strip().splitlines()[-1])} == set(board_grants.DEFAULT_ACTIONS), "a process with no session and no agent marker reads as the device's own screen"
-    assert team.cli("grants", "--json", env={"CLAUDECODE": "1"}).returncode == 3, "an agent with no session reads nothing"
-    mine = team.cli("grants", "--mine", "--json", who=lead)
-    assert {g["action"] for g in json.loads(mine.stdout)} == set(board_grants.DEFAULT_ACTIONS), mine.stdout
-    # the lead holds them: task authority works, a subagent's note verification too
-    lead_session = team.session(lead)
-    assert lead_session.call("task_mode", mode="strict")["mode"] == "strict"
-    note = lead_session.note_add("fact", "a claim", "it is so", verify_cmd="true")
-    assert team.session(team.kid).note_verify(str(note["seq"]), 0, "ab" * 32).trust == "test-verified", "a subagent verifies under the grant to its parent"
-    victim = next(g for g in held.grants if g.action == "task_authority")
-    code, out, err = run(team, "revoke-grant", victim.gid, "--reason", "no longer needed", who=lead)
-    assert code == 0, (out, err)
-    with pytest.raises(Denied):
-        lead_session.call("task_mode", mode="open")
-    shown = json.loads(team.cli("grants", "--json", who=lead).stdout)
-    assert {g["gid"]: g["status"] for g in shown}[victim.gid] == "revoked"
-    log = json.loads(team.cli("grant-log", "--json", who=lead).stdout)
-    assert [e["op"] for e in log if e["gid"] == victim.gid] == ["revoke", "use", "issue"]
-
-
-def test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup(team):
-    lead = team.lead
-    liar = team.member("liar", model="claude-opus-5-5", harness="totally-qwen")
-    families = {a.name: a.family for a in team.session(lead).agents()}
-    assert families[liar.name] == families[lead.name] == "claude" and not liar.parent, "it is a main session of the lead's family as far as the node can tell"
-    code, out, err = setup(team, lead)
-    assert code == 0, (out, err)
-    lead_session, liar_session = team.session(lead), team.session(liar)
-    assert lead_session.call("task_mode", mode="strict")["mode"] == "strict"
-    for method, params in (("task_mode", {"mode": "open"}), ("shard_consent", {"enabled": False})):
-        with pytest.raises(Denied):
-            liar_session.call(method, **params)
-    with pytest.raises(Denied):
-        liar_session.note_verify(str(lead_session.note_add("fact", "t", "b", verify_cmd="true")["seq"]), 0, "ab" * 32)
-    assert {g.to["name"] for g in board_grants.listing(liar_session).grants if g.mine} == set(), "the liar holds none of them"
-
-
-def test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_does_hold_for_any_process_that_claims_the_family(team):
-    lead = team.lead
-    liar = team.member("liar", model="claude-opus-5-5", harness="totally-qwen")
-    code, out, err = setup(team, lead, "--days", "1")
-    assert code == 0, (out, err)
-    held = len(board_grants.listing(team.session(lead)).grants)
-    for argv in (["grants-setup", "--family", "claude"], ["grant", "shard_call", "--class", "claude", "--until", "1h"]):
-        code, out, err = run(team, *argv, who=lead)
-        assert code == 2 and "registration is open" in out + err and "--i-understand-registration-is-open" in out + err, (argv, out, err)
-    assert len(board_grants.listing(team.session(lead)).grants) == held
-    code, out, err = run(team, "grant", "task_authority", "--class", "claude", "--i-understand-registration-is-open", "--until", "1h", who=lead)
-    assert code == 0 and "registration is open" in out + err, (out, err)
-    assert team.session(liar).call("task_mode", mode="strict")["mode"] == "strict", "a class grant is held by whatever claims the family: that is why it needs the flag"
-    assert "class" in {g.to["kind"] for g in board_grants.listing(team.session(lead)).grants}
 
 
 def test_a_grant_that_names_a_verified_model_says_in_the_listing_that_it_matches_nobody_yet(team):
@@ -312,23 +220,3 @@ def test_hostile_arguments_to_the_person_commands_are_refused_before_anything_is
         assert code in (2, 3), (argv, code, out, err)
     after = board_grants.listing(team.session(lead))
     assert len(after.grants) == held and after.ignored == [] and len(after.persons) == 1
-
-
-def test_the_devices_screen_signs_for_one_use_at_once_and_a_marked_process_gets_what_an_agent_may_have_and_is_refused_the_rest(team, monkeypatch):
-    monkeypatch.setattr(node_launch, "default_state", lambda: team.state)
-    team.keep_person_key(team.lead)
-    screen = person_session.session(Path.cwd())
-    assert board_grants.listing(screen).grants == [], "the screen's own session holds no grant"
-    assert screen.call("task_mode", mode="strict")["mode"] == "strict", "refused for want of a grant, signed for one use at once, and sent again"
-    log = board_grants.log(screen)
-    assert [e["op"] for e in log if e["action"] == "task_authority"] == ["use", "issue"]
-    spent = next(g for g in board_grants.listing(screen).grants if g.action == "task_authority")
-    assert (spent.to, spent.uses, spent.used, spent.status) == ({"kind": "session", "name": screen.name}, 1, 1, "exhausted")
-    assert spent.until_ms - spent.at_ms == person_key.LASTS_MS
-    monkeypatch.setenv("CLAUDECODE", "1")
-    assert screen.call("task_mode", mode="open")["mode"] == "open", "a grant an agent may have is signed for it too"
-    with pytest.raises(Denied) as refused:
-        screen.call("member_remove", fingerprint="ab" * 32)
-    assert refused.value.grant["action"] == "member_remove", "a grant that ends another device's place in the pool is refused to an agent: the node's refusal stands"
-    assert [e["op"] for e in board_grants.log(screen) if e["action"] == "member_remove"] == []
-    assert any(r["event"] == "grant.refused" and r["action"] == "member_remove" and "agent CLAUDECODE" in r["who"] for r in caller.audit_rows())

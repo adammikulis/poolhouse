@@ -135,7 +135,6 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
 @pytest.mark.redteam
 def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_records_it(board, ledger):
     member = board.node.member('review-member')
-    board.tasks(board.lead).set_mode('strict')
     task = board.tasks(board.lead).create({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
                                            'source_key': 'independent-member'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, board.lease, ['coding'])

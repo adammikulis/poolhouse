@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from poolhouse.board.client import Denied
+from poolhouse.board.client import Denied, Invalid
 from poolhouse.board.session import Native
 from poolhouse.modelid import clean_harness, clean_model, safe
 
@@ -87,16 +87,27 @@ def test_a_model_is_only_ever_claimed_never_verified_by_what_a_session_says(duo)
 @pytest.mark.redteam
 def test_a_claimed_model_changes_no_right(duo):
     alice = duo.session(duo.alice)
+
+    def outcome(call) -> str:
+        try:
+            call()
+        except (Denied, Invalid) as refusal:
+            return f"{type(refusal).__name__}: {refusal}"
+        return "done"
+
+    def tries() -> list[str]:
+        return [outcome(lambda: alice.note_verify("1", 0, "0" * 64)), outcome(lambda: alice.free("q-nothing")),
+                outcome(lambda: alice.call("device_trust", device="a" * 64, trusted=True))]
+
+    unclaimed = tries()
+    assert unclaimed[0].startswith("Invalid") and "no such note" in unclaimed[0], "a session of the device needs no grant to verify: only the note is missing"
+    assert unclaimed[1].startswith("Denied"), "what still needs a grant is refused"
     for claim in ("lead", "human", "owner", "claude-opus-admin@root", "claude-opus-5-5"):
         alice.whoami(model=claim)
         listed = {a["id"]: a for a in json.loads(duo.cli("agents", "--json", who=duo.alice).stdout)}[duo.alice.name]
         assert (listed["role"], listed["parent"], listed["model_state"]) == ("agent", "", "claimed")
-        with pytest.raises(Denied):
-            alice.note_verify("1", 0, "0" * 64)
-        with pytest.raises(Denied):
-            alice.free("q-nothing")
-        with pytest.raises(Denied):
-            alice.call("device_trust", device="a" * 64, trusted=True)
+        assert tries()[:2] == unclaimed[:2], claim
+        assert tries()[2] in (unclaimed[2], "done"), claim
 
 
 def test_a_node_session_claims_a_model_through_whoami_and_it_shows_in_the_inbox_and_the_listing(duo):

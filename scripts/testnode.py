@@ -49,8 +49,8 @@ CARGO_ENV = "DEV_TEST_CARGO_DIR"
 SEED_ENV = "DEV_TEST_CARGO_SEED"
 """Names a Rust build folder this run reads and never writes, from which `seeded` clones what its own folder lacks."""
 FIXTURES = ("tests/fixtures/phone-approval-vectors.json", "contracts/node/vectors.json",
-            "contracts/node/native_boundaries/transcript-vectors.json")
-"""Files of the repository, outside the Rust workspace, that a Rust test includes at compile time."""
+            "contracts/node/native_boundaries/transcript-vectors.json", "src/poolhouse/data/credential-home-dirs.json")
+"""Files of the repository, outside the Rust workspace, that the node or a Rust test includes at compile time."""
 MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "phone-governance-jni", "src-tauri", "poolhouse-authority", "poolhouse-manifest",
            "native-host/NativeIdentity.c", "native-host/NativeIdentity.h", "native-host/NativeStaticImage.c", "native-host/NativeStaticImage.h", "native-host/NativeCaller.c", "native-host/NativeCaller.h",
            "native-host/MachCode.c", "native-host/MachCode.h", "native-host/MachSender.c", "native-host/MachSender.h", "native-host/NativeRequest.h",
@@ -180,6 +180,11 @@ def stage_fixtures(repository: Path, work: Path) -> None:
         if (repository / name).is_file() and (not target.is_file() or digest(target) != digest(repository / name)):
             target.parent.mkdir(parents=True, exist_ok=True)
             testprocess.copy_file(repository / name, target)
+
+
+def fixture_salts(repository: Path) -> tuple[str, ...]:
+    """What the files in ``FIXTURES`` hold, to name a build by: the node includes some of them, so a changed one is another build."""
+    return tuple(f"fixture:{name}:{digest(repository / name)}" for name in FIXTURES if (repository / name).is_file())
 
 
 def prune(base: Path, keep: str) -> None:
@@ -327,7 +332,7 @@ def shared_build(app: Path, *, root: Path | None = None, source_key_extra: str =
     App-only native toolchain metadata may salt the source key without splitting Rust dependency targets."""
     toolchain = version("rustc", tool("rustc"), ["--version", "--verbose"])
     files = sources(app)
-    salts = (("extra:" + source_key_extra,) if source_key_extra else ())
+    salts = (("extra:" + source_key_extra,) if source_key_extra else ()) + fixture_salts(app.parent)
     key = key_of(app, files, toolchain, salts=salts)
     locked = hashlib.sha256(b"\n".join([(app / "Cargo.lock").read_bytes(), toolchain.encode()])).hexdigest()[:KEY_LENGTH]
     base = root or cargo_root()
@@ -385,7 +390,7 @@ def ensure(root: Path, *, cache: Path | None = None, cargo: str = "",
     base.mkdir(parents=True, exist_ok=True)
     app = root / "app"
     files = sources(app)
-    key = key_of(app, files, toolchain)
+    key = key_of(app, files, toolchain, salts=fixture_salts(root))
     seeded(base / key, say=say)
     found = base / key / node_binary.name()
     if not found.is_file():
@@ -396,6 +401,7 @@ def ensure(root: Path, *, cache: Path | None = None, cargo: str = "",
                 say(f"test: building the node binary for sources {key}")
                 with admit():
                     stage(app, files, base / "workspace" / "app")
+                    stage_fixtures(root, base / "workspace")
                     made = compile_node(base / "workspace" / "app", base / "target", compiler)
                     staging = base / f".{key}.{os.getpid()}"
                     shutil.rmtree(staging, ignore_errors=True)

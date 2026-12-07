@@ -790,34 +790,6 @@ pub struct TaskListRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskModeInspectRequest {
-    pub board: CatalogBoardRef,
-    pub generation: ResourceGeneration,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TaskModeSetRequest {
-    pub board: CatalogBoardRef,
-    pub generation: ResourceGeneration,
-    pub request_id: RequestId,
-    pub expected_revision: U64,
-    pub mode: TaskEnforcementMode,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TaskModeView {
-    pub board: CatalogBoardRef,
-    pub generation: ResourceGeneration,
-    pub revision: U64,
-    pub mode: TaskEnforcementMode,
-    #[serde(deserialize_with = "required_optional")]
-    pub set_by: TaskOptionalActorRef,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct TaskScopedRef {
     pub board: CatalogBoardRef,
     pub task: TaskRef,

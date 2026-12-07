@@ -162,15 +162,14 @@ def test_a_message_naming_a_file_shows_its_name_and_size_only_to_those_who_may_r
     assert all(f"file {h} (not available to you)" in m["text"] and "plan.txt" not in m["text"] for m in blind)
 
 
-def test_a_file_delete_is_signed_for_at_once_and_goes_to_the_trash_and_comes_back(team):
+def test_a_file_delete_needs_no_grant_and_goes_to_the_trash_and_comes_back(team):
     lead, bob = team.lead, team.bob
     h = put(team, lead, "gone.txt", b"to be restored\n", "--to", "#ops")["file"]
     assert run(team, lead, "file", h, "--text").returncode == 0
     deleted = run(team, lead, "file", "delete", h, "--json")
     assert deleted.returncode == 0, deleted.stderr
     assert json.loads(deleted.stdout)["trashed"] == 1, "one command, at once: the bytes moved to the trash"
-    signed = [r for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "file_delete"]
-    assert len(signed) == 1 and signed[0]["who"].startswith("user ") and signed[0]["resource"] == h, "signed at once, with no terminal and no question, and on the log with who asked"
+    assert [r for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "file_delete"] == [], "no grant was signed for it"
     assert run(team, bob, "file", h, "--text").returncode != 0, "the file is gone for everyone"
     blobs = Path(team.state) / "boards" / team.board / "files"
     assert not list((blobs / "blobs").glob("*.bin")) and list((blobs / "trash").glob("*.bin"))

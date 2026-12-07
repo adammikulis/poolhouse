@@ -585,12 +585,6 @@ visibility = "public"
 fields = [{name = "task", type = "TaskScopedRef"}, {name = "revision", type = "U64"}, {name = "specification", type = "TaskSpecification"}, {name = "creator", type = "TaskActorRef"}, {name = "worker", type = "TaskOptionalActorRef"}, {name = "state", type = "TaskLifecycleState"}, {name = "failures", type = "U64"}, {name = "lease", type = "TaskOptionalLeaseRef"}, {name = "allocation", type = "TaskOptionalAllocation"}, {name = "proposal", type = "TaskOptionalProposal"}, {name = "review", type = "TaskOptionalReview"}, {name = "execution", type = "TaskOptionalExecutionId"}, {name = "activity", type = "TaskActivityView"}, {name = "blocking", type = "TaskBlockObservation"}, {name = "created_at", type = "UnixMicros"}, {name = "updated_at", type = "UnixMicros"}]
 
 [[type]]
-name = "TaskModeView"
-kind = "record"
-visibility = "public"
-fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "revision", type = "U64"}, {name = "mode", type = "TaskEnforcementMode"}, {name = "set_by", type = "TaskOptionalActorRef"}]
-
-[[type]]
 name = "TaskSnapshotBoundary"
 kind = "record"
 visibility = "public"
@@ -716,18 +710,6 @@ name = "TaskReadyRequest"
 kind = "record"
 visibility = "public"
 fields = [{name = "task", type = "TaskScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "reason", type = "TaskReason"}, {name = "transition", type = "TaskReadyReason"}, {name = "previous_lease", type = "TaskOptionalLeaseRef"}]
-
-[[type]]
-name = "TaskModeInspectRequest"
-kind = "record"
-visibility = "public"
-fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}]
-
-[[type]]
-name = "TaskModeSetRequest"
-kind = "record"
-visibility = "public"
-fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "mode", type = "TaskEnforcementMode"}]
 
 [[type]]
 name = "TaskCompleteRequest"
@@ -968,28 +950,6 @@ request = "TaskReadyRequest"
 response = "TaskView"
 error = "TaskContractError"
 authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-task-or-claim-access", "no-existence-disclosure-before-authorization", "current-independent-task-controller", "node-observed-expiry-or-blocked-state", "old-worker-model-lease-publication-settled", "actual-retry-budget-not-reset", "no-parent-label-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
-retry = "durable-principal-resource-generation-payload-bound"
-cancellation = "request-detach-only"
-subscription = "none"
-
-[[operation]]
-name = "tasks.mode.inspect"
-symbol = "TasksModeInspect"
-request = "TaskModeInspectRequest"
-response = "TaskModeView"
-error = "TaskContractError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-task-or-claim-access", "no-existence-disclosure-before-authorization", "current-task-mode-read"]
-retry = "read-current-state"
-cancellation = "request-detach-only"
-subscription = "none"
-
-[[operation]]
-name = "tasks.mode.set"
-symbol = "TasksModeSet"
-request = "TaskModeSetRequest"
-response = "TaskModeView"
-error = "TaskContractError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-task-or-claim-access", "no-existence-disclosure-before-authorization", "existing-checked-task-authority", "no-new-policy-gate-or-person-flag", "no-parent-label-authority", "audit-exact-mode-transition", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
 retry = "durable-principal-resource-generation-payload-bound"
 cancellation = "request-detach-only"
 subscription = "none"

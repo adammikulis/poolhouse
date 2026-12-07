@@ -214,9 +214,8 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
 
     Returns what the node answers (the ``code``, how long it is valid, its ``port`` and ``fingerprint``) with ``addresses``, what the other
     device types as this one's address (the one on the LAN first; empty while this device's network is off), and the pool's ``policy``. Show
-    the code and an address to the person at the other device; they are typed there (or passed to `join`) within ``ttl_s`` seconds. The
-    device's own session opens the window with the ticket the node makes at once for exactly that window; an agent's session that is not given
-    one needs the grant ``add_device``. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
+    the code and an address to the person at the other device; they are typed there (or passed to `join`) within ``ttl_s`` seconds. Any
+    session of this device opens the window. Raises `Refusal` with the node's sentence, for one on a device that cannot let others in.
     """
     params: dict[str, object] = {"ttl_s": ttl_s}
     person = _node.person_session()
@@ -224,8 +223,8 @@ def add_device(ttl_s: int = 300) -> dict[str, object]:
     try:
         params |= founding.ticket_for(session, "add_device", {"ttl_s": ttl_s})
     except founding.Refusal as refused:
-        if person is not None or refused.needs != "none":
-            raise  # a session the node makes no ticket for goes on with the grant it holds
+        if refused.needs != "none":
+            raise  # without a ticket the node decides on the call itself
     try:
         made = dict(_node.call("add_device", params, token=session.token))
     except errors.NotRunning:
@@ -296,7 +295,7 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
     ``host`` is what the other device shows: an address or name, ``host:port`` (else ``port``), an IPv6 address, or a web address pasted
     from its page. A ``secure`` pool takes the ``code`` its `add_device` made. An ``open`` pool on this device's own network takes no code,
     only the ``fingerprint`` of the device at ``host`` (64 hex digits, from its beacon or its `add_device`). A device already in a pool does
-    not change pool; the grant to join is signed at once by this device's key when policy allows it. Raises `Refusal`, whose message is one
+    not change pool. Raises `Refusal`, whose message is one
     sentence for the person, or `Error` for what is not an address.
     """
     if not code and not fingerprint:
@@ -308,14 +307,10 @@ def join(host: str, code: str = "", *, port: int = DEFAULT_PORT, fingerprint: st
     try:
         params |= founding.ticket_for(session, "join_pool", dict(params))
     except founding.Refusal as refused:
-        if person is not None or refused.needs != "none":
+        if refused.needs != "none":
             raise
-
-    def send() -> dict[str, object]:
-        return dict(session.client.call("join_pool", "", session.token, **params))
-
     try:
-        return founding.with_card(session, send)
+        return dict(session.client.call("join_pool", "", session.token, **params))
     except NodeError as err:
         raise founding.Refusal(str(err), needs="none", then="ask-owner") from None
 
@@ -362,8 +357,8 @@ def share(device: str, shared: bool = True, *, board: str = "") -> Member:
     try:
         params |= founding.ticket_for(session, "board_share", dict(params))
     except founding.Refusal as refused:
-        if person is not None or refused.needs != "none":
-            raise  # a session the node makes no ticket for goes on with the grant it holds
+        if refused.needs != "none":
+            raise  # without a ticket the node decides on the call itself
     try:
         session.client.call("board_share", "", session.token, **params)
     except NodeError as err:
