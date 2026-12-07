@@ -1871,6 +1871,13 @@ tests = ["tests/test_redteam_planted_files.py::test_a_config_that_is_not_a_json_
 note = "a planted model config.json is refused unless every window and size is a plain positive whole number, and a hostile pid_max leaves a sandbox run a share of at least one process or no limit"
 
 [[group]]
+match = ["parser:media/inline.py"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_bridge_fetch_an_address", "tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_relay_fetch_an_address", "tests/test_redteam_media_inline.py::test_the_relays_other_routes_that_load_media_fetch_no_address_either", "tests/test_redteam_media_inline.py::test_the_relay_sends_on_the_body_it_read_and_passes_an_audio_form_as_it_came"]
+note = "The one reader of a model request's media, for the bridge, the relay and the web chat: every shape that names an address, typed or untyped, in a message or a tool's result, is refused before a server that fetches what it is handed hears it, and a field written twice or a body that is not JSON is refused."
+
+[[group]]
 match = ["parser:hub/*", "parser:ingest/*", "parser:sources/*", "parser:media/*",
          "parser:speech/*", "parser:scrape/*", "parser:vision/*"]
 status = "uncovered"

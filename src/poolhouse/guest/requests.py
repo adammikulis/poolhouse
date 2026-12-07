@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from poolhouse.net import inline_media
+from poolhouse.media import inline
 
 __all__ = ["ROUTES", "clean"]
 
@@ -38,7 +38,7 @@ def clean(path: str, raw: bytes, most_output: int) -> bytes:
     if not isinstance(asked, dict):
         raise ValueError("the request is a JSON object")
     sent = {key: asked[key] for key in fields if key in asked}
-    inline_media.check(sent)
+    inline.inline_bytes(sent)   # pictures, sounds and files inside the request, within the bounds of `media.inline`
     if bound:
         wanted = next((asked[k] for k in _ASKED_LIMIT if type(asked.get(k)) is int and asked[k] > 0), most_output)
         sent[bound] = min(wanted, most_output)
