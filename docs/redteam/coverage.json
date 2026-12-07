@@ -1,7 +1,7 @@
 {
- "surfaces": 941,
+ "surfaces": 942,
  "by_status": {
-  "covered": 616,
+  "covered": 617,
   "partial": 177,
   "uncovered": 51,
   "n/a": 97,
