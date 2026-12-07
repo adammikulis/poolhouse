@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from poolhouse.files import promote
+from poolhouse.media import inline
 from poolhouse.net import inline_media
 
 from .files import safe_relpath, stream_digest
@@ -273,8 +274,7 @@ def call_body(path: str, content_type: str, body: bytes, fetch: inline_media.Fet
     if not isinstance(asked, dict):
         raise ValueError("another device's model call is a JSON object")
     asked = inline_media.carried(asked, fetch)
-    inline_media.check(asked)
-    inline_media.untyped(asked)
+    inline.inline_bytes(asked)
     return json.dumps(asked).encode()
 
 
