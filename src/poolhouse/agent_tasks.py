@@ -144,7 +144,10 @@ def start(args: argparse.Namespace) -> int:
         raise ValueError(f"{before.name} worked on {before.source}, not on {source}: a run continues its work in the same project")
     client = Client(node_launch.default_state())
     board = place.at_path(client, Path.cwd())
-    lead = harnessid.launcher(client, board, args.parent).name
+    caller = harnessid.launcher(client, board, args.parent)
+    lead = caller.name
+    if before is not None:
+        _may_continue(before, caller, board)
     model = standing_model(args.model)
     asked = store.AgentTask("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
     if same := _running(asked):
@@ -196,6 +199,21 @@ def _before(name: str) -> store.AgentTask:
     return prior
 
 
+def _may_continue(prior: store.AgentTask, caller: sessions.Session, board: str) -> None:
+    """Refuse a continuation of ``prior`` by a session that is not its lead (unless that lead has ended: the next lead of the project takes its work
+    up) or of one whose continuation is running; Denied or ValueError, with why."""
+    if prior.lead != caller.name:
+        try:
+            gone = any(each.name == prior.lead and each.retired for each in caller.agents(retired=True))
+        except (Denied, NodeError, ValueError, OSError):
+            gone = False
+        if prior.board != board or not gone:
+            raise Denied(f"{prior.name} is the run of {prior.lead}, which goes on: only its lead continues it, or the next lead once it has ended")
+    if running := next((each for each in store.names() if (other := store.load(each)) and other.continues == prior.name
+                        and agent_task_record.state_of(each)[0] in LIVE), ""):
+        raise ValueError(f"{running} already continues the work of {prior.name}: `stop {running}` ends it first")
+
+
 def _told(prior: store.AgentTask) -> str:
     """What the run that continues ``prior`` is told of it after its brief (`keeping.note`)."""
     state, detail = agent_task_record.state_of(prior.name)
@@ -204,7 +222,7 @@ def _told(prior: store.AgentTask) -> str:
     tests = ""
     with contextlib.suppress(OSError, ValueError):
         tests = agent_task_review.tested(prior.name, "")
-    return keeping.note(prior.name, state + (f" ({why[:400]})" if why else ""),
+    return keeping.note(prior.name, state, why,
                         (prior.branch, (row.get("tree") or {}).get("commit") or "", prior.commit), (agent_task_tree.stat(prior), tests))
 
 
@@ -315,7 +333,7 @@ def status(args: argparse.Namespace) -> int:
 
 def _recovered(name: str) -> None:
     """Keep on its branch what a run changed whose runner is gone (`agent_task_tree.recovered`), and say where."""
-    if (rec := store.load(name)) and (said := agent_task_tree.recovered(rec)):
+    if (rec := store.load(name)) and (said := agent_task_tree.recovered(rec) or agent_task_tree.repush(rec)):
         say(nudge_fence.clean(said))
 
 

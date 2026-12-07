@@ -13,9 +13,11 @@ Nothing is merged, no hook of the repository runs and no git configuration is wr
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from poolhouse import (
@@ -92,8 +94,8 @@ def continuable(prior: Rec) -> bool:
     started from, here or on origin, and its run has ended."""
     if not prior.branch or not prior.edit or _running(prior):
         return False
-    tip = _head(prior.source, f"refs/heads/{prior.branch}") or _head(prior.source, f"refs/remotes/{branches.REMOTE}/{prior.branch}")
-    return bool(tip) and tip != prior.commit
+    tip = _head(prior.source, f"refs/heads/{prior.branch}")
+    return tip != prior.commit if tip else keeping.holds(prior.source, prior.branch)
 
 
 def stat(prior: Rec) -> str:
@@ -117,9 +119,9 @@ def continued(prior: Rec) -> tuple[str, str]:
         raise ValueError(f"{prior.name} has no branch of its own to continue")
     if not Path(folder).is_dir():
         if not _head(prior.source, f"refs/heads/{branch}"):
-            code, why = keeping.network(prior.source, "fetch", "--quiet", branches.REMOTE, f"refs/heads/{branch}:refs/heads/{branch}")
-            if code:
-                raise ValueError(f"branch {branch} is neither here nor on {branches.REMOTE}: {why[:200]}")
+            came, why = keeping.fetch(prior.source, branch)
+            if not came:
+                raise ValueError(f"branch {branch} is neither here nor on {branches.REMOTE}: {why}")
         with contextlib.suppress(ValueError):
             _git(prior.source, "worktree", "prune")
         _git(prior.source, "worktree", "add", "--quiet", folder, branch)
@@ -135,9 +137,51 @@ def continued(prior: Rec) -> tuple[str, str]:
     return folder, branch
 
 
+UNPUSHED = "unpushed"
+"""The file in a run's folder that names the branches origin does not hold yet: the next look pushes them again, though the run never continues."""
+AGAIN_S = 60.0
+"""The seconds before a push that failed is tried again by a look."""
+FILE_BYTES = 50 << 20
+"""The largest file a run's commit takes: GitHub refuses one over 100 MB, which would refuse the whole push; a larger one stays in the worktree."""
+RUN_BYTES = 256 << 20
+"""The most one run's commit takes in all; what is past it stays in the worktree, said so."""
+
+
 def _pushed(rec: Rec, branch: str, commit_branch: str) -> str:
-    """Push what a run kept (``branch``, and the branch its own commits are on when that is another) and say what became of it."""
-    return keeping.push(rec.workdir if Path(rec.workdir).is_dir() else rec.source, [branch, commit_branch])
+    """Push what a run kept (``branch``, and the branch its own commits are on when that is another) and say what became of it. A push that did
+    not go through is remembered in the run's folder (`UNPUSHED`), for `repush`."""
+    names = [branch, commit_branch]
+    every, said = keeping.push(rec.workdir if Path(rec.workdir).is_dir() else rec.source, names)
+    mark = store.folder(rec.name) / UNPUSHED
+    if every:
+        mark.unlink(missing_ok=True)
+    else:
+        mark.write_text(json.dumps(sorted(set(names))), encoding="utf-8")
+    return said
+
+
+def repush(rec: Rec, *, now: float | None = None) -> str:
+    """Push again what an earlier end of the run ``rec`` could not push (it ended with no network, or origin refused): one try a `AGAIN_S`, at any
+    look, so a run that is never continued still gets its branch to origin. What became of it, as a sentence; empty when nothing waited."""
+    mark = store.folder(rec.name) / UNPUSHED
+    if not mark.is_file() or (time.time() if now is None else now) - mark.stat().st_mtime < AGAIN_S:
+        return ""
+    try:
+        names = [str(each) for each in json.loads(mark.read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        names = [rec.branch]
+    every, said = keeping.push(rec.workdir if Path(rec.workdir).is_dir() else rec.source, names)
+    if every:
+        mark.unlink(missing_ok=True)
+    else:
+        mark.touch()
+    return said
+
+
+def repush_all() -> list[str]:
+    """`repush` for every run that waits for a push, one line each; the lines name the run."""
+    return [f"{name}: {said}" for name in agent_task_record.names()
+            if (agent_task_record.folder(name) / UNPUSHED).is_file() and (rec := store.load(name)) and (said := repush(rec))]
 
 
 def removed(source: str, folder: str, branch: str, *, keep_branch: bool) -> None:
@@ -217,6 +261,24 @@ def _nested_worktrees(folder: str) -> list[str]:
     return sorted(found)
 
 
+def _bounded(folder: str, paths: list[str]) -> tuple[list[str], list[str]]:
+    """``paths`` that a commit takes and those it leaves in the worktree for their size: a file over `FILE_BYTES`, and what comes after the first
+    paths that together pass `RUN_BYTES`."""
+    taken, left, total = [], [], 0
+    for each in paths:
+        try:
+            size = os.lstat(Path(folder) / each).st_size
+        except OSError:
+            taken.append(each)   # a name that is no longer there is a deletion, which weighs nothing
+            continue
+        if size > FILE_BYTES or total + size > RUN_BYTES:
+            left.append(each)
+            continue
+        total += size
+        taken.append(each)
+    return taken, left
+
+
 def _kept(rec: store.AgentTask) -> tuple[str, str, list[str]]:
     """Put what the worktree of ``rec`` holds on its branch: ``(branch, commit, paths left in the worktree)``, the branch and commit empty when
     nothing was changed. Where the agent's own commits leave its branch and its checkout apart, the checkout's go to a second branch, so neither
@@ -226,7 +288,9 @@ def _kept(rec: store.AgentTask) -> tuple[str, str, list[str]]:
         raise ValueError("the worktree has no commit checked out")
     rows = _rows(rec.workdir)
     paths = [each for each in rows if not secretpaths.name_hit(each) and not each.endswith("/")]
+    paths, big = _bounded(rec.workdir, paths)
     commit, left = _snapshot(rec, head, paths)
+    left += big
     left += [each for each in rows if each not in paths]
     left = sorted(set(left) | set(_nested_worktrees(rec.workdir)))
     branch, tip = rec.branch, _head(rec.workdir, f"refs/heads/{rec.branch}")
@@ -253,7 +317,7 @@ def _aligned(rec: Rec, branch: str) -> None:
 def _on(rec: store.AgentTask, branch: str, left: list[str]) -> str:
     """Where what the run changed is, past the branch ``branch``: a second branch's other half, and what stayed in the worktree."""
     other = f", and branch {rec.branch} holds the commits it made there" if branch != rec.branch else ""
-    stayed = (f"; {len(left)} file(s) that cannot go into a commit (a credential name, a nested repository) stay in its worktree {rec.workdir}"
+    stayed = (f"; {len(left)} file(s) that cannot go into a commit (a credential name, a nested repository, a file or a run's total past the size one push takes: `FILE_BYTES`, `RUN_BYTES`) stay in its worktree {rec.workdir}"
               if left else "")
     return f"{other}{stayed}"
 

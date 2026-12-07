@@ -593,6 +593,8 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
     try:
         with lock.only_one(cards_ledger.folder() / "run.lock", wait=False, announce=say):
             while True:
+                for line in agent_task_tree.repush_all():   # a branch no network took at the end of its run goes to origin at a later look
+                    say(line)
                 try:
                     kind, text = step(root, host)
                 except (Error, OSError, RuntimeError, ValueError) as why:   # a refused ask for the model too (`holding.Refusal`)

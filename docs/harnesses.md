@@ -411,7 +411,7 @@ folder itself instead; a project with no commit is also changed in place.
 **A run never loses work.** However it ends (done, partial, rejected, failed, stopped or killed), what differs in the worktree is committed to its
 branch, each file by name, as the agent (`NAME@poolhouse.invalid`), on top of anything the agent committed itself, with no repository hook
 and no signature, so the project's hooks have not run on it. The branch is then pushed to origin under its own name (never forced, never another
-branch; a push that origin refuses or a project with no origin is said, and the branch stays on this machine until a later end of a run pushes it).
+branch; a push that origin refuses or a project with no origin is said, and the branch stays on this machine until a later look pushes it: the job runner's loop, `status` and the next end of a run each try again, one try a minute, though the run is never continued). The push runs nothing the project's configuration names: it reads origin's address as text and pushes from a bare repository of its own that has no configuration, with the account's own sign-in helpers (`poolhouse.keeping`). A file over 50 MiB, or what a run's commit holds past 256 MiB, stays in the worktree and the result says so.
 The worktree is kept, not removed, while the branch holds work: `poolhouse.tidy` removes it once the branch has landed, and only a run that
 changed nothing removes its own. What cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does
 where git cannot commit; the lead is told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
@@ -426,7 +426,7 @@ where this machine has lost it, and what the worktree held uncommitted is commit
 ended and why, the stat of what it changed against the commit it started from and what its last test run said, each fenced as data
 (`poolhouse.keeping`). A job's retry, a lower grade of its work, a run that gave the model up to someone else and the runner's own re-pick all start
 the job's next run this way (`--continue` of its last run, when its branch holds work); a run that changed nothing starts from the base. The
-self-check of a continued run reads what that run changed, not the earlier runs' work; the job's own check is run by the runner on the whole branch.
+Only the run's lead continues it (or the next lead once it has ended), and a run whose continuation still runs is not continued again. The self-check of a continued run reads what that run changed, not the earlier runs' work; the job's own check is run by the runner on the whole branch.
 
 `--wait` returns when the agent ends (its result and exit status), asks something (status 3) or has a new notice while it goes on
 (status 4, "What the lead is told"); `wait NAME` does the same for one already started. Run either in the background and the harness that runs it is

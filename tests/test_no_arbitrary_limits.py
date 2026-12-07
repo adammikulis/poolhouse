@@ -5,6 +5,7 @@ no default, and the rows of docs/limits.md. Nothing here runs a model."""
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import re
 from pathlib import Path
@@ -77,3 +78,33 @@ def test_no_token_cap_of_ours_sends_a_cards_work_back_and_a_card_is_sized_by_the
     assert not re.search(r"\b110_000\b|\b222_8\d\d\b|split the card|oversize", text), "a number of tokens of ours that is no model's window"
     served = cards_keep.window()
     assert served >= 1_048_576 and cards.most(served) == cards.compacts_at(served) // 2 > 110_000
+
+
+NUMBERS = re.compile(r"TURN|STEP|HOUR|ROUND|ATTEMPT|RETR|DEADLINE")
+"""What a module constant that bounds how long or how far a run goes is named."""
+STATED = {"STEP_WAIT_S": "a scheduled job's wait for the device between steps, not a step that runs",
+          "TASK_HOURS": "the daily health check's own named time"}
+"""The module constants of the files that run, schedule or keep a run that are named like a bound of turns, steps, hours, rounds or attempts, with
+why each stands; each is a row of docs/limits.md. A new one is a decision: it is added here and there, with its reason, or it is not made."""
+KEPT = ("PUSH_S", "AGAIN_S", "FILE_BYTES", "RUN_BYTES")
+"""The bounds of what a run leaves behind (its push and its commit), which docs/limits.md also names."""
+
+
+def _number(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (int, float)) and not isinstance(node.value, bool)
+    if isinstance(node, ast.BinOp):
+        return _number(node.left) and _number(node.right)
+    return isinstance(node, ast.UnaryOp) and _number(node.operand)
+
+
+def test_no_module_that_runs_schedules_or_keeps_a_run_defines_a_number_that_ends_it_but_the_stated_ones():
+    found = {}
+    for path in (*RUNNER, SRC / "keeping.py", SRC / "lead_bridge.py", SRC / "opencode.py"):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and _number(node.value) \
+                    and NUMBERS.search(node.targets[0].id):
+                found[node.targets[0].id] = f"{path.relative_to(REPO)}"
+    assert set(found) <= set(STATED), {name: where for name, where in found.items() if name not in STATED}
+    limits = (REPO / "docs" / "limits.md").read_text(encoding="utf-8")
+    assert not [name for name in (*STATED, *KEPT) if f"`{name}`" not in limits], "each of them is a row of docs/limits.md, with its reason"

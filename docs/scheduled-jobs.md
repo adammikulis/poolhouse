@@ -5,7 +5,7 @@ again (`--every`). It has a start time and a latest start, it outlives the termi
 it came to is kept and told to whoever scheduled it.
 
 ```
-poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours 24] [--dry-run]
+poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours N] [--dry-run]
 poolhouse schedule list
 poolhouse schedule show ID [--json]
 poolhouse schedule cancel ID

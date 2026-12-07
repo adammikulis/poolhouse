@@ -81,8 +81,8 @@ def _agent_task(argv: list[str], base: Path) -> dict[str, Any]:
         raise joblines.LineError(f"{bad[0]!r} is not a model's name or file")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", args.name) or (args.kind and not re.fullmatch(r"[a-z-]{1,30}", args.kind)):
         raise joblines.LineError("--name and --kind are short words of small letters, digits and hyphens")
-    if args.hours is not None and not 0 < args.hours <= 48:
-        raise joblines.LineError("--hours is more than 0 and at most 48")
+    if args.hours is not None and args.hours <= 0:
+        raise joblines.LineError("--hours is more than 0")
     project = ""
     if args.project:
         found = expand(args.project)

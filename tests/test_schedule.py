@@ -711,3 +711,12 @@ def test_a_job_that_repeats_replaces_only_the_one_added_from_the_same_folder(tmp
     assert cli.main(["add", "night.queue", "--at", "+30m", "--every", "2h", "--name", "nightly", "--dry-run"]) == 0
     said = capsys.readouterr().out
     assert f"would replace {beta}" in said and alpha not in said
+
+
+def test_a_job_and_an_agent_step_take_a_time_of_any_length_and_have_none_by_default(tmp_path):
+    assert cli.Asked(0.0, 0.0, "").max_hours is None
+    for hours in ("500", "100000"):
+        [step] = steps.parse(f"agent-task --model m --task do-it --hours {hours}\n", base=tmp_path)
+        assert step["agent-task"]["hours"] == float(hours)
+    with pytest.raises(steps.joblines.LineError):
+        steps.parse("agent-task --model m --task do-it --hours 0\n", base=tmp_path)

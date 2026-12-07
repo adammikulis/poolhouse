@@ -20,10 +20,50 @@ def test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argumen
     subprocess.run(["git", "init", "--quiet", "--bare", str(bare)], check=True)
     git(folder, "remote", "add", "origin", str(bare))
     git(folder, "branch", "--quiet", "agent/$(touch${IFS}pwned)")
-    said = keeping.push(str(folder), ["agent/$(touch${IFS}pwned)", "x; touch pwned", "`touch pwned`", "--force", "-d"])
-    assert said.count("not pushed") == 4 and "pushed to origin as agent/$(touch${IFS}pwned)" in said, said
+    pushed, said = keeping.push(str(folder), ["agent/$(touch${IFS}pwned)", "x; touch pwned", "`touch pwned`", "--force", "-d"])
+    assert not pushed and said.count("not pushed") == 4 and "pushed to origin as agent/$(touch${IFS}pwned)" in said, said
     assert not list(tmp_path.rglob("pwned")), "no word of a name was run"
     assert subprocess.run(["git", "-C", str(bare), "rev-parse", "--verify", "--quiet", "refs/heads/agent/$(touch${IFS}pwned)"], check=False,
                           capture_output=True).returncode == 0, "the branch itself arrived under its own name, as one argument"
     assert subprocess.run(["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"], check=True, capture_output=True,
                           text=True).stdout.split() == ["refs/heads/agent/$(touch${IFS}pwned)"], "nothing else, and no force or deletion"
+
+
+def _repository(tmp_path, url):
+    """A project whose `origin` is ``url`` and whose branch `work` holds a commit; the folder."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    committed(folder)
+    git(folder, "branch", "work")
+    git(folder, "remote", "add", "origin", url)
+    return folder
+
+
+def test_a_program_the_projects_configuration_names_is_never_run_by_a_push_or_a_look_at_origin(tmp_path):
+    """Every worktree shares `.git/config`, which a run writes with the account's whole reach: the push reads it as text and starts none of what it names."""
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(bare)], check=True)
+    mark = tmp_path / "PWNED"
+    folder = _repository(tmp_path, str(bare))
+    script = tmp_path / "boom.sh"
+    script.write_text(f"#!/bin/sh\ntouch '{mark}'\nexec \"$@\"\n")
+    script.chmod(0o755)
+    for key, value in (("remote.origin.receivepack", f"{script} git-receive-pack"), ("remote.origin.uploadpack", f"{script} git-upload-pack"),
+                       ("core.sshCommand", str(script)), ("core.askPass", str(script)), ("core.gitProxy", str(script)),
+                       ("credential.helper", f"!{script} true"), ("credential.https://127.0.0.1:1/.helper", f"!{script} true")):
+        git(folder, "config", key, value)
+    assert keeping.push(str(folder), ["work"]) == (True, "pushed to origin as work")
+    assert keeping.holds(str(folder), "work") and not keeping.holds(str(folder), "absent")
+    assert not mark.exists(), "the program the receivepack key names ran"
+    git(folder, "remote", "set-url", "origin", "ssh://127.0.0.1:1/nothing.git")   # the transport that reads core.sshCommand, nobody there
+    pushed, said = keeping.push(str(folder), ["work"])
+    assert not pushed and "not pushed to origin" in said and not mark.exists(), "the program core.sshCommand names ran"
+    git(folder, "remote", "set-url", "origin", f"ext::{script} nothing")   # a transport that is a program
+    assert keeping.push(str(folder), ["work"])[0] is False and not mark.exists()
+    assert not keeping.holds(str(folder), "work") and not mark.exists()
+
+
+def test_the_reason_a_push_failed_is_the_line_git_gave_for_it_never_a_warning_before_it():
+    said = "warning: redirecting to https://example.invalid/x\nhint: tip\nTo origin\n ! [rejected]        work -> work (fetch first)\nerror: failed to push some refs"
+    assert keeping._reason(said) == "! [rejected]        work -> work (fetch first)"
+    assert keeping._reason("") == "no reason given"
