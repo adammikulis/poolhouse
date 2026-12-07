@@ -228,7 +228,7 @@ def test_the_runner_runs_the_check_itself_on_the_committed_tree(worked):
     root, found, done, log = worked
     assert cards_check.rerun(root, found, done, "run-1", log) == ""
     assert "does not pass on the committed tree" in cards_check.rerun(root, found, "HEAD", "run-1", log)
-    assert (root / "junk.txt").exists() and "poolhouse-card-check" not in str(cards_check.agent_task_candidate.git(root, "worktree", "list"))
+    assert (root / "junk.txt").exists() and "poolhouse-card-check" not in subprocess.run(["git", "-C", str(root), "worktree", "list"], capture_output=True, text=True, check=True).stdout
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the check is a POSIX shell line")
@@ -256,6 +256,21 @@ def test_a_check_that_looks_at_its_own_output_runs_and_is_kept_in_the_log(worked
     looking = dataclasses.replace(found, check="python3 -c 'import os; os.fstat(1); os.fstat(2); print(\"CHECK SAID\")' && test ! -e junk.txt")
     assert cards_check.rerun(root, looking, done, "run-1", log) == ""
     assert "CHECK SAID" in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the check is a POSIX shell line")
+def test_a_check_is_ended_for_silence_and_never_for_its_length(worked, monkeypatch):
+    """A check waits on a test run as an agent's shell does: no length of time ends one that works, a silent one is ended."""
+    root, found, done, log = worked
+    busy = "python3 -c 'import time; t = time.process_time()\nwhile time.process_time() - t < 4: pass' && test ! -e junk.txt"
+    monkeypatch.setattr(cards_check, "SHELL_DEFAULT_S", 2.0)
+
+    def rerun(check):
+        return cards_check.rerun(root, dataclasses.replace(found, check=check), done, "run-1", log)
+
+    assert rerun(busy) == ""
+    told = rerun("sleep 60")
+    assert "its check was silent for 2s" in told, told
 
 
 def test_this_repositorys_scripts_test_in_a_box_hands_its_whole_command_to_the_launcher():

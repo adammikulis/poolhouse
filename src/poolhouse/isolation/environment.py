@@ -15,22 +15,32 @@ from poolhouse.isolation.serving import IDLE_SECONDS
 from poolhouse.isolation.spec import HARNESSES
 from poolhouse.loopback_window import ENV as WINDOW_PORTS
 
-__all__ = ["ALWAYS", "BY_HARNESS", "DERIVED", "INTERACTIVE","MODEL_VARS", "OFFLINE", "SHELL", "SHELL_BOUNDS", "SHELL_DEFAULT_S", "SHELL_MAX_S", "WINDOW",
-           "Inputs", "allowed", "environment"]
+__all__ = ["ALWAYS", "BOX_WALL_DEFAULT_S", "BOX_WALL_MAX_S", "BY_HARNESS", "DERIVED", "INTERACTIVE", "MODEL_VARS", "OFFLINE", "SHELL", "SHELL_BOUNDS",
+           "SHELL_DEFAULT_S", "SHELL_MAX_S", "WINDOW", "Inputs", "allowed", "environment"]
 
 SHELL = "/bin/zsh" if Path("/bin/zsh").exists() else "/bin/bash"
 """The shell a harness runs its commands in: the system's, which every confinement reads and runs. zsh where there is one, since it passes over a
 startup file the profile does not read without a word."""
 SHELL_DEFAULT_S = IDLE_SECONDS
-"""Seconds a shell command of a confined session may run when it names no timeout: the project's one request timeout (`serving.IDLE_SECONDS`)."""
+"""Seconds an agent's shell command may be silent (print no byte and use no processor time) when it names no timeout, and the least any timeout gives
+it: the project's one request timeout (`serving.IDLE_SECONDS`). It is a limit of silence only: no length of time ends a command that prints or
+works."""
 SHELL_MAX_S = 600.0
-"""The longest timeout a shell command may ask for: Claude Code's own default maximum, set here so the agent's no-progress limit knows it."""
+"""The largest silence limit a model may ask for with a command's `timeout` (an agent's shell): a longer one is given this. It
+limits nothing else: no length of a command, no check, no follow of a test run."""
+BOX_WALL_DEFAULT_S = IDLE_SECONDS
+BOX_WALL_MAX_S = 600.0
+"""Claude Code's own limits on the length of a command of a confined session, in wall-clock seconds and not of silence: it ends a command at the
+default unless the command asks for another and never lets one go past the most, whatever it prints (it has no setting that waits on output).
+They are set here so that a program of the box that waits on a long run knows them (`isolation.test_run.FOLLOW`). The default is also the wall
+limit of the probe that proves a box (`isolation.preflight`)."""
 SHELL_BOUNDS = {
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-    "BASH_DEFAULT_TIMEOUT_MS": str(int(SHELL_DEFAULT_S * 1000)),
-    "BASH_MAX_TIMEOUT_MS": str(int(SHELL_MAX_S * 1000)),
+    "BASH_DEFAULT_TIMEOUT_MS": str(int(BOX_WALL_DEFAULT_S * 1000)),
+    "BASH_MAX_TIMEOUT_MS": str(int(BOX_WALL_MAX_S * 1000)),
 }
-"""How Claude Code runs a shell command: in the turn that asked for it, never in the background, and ended at its timeout."""
+"""How Claude Code runs a shell command: in the turn that asked for it, never in the background, and ended at its wall-clock limit
+(`BOX_WALL_DEFAULT_S`, `BOX_WALL_MAX_S`), not for silence."""
 OUTPUT_CAP = "BASH_MAX_OUTPUT_LENGTH"
 """The characters of one command's output the model is given: the served window's count of tokens, so at the four bytes a token the session
 bridge allows a frame it is about a quarter of the window, and one command cannot fill it."""
