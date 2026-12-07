@@ -12,7 +12,7 @@ Rules.
    other `WAIT_S` names in scripts/ are other constants and stay).
 3. Change nothing else in that file and nothing in src/poolhouse/lock.py. Download nothing; no test fetches.
 4. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 
 Outcome. A fetch waits for a live holder with no total time. Write tests/test_opencode_fetch_wait.py first and watch it fail (on the code as it is,
 `WAIT_S` exists and 1800.0 is passed). It uses isolated temporary state (`tmp_path`, `monkeypatch`), replaces `only_one` in
@@ -27,5 +27,5 @@ HANDOFF.md stays: it holds other limits. Landing deletes this job's file; add th
 read = ["src/poolhouse/opencode_install.py:55-130", "src/poolhouse/lock.py:155-200"]
 write = ["src/poolhouse/opencode_install.py", "tests/test_opencode_fetch_wait.py"]
 creates = ["tests/test_opencode_fetch_wait.py"]
-check = "scripts/test all tests/test_opencode_fetch_wait.py tests/test_opencode_pinned.py tests/test_opencode_harness.py tests/test_card_rules.py::test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "scripts/test all tests/test_opencode_fetch_wait.py tests/test_opencode_pinned.py tests/test_opencode_harness.py tests/test_rules_of_jobs.py::test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false

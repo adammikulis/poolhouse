@@ -8,9 +8,9 @@ Rules.
 1. Move each block into a private function in the same file that adds to the `Report`, so that no function in the file is over 80 statements and no
    signature has over 8 parameters (pass a small dataclass where it would).
 2. The order of the misses, the counts and the public names stay as they are; `consistency` keeps its signature and docstring
-   (tests/test_card_rules.py pins both and the counts of a made world; do not touch it).
+   (tests/test_rules_of_jobs.py pins both and the counts of a made world; do not touch it).
 3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 4. Change no existing test and no other file than the two named in `write`.
 
 Outcome. Write tests/test_world_check_split.py first and watch it fail. It holds this one test (copy it as it is):
@@ -39,5 +39,5 @@ row "Three functions over 80 statements" from HANDOFF.md. Delete this job's file
 read = []
 write = ["src/poolhouse/world/check.py", "tests/test_world_check_split.py"]
 creates = ["tests/test_world_check_split.py"]
-check = "scripts/test all tests/test_world_check_split.py tests/test_world_check.py tests/test_card_rules.py::test_the_world_consistency_check_keeps_its_signature_docstring_and_counts tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "scripts/test all tests/test_world_check_split.py tests/test_world_check.py tests/test_rules_of_jobs.py::test_the_world_consistency_check_keeps_its_signature_docstring_and_counts tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false
