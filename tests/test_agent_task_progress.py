@@ -6,8 +6,10 @@ import json
 import subprocess
 import sys
 import textwrap
+import time
 from types import SimpleNamespace
 
+import psutil
 import pytest
 from test_opencode_harness import heard_by, node_runs
 
@@ -91,7 +93,7 @@ def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, "30", SHELL, command)
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=60,
                           check=False)
-    assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
+    assert done.returncode == 0 and done.stdout.split()[-2:] == ["===", "--include=*.none"], (done.stdout, done.stderr)   # a startup file may say something first: error output is shown with the output
 
 
 def _stand_in(tmp_path, monkeypatch, body):
@@ -172,10 +174,6 @@ console.log(JSON.stringify([
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the test uses a POSIX shell command")
 def test_the_shell_of_a_run_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
-    import time
-
-    import psutil
-
     marker = tmp_path / "child"
     bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     try:
