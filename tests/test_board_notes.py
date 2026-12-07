@@ -104,15 +104,14 @@ def test_a_command_that_is_not_on_the_allow_list_never_runs_and_a_prefix_match_l
     assert not marker.exists()
 
 
-def test_a_note_is_verified_only_by_a_session_that_holds_the_grant_and_a_run_that_fails_proves_nothing(team):
+def test_a_session_verifies_a_note_with_no_grant_and_a_run_that_fails_proves_nothing(team):
     node = team
     root = limits.root()
     limits.save(root, replace(limits.load(root), verify_allow=[["true"], ["false"]]))
     good = run(node, team.writer, "notes-add", "fact", "Math", "Two and two make four.", "--verify-cmd", "true")
     bad = run(node, team.writer, "notes-add", "fact", "Wrong", "One is two.", "--verify-cmd", "false")
     assert run(node, team.lead, "notes-get", good["id"])["trust"] == "agent-claimed", "a note nobody ran is only claimed"
-    assert run(node, team.lead, "notes-verify", good["id"])["trust"] == "test-verified", "the grant is signed at once by policy, then spent"
-    signed = [r for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "note_verify"]
-    assert len(signed) == 1 and signed[0]["who"].startswith("user "), "and the log says who asked"
+    assert run(node, team.lead, "notes-verify", good["id"])["trust"] == "test-verified", "a session of the device verifies with no grant"
+    assert [r for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "note_verify"] == [], "and none was signed for it"
     failed = run(node, team.lead, "notes-verify", bad["id"])
     assert failed["trust"] == "agent-claimed" and "exit 1" in failed["status"]

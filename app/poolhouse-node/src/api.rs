@@ -143,14 +143,15 @@ fn post(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>) -> Re
     node.post(token, board, kind, &fields, str_of(p, "idem")?)
 }
 
-/// Make or end a link. What is done is checked first and the grant is spent once it was done.
+/// Make or end a link.
 fn link(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>, make: bool) -> Result<Value> {
     let access = node.access(token, board, true)?;
+    crate::grants::require_lineage(node, &access.holder)?;
     if access.holder.board != board {
         return Err(Error::Denied("only a session of the sharing board makes or revokes its links".into()));
     }
     let by = format!("{}/{}", board, access.actor);
-    let (done, holder, action, resource) = if make {
+    let done = if make {
         let channels: Vec<String> = serde_json::from_value(p.get("channels").cloned().unwrap_or(json!([])))
             .map_err(|_| Error::Invalid("channels is a list of #names".into()))?;
         let write = match str_of(p, "mode")? { "ro" | "" => false, "rw" => true, _ => return Err(Error::Invalid("mode is ro or rw".into())) };
@@ -159,20 +160,10 @@ fn link(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>, make:
             return Err(Error::Invalid("a link goes to a board this node hosts".into()));
         }
         node.links.room_for(board)?;
-        let (action, resource) = (if write { "link_write" } else { "link_read" }, format!("{board}>{to}"));
-        let holder = crate::poolapi::require(node, token, action, &resource)?;
-        (node.links.add(board, to, channels, write, &by)?, holder, action, resource)
+        node.links.add(board, to, channels, write, &by)?
     } else {
-        let id = str_of(p, "id")?;
-        let holder = crate::poolapi::require(node, token, "link_remove", id)?;
-        (node.links.revoke(board, id)?, holder, "link_remove", id.to_string())
+        node.links.revoke(board, str_of(p, "id")?)?
     };
-    if let Err(e) = crate::poolapi::spend(node, token, &holder, action, &resource) {
-        if make {
-            let _ = node.links.revoke(board, &done.id);
-        }
-        return Err(e);
-    }
     let detail = format!("{}>{} {} {}", done.from, done.to, if done.write { "rw" } else { "ro" }, done.channels.join(","));
     let event = if make { "link" } else { "unlink" };
     for side in [&done.from, &done.to] {
@@ -182,20 +173,15 @@ fn link(node: &mut Node, token: &str, board: &str, p: &Map<String, Value>, make:
     Ok(json!(done))
 }
 
-/// Add a project, or a place to one. A place that is not a git repository needs the grant `source_add` on the project; what is
-/// added is checked first and the grant is spent once it was added.
+/// Add a project, or a place to one.
 fn project(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let (id, kind, path) = (str_of(p, "id")?, str_of(p, "kind")?, str_of(p, "path")?);
     let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session adds a project or a place to one".into()))?;
     if holder.board != id {
         return Err(Error::Denied("only a session of a board adds its project or a place to it".into()));
     }
-    let made = method == "project_add";
-    let granted = (!made || (kind != "git" && crate::registry::KINDS.contains(&kind))).then(|| crate::poolapi::require(node, token, "source_add", id)).transpose()?;
-    let done = if made { node.projects.add(id, kind, path)? } else { node.projects.add_source(id, kind, path)? };
-    if let Some(holder) = granted {
-        crate::poolapi::spend(node, token, &holder, "source_add", id)?;
-    }
+    crate::grants::require_lineage(node, &holder)?;
+    let done = if method == "project_add" { node.projects.add(id, kind, path)? } else { node.projects.add_source(id, kind, path)? };
     node.host(id)?;
     Ok(json!(done))
 }

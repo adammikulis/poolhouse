@@ -32,6 +32,8 @@ def never(real: str) -> str:
         return "credential location"
     if secretpaths.inside_home(path):
         return "home folder"
+    if secretpaths.holds_home_dir(path):
+        return "credential location"
     if _around(path, {home.home().resolve(), home.account_roots()[0].resolve()}):
         return "state root"
     return ""

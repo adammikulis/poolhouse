@@ -30,25 +30,6 @@ fn a_device_that_joins_through_the_real_exchange_honors_a_admission_signer_whose
     assert!(admission_signers.as_array().unwrap().iter().any(|d| d == b.fp().as_str()), "the joiner takes a admission_signer that was live before it came as live, not as one whose seven days start again: {admission_signers}");
 }
 
-#[test]
-fn an_agent_holding_the_grant_still_opens_no_window_on_a_pool_no_phone_governs() {
-    let a = device();
-    found_at(&a, person(ANN, "ann"), "secure", Level::Computer);
-    let (name, agent) = a.session("demo", "an-agent");
-    grant(&a, "demo", &agent, &["add_device"]);
-    let held = ok_listing(&a, &agent);
-    assert!(held, "the agent does hold the grant to open a window");
-    let window = a.call("add_device", "", &agent, json!({}));
-    assert_eq!(window["ok"], false, "a window of a computer-only pool is the person's, whatever an agent holds: {window}");
-    assert!(window["result"]["code"].is_null(), "and no code reached the agent: {window}");
-    assert!(a.node.lock().unwrap().facts.join_code_until_ms == 0, "no window opened ({name})");
-}
-
-fn ok_listing(dev: &Dev, token: &str) -> bool {
-    let listing = dev.ok("grants", "demo", token, json!({}));
-    listing["grants"].as_array().unwrap().iter().any(|g| g["action"] == "add_device" && g["status"] == "live")
-}
-
 /// A person at the prompt who says yes and keeps what the prompt said.
 struct Recording(Arc<Mutex<Vec<String>>>);
 

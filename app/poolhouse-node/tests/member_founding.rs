@@ -20,8 +20,9 @@ fn an_agent_can_prepare_a_founding_draft_with_an_existing_public_key() {
     let bytes = poolhouse_node::fsutil::unhex(draft["result"]["accept"][0]["sign_bytes"].as_str().unwrap()).unwrap();
     let signature = poolhouse_node::gov::signer::RigSigner::sign_as(7, &bytes);
     charter["admins"][0]["acceptance"] = json!(signature);
-    let signed_by_agent = req(&mut n, "pool_found", "", &token, json!({"charter":charter}));
-    assert_eq!(code(&signed_by_agent), "denied", "a self-signed key is not owner authorization");
+    // The signatures of the charter are what found a pool: no grant stands before them, and a pool that no other device is in is no one's loss.
+    let founded = req(&mut n, "pool_found", "", &token, json!({"charter":charter}));
+    assert_eq!(founded["ok"], true, "a session of the device founds with a signed charter and no grant: {founded}");
     let computer = req(&mut n, "pool_draft_found", "", &token, json!({"title":"home", "policy":"secure", "project":"", "keys":[{"computer":true, "person":"owner", "label":"owner"}]}));
     assert_eq!(code(&computer), "denied", "an agent cannot create a person's credential");
     ok(req(&mut n, "retire", "demo", &token, json!({})));
@@ -50,5 +51,5 @@ fn a_member_can_prepare_an_operation_without_a_person_card() {
     let propose = owner.call("pool_propose", "", &token, json!({"kind":"remove", "body":{}}));
     assert_eq!(propose["error"]["code"], "denied", "draft access does not grant governance signing");
     let cosign = owner.call("pool_cosign", "", &token, json!({"act":"missing"}));
-    assert_eq!(cosign["error"]["code"], "denied", "draft access does not grant governance cosigning");
+    assert_eq!(cosign["ok"], false, "an act the pool does not hold is cosigned by nobody: {cosign}");
 }

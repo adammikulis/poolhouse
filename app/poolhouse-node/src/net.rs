@@ -889,37 +889,19 @@ impl Net {
         let text=|k: &str| c.params.get(k).and_then(Value::as_str).unwrap_or("");
         let mut by_yes=false;
         {
-            let resource=if c.method=="join_pool" { text("host") } else { "*" };
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            let ticket=text("ticket");
+            let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
             if ticket.is_empty() {
-                let founding_signer = node.members.gov().is_some_and(|g| {
-                    let charter = &g.state().chain.latest().charter;
-                    charter.device_founder.is_some() && charter.first.cert == crate::fsutil::hex(&node.cert.der) && g.state().roster.admission_signers.contains_key(&node.cert.fingerprint())
-                }) && node.can_admit(false).is_ok();
-                if c.method=="add_device" && !founding_signer && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
-                    return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
-                }
-                if c.method == "add_device" && founding_signer {
-                    let holder = node.tokens.resolve(&c.token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-                    if crate::lineage::ENFORCED && !node.tokens.lineage_of(&c.token).is_some_and(|bound| crate::lineage::shares(bound, &peer.lineage())) {
-                        return Err(Error::Denied("the session token is not bound to this process lineage".into()));
-                    }
-                    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
-                        return Err(Error::Denied("a live session is needed".into()));
-                    }
-                    if !crate::presence::main_session(&mut node, &holder) {
-                        return Err(Error::say("denied", "Only a main session opens a window for another device without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
-                    }
+                // A join code lets a device in and a join puts this one in a pool: a main session of this device does either without the person, and a
+                // subagent or task worker that registered with its parent's token asks the session that started it. "Main" is a claim (`presence::main_session`).
+                let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
+                if c.method=="add_device" {
                     node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
-                } else {
-                    authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
                 }
             } else {
-                // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
-                // very operation, which the node checks against the call it received.
-                let by=crate::poolapi::asker_by(&mut node,&c.token).ok_or_else(|| Error::Denied("A yes at the computer's prompt is for a session the node asks it of.".into()))?;
+                // A window this computer's key signed: the ticket the node made binds it to the call it received.
                 let mut args=c.params.clone();
                 args.remove("ticket");
                 let window=args.remove("window");
@@ -944,7 +926,7 @@ impl Net {
         {
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            authorize_from(&mut node,&c.token,peer,&c.method,"*")?;
+            crate::poolapi::session_from(&mut node,&c.token,peer)?;
         }
         Ok(json!({"reached":self.sync_once_admitted(true,effect)?}))
     }

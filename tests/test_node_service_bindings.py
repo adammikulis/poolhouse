@@ -13,4 +13,4 @@ def test_service_binding_signatures_membership_and_generation(native_targets_bui
 
 def test_service_bindings_over_real_node_tls(native_targets_built):  # noqa: F811
     output = native_targets_built.start_built("service_bindings")
-    assert "8 passed; 0 failed" in output
+    assert "7 passed; 0 failed" in output
