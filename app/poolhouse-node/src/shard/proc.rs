@@ -4,11 +4,20 @@
 //! what the executor left in that group without naming a process by number: the group is the one handle. A process of the run that left the group
 //! on its own (POSIX `setsid`) is not in it; the executor ends the run's own group before it exits and says when something got away
 //! (docs/test-farm.md, "What a run cannot do to the device").
+//!
+//! A process number is signalled or looked at only while a process of ours holds it: the executor's (a child of this node, kept as a zombie
+//! until the end has been judged, never reaped first) and the run's (a child of the executor, which holds it while the executor lives). What
+//! is left of a group is judged from the list of its members taken while that holds, never by asking about a number after it was let go.
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+
+/// What the executor writes in the job folder once its run exists: the process group of the run, which the executor started in a session of its
+/// own (`starting` first, then the group), and deletes when the run is reaped. The node reads it only to end that group when it has to end the
+/// executor by force, and only after it has shown that the number is the executor's own child (`run_leader`).
+pub const RUN_GROUP: &str = "run.group";
 
 /// How many processes an executor and everything it starts may have at once. A run of this repository's runner with a worker for every core of a
 /// large machine starts a few hundred; macOS refuses a user more than 2,666 (`kern.maxprocperuid`) and Windows has no per-user count, so a run
@@ -19,21 +28,16 @@ pub const MOST_PROCESSES: u32 = 1024;
 #[cfg(any(windows, test))]
 pub fn memory_cap(physical: u64) -> u64 { physical / 2 }
 
-/// What the executor writes in the job folder, once its run exists: the process group of the run, which the executor started in a session of its
-/// own. The node reads it only to end that group when it has to end the executor by force.
-pub const RUN_GROUP: &str = "run.group";
-
 /// A shard executor, the control pipe connected to it and the group (Job) that holds it and what it starts.
 pub struct OwnedExecutor {
     child: Child,
     control: Option<ChildStdin>,
-    /// The executor was reaped: its number no longer names its group, so nothing is signalled by it.
+    /// The executor was reaped: its number no longer names its group, so nothing is signalled or asked by it.
     reaped: bool,
     status: Option<ExitStatus>,
-    /// The group of the run that was ended by force, to see that it is gone.
-    run: Option<i32>,
-    /// The run's group is not known to this node (the executor said only that a run was starting, or the group named is none of a run's), so that
-    /// nothing says the run is gone.
+    /// The run's group was ended and seen to hold nothing alive: not asked again.
+    run_gone: bool,
+    /// The run's group is not known to this node, or what is said of it is no run of this executor's: nothing says the run is gone.
     unproven: bool,
     #[cfg(windows)]
     job: win::Job,
@@ -62,7 +66,7 @@ impl OwnedExecutor {
                 return Err(io::Error::other("executor control unavailable"));
             }
         };
-        Ok(Self { child, control: Some(control), reaped: false, status: None, run: None, unproven: false, #[cfg(windows)] job })
+        Ok(Self { child, control: Some(control), reaped: false, status: None, run_gone: false, unproven: false, #[cfg(windows)] job })
     }
 
     /// Request cancellation through the retained executor's pipe.
@@ -71,8 +75,8 @@ impl OwnedExecutor {
         Ok(())
     }
 
-    /// Whether the executor has ended, WITHOUT reaping it on POSIX (`waitid` with `WNOWAIT`): an ended executor stays a zombie until `kill_group` or
-    /// `wait` reaps it, so its number, which is its group's, is not given to another process while the node still means to signal the group.
+    /// Whether the executor has ended, WITHOUT reaping it on POSIX (`waitid` with `WNOWAIT`): an ended executor stays a zombie until `end_all` or
+    /// `try_wait` reaps it, so its number, which is its group's, is not given to another process while the node still means to look at the group.
     pub fn exited(&mut self) -> io::Result<bool> {
         if self.reaped { return Ok(true); }
         #[cfg(unix)]
@@ -102,83 +106,94 @@ impl OwnedExecutor {
         Ok(status)
     }
 
+    /// The executor's process number (it names the folders the executor makes in the temporary folders).
+    pub fn pid(&self) -> u32 { self.child.id() }
+
     /// The exit code of the executor, once it was reaped.
     pub fn code(&self) -> Option<i32> { self.status.and_then(|status| status.code()) }
 
-    /// End the executor and everything in its group (its Job), then reap the executor, which this handle alone does. An executor that was reaped
-    /// already is not signalled: its number no longer names its group (another process may have it now), and the system keeps a group's number
-    /// from being given away only while the group has a member or an unreaped leader. A caller that means to sweep the group of an ended
-    /// executor learns of the end with `exited` and calls this before anything reaps it.
-    pub fn kill_group(&mut self) -> io::Result<()> {
-        if !self.reaped {
-            #[cfg(unix)]
-            signal_group(self.child.id() as i32, libc::SIGKILL)?;
-        }
-        #[cfg(windows)]
-        self.job.terminate()?;
-        if !self.reaped {
-            let status = self.child.wait()?;
-            self.reaped = true;
-            self.status = Some(status);
-        }
-        Ok(())
-    }
-
-    /// End the group of the run, which the executor wrote in ``dir`` (`RUN_GROUP`) and started in a session of its own, while the executor is not yet
-    /// reaped: the run's leader is the executor's child, so its number is held by it, or by its zombie, until the executor lets go. On Windows the
-    /// Job holds the run too, so this does nothing. A group that is this node's own, the executor's, or not a session of its own is no run's and is
-    /// not signalled. Returns the group when it was signalled.
-    pub fn kill_run(&mut self, dir: &Path) -> io::Result<Option<i32>> {
+    /// End the run and the executor, and say whether everything is gone, within ``within``. The run's own session (a child of the executor, which holds
+    /// its number while the executor lives) is signalled first, only if it passes `run_leader`, and waited for until it holds nothing alive; then the
+    /// executor's group (its leader is this node's own child, an unreaped zombie or alive, so its number is held), the same way. Only then is the
+    /// executor reaped. `true` is said only when what was signalled held nothing alive when its members were listed, and no group was left unknown:
+    /// when it is `false` the executor is still not reaped (its number stays ours) and this may be called again. A reaped executor is not looked at.
+    pub fn end_all(&mut self, dir: &Path, within: Duration) -> bool {
+        if self.reaped { return !self.unproven; }
+        let until = Instant::now() + within;
         #[cfg(unix)]
         {
-            if self.reaped { return Ok(None); }
-            let group = match read_run_group(dir) {
-                RunGroup::None => return Ok(None),
-                RunGroup::Unknown => {
-                    self.unproven = true;
-                    return Ok(None);
+            if !self.run_gone {
+                match self.run_leader(dir) {
+                    RunEnd::None => self.run_gone = true,
+                    RunEnd::Unproven => self.unproven = true,
+                    RunEnd::Signalled(group) => self.run_gone = wait_for_none_alive(group, until),
                 }
-                RunGroup::Is(group) => group,
-            };
-            // SAFETY: plain system calls with integers.
-            let (mine, pid) = unsafe { (libc::getpgrp(), libc::getpid()) };
-            let leads = unsafe { libc::getpgid(group) };
-            if leads < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-                return Ok(None); // no such group any more: the run ended on its own
             }
-            let session = unsafe { libc::getsid(group) };
-            if group <= 1 || group == mine || group == pid || group == self.child.id() as i32 || leads != group || session != group {
-                self.unproven = true; // not a run's own session: it is not signalled, and nothing says the run is gone
-                return Ok(None);
-            }
-            signal_group(group, libc::SIGKILL)?;
-            self.run = Some(group);
-            Ok(Some(group))
+            let executor = self.child.id() as i32;
+            let _ = signal_group(executor, libc::SIGKILL);
+            let gone = wait_for_none_alive(executor, until);
+            if !(gone && self.run_gone && !self.unproven) { return false; }
         }
-        #[cfg(not(unix))]
-        { let _ = dir; Ok(None) }
+        #[cfg(windows)]
+        {
+            let _ = dir;
+            let _ = self.job.terminate();
+            while self.job.active() != Some(0) {
+                if Instant::now() >= until { return false; }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        match self.child.wait() {
+            Ok(status) => {
+                self.reaped = true;
+                self.status = Some(status);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
-    /// Whether nothing of the executor's group and of the run it was made to end is left: no member on POSIX (a group of zombies counts as left until
-    /// their parent reaps them), no active process in the Job on Windows. Waits up to ``within`` for what was just signalled to go.
-    pub fn group_gone(&mut self, within: Duration) -> bool {
-        let until = Instant::now() + within;
-        loop {
-            #[cfg(unix)]
-            let gone = !self.unproven && group_empty(self.child.id() as i32) && self.run.is_none_or(group_empty);
-            #[cfg(windows)]
-            let gone = self.job.active() == Some(0);
-            if gone { return true; }
-            if Instant::now() >= until { return false; }
-            std::thread::sleep(Duration::from_millis(20));
+    /// The run's group, if the job folder names one that is this executor's own child leading a session of its own: its parent is the executor, it
+    /// belongs to this user, and it began after the executor did. A number that is none of that (another process's, one the executor reaped and the system
+    /// gave away, whatever a file says) is never signalled, and a run whose group is not shown is not called gone.
+    #[cfg(unix)]
+    fn run_leader(&mut self, dir: &Path) -> RunEnd {
+        let group = match read_run_group(dir) {
+            RunGroup::None => return RunEnd::None,
+            RunGroup::Unknown => return RunEnd::Unproven,
+            RunGroup::Is(group) => group,
+        };
+        let executor = self.child.id() as i32;
+        let Some(leader) = facts(group) else { return RunEnd::None }; // no such process: the run ended and its number is free
+        // SAFETY: plain system calls with integers.
+        let (mine, ours) = unsafe { (libc::getpgrp(), libc::getuid()) };
+        let began = facts(executor).map_or(u64::MAX, |facts| facts.started);
+        // SAFETY: as above.
+        let leads = unsafe { libc::getpgid(group) == group && libc::getsid(group) == group };
+        if group <= 1 || group == mine || group == executor || leader.ppid != executor || leader.uid != ours || leader.started < began || !leads {
+            return RunEnd::Unproven;
+        }
+        match signal_group(group, libc::SIGKILL) {
+            Ok(()) => RunEnd::Signalled(group),
+            Err(_) => RunEnd::Unproven,
         }
     }
+}
+
+#[cfg(unix)]
+enum RunEnd {
+    /// No run, or one that ended and whose number is free.
+    None,
+    /// The run's group was signalled; wait for what it held.
+    Signalled(i32),
+    /// Something is said of a run that is not shown to be this executor's.
+    Unproven,
 }
 
 /// What the job folder says of the run's group.
 #[cfg(unix)]
 enum RunGroup {
-    /// Nothing: the executor never began a run.
+    /// Nothing: the executor never began a run, or deleted the file when it reaped the run.
     None,
     /// A run began and its group is not said (the executor says `starting` first), or what is said is no group.
     Unknown,
@@ -194,6 +209,58 @@ fn read_run_group(dir: &Path) -> RunGroup {
     text.trim().parse().map_or(RunGroup::Unknown, RunGroup::Is)
 }
 
+/// What the system says of a process: its parent, its user and when it began (microseconds since the epoch on macOS, clock ticks since boot on Linux:
+/// only compared between processes of one machine).
+#[cfg(unix)]
+struct Facts {
+    ppid: i32,
+    uid: u32,
+    started: u64,
+}
+
+#[cfg(target_os = "macos")]
+fn facts(pid: i32) -> Option<Facts> {
+    // SAFETY: `proc_pidinfo` fills the zeroed structure it is given, of the size it is told.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, std::ptr::addr_of_mut!(info).cast(), size) };
+    (got == size).then(|| Facts { ppid: info.pbi_ppid as i32, uid: info.pbi_uid, started: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec })
+}
+
+#[cfg(target_os = "linux")]
+fn facts(pid: i32) -> Option<Facts> {
+    use std::os::unix::fs::MetadataExt;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = stat.get(stat.rfind(')')? + 2..)?; // after the command name, which may hold spaces and brackets
+    let fields: Vec<&str> = rest.split(' ').collect();
+    Some(Facts { ppid: fields.get(1)?.parse().ok()?, uid: std::fs::metadata(format!("/proc/{pid}")).ok()?.uid(), started: fields.get(19)?.parse().ok()? })
+}
+
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+fn facts(_pid: i32) -> Option<Facts> { None }
+
+/// The processes of group ``group`` and whether each is a zombie, from the system's process list; None when it cannot be read.
+#[cfg(unix)]
+fn members(group: i32) -> Option<Vec<(i32, bool)>> {
+    let out = Command::new("ps").args(["-A", "-o", "pid=,pgid=,stat="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    if !out.status.success() { return None; }
+    Some(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        let (pid, pgid, state) = (words.next()?.parse::<i32>().ok()?, words.next()?.parse::<i32>().ok()?, words.next()?);
+        (pgid == group).then(|| (pid, state.starts_with('Z')))
+    }).collect())
+}
+
+/// Waits until every member of ``group`` that is left is a zombie (nothing runs in it), looking while a process of ours holds its number.
+#[cfg(unix)]
+fn wait_for_none_alive(group: i32, until: Instant) -> bool {
+    loop {
+        if members(group).is_some_and(|all| all.iter().all(|(_, zombie)| *zombie)) { return true; }
+        if Instant::now() >= until { return false; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[cfg(unix)]
 fn signal_group(group: i32, signal: i32) -> io::Result<()> {
     // SAFETY: `killpg` takes two integers and reads no memory of ours.
@@ -202,12 +269,6 @@ fn signal_group(group: i32, signal: i32) -> io::Result<()> {
     // No such group: nothing to end. A group of this node's own children that answers `EPERM` is one that holds only zombies (macOS refuses a signal to
     // a zombie), which are ended already and gone once their parent reaps them: not a refusal of ours.
     if matches!(error.raw_os_error(), Some(libc::ESRCH | libc::EPERM)) { Ok(()) } else { Err(error) }
-}
-
-#[cfg(unix)]
-fn group_empty(group: i32) -> bool {
-    // SAFETY: as above; signal 0 only asks whether a member exists.
-    unsafe { libc::killpg(group, 0) != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) }
 }
 
 /// The memory of the device, for the cap of a Windows Job; what the device has is the source of the number.
@@ -291,6 +352,11 @@ mod tests {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only asks whether the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
     #[test]
     fn cancellation_uses_the_owned_control_channel_and_leaves_a_bystander_alive() {
         let mut bystander = Command::new("/bin/sleep").arg("30").spawn().unwrap();
@@ -320,18 +386,17 @@ mod tests {
         let mut run = OwnedExecutor::spawn(&mut command).unwrap();
         run.cancel().unwrap();
         std::thread::sleep(Duration::from_millis(300));
-        assert!(run.try_wait().unwrap().is_none(), "the executor is hung");
-        assert!(!run.group_gone(Duration::from_millis(50)), "its group holds it and a child");
-        run.kill_group().unwrap();
-        assert!(run.group_gone(Duration::from_secs(5)), "nothing of the group is left");
-        let alive = bystander.try_wait().unwrap().is_none();
+        assert!(!run.exited().unwrap(), "the executor is hung");
+        let nowhere = tempfile::tempdir().unwrap();
+        assert!(run.end_all(nowhere.path(), Duration::from_secs(10)), "the executor and its child are ended and judged gone");
+        assert!(run.code().is_some() || run.reaped, "and the executor is reaped after that");
+        assert!(alive(bystander.id() as i32), "an unrelated process was signalled");
         bystander.kill().unwrap();
         bystander.wait().unwrap();
-        assert!(alive, "an unrelated process was signalled");
     }
 
     #[test]
-    fn an_ended_executor_is_seen_without_being_reaped_so_its_group_number_is_held_until_the_sweep() {
+    fn an_ended_executor_is_seen_without_being_reaped_and_its_group_is_judged_before_its_number_is_let_go() {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "sleep 300 & exit 0"]);
         let mut run = OwnedExecutor::spawn(&mut command).unwrap();
@@ -340,12 +405,61 @@ mod tests {
             assert!(Instant::now() < deadline, "the executor did not end");
             std::thread::sleep(Duration::from_millis(10));
         }
-        // SAFETY: signal 0 only asks whether the process exists; a zombie that was not reaped exists.
-        assert_eq!(unsafe { libc::kill(run.child.id() as i32, 0) }, 0, "the ended executor was reaped by looking at it: its number could be given away");
-        assert!(!run.group_gone(Duration::from_millis(30)), "its group still holds what it left");
-        run.kill_group().unwrap();
-        assert!(run.group_gone(Duration::from_secs(5)), "swept");
-        assert!(run.code().is_some(), "and reaped by the sweep, with its exit code");
+        let number = run.child.id() as i32;
+        assert!(alive(number), "the ended executor was reaped by looking at it: its number could be given away");
+        let nowhere = tempfile::tempdir().unwrap();
+        // The straggler it left is ended and the group judged while the executor is still unreaped; the reaping is the last thing that is done.
+        assert!(run.end_all(nowhere.path(), Duration::from_secs(10)));
+        assert!(run.code().is_some(), "and reaped by the same call, with its exit code");
+        assert!(!alive(number) || members(number).is_none_or(|all| all.iter().all(|(_, zombie)| *zombie)), "nothing of the group is left alive");
+    }
+
+    /// A process of another group, in a session of its own, the way a run is: not a child of the executor.
+    fn bystander_in_its_own_session() -> std::process::Child {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("419");
+        // SAFETY: `setsid` takes no argument and touches nothing of the parent's memory; it runs in the child between fork and exec.
+        unsafe { std::os::unix::process::CommandExt::pre_exec(&mut command, || { libc::setsid(); Ok(()) }) };
+        command.spawn().unwrap()
+    }
+
+    #[test]
+    fn a_run_group_that_names_a_bystanders_session_is_never_signalled_and_the_shard_is_not_called_gone() {
+        let mut bystander = bystander_in_its_own_session();
+        let number = bystander.id() as i32;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(RUN_GROUP), number.to_string()).unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 300"]);
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        let gone = run.end_all(dir.path(), Duration::from_millis(800));
+        let spared = alive(number);
+        bystander.kill().unwrap();
+        bystander.wait().unwrap();
+        assert!(spared, "a session leader that is not the executor's child was killed because a file named it");
+        assert!(!gone, "a run group that is not shown to be the executor's is not called gone");
+        assert!(run.end_all(tempfile::tempdir().unwrap().path(), Duration::from_secs(5)) || !run.reaped);
+    }
+
+    #[test]
+    fn the_run_of_the_executor_itself_is_signalled_and_a_stale_file_that_names_a_freed_number_is_not() {
+        // A real run: a session leader that is the executor's own child, said in the job folder as the executor does.
+        let dir = tempfile::tempdir().unwrap();
+        let script = "import os, subprocess, sys, time\nrun = subprocess.Popen(['sleep', '421'], start_new_session=True)\nopen(os.path.join(sys.argv[1], 'run.group'), 'w').write(str(run.pid))\ntime.sleep(300)\n";
+        let mut command = Command::new("python3");
+        command.args(["-c", script]).arg(dir.path());
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let group = loop {
+            if let Some(group) = std::fs::read_to_string(dir.path().join(RUN_GROUP)).ok().and_then(|t| t.trim().parse::<i32>().ok()) { break group; }
+            assert!(Instant::now() < until, "the run never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(alive(group));
+        assert!(run.end_all(dir.path(), Duration::from_secs(10)), "the run and the executor are ended and judged gone");
+        let until = Instant::now() + Duration::from_secs(10);
+        while alive(group) && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(!alive(group), "the run's own session is gone");
     }
 
     #[test]

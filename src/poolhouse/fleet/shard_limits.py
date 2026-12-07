@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,9 +56,10 @@ def caps_for(scratch: Path) -> Caps:
     return Caps(processes=MOST_PROCESSES, memory=physical_memory() // 2, disk=free // 2)
 
 
-def measure(folder: Path, most_files: int, stop: threading.Event | None = None) -> tuple[int, int]:
+def measure(folder: Path, most_files: int, stop: threading.Event | None = None, progress=None) -> tuple[int, int]:
     """The bytes the files under ``folder`` hold and how many files there are (links are not followed; a file that goes while this looks counts for
-    nothing). It stops counting past ``most_files`` files, which is over every cap already, and when ``stop`` is set."""
+    nothing). It stops counting past ``most_files`` files, which is over every cap already, and when ``stop`` is set. ``progress`` is told the
+    running totals as it goes, so that a long walk is not read as less than it already found."""
     total = files = 0
     stack = [str(folder)]
     while stack and files <= most_files and not (stop and stop.is_set()):
@@ -75,6 +77,8 @@ def measure(folder: Path, most_files: int, stop: threading.Event | None = None) 
                         continue
         except OSError:
             continue
+        if progress:
+            progress(total, files)
     return total, files
 
 
@@ -109,10 +113,13 @@ class Watch:
     The scratch folder is walked in a thread of its own, one walk at a time, and `breach` reads what the last walk found: a run that writes millions
     of files makes the walk long and never makes the loop that watches the run (its cancel, its time limit) wait for it. Call `close` when the run is over."""
 
-    def __init__(self, caps: Caps, group: int, scratch: Path, clock) -> None:
+    def __init__(self, caps: Caps, group: int, scratch: Path, clock, also: Sequence[Path] = ()) -> None:
         self.caps, self.group, self.scratch, self.clock = caps, group, scratch, clock
+        self.roots = [scratch, *also]
+        """The folders the run writes: its scratch folder and whatever else is its own (the fence's temporary folder, outside the scratch one on a Mac)."""
         self.next = 0.0
         self.used = self.files = 0
+        self.parts: dict[int, tuple[int, int]] = {}
         self.stop = threading.Event()
         self.walk: threading.Thread | None = None
 
@@ -120,8 +127,18 @@ class Watch:
         """The run is over: a walk that is still going stops."""
         self.stop.set()
 
+    def _seen(self, index: int, used: int, files: int) -> None:
+        """A walk's running total for one folder: what the walk has found so far is at least what is true, and is shown at once."""
+        self.parts[index] = (used, files)
+        self.used, self.files = max(self.used, sum(u for u, _ in self.parts.values())), max(self.files, sum(f for _, f in self.parts.values()))
+
     def _walk(self) -> None:
-        self.used, self.files = measure(self.scratch, MOST_FILES, self.stop)
+        self.parts = {}
+        done = []
+        for index, folder in enumerate(self.roots):
+            done.append(measure(folder, MOST_FILES, self.stop, lambda used, files, index=index: self._seen(index, used, files)))
+            self.parts[index] = done[-1]
+        self.used, self.files = sum(u for u, _ in done), sum(f for _, f in done)  # the whole walk's answer replaces what the last one said
 
     def _measure(self) -> None:
         if self.walk is None or not self.walk.is_alive():

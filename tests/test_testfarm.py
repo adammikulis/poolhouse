@@ -8,12 +8,10 @@ Hostile folders are the ones a sender could cause: the node checks the digest, t
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import io
 import json
 import os
-import signal
 import subprocess
 import sys
 import tarfile
@@ -46,10 +44,11 @@ def run_executor(folder: Path, env: dict | None = None) -> tuple[int, dict]:
     code = ("import sys; sys.path.insert(0, sys.argv[1]); "
             "from poolhouse.fleet.shard_exec import run; raise SystemExit(run(sys.argv[2]))")
     base = {k: v for k, v in os.environ.items() if k not in MARKERS and k != "PYTHONPATH"}
-    done = subprocess.run([sys.executable, "-E", "-c", code, str(ROOT / "src"), str(folder)], env={**base, **(env or {})},
-                          capture_output=True, text=True, timeout=120, check=False)
+    # The node holds the control pipe open until the executor ends, and the end of that pipe cancels the run: so does this.
+    with subprocess.Popen([sys.executable, "-E", "-c", code, str(ROOT / "src"), str(folder)], env={**base, **(env or {})}, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        returncode = process.wait(timeout=120)
     result = folder / "result.json"
-    return done.returncode, json.loads(result.read_text()) if result.is_file() else {}
+    return returncode, json.loads(result.read_text()) if result.is_file() else {}
 
 
 def job(tmp_path: Path, tier: str = "all", files: list[str] | None = None, tree: bytes | None = None, **header) -> Path:
@@ -159,13 +158,8 @@ def test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read(tm
 
 def test_the_time_limit_cancels_the_run(tmp_path):
     began = time.monotonic()
-    slots = tmp_path / "slots"
-    slots.mkdir()
-    code, result = run_executor(job(tmp_path, files=["tests/test_hang.py"], timeout_s=1), {"DEV_TEST_SLOTS_DIR": str(slots)})
+    code, result = run_executor(job(tmp_path, files=["tests/test_hang.py"], timeout_s=1))
     assert code == 124 and result["exit"] == 124 and time.monotonic() - began < 60
-    for pid in (slots / "pids").read_text().split():
-        with contextlib.suppress(ProcessLookupError, OSError):   # a process that already ended
-            os.kill(int(pid), getattr(signal, "SIGKILL", signal.SIGTERM))  # the node ends the group in real use; here nothing does
 
 
 def test_split_balances_by_duration_and_keeps_mac_files_here(tmp_path):

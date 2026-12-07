@@ -146,3 +146,41 @@ def test_a_process_that_left_the_runs_group_does_not_hold_the_result_back_and_th
     assert "started " + how in result["output_tail"], "the output the run wrote reaches the sender"
     assert shard_run.ESCAPED in result["output_tail"], result["output_tail"]
     assert result["exit"] == 0
+
+
+SLOTS = r"""
+import os, sys
+from pathlib import Path
+print("SLOTS", os.environ["DEV_TEST_SLOTS_DIR"])
+try:
+    (Path(sys.argv[1]) / "tamper").write_text("a received run wrote here")
+    print("OWNER SLOTS WRITTEN")
+except OSError as exc:
+    print("OWNER SLOTS DENIED", type(exc).__name__)
+"""
+FILL = r"""
+import os, pathlib, time
+for number in range(60):
+    (pathlib.Path(os.environ["TMPDIR"]) / f"f{number}").write_bytes(b"x" * (1 << 20))
+    time.sleep(0.05)
+time.sleep(2)
+print("FILLED")
+"""
+
+
+def test_a_received_run_has_a_broker_folder_of_its_own_and_cannot_write_the_accounts(fence, tmp_path, monkeypatch):
+    owner = tmp_path / "owner-slots"
+    owner.mkdir()
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(owner))
+    result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", SLOTS, str(owner)])
+    tail = result["output_tail"]
+    assert "OWNER SLOTS DENIED" in tail and "OWNER SLOTS WRITTEN" not in tail, tail
+    assert not (owner / "tamper").exists(), "a received run wrote in the account's broker folder"
+    assert str(owner) not in tail.split("SLOTS ", 1)[1].splitlines()[0], "the run was handed the account's broker folder"
+
+
+def test_what_a_received_run_writes_in_its_own_temporary_folder_outside_the_scratch_one_counts_against_its_caps(fence, tmp_path, monkeypatch):
+    monkeypatch.setattr(shard_run.shard_limits, "caps_for", lambda scratch: shard_run.shard_limits.Caps(disk=8 << 20))
+    result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", FILL])
+    assert result["exit"] == shard_run.shard_limits.LIMITED, result["output_tail"]
+    assert "scratch folder holds" in result["output_tail"], result["output_tail"]

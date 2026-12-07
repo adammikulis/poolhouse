@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from poolhouse.fleet import shard_limits, shard_run
+from poolhouse.fleet import shard_exec, shard_limits, shard_run
 
 SLEEPS = "import subprocess, sys, time; held = [subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']) for _ in range(16)]; time.sleep(60)"
 MEMORY = "import time; held = bytearray(b'\\x01') * (160 << 20); time.sleep(60)"
@@ -33,7 +33,7 @@ def run(tmp_path: Path, program: str, caps: shard_limits.Caps, *args: str, **mor
     log = tmp_path / "output.log"
     began = time.monotonic()
     limit = shard_run.Limit(more.get("seconds", 60), more.get("cancel") or threading.Event(), caps, more.get("scratch") or tmp_path, None,
-                            more.get("group_file"))
+                            more.get("group_file"), tuple(more.get("also", ())))
     code = shard_run.execute([sys.executable, "-c", program, *args], tree, {"PATH": "/usr/bin:/bin"}, log, limit)
     return code, log.read_text(errors="replace"), time.monotonic() - began
 
@@ -143,3 +143,59 @@ def test_a_folder_with_more_files_than_a_run_may_leave_is_over_the_cap_whatever_
         (scratch / f"f{number}").touch()
     assert shard_limits.measure(scratch, most_files=10)[1] > 10, "the count stops past the cap, over it already"
     assert shard_limits.measure(scratch, most_files=1000) == (0, 40) or shard_limits.measure(scratch, most_files=1000)[1] == 40
+
+
+def test_the_end_of_the_control_pipe_cancels_the_run_because_the_node_that_held_it_is_gone():
+    read, write = os.pipe()
+    cancel = threading.Event()
+    with os.fdopen(read, "rb", buffering=0) as stream:
+        looking = threading.Thread(target=shard_exec.watch_control, args=(stream, cancel))
+        looking.start()
+        assert not cancel.wait(0.3), "nothing has happened to the pipe yet"
+        os.close(write)
+        looking.join(10)
+        assert cancel.is_set(), "the other end of the pipe closed and the run was left going"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows executor is held by a Job object whose caps the node sets (shard/proc.rs)")
+def test_the_file_that_says_where_the_runs_group_is_goes_when_the_run_is_reaped(tmp_path):
+    group = tmp_path / "run.group"
+    group.write_text("starting")
+    code, output, _ = run(tmp_path, "pass", shard_limits.Caps(), group_file=group)
+    assert code == 0, output
+    assert not group.exists(), "the file still names a number the executor has let go"
+
+
+def test_what_a_run_writes_in_a_second_folder_of_its_own_counts_against_the_same_caps(tmp_path):
+    other = tmp_path / "temp"
+    other.mkdir()
+    program = ("import pathlib, sys, time\n"
+               "for number in range(150):\n"
+               "    (pathlib.Path(sys.argv[1]) / f'f{number}').write_bytes(b'x' * (1 << 20))\n"
+               "    time.sleep(0.02)\n")
+    code, output, _ = run(tmp_path, program, shard_limits.Caps(disk=8 << 20), str(other), scratch=tmp_path / "scratch", also=(other,))
+    assert code == shard_limits.LIMITED, f"the second folder was not counted: {code} {output}"
+    assert "scratch folder holds" in output, output
+
+
+def test_a_slow_walk_reports_what_it_has_found_so_far_and_not_what_the_walk_before_it_found(tmp_path, monkeypatch):
+    scratch = tmp_path / "walked"
+    for number in range(10):
+        folder = scratch / f"d{number}"
+        folder.mkdir(parents=True)
+        (folder / "f").write_bytes(b"x" * (1 << 20))
+    listing = os.scandir
+
+    def slow(path):
+        time.sleep(0.3)
+        return listing(path)
+
+    monkeypatch.setattr(shard_limits.os, "scandir", slow)
+    watch = shard_limits.Watch(shard_limits.Caps(disk=1 << 40), 1, scratch, time.monotonic)
+    watch.breach()
+    time.sleep(1.2)
+    try:
+        assert watch.walk is not None and watch.walk.is_alive(), "the walk is still going"
+        assert watch.used > 0, "the walk found files already and reported none"
+    finally:
+        watch.close()

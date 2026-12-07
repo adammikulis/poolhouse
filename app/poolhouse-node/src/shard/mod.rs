@@ -43,7 +43,7 @@ pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Res
     let mut saved = consent::load_or_off(&node.dir);
     let mode = p.get("mode").map(|m| m.as_str().ok_or_else(|| Error::Invalid("mode is on or off".into())).and_then(consent::Mode::parse)).transpose()?;
     if let Some(mode) = mode {
-        let who = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed to change test shards".into()))?;
+        let who = crate::poolapi::session(node, token)?;
         let by = format!("{}/{}", who.board, who.name);
         saved = consent::Consent { mode, by: by.clone(), at_ms: wall_ms() };
         consent::save(&node.dir, &saved)?;

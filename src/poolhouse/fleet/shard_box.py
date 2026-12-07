@@ -37,7 +37,9 @@ class Box:
 
     def __init__(self, module: ModuleType, root: Path) -> None:
         self.module = module
-        self.fence = module.Fence(root)
+        self.fence = module.Fence(root, slots=root / "slots")  # its own broker folder: the account's is not one a received run writes
+        self.temp = self.fence.temp
+        """The run's temporary folder, which is outside ``root`` on a Mac: what the run writes there counts against its caps too."""
         self.token = f"{os.getpid()}-{secrets.token_hex(4)}"
         """The profile name for this run."""
         self.root = self.fence.root

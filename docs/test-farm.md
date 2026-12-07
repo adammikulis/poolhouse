@@ -110,6 +110,21 @@ rule, and only people trusted to run code on the device are invited. What the de
 checkout, home and state of the run, a time limit, a cap on output, processes, memory and scratch disk, and the group (a Job object on Windows) it
 ends by force. It is not a sandbox.
 
+## What a received run can still do
+
+Said plainly, because a fence is not a promise of more than it keeps.
+
+- **On a Mac the run is fenced, and it can still:** read and write its own scratch folder and its own temporary folder (`$TMPDIR`, a folder in `/private/tmp` outside the scratch one, which the caps count too); open
+  a TCP connection to `127.0.0.1`, so any local service that asks for no login is reachable from a received run; use the CPU of the device up to the caps below and its time limit.
+- **The broker folder.** The account's folder of test-run locks (`~/.cache/dev-test-slots`, or `DEV_TEST_SLOTS_DIR`) is not handed to a received run. The run gets a folder of its own under its scratch
+  folder (`DEV_TEST_SLOTS_DIR`), so it takes no lock of the account's and writes nothing of the account's; on Windows, Linux and WSL the same folder is set in its environment (those runs are not fenced, as below).
+- **Escaped descendants.** A process that leaves the run's session (`setsid`, then fork or spin) is outside the group the executor ends and outside the tree that is counted for the caps: it outlives the run, and
+  the node does not signal a process it cannot show is the run's own. It is the one thing left on a fenced Mac that a received run can use against the device (the process table's per-user limit, `kern.maxprocperuid`).
+- **When the node ends.** The executor's control pipe ends with the node, and the end of that pipe cancels the run (it did not before: a node that crashed left a run going up to its time limit).
+- **What is left behind.** The scratch folders of a run that was ended by force are removed by the node, and at start the node removes the ones that are older than the longest a run may last (`poolhouse-shard-<executor>-...` in the
+  temporary folder). The folders of finished shards under the node's state are kept, as before, up to `MOST_KEPT`.
+- **Who is told what.** `shard_caps` tells a member the platform, the cores, the name, the fingerprint and how busy the device is; a device nobody vouched for (one that joined under `open`) is told only that it is not taken, and why.
+
 ## Tests
 
 `app/poolhouse-node/tests/shard_default.rs` (two real devices of a secure pool, then of an open one: members take and send with no

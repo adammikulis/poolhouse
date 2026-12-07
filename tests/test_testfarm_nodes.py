@@ -13,7 +13,9 @@ import io
 import json
 import sys
 import tarfile
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 from testfarm_kit import (
@@ -169,12 +171,19 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
     assert not list(b.root.rglob("escape.py")) and not (b.root.parent / "escape.py").exists()
 
 
+def runner_pids(since: float) -> Path:
+    """The file the fixture's runner writes its pids in: its own broker folder, which is under its scratch folder in the temporary folder."""
+    found = sorted((p for p in Path(tempfile.gettempdir()).glob("poolhouse-shard-*/slots/pids") if p.stat().st_mtime >= since), key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else Path("/nonexistent/pids")
+
+
 def test_cancel_ends_the_run_and_gives_its_slots_back(pool):
     a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
+    began = time.time()
     shard = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
-    pids = tree.parent / "slots" / "pids"
-    until("the runner to write its pids", 60, pids.exists)
+    until("the runner to write its pids", 60, lambda: runner_pids(began).exists())
+    pids = runner_pids(began)
     until("both pids", 5, lambda: len(pids.read_text().split()) == 2)
     runner, child = (int(p) for p in pids.read_text().split())
     assert not gone(runner) and not gone(child)

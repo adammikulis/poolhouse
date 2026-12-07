@@ -211,3 +211,30 @@ fn a_session_cannot_send_to_a_device_nobody_vouched_for_or_that_is_not_a_member(
     let nobody = a.call("shard_call", "", &plain, json!({"device": "f".repeat(64), "op": "shard_caps", "args": {}}));
     assert_eq!(nobody["error"]["code"], "invalid", "{nobody}");
 }
+
+
+#[test]
+fn shard_caps_tells_an_open_joiner_that_it_is_not_taken_and_nothing_of_this_device() {
+    let (a, member, guest) = open_pool_of_three();
+    let told = client(&guest, &a).call(&json!({"op": "shard_caps"})).unwrap();
+    let mut keys: Vec<&str> = told.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["accepts", "allowed", "reason"], "nothing of this device is told to a device nobody vouched for: {told}");
+    assert_eq!((told["accepts"].clone(), told["allowed"].clone()), (json!(false), json!(false)));
+    let told = client(&member, &a).call(&json!({"op": "shard_caps"})).unwrap();
+    assert!(told["platform"].is_object() && told["fingerprint"].is_string() && told["free"].is_number(), "a member is told what it needs to send: {told}");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_token_that_is_not_of_the_calling_process_sends_no_shard_and_changes_no_consent() {
+    use poolhouse_node::lineage::Anchor;
+    let (a, b) = joined();
+    let holder = a.node.lock().unwrap().tokens.resolve(&a.token).unwrap().clone();
+    let stale = a.node.lock().unwrap().tokens.issue(&holder.board, &holder.name, &[Anchor { pid: u32::MAX, start: 1 }]).unwrap();
+    let ask = json!({"device": b.fp(), "op": "shard_caps", "args": {}});
+    assert_eq!(a.call("shard_call", "", &stale, ask.clone())["ok"], false, "a token copied to another process sends nothing");
+    assert_eq!(a.call("shard_consent", "", &stale, json!({"mode": "off"}))["ok"], false, "and does not turn this device off");
+    assert_eq!(held(&a)["mode"], "on", "the consent is as it was");
+    assert_eq!(a.call("shard_call", "", &a.token, ask)["ok"], true, "the session's own token still does");
+}

@@ -42,6 +42,12 @@ const KILL_AFTER: Duration = Duration::from_secs(15);
 /// How long the group of an ended executor gets to be empty after it was signalled: the time a process in the middle of a slow system call
 /// (a stalled network disk) needs to come out of it so that the signal lands.
 const GONE_WITHIN: Duration = Duration::from_secs(30);
+/// How long a shard whose processes could not be shown gone is asked again before its slots are released anyway: the 300 s that `take_slots` gives the
+/// lease past its time limit and grace, after which the lease is the node's to end whatever is left (a process in a call the system will not leave).
+const RETRY_FOR: Duration = Duration::from_secs(300);
+/// A folder of a run's own that is older than the longest a run may last, with the grace and the lease's slack, belongs to no run: what a node that
+/// ended in the middle of one left behind.
+const STALE_FOLDER: Duration = Duration::from_secs(spec::MOST_SECONDS + GRACE_S + 300);
 const SHARDS: &str = "shards";
 /// What the holder name of a shard's lease starts with.
 const HOLDER: &str = "shard-";
@@ -108,6 +114,38 @@ pub struct Shards {
     refused: Mutex<BTreeMap<String, Instant>>,
 }
 
+/// Remove the scratch folders of runs that ended long ago (`poolhouse-shard-<executor pid>-...` in ``temp``), which a node that stopped in the middle of one
+/// left. A younger one may be a run of this very machine, so it stays.
+fn sweep_stale_folders(temp: &Path) {
+    let Ok(entries) = std::fs::read_dir(temp) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > STALE_FOLDER);
+        if old && name.to_string_lossy().starts_with("poolhouse-shard-") && entry.path().is_dir() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Remove the folders an executor ended by force left (`poolhouse-shard-<its number>-...` in the temporary folder, and on a Mac the fence's `pt<its number>-...`
+/// in `/private/tmp`), which are the account's own.
+fn sweep_run(executor: u32) {
+    let mut places = vec![std::env::temp_dir()];
+    if cfg!(target_os = "macos") {
+        places.push(PathBuf::from("/private/tmp"));
+    }
+    let (scratch, fence) = (format!("poolhouse-shard-{executor}-"), format!("pt{executor}-"));
+    for place in places {
+        let Ok(entries) = std::fs::read_dir(&place) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if (name.starts_with(&scratch) || name.starts_with(&fence)) && entry.path().is_dir() {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     m.lock().map_err(|_| Error::Damaged("shards poisoned".into()))
 }
@@ -148,6 +186,7 @@ impl Shards {
     pub fn new(node: Arc<Mutex<Node>>, dir: &Path, stop: Arc<AtomicBool>) -> Result<Arc<Shards>> {
         let root = dir.join(SHARDS);
         crate::fsutil::private_dir(&root)?;
+        sweep_stale_folders(&std::env::temp_dir());
         let live_workers=super::worker::LiveWorkers::new(node.clone())?;
         Ok(Arc::new(Shards { node, live_workers, root, stop, jobs: Mutex::new(BTreeMap::new()), refused: Mutex::new(BTreeMap::new()) }))
     }
@@ -189,6 +228,11 @@ impl Shards {
         let mut reason = String::new();
         let mut python = Value::Null;
         let allowed = consent.reaches(node, fp);
+        if !allowed && !node.members.vouched(fp) {
+            // A device nobody vouched for (one that joined under `open`) is told that it is not taken, and nothing of this device: not its platform, its
+            // name, its fingerprint or how busy it is.
+            return Ok(json!({"accepts": false, "reason": not_taken(&consent), "allowed": false}));
+        }
         if !allowed {
             reason = not_taken(&consent);
         } else {
@@ -284,7 +328,7 @@ impl Shards {
         let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
         std::thread::Builder::new().name("shard-watch".into()).spawn(move || {
             if let Ok((child, owner, lease)) = handed.recv() {
-                host.watch(&id, (child, owner), &lease, allowed_s, KILL_AFTER, GONE_WITHIN);
+                host.watch(&id, (child, owner), &lease, allowed_s, KILL_AFTER, GONE_WITHIN, RETRY_FOR);
             }
         })?;
         let lease = self.take_slots(node, &spec)?;
@@ -333,17 +377,20 @@ impl Shards {
         }
     }
 
-    /// Follow one executor to its end: ask it to cancel when told to (or past its time), end the run's group and then the executor's when it has not
-    /// ended ``kill_after`` later, then sweep what the executor left in its group and say whether everything is gone.
+    /// Follow one executor to its end: ask it to cancel when told to (or past its time), end the run and the executor by force when it has not ended
+    /// ``kill_after`` later, then end whatever it left in its group and say whether everything is gone.
     ///
-    /// The end of the executor is seen without reaping it (`exited`), so that its number, which is its group's, is held until the sweep has been
-    /// made: signalling a number after it was reaped could reach another process's group.
-    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64, kill_after: Duration, gone_within: Duration) {
-        let dir = lock(&self.jobs).ok().and_then(|jobs| jobs.get(id).map(|job| job.dir.clone()));
+    /// The end of the executor is seen without reaping it (`exited`), and everything is judged, and the executor reaped last, in `end_all`: a number is
+    /// signalled or looked at only while a process of ours holds it. A shard whose processes could not be shown gone stays `unresolved` with its slots and is
+    /// ended again for ``retry_for``; after that its slots are released and it is `failed`, said so, and never called gone.
+    fn watch(&self, id: &str, (mut child, owner): (proc::OwnedExecutor, String), lease: &str, allowed_s: u64, kill_after: Duration, gone_within: Duration, retry_for: Duration) {
+        let dir = lock(&self.jobs).ok().and_then(|jobs| jobs.get(id).map(|job| job.dir.clone())).unwrap_or_default();
         let mut ticks = 0u32;
         let deadline = Instant::now() + Duration::from_secs(allowed_s);
         let mut asked: Option<Instant> = None;
         let mut cancelled = false;
+        let mut forced = false;
+        let number = child.pid();
         while !matches!(child.exited(), Ok(true)) {
             ticks += 1;
             cancelled = cancelled || (ticks % 10 == 0 && !self.still_allowed(&owner)) || self.stop.load(Ordering::SeqCst) || lock(&self.jobs).map_or(true, |j| j.get(id).is_none_or(|x| x.cancel));
@@ -355,12 +402,9 @@ impl Shards {
                         asked = Some(Instant::now());
                     }
                     Some(at) if at.elapsed() > kill_after => {
-                        // A hung executor does not read its control pipe. The run is in a session of its own, which the executor started and a kill of
-                        // the executor's group does not reach: end the run's group while the executor still holds its number, then the executor's.
-                        if let Some(dir) = &dir {
-                            let _ = child.kill_run(dir);
-                        }
-                        let _ = child.kill_group();
+                        // A hung executor does not read its control pipe; its run is in a session of its own that a kill of its group does not reach.
+                        let _ = child.end_all(&dir, gone_within);
+                        forced = true;
                         asked = Some(Instant::now());
                     }
                     Some(_) => {}
@@ -368,10 +412,23 @@ impl Shards {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        // What is left in the executor's group is what a test left behind it; the executor is not reaped yet, so the number is still its group's.
-        let signalled = child.kill_group().is_ok();
-        let gone = signalled && child.group_gone(gone_within);
-        self.finish(id, child.code(), cancelled, gone, lease);
+        let mut gone = child.end_all(&dir, gone_within);
+        if !gone {
+            self.finish(id, None, cancelled, false, lease);
+            let began = Instant::now();
+            while !gone && began.elapsed() < retry_for {
+                std::thread::sleep(Duration::from_millis(500).min(retry_for));
+                gone = child.end_all(&dir, gone_within);
+            }
+        }
+        if forced && gone {
+            sweep_run(number); // an executor that was ended by force did not remove its scratch and temporary folders
+        }
+        if gone {
+            self.finish(id, child.code(), cancelled, true, lease);
+        } else {
+            self.release(id, lease, &format!("a process of the run could not be shown gone in {} s after it was ended; its slots were released and it may still be running", retry_for.as_secs()));
+        }
     }
 
     /// Settle a shard whose executor ended. ``gone``: nothing of its group is left, so its slots and tree are given back; otherwise it stays
@@ -391,6 +448,24 @@ impl Shards {
             if phase != Phase::Unresolved { self.give_back(&mut node, lease); }
             let who = node.members.get(&owner).map(|d| d.name.clone()).unwrap_or_default();
             let _ = node.record_event("shard_done", id, &format!("{} for {who}: exit {}", phase.word(), code.map_or(-1, i64::from)));
+        }
+    }
+
+    /// Give up on a shard whose processes could not be shown gone: its slots and tree are released and it is `failed`, with ``why`` in its error.
+    fn release(&self, id: &str, lease: &str, why: &str) {
+        let Some((owner, dir)) = lock(&self.jobs).ok().and_then(|mut jobs| {
+            jobs.get_mut(id).map(|job| {
+                job.phase = Phase::Failed;
+                job.result = None;
+                job.error = why.into();
+                (job.owner.clone(), job.dir.clone())
+            })
+        }) else { return };
+        let _ = std::fs::remove_file(dir.join("tree.tgz"));
+        if let Ok(mut node) = self.node.lock() {
+            self.give_back(&mut node, lease);
+            let who = node.members.get(&owner).map(|d| d.name.clone()).unwrap_or_default();
+            let _ = node.record_event("shard_done", id, &format!("released for {who}: {why}"));
         }
     }
 
@@ -541,12 +616,11 @@ mod custody_tests {
         std::fs::write(other.join("tree.tgz"), b"more work").unwrap();
         host.jobs.lock().unwrap().insert(second.clone(), Job { owner: String::new(), phase: Phase::Running, dir: other.clone(), got: 0,
             hasher: Sha256::new(), cancel: true, touched: Instant::now(), result: None, error: String::new(), created_ms: 1 });
-        let busy = host.caps(&node.lock().unwrap(), "x").unwrap();
-        assert_eq!(busy["active"], MOST_RUNNING, "two running shards fill the device");
+        let running_now = |host: &Shards| host.jobs.lock().unwrap().values().filter(|j| matches!(j.phase, Phase::Running | Phase::Unresolved)).count();
+        assert_eq!(running_now(&host), MOST_RUNNING, "two running shards fill the device");
         host.finish(&first, Some(0), false, true, "shard-fixture-one");
         host.finish(&second, Some(0), false, true, "shard-fixture-two");
-        let free = host.caps(&node.lock().unwrap(), "x").unwrap();
-        assert_eq!((free["active"].clone(), free["free"].clone()), (json!(0), json!(MOST_RUNNING)), "two cancels no longer wedge the device: {free}");
+        assert_eq!(running_now(&host), 0, "two cancels no longer wedge the device");
         assert!(!dir.join("tree.tgz").exists() && !other.join("tree.tgz").exists(), "their trees are deleted");
         assert!(host.jobs.lock().unwrap().values().all(|j| !j.phase.open() && j.phase == Phase::Cancelled));
         let node = node.lock().unwrap();
@@ -564,7 +638,7 @@ mod custody_tests {
         command.args(["-c", "sleep 300 & sleep 300"]).current_dir(&dir);
         let executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
         let began = Instant::now();
-        host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500), Duration::from_millis(800));
+        host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500), Duration::from_millis(800), Duration::from_millis(600));
         assert!(began.elapsed() < Duration::from_secs(20), "the watch ended the hung executor: {:?}", began.elapsed());
         let jobs = host.jobs.lock().unwrap();
         assert_eq!(jobs.get(&id).unwrap().phase, Phase::Cancelled, "{}", jobs.get(&id).unwrap().error);
@@ -597,7 +671,7 @@ mod custody_tests {
         // SAFETY: signal 0 only asks whether a member of the group exists.
         let alive = |group: i32| unsafe { libc::killpg(group, 0) == 0 };
         assert!(alive(run), "the run is going, in a session of its own");
-        host.watch(&id, (executor, String::new()), "shard-fixture-run", 3600, Duration::from_millis(500), Duration::from_millis(800));
+        host.watch(&id, (executor, String::new()), "shard-fixture-run", 3600, Duration::from_millis(500), Duration::from_millis(800), Duration::from_millis(600));
         let until = Instant::now() + Duration::from_secs(10);
         while alive(run) && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
         assert!(!alive(run), "the run's own session is still there after the shard was called gone");
@@ -607,7 +681,7 @@ mod custody_tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_hung_executor_whose_run_is_not_known_to_the_node_stays_unresolved_with_its_slots() {
+    fn a_shard_whose_run_is_not_known_to_the_node_is_unresolved_while_it_is_asked_again_and_then_released() {
         let temp = tempfile::tempdir().unwrap();
         let id = "e".repeat(32);
         let (node, host, dir) = running(temp.path(), &id, "shard-fixture-unknown");
@@ -620,25 +694,33 @@ mod custody_tests {
             assert!(Instant::now() < until, "the executor never started");
             std::thread::sleep(Duration::from_millis(20));
         }
-        host.watch(&id, (executor, String::new()), "shard-fixture-unknown", 3600, Duration::from_millis(300), Duration::from_millis(800));
-        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Unresolved, "nothing says the run is gone");
-        assert_eq!(node.lock().unwrap().leases.table.find("shard-fixture-unknown").unwrap().state, State::Held);
+        let (hostr, idr) = (&host, &id);
+        std::thread::scope(|scope| {
+            scope.spawn(move || hostr.watch(idr, (executor, String::new()), "shard-fixture-unknown", 3600, Duration::from_millis(300), Duration::from_millis(500), Duration::from_secs(4)));
+            let until = Instant::now() + Duration::from_secs(3);
+            while host.jobs.lock().unwrap().get(&id).unwrap().phase != Phase::Unresolved {
+                assert!(Instant::now() < until, "it never became unresolved");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert_eq!(node.lock().unwrap().leases.table.find("shard-fixture-unknown").unwrap().state, State::Held, "while it is asked again its slots are held");
+        });
+        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Failed, "after the time it is asked again, it is released and said not to be shown gone");
+        assert!(host.jobs.lock().unwrap().get(&id).unwrap().error.contains("could not be shown gone"));
+        assert!(node.lock().unwrap().leases.table.find("shard-fixture-unknown").is_none_or(|l| l.state != State::Held), "and its slots are given back");
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_group_that_is_not_a_sessions_own_or_is_this_nodes_is_never_signalled_as_a_run() {
+    fn only_a_scratch_folder_of_a_run_that_ended_long_ago_is_swept_from_the_temporary_folder() {
         let temp = tempfile::tempdir().unwrap();
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "sleep 5"]);
-        let mut executor = proc::OwnedExecutor::spawn(&mut command).unwrap();
-        // SAFETY: plain system calls with integers.
-        let (mine, other) = unsafe { (libc::getpgrp(), libc::getppid()) };
-        for group in [mine, other, 1, 0, -5] {
-            std::fs::write(temp.path().join(proc::RUN_GROUP), group.to_string()).unwrap();
-            assert_eq!(executor.kill_run(temp.path()).unwrap(), None, "group {group} is no run of ours");
+        let (old, young, other) = (temp.path().join("poolhouse-shard-1-old"), temp.path().join("poolhouse-shard-2-young"), temp.path().join("not-ours"));
+        for folder in [&old, &young, &other] {
+            std::fs::create_dir(folder).unwrap();
         }
-        executor.kill_group().unwrap();
+        let long_ago = std::time::SystemTime::now() - STALE_FOLDER - Duration::from_secs(60);
+        std::fs::File::open(&old).unwrap().set_modified(long_ago).unwrap();
+        std::fs::File::open(&other).unwrap().set_modified(long_ago).unwrap();
+        sweep_stale_folders(temp.path());
+        assert!(!old.exists() && young.exists() && other.exists(), "old: {}, young: {}, other: {}", old.exists(), young.exists(), other.exists());
     }
 
     #[test]

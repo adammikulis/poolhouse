@@ -79,10 +79,11 @@ def execute(folder: Path) -> tuple[int, dict]:
     boot = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[3]]; from poolhouse.fleet.shard_exec import run; "
             "raise SystemExit(run(sys.argv[2]))")
     env = {k: v for k, v in os.environ.items() if k not in MARKERS and k != "PYTHONPATH"}
-    done = subprocess.run([sys.executable, "-E", "-c", boot, str(ROOT / "src"), str(folder), TESTS], env=env,
-                          capture_output=True, text=True, timeout=120, check=False)
+    # The node holds the control pipe open until the executor ends, and the end of that pipe cancels the run: so does this.
+    with subprocess.Popen([sys.executable, "-E", "-c", boot, str(ROOT / "src"), str(folder), TESTS], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        returncode = process.wait(timeout=120)
     result = folder / "result.json"
-    return done.returncode, json.loads(result.read_text()) if result.is_file() else {}
+    return returncode, json.loads(result.read_text()) if result.is_file() else {}
 
 
 def events(node, start: str) -> list:

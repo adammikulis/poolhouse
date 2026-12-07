@@ -55,12 +55,13 @@ def environment(base: Path) -> dict[str, str]:
         env.pop(name, None)
     private_home = base / "home"
     private_home.mkdir(parents=True, exist_ok=True)
+    (base / "slots").mkdir(exist_ok=True)
     for name in ("SSH_AUTH_SOCK", "GPG_AGENT_INFO", "HOMEDRIVE", "HOMEPATH"):
         env.pop(name, None)
     env.update({"POOLHOUSE_HOME": str(base / "state"), "HOME": str(private_home),
                 "USERPROFILE": str(private_home), "APPDATA": str(private_home), "LOCALAPPDATA": str(private_home),
                 "XDG_CONFIG_HOME": str(private_home), "XDG_CACHE_HOME": str(private_home),
-                "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base),
+                "TMP": str(base), "TEMP": str(base), "TMPDIR": str(base), "DEV_TEST_SLOTS_DIR": str(base / "slots"),
                 "PYTHONDONTWRITEBYTECODE": "1"})
     return env
 
@@ -114,6 +115,8 @@ class Limit:
     scratch: Path | None = None
     started: Callable[[int], object] | None = None
     group_file: Path | None = None
+    also: tuple[Path, ...] = ()
+    """Folders besides ``scratch`` that the run writes, counted against the same caps."""
     """Where the run's process group is said (POSIX): the node ends that group if it has to end this executor by force."""
     """Told the runner's process id once it runs, never before (`member_watch` samples what is below it)."""
 
@@ -138,7 +141,7 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded, stop), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
-        watch = shard_limits.Watch(limit.caps, proc.pid, limit.scratch or tree, time.monotonic)
+        watch = shard_limits.Watch(limit.caps, proc.pid, limit.scratch or tree, time.monotonic, limit.also)
         code = None
         try:
             while code is None:
@@ -161,6 +164,8 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
         finally:
             proc.close()
             watch.close()
+            if limit.group_file:  # the run is reaped: its number is no one's to name any more
+                limit.group_file.unlink(missing_ok=True)
         reader.join(CUT_S)
         if reader.is_alive():
             stop.set()
@@ -179,7 +184,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
     and changes nothing: it is told the scratch folders (they are outside ``folder``), the runner's process once it exists, and, once the
     result is written, the output as text read before the output file is deleted.
     """
-    scratch = Path(tempfile.mkdtemp(prefix="poolhouse-shard-"))
+    scratch = Path(tempfile.mkdtemp(prefix=f"poolhouse-shard-{os.getpid()}-"))  # the executor's number names it: the node sweeps what a kill leaves
     watch = member_watch.shard(folder, shard, data, run=[scratch])
     log = folder / "output.log"
     began, cpu = time.monotonic(), cpu_seconds()
@@ -195,7 +200,8 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
         code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start, group_file))
+                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start, group_file,
+                                  (box.temp,) if box else ()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

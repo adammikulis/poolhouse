@@ -3,11 +3,12 @@
 The node passes one folder. In it: ``spec.json`` (the job: tier, test files, time limit) and
 ``tree.tgz`` (the sender's tree, whose digest the node already checked). This process checks both
 again, unpacks the tree into a scratch checkout, runs the test runner there and writes
-``result.json``. A byte on its private stdin requests cancellation, as do SIGTERM or SIGINT.
+``result.json``. A byte on its private stdin requests cancellation, as does the end of that pipe, SIGTERM or SIGINT.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -30,12 +31,11 @@ def refuse(folder: Path, job: object, why: str) -> int:
 
 
 def watch_control(stream, cancel: threading.Event) -> None:
-    """Set cancellation when the executor receives a control byte."""
-    try:
-        if os.read(stream.fileno(), 1):
-            cancel.set()
-    except (OSError, ValueError):
-        pass
+    """Set cancellation when the executor receives a control byte, and when the pipe ends: the node that holds the other end of it is gone, and a run
+    with nobody to take its result is not left going until its time limit."""
+    with contextlib.suppress(OSError, ValueError):
+        os.read(stream.fileno(), 1)
+    cancel.set()
 
 
 def run(folder: str) -> int:
