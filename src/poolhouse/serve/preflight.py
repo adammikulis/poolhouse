@@ -309,6 +309,18 @@ def _recurrent_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
     return [(il + 1) % every != 0 for il in range(n_layer)]
 
 
+def _trunk_layers(key: Callable[[str], object], n_layer: int) -> int:
+    """How many of the ``block_count`` layers the model's own context runs: llama.cpp's
+    `n_layer()`, which is ``block_count - nextn_predict_layers`` for every architecture. The
+    last ones are the multi-token-prediction block, which keeps its caches in a context of
+    its own (the draft head's, `_head_kv_per_token`) and holds nothing in the trunk's."""
+    try:
+        nextn = int(key("nextn_predict_layers") or 0)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return n_layer
+    return n_layer - nextn if 0 < nextn < n_layer else n_layer
+
+
 def recurrent_state_bytes(found: Mapping[str, object]) -> int:
     """Bytes one sequence keeps in its recurrent layers (state-space and delta-rule layers)."""
     arch = str(found.get("general.architecture") or "")
@@ -319,7 +331,7 @@ def recurrent_state_bytes(found: Mapping[str, object]) -> int:
     def key(suffix: str) -> object:
         return found.get(f"{arch}.{suffix}")
 
-    steps = sum(_recurrent_layers(key, n_layer))
+    steps = sum(_recurrent_layers(key, n_layer)[:_trunk_layers(key, n_layer)])
     if not steps:
         return 0
     conv, inner = int(key("ssm.conv_kernel") or 0), int(key("ssm.inner_size") or 0)  # type: ignore[call-overload]
@@ -328,6 +340,29 @@ def recurrent_state_bytes(found: Mapping[str, object]) -> int:
         return 0
     per_layer = (max(conv - 1, 0) * (inner + 2 * max(groups, 1) * state) + state * inner) * 4
     return steps * per_layer
+
+
+_POOLED_ROW = {"qwen4exp": 2}
+"""Values a sparse-attention indexer caches per cell beside its key when it pools blocks of
+cells (`attention.compress_ratios`): llama.cpp's `indexer_kpool_row`, which `qwen4exp` sets to 2
+(raw key | pooled key) and every other architecture leaves at its default of 3."""
+_POOLED_ROW_DEFAULT = 3
+
+
+def _indexer_values(key: Callable[[str], object], arch: str) -> int:
+    """Values the sparse-attention indexer keeps per token on each layer that holds a cache.
+
+    `llama_memory_hybrid_idx` gives it a cache of its own with a single key head of
+    ``indexer.key_length`` and no V (it is declared MLA-shaped so none is allocated); a model
+    that pools its keys stores the pooled row beside the raw one. 0 when the header names no
+    indexer."""
+    try:
+        width = int(key("attention.indexer.key_length") or 0)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+    ratios = key("attention.compress_ratios")
+    pooled = isinstance(ratios, (list, tuple)) and any(ratios)
+    return width * (_POOLED_ROW.get(arch, _POOLED_ROW_DEFAULT) if pooled else 1)
 
 
 def _sliding_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
@@ -354,6 +389,19 @@ def _sliding_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
     return [il % period < (period - 1) for il in range(n_layer)]
 
 
+def kv_holding_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
+    """Which layers keep a K/V cache in the model's own context: not a recurrent layer, not
+    one that reads the cache of an earlier layer (``shared_kv_layers``), and not the
+    prediction block after the trunk (`_trunk_layers`)."""
+    recurrent = _recurrent_layers(key, n_layer)
+    try:
+        shared = int(key("attention.shared_kv_layers") or 0)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        shared = 0
+    holds = min(n_layer - shared if shared > 0 else n_layer, _trunk_layers(key, n_layer))
+    return [not recurrent[il] and il < holds for il in range(n_layer)]
+
+
 def _kv_estimate_bytes(meta: dict[str, object], context: int,
                        cache_type_k: str, cache_type_v: str, batch: int = 0) -> int:
     """``sum over the layers that hold one of n_kv_heads * head_dim * span * bytes`` -- 0
@@ -372,10 +420,15 @@ def _kv_estimate_bytes(meta: dict[str, object], context: int,
       says the last eighteen read the cache the layers before them wrote.
 
     * a **sparse-attention** layer (`attention.indexer.key_length` in the header:
-      Qwen3.8-Flash-Next) keeps a second cache beside its K/V for the indexer, and the
-      build allocates it at the same size -- measured 2026-09-02 by `fit --measure`: 48K a
-      token where the twelve attention layers' K/V alone are 24K, and the same 48K with
-      and without the draft head, so the head is not where the other half is.
+      Qwen3.8-Flash-Next, Qwen4) keeps a second cache beside its K/V for the indexer: one
+      key head, no V, and a pooled row beside the raw one (`_indexer_values`). It is a
+      fraction of the layer's own K/V, not a copy of it: `llama_memory_hybrid_idx` shapes it
+      as an MLA cache. (The build measured on 2026-09-02, `92cedc867`, made it a copy:
+      48K a token on Flash-Next where the twelve layers' K/V alone were 24K; builds since
+      allocate the smaller one. `poolhouse-serve fit --measure` is the check.)
+    * the **prediction block** (`nextn_predict_layers`, the last layers of `block_count`) is
+      not part of the trunk: it keeps its caches in a context of its own, which is the
+      draft head's to count (`_head_kv_per_token`).
 
     It is still an estimate, and still only the fallback: the compute buffers are not in the
     header at all, and a recurrent layer's per-sequence state is not either.
@@ -413,27 +466,24 @@ def _kv_estimate_bytes(meta: dict[str, object], context: int,
         if not any(kv_heads) or not any(key_dim):
             return 0
 
-        recurrent = _recurrent_layers(key, n_layer)
+        holding = kv_holding_layers(key, n_layer)
         sliding = _sliding_layers(key, n_layer)
         window = int(key("attention.sliding_window") or 0)
-        shared = int(key("attention.shared_kv_layers") or 0)
-        holds_kv = n_layer - shared if shared > 0 else n_layer
 
         bytes_k = _CACHE_BYTES.get(cache_type_k.lower(), 2.0) if cache_type_k else 2.0
         bytes_v = _CACHE_BYTES.get(cache_type_v.lower(), 2.0) if cache_type_v else 2.0
-        # a sparse-attention layer's indexer cache, sized like the layer's own K/V
-        caches = 2 if key("attention.indexer.key_length") else 1
+        indexer = _indexer_values(key, arch) * bytes_k
 
         total = 0.0
         for il in range(n_layer):
-            if recurrent[il] or il >= holds_kv:
+            if not holding[il]:
                 continue
             swa = sliding[il] and window > 0
             held = -(-(window + batch) // 256) * 256 if batch else window
             span = min(context, held) if swa else context
             k_dim = key_swa[il] if swa else key_dim[il]
             v_dim = value_swa[il] if swa else value_dim[il]
-            total += kv_heads[il] * (k_dim * bytes_k + v_dim * bytes_v) * span * caches
+            total += (kv_heads[il] * (k_dim * bytes_k + v_dim * bytes_v) + indexer) * span
         return int(total)
     except Exception:  # noqa: BLE001 - an estimate that cannot be made is 0, never a crash
         return 0
@@ -444,7 +494,8 @@ def _head_kv_per_token(meta: dict[str, object], type_k: str, type_v: str) -> int
 
     0 for anything that is not one: a head shares its target's tensors and carries the
     target's ``block_count``, so only ``nextn_predict_layers`` says how many layers of its
-    own llama.cpp builds -- and only those hold a cache.
+    own llama.cpp builds -- and only those hold a cache: their K/V and, when the header names a
+    sparse-attention indexer, its cache too (`_indexer_values`).
     """
     try:
         arch = str(meta.get("general.architecture") or "")
@@ -457,7 +508,8 @@ def _head_kv_per_token(meta: dict[str, object], type_k: str, type_v: str) -> int
                           or key_dim)
         bytes_k = _CACHE_BYTES.get((type_k or "f16").lower(), 2.0)
         bytes_v = _CACHE_BYTES.get((type_v or type_k or "f16").lower(), 2.0)
-        return int(layers * heads * (key_dim * bytes_k + value_dim * bytes_v))
+        indexer = _indexer_values(lambda suffix: meta.get(f"{arch}.{suffix}"), arch) * bytes_k
+        return int(layers * (heads * (key_dim * bytes_k + value_dim * bytes_v) + indexer))
     except (TypeError, ValueError, IndexError):
         return 0
 

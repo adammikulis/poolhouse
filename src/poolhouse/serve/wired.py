@@ -13,7 +13,7 @@ from typing import Any
 from poolhouse import hub
 from poolhouse.serve import estimate as est_mod, mtp as mtp_mod
 from poolhouse.serve.largest import PAD, contexts, largest_context, trained_window
-from poolhouse.serve.preflight import _recurrent_layers
+from poolhouse.serve.preflight import _head_kv_per_token
 from poolhouse.serve.process import machine_memory
 from poolhouse.serve.weights import resident_of
 
@@ -181,11 +181,8 @@ def _mtp_part(path: Path, found: Mapping[str, object], est: Any, mtp: bool
     """What the MTP head adds on top of the main model, and a line saying what was counted."""
     if not mtp:
         return [], ["MTP head: not counted (off)"]
-    arch, n_layer = est_mod._layers(found)
+    arch = est_mod._layers(found)[0]
     nextn = int(found.get(f"{arch}.nextn_predict_layers") or 0)  # type: ignore[call-overload]
-    recurrent = (sum(_recurrent_layers(lambda s: found.get(f"{arch}.{s}"), n_layer))
-                 if n_layer else 0)
-    attention = max(n_layer - recurrent, 1)
     depth = mtp_mod.DEPTH.get(arch, 0)
     shape = f"draft depth {depth}" if depth else "the server's default draft depth"
     if mtp_mod.embeds_head(path):
@@ -198,7 +195,10 @@ def _mtp_part(path: Path, found: Mapping[str, object], est: Any, mtp: bool
         head = sorted(heads, key=lambda h: ("q8_0" not in h.path.lower(), h.bytes))[0]
         layers, size = 1, int(head.bytes)
         kind = f"separate file {Path(head.path).name}, its own weights counted"
-    kv_extra = int(est.kv_cache_bytes / attention * layers)
+    # the head's layers are shaped like the target's attention layers and keep a context of their own
+    k, v = est_mod.split_kv(est.kv_cache_type)
+    shaped = {**found, f"{arch}.nextn_predict_layers": layers}
+    kv_extra = _head_kv_per_token(shaped, k, v) * est.context * est.parallel
     parts = [("MTP head weights", size), ("MTP head KV cache", kv_extra),
              ("MTP head compute buffer", HEAD_COMPUTE)]
     line = (f"MTP head: {kind}; shares the main model's weights and cache, so only its "

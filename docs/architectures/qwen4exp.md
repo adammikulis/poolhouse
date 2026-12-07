@@ -39,15 +39,28 @@ command and store.
   is for a discrete GPU whose VRAM the table would not fit beside the weights. Capacity
   planning starts from the GPU-mapped weights plus a measured resident peak, never the
   file size (`poolhouse-serve fit --tensors`, `fit --measure`).
-- **The cache is tiny**: 48K bytes a token at f16 (26K at q8_0), measured. The 12 attention
-  layers' K/V come to 24K of that (2 KV heads x 256 x K+V x 2 bytes, x12); the other 24K
-  is the sparse indexer's cache, one per attention layer and the same size, which the
-  build keeps beside the K/V (`llama_memory_hybrid_idx`). Not the MTP head: the record
-  without it measures the same 48K. `preflight._kv_estimate_bytes` counts both. On top
-  of that a fixed ~257M a sequence for the recurrent state and sliding cells (~594M with
-  the MTP head's own cache). At 32k a user costs 1.8G (f16) or ~1.4G (q8_0). Users at 32k on
-  110G: 12 at f16 when the whole file is counted; 22 at q8_0 once the table is counted on
-  the CPU side where it lives, 31 at 16k a slot. (`fit`, 2026-09-02.)
+- **The cache is tiny**: 48K bytes a token at f16 (26K at q8_0), measured on the first build
+  (`92cedc867`, 2026-09-02). The 12 attention layers' K/V come to 24K of that (2 KV heads x
+  256 x K+V x 2 bytes, x12); the other 24K was the sparse indexer's cache, which that build
+  kept as a second K/V-sized cache per attention layer (`llama_memory_hybrid_idx`). Not the
+  MTP head: the record without it measures the same 48K. Builds since give the indexer an
+  MLA-shaped cache: one key head of `indexer.key_length` (128) and its pooled row, no V, so
+  12 x 256 x 2 = 6K a token at f16 (3.2K at q8_0) and 30K a token in all; that is what
+  `preflight._kv_estimate_bytes` counts (read from the source of build `b13035`; no
+  `fit --measure` of it yet). On top of that a fixed ~257M a sequence for the recurrent
+  state and sliding cells (~594M with the MTP head's own cache). At 32k a user costs 1.8G
+  (f16) or ~1.4G (q8_0) by the 2026-09-02 record. Users at 32k on 110G: 12 at f16 when the
+  whole file is counted; 22 at q8_0 once the table is counted on the CPU side where it
+  lives, 31 at 16k a slot. (`fit`, 2026-09-02.)
+- **Qwen4-35B-A3B has the same architecture at a smaller size** (`unsloth/Qwen4-35B-A3B-GGUF`
+  UD-Q6_K_XL, header read 2026-12-06): `block_count 41` is 40 trunk layers and one
+  prediction block (`nextn_predict_layers 1`; `n_layer()` is `block_count` less that), and
+  only 10 of the 40 hold a cache (`attention.recurrent_layers`, interval 4), 2 KV heads x 256.
+  That is 20,480 B a token at f16 for K/V and 5,120 for the indexer: 25 GiB at 1,048,576
+  tokens (13.3 GiB at q8_0), plus 63 MiB of recurrent state a sequence. The prediction block
+  keeps one more layer of each in its own context, 2,560 B a token at f16, only while a draft
+  head is used. An estimate that counted the block in the trunk and gave the indexer a
+  K/V-sized copy said 44 GiB at f16 for the same file.
 - **UD-Q4_K_XL against UD-IQ4_XS on Metal**, plain asking, thinking on, no head: 43.7 s a
   question at 64% F1 on nine questions against 70.1 s at 54% on ten. (The table tensor itself
   is IQ4_NL in both builds.)

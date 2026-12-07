@@ -17,10 +17,12 @@ QWEN_27B_HEADER = {
     "general.architecture": "qwen3_5", "qwen3_5.block_count": 64, "qwen3_5.context_length": 262144,
     "qwen3_5.attention.head_count": 24, "qwen3_5.attention.head_count_kv": 4,
     "qwen3_5.attention.key_length": 256, "qwen3_5.attention.value_length": 256,
-    "qwen3_5.full_attention_interval": 4, "qwen3_5.nextn_predict_layers": 1,
+    "qwen3_5.full_attention_interval": 4,
     "qwen3_5.ssm.conv_kernel": 4, "qwen3_5.ssm.inner_size": 6144,
     "qwen3_5.ssm.state_size": 128, "qwen3_5.ssm.group_count": 16,
 }
+QWEN_27B_HEAD = {**QWEN_27B_HEADER, "qwen3_5.nextn_predict_layers": 1}
+"""The prediction head's header: its target's, naming the one block it builds of its own."""
 
 
 def memory_pool(machine: MachineMemory) -> tuple[str, int, int]:
@@ -44,7 +46,7 @@ def memory_need(pick: Suggestion, context: int = 0) -> int:
         row = measured[-1]
         return row.loaded() + row.cost(context)
     if pick.params_b == 27 and pick.family in {"", "Qwen"}:
-        draft_kv = (_head_kv_per_token(QWEN_27B_HEADER, DEFAULT_KV, DEFAULT_KV) * context
+        draft_kv = (_head_kv_per_token(QWEN_27B_HEAD, DEFAULT_KV, DEFAULT_KV) * context
                     if pick.draft_ref or pick.mtp_ref else 0)
         return estimate_meta(QWEN_27B_HEADER, int((pick.mtp_gb or pick.gb) * GIB), Setup(
             context=context, draft_bytes=int(pick.draft_gb * GIB),
