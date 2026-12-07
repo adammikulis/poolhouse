@@ -270,6 +270,9 @@ impl Shards {
             }
             job.dir.clone()
         };
+        let device = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
+        // Who sent it, for the executor's record of what a member ran here (`fleet/member_watch.py`); the run starts without it.
+        let _ = std::fs::write(dir.join("sender.json"), json!({"device": device, "fingerprint": fp, "by": by}).to_string());
         // The watcher is started before what it watches, so a device with no thread for it starts no shard.
         let (hand, handed) = std::sync::mpsc::channel::<(std::process::Child, String, String)>();
         let (host, id, allowed_s) = (self.clone(), spec.id.clone(), spec.timeout_s + GRACE_S);
@@ -286,7 +289,6 @@ impl Shards {
                 return Err(e);
             }
         };
-        let device = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
         node.record_event("shard_start", &spec.id, &format!("from {device} {} by {by}: {} {} files, python {version}", &fp[..8], spec.tier, spec.files.len()))?;
         if let Some(j) = lock(&self.jobs)?.get_mut(&spec.id) {
             j.phase = Phase::Running;

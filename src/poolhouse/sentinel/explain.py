@@ -60,6 +60,13 @@ WHY: dict[str, str] = {
     "honey.file_gone": "A decoy file was deleted or moved.",
     "canary.drift": "A model's answers to fixed test questions moved from what they were.",
     "canary.hard_drift": "A model's answers to fixed test questions changed completely.",
+    "work.reads_credentials": "Work a pool member sent here reaches for credentials, keys or a keychain.",
+    "work.reads_state": "Work a pool member sent here reaches into Poolhouse's own state on this device.",
+    "work.destroys_files": "Work a pool member sent here deletes or erases files outside its own run.",
+    "work.persists": "Work a pool member sent here sets something to run again later (a login item, shell file or schedule).",
+    "work.sends_data": "Work a pool member sent here connects or sends data to a host outside this device and its networks.",
+    "work.kills_processes": "Work a pool member sent here ends processes it did not start.",
+    "work.touched_decoy": "A decoy file was read, changed or removed while work a pool member sent here ran.",
 }
 """Finding kind to one sentence, in words a person who has not read the code can act on."""
 
@@ -73,6 +80,10 @@ BY_REASON: tuple[tuple[str, str], ...] = (
 """Reasons that are written by the caller rather than by a detector, matched by their start."""
 
 UNKNOWN = "Sentinel recorded no plain-language reason for this one; read the details."
+
+FROM_MEMBER = " (device "
+"""What the key of a member record holds when it names a pool device's work (`fleet.member_watch`): nothing refuses by it."""
+REPORTS = "Nothing is blocked: this reports what work this pool device sent here did."
 
 BLOCKS: dict[str, str] = {
     "member": "Requests from this machine are refused.",
@@ -105,6 +116,8 @@ def show(value: object, limit: int = 60) -> str:
 def name_of(kind: str, key: str) -> str:
     """A short name a person recognises: ``member 10.0.0.5``, ``server :51089``, ``model
     qwen.gguf`` (the file name of a path, never the whole path)."""
+    if kind == "member" and FROM_MEMBER in key:
+        return f"member {show(key, 70)}"
     if kind == "server":
         port = key.partition(":")[2] or key
         return f"server :{show(port, 12)}"
@@ -158,11 +171,14 @@ class Item:
     why: str
     blocks: str
     advice: str
+    ran: str = ""
+    """The last command or line behind it, for work a pool member sent."""
 
     def to_json(self) -> dict[str, object]:
         return {"number": self.number, "id": self.id, "state": self.state, "kind": self.kind,
                 "name": self.name, "age": self.age, "code": self.code, "why": self.why,
-                "blocks": self.blocks, "advice": self.advice}
+                "blocks": self.blocks, "advice": self.advice,
+                **({"ran": self.ran} if self.ran else {})}
 
 
 def describe(record: Record, number: int, now: float) -> Item:
@@ -176,6 +192,13 @@ def describe(record: Record, number: int, now: float) -> Item:
     else:
         blocks = "Nothing is blocked: sentinel is only watching."
         advice = "Watch only. Release to stop watching; nothing changes for anything else."
+    ran = ""
+    if record.kind == "member" and FROM_MEMBER in record.key:
+        blocks = REPORTS
+        advice = ("Read what ran. To take no more of this device's tests, run `python -m poolhouse.testfarm.consent deny DEVICE`, "
+                  "or put it out of the pool. Release to clear this.")
+        said = record.evidence
+        ran = show(f"{said.get('work', '')}: {said.get('command', '')}", 200) if said.get("command") else ""
     return Item(number, record.id, record.state.value, record.kind,
                 name_of(record.kind, record.key), age(now - record.updated),
-                show(code, 40), why_of(record), blocks, advice)
+                show(code, 40), why_of(record), blocks, advice, ran)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from poolhouse.sentinel import member_work
 from poolhouse.sentinel.findings import HIGH, Finding
 
 __all__ = ["NEVER_ACT", "Mode", "decide"]
@@ -19,6 +20,7 @@ class Mode(StrEnum):
 NEVER_ACT = frozenset({
     "server.unmanaged", "tools.mix_shift", "member.flapping", "member.version_mismatch",
     "member.binary_mismatch", "guard.tainted", "honey.file_read", "honey.file_changed", "honey.file_gone",
+    *member_work.KINDS.values(),
 })
 """Event kinds that are reported and watched but never quarantine anything, in any mode."""
 
