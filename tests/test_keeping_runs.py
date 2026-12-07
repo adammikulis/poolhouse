@@ -223,7 +223,7 @@ def test_what_a_run_said_of_how_it_ended_reaches_the_next_runs_brief_only_as_fen
         raise RuntimeError(f"PLUMBING: {shout}")
 
     monkeypatch.setattr(runner, "converse", converse)
-    name, rec = run_one(node, lead, project)
+    name, _rec = run_one(node, lead, project)
     runner.run(name)
     assert started("--continue", name, "--project", str(project), tree=True) == 0
     [name2] = [each for each in agent_names(node, lead) if each != name]
@@ -237,7 +237,7 @@ def test_what_a_run_said_of_how_it_ended_reaches_the_next_runs_brief_only_as_fen
 def test_only_the_lead_of_a_run_or_the_next_lead_once_it_has_ended_continues_it_and_only_one_continuation_runs(leading, origin, monkeypatch, capsys):
     node, lead, project = leading
     ending(monkeypatch, "failed")
-    name, rec = run_one(node, lead, project)
+    name, _rec = run_one(node, lead, project)
     runner.run(name)
     other = node.member("lead-other")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", other.session)

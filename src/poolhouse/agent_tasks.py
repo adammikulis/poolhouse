@@ -132,9 +132,7 @@ def start(args: argparse.Namespace) -> int:
     isolation.require_attended("starting an agent")   # an agent, and whatever it starts, hands no task on
     authority.require("workspace.agents", "start an agent")
     before = _before(args.continues) if args.continues else None
-    if before is not None:
-        args = argparse.Namespace(**{**vars(args), "task": args.task or before.task.split(keeping.MARK)[0], "edit": True, "in_place": False,
-                                     "project": args.project or before.source, "permissions": args.permissions or before.permissions})
+    args = _continuing(args, before)
     rounds = _rounds(args)
     tier = tier_of(args.edit, args.permissions)
     edit = tier != coding_policy.READ_ONLY
@@ -187,6 +185,14 @@ def start(args: argparse.Namespace) -> int:
     store.set_status(rec.name, "starting", "")
     _announce(rec, job.pid)
     return _waited(rec.name) if args.wait else 0
+
+
+def _continuing(args: argparse.Namespace, before: store.AgentTask | None) -> argparse.Namespace:
+    """``args`` of a start that continues ``before``: its task, project and tier where the start gives none, editing its branch."""
+    if before is None:
+        return args
+    return argparse.Namespace(**{**vars(args), "task": args.task or before.task.split(keeping.MARK)[0], "edit": True, "in_place": False,
+                                 "project": args.project or before.source, "permissions": args.permissions or before.permissions})
 
 
 def _before(name: str) -> store.AgentTask:

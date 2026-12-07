@@ -53,14 +53,13 @@ def network(folder: str, *words: str, options: tuple[str, ...] = ()) -> tuple[in
 
 
 def _trusted(folder: str) -> tuple[str, ...]:
-    """The `-c` pairs a push signs in with: the account's own helpers, read from its global configuration only (never the project's), else none."""
+    """The `-c` settings a push signs in with: the account's own helpers, read from its global configuration only (never the project's), else none."""
     code, helpers = network(folder, "config", "--global", "--get-all", "credential.helper")
     code_ssh, ssh = network(folder, "config", "--global", "--get", "core.sshCommand")
-    pairs = ["credential.helper="]
+    settings = ["core.askPass=", "core.gitProxy=", f"core.sshCommand={ssh if not code_ssh and ssh else 'ssh'}", "credential.helper="]
     if not code:
-        pairs += [f"credential.helper={each}" for each in helpers.splitlines() if each.strip()]
-    return ("-c", "core.askPass=", "-c", "core.gitProxy=", "-c", f"core.sshCommand={ssh if not code_ssh and ssh else 'ssh'}",
-            *(word for pair in pairs for word in ("-c", pair)))
+        settings += [f"credential.helper={each}" for each in helpers.splitlines() if each.strip()]
+    return tuple(word for setting in settings for word in ("-c", setting))
 
 
 def _address(common: str) -> str:
