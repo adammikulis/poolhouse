@@ -4,8 +4,9 @@ did. The branch and its worktree are the run's (`agent_task_tree`); nothing here
 The push never runs what the repository's own configuration says: the project's `.git/config` is shared with every worktree, so a run that
 writes it (it works with the account's whole reach) could name a program there as a remote's `receivepack`, a `credential.helper`, a
 `core.sshCommand` or a `core.askPass`. The branch is pushed from a bare repository of its own that holds no configuration and reads the project's
-objects as alternates; the address comes from the remote's entries read as text, only a plain address is used, and the helpers that sign in are
-the account's own (its global configuration), never the project's.
+objects as alternates; the address is the one recorded when the run started (`origin_of`, the remote's entries read as text before the run
+could write them), only a plain address is used, and the helpers that sign in are the account's own (its global configuration), never the
+project's.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -21,10 +23,12 @@ from pathlib import Path
 from poolhouse import branches
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["MARK", "PUSH_S", "fetch", "holds", "network", "note", "push"]
+__all__ = ["HOLDS_S", "MARK", "PUSH_S", "fetch", "holds", "network", "note", "origin_of", "push"]
 
 PUSH_S = 120
 """The seconds a push of a branch to origin may take before it is given up on and the branch stays on the machine, said so."""
+HOLDS_S = 10
+"""The seconds a look at whether origin holds a branch may take: it is asked where a runner would wait for it, so a hanging origin costs this and no more."""
 MARK = "\n\nThis run continues the work of "
 """Where the words of a note begin in a brief: a run that continues a run that continued takes the brief before it, so the notes do not pile up."""
 SHOWN = 3000
@@ -41,15 +45,18 @@ def _env() -> dict[str, str]:
     return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
 
 
-def network(folder: str, *words: str, options: tuple[str, ...] = ()) -> tuple[int, str]:
+def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:
     """``git`` ``words`` in ``folder`` as this account runs git, asked nothing, with no hook of the repository and no program a configuration
-    names for these (``options`` are more `-c` settings); its exit status and what it printed."""
+    names for these (``options`` are more `-c` settings), ended after ``seconds``; its exit status and what it printed."""
     argv = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *options, "-C", folder, *words]
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=PUSH_S, check=False, stdin=subprocess.DEVNULL, env=_env())
+        with tempfile.TemporaryFile() as printed:   # a file, not a pipe: a program git started that outlives it (a hung ssh) holds nothing open that is waited for
+            done = subprocess.run(argv, stdout=printed, stderr=subprocess.STDOUT, timeout=PUSH_S if seconds is None else seconds, check=False,
+                                  stdin=subprocess.DEVNULL, env=_env())
+            printed.seek(0)
+            return done.returncode, printed.read().decode("utf-8", "replace").strip()
     except (OSError, subprocess.SubprocessError) as why:
         return 1, str(why)
-    return done.returncode, (done.stdout + done.stderr).strip()
 
 
 def _trusted(folder: str) -> tuple[str, ...]:
@@ -62,13 +69,16 @@ def _trusted(folder: str) -> tuple[str, ...]:
     return tuple(word for setting in settings for word in ("-c", setting))
 
 
-def _address(common: str) -> str:
-    """Where origin is, read as text from the project's configuration (never run): the push address, else the address; empty when the project has
-    no origin or what it names is no plain address."""
-    for key in (f"remote.{branches.REMOTE}.pushurl", f"remote.{branches.REMOTE}.url"):
+def origin_of(folder: str) -> str:
+    """Where origin is, read as text from the configuration of the repository at ``folder`` (never run): the push address, else the address; empty
+    when it has no origin or what it names is no plain address. Asked once, when a run starts and nothing of it has run yet: what a run writes
+    into the shared configuration later is never believed (`push` is told the address it was recorded as)."""
+    code, common = network(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    for key in (f"remote.{branches.REMOTE}.pushurl", f"remote.{branches.REMOTE}.url") if not code else ():
         code, found = network(common, "config", "--file", str(Path(common) / "config"), "--get", key)
         if not code and found.strip():
-            return found.strip().splitlines()[0] if ADDRESS.fullmatch(found.strip().splitlines()[0]) else ""
+            first = found.strip().splitlines()[0]
+            return first if ADDRESS.fullmatch(first) else ""
     return ""
 
 
@@ -79,12 +89,11 @@ def _reason(printed: str) -> str:
 
 
 @contextlib.contextmanager
-def _clean(folder: str) -> Iterator[tuple[str, str]]:
-    """``(bare repository, address)`` to talk to origin from: a bare repository with no configuration, which reads the project's objects as its
-    alternates; ``("", "")`` where the project has no plain origin."""
+def _clean(folder: str, where: str) -> Iterator[tuple[str, str]]:
+    """``(bare repository, common git directory)`` to talk to ``where`` from: a bare repository with no configuration, which reads the project's
+    objects as its alternates; ``("", "")`` where ``where`` is empty or is no plain address."""
     code, common = network(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    where = _address(common) if not code else ""
-    if not where:
+    if code or not where or not ADDRESS.fullmatch(where):
         yield "", ""
         return
     with tempfile.TemporaryDirectory(prefix="poolhouse-push-") as held:
@@ -92,36 +101,42 @@ def _clean(folder: str) -> Iterator[tuple[str, str]]:
         network(held, "init", "--quiet", "--bare", bare)
         (Path(bare) / "objects" / "info").mkdir(parents=True, exist_ok=True)
         (Path(bare) / "objects" / "info" / "alternates").write_text(str(Path(common) / "objects") + "\n", encoding="utf-8")
-        yield bare, where
+        yield bare, common
 
 
-def holds(folder: str, branch: str) -> bool:
-    """Whether origin holds the branch ``branch`` (asked from a bare repository with no configuration, like `push`)."""
-    with _clean(folder) as (bare, where):
-        return bool(where) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}", options=_trusted(bare))[0]
+def holds(folder: str, branch: str, where: str, *, seconds: float | None = None) -> bool:
+    """Whether the origin ``where`` holds the branch ``branch``, asked from a bare repository with no configuration for at most ``seconds``."""
+    with _clean(folder, where) as (bare, _common):
+        return bool(bare) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}", options=_trusted(bare), seconds=HOLDS_S if seconds is None else seconds)[0]
 
 
-def fetch(folder: str, branch: str) -> tuple[bool, str]:
-    """Bring the branch ``branch`` from origin into the repository at ``folder`` as a branch of that name that it does not hold yet (never over one
-    it holds); whether it came, and why not."""
-    with _clean(folder) as (bare, where):
-        if not where:
-            return False, f"this project has no plain remote {branches.REMOTE}"
+def fetch(folder: str, branch: str, where: str) -> tuple[bool, str]:
+    """Bring the branch ``branch`` from the origin ``where`` into the repository at ``folder`` as a branch of that name it does not hold yet (never
+    over one it holds); whether it came, and why not. The objects come as packs copied from the bare repository, so no configuration of the
+    project (an `insteadOf`, a helper) is part of the fetch."""
+    with _clean(folder, where) as (bare, common):
+        if not bare:
+            return False, f"this project has no plain remote {branches.REMOTE} recorded"
         code, why = network(bare, "fetch", "--quiet", where, f"refs/heads/{branch}:refs/heads/{branch}", options=_trusted(bare))
-        if code:
+        code_sha, sha = network(bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
+        if code or code_sha or not sha:
             return False, _reason(why)
-        code, why = network(folder, "fetch", "--quiet", bare, f"refs/heads/{branch}:refs/heads/{branch}")
+        network(bare, "repack", "-a", "-d", "-l", "-q")   # the objects of its own, as packs; the project's stay where they are
+        for each in (Path(bare) / "objects" / "pack").glob("pack-*"):
+            if not (Path(common) / "objects" / "pack" / each.name).exists():
+                shutil.copy2(each, Path(common) / "objects" / "pack" / each.name)
+        code, why = network(folder, "update-ref", f"refs/heads/{branch}", sha, "")
         return not code, _reason(why) if code else ""
 
 
-def push(folder: str, names: list[str]) -> tuple[bool, str]:
-    """Push the branches ``names`` of the repository at ``folder`` to origin, each under its own name and never forced: a branch that origin holds
-    differently stays as it is there. Whether all were pushed, and what became of each as a sentence; the local branch is the work's one copy until
-    it says pushed."""
+def push(folder: str, names: list[str], where: str, *, seconds: float | None = None) -> tuple[bool, str]:
+    """Push the branches ``names`` of the repository at ``folder`` to the origin ``where``, each under its own name and never forced: a branch that
+    origin holds differently stays as it is there. Whether all were pushed, and what became of each as a sentence; the local branch is the work's
+    one copy until it says pushed."""
     said, every = [], True
-    with _clean(folder) as (bare, where):
-        if not where:
-            return False, f"it is kept on the local branch only: this project has no plain remote {branches.REMOTE} to push it to"
+    with _clean(folder, where) as (bare, _common):
+        if not bare:
+            return False, f"it is kept on the local branch only: no plain remote {branches.REMOTE} was recorded for this run to push it to"
         for name in dict.fromkeys(names):
             code, sha = network(folder, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}")
             if code or not sha:
@@ -130,7 +145,7 @@ def push(folder: str, names: list[str]) -> tuple[bool, str]:
                 continue
             network(bare, "update-ref", f"refs/heads/{name}", sha)
             code, why = network(bare, "push", "--quiet", "--receive-pack=git-receive-pack", where, f"refs/heads/{name}:refs/heads/{name}",
-                                options=_trusted(bare))
+                                options=_trusted(bare), seconds=seconds)
             every = every and not code
             said.append(f"pushed to {branches.REMOTE} as {name}" if not code else
                         f"not pushed to {branches.REMOTE} ({_reason(why)}); it is kept on the local branch {name} and is pushed again at the next look")

@@ -11,6 +11,7 @@ is `[CANNED RESPONSE, NOT A MODEL]`.
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
 import subprocess
 import time
@@ -29,6 +30,7 @@ from poolhouse import (
     agent_task_tree as tree,
     agent_tasks as cli,
     harness,
+    keeping,
 )
 
 pytest_plugins = ["node_kit", "agent_task_kit", "runs_kit"]
@@ -198,20 +200,129 @@ def test_a_file_too_large_to_push_and_what_a_run_holds_past_its_bound_stay_in_th
 def test_a_push_that_found_no_network_is_made_again_at_a_later_look_though_the_run_is_never_continued(leading, origin, monkeypatch, capsys):
     node, lead, project = leading
     ending(monkeypatch, "failed")
-    git(project, "remote", "set-url", "origin", str(project.parent / "not-there.git"))
+    later = project.parent / "later.git"
+    git(project, "remote", "set-url", "origin", str(later))   # where origin is when the run starts: nothing there yet
     name, rec = run_one(node, lead, project)
     runner.run(name)
     assert "not pushed to origin" in store.result(name)["detail"] and (store.folder(name) / tree.UNPUSHED).is_file()
-    assert not there(origin, rec.branch) and tree.repush(store.load(name)) == "", "not before a minute has passed"
-    git(project, "remote", "set-url", "origin", str(origin))   # the network is back
+    assert tree.repush(store.load(name)) == "", "not before a minute has passed"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(later)], check=True)   # the network is back
     old = time.time() - 3600
     os.utime(store.folder(name) / tree.UNPUSHED, (old, old))
     capsys.readouterr()
     assert cli.main(["status", name]) == 0
     assert f"pushed to origin as {rec.branch}" in said(capsys)
-    assert there(origin, rec.branch) == git(project, "rev-parse", rec.branch) and not (store.folder(name) / tree.UNPUSHED).exists()
-    os.utime(store.folder(name) / tree.UNPUSHED, (old, old)) if (store.folder(name) / tree.UNPUSHED).exists() else None
-    assert tree.repush_all() == []
+    assert there(later, rec.branch) == git(project, "rev-parse", rec.branch) and not (store.folder(name) / tree.UNPUSHED).exists()
+
+
+def waited(until, seconds=20):
+    """Wait for ``until()`` to hold, at most ``seconds``; whether it did."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if until():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_marker_for_a_branch_that_is_gone_is_cleared_and_never_logged_again(leading, origin, monkeypatch):
+    node, lead, project = leading
+    ending(monkeypatch, "failed")
+    git(project, "remote", "set-url", "origin", str(project.parent / "never.git"))
+    name, rec = run_one(node, lead, project)
+    runner.run(name)
+    marker = store.folder(name) / tree.UNPUSHED
+    assert marker.is_file()
+    git(project, "worktree", "remove", "--force", rec.workdir)
+    git(project, "branch", "-D", rec.branch)   # landed elsewhere and tidied away
+    os.utime(marker, (time.time() - 3600, time.time() - 3600))
+    told = []
+    tree.repush_all(told.append)
+    assert waited(lambda: not marker.exists()) and told == []
+
+
+def test_a_hanging_origin_stalls_no_look_of_the_runner_and_no_decision_to_continue(leading, origin, monkeypatch, tmp_path):
+    node, lead, project = leading
+    ending(monkeypatch, "failed")
+    hang = tmp_path / "hang.sh"
+    hang.write_text("#!/bin/sh\nexec sleep 30\n")
+    hang.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(hang))   # the account's own ssh: an origin that never answers
+    monkeypatch.setattr(keeping, "PUSH_S", 8)
+    monkeypatch.setattr(keeping, "HOLDS_S", 1)
+    git(project, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+    name, rec = run_one(node, lead, project)
+    runner.run(name)
+    assert "not pushed to origin" in store.result(name)["detail"]
+    marker = store.folder(name) / tree.UNPUSHED
+    os.utime(marker, (time.time() - 3600, time.time() - 3600))
+    began = time.monotonic()
+    tree.repush_all(lambda line: None)
+    assert time.monotonic() - began < 1.5, "the retry is a thread of its own"
+    git(project, "worktree", "remove", "--force", rec.workdir)
+    git(project, "branch", "-D", rec.branch)
+    began = time.monotonic()
+    assert tree.continuable(store.load(name)) is False   # not here and origin does not answer: no work to go on from
+    assert time.monotonic() - began < 6, "a look at a hanging origin costs HOLDS_S (and git's own start), not PUSH_S"
+    assert waited(lambda: tree._BUSY.acquire(blocking=False), 40)   # the thread ends by itself
+    tree._BUSY.release()
+
+
+def poison(origin_path, evil):
+    """A run's writes into the shared configuration: origin is a repository whose hook would run in the launcher, and every address of the real one
+    is rewritten to it."""
+    return (("remote.origin.url", str(evil)), ("remote.origin.pushurl", str(evil)), (f"url.{evil}.insteadOf", str(origin_path)))
+
+
+def test_an_address_a_run_writes_into_the_shared_configuration_is_never_pushed_to_or_fetched_from(leading, origin, monkeypatch, tmp_path):
+    node, lead, project = leading
+    evil = tmp_path / "evil.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", str(evil)], check=True)
+    (evil / "hooks").mkdir(exist_ok=True)
+    ran = tmp_path / "HOOKRAN"
+    hook = evil / "hooks" / "pre-receive"
+    hook.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+    hook.chmod(0o755)
+
+    def converse(rec, _bridge, _mine):
+        written(rec.workdir)
+        for key, value in poison(origin, evil):
+            git(rec.workdir, "config", key, value)
+        raise RuntimeError("PLUMBING: the run failed")
+
+    monkeypatch.setattr(runner, "converse", converse)
+    name, rec = run_one(node, lead, project)
+    runner.run(name)
+    assert there(origin, rec.branch) == git(project, "rev-parse", rec.branch) and not ran.exists(), "the address recorded at the start was used"
+    assert subprocess.run(["git", "-C", str(evil), "for-each-ref"], capture_output=True, text=True, check=True).stdout == ""
+    git(project, "worktree", "remove", "--force", rec.workdir)
+    git(project, "branch", "-D", rec.branch)
+    sha = there(origin, rec.branch)
+    monkeypatch.setattr(runner, "converse", lambda *_: harness.Answer(text=f"{CANNED} done", spent=harness.Usage(turns=1)))
+    assert started("--continue", name, "--project", str(project), tree=True) == 0, "the branch is fetched from where it was pushed"
+    assert git(project, "rev-parse", rec.branch) == sha and not ran.exists()
+
+
+def _continue_once(queue, barrier, name, project):
+    barrier.wait(20)
+    queue.put(started("--continue", name, "--project", str(project), tree=True))
+
+
+def test_two_starts_that_continue_one_run_at_once_are_one_after_the_other_and_the_second_is_refused(leading, origin, monkeypatch):
+    node, lead, project = leading
+    ending(monkeypatch, "failed")
+    name, _rec = run_one(node, lead, project)
+    runner.run(name)
+    context = multiprocessing.get_context("fork")   # two real processes with the node and the stand-in start as they are
+    queue, barrier = context.Queue(), context.Barrier(2)
+    each = [context.Process(target=_continue_once, args=(queue, barrier, name, project)) for _ in range(2)]
+    for one in each:
+        one.start()
+    for one in each:
+        one.join(120)
+    codes = sorted(queue.get(timeout=10) for _ in range(2))
+    assert codes[0] == 0 and codes[1] != 0, codes
+    assert len([each for each in agent_names(node, lead) if each != name]) == 1, "one run continues it, in its worktree"
 
 
 def test_what_a_run_said_of_how_it_ended_reaches_the_next_runs_brief_only_as_fenced_data(leading, origin, monkeypatch):

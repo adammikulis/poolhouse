@@ -108,3 +108,24 @@ def test_no_module_that_runs_schedules_or_keeps_a_run_defines_a_number_that_ends
     assert set(found) <= set(STATED), {name: where for name, where in found.items() if name not in STATED}
     limits = (REPO / "docs" / "limits.md").read_text(encoding="utf-8")
     assert not [name for name in (*STATED, *KEPT) if f"`{name}`" not in limits], "each of them is a row of docs/limits.md, with its reason"
+
+
+DEFAULTS = {("keep", "rounds"): "0 means until it is stopped: the looks of the runner that keeps the card runner and the schedule running, which no run ends"}
+"""The numeric defaults of a parameter of a function of the same modules that is named like a bound; each is a row of docs/limits.md."""
+
+
+def test_no_function_of_those_modules_takes_a_number_that_ends_a_run_as_the_default_of_a_parameter_but_the_stated_ones():
+    found = {}
+    for path in (*RUNNER, SRC / "keeping.py", SRC / "lead_bridge.py", SRC / "opencode.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                args = node.args
+                positional = args.posonlyargs + args.args
+                given = [*zip(positional[len(positional) - len(args.defaults):], args.defaults, strict=True),
+                         *((each, default) for each, default in zip(args.kwonlyargs, args.kw_defaults, strict=True) if default is not None)]
+                for each, default in given:
+                    if _number(default) and NUMBERS.search(each.arg.upper()):
+                        found[(node.name, each.arg)] = str(path.relative_to(REPO))
+    assert set(found) <= set(DEFAULTS), {key: where for key, where in found.items() if key not in DEFAULTS}
+    limits = (REPO / "docs" / "limits.md").read_text(encoding="utf-8")
+    assert not [name for name, _ in DEFAULTS if f"`{name}`" not in limits], "each of them is a row of docs/limits.md, with its reason"

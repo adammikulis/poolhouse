@@ -44,6 +44,7 @@ from poolhouse import (
     jobs,
     keeping,
     lead_bridge,
+    lock,
     node_launch,
 )
 from poolhouse.board import place, session as sessions
@@ -145,47 +146,59 @@ def start(args: argparse.Namespace) -> int:
     board = place.at_path(client, Path.cwd())
     caller = harnessid.launcher(client, board, args.parent)
     lead = caller.name
-    if before is not None:
-        _may_continue(before, caller, board)
-    model = standing_model(args.model)
-    asked = store.AgentTask("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
-    if same := _running(asked):
-        say(f"{same} is already running that task; `poolhouse-agent status {same}`")
-        return 0
-    made = harnessid.invite(harnessid.agent_name(model, "opencode", args.name), Path.cwd(), lead, say,
-                           claim=(Path(model).name.removesuffix(".gguf") or "local-model", "opencode"))   # unnamed, it would be its lead's
-    if made.native is None:
-        raise ValueError("the agent's session carries no native identity to run under")
-    workdir, branch, task = source, "", args.task
-    if before is not None:
-        try:
-            workdir, branch = agent_task_tree.continued(before)
-            task = args.task + _told(before)
-            say(f"{made.name} continues the work of {before.name}: branch {branch} in {workdir}, where that run left it")
-        except (Denied, OSError, RuntimeError, ValueError):
-            with contextlib.suppress(Denied, NodeError, ValueError, OSError):
-                harnessid.launcher(client, board, lead).retire(made.name)
-            raise
-    elif edit and not args.in_place and agent_task_tree.possible(source):
-        try:
-            workdir, branch = _own_tree(source, made.name)
-        except (Denied, OSError, RuntimeError, ValueError):
-            with contextlib.suppress(Denied, NodeError, ValueError, OSError):
-                harnessid.launcher(client, board, lead).retire(made.name)
-            raise
-    workdir = workdir or tempfile.mkdtemp(prefix="poolhouse-agent-")
-    remembered = agent_task_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
-    rec = store.AgentTask(made.name, lead, board, task, workdir, model, args.name, source, edit,
-                         native=[made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
-                         review_rounds=rounds, commit=before.commit if before else agent_task_grade.commit_of(source), resumes=args.resumes,
-                         branch=branch, card=args.card, memory=args.memory, recalled=remembered, continues=before.name if before else "")
-    store.save(rec)
-    agent_task_grade.opened(rec)
-    job = jobs.detach(agent_task_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
-                      home=store.folder(rec.name), same_interpreter=True)
-    store.set_status(rec.name, "starting", "")
+    with _claim(before):   # the check that nothing continues it yet, and the record that something does, are one step
+        if before is not None:
+            _may_continue(before, caller, board)
+        model = standing_model(args.model)
+        asked = store.AgentTask("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
+        if same := _running(asked):
+            say(f"{same} is already running that task; `poolhouse-agent status {same}`")
+            return 0
+        made = harnessid.invite(harnessid.agent_name(model, "opencode", args.name), Path.cwd(), lead, say,
+                               claim=(Path(model).name.removesuffix(".gguf") or "local-model", "opencode"))   # unnamed, it would be its lead's
+        if made.native is None:
+            raise ValueError("the agent's session carries no native identity to run under")
+        workdir, branch, task = _worktree(before, (source, edit, args), made.name, (client, board, lead))
+        remembered = agent_task_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
+        rec = store.AgentTask(made.name, lead, board, task, workdir, model, args.name, source, edit,
+                             native=[made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
+                             review_rounds=rounds, commit=before.commit if before else agent_task_grade.commit_of(source), resumes=args.resumes,
+                             branch=branch, card=args.card, memory=args.memory, recalled=remembered, continues=before.name if before else "")
+        store.save(rec)
+        if branch:
+            agent_task_tree.record_origin(rec, before)
+        agent_task_grade.opened(rec)
+        job = jobs.detach(agent_task_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
+                          home=store.folder(rec.name), same_interpreter=True)
+        store.set_status(rec.name, "starting", "")   # from here the run is a live one, which a second continuation sees
     _announce(rec, job.pid)
     return _waited(rec.name) if args.wait else 0
+
+
+def _claim(before: Rec | None) -> contextlib.AbstractContextManager[None]:
+    """The claim on the run a start continues, held from the check that nothing continues it to the record that one does: two starts of one
+    continuation at once are one after the other, and the second is refused."""
+    return contextlib.nullcontext() if before is None else lock.held(store.folder(before.name) / "continue.lock")
+
+
+def _worktree(before: Rec | None, asked: tuple[str, bool, argparse.Namespace], name: str, node: tuple[Client, str, str]) -> tuple[str, str, str]:
+    """``(folder, branch, task)`` of the run ``name`` that starts: its own worktree and branch of the project, those of the run it continues, or the
+    folder itself. The agent's session is retired where this fails."""
+    source, edit, args = asked
+    client, board, lead = node
+    workdir, branch, task = source, "", args.task
+    try:
+        if before is not None:
+            workdir, branch = agent_task_tree.continued(before)
+            task = args.task + _told(before)
+            say(f"{name} continues the work of {before.name}: branch {branch} in {workdir}, where that run left it")
+        elif edit and not args.in_place and agent_task_tree.possible(source):
+            workdir, branch = _own_tree(source, name)
+    except (Denied, OSError, RuntimeError, ValueError):
+        with contextlib.suppress(Denied, NodeError, ValueError, OSError):
+            harnessid.launcher(client, board, lead).retire(name)
+        raise
+    return workdir or tempfile.mkdtemp(prefix="poolhouse-agent-"), branch, task
 
 
 def _continuing(args: argparse.Namespace, before: Rec | None) -> argparse.Namespace:
@@ -340,7 +353,7 @@ def status(args: argparse.Namespace) -> int:
 
 def _recovered(name: str) -> None:
     """Keep on its branch what a run changed whose runner is gone (`agent_task_tree.recovered`), and say where."""
-    if (rec := store.load(name)) and (said := agent_task_tree.recovered(rec) or agent_task_tree.repush(rec)):
+    if (rec := store.load(name)) and (said := agent_task_tree.recovered(rec) or agent_task_tree.repush(rec, seconds=keeping.HOLDS_S)):
         say(nudge_fence.clean(said))
 
 

@@ -17,7 +17,9 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import (
@@ -95,7 +97,7 @@ def continuable(prior: Rec) -> bool:
     if not prior.branch or not prior.edit or _running(prior):
         return False
     tip = _head(prior.source, f"refs/heads/{prior.branch}")
-    return tip != prior.commit if tip else keeping.holds(prior.source, prior.branch)
+    return tip != prior.commit if tip else keeping.holds(prior.source, prior.branch, origin_of(prior))
 
 
 def stat(prior: Rec) -> str:
@@ -119,7 +121,7 @@ def continued(prior: Rec) -> tuple[str, str]:
         raise ValueError(f"{prior.name} has no branch of its own to continue")
     if not Path(folder).is_dir():
         if not _head(prior.source, f"refs/heads/{branch}"):
-            came, why = keeping.fetch(prior.source, branch)
+            came, why = keeping.fetch(prior.source, branch, origin_of(prior))
             if not came:
                 raise ValueError(f"branch {branch} is neither here nor on {branches.REMOTE}: {why}")
         with contextlib.suppress(ValueError):
@@ -139,19 +141,39 @@ def continued(prior: Rec) -> tuple[str, str]:
 
 UNPUSHED = "unpushed"
 """The file in a run's folder that names the branches origin does not hold yet: the next look pushes them again, though the run never continues."""
+ORIGIN = "origin"
+"""The file in a run's folder that holds where origin was when the run started, read before the run could write the project's configuration: it is
+the only address a push, a fetch or a look at origin is ever made to."""
 AGAIN_S = 60.0
 """The seconds before a push that failed is tried again by a look."""
 FILE_BYTES = 50 << 20
 """The largest file a run's commit takes: GitHub refuses one over 100 MB, which would refuse the whole push; a larger one stays in the worktree."""
 RUN_BYTES = 256 << 20
 """The most one run's commit takes in all; what is past it stays in the worktree, said so."""
+_BUSY = threading.Lock()
+"""Held while a thread pushes again the branches of earlier runs (`repush_all`): one at a time, and never in a look of the job runner."""
+
+
+def record_origin(rec: Rec, prior: Rec | None = None) -> None:
+    """Keep where origin is for the run ``rec``: where its project says now, or, for a run that continues ``prior``, where the earlier run
+    recorded it (what the project's configuration says by now may be a run's doing). Nothing is kept for a project with no plain origin."""
+    address = origin_of(prior) if prior is not None else ""
+    (store.folder(rec.name) / ORIGIN).write_text(address or keeping.origin_of(rec.source), encoding="utf-8")
+
+
+def origin_of(rec: Rec) -> str:
+    """Where origin was when ``rec`` started; empty for a run that recorded none."""
+    try:
+        return (store.folder(rec.name) / ORIGIN).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 def _pushed(rec: Rec, branch: str, commit_branch: str) -> str:
-    """Push what a run kept (``branch``, and the branch its own commits are on when that is another) and say what became of it. A push that did
-    not go through is remembered in the run's folder (`UNPUSHED`), for `repush`."""
+    """Push what a run kept (``branch``, and the branch its own commits are on when that is another) to the origin recorded for it and say what
+    became of it. A push that did not go through is remembered in the run's folder (`UNPUSHED`), for `repush`."""
     names = [branch, commit_branch]
-    every, said = keeping.push(rec.workdir if Path(rec.workdir).is_dir() else rec.source, names)
+    every, said = keeping.push(rec.source if Path(rec.source).is_dir() else rec.workdir, names, origin_of(rec))
     mark = store.folder(rec.name) / UNPUSHED
     if every:
         mark.unlink(missing_ok=True)
@@ -160,9 +182,10 @@ def _pushed(rec: Rec, branch: str, commit_branch: str) -> str:
     return said
 
 
-def repush(rec: Rec, *, now: float | None = None) -> str:
+def repush(rec: Rec, *, now: float | None = None, seconds: float | None = None) -> str:
     """Push again what an earlier end of the run ``rec`` could not push (it ended with no network, or origin refused): one try a `AGAIN_S`, at any
-    look, so a run that is never continued still gets its branch to origin. What became of it, as a sentence; empty when nothing waited."""
+    look, so a run that is never continued still gets its branch to origin. A branch that is gone (landed, and tidied away) is no longer waited
+    for. What became of it, as a sentence; empty when nothing waited."""
     mark = store.folder(rec.name) / UNPUSHED
     if not mark.is_file() or (time.time() if now is None else now) - mark.stat().st_mtime < AGAIN_S:
         return ""
@@ -170,7 +193,12 @@ def repush(rec: Rec, *, now: float | None = None) -> str:
         names = [str(each) for each in json.loads(mark.read_text(encoding="utf-8"))]
     except (OSError, ValueError):
         names = [rec.branch]
-    every, said = keeping.push(rec.workdir if Path(rec.workdir).is_dir() else rec.source, names)
+    folder = rec.source if Path(rec.source).is_dir() else rec.workdir
+    names = [each for each in names if _head(folder, f"refs/heads/{each}")]
+    if not names:
+        mark.unlink(missing_ok=True)
+        return ""
+    every, said = keeping.push(folder, names, origin_of(rec), seconds=seconds)
     if every:
         mark.unlink(missing_ok=True)
     else:
@@ -178,10 +206,22 @@ def repush(rec: Rec, *, now: float | None = None) -> str:
     return said
 
 
-def repush_all() -> list[str]:
-    """`repush` for every run that waits for a push, one line each; the lines name the run."""
-    return [f"{name}: {said}" for name in agent_task_record.names()
-            if (agent_task_record.folder(name) / UNPUSHED).is_file() and (rec := store.load(name)) and (said := repush(rec))]
+def repush_all(say: Callable[[str], None]) -> None:
+    """Start a thread of its own that pushes again, one run after another, every run that waits for a push, and says what became of each: a hanging
+    origin holds that thread (for `keeping.PUSH_S` a push) and never a look of the job runner. One thread at a time."""
+    waiting = [name for name in agent_task_record.names() if (agent_task_record.folder(name) / UNPUSHED).is_file()]
+    if not waiting or not _BUSY.acquire(blocking=False):
+        return
+
+    def work() -> None:
+        try:
+            for name in waiting:
+                if (rec := store.load(name)) and (said := repush(rec)):
+                    say(f"{name}: {said}")
+        finally:
+            _BUSY.release()
+
+    threading.Thread(target=work, name="repush", daemon=True).start()
 
 
 def removed(source: str, folder: str, branch: str, *, keep_branch: bool) -> None:

@@ -20,7 +20,7 @@ def test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argumen
     subprocess.run(["git", "init", "--quiet", "--bare", str(bare)], check=True)
     git(folder, "remote", "add", "origin", str(bare))
     git(folder, "branch", "--quiet", "agent/$(touch${IFS}pwned)")
-    pushed, said = keeping.push(str(folder), ["agent/$(touch${IFS}pwned)", "x; touch pwned", "`touch pwned`", "--force", "-d"])
+    pushed, said = keeping.push(str(folder), ["agent/$(touch${IFS}pwned)", "x; touch pwned", "`touch pwned`", "--force", "-d"], str(bare))
     assert not pushed and said.count("not pushed") == 4 and "pushed to origin as agent/$(touch${IFS}pwned)" in said, said
     assert not list(tmp_path.rglob("pwned")), "no word of a name was run"
     assert subprocess.run(["git", "-C", str(bare), "rev-parse", "--verify", "--quiet", "refs/heads/agent/$(touch${IFS}pwned)"], check=False,
@@ -52,15 +52,17 @@ def test_a_program_the_projects_configuration_names_is_never_run_by_a_push_or_a_
                        ("core.sshCommand", str(script)), ("core.askPass", str(script)), ("core.gitProxy", str(script)),
                        ("credential.helper", f"!{script} true"), ("credential.https://127.0.0.1:1/.helper", f"!{script} true")):
         git(folder, "config", key, value)
-    assert keeping.push(str(folder), ["work"]) == (True, "pushed to origin as work")
-    assert keeping.holds(str(folder), "work") and not keeping.holds(str(folder), "absent")
+    here = keeping.origin_of(str(folder))
+    assert here == str(bare), "read as text, before anything of the configuration is run"
+    assert keeping.push(str(folder), ["work"], here) == (True, "pushed to origin as work")
+    assert keeping.holds(str(folder), "work", here) and not keeping.holds(str(folder), "absent", here)
     assert not mark.exists(), "the program the receivepack key names ran"
-    git(folder, "remote", "set-url", "origin", "ssh://127.0.0.1:1/nothing.git")   # the transport that reads core.sshCommand, nobody there
-    pushed, said = keeping.push(str(folder), ["work"])
+    pushed, said = keeping.push(str(folder), ["work"], "ssh://127.0.0.1:1/nothing.git")   # the transport that reads core.sshCommand, nobody there
     assert not pushed and "not pushed to origin" in said and not mark.exists(), "the program core.sshCommand names ran"
-    git(folder, "remote", "set-url", "origin", f"ext::{script} nothing")   # a transport that is a program
-    assert keeping.push(str(folder), ["work"])[0] is False and not mark.exists()
-    assert not keeping.holds(str(folder), "work") and not mark.exists()
+    git(folder, "remote", "set-url", "origin", f"ext::{script} nothing")   # a transport that is a program: no address is taken from it
+    assert keeping.origin_of(str(folder)) == ""
+    assert keeping.push(str(folder), ["work"], f"ext::{script} nothing")[0] is False and not mark.exists()
+    assert not keeping.holds(str(folder), "work", f"ext::{script} nothing") and not mark.exists()
 
 
 def test_the_reason_a_push_failed_is_the_line_git_gave_for_it_never_a_warning_before_it():
