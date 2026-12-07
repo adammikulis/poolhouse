@@ -945,7 +945,7 @@ Detail for each, with the reasons: docs/agent-rules.md, "Models".
 
 Owner's standing order (2026-12-06): "we should be using my local compute constantly to improve our code". It is carried out by code, not by anyone remembering it.
 
-- The owner's local compute, the card model (`poolhouse.cards_run.CARD_MODEL`), works on this repository's code constantly through the job queue: `docs/cards`, run by `poolhouse-agent cards run`, whose runner survives the end of every session and a reboot.
+- The owner's local compute, the job model (`poolhouse.cards_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/cards`, run by `poolhouse-agent cards run`, whose runner survives the end of every session and a reboot.
 - The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes cards from HANDOFF.md before the queue runs low, and releases it.
 - A local job ends on a branch for a lead's review. A lead never lands local work unreviewed.
 - A lead keeps the model loaded and fed, and reports its state (loaded, working, held, or why not) without being asked. The owner is never the one to ask whether the model is up.
