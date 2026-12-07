@@ -277,8 +277,9 @@ class Jobs:
         """Arguments the detached runner needs besides its environment."""
         return [x for k in ("task",) if extra.get(k) for x in (f"--{k}", extra[k])]
 
-    def wait(self, job: str, timeout: float, tail: bool = False) -> dict:
-        """Block until the job ends or ``timeout`` seconds pass; optionally copy its log to stdout."""
+    def wait(self, job: str, timeout: float, tail: bool = False, beats: bool = False) -> dict:
+        """Block until the job ends or ``timeout`` seconds pass; optionally copy its log to stdout (``tail``). A caller that prints (``tail`` or ``beats``)
+        says every `HEARTBEAT_S` of silence that the job goes on."""
         began = spoke = time.monotonic()
         deadline, sent = began + timeout, 0
         while True:
@@ -287,9 +288,9 @@ class Jobs:
                 before, sent = sent, self.copy_log(job, sent)
                 if sent != before:
                     spoke = time.monotonic()
-                elif time.monotonic() - spoke >= HEARTBEAT_S and status.get("state") not in TERMINAL:
-                    print(f"test: job {job} is still {status.get('state', 'running')} after {time.monotonic() - began:.0f}s", flush=True)
-                    spoke = time.monotonic()
+            if (tail or beats) and time.monotonic() - spoke >= HEARTBEAT_S and status.get("state") not in TERMINAL:
+                print(f"test: job {job} is still {status.get('state', 'running')} after {time.monotonic() - began:.0f}s", flush=True)
+                spoke = time.monotonic()
             if status.get("state") in TERMINAL or time.monotonic() >= deadline:
                 return status
             time.sleep(POLL_S)

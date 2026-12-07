@@ -303,16 +303,14 @@ def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     command = [str(program), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args]
     process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    value, used = bytearray(), 0.0
+    value, tree = bytearray(), process_work.Tree(process.pid)
     try:
         with selectors.DefaultSelector() as ready:
             ready.register(process.stdout, selectors.EVENT_READ)
             while True:
                 if not ready.select(seconds):
-                    now = process_work.worked(process.pid)
-                    if now <= used:
+                    if not tree.moved(0.0):
                         raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
-                    used = now
                     continue
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:

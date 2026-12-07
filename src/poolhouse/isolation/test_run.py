@@ -6,7 +6,7 @@ without the secret files the stage held and nobody committed (`_secrets`), under
 that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
 launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
 
-A run longer than a shell command of the box may take (`FOLLOW`) goes on, under an id the launcher answers `wait` and `result` for. What a run
+A run longer than a shell command of the box may take (`FOLLOW`, under `BOX_WALL_MAX_S`) goes on, under an id the launcher answers `wait` and `result` for. What a run
 starts is followed and marked; the launch's end (`stop`) ends it, a submitted job included, and the next launch sweeps one that died (`sweep`).
 Only a process the runs were seen to start, or one begun since they did that is positively theirs (`_marked`), is ever signalled.
 """
@@ -35,7 +35,7 @@ import psutil
 
 from poolhouse import files, home as state_home, platform, procscan, secretpaths
 from poolhouse.isolation import test_fence
-from poolhouse.isolation.environment import SHELL_MAX_S, TESTS as ENV
+from poolhouse.isolation.environment import BOX_WALL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
 from poolhouse.serve import process as serve_process
 
@@ -54,8 +54,9 @@ CLOCK_ROUNDING = 2.0
 """Seconds before the runs began that a start time is still read as since then, for a process table that rounds start times down."""
 MOST_RUNS = 2
 """Runs of one session at a time; another waits for one to end. A question about a job is no run."""
-FOLLOW = SHELL_MAX_S - 60.0
-"""The longest a call waits for its run before it says that the run goes on: under the longest a shell command of the box may take."""
+FOLLOW = BOX_WALL_MAX_S - 60.0
+"""The longest a call waits for its run before it says that the run goes on: under the wall-clock limit Claude Code puts on a command of the box
+(`BOX_WALL_MAX_S`), which ends a command there whatever it prints."""
 STILL = 75
 """The exit status of a call whose run goes on (``EX_TEMPFAIL``)."""
 GOING = ("poolhouse: this run is still going after {waited:.0f}s, longer than a shell command here may take. It goes on outside the box; ask "

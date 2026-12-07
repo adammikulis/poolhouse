@@ -216,3 +216,15 @@ def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, monkey
     shown = capsys.readouterr().out
     assert status["state"] == "done" and "working" in shown
     assert f"test: job {job} is still running after " in shown, shown
+
+
+def test_a_wait_that_prints_no_log_says_the_job_is_still_going_too(table, monkeypatch, capsys):
+    """`scripts/test wait JOB` is what an agent polls with: its shell ends a command that prints nothing."""
+    monkeypatch.setattr(testjobs, "HEARTBEAT_S", 0.5)
+    jobs, _script, _root = table
+    job = start(table, ["x", "3", "0"])
+    status = jobs.wait(job, 60, beats=True)
+    shown = capsys.readouterr().out
+    assert status["state"] == "done" and "working" not in shown
+    assert f"test: job {job} is still running after " in shown, shown
+    assert jobs.wait(job, 60) and capsys.readouterr().out == "", "a wait that is not asked to speak prints nothing"

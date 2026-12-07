@@ -9,20 +9,19 @@ from __future__ import annotations
 
 import json
 import os
-import selectors
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from typing import IO
 
 from poolhouse import log, owned_process, process_work
 
 QUIET_STATUS = 124
-LOOK_S = 1.0
-"""Seconds between two looks at the processor time the command's processes have used."""
-BUSY = 0.05
-"""Processor seconds, per second of waiting, that count as work: a few percent of one core, which a program that only waits does not use."""
+DRAIN_S = 1.0
+"""Seconds a command's output is still waited for after its shell ended: what a program that outlives the shell holds open is not."""
 
 
 def ended_text(seconds: float, ran: float, quiet: float, printed: float | None) -> str:
@@ -33,16 +32,21 @@ def ended_text(seconds: float, ran: float, quiet: float, printed: float | None) 
             "that waits on purpose, give a longer `timeout` in milliseconds.")
 
 
-def _forward(descriptor: int, selector: selectors.BaseSelector, sinks: dict[int, int]) -> int:
-    """Pass what one of the command's pipes holds to ours; the bytes passed, 0 at its end."""
-    block = os.read(descriptor, 65536)
-    if not block:
-        selector.unregister(descriptor)
-        return 0
-    sink, sent = sinks[descriptor], 0
-    while sent < len(block):
-        sent += os.write(sink, block[sent:])
-    return len(block)
+class _Pipe(threading.Thread):
+    """Passes what one of the command's pipes holds to ours as it comes (threads, not a selector: Windows selects on sockets only)."""
+
+    def __init__(self, source: IO[bytes], sink: IO[bytes], silence: process_work.Silence) -> None:
+        super().__init__(daemon=True)
+        self.source, self.sink, self.silence = source, sink, silence
+
+    def run(self) -> None:
+        try:
+            while block := self.source.read1(65536):
+                self.silence.heard()
+                self.sink.write(block)
+                self.sink.flush()
+        except (OSError, ValueError):   # our own end closed, or the command's was taken away
+            return
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -62,32 +66,22 @@ def run(argv: list[str] | None = None) -> int:
 
     for number in (signal.SIGTERM, signal.SIGINT, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])):
         signal.signal(number, stopped)
-    sinks = {owner.process.stdout.fileno(): 1, owner.process.stderr.fileno(): 2}
+    silence = process_work.Silence(owner.pid, seconds)
+    pipes = [_Pipe(owner.process.stdout, sys.stdout.buffer, silence), _Pipe(owner.process.stderr, sys.stderr.buffer, silence)]
+    for each in pipes:
+        each.start()
     try:
-        with selectors.DefaultSelector() as pipes:
-            for descriptor in sinks:
-                pipes.register(descriptor, selectors.EVENT_READ)
-            began = active = looked = time.monotonic()
-            printed: float | None = None
-            used = process_work.worked(owner.pid)
-            while True:
-                now = time.monotonic()
-                for key, _ in pipes.select(.05):
-                    if _forward(key.fd, pipes, sinks):
-                        active, printed = time.monotonic(), time.monotonic() - began
-                if owner.poll() is not None:
-                    while any(_forward(key.fd, pipes, sinks) for key, _ in pipes.select(0)):
-                        pass
-                    break
-                if now - looked >= LOOK_S:
-                    more = process_work.worked(owner.pid)
-                    if more - used >= BUSY * (now - looked):
-                        active = now
-                    used, looked = more, now
-                if now - active >= seconds:
-                    owner.cancel()
-                    log.say(ended_text(seconds, now - began, now - active, printed), flush=True)
-                    return QUIET_STATUS
+        while owner.poll() is None:
+            if silence.over():
+                quiet, ran = silence.quiet(), time.monotonic() - silence.began
+                owner.cancel()
+                for each in pipes:
+                    each.join(DRAIN_S)
+                log.say(ended_text(seconds, ran, quiet, silence.printed), flush=True)
+                return QUIET_STATUS
+            time.sleep(.05)
+        for each in pipes:
+            each.join(DRAIN_S)
         status = owner.wait()
         return status if status >= 0 else 128 - status
     except BrokenPipeError:

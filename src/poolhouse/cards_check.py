@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from poolhouse import (
@@ -24,7 +25,8 @@ from poolhouse import (
     platform,
 )
 from poolhouse.errors import Denied
-from poolhouse.isolation.environment import SHELL, SHELL_MAX_S
+from poolhouse.isolation.environment import SHELL, SHELL_DEFAULT_S
+from poolhouse.process_work import Silence
 from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["outside", "rerun"]
@@ -103,9 +105,14 @@ def _run(tree: Path, check: str, name: str, log: Path) -> str:
         process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_task_passes.shell_environment(name), "PWD": str(tree)},
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
-            status = process.wait(timeout=SHELL_MAX_S)
-        except subprocess.TimeoutExpired:
-            return f"its check did not end within {SHELL_MAX_S:.0f}s on the committed tree"
+            silence, size = Silence(process.pid, SHELL_DEFAULT_S), 0
+            while (status := process.poll()) is None:   # as an agent's shell command: no length of time ends it while it prints or works
+                if (now := log.stat().st_size) != size:
+                    size = now
+                    silence.heard()
+                if silence.over():
+                    return f"its check was silent for {silence.limit:.0f}s (it printed nothing and used no processor time) on the committed tree"
+                time.sleep(.1)
         finally:
             _end(process)
     if not status:

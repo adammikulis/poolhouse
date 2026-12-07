@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from poolhouse import sandbox
-from poolhouse.isolation.environment import SHELL, SHELL_DEFAULT_S
+from poolhouse.isolation.environment import BOX_WALL_DEFAULT_S, SHELL
 from poolhouse.isolation.profile import Profile
 
 __all__ = ["Findings", "checks", "run"]
@@ -89,7 +89,7 @@ def checks(stage: Path) -> tuple[tuple[str, str], ...]:
 
 def _failed(profile: Profile, command: str) -> str:
     """Why ``command``, run in the box in the stage, does not work: the command and its last words; empty when it ends well."""
-    bounded = replace(profile.policy, limits=replace(profile.policy.limits, wall_seconds=SHELL_DEFAULT_S))
+    bounded = replace(profile.policy, limits=replace(profile.policy.limits, wall_seconds=BOX_WALL_DEFAULT_S))
     try:
         done = sandbox.run([SHELL, "-c", command], bounded, cwd=profile.stage)
     except (OSError, ValueError, RuntimeError) as why:
