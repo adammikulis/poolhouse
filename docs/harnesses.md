@@ -507,7 +507,7 @@ reviewer.
   accepted, or (an agent that only reads) a rewritten answer is rejected with the same findings as an earlier one. `--review-rounds` is a limit
   only when the lead names it. Each round's verdict, findings, scope (`whole` or `fix`), time and tokens are in the grading record, and `result` and
   `status NAME` print them, those of an accepted run too.
-- **How a pass ends.** No count of turns, steps or time ends a work pass, a review or a fix: there is no `--max-turns` (the owner, 2026-12-06: "no more
+- **How a pass ends.** No count of turns, steps or time ends a work pass, a review or a fix: no flag counts them (the owner, 2026-12-06: "no more
   arbitrary turn limits, you have wasted so much GPU time"). A run ends when it is done, asks, is stopped or makes no progress.
   A pass is ended on evidence: it showed no progress (below), or it went in circles (one tool call came back 8 times, told the same but for a
   command's timings and the plugin's note that it came back before, `opencode.REPEAT_NOTE`, which counts its repeats, with nothing new asked or told
