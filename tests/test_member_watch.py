@@ -29,7 +29,7 @@ from poolhouse import activity, home, sentinel
 from poolhouse.fleet import shard_tree
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
-from poolhouse.isolation import member_jobs
+from poolhouse.isolation import member_jobs as members_box
 from poolhouse.sentinel import Mode, State, review
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,7 +138,7 @@ def test_a_member_s_job_over_the_daemon_is_recorded_with_what_it_asked_to_run(tm
 
     ident = tls.identity(tmp_path / "tls", "box")
     harmless = lambda argv: [sys.executable, "-c", "pass", *argv]  # noqa: E731
-    httpd, runner, token = serve(tmp_path, ident, service_authority, command=harmless, member_jobs=member_jobs)
+    httpd, runner, token = serve(tmp_path, ident, service_authority, command=harmless, member_jobs=members_box)
     try:
         job = Member(f"https://127.0.0.1:{httpd.server_port}", token).submit(["~/.netrc"], name="canary")
         assert job["id"]
@@ -152,7 +152,7 @@ def test_a_member_s_job_over_the_daemon_is_recorded_with_what_it_asked_to_run(tm
         stop(httpd, runner)
 
 
-def test_a_running_member_job_is_seen_holding_a_key_of_this_device_open(tmp_path):
+def test_a_running_job_of_a_member_is_seen_holding_a_key_of_this_device_open(tmp_path):
     from poolhouse.fleet import member_watch
 
     key = home.home() / "keystore" / "canary"
