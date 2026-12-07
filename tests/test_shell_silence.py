@@ -13,6 +13,7 @@ import textwrap
 import time
 
 import pytest
+from test_opencode_harness import SHELL_PROGRAM
 
 from poolhouse import process_work, runtime
 
@@ -29,7 +30,7 @@ def program(tmp_path, name, body):
 
 def ran(tmp_path, seconds, command, wall=90):
     """``command`` under the program with ``seconds`` of silence allowed: its completed process and the seconds it took."""
-    argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, str(seconds), SHELL, command)
+    argv = runtime.module_argv(SHELL_PROGRAM, tmp_path, str(seconds), SHELL, command)
     began = time.monotonic()
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=wall, check=False)
     return done, time.monotonic() - began

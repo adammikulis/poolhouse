@@ -208,9 +208,9 @@ def test_submit_with_malformed_live_spec_refuses_before_creation(table, spec):
 
 
 @pytest.fixture
-def beating(monkeypatch):
+def beating(table, monkeypatch):
     """A follower that speaks after half a second of silence."""
-    monkeypatch.setattr(testjobs, "HEARTBEAT_S", 0.5)
+    monkeypatch.setattr(sys.modules[type(table[0]).__module__], "HEARTBEAT_S", 0.5)   # the module of the job table
 
 
 def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, beating, capsys):

@@ -98,14 +98,15 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _run(tree: Path, check: str, name: str, log: Path) -> str:
-    """Why ``check`` does not pass in the folder ``tree``, run as the shell of agent ``name`` runs a command."""
+def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
+    """Why ``check`` does not pass in the folder ``tree``, run as the shell of agent ``name`` runs a command and ended only when for ``quiet``
+    seconds it has printed nothing and used no processor time."""
     shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
     with log.open("wb") as out:
         process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_task_passes.shell_environment(name), "PWD": str(tree)},
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
-            silence, size = Silence(process.pid, SHELL_DEFAULT_S), 0
+            silence, size = Silence(process.pid, quiet), 0
             while (status := process.poll()) is None:   # as an agent's shell command: no length of time ends it while it prints or works
                 if (now := log.stat().st_size) != size:
                     size = now
@@ -130,7 +131,7 @@ def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> st
             tree = Path(os.path.realpath(held)) / "tree"
             agent_task_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
-                return _run(tree, card.check, name, log)
+                return _run(tree, card.check, name, log, SHELL_DEFAULT_S)
             finally:
                 with contextlib.suppress(OSError, ValueError):
                     agent_task_candidate.git(root, "worktree", "remove", "--force", str(tree))
