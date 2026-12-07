@@ -1,5 +1,5 @@
 """What keeps the card runner going with no session open: the device's host starts a runner that is wanted and not running, the runner tells
-each live lead once what waits for one, and remembers the shape of the card model's server to ask the broker for. The board here is the
+each live lead once what waits for one, and remembers the shape of the job model's server to ask the broker for. The board here is the
 `Board` below, a record of who is live and what was posted; no node, model or broker is reached."""
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def test_the_device_daemon_command_hands_the_card_keeper_to_the_host(monkeypatch
 
 
 def asked_of_the_broker(monkeypatch, *, installed: bool = True) -> list:
-    """Plumbing only: the broker is replaced by a recorder, so no model is loaded; ``installed`` says whether the hub finds the card model."""
+    """Plumbing only: the broker is replaced by a recorder, so no model is loaded; ``installed`` says whether the hub finds the job model."""
     seen: list = []
     monkeypatch.setattr(hub, "located", lambda _name: "/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf" if installed else None)
     monkeypatch.setattr(cards_keep.public, "held", lambda model, size, terms, **more: seen.append((model, size, more)) or types.SimpleNamespace(
@@ -122,7 +122,7 @@ def asked_of_the_broker(monkeypatch, *, installed: bool = True) -> list:
     return seen
 
 
-def test_every_ask_for_the_card_model_is_the_owners_quant_window_and_depth(monkeypatch):
+def test_every_ask_for_the_job_model_is_the_owners_quant_window_and_depth(monkeypatch):
     """The owner chose the quant, the window and the depth: a server of the model seen up in another quant or window (a shape an earlier runner
     kept) changes none of them, on the first ask or any later one."""
     files.write_json(cards_ledger.folder() / cards_keep.SERVED,
@@ -133,12 +133,12 @@ def test_every_ask_for_the_card_model_is_the_owners_quant_window_and_depth(monke
     assert seen == [("Qwen4-35B-A3B-UD-Q6_K_XL", (1_048_576, 1), {"ahead": 2})] * 2
 
 
-def test_the_runner_with_the_card_model_not_installed_says_so_and_asks_for_nothing(monkeypatch):
+def test_the_runner_with_the_job_model_not_installed_says_so_and_asks_for_nothing(monkeypatch):
     seen = asked_of_the_broker(monkeypatch, installed=False)
     said = cards_keep.serve()
     assert seen == [] and "not installed" in said and "Qwen4-35B-A3B-UD-Q6_K_XL" in said and "\n" not in said
 
 
-def test_every_quant_of_the_card_model_is_the_card_model():
-    assert model_matches("Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf", cards_keep.CARD_MODEL)
-    assert not model_matches("Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", cards_keep.CARD_MODEL)
+def test_every_quant_of_the_job_model_is_the_job_model():
+    assert model_matches("Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf", cards_keep.JOB_MODEL)
+    assert not model_matches("Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", cards_keep.JOB_MODEL)
