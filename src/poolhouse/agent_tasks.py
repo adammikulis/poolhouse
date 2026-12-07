@@ -279,7 +279,7 @@ def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
-                                    memory=False, about="", card=""))
+                                    memory=False, about="", card="", continues=""))
 
 
 @COMMANDS.command("status", help="one line per agent: what it is doing now and for how long, and how its last test run went",
