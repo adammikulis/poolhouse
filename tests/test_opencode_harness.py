@@ -31,6 +31,7 @@ from poolhouse import (
     opencode,
     opencode_install,
     provision,
+    runtime,
 )
 from poolhouse.http import Server
 from poolhouse.net.scan import Outcome, ScanPolicy, ScanResult
@@ -379,7 +380,6 @@ def test_a_commands_timeout_is_milliseconds_and_never_gives_it_less_than_the_def
 
 
 def test_a_command_that_sleeps_and_prints_is_not_ended_by_a_tiny_timeout_a_silent_one_is(tmp_path):
-    from poolhouse import runtime
     shell = {"argv": runtime.module_argv(SHELL_PROGRAM, tmp_path), "program": "/bin/sh", "default": 5, "most": 600}
     (tmp_path / "tiny.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """

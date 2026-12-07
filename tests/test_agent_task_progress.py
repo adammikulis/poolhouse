@@ -93,7 +93,7 @@ def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, "30", SHELL, command)
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=60,
                           check=False)
-    assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
+    assert done.returncode == 0 and done.stdout.split()[-2:] == ["===", "--include=*.none"], (done.stdout, done.stderr)   # a startup file may say something first: error output is shown with the output
 
 
 def _stand_in(tmp_path, monkeypatch, body):

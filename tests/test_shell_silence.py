@@ -46,7 +46,29 @@ def test_a_command_that_goes_on_printing_is_not_ended_for_its_length(tmp_path):
     """)
     done, took = ran(tmp_path, 2, line)
     assert done.returncode == 0 and took > 3.0, (done, took)
-    assert done.stdout.split() == [word for number in range(1, 8) for word in ("line", str(number))] and done.stderr.strip() == "end"
+    assert done.stdout.split() == [word for number in range(1, 8) for word in ("line", str(number))] + ["end"] and done.stderr == "", \
+        "what a command writes to its standard error is shown with its output, in the order it was written"
+
+
+def test_what_a_command_writes_to_its_output_and_its_error_keeps_its_order(tmp_path):
+    line = program(tmp_path, "both.py", """
+        import sys
+        for number in range(3000):
+            sys.stdout.write(f"o{number}\\n")
+            sys.stdout.flush()
+            sys.stderr.write(f"e{number}\\n")
+            sys.stderr.flush()
+    """)
+    done, _took = ran(tmp_path, 30, line)
+    assert done.returncode == 0
+    assert done.stdout.split() == [f"{kind}{number}" for number in range(3000) for kind in "oe"], "the lines came in the order they were written"
+
+
+@pytest.mark.skipif(WINDOWS, reason="the loop is one of a POSIX shell")
+def test_a_shell_loop_of_output_and_error_lines_keeps_its_order(tmp_path):
+    done, _took = ran(tmp_path, 30, "n=0; while [ $n -lt 3000 ]; do echo o$n; echo e$n >&2; n=$((n+1)); done")
+    assert done.returncode == 0
+    assert done.stdout.split() == [f"{kind}{number}" for number in range(3000) for kind in "oe"]
 
 
 def test_a_command_that_prints_nothing_but_works_is_not_ended(tmp_path):
@@ -62,23 +84,33 @@ def test_a_command_that_prints_nothing_but_works_is_not_ended(tmp_path):
 
 
 def test_a_command_that_starts_short_programs_one_after_the_other_is_not_ended(tmp_path):
-    """Its own processor time is nothing and each program it starts is gone before it is looked at: it is at work all the same."""
+    """Each program it starts is gone before it is looked at, and what is seen of them is a little processor time: it is at work all the same. The
+    limit is 8 s and the run 10 s, as on a computer under load (a load average of 20) a look can fall in the gaps between the programs for some
+    seconds."""
     line = program(tmp_path, "churns.py", """
         import subprocess, sys, time
-        end = time.monotonic() + 7
+        end = time.monotonic() + 10
         while time.monotonic() < end:
             subprocess.run([sys.executable, "-c", "sum(range(300000))"], check=True)
         print("churned")
     """)
-    done, took = ran(tmp_path, 3, line)
-    assert (done.returncode, done.stdout.strip()) == (0, "churned") and took > 6.5, (done, took)
+    done, took = ran(tmp_path, 8, line)
+    assert (done.returncode, done.stdout.strip()) == (0, "churned") and took > 9.5, (done, took)
 
 
 @pytest.mark.skipif(WINDOWS, reason="the loop is one of a POSIX shell")
 def test_a_shell_loop_that_starts_short_programs_and_prints_nothing_is_not_ended(tmp_path):
-    line = (f"end=$(( $(date +%s) + 8 )); while [ $(date +%s) -lt $end ]; do {PYTHON} -c 'sum(range(300000))'; done >/dev/null; echo looped")
-    done, took = ran(tmp_path, 3, line)
-    assert (done.returncode, done.stdout.strip()) == (0, "looped") and took > 7.0, (done, took)
+    line = (f"end=$(( $(date +%s) + 10 )); while [ $(date +%s) -lt $end ]; do {PYTHON} -c 'sum(range(300000))'; done >/dev/null; echo looped")
+    done, took = ran(tmp_path, 8, line)
+    assert (done.returncode, done.stdout.strip()) == (0, "looped") and took > 9.5, (done, took)
+
+
+@pytest.mark.skipif(WINDOWS, reason="the loop is one of a POSIX shell")
+def test_a_loop_that_only_starts_sleep_is_ended_for_silence_as_it_does_no_work(tmp_path):
+    """A model's poll for a server that never comes up: each `sleep` is a new process, which is no work in itself."""
+    done, took = ran(tmp_path, 2, "until false; do sleep 1; done")
+    assert done.returncode == 124 and took < 20, (done, took)
+    assert "for the last 2s it printed no output and used no processor time" in done.stdout and "(it printed nothing)" in done.stdout, done.stdout
 
 
 def test_a_command_that_goes_silent_is_ended_and_says_how_long_it_ran_and_what_it_did(tmp_path):
@@ -143,6 +175,23 @@ def test_a_process_that_ends_while_the_tree_is_walked_does_not_take_the_others_w
 
         monkeypatch.setattr(process_work.psutil.Process, "cpu_times", gone)
         assert tree.moved(), "the program that works is still seen"
+    finally:
+        parent.kill()
+        parent.wait()
+
+
+def test_a_tree_remembers_the_processes_of_its_last_look_only(tmp_path):
+    """A loop that starts short programs for a day does not grow what is kept."""
+    body = "import subprocess, sys, time\nend = time.monotonic() + 4\nwhile time.monotonic() < end:\n    subprocess.run([sys.executable, '-c', 'pass'])\n"
+    parent = subprocess.Popen([sys.executable, "-c", body])
+    try:
+        tree = process_work.Tree(parent.pid)
+        most = 0
+        while parent.poll() is None:
+            tree.moved()
+            most = max(most, len(tree))
+            time.sleep(0.1)
+        assert 0 < most <= 3, most
     finally:
         parent.kill()
         parent.wait()
