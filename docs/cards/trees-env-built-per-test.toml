@@ -9,10 +9,10 @@ collection time, not the test's own state; the backlog row records that those ru
 Rules.
 1. Replace the module constant `ENV` by a function `env()` that returns the environment each time it is called: a copy of `os.environ` at that moment
    with the same four `GIT_AUTHOR_*` / `GIT_COMMITTER_*` entries. Use it at the three places that read `ENV`. Leave no `ENV` name.
-2. Change nothing else in tests/test_trees.py: no test is removed, renamed, skipped or loosened (tests/test_card_rules.py::test_no_test_of_tests_trees_is_removed_or_skipped counts
+2. Change nothing else in tests/test_trees.py: no test is removed, renamed, skipped or loosened (tests/test_rules_of_jobs.py::test_no_test_of_tests_trees_is_removed_or_skipped counts
    the tests and the skips), and no other file changes (tests/conftest.py is not yours).
 3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 
 Outcome. Write `test_the_environment_of_a_run_is_the_tests_own_state` first, in tests/test_trees.py, and watch it fail (there is no `env`): it asserts
 `env()["POOLHOUSE_HOME"] == os.environ["POOLHOUSE_HOME"]`, that the value is under pytest's temporary folder (it is not the home folder of the
@@ -23,6 +23,6 @@ finishes the row: delete the row "`tests/test_trees.py` writes the real node sta
 """
 read = ["tests/test_trees.py:1-45", "tests/test_trees.py:240-250", "tests/test_trees.py:455-490", "tests/conftest.py:238-262"]
 write = ["tests/test_trees.py"]
-check = "scripts/test all tests/test_trees.py tests/test_card_rules.py::test_no_test_of_tests_trees_is_removed_or_skipped tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "scripts/test all tests/test_trees.py tests/test_rules_of_jobs.py::test_no_test_of_tests_trees_is_removed_or_skipped tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 closes = true
 memory = false

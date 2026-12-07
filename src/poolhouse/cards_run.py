@@ -4,7 +4,7 @@ One at a time on a device, and with no session open: nothing it does waits for a
 It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since by a reviewed pull
 request, and takes a paused tier only when the release names it. It runs a card on any computer, from the project's folder, as a subagent of its
 own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
-it to them for `IDLE_S`. With no server up it asks the broker for the card model, and gives that lease back to anyone else who asks and whenever no
+it to them for `IDLE_S`. With no server up it asks the broker for the job model, and gives that lease back to anyone else who asks and whenever no
 card is ready. An ended run waits for review only when its commit stays within the card and the card's check passes, run again here
 (`cards_check`). A lead grades (`cards_ledger.graded`) and reviews (`cards_land.propose`); the runner merges once checks pass
 (`cards_land.advance`), runs again on new code between cards and tells each live lead what waits (`cards_keep.Teller`).
@@ -130,14 +130,14 @@ class Host:
     serve: Callable[[], str] = cards_keep.serve
     unserve: Callable[[], str] = cards_keep.unserve
     hold: Callable[[], Any] = cards_keep.own_hold
-    """The runner's own hold on the card model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
+    """The runner's own hold on the job model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
     land: Callable[[Path], list[str]] = cards_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`cards_keep.Teller`)."""
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`cards_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
-    model: str = cards_keep.CARD_MODEL
+    model: str = cards_keep.JOB_MODEL
     idle_s: float = IDLE_S
 
     def __post_init__(self) -> None:
@@ -315,7 +315,7 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
 
 
 def _serving(host: Host, need: int = 0) -> tuple[str, str]:
-    """``(model, base URL)`` of a live server of the card model whose slot holds ``need`` tokens (`cards.room`); empty when there is none."""
+    """``(model, base URL)`` of a live server of the job model whose slot holds ``need`` tokens (`cards.room`); empty when there is none."""
     for port, entry in host.servers().items():
         window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
         if not entry.get("embedding") and window >= need and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
@@ -330,7 +330,7 @@ def _mine(hold: Any) -> set[int]:
 
 def _wanted_elsewhere(host: Host, hold: Any) -> str:
     """Who besides the runner wants the device now: a claim or a wait for one, a measurement, a request that waits, or any ask in the broker's
-    queue but the runner's own (its holder's pid, or the broker lease it was granted), the card model in another shape too. Empty for nobody."""
+    queue but the runner's own (its holder's pid, or the broker lease it was granted), the job model in another shape too. Empty for nobody."""
     if host.measuring() is not None:
         return "a measurement holds the device"
     status = host.status()
@@ -400,7 +400,7 @@ def _taken(host: Host, why: str) -> tuple[str, str]:
 
 def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty. The model is `SERVE` when no server is up at all and the
-    runner holds no lease, so it may ask the broker for the card model."""
+    runner holds no lease, so it may ask the broker for the job model."""
     if why := agent_task_queue.taken(host.model):
         return _taken(host, why)
     try:
@@ -408,7 +408,7 @@ def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
             return _taken(host, "a measurement holds the device")
         hold = host.hold()
         if hold is not None and hold.status != "ready":   # its own ask, queued or loading, is nobody else's use
-            return f"the card model the runner asked for is {hold.status}", ""
+            return f"the job model the runner asked for is {hold.status}", ""
         status = host.status()
         if why := _others(status, _mine(hold)):
             return _taken(host, why)
@@ -439,7 +439,7 @@ def _delegate_pid(name: str) -> int:
 
 def _intruder(host: Host, name: str) -> str:
     """Why agent ``name`` must give the model up: a process outside its family holds a server, claims the device, waits for either or has a
-    request on the card model's server; empty while none does. The server's own count of waiting requests stops nothing: the agent's second
+    request on the job model's server; empty while none does. The server's own count of waiting requests stops nothing: the agent's second
     request and Poolhouse's canary wait there too."""
     mine = host.family(_delegate_pid(name))
     try:
@@ -550,7 +550,7 @@ def _room(root: Path, card: cards.Card) -> int:
 
 def step(root: Path, host: Host) -> tuple[str, str]:
     """Do the next thing for the project at ``root`` and say what: ``running``, ``settled``, ``landed`` (a reviewed pull request moved),
-    ``update`` (new code is installed and no card runs), ``serving`` (it asked the broker for the card model or gave its lease back),
+    ``update`` (new code is installed and no card runs), ``serving`` (it asked the broker for the job model or gave its lease back),
     ``launched``, ``waiting`` for the model, ``held`` or ``idle`` (no card is ready). Nothing it does registers an ended session again."""
     if looked := watch(root, host):
         return looked

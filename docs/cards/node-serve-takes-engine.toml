@@ -20,7 +20,7 @@ Rules.
    another word. It passes the engine into `ServeSettings`.
 7. In api.py change only `_post_serve`; authentication and every other route stay as they are. The app's screens are not part of this job.
 8. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 
 Outcome. Write tests/test_fleet_serve_engine.py first and watch it fail. It is plumbing only, say so in its docstring: a manager object that
 records the spec it is asked to lease and returns a lease with a port; no server, no Strata install, no network, no model. Cases:
@@ -34,5 +34,5 @@ HANDOFF.md stays: the app's own start control is later work. Landing deletes thi
 read = ["src/poolhouse/fleet/serving.py:165-175", "src/poolhouse/fleet/serving.py:226-290", "src/poolhouse/fleet/serving.py:322-345", "src/poolhouse/fleet/api.py:705-745", "src/poolhouse/serve/engines.py"]
 write = ["src/poolhouse/fleet/serving.py", "src/poolhouse/fleet/api.py", "tests/test_fleet_serve_engine.py"]
 creates = ["tests/test_fleet_serve_engine.py"]
-check = "scripts/test all tests/test_fleet_serve_engine.py tests/test_fleet_serve_context.py tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "scripts/test all tests/test_fleet_serve_engine.py tests/test_fleet_serve_context.py tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false

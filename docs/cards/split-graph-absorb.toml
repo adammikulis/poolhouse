@@ -12,10 +12,10 @@ Rules.
    parameters (carry the state they share, such as the indexes, the maps and the report, in a small dataclass of the module).
 2. `absorb` keeps its signature and its docstring, the `Report` it returns and every line it says through `log` stay the same, in the same order.
    The judge's `sources` is restored in a `finally` as today
-   (tests/test_card_rules.py pins the signature, the docstring, the lines said, the graph and the mapping returned, and that `sources` is put
+   (tests/test_rules_of_jobs.py pins the signature, the docstring, the lines said, the graph and the mapping returned, and that `sources` is put
    back when the judge fails; do not touch it).
 3. Import rule (AGENTS.md): add no import statement inside a function, of any module, in a file you edit or create (tests too);
-   tests/test_card_rules.py counts them per file, standard library ones included, against what the file has today.
+   tests/test_rules_of_jobs.py counts them per file, standard library ones included, against what the file has today.
 4. Change no existing test and no other file than the two named in `write`.
 
 Outcome. Write tests/test_graph_absorb_split.py first and watch it fail. It holds this one test (copy it as it is):
@@ -43,5 +43,5 @@ until split-graph-tidy lands too. Delete this job's file in your commit.
 read = ["src/poolhouse/graph/absorbing.py:1-211"]
 write = ["src/poolhouse/graph/absorbing.py", "tests/test_graph_absorb_split.py"]
 creates = ["tests/test_graph_absorb_split.py"]
-check = "scripts/test all tests/test_graph_absorb_split.py tests/test_graph_tidy_judge.py tests/test_ingest_sources.py tests/test_card_rules.py::test_absorb_keeps_its_signature_docstring_log_lines_and_result tests/test_card_rules.py::test_absorb_puts_the_judges_sources_back_when_the_judge_fails tests/test_card_rules.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "scripts/test all tests/test_graph_absorb_split.py tests/test_graph_tidy_judge.py tests/test_ingest_sources.py tests/test_rules_of_jobs.py::test_absorb_keeps_its_signature_docstring_log_lines_and_result tests/test_rules_of_jobs.py::test_absorb_puts_the_judges_sources_back_when_the_judge_fails tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false
