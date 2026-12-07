@@ -1,4 +1,4 @@
-"""The card runner: held until a lead releases it, a card only on an unused served model, one at a time, its work kept to the card and its check run
+"""The job runner: held until a lead releases it, a job only on an unused served model, one at a time, its work kept to the job and its check run
 again by the runner, and a lead's grade deciding what happens to it; with no lead live, it goes on under its own session, asks the broker for the
 job model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
 computer says of its servers, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""

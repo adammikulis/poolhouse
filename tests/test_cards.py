@@ -1,4 +1,4 @@
-"""Session cards: their place comes from the backlog, each is checked against the tree, sized from it, briefed with the project's rules and split."""
+"""Session jobs: their place comes from the backlog, each is checked against the tree, sized from it, briefed with the project's rules and split."""
 
 from __future__ import annotations
 

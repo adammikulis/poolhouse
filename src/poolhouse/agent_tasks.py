@@ -4,11 +4,10 @@
     poolhouse-agent grade NAME VERDICT --critique TEXT [--check "RUN => SAW"] [--facts DIGEST|drop]     record NAME     summary
 
 The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
-this account's other agent sessions do, with no sandbox (`poolhouse.agent_task_passes`). One that edits a git project works on a worktree and branch of
-its own, which keeps what it changed however the run ends (`poolhouse.agent_task_tree`). Before delivery a fresh reviewer on the same model tries to
-prove the work wrong (`poolhouse.agent_task_review`). Every run keeps a grading record (`poolhouse.agent_task_grade`) and a record of each thing it did
-(`poolhouse.agent_task_record`), which `follow` and the web page's Agents view read. Nothing waits on a person: a refusal says why
-(docs/harnesses.md).
+this account's other agent sessions do, with no sandbox. One that edits a git project works on a worktree and branch of its own, which keeps what it
+changed however the run ends and which a later run goes on from (`--continue`). Before delivery a fresh reviewer on the same model tries to prove
+the work wrong. Every run keeps a grading record and a record of each thing it did, which `follow` and the web page's Agents view read. Nothing
+waits on a person: a refusal says why (docs/harnesses.md).
 """
 
 from __future__ import annotations
@@ -60,6 +59,8 @@ from poolhouse.workspace import nudge_fence
 __all__ = ["main", "standing_model"]
 
 JOB, LIVE = agent_task_record.JOB, agent_task_record.LIVE
+Rec = store.AgentTask
+"""A run's record."""
 
 
 COMMANDS = Group(
@@ -187,7 +188,7 @@ def start(args: argparse.Namespace) -> int:
     return _waited(rec.name) if args.wait else 0
 
 
-def _continuing(args: argparse.Namespace, before: store.AgentTask | None) -> argparse.Namespace:
+def _continuing(args: argparse.Namespace, before: Rec | None) -> argparse.Namespace:
     """``args`` of a start that continues ``before``: its task, project and tier where the start gives none, editing its branch."""
     if before is None:
         return args
@@ -195,7 +196,7 @@ def _continuing(args: argparse.Namespace, before: store.AgentTask | None) -> arg
                                  "project": args.project or before.source, "permissions": args.permissions or before.permissions})
 
 
-def _before(name: str) -> store.AgentTask:
+def _before(name: str) -> Rec:
     """The record of the agent whose work a start continues; ValueError where it left none to go on from."""
     prior = store.load(name)
     if prior is None:
@@ -205,7 +206,7 @@ def _before(name: str) -> store.AgentTask:
     return prior
 
 
-def _may_continue(prior: store.AgentTask, caller: sessions.Session, board: str) -> None:
+def _may_continue(prior: Rec, caller: sessions.Session, board: str) -> None:
     """Refuse a continuation of ``prior`` by a session that is not its lead (unless that lead has ended: the next lead of the project takes its work
     up) or of one whose continuation is running; Denied or ValueError, with why."""
     if prior.lead != caller.name:
@@ -220,7 +221,7 @@ def _may_continue(prior: store.AgentTask, caller: sessions.Session, board: str) 
         raise ValueError(f"{running} already continues the work of {prior.name}: `stop {running}` ends it first")
 
 
-def _told(prior: store.AgentTask) -> str:
+def _told(prior: Rec) -> str:
     """What the run that continues ``prior`` is told of it after its brief (`keeping.note`)."""
     state, detail = agent_task_record.state_of(prior.name)
     row = store.result(prior.name)
