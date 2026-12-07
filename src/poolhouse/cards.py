@@ -18,20 +18,18 @@ from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse import agent_task_record, cards_keep, files, harnessing, lead_bridge, protectedwrites
 
-__all__ = ["BACKLOG", "CAP", "COMPACTS_AT", "FOLDER", "HOLD", "RULES", "Budget", "Card", "Row", "backlog", "brief", "card_from", "cells", "digest",
-           "estimate", "guarded", "held", "load", "ordered", "problems", "row_of", "rows", "rules", "split", "stated"]
+__all__ = ["BACKLOG", "FOLDER", "HOLD", "RULES", "Budget", "Card", "Row", "backlog", "brief", "card_from", "cells", "digest",
+           "compacts_at", "estimate", "guarded", "held", "load", "most", "ordered", "problems", "room", "row_of", "rows", "rules", "split", "stated"]
 
 FOLDER = "docs/cards"
 HOLD = f"{FOLDER}/hold.txt"
 """The reason the runner is held, as the project states it; empty or absent holds nothing (`held`)."""
 BACKLOG = "HANDOFF.md"
 IDENT = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
-COMPACTS_AT = harnessing.PREFERRED_WINDOW * 85 // 100
-"""The tokens at which an agent's conversation is compacted on the preferred model: 15 % of the window is kept free."""
-CAP = 110_000
-"""The most tokens a card may be estimated at: half of `COMPACTS_AT`, so an estimate that is wrong by double still ends before a compaction."""
+KEPT_FREE = 15
+"""The percent of a window that is kept free: a conversation is compacted by the harness when it comes to the rest of the window (`compacts_at`)."""
 HARNESS_TOKENS = 30_000
 CHARS_PER_TOKEN = 3.5
 REREADS = 1.5
@@ -113,6 +111,23 @@ class Budget:
     def said(self) -> str:
         return (f"{self.total:,} tokens: {self.harness:,} harness and tools, {self.reading:,} reading (x{REREADS} for rereads), "
                 f"{self.writing:,} changes, {self.check:,} check output, {self.work:,} reasoning")
+
+
+def compacts_at(window: int) -> int:
+    """The tokens at which the harness compacts a conversation in a slot of ``window`` tokens: all but `KEPT_FREE` percent of it."""
+    return window * (100 - KEPT_FREE) // 100
+
+
+def most(window: int) -> int:
+    """The most tokens a card may be estimated at for a slot of ``window`` tokens: half of where it is compacted, so an estimate that is wrong by
+    double still ends before a compaction. It follows the window the card model is served in (`cards_keep.window`), not a number of its own."""
+    return compacts_at(window) // 2
+
+
+def room(budget: Budget) -> int:
+    """The tokens a slot has to hold for a run of ``budget`` to be given a server already up: twice the estimate, and what a coding session
+    needs of any (`harnessing.MIN_WINDOW`)."""
+    return max(harnessing.MIN_WINDOW, 2 * budget.total)
 
 
 def digest(text: str) -> str:
@@ -327,8 +342,9 @@ def problems(root: Path) -> dict[str, list[str]]:
         except (OSError, ValueError) as why:
             wrong.append(str(why))
         else:
-            if budget.total > CAP:
-                wrong.append(f"too large for one session, split it: {budget.said()}; the most is {CAP:,}")
+            if budget.total > (cap := most(cards_keep.window())):
+                wrong.append(f"too large for one session, split it: {budget.said()}; the most is {cap:,}, half of where the harness compacts "
+                             f"the {cards_keep.window():,} tokens the card model is served in")
         if wrong:
             found[card.id] = wrong
     return found

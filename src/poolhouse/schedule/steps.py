@@ -59,7 +59,6 @@ def _agent_task_parser() -> argparse.ArgumentParser:
     ap.add_argument("--edit", action="store_true")
     ap.add_argument("--kind", default="")
     ap.add_argument("--name", default="scheduled")
-    ap.add_argument("--max-turns", type=int, default=0)
     ap.add_argument("--no-review", action="store_true")
     ap.add_argument("--hours", type=float, default=AGENT_TASK_HOURS)
     return ap
@@ -93,7 +92,7 @@ def _agent_task(argv: list[str], base: Path) -> dict[str, Any]:
             raise joblines.LineError(f"--project {args.project} is not a folder")
         project = str(found.resolve())
     return {"models": args.model, "task": task, "project": project, "edit": args.edit, "kind": args.kind, "name": args.name,
-            "max_turns": args.max_turns, "no_review": args.no_review, "hours": args.hours}
+            "no_review": args.no_review, "hours": args.hours}
 
 
 def parse(text: str, *, base: Path) -> list[dict[str, Any]]:

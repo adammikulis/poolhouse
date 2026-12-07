@@ -83,7 +83,8 @@ class Computer:
         source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
         store.save(store.AgentTask(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
-                                  memory="--memory" in words, commit=committed(Path(source))))
+                                  memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
+                                  branch=f"agent/{name}" if "--edit" in words else ""))
         store.set_status(name, "working")
         jobs.record(agent_task_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
         return 0
@@ -604,7 +605,8 @@ def test_nothing_the_runner_starts_or_stops_registers_an_ended_session_again(roo
     ({"checked": None}, "review", ""),
     ({"changes": {}}, "returned", "changed nothing"),
     ({"state": "failed"}, "returned", "ended failed"),
-    ({"peak": 215_000}, "returned", "oversize"),
+    ({"peak": 222_868}, "review", ""),   # a context the harness compacted at the model's window is no reason to send the work back
+    ({"peak": 5_000_000}, "review", ""),
 ])
 def test_an_ended_run_waits_for_review_only_when_the_runners_own_run_of_the_check_passes(root, how, state, why):
     release(root)
@@ -619,6 +621,41 @@ def test_an_ended_run_waits_for_review_only_when_the_runners_own_run_of_the_chec
     assert computer.rechecked == ([("junk-card", commit)] if state == "review" else [])
     assert "junk-card" in cards_run.needs(root)[0]
     assert cards_run.step(root, host)[0] == "idle", "neither is started again by itself"
+
+
+@pytest.mark.parametrize("how", ["returned", "gave-the-model-up", "rejected-by-a-grade"])
+def test_a_card_that_is_ready_again_goes_on_from_the_work_of_the_run_before_it_not_from_the_base(root, how):
+    release(root)
+    computer = Computer()
+    host = computer.host()
+    cards_run.step(root, host)
+    if how == "gave-the-model-up":   # the run is live and someone else asks for the model: it is stopped, and its runner left its branch
+        tip = work(root, store.load("run-1").commit, {"junk.txt": None})
+        git(root, "update-ref", "refs/heads/agent/run-1", tip)
+        computer.holders = [{"pid": 77, "label": "the app's chat"}]
+        assert cards_run.step(root, host)[0] == "waiting"
+        assert cards_ledger.read(root)["cards"]["junk-card"]["delegate"] == ""
+        computer.holders = []
+        computer.now += 1000
+    else:
+        git(root, "update-ref", "refs/heads/agent/run-1", ended("run-1", state="failed"))   # the branch the run's runner left (`agent_task_tree.settled`)
+        assert cards_run.step(root, host)[0] == "settled"
+        cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state="", why=""))   # what `cards retry` and a lower grade do
+    kind, text = cards_run.step(root, host)
+    words = computer.asked[-1]
+    assert kind == "launched" and words[0] == "start" and "continuing the work of run-1" in text, (kind, text)
+    assert words[words.index("--continue") + 1] == "run-1"
+
+
+def test_a_card_whose_earlier_run_changed_nothing_starts_from_the_base(root):
+    release(root)
+    computer = Computer()
+    host = computer.host()
+    cards_run.step(root, host)
+    ended("run-1", state="failed", changes={})
+    assert cards_run.step(root, host)[0] == "settled"
+    cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(state="", why=""))
+    assert cards_run.step(root, host)[0] == "launched" and "--continue" not in computer.asked[-1]
 
 
 def test_a_record_that_shows_the_check_passing_counts_for_nothing_when_the_runners_run_fails(root):

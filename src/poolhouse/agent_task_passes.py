@@ -177,7 +177,7 @@ def brief_of(rec: store.AgentTask) -> str:
 
 def work_pass(rec: store.AgentTask) -> agent_task_review.Pass:
     """The first pass of ``rec``: its task, its prompt, its tools and its tier."""
-    return agent_task_review.Pass("work", 0, rec.message(), brief_of(rec), tools_of(rec.edit, with_memory(rec)), tier(rec), rec.max_turns)
+    return agent_task_review.Pass("work", 0, rec.message(), brief_of(rec), tools_of(rec.edit, with_memory(rec)), tier(rec))
 
 
 def _path(binary: str) -> str:
@@ -426,8 +426,6 @@ class _Passes:
             drain()
             if stream.finished and not hooks.loaded:
                 return opencode.UNGUARDED
-            if ask.max_turns is not None and stream.reason == "tool-calls" and stream.finished >= ask.max_turns:
-                return f"the run reached its limit of {ask.max_turns} turn(s) with more to do, so it was ended"
             return stream.circles.why
 
         taken_up = ("--session", ask.session) if ask.session else ()

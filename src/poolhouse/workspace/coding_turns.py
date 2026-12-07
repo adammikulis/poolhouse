@@ -252,7 +252,6 @@ class Manager:
             if harness != "pi" and (extras := self._extras(harness)):
                 launch_options["extras"] = extras
             if harness == "pi":
-                launch_options["max_turns"] = self._max_turns()
                 launch_options["max_output_tokens"] = settings["max_output_tokens"]
                 launch_options["effort"] = (localeffort.pick_for(prompt, settings["max_effort"])
                     if settings["effort"] == "auto" else localeffort.clamp(settings["effort"], settings["max_effort"]))
@@ -290,9 +289,6 @@ class Manager:
 
     def _parent(self, project):
         return person.session(project).name
-
-    def _max_turns(self):
-        return 60
 
     def _event(self, turn, row, harness) -> None:
         payload = coding_events.event(row, harness)

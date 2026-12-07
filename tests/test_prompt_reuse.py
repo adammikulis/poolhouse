@@ -46,7 +46,7 @@ CHAT = "/v1/chat/completions"
 LONG = "PLUMBING " * 8_000
 """A text of 72,000 characters, far past what is worth saying when it has to be read again."""
 SUMMARIZE = "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work."
-WORK = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
+WORK = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded")
 
 
 def tool(name):
@@ -290,9 +290,9 @@ def test_a_continued_pass_is_held_to_the_conversation_it_took_up_and_a_review_st
     name = a_run("reuse-4")
     recorder = agent_task_recorder.of(name)
     finished(recorder.of_pass(WORK), 100_000, 0, 100)
-    finished(recorder.of_pass(agent_task_review.Pass("review", 1, "task", "brief", ("read",), "read-only", None)), 40_000, 0, 100)
+    finished(recorder.of_pass(agent_task_review.Pass("review", 1, "task", "brief", ("read",), "read-only")), 40_000, 0, 100)
     assert not [each for each in agent_task_record.read(name)[0] if each["kind"] == "reread"]
-    again = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
+    again = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded")
     finished(recorder.of_pass(again), 100_200, 0, 100)   # the server restarted, or another conversation took the slot
     [event] = [each for each in agent_task_record.read(name)[0] if each["kind"] == "reread"]
     assert event["input_tokens"] == 100_200

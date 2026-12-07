@@ -568,7 +568,7 @@ def test_a_computer_without_autostart_is_told_what_a_restart_does_to_a_waiting_j
 
 
 def test_an_agent_task_step_passes_words_the_agent_command_takes_and_reads_the_name_it_prints(capsys):
-    asked = {"task": "--edit is data here", "project": "/tmp", "edit": True, "kind": "edit", "max_turns": 3, "no_review": True}
+    asked = {"task": "--edit is data here", "project": "/tmp", "edit": True, "kind": "edit", "no_review": True}
     words = execute.start_words(asked, "Some-Model-Q4.gguf", "night-1")
     args = agent_tasks.COMMANDS.parser().parse_args(words)
     assert (args.task, args.model, args.name, args.edit, args.permissions, args.in_place) == (

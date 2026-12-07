@@ -133,7 +133,6 @@ def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
     words += [f"--project={asked['project']}"] if asked["project"] else []
     words += ["--edit"] if asked["edit"] else []
     words += [f"--kind={asked['kind']}"] if asked["kind"] else []
-    words += [f"--max-turns={asked['max_turns']}"] if asked["max_turns"] else []
     return words + (["--no-review"] if asked["no_review"] else [])
 
 

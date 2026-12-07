@@ -40,7 +40,6 @@ class AgentTask:
     label: str = ""
     source: str = ""
     edit: bool = False
-    max_turns: int | None = None
     native: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
     permissions: str = ""
@@ -63,6 +62,8 @@ class AgentTask:
     """Whether it has its project's memory: the `recall` and `remember` tools (`agent_task_memory`)."""
     recalled: str = ""
     """What its project's memory said at its start, fenced as data and part of its first message; empty when nothing matched."""
+    continues: str = ""
+    """The agent whose branch and worktree this run goes on from (`agent_task_continue`); empty for a run that starts from the project's commit."""
     inherit_model: bool = True
     """Whether a session renewed from this record may inherit its lead's model when no actual model is recorded."""
 

@@ -35,10 +35,12 @@ from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
-from poolhouse.serve import holding, public
+from poolhouse.ownership import recorded_servers
+from poolhouse.serve import admission, holding, public
+from poolhouse.serve.matching import model_matches
 
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "unserve",
-           "wanted"]
+           "wanted", "window"]
 
 HARNESS = agent_task_record.CARDS_HARNESS
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
@@ -52,6 +54,14 @@ CARD_MODEL = "Qwen4-35B-A3B"
 CARD_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
 """What the runner asks the broker for when no server of `CARD_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
 the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
+
+
+def window() -> int:
+    """The tokens one slot of the card model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
+    the window the runner asks the broker for (`CARD_SERVE`). A card is sized, and a run judged, by this and never by a number of its own."""
+    held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
+            if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), CARD_MODEL) and admission.live(entry)]
+    return max(held, default=0) or int(CARD_SERVE["context"]) // max(1, int(CARD_SERVE["parallel"]))
 HOLD_IDLE_S = 15 * 60.0
 """How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
 NOTICE_KIND = "task"
