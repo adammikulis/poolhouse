@@ -1,5 +1,5 @@
 """What keeps the work of a run that ended: the push of its branch to origin, and the words that tell the next run of the job what the run before
-did. The branch and its worktree are the run's (`agent_task_tree`); nothing here knows a run, only a folder, branch names and what happened."""
+did. The branch and its worktree are the run's (the run's branch module); nothing here knows a run, only a folder, branch names and what happened."""
 
 from __future__ import annotations
 

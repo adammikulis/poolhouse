@@ -21,7 +21,7 @@ def wrong(root: Path, ident: str) -> str:
     return " | ".join(cards.problems(root).get(ident, []))
 
 
-def test_a_cards_place_is_its_rows_tier_and_step_and_a_paused_or_later_tier_is_paused(root):
+def test_a_jobs_place_is_its_rows_tier_and_step_and_a_paused_or_later_tier_is_paused(root):
     card(root, "later-step", step=2)
     card(root, "paused-card", row="A paused row", write='["left.txt"]', check="test ! -e left.txt")
     card(root, "first-step", step=1)
@@ -32,14 +32,14 @@ def test_a_cards_place_is_its_rows_tier_and_step_and_a_paused_or_later_tier_is_p
     assert cards.problems(root) == {}
 
 
-def test_every_card_of_this_repository_names_one_row_of_its_backlog():
+def test_every_job_of_this_repository_names_one_row_of_its_backlog():
     found, broken = cards.load(REPO)
     rows = cards.backlog(REPO)
     assert broken == {}
     assert [each.id for each in found if cards.row_of(each, rows) is None] == []
 
 
-def test_no_card_of_this_repository_writes_what_judges_it_or_verifies_the_runtime():
+def test_no_job_of_this_repository_writes_what_judges_it_or_verifies_the_runtime():
     judges = ("scripts/", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_")
     assert [(card.id, path) for card in cards.load(REPO)[0] for path in (*card.write, *card.creates)
             if path.startswith(judges) or path.endswith("conftest.py")] == []
@@ -62,7 +62,7 @@ def test_no_card_of_this_repository_writes_what_judges_it_or_verifies_the_runtim
     ({"after": '["no-such-card"]'}, "no card"),
     ({"read": '["junk.txt:5-9"]'}, "lines are first-last"),
 ])
-def test_a_card_that_does_not_hold_against_the_tree_is_refused_with_why(root, fields, said):
+def test_a_job_that_does_not_hold_against_the_tree_is_refused_with_why(root, fields, said):
     card(root, "bad-card", **fields)
     assert said in wrong(root, "bad-card")
 
@@ -87,7 +87,7 @@ def test_a_check_of_a_test_that_starts_a_node_or_a_sandbox_is_a_card(root, text,
     assert "good-card" not in cards.problems(root), cards.problems(root)
 
 
-def test_every_test_module_of_this_repository_is_a_check_a_card_may_name():
+def test_every_test_module_of_this_repository_is_a_check_a_job_may_name():
     """The gate of the owner's order "It needs to be able to run all tests": no module of the tree is refused as a delegate's check for what it
     needs of the computer, since its `scripts/test` runs with no sandbox. A module a new rule refuses is named here."""
     modules = sorted(path.relative_to(REPO).as_posix() for path in (REPO / "tests").rglob("test_*.py"))
@@ -95,7 +95,7 @@ def test_every_test_module_of_this_repository_is_a_check_a_card_may_name():
     assert len(modules) > 1000 and cards._check_problems(REPO, held) == []
 
 
-def test_a_card_that_waits_for_itself_is_refused(root):
+def test_a_job_that_waits_for_itself_is_refused(root):
     card(root, "one-card", after='["two-card"]')
     card(root, "two-card", after='["one-card"]')
     assert "leads back" in wrong(root, "one-card")
@@ -117,7 +117,7 @@ def test_a_brief_says_how_to_reach_the_lead_quotes_the_rules_as_they_are_now_and
     assert "has no rule that begins" in wrong(root, "rules")
 
 
-def test_splitting_a_card_makes_one_for_each_test_selector_in_a_chain_and_moves_what_waited(root):
+def test_splitting_a_job_makes_one_for_each_test_selector_in_a_chain_and_moves_what_waited(root):
     (root / "tests").mkdir()
     (root / "tests" / "test_x.py").write_text("def test_one(): pass\ndef test_two(): pass\n", encoding="utf-8")
     card(root, "big-card", check="scripts/test all tests/test_x.py::test_one tests/test_x.py::test_two && test ! -e junk.txt", closes=True)
