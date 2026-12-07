@@ -578,8 +578,9 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   besides. `stop NAME` ends the run and its processes, writes a result with the turns and tokens it had come to, and keeps what it changed.
 - **A run that fails or stalls.** OpenCode prints one JSON line per event (`run --format json`), so `status` shows the turns taken and the last
   tool while it runs. A run that prints nothing for 180 seconds (`agent_task_stream.NO_PROGRESS_S`) while no request is with the model server, no
-  question waits for the lead and no shell command is within its timeout is ended, and so is one that goes in circles (both are then asked where
-  they are, "Self-check before delivery"); and so is one whose plugin never reported. A shell command is ended at its timeout (180 s unless it asks for another, at most 600 s) with everything it started.
+  question waits for the lead and no shell command is still going is ended, and so is one that goes in circles (both are then asked where
+  they are, "Self-check before delivery"); and so is one whose plugin never
+  reported. A shell command is ended with everything it started only when for 180 s (its `timeout`, in milliseconds, may ask for up to 600 s, never less than 180 s) it has printed nothing and used no processor time (a tree that uses five percent of a core, or a new process that has already used a few milliseconds, is work; a loop that only starts `sleep` is not; docs/limits.md). What the command writes to its output and to its error is shown as one stream, in the order written: no length of time ends a command that prints or works, and it never runs in the background. A command that works and prints nothing is bounded only by OpenCode's own limit of a day and the owner's stop of the agent, and holds the one model slot meanwhile. A command that was ended says how long it ran, how long it was quiet and what it did before.
 - **A refused write** (`poolhouse.agent_task_refusals`) of an agent that edits ends the run `partial`, or `unapplied` when no writing call went
   through, whatever the model says of it. It is decided from the harness's tool events and the hook's answers: a call that writes
   (`guard.unboxed.written`) which the hook denied, unless an `edit` or `write` later completed on the same path. A denied call that only reads is

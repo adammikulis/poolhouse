@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from poolhouse import home, windows_private
+from poolhouse import home, process_work, windows_private
 
 if os.name == "posix":
     import grp
@@ -294,16 +294,6 @@ def actual_git() -> Path:
     raise RuntimeError("source snapshot: owned Git unavailable; Apple shim refused")
 
 
-def _worked(pid: int) -> float:
-    """The processor seconds the process ``pid`` and the programs it started have used; 0 where that cannot be asked."""
-    try:
-        import psutil  # asked only of a program that has gone quiet
-        tree = psutil.Process(pid)
-        return sum(sum(each.cpu_times()[:2]) for each in (tree, *tree.children(recursive=True)))
-    except (ImportError, OSError, psutil.Error):
-        return 0.0
-
-
 def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     """Git's output for ``args``. No time ends it while it writes or works: it is ended only when for ``seconds`` it has written no byte and used no
     processor time."""
@@ -313,16 +303,14 @@ def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     command = [str(program), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args]
     process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    value, used = bytearray(), 0.0
+    value, tree = bytearray(), process_work.Tree(process.pid)
     try:
         with selectors.DefaultSelector() as ready:
             ready.register(process.stdout, selectors.EVENT_READ)
             while True:
                 if not ready.select(seconds):
-                    now = _worked(process.pid)
-                    if now <= used:
+                    if not tree.moved(0.0):
                         raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
-                    used = now
                     continue
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:

@@ -580,7 +580,7 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
         if args.tier == "cancel":
             print(jobs.cancel(job, me))
             return 0
-        status = jobs.wait(job, args.timeout) if args.tier == "wait" else jobs.state(job)
+        status = jobs.wait(job, args.timeout, beats=True) if args.tier == "wait" else jobs.state(job)
         if not status:
             raise testjobs.Refused(f"no job {job}")
         if args.tier == "result":

@@ -176,7 +176,7 @@ def test_a_read_goes_on_where_the_last_one_ended_and_leaves_a_line_still_being_w
     ("pytest tests", "ImportError while loading conftest '/x/conftest.py'.\nModuleNotFoundError: No module named 'numpy'", 4, (None, None, None),
      "No module named 'numpy'"),
     ("timeout 60 pytest -x", "bash: pytest: command not found", 127, (None, None, None), "command not found"),
-    ("scripts/test all tests/x.py", "poolhouse: the command was ended at its timeout of 120s", 124, (None, None, None), "ended at its timeout"),
+    ("scripts/test all tests/x.py", "poolhouse: the command was ended after 212s: for the last 180s it printed no output and used no processor time", 124, (None, None, None), "ended for silence"),
     ("cargo test --offline", "test result: ok. 3 passed; 0 failed; 1 ignored\ntest result: FAILED. 1 passed; 2 failed; 0 ignored", 101, (4, 2, 0), ""),
     ("npm test", "Tests:       1 failed, 3 passed, 4 total", 1, (3, 1, 0), ""),
     ("npx vitest run", " Tests  2 failed | 5 passed (7)", 1, (5, 2, 0), ""),

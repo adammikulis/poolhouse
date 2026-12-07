@@ -7,6 +7,7 @@ import http.server
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from poolhouse import (
     opencode,
     opencode_install,
     provision,
+    runtime,
 )
 from poolhouse.http import Server
 from poolhouse.net.scan import Outcome, ScanPolicy, ScanResult
@@ -333,9 +335,13 @@ def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path)
     assert json.loads(made.env[opencode.INLINE])["compaction"] == {"background": False}
 
 
-def test_a_shell_command_the_plugin_bounds_ends_at_its_timeout_with_its_children_and_never_stays_in_the_background(tmp_path):
+SHELL_PROGRAM = "poolhouse.agent_task_shell"
+"""The program the plugin runs every shell command under."""
+
+
+def test_a_shell_command_the_plugin_bounds_is_ended_for_silence_with_its_children_and_never_stays_in_the_background(tmp_path):
     from poolhouse import runtime
-    shell = {"argv": runtime.module_argv("poolhouse.agent_task_shell", tmp_path), "program": "/bin/sh", "default": 2, "most": 3}
+    shell = {"argv": runtime.module_argv(SHELL_PROGRAM, tmp_path), "program": "/bin/sh", "default": 2, "most": 3}
     (tmp_path / "bounded.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """
 const {hooks} = await load("./bounded.mjs");
@@ -343,7 +349,7 @@ const call = (input) => { const event = {tool: "shell", id: "c", input}; hooks["
 console.log(JSON.stringify([call({command: "echo 'it is' \\"$((1+1))\\"; exit 3"}),call({command: "sleep 30 & echo $! > left", timeout: 900000, background: true}),
   call({command: "sleep 30", timeout: 1000})]));
 """)
-    assert [(each["timeout"], each["background"]) for each in made] == [(32000, False), (33000, False), (31000, False)]
+    assert [(each["timeout"], each["background"]) for each in made] == [(24 * 3600 * 1000, False)] * 3, "OpenCode's own limit is only a backstop"
     runs = [subprocess.run(["/bin/sh", "-c", each["command"]], cwd=tmp_path, capture_output=True, text=True, timeout=20) for each in made]
     assert (runs[0].returncode, runs[0].stdout) == (3, "it is 2\n")
     assert runs[1].returncode == 0
@@ -351,7 +357,39 @@ console.log(JSON.stringify([call({command: "echo 'it is' \\"$((1+1))\\"; exit 3"
         for _ in range(100):
             os.kill(int((tmp_path / "left").read_text()), 0)
             time.sleep(0.05)
-    assert runs[2].returncode == 124 and "ended at its timeout of 1s" in runs[2].stdout
+    assert runs[2].returncode == 124 and "its limit of 2s of silence (it printed nothing)" in runs[2].stdout, "a timeout of 1 s gives the default"
+
+
+def _limits(tmp_path, timeouts, shell):
+    """The seconds of silence the plugin gives a command for each ``timeouts`` entry (the value of `timeout` as a model may write it), read from the command it
+    wrote and, for the first, the whole call it made."""
+    (tmp_path / "limits.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
+    made = node_runs(tmp_path, f"""
+const {{hooks}} = await load("./limits.mjs");
+const call = (timeout) => {{ const event = {{tool: "shell", id: "c", input: {{command: "true", timeout}}}}; hooks["tool.execute.before"](event); return event.input.command; }};
+console.log(JSON.stringify({json.dumps(timeouts)}.map(call)));
+""")
+    return [float(shlex.split(each)[-3]) for each in made]
+
+
+def test_a_commands_timeout_is_milliseconds_and_never_gives_it_less_than_the_default(tmp_path):
+    """A model that writes `timeout: 300` means seconds; read as the milliseconds OpenCode's own tool takes it is 0.3 s, which ended its test runs."""
+    shell = {"argv": ["/x/shell-program"], "program": "/bin/sh", "default": 180, "most": 600}
+    given = [None, 0, -5, "soon", 120, 300, 600, 1000, 120_000, 179_999, 181_000, 300_000, 900_000]
+    assert _limits(tmp_path, given, shell) == [180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 181, 300, 600]
+
+
+def test_a_command_that_sleeps_and_prints_is_not_ended_by_a_tiny_timeout_a_silent_one_is(tmp_path):
+    shell = {"argv": runtime.module_argv(SHELL_PROGRAM, tmp_path), "program": "/bin/sh", "default": 5, "most": 600}
+    (tmp_path / "tiny.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
+    made = node_runs(tmp_path, """
+const {hooks} = await load("./tiny.mjs");
+const call = (input) => { const event = {tool: "shell", id: "c", input}; hooks["tool.execute.before"](event); return event.input.command; };
+console.log(JSON.stringify([call({command: "sleep 3; echo done", timeout: 300}), call({command: "sleep 3; echo done", timeout: 120})]));
+""")
+    for command in made:
+        ran = subprocess.run(["/bin/sh", "-c", command], cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False)
+        assert (ran.returncode, ran.stdout) == (0, "done\n"), (ran.stdout, ran.stderr)
 
 
 def test_opencode_names_are_in_the_closed_records():
