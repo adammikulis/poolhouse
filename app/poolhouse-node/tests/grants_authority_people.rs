@@ -111,7 +111,10 @@ fn a_listing_that_needs_a_second_person_waits_for_pool_cosign_and_its_hold_start
     pool.pass(50 * HOUR);
     assert!(!pool.authority().contains(&dan.fingerprint()), "a listing short of a signer takes effect after no time");
     pool.approve_with(&pool.phone, "admin_manage", "cosign");
-    let cosigned = ok(pool.rig.call("pool_cosign", "", &pool.token, json!({"act": act.id()})));
+    // Who governs a pool is the person's: their own session cosigns.
+    let proof = kit::proof_in(pool.rig.dir.path());
+    let me = ok(pool.rig.call("register_person", "demo", "", json!({"session": "the-person", "proof": proof})))["token"].as_str().unwrap().to_string();
+    let cosigned = ok(pool.rig.call("pool_cosign", "", &me, json!({"act": act.id()})));
     assert_eq!(cosigned["status"], "pending", "{cosigned}");
     assert!(!pool.authority().contains(&dan.fingerprint()), "the hold has only begun");
     pool.pass(HELD);

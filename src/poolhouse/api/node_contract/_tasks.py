@@ -474,23 +474,6 @@ _register(TaskOptionalMeasuredUsage)
 
 
 @dataclass(frozen=True)
-class TaskModeView(_Record):
-    board: CatalogBoardRef
-    generation: ResourceGeneration
-    revision: U64
-    mode: TaskEnforcementMode
-    set_by: TaskOptionalActorRef
-    _fields: ClassVar[dict[str, str]] = {'board': 'CatalogBoardRef',
- 'generation': 'ResourceGeneration',
- 'revision': 'U64',
- 'mode': 'TaskEnforcementMode',
- 'set_by': 'TaskOptionalActorRef'}
-
-
-_register(TaskModeView)
-
-
-@dataclass(frozen=True)
 class TaskScopedRef(_Record):
     board: CatalogBoardRef
     task: TaskRef

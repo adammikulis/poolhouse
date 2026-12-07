@@ -38,7 +38,9 @@ pub fn boardless(method: &str) -> bool {
 }
 
 fn computer_asker(node: &mut Node, token: &str) -> Result<String> {
-    crate::poolapi::asker_by(node, token).ok_or_else(|| Error::Denied("Only a person at this computer can answer this block lift.".into()))
+    let holder = node.tokens.resolve(token).cloned();
+    holder.filter(|h| crate::presence::may_ask(node, h)).map(|h| format!("{}/{}", h.board, h.name))
+        .ok_or_else(|| Error::Denied("Only a person at this computer can answer this block lift.".into()))
 }
 
 fn computer_lift(node: &mut Node, method: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {

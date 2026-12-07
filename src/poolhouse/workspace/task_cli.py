@@ -11,7 +11,6 @@ from poolhouse.board.tasks import Tasks
 from poolhouse.command import flag
 from poolhouse.workspace import (
     backlog,
-    enforcement_cli,
     limits,
     render,
     task_integration,
@@ -65,8 +64,6 @@ TABLE = (
      lambda a, s: testruns.submit(Tasks(s), a.id, _payload(a))),
     ("task-review", "independently review a task (JSON or -)", [flag("id"), flag("payload")],
      lambda a, s: task_outcomes.session_review(s, a.id, _payload(a))),
-    ("enforcement", "show, check, set, promote or demote the board's task enforcement mode (open or strict)",
-     enforcement_cli.OPTIONS, enforcement_cli.run),
     ("task-credit", "retry recording the credit of an independently reviewed outcome", [flag("id")],
      lambda a, s: task_outcomes.session_credit(s, a.id)),
     ("issue-subscribe", "receive inbox status changes for a repository issue", [flag("ref", metavar="OWNER/REPO#NUMBER")],
