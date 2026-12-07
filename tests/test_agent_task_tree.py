@@ -12,7 +12,8 @@ import shutil
 from pathlib import Path
 
 import pytest
-from agent_task_kit import CANNED, WRITTEN, agent_names, git, kept, run_one, said, started, written
+from agent_task_kit import agent_names, said, started
+from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
     agent_task_record,
@@ -24,7 +25,7 @@ from poolhouse import (
     harness,
 )
 
-pytest_plugins = ["node_kit", "agent_task_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit", "runs_kit"]
 
 
 def checkout(project):

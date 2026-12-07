@@ -22,7 +22,6 @@ import time
 from pathlib import Path
 
 from poolhouse import (
-    agent_task_continue,
     agent_task_grade,
     agent_task_memory,
     agent_task_passes,
@@ -44,6 +43,7 @@ from poolhouse import (
     harnessing,
     isolation,
     jobs,
+    keeping,
     lead_bridge,
     node_launch,
 )
@@ -133,7 +133,7 @@ def start(args: argparse.Namespace) -> int:
     authority.require("workspace.agents", "start an agent")
     before = _before(args.continues) if args.continues else None
     if before is not None:
-        args = argparse.Namespace(**{**vars(args), "task": args.task or before.task.split(agent_task_continue.MARK)[0], "edit": True, "in_place": False,
+        args = argparse.Namespace(**{**vars(args), "task": args.task or before.task.split(keeping.MARK)[0], "edit": True, "in_place": False,
                                      "project": args.project or before.source, "permissions": args.permissions or before.permissions})
     rounds = _rounds(args)
     tier = tier_of(args.edit, args.permissions)
@@ -158,7 +158,7 @@ def start(args: argparse.Namespace) -> int:
     if before is not None:
         try:
             workdir, branch = agent_task_tree.continued(before)
-            task = args.task + agent_task_continue.note(before)
+            task = args.task + _told(before)
             say(f"{made.name} continues the work of {before.name}: branch {branch} in {workdir}, where that run left it")
         except (Denied, OSError, RuntimeError, ValueError):
             with contextlib.suppress(Denied, NodeError, ValueError, OSError):
@@ -190,10 +190,22 @@ def _before(name: str) -> store.AgentTask:
     """The record of the agent whose work a start continues; ValueError where it left none to go on from."""
     prior = store.load(name)
     if prior is None:
-        raise ValueError(f"no agent {name}; `poolhouse-agent status` lists them")
+        raise ValueError(f"no agent {name}")
     if not agent_task_tree.continuable(prior):
         raise ValueError(f"{name} left no branch with work to continue (it changed nothing, is still running, or edited no branch of its own)")
     return prior
+
+
+def _told(prior: store.AgentTask) -> str:
+    """What the run that continues ``prior`` is told of it after its brief (`keeping.note`)."""
+    state, detail = agent_task_record.state_of(prior.name)
+    row = store.result(prior.name)
+    why = str(row.get("error") or detail or "")
+    tests = ""
+    with contextlib.suppress(OSError, ValueError):
+        tests = agent_task_review.tested(prior.name, "")
+    return keeping.note(prior.name, state + (f" ({why[:400]})" if why else ""),
+                        (prior.branch, (row.get("tree") or {}).get("commit") or "", prior.commit), (agent_task_tree.stat(prior), tests))
 
 
 def _rounds(args: argparse.Namespace) -> int | None:

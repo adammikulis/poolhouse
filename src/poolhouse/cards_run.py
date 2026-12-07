@@ -517,8 +517,8 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     pinned = card_digest(root, card)
     task = cards.brief(root, card, lead, reasons)
     before = set(store.names())
-    earlier = str(each.entry.get("delegate") or each.entry.get("before") or "")   # the run of this card that came before, which a stop of the runner's own left too
-    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_task_tree.continuable(prior)   # its branch holds work: that run goes on from it
+    earlier = str(each.entry.get("delegate") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
+    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_task_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
              *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
@@ -540,10 +540,10 @@ def _nothing_to_run(root: Path, host: Host) -> str:
     return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
 
 
-def _room(root: Path, card: cards.Card) -> int:
-    """The tokens a server's slot must hold to be given ``card``'s run (`cards.room`)."""
+def _room(root: Path, next_up: Standing) -> int:
+    """The tokens a server's slot must hold to be given the run of ``next_up`` (`cards.room`)."""
     try:
-        return cards.room(cards.estimate(root, card))
+        return cards.room(cards.estimate(root, next_up.card))
     except (OSError, ValueError):
         return harnessing.MIN_WINDOW
 
@@ -566,7 +566,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
         return "idle", "no card is ready"
-    why, model = _not_free(host, _room(root, ready[0].card))
+    why, model = _not_free(host, _room(root, ready[0]))
     if why:
         return "waiting", f"waiting: {why}"
     seen = cards_ledger.last_seen()

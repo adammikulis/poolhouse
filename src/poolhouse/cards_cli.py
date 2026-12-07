@@ -119,7 +119,8 @@ def _show(root: Path, args: argparse.Namespace) -> int:
     if each.why:
         say(nudge_fence.fenced([nudge_fence.clean(each.why)]))
     say(f"row: {each.row.tier} / {each.row.item}" if each.row else f"row: none begins {each.card.row!r}")
-    say(f"budget: {cards.estimate(root, each.card).said()} (most {cards.most(cards_keep.window()):,}; the harness compacts at {cards.compacts_at(cards_keep.window()):,} of the {cards_keep.window():,} the job model is served in)")
+    window = cards_keep.window()
+    say(f"budget: {cards.estimate(root, each.card).said()} (most {cards.most(window):,}; the harness compacts at {cards.compacts_at(window):,} of the {window:,} the job model is served in)")
     lead = str(cards_ledger.read(root)["release"].get("lead") or "the lead that releases the runner")
     say(cards.brief(root, each.card, lead, [str(one) for one in each.entry.get("reasons") or []]))
     return 0

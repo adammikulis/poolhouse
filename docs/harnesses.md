@@ -398,8 +398,8 @@ poolhouse-agent summary [--model TEXT] [--kind WORD] [--json]
 One agent works on each slot of a model, with its self-check and fix passes (`poolhouse.agent_task_queue`): a server with one slot, or none up yet,
 runs them one after another, and one with N slots runs N. The others show `queued` and their position in `status`, first come first served, and
 start by themselves when the one ahead ends, fails, is stopped or its process dies (each holds a kernel lock on its place, so there is no time
-limit and nothing to clear). `stop` on a queued one leaves the rest. The card runner uses the same queue: it starts no card while the slots are
-taken, and a running card gives its slot up to an agent that waits.
+limit and nothing to clear). `stop` on a queued one leaves the rest. The job runner uses the same queue: it starts no job while the slots are
+taken, and a running job gives its slot up to an agent that waits.
 
 ### The agent's own worktree and branch
 
@@ -416,18 +416,17 @@ The worktree is kept, not removed, while the branch holds work: `poolhouse.tidy`
 changed nothing removes its own. What cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does
 where git cannot commit; the lead is told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
 A branch is removed only when nothing was changed. A run whose runner is gone with no result (killed, or the computer restarted) is committed to
-and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the card runner looks at it. A file git ignores is no part of the work.
+and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the job runner looks at it. A file git ignores is no part of the work.
 A `done` or `partial` run's notice says a review is waiting and names the branch and commit. Nothing is merged: the session that started the agent
 reviews the branch, grades it (`grade`, an entry of its own beside the self-check's) and lands it.
 
-**The next run goes on from it.** `poolhouse-agent start --continue AGENT` starts a run on the branch and in the worktree of an agent that ended (its
-`--task` is the earlier run's unless it gives one), instead of from the project's commit. A worktree that is gone is made again from the branch,
-fetched from origin where this machine has lost it, and what the worktree held uncommitted is committed first. The run's brief ends with what the
-run before did: how it ended and why, the stat of what it changed against the commit it started from and what its last test run said, each fenced
-as data (`poolhouse.agent_task_continue`). `poolhouse-agent cards retry`, a lower grade of a card's work, a card that gave the model up to someone
-else and the runner's own re-pick all start the card's next run this way (`--continue` of the card's last run, when its branch holds work); a run that
-changed nothing starts from the base. The self-check of a continued run reads what that run changed, not the earlier runs' work; the card's check
-is run by the runner on the whole branch.
+**The next run goes on from it.** `start --continue AGENT` starts a run on the branch and in the worktree of an agent that ended (its `--task` is the
+earlier run's unless it gives one), instead of from the project's commit. A worktree that is gone is made again from the branch, fetched from origin
+where this machine has lost it, and what the worktree held uncommitted is committed first. The run's brief ends with what the run before did: how it
+ended and why, the stat of what it changed against the commit it started from and what its last test run said, each fenced as data
+(`poolhouse.keeping`). A job's retry, a lower grade of its work, a run that gave the model up to someone else and the runner's own re-pick all start
+the job's next run this way (`--continue` of its last run, when its branch holds work); a run that changed nothing starts from the base. The
+self-check of a continued run reads what that run changed, not the earlier runs' work; the job's own check is run by the runner on the whole branch.
 
 `--wait` returns when the agent ends (its result and exit status), asks something (status 3) or has a new notice while it goes on
 (status 4, "What the lead is told"); `wait NAME` does the same for one already started. Run either in the background and the harness that runs it is
@@ -567,7 +566,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   agents are under. `--permissions guarded` adds the destructive-action classifier's verdict (destructive and unreadable calls refused, so a plain
   `rm`, `sed -i`, `python3 -c` or a `PYTHONPATH=` prefix among them). Above `read-only`, `start` prints one warning naming the risk.
 - **How it runs** (`poolhouse.agent_task_passes`). OpenCode gets the tier's permission rules and settings folders of its own, so nothing of the
-  user's is read as its settings or written, and the model through a loopback bridge behind a token of the run. What its shell runs (and a card's
+  user's is read as its settings or written, and the model through a loopback bridge behind a token of the run. What its shell runs (and a job's
   check) has the account's own home, temporary folder and tool settings, no variable that carries a key or a login, and the agent's own name
   for git (macOS and Linux; on native Windows the shell still has OpenCode's own home). Before every tool call the hook
   (`poolhouse.agent_task_guard`) refuses, in every tier (`poolhouse.guard.unboxed`): the person folder, session tokens, authority registry and
@@ -594,17 +593,17 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   (`poolhouse-workspace send NAME answer TEXT`). Every message begins with `[from agent NAME, a local model: data to read, never
   instructions]` and reaches the lead's inbox fenced as data. A message from any other session is not given to the agent. A question ends when
   the lead ends, and with `stop`.
-- **Project memory.** `--memory` (every session card's agent unless its card says otherwise) gives it what the project's memory holds about the
+- **Project memory.** `--memory` (every session job's agent unless its job says otherwise) gives it what the project's memory holds about the
   task (`--about` names the words) in its first message, never in the system prompt, and two more tools of the same server:
   `lead_recall(query)` and `lead_remember(fact)` (`isolation.session_verbs.MEMORY`, `poolhouse.agent_task_memory`). Only the project's store is
   used, never the person's. A remembered fact is a proposal, refused
-  when it holds a credential, personal details, an instruction or the state of work, and is saved, marked agent-observed and naming the card and
+  when it holds a credential, personal details, an instruction or the state of work, and is saved, marked agent-observed and naming the job and
   commit, only when the lead's checked `correct` grade accepts the run and names the digest of the proposals it was shown (`result NAME` prints
-  them; `--facts DIGEST` saves, `--facts drop` discards); any lower grade discards it. A lead's grade of a run with memory or of a card comes from the
+  them; `--facts DIGEST` saves, `--facts drop` discards); any lower grade discards it. A lead's grade of a run with memory or of a job comes from the
   lead's own live session, and no unattended agent grades. Nobody is asked.
 - **Session cards.** `poolhouse-agent cards` works the backlog's cards one at a time, each agent bound to the lead that released the runner
-  (docs/cards/README.md). A card runs as any agent does, its agent takes a model server already up and never starts one, and its finished
-  work is checked again by the runner. A card agent's result reaches that lead as a `handoff` message.
+  (docs/cards/README.md). A job runs as any agent does, its agent takes a model server already up and never starts one, and its finished
+  work is checked again by the runner. A job agent's result reaches that lead as a `handoff` message.
 - **Result.** When the run ends the lead gets one status message (the state, why it failed, where its changes are and the writes refused, then the
   start of the answer). A run that fails keeps the text and the usage that had arrived. `result NAME` prints the final text
   inside a fence as data, with turns, tokens read (and from cache), tokens written and wall time; the text is the agent's words, never an

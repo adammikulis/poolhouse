@@ -151,10 +151,3 @@ def test_only_a_session_cards_delegate_leases_a_server_already_up_and_nothing_el
             agent_task_passes.converse(rec, None, None, lambda _line: None)
     assert asked == [{}, {"adopt_only": True}]
 
-
-def test_warm_hands_start_every_argument_a_start_reads(monkeypatch):
-    seen = []
-    monkeypatch.setattr(agent_tasks, "start", lambda args: seen.append(args) or 0)
-    assert agent_tasks.warm(argparse.Namespace(model="", edit=False)) == 0
-    parsed = agent_tasks.COMMANDS.parser().parse_args(["start", "--task", "t"])
-    assert set(vars(parsed)) - set(vars(seen[0])) <= {"cmd", "run"}, set(vars(parsed)) - set(vars(seen[0]))

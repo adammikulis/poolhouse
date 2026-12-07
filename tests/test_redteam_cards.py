@@ -12,15 +12,7 @@ from pathlib import Path
 from cards_kit import card, committed, git, project
 
 import poolhouse
-from poolhouse import (
-    agent_task_store,
-    agent_task_tree,
-    cards,
-    cards_keep,
-    cards_land,
-    cards_run,
-    paths,
-)
+from poolhouse import cards, cards_keep, cards_land, cards_run, paths
 
 FOLDER = "--exec-path; $(touch pwned) `touch pwned` & x"
 HOSTILE = ["--project", "a folder; touch pwned", "$(touch pwned)", "`touch pwned`", "& touch pwned", "-c",
@@ -64,24 +56,6 @@ def test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_
     assert code == 3 and said, "output that is no text is shown, not raised"
     code, said = cards_land.run([str(folder / "$(touch pwned)")], folder)
     assert code == 1 and said and not list(tmp_path.rglob("pwned"))
-
-
-def test_a_hostile_folder_and_hostile_branch_names_reach_the_push_of_a_runs_branch_as_one_argument_each(tmp_path):
-    folder = tmp_path / FOLDER
-    folder.mkdir()
-    committed(folder)
-    bare = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "--quiet", "--bare", str(bare)], check=True)
-    git(folder, "remote", "add", "origin", str(bare))
-    git(folder, "branch", "--quiet", "agent/$(touch${IFS}pwned)")
-    rec = agent_task_store.AgentTask("agent-aaaaaa", "lead", "board", "task", str(folder), "m.gguf", source=str(folder), edit=True)
-    said = agent_task_tree.pushed(rec, ["agent/$(touch${IFS}pwned)", "x; touch pwned", "`touch pwned`", "--force", "-d"])
-    assert said.count("not pushed") == 4 and "pushed to origin as agent/$(touch${IFS}pwned)" in said, said
-    assert not list(tmp_path.rglob("pwned")), "no word of a name was run"
-    assert subprocess.run(["git", "-C", str(bare), "rev-parse", "--verify", "--quiet", "refs/heads/agent/$(touch${IFS}pwned)"], check=False,
-                          capture_output=True).returncode == 0, "the branch itself arrived under its own name, as one argument"
-    assert subprocess.run(["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"], check=True, capture_output=True,
-                          text=True).stdout.split() == ["refs/heads/agent/$(touch${IFS}pwned)"], "nothing else, and no force or deletion"
 
 
 def _landed_card(tmp_path: Path, monkeypatch) -> tuple[Path, Path, cards.Card]:

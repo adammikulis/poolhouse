@@ -22,12 +22,13 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Flow, in order | Next | Where |
 |---|---|---|
 | Updates need nothing from a person | Find every step that still needs one | `src/poolhouse/build_update.py` |
-| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch, not only its last run; a scheduled job's 24 h `--max-hours` still ends a run | `agent_task_review.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_task_review.py`, `guard/unboxed.py` |
+| A job's 24 h `--max-hours` ends a working run | A person names it; no default ends a run | `src/poolhouse/schedule/cli.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
-| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
-| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (free the card, host follows the runtime, app answers with a clean log, a local agent round trip, the helper that ends a run's processes; the real proof that an ordinary test run signals no process outside itself stays the live proof of the row above), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
+| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
+| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 
 ## 1. Speed of the local model (paused)
 

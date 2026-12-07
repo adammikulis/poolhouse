@@ -18,7 +18,8 @@ from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_record, cards_keep, files, harnessing, lead_bridge, protectedwrites
+from poolhouse import agent_task_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse.cards_keep import window as served_window
 
 __all__ = [
     "BACKLOG",
@@ -146,7 +147,7 @@ def compacts_at(window: int) -> int:
 
 def most(window: int) -> int:
     """The most tokens a card may be estimated at for a slot of ``window`` tokens: half of where it is compacted, so an estimate that is wrong by
-    double still ends before a compaction. It follows the window the job model is served in (`cards_keep.window`), not a number of its own."""
+    double still ends before a compaction. It follows the window the job model is served in, not a number of its own."""
     return compacts_at(window) // 2
 
 
@@ -368,9 +369,9 @@ def problems(root: Path) -> dict[str, list[str]]:
         except (OSError, ValueError) as why:
             wrong.append(str(why))
         else:
-            if budget.total > (cap := most(cards_keep.window())):
+            if budget.total > (cap := most(window := served_window())):
                 wrong.append(f"too large for one session, split it: {budget.said()}; the most is {cap:,}, half of where the harness compacts "
-                             f"the {cards_keep.window():,} tokens the job model is served in")
+                             f"the {window:,} tokens the job model is served in")
         if wrong:
             found[card.id] = wrong
     return found
