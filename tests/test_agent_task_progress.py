@@ -171,7 +171,7 @@ console.log(JSON.stringify([
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the test uses a POSIX shell command")
-def test_a_agent_task_shell_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
+def test_the_shell_of_a_run_stops_its_background_child_and_preserves_an_unrelated_process(tmp_path):
     import time
 
     import psutil
