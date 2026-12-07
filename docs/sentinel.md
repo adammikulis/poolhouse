@@ -103,7 +103,7 @@ behaviour shows, and can drop its key from this device, but a stolen key is a ro
 
 ### Work a pool member sends to run here
 
-Test shards, member jobs and Studio device executions are watched (`fleet/member_watch.py`, detectors in
+Test shards, the jobs a member sends and Studio device executions are watched (`fleet/member_watch.py`, detectors in
 `sentinel/member_work.py`). Watching never refuses, delays, asks or stops anything: a member uses the pool as before, and a
 watch that fails leaves the work as it was. Every entry from a path that does the work is a boundary that cannot raise (a thread
 that cannot be started included), a failure is said once, the shard's result is written before the watch looks at the output, and

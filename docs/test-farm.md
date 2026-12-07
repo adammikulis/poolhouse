@@ -19,7 +19,7 @@ unreachable, refused, Python 3.13 missing). A refused or unreachable device is n
 
 Being a member of the pool is the whole rule. There is nothing to enable and nobody to ask: a device takes tests from, and its
 sessions send tests to, **every other member a person let in**. A member is let in when it is an active member of a governed pool
-and it founded the pool or came in through a join code, a tap, a delegate's window or a handoff (`Pool::vouched`, from the pool's
+and it founded the pool or came in through a join code, a tap, an admission signer's window or a handoff (`Pool::vouched`, from the pool's
 own roster, the `by` of each device). Not members for this: a device admitted under policy `open` (nobody signed for it; any
 device on the network segment of an open pool can be one), a member that was removed or left, a device of another pool, and a
 device that is in no pool. The rule needs both ends: a device that itself joined under `open` takes nobody's tests, whoever

@@ -137,9 +137,7 @@ class Watch:
         what it had checked (a shard's tier and file names), so it is shown as it is and not masked as a sender's command is."""
         what = escape(what, member_work.MOST_LINE) if built_here else member_work.redacted_line(what)
         self._event("work.received", {"command": what})
-        # Written here and not in a thread of its own: the caller is the watch's own thread, never the work, and a second writer of the activity
-        # log beside the reading of the code could lose this record (the log drops a record it cannot write).
-        _guard(lambda: self._log("received", command=what))
+        _guard(lambda: self._log("received", command=what))  # by the caller, which is a thread beside the work: one left to a thread of its own is lost when the process ends
 
     # -- findings ----------------------------------------------------------------------
     def _report(self, category: str, command: str, where: str) -> None:
