@@ -26,6 +26,9 @@ from poolhouse.platform import process_group_kwargs
 KEEP_S = 3 * 86400.0
 POLL_S = 0.4
 WATCH_S = 1.0
+HEARTBEAT_S = 30.0
+"""Seconds a followed job's log may stay silent before the follower says the job is still queued or running: a program that runs the follower
+and ends a command that prints nothing (an agent's shell) must hear that the wait goes on."""
 ENDS_S = 60.0
 STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name))
 """The signals that end a run: SIGTERM and SIGHUP on POSIX; SIGTERM and SIGBREAK (Ctrl+Break, a closing console) on Windows."""
@@ -276,11 +279,17 @@ class Jobs:
 
     def wait(self, job: str, timeout: float, tail: bool = False) -> dict:
         """Block until the job ends or ``timeout`` seconds pass; optionally copy its log to stdout."""
-        deadline, sent = time.monotonic() + timeout, 0
+        began = spoke = time.monotonic()
+        deadline, sent = began + timeout, 0
         while True:
             status = self.state(job)
             if tail:
-                sent = self.copy_log(job, sent)
+                before, sent = sent, self.copy_log(job, sent)
+                if sent != before:
+                    spoke = time.monotonic()
+                elif time.monotonic() - spoke >= HEARTBEAT_S and status.get("state") not in TERMINAL:
+                    print(f"test: job {job} is still {status.get('state', 'running')} after {time.monotonic() - began:.0f}s", flush=True)
+                    spoke = time.monotonic()
             if status.get("state") in TERMINAL or time.monotonic() >= deadline:
                 return status
             time.sleep(POLL_S)

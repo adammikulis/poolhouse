@@ -26,7 +26,7 @@ ROOT = REPO / "src" / "poolhouse"
 
 LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("activity", "modelid", "kdf", "lazy", "tolerant", "coding_apply", "coding_policy", "coding_workspace", "coding_workspace_state", "executable_libraries", "agent_dependency", "agent_hooks", "asking", "authority", "session_identity", "briefing", "checks", "command", "command_capture", "contracts", "credentials", "daily_checks", "data",
-              "darwin_group", "owned_process", "owned_windows", "owned_winlaunch", "entities", "errors", "extraction", "files", "files_windows", "gate", "geo", "gitstate",
+              "darwin_group", "owned_process", "process_work", "owned_windows", "owned_winlaunch", "entities", "errors", "extraction", "files", "files_windows", "gate", "geo", "gitstate",
               "home", "hook_bootstrap", "hook_diagnostics", "hookcheck", "http", "httpguard", "installed", "interventions", "features", "joblines", "jobs", "json_objects", "jsonl", "keystore", "keystore_guard", "kvtype", "lan", "leasetable", "limits",
               "runtime", "runtime_age", "runtime_launchers", "runtime_git", "runtime_inputs", "runtime_bridges", "runtime_identity", "app_bundle", "macho", "node_signing", "disclaim",
               "lock", "ownership", "log", "loopback_window", "pinned", "provision", "native_libs", "macauth", "maintenance", "maintenance_windows", "sealing",

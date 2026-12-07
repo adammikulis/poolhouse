@@ -117,18 +117,22 @@ def plugin(settings: dict[str, Any]) -> str:
     a test job that has not ended (`agent_task_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
     model; ``fixed`` lists ``[text, replacement]``, each text taken out of the system prompt and the tools' descriptions, so every run starts with the same
     prompt. Both shape a step's request and a compaction's alike (this release asks each through a hook of its own), so a summary is asked with the
-    prompt the server has already read; ``shell`` (``argv`` of a program that ends a command at its timeout, the ``program`` it runs the command with, and the ``default`` and
-    ``most`` seconds) is what every shell command runs under, never in the background."""
+    prompt the server has already read; ``shell`` (``argv`` of a program that ends a command that is silent for its limit, the ``program`` it runs the command with,
+    and the ``default`` and ``most`` seconds of that limit) is what every shell command runs under, never in the background. One rule gives the limit: a
+    command's ``timeout`` is milliseconds (the unit of OpenCode's own tool), a number a model means as seconds is read the same and so is shorter than
+    the default, and the limit is never under the default (``shell.default``) and never over ``most``. The limit is of silence, not of length: a command
+    is ended when for that long it has printed nothing and used no processor time (`agent_task_shell`)."""
     polls = (f"const jobAsked = new RegExp({json.dumps(agent_task_testrun.JOB_COMMAND.pattern)});\n"
              f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n")
     return harness_js.prelude(settings) + polls + r'''const fileTools = ["read", "edit", "write"];
 const quoted = (word) => "'" + String(word).replaceAll("'", "'\\''") + "'";
+const BACKSTOP = 24 * 60 * 60 * 1000;   // OpenCode's own limit on a tool call: the program that runs the command ends it for silence long before
 const stable = (text) => (cfg.fixed || []).reduce((out, [from, to]) => out.replaceAll(from, to), text);
 function bounded(input) {
-  const asked = Number(input.timeout);
-  const seconds = asked > 0 ? Math.min(asked / 1000, cfg.shell.most) : cfg.shell.default;
+  const asked = Number(input.timeout) / 1000;   // OpenCode's own bash tool takes milliseconds, so this is read as them, and never as less than the default
+  const seconds = Math.min(Math.max(asked > 0 ? asked : 0, cfg.shell.default), cfg.shell.most);
   const words = [...cfg.shell.argv, seconds, cfg.shell.program, input.command];
-  return {...input, command: words.map(quoted).join(" "), timeout: Math.ceil(seconds + 30) * 1000, background: false};
+  return {...input, command: words.map(quoted).join(" "), timeout: BACKSTOP, background: false};
 }
 function added(result, said) {
   const base = result || {};

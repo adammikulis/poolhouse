@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from poolhouse import home, windows_private
+from poolhouse import home, process_work, windows_private
 
 if os.name == "posix":
     import grp
@@ -294,16 +294,6 @@ def actual_git() -> Path:
     raise RuntimeError("source snapshot: owned Git unavailable; Apple shim refused")
 
 
-def _worked(pid: int) -> float:
-    """The processor seconds the process ``pid`` and the programs it started have used; 0 where that cannot be asked."""
-    try:
-        import psutil  # asked only of a program that has gone quiet
-        tree = psutil.Process(pid)
-        return sum(sum(each.cpu_times()[:2]) for each in (tree, *tree.children(recursive=True)))
-    except (ImportError, OSError, psutil.Error):
-        return 0.0
-
-
 def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     """Git's output for ``args``. No time ends it while it writes or works: it is ended only when for ``seconds`` it has written no byte and used no
     processor time."""
@@ -319,7 +309,7 @@ def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
             ready.register(process.stdout, selectors.EVENT_READ)
             while True:
                 if not ready.select(seconds):
-                    now = _worked(process.pid)
+                    now = process_work.worked(process.pid)
                     if now <= used:
                         raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
                     used = now

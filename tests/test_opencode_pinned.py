@@ -170,7 +170,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
     ran = delegated.run([("shell", {"command": "echo PLUMBING > denied.txt; git push --force"}),
                          ("write", {"path": "made.py", "content": "x = 1\n"}),
                          ("edit", {"path": "made.py", "oldString": "x = 1", "newString": "x = 2"}),
-                         ("shell", {"command": "cat made.py; sleep 30", "timeout": 1000, "background": True}),
+                         ("shell", {"command": "cat made.py; sleep 1", "timeout": 1000, "background": True}),
                          ("grep", {"pattern": "x = 2"})], "--edit")
     assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, ran.log[-4000:])
     assert ("denied.txt", "bash", "rules") in [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]], ran.row
@@ -180,7 +180,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
     requests, results = offered(served)
     assert tools_in(requests[0]) == ["edit", "glob", "grep", "lead_ask", "lead_note", "read", "shell", "write"]
     assert "poolhouse: " in results[0] and "force-pushes" in results[0], "the block's refusal is the tool's error"
-    assert "x = 2" in results[3] and "ended at its timeout of 1s" in results[3], "the command was rewritten to end at its timeout, in the foreground"
+    assert "x = 2" in results[3] and "ended" not in results[3], "the command was rewritten to run in the foreground under the shell program, and a tiny timeout does not end it"
     assert (delegated.project / "made.py").read_text() == "x = 2\n"
     assert not (delegated.project / "denied.txt").exists(), "the refused command never ran"
     assert not (delegated.project / "PROJECT-PLUGIN-RAN").exists(), "the project's own plugin never ran"

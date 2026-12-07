@@ -205,3 +205,14 @@ def test_submit_with_malformed_live_spec_refuses_before_creation(table, spec):
     with pytest.raises(testjobs.Busy, match=r"fixture-job \(unknown\) already runs a whole tier"):
         jobs.submit(["full"], BOB, root, script, {})
     assert jobs.ids() == before
+
+
+def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, monkeypatch, capsys):
+    """An agent's shell ends a command that prints nothing and uses no processor time: the follower of a queued or slow run is to be heard from."""
+    monkeypatch.setattr(testjobs, "HEARTBEAT_S", 0.5)
+    jobs, _script, _root = table
+    job = start(table, ["x", "3", "0"])
+    status = jobs.wait(job, 60, tail=True)
+    shown = capsys.readouterr().out
+    assert status["state"] == "done" and "working" in shown
+    assert f"test: job {job} is still running after " in shown, shown

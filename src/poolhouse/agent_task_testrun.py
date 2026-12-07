@@ -91,7 +91,7 @@ def _setup(output: str, status: int | None, counts: dict[str, int]) -> str:
     if status in (126, 127):
         return _line(output, SETUP) or f"the command could not be started (exit {status})"
     if status == 124 and not counts:
-        return "the command was ended at its timeout before any summary"
+        return "the command was ended for silence before any summary"
     if not counts.get("passed") or counts.get("errors"):
         return _line(output, SETUP)
     return ""

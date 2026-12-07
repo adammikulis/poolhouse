@@ -93,6 +93,41 @@ def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     assert done.returncode == 0 and done.stdout.split() == ["===", "--include=*.none"], (done.stdout, done.stderr)
 
 
+def _shell_ran(tmp_path, seconds, command, wall=60):
+    """``command`` under the delegate's shell program with ``seconds`` of silence allowed: its completed process and the seconds it took."""
+    import time
+    argv = runtime.module_argv("poolhouse.agent_task_shell", tmp_path, str(seconds), "/bin/sh", command)
+    began = time.monotonic()
+    done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=wall, check=False)
+    return done, time.monotonic() - began
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+def test_a_delegates_shell_command_that_goes_on_printing_is_not_ended_for_its_length(tmp_path):
+    done, took = _shell_ran(tmp_path, 2, "for i in 1 2 3 4 5 6 7; do echo line $i; sleep 0.5; done; echo end >&2")
+    assert done.returncode == 0 and took > 3.0, (done, took)
+    assert done.stdout.split() == [word for i in range(1, 8) for word in ("line", str(i))] and done.stderr == "end\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+def test_a_delegates_shell_command_that_prints_nothing_but_works_is_not_ended(tmp_path):
+    spin = f"{sys.executable} -c 'import time; t = time.process_time()\nwhile time.process_time() - t < 4: pass\nprint(\"worked\")'"
+    done, took = _shell_ran(tmp_path, 2, spin + " | cat")
+    assert (done.returncode, done.stdout) == (0, "worked\n") and took > 3.5, (done, took)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
+def test_a_delegates_shell_command_that_goes_silent_is_ended_and_says_how_long_it_ran_and_what_it_did(tmp_path):
+    done, took = _shell_ran(tmp_path, 2, "echo started; sleep 1; echo more; sleep 60")
+    assert done.returncode == 124 and took < 15, (done, took)
+    assert done.stdout.startswith("started\nmore\n")
+    told = done.stdout.split("more\n", 1)[1]
+    assert "ended after 3s" in told and "for the last 2s it printed no output and used no processor time" in told, told
+    assert "its limit of 2s of silence (it printed output until 1s into the run)" in told, told
+    done, _took = _shell_ran(tmp_path, 1, "sleep 60")
+    assert "(it printed nothing)" in done.stdout
+
+
 def _stand_in(tmp_path, monkeypatch, body):
     """``body`` in the place of the git program `git_output` runs."""
     program = tmp_path / "git"
