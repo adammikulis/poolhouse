@@ -881,7 +881,7 @@ for the layers that hold a cache, `head_count_kv`, `key_length`, `value_length`,
 q4_0, so 3.22 GB / 1.71 GB / 0.91 GB at 131,072 tokens. The sparse-attention indexer keeps a
 cache beside the K/V of the same 12 layers: one key head of 128 and its pooled row (256 values,
 no V; `llama_memory_hybrid_idx`), 6,144 B/token at f16, 3,264 at q8_0, 0.81 GB / 0.43 GB at
-128k, so K/V plus indexer is 4.03 GB at f16 and 2.14 GB at q8_0, plus 112 MB of recurrent state a sequence
+128k, so K/V plus indexer is 4.03 GB at f16 and 2.14 GB at q8_0 (30,720 B/token at f16: from llama.cpp's source, **not measured** on build b13035; the 2026-09-02 measurement was 49,152), plus 112 MB of recurrent state a sequence
 (36 layers x (3 x (6144 + 2 x 16 x 128) + 128 x 6144) x 4 B). Quantised K costs more quality
 than quantised V, so q8_0 for both is the default and V goes to q4_0 before K does. Compute
 buffers are an assumption (`--compute`, default 2 GB with the runtime; the measured Metal

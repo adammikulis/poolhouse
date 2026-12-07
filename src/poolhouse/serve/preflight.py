@@ -309,11 +309,17 @@ def _recurrent_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
     return [(il + 1) % every != 0 for il in range(n_layer)]
 
 
-def _trunk_layers(key: Callable[[str], object], n_layer: int) -> int:
+def trunk_layers(key: Callable[[str], object], n_layer: int) -> int:
     """How many of the ``block_count`` layers the model's own context runs: llama.cpp's
     `n_layer()`, which is ``block_count - nextn_predict_layers`` for every architecture. The
     last ones are the multi-token-prediction block, which keeps its caches in a context of
-    its own (the draft head's, `_head_kv_per_token`) and holds nothing in the trunk's."""
+    its own (the draft head's, `_head_kv_per_token`) and holds nothing in the trunk's.
+
+    Not handled: granite-switch, whose loader repurposes ``n_layer_nextn`` for a router layer
+    that the trunk does attend (`router_layer >= 0`, `llama_model::create_memory`). It does
+    not matter here because its converter writes no ``nextn_predict_layers`` key and its
+    ``block_count`` counts only the real layers, so the loader adds the router layer itself
+    and this subtraction never applies to a file llama.cpp wrote."""
     try:
         nextn = int(key("nextn_predict_layers") or 0)  # type: ignore[call-overload]
     except (TypeError, ValueError):
@@ -331,7 +337,7 @@ def recurrent_state_bytes(found: Mapping[str, object]) -> int:
     def key(suffix: str) -> object:
         return found.get(f"{arch}.{suffix}")
 
-    steps = sum(_recurrent_layers(key, n_layer)[:_trunk_layers(key, n_layer)])
+    steps = sum(_recurrent_layers(key, n_layer)[:trunk_layers(key, n_layer)])
     if not steps:
         return 0
     conv, inner = int(key("ssm.conv_kernel") or 0), int(key("ssm.inner_size") or 0)  # type: ignore[call-overload]
@@ -392,13 +398,13 @@ def _sliding_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
 def kv_holding_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
     """Which layers keep a K/V cache in the model's own context: not a recurrent layer, not
     one that reads the cache of an earlier layer (``shared_kv_layers``), and not the
-    prediction block after the trunk (`_trunk_layers`)."""
+    prediction block after the trunk (`trunk_layers`)."""
     recurrent = _recurrent_layers(key, n_layer)
     try:
         shared = int(key("attention.shared_kv_layers") or 0)  # type: ignore[call-overload]
     except (TypeError, ValueError):
         shared = 0
-    holds = min(n_layer - shared if shared > 0 else n_layer, _trunk_layers(key, n_layer))
+    holds = min(n_layer - shared if shared > 0 else n_layer, trunk_layers(key, n_layer))
     return [not recurrent[il] and il < holds for il in range(n_layer)]
 
 
@@ -514,24 +520,42 @@ def _head_kv_per_token(meta: dict[str, object], type_k: str, type_v: str) -> int
         return 0
 
 
+def _embeds_head(spec) -> bool:
+    """Whether ``spec`` is served with the weights' own prediction block: no draft file, the
+    multi-token-prediction ``--spec-type`` (which `serve.mtp.applied` sets for the head it
+    picks), not switched off with ``mtp=False``, and weights that carry ``blk.N.nextn.*``
+    tensors (`serve.mtp.embeds_head`)."""
+    from poolhouse.serve import mtp
+
+    if getattr(spec, "draft", None) or getattr(spec, "mtp", None) is False:
+        return False
+    return (getattr(spec, "spec_type", "") == mtp.KIND
+            and mtp.embeds_head(Path(str(spec.model))))
+
+
 def draft_kv_estimate_bytes(
         spec, *, read_header: Callable[..., dict[str, object]] | None = None) -> int:
-    """Bytes of KV cache the draft head this spec names keeps, at the spec's context.
+    """Bytes of KV cache the draft head this spec uses keeps, at the spec's context.
 
-    0 when no head is named, or its file is not on this machine to read. llama.cpp stores
-    the head's cache at f16 unless told otherwise; poolhouse tells it q8_0 unless
-    ``spec_draft_type_k/v`` say otherwise (`poolhouse.serve.kvcache`), whatever the target's
-    own cache type is.
+    The head is the file ``spec.draft`` names or, with none named and multi-token prediction
+    on, the block embedded in the weights themselves (`_embeds_head`): the block keeps its
+    caches in a context of its own either way. 0 when there is no head, or its file is not on
+    this machine to read. llama.cpp stores the head's cache at f16 unless told otherwise;
+    poolhouse tells it q8_0 unless ``spec_draft_type_k/v`` say otherwise
+    (`poolhouse.serve.kvcache`), whatever the target's own cache type is.
     """
     ref = str(getattr(spec, "draft", "") or "")
-    if not ref:
+    if not ref and not _embeds_head(spec):
         return 0
-    path = home.expand(ref)
-    if read_header is None and not path.is_file():
-        found = _local_index().get(ref.replace("\\", "/").rsplit("/", 1)[-1])
-        if found is None:
-            return 0
-        path = found
+    if not ref:
+        path = Path(str(spec.model))
+    else:
+        path = home.expand(ref)
+        if read_header is None and not path.is_file():
+            found = _local_index().get(ref.replace("\\", "/").rsplit("/", 1)[-1])
+            if found is None:
+                return 0
+            path = found
     try:
         meta = (read_header or read_gguf_header)(path)
     except (OSError, ValueError, KeyError, struct.error):
@@ -544,7 +568,7 @@ def draft_kv_estimate_bytes(
     type_k, type_v = kept.draft_k or "f16", kept.draft_v or kept.draft_k or "f16"
     context = int(getattr(spec, "context", 0) or 0)
     per_token = _head_kv_per_token(meta, type_k, type_v)
-    if per_token:
+    if per_token or not ref:
         return per_token * max(0, context)
     return (_kv_estimate_bytes(meta, context, type_k, type_v)
             + recurrent_state_bytes(meta) * max(1, int(getattr(spec, "parallel", 1))))

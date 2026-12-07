@@ -22,8 +22,12 @@ from __future__ import annotations
 
 import pytest
 from conftest import write_gguf
+from plan_fixtures import Q8_0, sized, write_shard
 
-from poolhouse.serve import estimate as est, mtp, wired
+from poolhouse.serve import estimate as est, wired
+from poolhouse.serve.admission import estimate_bytes
+from poolhouse.serve.backend import ServerSpec
+from poolhouse.serve.mtp import KIND
 from poolhouse.serve.preflight import _kv_estimate_bytes, recurrent_state_bytes
 
 GIB = 1024**3
@@ -127,15 +131,49 @@ def test_another_hybrid_layout_is_read_from_its_own_header_without_an_indexer(tm
     assert _kv_estimate_bytes(meta, 1000, "f16", "f16") == 4 * 2 * 512 * 2 * 1000
 
 
-def test_the_wiring_limit_counts_the_prediction_block_of_a_header_that_carries_it(
-        tmp_path, monkeypatch):
+def embedding(tmp_path, name="model.gguf"):
+    """A Qwen4 trunk file that carries its prediction block: the header names it
+    (`nextn_predict_layers`) and the tensor table has the `blk.40.nextn.*` tensors that
+    `serve.mtp.embeds_head` looks for."""
+    return write_shard(tmp_path / name, qwen4(), [
+        sized("blk.3.attn_q.weight", Q8_0, (2048, 4096)),
+        sized("blk.40.nextn.eh_proj.weight", Q8_0, (4096, 2048)),
+        sized("blk.40.nextn.enorm.weight", Q8_0, (2048,))])
+
+
+def test_the_wiring_limit_counts_the_embedded_prediction_block(tmp_path, monkeypatch):
     """`poolhouse-serve wire`: the head's cache is its block's K/V and indexer at the context
     asked, not the trunk's total shared out by layers."""
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(mtp, "embeds_head", lambda _path: True)
-    path = write_gguf(tmp_path / "model.gguf", qwen4())
     hooks = wired.Hooks(total=64 * GIB, current=0, others=0)
-    got = wired.plan(str(path), wired.Ask(context=100_000, kv="f16", mtp=True), hooks)
+    got = wired.plan(str(embedding(tmp_path)), wired.Ask(context=100_000, kv="f16", mtp=True),
+                     hooks)
     counted = dict(got.counted)
     assert counted["KV cache"] == (10 * 1024 + 10 * 256) * 2 * 100_000
     assert counted["MTP head KV cache"] == (1024 + 256) * 2 * 100_000
+
+
+@pytest.mark.parametrize("kind, width", [("f16", 2.0), ("q8_0", Q8)])
+def test_a_fit_check_counts_the_embedded_head_when_multi_token_prediction_is_on(
+        tmp_path, kind, width):
+    """The real Qwen4 file embeds its head, so the spec names no draft file. The block keeps
+    one layer of K/V and indexer in its own context at the draft cache type, which the
+    admission estimate and the preflight must hold room for."""
+    path = embedding(tmp_path)
+    plain = ServerSpec(model=path, context=1_048_576)
+    drafted = ServerSpec(model=path, context=1_048_576, spec_type=KIND, mtp=True,
+                         spec_draft_type_k=kind, spec_draft_type_v=kind)
+    head = int((2 * 512 + 256) * width * 1_048_576)
+    assert estimate_bytes(drafted) - estimate_bytes(plain) == head
+    off = ServerSpec(model=path, context=1_048_576, spec_type=KIND, mtp=False)
+    assert estimate_bytes(off) == estimate_bytes(plain)
+    assert head / GIB == pytest.approx(2.5 if kind == "f16" else 1.33, rel=0.01)
+
+
+def test_the_layout_lists_the_prediction_block_apart_from_the_attention_layers(tmp_path):
+    from poolhouse.serve.layout import layout, render
+
+    got = layout(embedding(tmp_path))
+    assert got.layers("full") == [3, 7, 11, 15, 19, 23, 27, 31, 35, 39]
+    assert got.layers("prediction") == [40] and len(got.layers("recurrent")) == 30
+    assert "- prediction block: 1 -- 40" in render(got)

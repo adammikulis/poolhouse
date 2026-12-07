@@ -45,7 +45,8 @@ command and store.
   kept as a second K/V-sized cache per attention layer (`llama_memory_hybrid_idx`). Not the
   MTP head: the record without it measures the same 48K. Builds since give the indexer an
   MLA-shaped cache: one key head of `indexer.key_length` (128) and its pooled row, no V, so
-  12 x 256 x 2 = 6K a token at f16 (3.2K at q8_0) and 30K a token in all; that is what
+  12 x 256 x 2 = 6K a token at f16 (3.2K at q8_0) and 30K a token in all (30,720 B: unmeasured
+  on `b13035`, taken from the source; the measured figure above is the old build's); that is what
   `preflight._kv_estimate_bytes` counts (read from the source of build `b13035`; no
   `fit --measure` of it yet). On top of that a fixed ~257M a sequence for the recurrent
   state and sliding cells (~594M with the MTP head's own cache). At 32k a user costs 1.8G
@@ -56,7 +57,8 @@ command and store.
   UD-Q6_K_XL, header read 2026-12-06): `block_count 41` is 40 trunk layers and one
   prediction block (`nextn_predict_layers 1`; `n_layer()` is `block_count` less that), and
   only 10 of the 40 hold a cache (`attention.recurrent_layers`, interval 4), 2 KV heads x 256.
-  That is 20,480 B a token at f16 for K/V and 5,120 for the indexer: 25 GiB at 1,048,576
+  That is 20,480 B a token at f16 for K/V and 5,120 for the indexer (the indexer figure is from
+  the source of `b13035`, unmeasured): 25 GiB at 1,048,576
   tokens (13.3 GiB at q8_0), plus 63 MiB of recurrent state a sequence. The prediction block
   keeps one more layer of each in its own context, 2,560 B a token at f16, only while a draft
   head is used. An estimate that counted the block in the trunk and gave the indexer a

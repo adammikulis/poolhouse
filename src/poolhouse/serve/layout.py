@@ -12,7 +12,9 @@ from poolhouse.serve.preflight import (
     _per_layer,
     _recurrent_layers,
     _sliding_layers,
+    kv_holding_layers,
     read_gguf_header,
+    trunk_layers,
 )
 from poolhouse.serve.tensors import shard_paths, tensors_of, totals_by_role
 from poolhouse.units import human_bytes
@@ -55,7 +57,9 @@ class Layout:
     shards: int = 1
 
     def layers(self, kind: str) -> list[int]:
-        """The layer indices of one kind: ``full``, ``sliding``, ``recurrent`` or ``shared``."""
+        """The layer indices of one kind: ``full``, ``sliding``, ``recurrent``, ``shared`` or
+        ``prediction`` (the multi-token-prediction block after the trunk, which keeps its caches
+        in a context of its own)."""
         if kind == "shared":
             return [il for il, on in enumerate(self.shared) if on]
         return [il for il, k in enumerate(self.kinds) if k == kind and not self.shared[il]]
@@ -118,15 +122,19 @@ def layout(model: str | Path) -> Layout:
     ssm = {name: _int(key(f"ssm.{name}")) for name in _SSM_KEYS if key(f"ssm.{name}")}
     window = _int(key("attention.sliding_window"))
     shared_n = _int(key("attention.shared_kv_layers"))
+    trunk = trunk_layers(key, n_layer)
+    holding = kv_holding_layers(key, n_layer)
     kinds = []
     for il in range(n_layer):
-        if recurrent[il] or (ssm and kv_heads[il] == 0):
+        if il >= trunk:
+            kinds.append("prediction")
+        elif recurrent[il] or (ssm and kv_heads[il] == 0):
             kinds.append("recurrent")
         elif sliding[il] and window > 0:
             kinds.append("sliding")
         else:
             kinds.append("full")
-    shared = tuple(kinds[il] != "recurrent" and il >= n_layer - shared_n
+    shared = tuple(kinds[il] not in ("recurrent", "prediction") and not holding[il]
                    for il in range(n_layer))
 
     tensors = tensors_of(path)
@@ -190,6 +198,7 @@ def _paragraph(lay: Layout) -> str:
     sliding = lay.layers("sliding")
     recurrent = lay.layers("recurrent")
     shared = lay.layers("shared")
+    prediction = lay.layers("prediction")
     heads = {lay.kv_heads[il] for il in full + sliding + shared} or set(lay.kv_heads)
     kv = (f"{_count(min(heads), 'KV head')}" if len(heads) == 1
           else f"{min(heads)}-{max(heads)} KV heads per layer")
@@ -211,6 +220,10 @@ def _paragraph(lay: Layout) -> str:
     if shared:
         parts.append(f"the last {len(shared)} read the cache of the layers before them "
                      "and own none")
+    if prediction:
+        parts.append(f"{_count(len(prediction), 'layer')} after them "
+                     f"{'is' if len(prediction) == 1 else 'are'} the prediction block, which "
+                     "keeps its own cache only while a draft head runs")
     if parts:
         said.append("; ".join(parts) + ".")
     if lay.compress_ratios and lay.indexer:
@@ -257,6 +270,9 @@ def render(lay: Layout) -> str:
                  + (f"; ssm {ssm}" if recurrent and ssm else ""))
     lines.append(f"- shared KV: {len(shared)} -- {_ranges(shared)}"
                  + (f"; shared_kv_layers {lay.shared_kv_layers}" if shared else ""))
+    prediction = lay.layers("prediction")
+    if prediction:
+        lines.append(f"- prediction block: {len(prediction)} -- {_ranges(prediction)}")
     if lay.compress_ratios:
         by_ratio: dict[int, list[int]] = {}
         for il, r in enumerate(lay.compress_ratios):
