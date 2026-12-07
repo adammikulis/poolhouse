@@ -14,13 +14,15 @@ from poolhouse.serve.preflight import _head_kv_per_token
 from .catalogue import SUGGESTED, Suggestion
 
 QWEN_27B_HEADER = {
-    "general.architecture": "qwen3_5", "qwen3_5.block_count": 64, "qwen3_5.context_length": 262144,
-    "qwen3_5.attention.head_count": 24, "qwen3_5.attention.head_count_kv": 4,
-    "qwen3_5.attention.key_length": 256, "qwen3_5.attention.value_length": 256,
-    "qwen3_5.full_attention_interval": 4, "qwen3_5.nextn_predict_layers": 1,
-    "qwen3_5.ssm.conv_kernel": 4, "qwen3_5.ssm.inner_size": 6144,
-    "qwen3_5.ssm.state_size": 128, "qwen3_5.ssm.group_count": 16,
+    "general.architecture": "qwen35", "qwen35.block_count": 65, "qwen35.context_length": 262144,
+    "qwen35.attention.head_count": 24, "qwen35.attention.head_count_kv": 4,
+    "qwen35.attention.key_length": 256, "qwen35.attention.value_length": 256,
+    "qwen35.full_attention_interval": 4, "qwen35.nextn_predict_layers": 1,
+    "qwen35.ssm.conv_kernel": 4, "qwen35.ssm.inner_size": 6144,
+    "qwen35.ssm.state_size": 128, "qwen35.ssm.group_count": 16,
 }
+"""Qwen3.8-27B's header as unsloth's UD-Q4_K_XL file and its MTP head file both carry it
+(read 2026-12-07): 64 trunk layers and the one prediction block, ``block_count 65``."""
 
 
 def memory_pool(machine: MachineMemory) -> tuple[str, int, int]:
@@ -71,7 +73,7 @@ def choices(*, machine: MachineMemory | None = None, disk_gb: float = 0,
                      "memory_gb": round(need / GIB, 1), "fits_now": need < free * RED_AT,
                      "estimated_context": largest_context(
                         lambda tokens, pick=pick: memory_need(pick, tokens) < capacity * RED_AT,
-                        contexts(QWEN_27B_HEADER["qwen3_5.context_length"]))
+                        contexts(QWEN_27B_HEADER["qwen35.context_length"]))
                         if pick.params_b == 27 else 0,
                      "recommended": False})
     preferred = next((row for row in rows if row["params_b"] == 27), None)

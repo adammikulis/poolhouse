@@ -196,10 +196,8 @@ def _kv_lines(plan: Plan) -> list[str]:
                      f" + {row.indexer_per_token:>7,} B/token indexer = "
                      f"{human_bytes(row.total(plan.context))}{mark}")
     if rows[0].indexer_per_token:
-        lines.append(f"    the indexer cache is what llama.cpp allocates (the size of the K/V "
-                     f"cache, measured: docs/architectures/qwen4exp.md); the header alone implies "
-                     f"at least {rows[0].indexer_floor_per_token:,} B/token (one shared "
-                     "key head)")
+        lines.append("    the indexer cache is what llama.cpp allocates beside the K/V of the "
+                     "same layers: one key head and its pooled row, no V (docs/architectures/qwen4exp.md)")
     lines.append("    quantising K costs more quality than quantising V: q8_0 for both is the "
                  "default, and V can drop to q4_0 before K does")
     return lines
