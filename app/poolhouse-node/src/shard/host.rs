@@ -709,6 +709,8 @@ mod custody_tests {
         assert!(node.lock().unwrap().leases.table.find("shard-fixture-unknown").is_none_or(|l| l.state != State::Held), "and its slots are given back");
     }
 
+    // A folder's modification time is set through an open handle on it, which Windows gives only with a flag `File::open` does not pass.
+    #[cfg(unix)]
     #[test]
     fn only_a_scratch_folder_of_a_run_that_ended_long_ago_is_swept_from_the_temporary_folder() {
         let temp = tempfile::tempdir().unwrap();
