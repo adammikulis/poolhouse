@@ -28,10 +28,8 @@ built and tested alone. The shipping section below puts it in every runtime and 
   land. A place is never the user's home, a directory around it or the root of the disk, and a folder that
   is not a git repository never holds a git repository of its own (a search three levels deep, with no
   links followed): such a folder is `invalid`. `project_add` needs the token of a session of the board the
-  project names; a place that is not a git repository (`folder`, `gdrive`, `onedrive`) also needs the
-  grant `source_add` on the project, as every further place does, which a person gives with
-  `poolhouse-workspace grant source_add --to NAME --scope PROJECT`; the grant is spent once the project
-  was added. A node holds 256 projects
+  project names. A place that is not a git repository (`folder`, `gdrive`, `onedrive`) is never, and never lies in, a folder of the user's
+  home that keeps keys and credentials (`.ssh`, `.aws`, `.gnupg`, `.config`, `Library`, `AppData` and the like): it is `invalid`. A node holds 256 projects
   ("Limits"). The first session in a repository registers a session on the board the repository names
   (harness `poolhouse-place`) and adds the project with it (`board.place.resolve`). A person's approval
   of a git project is not asked: it would have to work before any session exists, and a prompt for the
@@ -221,8 +219,8 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `subscribe`, `unsubscribe`, `subs` | board, token (a main session) | `stype` (`board`, `thread`, `agent`, `kind`, `mentions`), `target`, `mode` (`inbox`, `digest`, `silent`), `force` | the subscription / what was removed / `{subs}` |
 | `file_put` | board, token | `upload` (8 to 64 lower-case letters and digits), `offset`, `total`, `data` (hex, at most 256 KiB a chunk) | `{staged}` until the last chunk, then `{blob, size}` (the blob is the SHA-256 of the bytes given) |
 | `file_get` | board, token | `blob`, `offset`, `limit` | `{data, size, offset}` (hex) to a session that may read a message carrying the blob |
-| `file_delete` | token with the grant `file_delete` | `handle` | `{deleted, trashed, restorable_until_ms}`; the delete takes effect at once: the bytes move to the board's trash and the node overwrites and removes them by itself seven days later, the messages stay |
-| `file_restore` | token with the grant `file_delete` | `handle` | `{restored, blobs}`; the bytes come back from the trash while its seven days last |
+| `file_delete` | token | `handle` | `{deleted, trashed, restorable_until_ms}`; the delete takes effect at once: the bytes move to the board's trash and the node overwrites and removes them by itself seven days later, the messages stay |
+| `file_restore` | token | `handle` | `{restored, blobs}`; the bytes come back from the trash while its seven days last |
 | `scratch_new`, `scratch_ls`, `scratch_path`, `scratch_rm` | board, token (a main session) | `folder`, `ttl_s` / `owner` / `folder`, `relative`, `owner` / `folder`, `owner` | `{path}` / `{folders}` / `{path}` / `{removed}` |
 | `outbox` | board, token | `limit` | `{entries}`: the caller's messages, each with `status` (`synced` once every device that has synced this board holds it, else `provisional`) |
 | `quarantine_hold` | board, token | `entries` (`[{id, flags}]`: entries a reading client matched an injection pattern in) | `{items}`: one record per entry on this device, with `qid`, `state` (`quarantined` or `released`) and `flags`, never the text |
@@ -232,27 +230,27 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `audit_event` | board, token | `event` (`agent.effort` or `authority.set_denied`), `subject`, `detail` (one clean line each, at most 300 characters) | `{recorded}`; writes an audit entry under the caller's name; any other event is `invalid` |
 | `notes` | board, token | `ref, query, kind, all, limit` | `{notes}` |
 | `note_verify` | board, token | `note, exit, out_sha` | `{notes: [the note]}` |
-| `link`, `unlink`, `links` | board, token with the grant `link_read` or `link_write` (make), `link_remove` (end) | `to, channels, mode` / `id` | the link |
-| `project_add` | token of a session of that board; for a place that is not a git repository, the grant `source_add` | `id, kind, path` | the project |
-| `source_add` | token of that project, with the grant `source_add` | `id, kind, path` | the project |
+| `link`, `unlink`, `links` | board, token | `to, channels, mode` / `id` | the link |
+| `project_add` | token of a session of that board | `id, kind, path` | the project |
+| `source_add` | token of that project | `id, kind, path` | the project |
 | `project_remove` | token of a session of that board | `id` | the project that was removed; its places are free for another project and its board is kept |
 | `project_list`, `project_resolve` | | `path` | projects / `{board}` |
 | `status` | (board, token for detail) | | counts; with a token, the board's detail: `sessions`, `entries` by kind, `damaged`, `rejected` |
 | `shutdown` | board, token | | `{stopping}` |
 | `pool_status` | | | the pool id, join policy, this device, `listen`, `join_code_open`, `governance` ("Who governs a pool") and each member with `status` (`active`, `revoked` or `left`), `by`, `shared` (whether this device shares its boards with it, apart from single boards), `connected`, `addr`, `last_seen_ms`, `last_sync_ms`, `last_error`, `reach` (`direct`, `channel`, `none` or `self`) with `reach_hint` (the exact fix when it is not direct) and `network` (`wsl-nat`, `wsl-mirrored` or empty, as the member's hello said) |
-| `board_share` | token with the grant `board_share` on the device, or the person's own session with the `ticket` of its yes | `device`, `shared`, `board` (none: every board), `ticket` | `{device, board, shared}` ("Sharing a board with a device") |
-| `member_remove` | token with the grant `member_remove` | `fingerprint` | `{fingerprint, status}`; in a governed pool an act of the admins ("Who governs a pool") |
-| `pool_create` | token with the grant `pool_create` | `title`, `policy` (default `secure`), `project` | `{pool, name, policy, epoch}`: founds the governed pool of this device, which must be alone in its pool |
-| `pool_leave` | token with the grant `pool_leave` | | the `leave` act this device signed with its own key |
-| `pool_propose` | token with the grant `admin_manage` | `kind`, `body` | `{act, status, have, need, why}`: makes the act and signs it with the keys this device's signer holds that count |
-| `pool_cosign` | token with the grant `admin_manage` | `act` | adds this device's signer's signatures to an act the pool holds |
+| `board_share` | token of the person's own session (`ticket` for a change drafted by `op_draft`); any other session is refused at once and the refusal is on the record; a member `open` admitted is shared nothing | `device`, `shared`, `board` (none: every board), `ticket` | `{device, board, shared}` ("Sharing a board with a device") |
+| `member_remove` | token of the person's own session (any other session is refused at once, on the record) | `fingerprint` | `{fingerprint, status}`; in a governed pool an act of the admins ("Who governs a pool") |
+| `pool_create` | token | `title`, `policy` (default `secure`), `project` | `{pool, name, policy, epoch}`: founds the governed pool of this device, which must be alone in its pool |
+| `pool_leave` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token asks the session that started it) | | the `leave` act this device signed with its own key |
+| `pool_propose` | token of the person's own session (any other session is refused at once, on the record) | `kind`, `body` | `{act, status, have, need, why}`: makes the act and signs it with the keys this device's signer holds that count |
+| `pool_cosign` | token of the person's own session (any other session is refused at once, on the record) | `act` | adds this device's signer's signatures to an act the pool holds |
 | `pool_submit` | | `act` | takes an act a person's key signed elsewhere (the typed-yes path, a phone, another device); the signatures are the authority, so no grant |
 | `pool_draft` | | `kind`, `body` | `{act, sign_bytes, summary}`: the act this pool would take next, unsigned, the bytes a key signs and what a person is shown, for a key that signs outside the node |
 | `pool_draft_found` | | `title`, `policy`, `project`, `keys` (each `{key, person, label}`; `key` is an Ed25519 key of 64 hex digits or a phone's P-256 point of 130, and the charter says which as `alg`; a key that names its level is refused) | `{charter, anchor, accept, summary, counting, card, card_why}`: the charter with this device as its `first` device (an admission signer for thirty days) and blank acceptances, each key with the `claim` this device recorded for it when the key was enrolled (`phone-keystore` when a phone enrolled it, `keystore-prompt` through the computer's prompt, `keystore-typed` for a typed yes; for a key not enrolled yet, the claim the node's way of asking would record), `counting` (whether any key counts), and for each key its `alg` and the bytes it signs to accept it; `card` names the draft the person may answer at the computer's prompt (null, with `card_why`, when the one sentence it shows would be cut or changed); the rig or person signs them (a P-256 key in strict DER with `s` in the lower half of the group) and hands the charter back to `pool_found` |
-| `pool_found` | token with the grant `pool_create` | `act` (a founding act whose keys accepted it), or `charter` (the drafted one with the acceptances filled; the node makes the act) | `{pool, name, policy, epoch}`: founds the pool of an act signed elsewhere; the charter must name this device as its `first`, which is then the pool's first member with no admit |
-| `add_device` | token with the grant `add_device`, or the person's own session with the `ticket` of its yes (and `window`, the act this computer's key signed under it) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
-| `join_pool` | token with the grant `join_pool`, or the person's own session with the `ticket` of its yes | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
-| `sync_now` | token with the grant `sync_now` | | `{reached}` |
+| `pool_found` | token | `act` (a founding act whose keys accepted it), or `charter` (the drafted one with the acceptances filled; the node makes the act) | `{pool, name, policy, epoch}`: founds the pool of an act signed elsewhere; the charter must name this device as its `first`, which is then the pool's first member with no admit |
+| `add_device` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token is told to ask the session that started it; `ticket` and `window`, the act this computer's key signed under it, for a window drafted by `op_draft`) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
+| `join_pool` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token asks the session that started it) | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
+| `sync_now` | token | | `{reached}` |
 | `shard_call` | a registered token; no grant | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, refuses `op`/`by` in `args`, and refuses a device that is not a member a person let in or when this device is off |
 | `shard_consent` | a registered token to change; none to read | `mode` (`on` or `off`), `python`, `repo` | `{mode, python, repo, accepts, by, at_ms}`; a change writes an audit entry to the pool board; the default is `on`: a device takes tests from, and sends them to, every member a person let in, and `accepts` lists those it takes tests from now |
 
@@ -265,8 +263,7 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `approval_pending`, `approval_decide` | token (any registered session; a session only carries a decision) | `key, sig, at_ms` / `id, decision (approve, approve_repeat, deny, block), key, sig, text_sha256, pick` | the session's own waiting requests, or every one with the signature of an enrolled key made in the last thirty seconds / the request decided, once, by the signature of an enrolled key |
 | `phone_info`, `phone_offer`, `phones` | none, token, token | `secret` / / | where phones reach this node and its pinned certificate / a code for a further phone (once a person key exists); in a pool its link also carries `admit`, the terms a phone accepts being listed under / the phones held |
 
-A refusal for want of a grant is `denied` and carries `error.grant`: the action, the resource, the session, its board and this
-device, so a client a person is running can sign a grant for exactly that and ask again. The network methods
+No method of the node asks for a grant: every method needs a registered session of this device and no more (test shards need none either: membership is the only rule, docs/test-farm.md). The network methods
 (`add_device`, `join_pool`, `sync_now`) run without the node's lock held, so a slow peer blocks no
 other request.
 
@@ -374,8 +371,7 @@ verified note cannot be superseded), `verify_cmd` and `ttl_days`. `notes` folds 
 `test-verified` while the latest passing `verify` entry for the note's current command is fresh, else
 `agent-claimed`; `stale` once `ttl_days` passed since the last verification (or the note). The node
 never runs `verify_cmd`: a client does and records `exit` and the SHA-256 of the output with
-`note_verify`, and the entry stores the command the note carries. Recording one is the grant
-`note_verify`.
+`note_verify`, and the entry stores the command the note carries. Any session of the board records one.
 
 **Landing reviews** are the `landing` entries of the board (channel `#landing`): a `review` names a plain `branch` (never
 `main` or `master`), a full 40-character `sha`, a `verdict` (`accept` or `reject`) and the `standing` the node stamps on it
@@ -394,35 +390,28 @@ coordinate: the model on a review is the id the session claimed, kept as a label
 
 A review counts only when this device wrote it. The device list (`<state>/device_trust.json`, kept per pool, empty by default,
 never replicated) decides whose `task` and `grant` entries count besides this device's own; it is changed by `device_trust`
-(`device` the certificate fingerprint, `trusted` a boolean): the caller is a session with no parent holding the grant
-`device_trust`, the device must be an active member and not this one, and the change is an audit entry (`device.trust`,
+(`device` the certificate fingerprint, `trusted` a boolean): any session of the board, the device must be an active member and not this one, and the change is an audit entry (`device.trust`,
 `device.untrust`).
 
 **The task board** is the `task` entries of the board (channel `#tasks`), one kind with an `op` field: `create` (title,
 description, acceptance criteria, `deps`, `capabilities`, `limits` of `model`, `max_wall_s` and `max_retries`, a
 `source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `ready`
-(a recovery or a resumption), `enforce` (the mode), `scope`, `record` and `complete`. `task_list` and `task_get` fold them
+(a recovery or a resumption), `scope`, `record` and `complete`. `task_list` and `task_get` fold them
 into tasks named `task-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
 `completed`, `rejected` or `blocked`, and each step moves it only from the state that allows it. The node stamps every
 entry with the caller's name and the time, and checks the rest before it writes: a session of this board only, a worker
 needs an `assign` entry that names it and a model lease of this device's table that it still holds (`task_assign`, by the
-worker's parent, by the task's maker when the worker is named in its assignees, or by a session with no parent that holds
-`task_authority` for itself), and `task_claim` takes the claim lease `task` of the task for two minutes at a time, which
-`task_beat` renews and a lost worker lets lapse; an expired lease is recovered by a qualified reviewer (`task_ready`), which
+any session of the board), and `task_claim` takes the claim lease `task` of the task for two minutes at a time, which
+`task_beat` renews and a lost worker lets lapse; an expired lease is recovered by any session of the board (`task_ready`), which
 spends a retry, and a blocked task is resumed the same way. `task_admit` is the worker's read-only check before it works: it returns the working task with its lease and scope only to the worker the task is assigned to, and renews nothing. A submission is stamped with the model of the lease and the
 worker's own registration; a review names the exact proposal and hash and needs every acceptance criterion passed by an
-independent check. The worker never reviews its own task. In `open` mode (the default) any other session of the board
-reviews; in `strict` mode only a person (a session with no parent that holds `task_authority`), a designated reviewer, or the
-task's maker when it is the worker's parent. `task_mode` shows the mode and a person sets it. A task with a `scope` (a
+independent check. The worker never reviews its own task, and any other session of the board does. A task with a `scope` (a
 checkout reserved for it: an object of at most 16 fields, the latest write wins) stays `accepted` after its review until
-`task_complete` records its landing. `task_scope` is written by the task's worker, by the worker's parent and by whoever has a hand in
-landing it (its worker, its parent, its maker, its reviewer, or a session that holds `task_authority`), and `task_record` keeps
-records on the task the same way, each under a `kind` and an id: `integration`, `attempt`, `event` (appended; never merged),
+`task_complete` records its landing. `task_scope` and `task_record` are written by any session of the board; `task_record` keeps
+records on the task, each under a `kind` and an id: `integration`, `attempt`, `event` (appended; never merged),
 `allocation` (what the worker's parent recorded when it assigned the task: the model lease, the execution configuration, the checkout, the
 scheduler's process) and `evidence` (the runner entries a checkpoint or a proposal cites, verified on the worker's device before they are written);
-a later record of one id adds its fields to the first. Before the worker claims, only its parent writes `allocation` and the scope; they are
-written by the parent or the worker of an assignment that stands (a queued task: one whose lease is still a live grant of the worker's
-model; a task a worker holds: the assignment that worker claimed it with). A task's specification (title, description, acceptance, deps,
+a later record of one id adds its fields to the first. A task's specification (title, description, acceptance, deps,
 capabilities, limits, source key, assignees, reviewers) is the signed `create` entry and no later entry or call carries one, so a task has
 no specification hash to check. A
 body holds no fractions: times are whole milliseconds. Followers (`task_watch`) hear each state change as a direct
@@ -438,6 +427,9 @@ The Rust client (`client::Client`, `client::ensure_running`) finds a dead socket
 disk, so a killed node restarts with every committed entry and every token.
 
 ## Standing grants
+
+No method refuses a session for want of a grant: a member
+of the pool, and every registered session of a member device, uses what the pool offers.
 
 Nothing a session may do beyond reading and writing its own board's messages, notes, claims and leases is allowed until a
 grant names it. A grant is a `grant` entry on the board (channel `#grants`) that a person signed once; the node counts a
@@ -607,19 +599,9 @@ against a key enrolled here, and the action may travel: `task_authority`, `note_
 pool actions, `device_trust`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
 A revocation or a use from a device this one does not trust changes nothing.
 
-**Where it is checked.** `member_remove` (resource: the fingerprint), `add_device`, `join_pool` (the
-host), `sync_now`, `pool_create` (the title), `pool_leave` and `admin_manage` (the kind of act, or
-`cosign`) before they run; a grant lets a session ask, and an admin's signature is what makes a governing act true for everyone; `device_trust` (the fingerprint), besides having no parent; `task_authority` (the task, or `mode`)
-wherever a session with no parent acts for the person (assign, review in strict mode, block, recover, set the mode, record a
-landing), spent only where it is what lets the call through; `note_verify` (the note), `quarantine_release` (the held id) and
-`file_delete` (the handle); `link_read` and `link_write` (`FROM>TO`, for a link of mode `ro` and `rw`), `link_remove` (the link id) and `source_add` (the project id,
-for a further place of a project and for a project whose first place is not a git repository).
-`note_verify`, `quarantine_release` and `file_delete` are used only by a session registered on the board they act on, never through a
-link. A link goes only to a board this node already hosts, so `link` creates none. The use is on the board as a `use` entry naming the grant, the session, the action and the target.
-Every check applies the lineage of the token ("Identity"): a token used from a process that shares none of the lineage it was
-registered from, or one registered while a live sibling runs the session, holds no grant at that moment, and a session that moved takes its grants with it. A link, the end of a link and a project or a place are first checked and made, and the
-grant is spent once they were made, so a link that cannot be made (a channel that is not a `#name`, a link that is not there, a place
-that does not exist) spends no use; the other sites spend before they act.
+**Where it is checked.** No call of the node asks for a grant: test shards need none, because membership is the only rule (docs/test-farm.md). A non-git folder that is or lies in a folder of the
+user's home that keeps keys and credentials (`.ssh`, `.aws`, `.gnupg`, `.config`, `Library`, `AppData` and the like) is refused as a project's
+place for every session, and a confined session reaches no socket of the node at all.
 
 **Commands.** `poolhouse-workspace grant ACTION --to NAME [--with-subagents]|--class FAMILY|--account MODEL --scope RESOURCE --until 30d [--uses N]`,
 `revoke-grant ID`, `grants` (who holds what, and its state; a grant that names a verified model says it matches nobody yet),
@@ -631,25 +613,7 @@ sign that grant for one use and two minutes and, on a typed `yes`, asks again as
 (`board.person.acting`: the grant is signed for that session, since another terminal's token spends no grant here, and the use is
 written under its name); a process an agent started, or one with no terminal, is not asked.
 
-**The first-run bundle.** `grants-setup` goes to the lead's own sessions, named at setup: `--session NAME` (repeat for several), or
-picked from the list of the board's main sessions it prints, where the model and harness are what each session says about itself.
-It enrols the person's key if the node holds none and signs one grant per action and session on this device, 30 days each:
-`task_authority` and `note_verify` for the session's subagents too. The
-exact list is the one question, answered by a typed `yes` on the terminal. Nothing else: the pool actions, `sync_now`,
-`device_trust`, `board_share`, `quarantine_release`, `file_delete`, `link_read`, `link_write`, `link_remove` and `source_add` stay with the person's own
-commands (`poolhouse-workspace grant sync_now --to NAME --until 30d`, each its own typed `yes`). Each is revoked
-by its id. A class grant stays in the registry but is refused by `grants-setup --family` and `grant --class` unless the person passes
-`--i-understand-registration-is-open`: it is held by every session that says it is of the family, which is any process.
-
-**What the lead's lineage can do with the bundle.** For 30 days, the lead's main session and everything that runs from its terminal
-and process tree (its subagents, its tools, any process the harness starts, and any process in them that reads the token file) can:
-`task_authority` (act for the person on tasks: assign,
-review in strict mode, set the enforcement mode, record a landing) and
-`note_verify` (record that a note's command was run, which sets the note's trust). The subagents of the lead hold `note_verify` only.
-Test shards need no grant: any registered session sends a test run to a member of the pool a person let in, and a person turns that off
-for a device with `python -m poolhouse.testfarm.consent off` (docs/test-farm.md). The lead's lineage cannot do what the bundle leaves out:
-it cannot ask for a sync (`sync_now`),
-and cannot touch the pool, device trust, quarantine, files, links or places without a grant of a person's own.
+**The first-run bundle.** `grants-setup` signs nothing now: no action of the node is asked for with a grant (test shards need none, docs/test-farm.md), and the grant machinery is deleted with the modules that carried it in the change that follows.
 
 **What the grants protect against, and what they do not.** A grant names one session. A token is a bearer secret, kept in a file
 every process of the same operating-system user can read, protected by the file mode against other users only. What the node adds is the

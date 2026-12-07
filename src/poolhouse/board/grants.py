@@ -289,26 +289,22 @@ def log(session: Session, limit: int = 50) -> list[dict[str, Any]]:
     return list(session.call("grant_log", limit=limit)["log"])
 
 
-DEFAULT_ACTIONS = ("task_authority", "note_verify")
-DESCRIPTIONS = {
-    "task_authority": "act for the person on tasks: assign, review in strict mode, set the enforcement mode, record a landing",
-    "note_verify": "record that the command of a note was run and what it printed (subagents included)",
-}
+DEFAULT_ACTIONS: tuple[str, ...] = ()
+DESCRIPTIONS: dict[str, str] = {}
 
 
 def default_bundle(who: Sequence[dict[str, Any]], device: str, days: int = 30) -> list[tuple[Want, str]]:
     """The grants a person approves once at setup, each with a line saying what it lets the lead do.
 
     ``who`` names the lead's main sessions: `{"kind": "session", "name": ...}` for one session, or a class. Each grant lasts
-    ``days`` days on ``device`` and is revoked by its own id. `note_verify` also reaches the subagents of the sessions named.
+    ``days`` days on ``device`` and is revoked by its own id.
     """
     if not 1 <= days <= MOST_DAYS:
         raise ValueError(f"days is from 1 to {MOST_DAYS}")
     out = []
     for action in DEFAULT_ACTIONS:
         for to in who:
-            widened = {**to, "subagents": True} if to["kind"] == "session" else {**to, "main": False}
-            out.append((Want(action, widened if action == "note_verify" else to, "*", device, days * SPANS["d"]), DESCRIPTIONS[action]))
+            out.append((Want(action, to, "*", device, days * SPANS["d"]), DESCRIPTIONS[action]))
     return out
 
 

@@ -16,7 +16,7 @@ import termios
 import pytest
 from node_kit import SRC, STRIPPED
 
-from poolhouse.board import credentials, grants as board_grants, session as board_session
+from poolhouse.board import credentials, session as board_session
 from poolhouse.board.client import Denied
 
 pytest_plugins = ["node_kit"]
@@ -75,41 +75,6 @@ def test_another_terminal_registers_a_registered_main_session_and_the_first_keep
     assert board_session.Session(node.client, node.board, apart["token"], apart["name"]).whoami().name == node.lead.name
     stranger = registered_by_a_child(node, "someone-else", own_session=True)
     assert stranger["name"] != node.lead.name and "token" in stranger, "a session nobody registered yet registers from anywhere"
-
-
-SPEND = (
-    "import json, sys\n"
-    "from pathlib import Path\n"
-    "from poolhouse.board import credentials, session\n"
-    "from poolhouse.board.client import Client, Denied\n"
-    "state, board, name = Path(sys.argv[1]), sys.argv[2], sys.argv[3]\n"
-    "held = session.Session(Client(state), board, credentials.load(state, board, name), name)\n"
-    "out = {'whoami': held.whoami().name}\n"
-    "try:\n"
-    "    held.call('task_mode', mode='open')\n"
-    "    out['spent'] = True\n"
-    "except Denied as err:\n"
-    "    out['refused'] = str(err)\n"
-    "    out['hint'] = err.grant\n"
-    "print(json.dumps(out))\n"
-)
-
-
-def test_a_token_read_from_its_file_in_another_live_terminal_reads_and_spends_no_grant(lead):
-    node = lead
-    node.allow(node.lead, "task_authority")
-    args = (str(node.state), node.board, node.lead.name)
-    here = json.loads(child_output(SPEND, *args, node=node, own_terminal=False))
-    assert here == {"whoami": node.lead.name, "spent": True}, "the terminal that registered the session spends its grant"
-    apart = json.loads(child_output(SPEND, *args, node=node, own_terminal=True))
-    assert apart["whoami"] == node.lead.name, "a process of another terminal that read the file is the session for reading"
-    assert "spent" not in apart and apart["hint"] is None, apart
-    said = apart["refused"]
-    assert "still running" in said and node.lead.name in said, said
-    for word in ("rebind", "phone", "typed", "new session"):
-        assert word not in said, (word, said)
-    uses = [e for e in board_grants.log(node.session(node.lead)) if e["op"] == "use"]
-    assert len(uses) == 1, "only the use from the registering terminal was written"
 
 
 def test_a_client_registers_a_main_session_without_a_token_and_a_subagent_with_its_parents(lead, monkeypatch):

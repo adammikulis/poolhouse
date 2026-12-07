@@ -3453,7 +3453,6 @@
         "task_review",
         "task_block",
         "task_ready",
-        "task_mode",
         "task_scope",
         "task_record",
         "task_complete",
@@ -4608,7 +4607,6 @@
               "lease_id",
               "model",
               "owner",
-              "person_assigned",
               "seq",
               "task",
               "worker"
@@ -5557,187 +5555,6 @@
           ]
         },
         {
-          "method": "task_mode",
-          "registry_ref": "file0029",
-          "source": [
-            "file0029",
-            49,
-            "params_for"
-          ],
-          "current_request": {
-            "allowed_params": [
-              "mode"
-            ],
-            "envelope_profile": "node_json_v1",
-            "requiredness_types": "unresolved beyond handler validation"
-          },
-          "current_result": {
-            "profile": "node_json_v1",
-            "json_keys_seen_in_dispatch_or_helpers": [
-              "body",
-              "detail",
-              "event",
-              "from",
-              "id",
-              "mode",
-              "seq",
-              "set_by",
-              "subject",
-              "to",
-              "type"
-            ],
-            "observed_error_variants": [
-              "Invalid"
-            ],
-            "method_payload_shape": "unresolved"
-          },
-          "authorization": {
-            "profile": "node_local_socket_and_handler",
-            "evidence": [],
-            "observed_local_calls": [
-              [
-                "crate::grants::check",
-                "exercised"
-              ],
-              [
-                "crate::grants::refused_for",
-                "host_step"
-              ],
-              [
-                "crate::grants::refused_for",
-                "mode"
-              ],
-              [
-                "crate::grants::refused_for",
-                "review"
-              ],
-              [
-                "node.access",
-                "member"
-              ],
-              [
-                "node.can_receive",
-                "tell"
-              ],
-              [
-                "parent_of",
-                "landing_hand"
-              ],
-              [
-                "parent_of",
-                "sponsors"
-              ],
-              [
-                "qualifies",
-                "review"
-              ]
-            ],
-            "precision": {
-              "note_ref": "note012"
-            }
-          },
-          "callers": [
-            "call0107",
-            "call0108"
-          ],
-          "cancellation": {
-            "unresolved": "no universal cancellation inferred"
-          },
-          "subscription": {
-            "unresolved": {
-              "note_ref": "note011"
-            }
-          },
-          "proposed_operation": "node.task.mode",
-          "implementation_evidence": [
-            [
-              "file0028",
-              86,
-              "announce"
-            ],
-            [
-              "file0028",
-              558,
-              "call"
-            ],
-            [
-              "file0028",
-              50,
-              "exercised"
-            ],
-            [
-              "file0028",
-              529,
-              "host_step"
-            ],
-            [
-              "file0028",
-              488,
-              "landing_hand"
-            ],
-            [
-              "file0028",
-              30,
-              "member"
-            ],
-            [
-              "file0028",
-              468,
-              "mode"
-            ],
-            [
-              "file0028",
-              39,
-              "parent_of"
-            ],
-            [
-              "file0028",
-              376,
-              "review"
-            ],
-            [
-              "file0028",
-              175,
-              "shown"
-            ],
-            [
-              "file0028",
-              516,
-              "sponsors"
-            ],
-            [
-              "file0028",
-              499,
-              "standing"
-            ],
-            [
-              "file0028",
-              63,
-              "step"
-            ],
-            [
-              "file0028",
-              70,
-              "tell"
-            ],
-            [
-              "file0028",
-              81,
-              "watchers"
-            ],
-            [
-              "file0028",
-              55,
-              "write"
-            ]
-          ],
-          "dispatch_arm": [
-            "file0028",
-            597,
-            "call:task_mode"
-          ]
-        },
-        {
           "method": "task_scope",
           "registry_ref": "file0029",
           "source": [
@@ -5777,7 +5594,6 @@
               "model_source",
               "overview",
               "owner",
-              "person_assigned",
               "runtime",
               "runtime_source",
               "seq",
@@ -6121,7 +5937,6 @@
               "model_source",
               "overview",
               "owner",
-              "person_assigned",
               "runtime",
               "runtime_source",
               "seq",
@@ -6463,7 +6278,6 @@
               "model_source",
               "overview",
               "owner",
-              "person_assigned",
               "runtime",
               "runtime_source",
               "seq",

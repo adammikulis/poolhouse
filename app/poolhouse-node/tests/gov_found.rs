@@ -29,23 +29,6 @@ fn a_charter_with_no_key_above_weak_founds_nothing_because_nobody_could_admit_a_
 }
 
 #[test]
-fn pool_found_asks_for_the_grant_by_the_name_of_the_pool_it_founds() {
-    let a = device();
-    enrol_phone_key(&a, ANN);
-    let (name, token) = a.session("demo", "scoped");
-    let mut call = |m: &str, b: &str, t: &str, p: Value| a.call(m, b, t, p);
-    enrolled(a.dir.path(), &mut call, &token);
-    let reply = grantor().issue(&mut call, "demo", &token, gid_of(&name, "pool_create").as_str(), &Spec::session(&name, "pool_create").on("other"));
-    assert_eq!(reply["ok"], true, "{reply}");
-    let denied = a.call("pool_found", "", &token, json!({"act": founding(&a, &[phone_admin(ANN, "ann")])}));
-    assert_eq!(denied["ok"], false, "a grant for another pool's name does not found this one: {denied}");
-    let reply = grantor().issue(&mut call, "demo", &token, gid_of(&format!("{name} again"), "pool_create").as_str(), &Spec::session(&name, "pool_create").on("home"));
-    assert_eq!(reply["ok"], true, "{reply}");
-    let founded = a.call("pool_found", "", &token, json!({"act": founding(&a, &[phone_admin(ANN, "ann")])}));
-    assert_eq!(founded["ok"], true, "{founded}");
-}
-
-#[test]
 fn a_join_whose_history_does_not_fit_the_frame_is_refused_whole_and_says_so() {
     let (_d, mut g) = pool(&[phone_admin(1, "ann")], Policy::Secure);
     for n in 0..4u64 {

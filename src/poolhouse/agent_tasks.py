@@ -501,9 +501,9 @@ def _runners(graders: list[str], agents: list) -> str:
 
 
 def _main(name: str, agents: list) -> bool:
-    """Whether ``name`` is a live main session of the board that runs on a known model outside the card model's family: any such lead may judge a
+    """Whether ``name`` is a live main session of the board that runs on a known model outside the job model's family: any such lead may judge a
     card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session never judges a card."""
-    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, cards_run.CARD_MODEL)
+    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, cards_keep.JOB_MODEL)
                for each in agents)
 
 

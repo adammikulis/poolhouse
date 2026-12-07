@@ -4,7 +4,7 @@
 
 The agents' task commands run on the node (`docs/node.md`, "The task board"): `task-create`, `tasks`, `task`,
 `task-subscribe`, `task-unsubscribe`, `task-assign`, `task-claim`, `task-heartbeat`, `task-checkpoint`, `task-submit`,
-`task-review`, `task-credit` and `enforcement`, the `workspace_task*` MCP tools and `ph.board.tasks`/`add_task`/
+`task-review` and `task-credit`, the `workspace_task*` MCP tools and `ph.board.tasks`/`add_task`/
 `review_task`. A task belongs to the board it is made on, which is its project; a task of another device counts only
 for a device on the landing list.
 
@@ -12,9 +12,7 @@ A parent gives a worker a task with `task-assign ID WORKER LEASE`, where LEASE i
 (`lease_list`); the answer's `allocation_id` is what the worker claims. The claim holds a two-minute `task` lease of
 the node that `task-heartbeat` renews; a lease that is not renewed is recovered by an independent session (`recover`),
 which spends one retry. A submission is stamped with the model of the lease and the worker's registration, and its
-review names the exact proposal. In `open` mode any other session reviews; in `strict` mode a person (a session with no
-parent that holds the grant `task_authority`), a designated reviewer, or the creator who is the worker's parent.
-`enforcement` shows or changes the mode of the board. A task with a reserved scope stays `accepted` until its landing is
+review names the exact proposal. Any other session reviews. A task with a reserved scope stays `accepted` until its landing is
 recorded with `task_complete`; the credit of an independent review is recorded in the encrypted work ledger under the
 board's id.
 
@@ -51,16 +49,8 @@ then do they become completed. Reviewers
 are sessions of the task's board and never review their own work. Rejected work and
 infrastructure blockage are separate outcomes.
 
-Each board runs in one of two enforcement modes. In `open` mode, the default, any other session of the board
-reviews a task, and a worker needs only an assignment that names it and the model lease it holds. In `strict` mode
-a reviewer must be a person (a session with no parent that holds the grant `task_authority`), a designated reviewer,
-or the creator of the task when it is the worker's parent. `poolhouse-workspace enforcement` shows the mode (`show`,
-readable by any session) and a session with no parent that holds `task_authority` changes it (a lead the person gave
-that grant with `grants-setup`): `check` lists the tasks that strict mode would strand, `promote` switches to strict
-and `demote` to open in one step, and `set open|strict` does the same by name. A subagent cannot change it, and
-`authority preset dev|prod` sets it together with the delegable gates. The mode is an `enforce` entry of the board's
-tasks, so every change is kept with the session that made it, the time and the new mode. A change applies to new
-assignments and reviews; leases, submitted work and accepted reviews continue under the rules they started with.
+Any other session of the board reviews a task, and a worker needs only an assignment that names it and the model lease it holds. A
+worker never reviews its own task. There is no stricter mode to switch to: a pool member's session uses every task feature.
 
 Expired working leases require **Recover expired lease**. Blocked work requires
 **Authorize resume**, with a reason describing the changed condition. These actions preserve

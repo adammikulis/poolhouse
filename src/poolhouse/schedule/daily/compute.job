@@ -1,0 +1,3 @@
+# Poolhouse checks every day that the owner's local compute works on this repository's code (docs/agent-policy.md, section 6): a job of the card
+# runner ended in the last 24 hours or none was due. It fails, with why, when cards are ready and none ran, the runner is held, or no card is written.
+check local-compute-used

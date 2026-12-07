@@ -170,16 +170,16 @@ automatically and at once: nothing prompts, asks a phone or waits.
   passes, and each pass is audited with who ran it. A helper or child identity never flips the registry. Narrowing a gate is
   open to everyone; loosening one (`person` to `delegated`) is refused to an agent with the reason and runs directly for a
   process with no agent marker. Each flip is audited (who, gates, from, to).
-- Default preset `dev`: every delegable gate delegated, enforcement `open`. `prod` leaves workspace setup, model
-  recording and local agent verbs delegated, makes every other gate `person`, enforcement `strict`. The `runtime.deploy` gate covers
+- Default preset `dev`: every delegable gate delegated. `prod` leaves workspace setup, model
+  recording and local agent verbs delegated, makes every other gate `person`. The `runtime.deploy` gate covers
   `poolhouse runtime pin` and `unpin` and, with `runtime.deploy-unmerged`, `ensure --allow-unmerged`; it does not stand in front of
   `ensure` of a published tip, `restart-host` or the first source repository, so a held gate does not stop an agent from those
   (docs/runtime-deploy-attack.md); a `rollback` from an agent-started process needs a live lead session the node authenticates.
   `POOLHOUSE_AUTHORITY_FLOOR=person` reads every gate as `person`; it only tightens, and the test suite sets it.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
-  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, and the grants that end another device's place in
-  the pool, change who governs it, widen which devices it counts or release what a scan failed (`person_key.AGENT_REFUSED`).
+  (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, what ends another device's place in the pool,
+  changes who governs it, widens which devices it counts or changes which devices get this computer's boards (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these too.
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
   privileged step left, the macOS administrator password for the wired memory limit, is the operating system's own prompt.
@@ -940,6 +940,16 @@ Owner's standing choices; do not ask again.
   (`docs/serving.md`).
 
 Detail for each, with the reasons: docs/agent-rules.md, "Models".
+
+### Local compute works on this repository
+
+Owner's standing order (2026-12-06): "we should be using my local compute constantly to improve our code". It is carried out by code, not by anyone remembering it.
+
+- The owner's local compute, the job model (`poolhouse.cards_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/cards`, run by `poolhouse-agent cards run`, whose runner survives the end of every session and a reboot.
+- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes cards from HANDOFF.md before the queue runs low, and releases it.
+- A local job ends on a branch for a lead's review. A lead never lands local work unreviewed.
+- A lead keeps the model loaded and fed, and reports its state (loaded, working, held, or why not) without being asked. The owner is never the one to ask whether the model is up.
+- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when cards are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no card has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
 
 ### Driving a browser
 

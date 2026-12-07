@@ -62,11 +62,21 @@ def test_a_file_reference_downloads_into_the_hub_cache_and_is_found_afterwards(
 def test_progress_reports_bytes_files_and_a_final_done(server, tmp_path):
     seen: list[pulling.Progress] = []
     hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path, seen.append)
-    assert seen[-1].phase == "done" and seen[-1].done_bytes == seen[-1].total_bytes == 5 * MIB
+    assert seen[-1].phase == "done" and seen[-1].done_bytes == seen[-1].total_bytes == 6 * MIB   # the build and its vision projector
     assert {p.phase for p in seen} >= {"downloading", "verifying", "done"}
     done = [p.done_bytes for p in seen]
     assert done == sorted(done) and seen[0].fraction <= 1.0
-    assert seen[-1].fraction == 1.0 and seen[-1].file == "thing-Q8_0.gguf"
+    assert seen[-1].fraction == 1.0 and seen[-1].file == "mmproj-thing-F16.gguf"
+    assert {p.total_bytes for p in seen} == {6 * MIB} and [p.phase for p in seen].count("done") == 1
+
+
+def test_a_projector_that_cannot_be_had_leaves_the_model_pulled_and_reported_done(server, tmp_path):
+    server.corrupt.add("maker/thing-GGUF/mmproj-thing-F16.gguf")
+    seen: list[pulling.Progress] = []
+    got = hub.pull("hf:maker/thing-GGUF/thing-Q8_0.gguf", tmp_path, seen.append)
+    assert got.stat().st_size == 5 * MIB and not (tmp_path / "mmproj-thing-F16.gguf").exists()
+    assert seen[-1].phase == "done" and seen[-1].done_bytes == seen[-1].total_bytes == 5 * MIB
+    assert seen[-1].file == "thing-Q8_0.gguf" and seen[-1].files_total == 1
 
 
 def test_every_shard_of_a_build_comes_down(server, tmp_path):

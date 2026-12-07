@@ -1,6 +1,6 @@
 """The card runner: held until a lead releases it, a card only on an unused served model, one at a time, its work kept to the card and its check run
 again by the runner, and a lead's grade deciding what happens to it; with no lead live, it goes on under its own session, asks the broker for the
-card model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
+job model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
 computer says of its servers, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from poolhouse import (
     agent_task_record,
     agent_task_store as store,
     cards,
+    cards_keep,
     cards_ledger,
     cards_run,
-    harnessing,
     jobs,
 )
 from poolhouse.board import session as sessions
@@ -35,7 +35,7 @@ from poolhouse.serve import broker_wire, holding
 from poolhouse.serve.broker import Broker
 from poolhouse.workspace import screen
 
-MODEL = f"{harnessing.PREFERRED_MODEL}.gguf"
+MODEL = f"{cards_keep.JOB_SERVE['model']}.gguf"
 HOLDER = 4321
 """The pid of the runner's own hold's holder, by which the broker's queue names its ask."""
 
@@ -100,7 +100,7 @@ class Computer:
         """What `holding.up` leaves for a hold that queues: its own id of 8 hexadecimal digits, the holder's pid, no broker lease yet."""
         self.served.append(self.now)
         self.hold = holding.Hold(id=os.urandom(4).hex(), shape="shape", model=MODEL, context=262_144, parallel=1, status="queued", pid=HOLDER)
-        return "asked the broker for the card model: queued"
+        return "asked the broker for the job model: queued"
 
     def unserve(self) -> str:
         hold, self.hold = self.hold, None
@@ -117,7 +117,7 @@ class Computer:
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
             family=lambda pid: {pid, *self.below}, recheck=self.recheck,
             session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
-            serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, remember=lambda _entry: None, land=lambda _root: [],
+            serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, land=lambda _root: [],
             tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
 
 
@@ -495,12 +495,12 @@ def no_server(computer: Computer) -> None:
     computer.status = lambda: {"claims": computer.claims, "claim_waiters": [], "queue": computer.queue, "requests": {}, "servers": []}
 
 
-def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_at_once_and_gives_it_to_anyone_else_who_asks(root):
+def test_with_no_server_up_the_runner_asks_the_broker_for_the_job_model_at_once_and_gives_it_to_anyone_else_who_asks(root):
     release(root)
     computer = Computer()
     no_server(computer)
     host = computer.host(idle_s=600)
-    assert cards_run.step(root, host) == ("serving", "asked the broker for the card model: queued"), "no wait for an unused device"
+    assert cards_run.step(root, host) == ("serving", "asked the broker for the job model: queued"), "no wait for an unused device"
     computer.queue = [asked(HOLDER)]
     for _look in range(3):
         kind, text = cards_run.step(root, host)
@@ -509,7 +509,7 @@ def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_at_once
     computer.queue.append(asked(77))
     kind, text = cards_run.step(root, host)
     assert kind == "serving" and computer.given_back == [computer.given_back[0]] and len(computer.given_back[0]) == 8, "the hold's own id"
-    assert "waited for by" in text and computer.asked == [], "the card model asked for by another is someone's; no card started"
+    assert "waited for by" in text and computer.asked == [], "the job model asked for by another is someone's; no card started"
 
 
 def test_its_own_server_loading_and_coming_up_starts_the_card_at_once(root):
@@ -691,6 +691,7 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
     ended("run-1")
     kind, _text = cards_run.watch(root, computer.host())
     assert kind == "settled" and states(root)["junk-card"] == "review" and cards_run.watch(root, computer.host()) is None
+    assert cards_ledger.read(root)["ran"] == {"at": computer.host().clock(), "card": "junk-card", "state": "review"}, "the check of local compute reads it"
 
 
 def test_a_card_added_or_changed_since_the_release_waits_for_the_next_one(root):

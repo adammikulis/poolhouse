@@ -31,7 +31,9 @@ impl Proc {
             .stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap();
         let mut p = Proc { child, dir, token: String::new() };
         eventually("the node to answer", 15, || Client::connect(&p.state()).is_ok());
-        let made = p.call("register", "demo", "", json!({"model": "claude-sonnet-5-5", "harness": "claude-code", "session": session}));
+        // The rig's session is the person's: which devices get the boards and who governs a pool are what only a person does.
+        let proof = kit::proof_in(&p.state());
+        let made = p.call("register_person", "demo", "", json!({"session": session, "proof": proof}));
         p.token = made["token"].as_str().unwrap().into();
         kit::grants::allow_process(&p.state(), "demo", &p.token, made["name"].as_str().unwrap(), &[]);
         p

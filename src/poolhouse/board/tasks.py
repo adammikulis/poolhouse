@@ -106,14 +106,6 @@ class Tasks:
         """Put a blocked task back in the queue once what blocked it is dealt with."""
         return dict(self._call("task_ready", task=ident, reason=taskspec.text(reason, "resume reason", 2000), expired=False))
 
-    def mode(self) -> dict[str, Any]:
-        """The enforcement mode of the board: `open` or `strict`."""
-        return dict(self.session.call("task_mode"))
-
-    def set_mode(self, mode: str) -> dict[str, Any]:
-        """Change the mode; a person, or a session with no parent holding the grant."""
-        return dict(self.session.call("task_mode", mode=mode))
-
     def scope(self, ident: str, scope: dict[str, Any]) -> dict[str, Any]:
         """Record the checkout reserved for the task, whose landing then completes it."""
         return dict(self._call("task_scope", task=ident, scope=scope))

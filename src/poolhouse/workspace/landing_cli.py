@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from poolhouse import runtime_git
+from poolhouse.board import person
 from poolhouse.command import flag
 from poolhouse.workspace import landing
 
@@ -80,5 +81,5 @@ TABLE = [
                     "or a lead with the grant), or stop counting them with --revoke",
      [flag("device", help="the device's fingerprint, from `poolhouse-pool members --json`"),
       flag("--revoke", action="store_true", help="stop counting this device's entries")],
-     lambda a, s: landing.trust(s, a.device, not a.revoke)),
+     lambda a, s: landing.trust(person.on(s.client, s.board), a.device, not a.revoke)),
 ]

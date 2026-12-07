@@ -395,8 +395,7 @@ durable sender-visible read receipt.
 ## Authority
 
 `poolhouse-workspace authority show` lists the delegable gates, `authority set person|delegated ALL|GROUP|GATE
-[GATE ...] [--project KEY]` changes some, and `authority preset dev|prod` changes all of them and the board's task
-enforcement mode together (see AGENTS.md, "System settings and the authority registry"). A lead agent or a person
+[GATE ...] [--project KEY]` changes some, and `authority preset dev|prod` changes all of them (see AGENTS.md, "System settings and the authority registry"). A lead agent or a person
 tightens (a gate to `person`); a subagent is refused. Loosening (a gate from `person` to `delegated`, including
 `preset dev` over a stricter registry) is refused to an agent at once with the reason, and runs directly for a process with no agent marker, with the list of what it names, in
 plain words, what a lead agent may then do without asking, and any agent-marked process is refused. Each flip is audited in `authority-audit.jsonl` under the state root, which also records

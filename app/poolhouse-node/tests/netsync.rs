@@ -91,8 +91,6 @@ fn the_device_that_serves_a_board_decides_with_whom_it_is_shared() {
     let theirs = guest.session("demo", "visitor").1;
     a.say("demo", &at, "shared by choice");
     let share = |token: &str, device: &Dev, board: &str, shared: bool| a.call("board_share", "", token, json!({"device": device.fp(), "board": board, "shared": shared}));
-    assert_eq!(share(&at, &guest, "demo", true)["error"]["code"], "denied", "a session without the grant shares nothing");
-    kit::govnode::grant(&a, "demo", &a.token, &["board_share"]);
     assert_eq!(share(&a.token, &guest, "demo", true)["ok"], true);
     assert_eq!(listed(&guest, &a), (json!(["demo"]), json!(["demo"])), "the one board shared, and no other");
     sync(&guest, &a);

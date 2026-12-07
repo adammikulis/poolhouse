@@ -1,0 +1,54 @@
+# The command names a person or a launcher types. `current`: each is a console script of `[project.scripts]` (`poolhouse-<word>`, or
+# `poolhouse` itself) or an umbrella subcommand of the `ROUTED` table in `poolhouse.cli.registry` (written `poolhouse <word>`); every
+# console script is listed, so a command is declared here when it is added. `retired`: names that no longer exist and must not
+# resolve. `retiring`: names that still resolve and go in the named step of docs/design-job-rename.md. tests/test_command_names.py
+# holds the file and the tree equal.
+
+current = [
+  "poolhouse",
+  "poolhouse-traind",
+  "poolhouse-pool",
+  "poolhouse-serve",
+  "poolhouse-models",
+  "poolhouse-setup",
+  "poolhouse-doctor",
+  "poolhouse-mcp",
+  "poolhouse-workspace",
+  "poolhouse-claude",
+  "poolhouse-codex",
+  "poolhouse-opencode",
+  "poolhouse-agent",
+  "poolhouse-chat",
+  "poolhouse-security",
+  "poolhouse-memory",
+  "poolhouse-reputation",
+  "poolhouse-log",
+  "poolhouse-decide",
+  "poolhouse-speech",
+  "poolhouse-store",
+  "poolhouse-graph",
+  "poolhouse-jobs",
+  "poolhouse-audit",
+  "poolhouse runtime",
+  "poolhouse help",
+  "poolhouse open",
+  "poolhouse local-network",
+  "poolhouse device",
+  "poolhouse device-setup",
+  "poolhouse credentials",
+  "poolhouse features",
+  "poolhouse test",
+  "poolhouse test-devices",
+]
+
+retired = ["poolhouse-delegate", "poolhouse-cluster"]
+
+[[retiring]]
+name = "poolhouse-agent"
+becomes = "poolhouse job"
+step = "J3"
+
+[[retiring]]
+name = "poolhouse-jobs"
+becomes = "poolhouse job"
+step = "J3"
