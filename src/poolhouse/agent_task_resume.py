@@ -34,6 +34,7 @@ from poolhouse import (
     agent_task_testrun,
     claude,
     client,
+    opencode,
 )
 from poolhouse.errors import Denied
 from poolhouse.log import say as log
@@ -95,7 +96,9 @@ class Circles:
     """Whether a run's tool calls go round: `take` is given the part of each call that has ended, and ``why`` says so once one call has come back,
     told the same each time (a command's timings aside), `REPEATS` times in a stretch in which nothing new was asked or told. A call or a result not
     seen before ends the stretch, and calls that each come back once or twice, as files read again after a compaction, are no circle: a run that
-    learns or changes anything is never ended by this, however many steps it takes."""
+    learns or changes anything is never ended by this, however many steps it takes. What the plugin adds to a result it has already shown
+    (`opencode.REPEAT_NOTE`) is no part of the result: it differs by its count in each repeat, which once hid a review that made the same
+    lookups 148 times from this rule until the lead stopped it."""
 
     def __init__(self) -> None:
         self.why = ""
@@ -108,6 +111,7 @@ class Circles:
         if isinstance(asked, dict):   # a shell call's own description of itself differs where the call does not
             asked = {key: value for key, value in asked.items() if key != "description"}
         told = [state.get(key) for key in ("status", "output", "error")]
+        told = [opencode.REPEAT_SEEN.sub("", each) if isinstance(each, str) else each for each in told]   # the plugin's note is no part of a result
         if part.get("tool") in ("shell", "bash") and isinstance(asked, dict) and \
                 agent_task_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
             return   # a look at a test job that has not ended tells nothing new until it ends: no circle, and no end of a stretch
