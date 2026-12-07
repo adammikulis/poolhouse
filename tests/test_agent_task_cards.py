@@ -260,12 +260,15 @@ def test_a_check_that_looks_at_its_own_output_runs_and_is_kept_in_the_log(worked
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the check is a POSIX shell line")
 def test_a_check_is_ended_for_silence_and_never_for_its_length(worked, monkeypatch):
-    """The check of a card waits on a test run as an agent's shell does: no length of time ends one that works, a silent one is ended."""
+    """A check waits on a test run as an agent's shell does: no length of time ends one that works, a silent one is ended."""
     root, found, done, log = worked
     monkeypatch.setattr(cards_check, "SHELL_DEFAULT_S", 2.0)
     busy = "python3 -c 'import time; t = time.process_time()\nwhile time.process_time() - t < 4: pass' && test ! -e junk.txt"
-    assert cards_check.rerun(root, dataclasses.replace(found, check=busy), done, "run-1", log) == ""
-    told = cards_check.rerun(root, dataclasses.replace(found, check="sleep 60"), done, "run-1", log)
+    def rerun(check):
+        return cards_check.rerun(root, dataclasses.replace(found, check=check), done, "run-1", log)
+
+    assert rerun(busy) == ""
+    told = rerun("sleep 60")
     assert "its check was silent for 2s" in told, told
 
 

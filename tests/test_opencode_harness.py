@@ -334,9 +334,13 @@ def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path)
     assert json.loads(made.env[opencode.INLINE])["compaction"] == {"background": False}
 
 
+SHELL_PROGRAM = "poolhouse.agent_task_shell"
+"""The program the plugin runs every shell command under."""
+
+
 def test_a_shell_command_the_plugin_bounds_is_ended_for_silence_with_its_children_and_never_stays_in_the_background(tmp_path):
     from poolhouse import runtime
-    shell = {"argv": runtime.module_argv("poolhouse.agent_task_shell", tmp_path), "program": "/bin/sh", "default": 2, "most": 3}
+    shell = {"argv": runtime.module_argv(SHELL_PROGRAM, tmp_path), "program": "/bin/sh", "default": 2, "most": 3}
     (tmp_path / "bounded.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """
 const {hooks} = await load("./bounded.mjs");
@@ -369,14 +373,14 @@ console.log(JSON.stringify({json.dumps(timeouts)}.map(call)));
 
 def test_a_commands_timeout_is_milliseconds_and_never_gives_it_less_than_the_default(tmp_path):
     """A model that writes `timeout: 300` means seconds; read as the milliseconds OpenCode's own tool takes it is 0.3 s, which ended its test runs."""
-    shell = {"argv": ["/x/agent_task_shell"], "program": "/bin/sh", "default": 180, "most": 600}
+    shell = {"argv": ["/x/shell-program"], "program": "/bin/sh", "default": 180, "most": 600}
     given = [None, 0, -5, "soon", 120, 300, 600, 1000, 120_000, 179_999, 181_000, 300_000, 900_000]
     assert _limits(tmp_path, given, shell) == [180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 181, 300, 600]
 
 
 def test_a_command_that_sleeps_and_prints_is_not_ended_by_a_tiny_timeout_a_silent_one_is(tmp_path):
     from poolhouse import runtime
-    shell = {"argv": runtime.module_argv("poolhouse.agent_task_shell", tmp_path), "program": "/bin/sh", "default": 5, "most": 600}
+    shell = {"argv": runtime.module_argv(SHELL_PROGRAM, tmp_path), "program": "/bin/sh", "default": 5, "most": 600}
     (tmp_path / "tiny.mjs").write_text(opencode.plugin({"hook": ["/bin/sh", "-c", "cat > /dev/null", "sh"], "root": str(tmp_path), "shell": shell}))
     made = node_runs(tmp_path, """
 const {hooks} = await load("./tiny.mjs");

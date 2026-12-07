@@ -207,9 +207,14 @@ def test_submit_with_malformed_live_spec_refuses_before_creation(table, spec):
     assert jobs.ids() == before
 
 
-def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, monkeypatch, capsys):
-    """An agent's shell ends a command that prints nothing and uses no processor time: the follower of a queued or slow run is to be heard from."""
+@pytest.fixture
+def beating(monkeypatch):
+    """A follower that speaks after half a second of silence."""
     monkeypatch.setattr(testjobs, "HEARTBEAT_S", 0.5)
+
+
+def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, beating, capsys):
+    """An agent's shell ends a command that prints nothing and uses no processor time: the follower of a queued or slow run is to be heard from."""
     jobs, _script, _root = table
     job = start(table, ["x", "3", "0"])
     status = jobs.wait(job, 60, tail=True)
@@ -218,9 +223,8 @@ def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, monkey
     assert f"test: job {job} is still running after " in shown, shown
 
 
-def test_a_wait_that_prints_no_log_says_the_job_is_still_going_too(table, monkeypatch, capsys):
+def test_a_wait_that_prints_no_log_says_the_job_is_still_going_too(table, beating, capsys):
     """`scripts/test wait JOB` is what an agent polls with: its shell ends a command that prints nothing."""
-    monkeypatch.setattr(testjobs, "HEARTBEAT_S", 0.5)
     jobs, _script, _root = table
     job = start(table, ["x", "3", "0"])
     status = jobs.wait(job, 60, beats=True)

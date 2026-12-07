@@ -1,6 +1,6 @@
 """Run an agent shell command with an owned process handle.
 
-``agent_task_shell [ENV.json] SECONDS SHELL COMMAND``: the command's output goes on as it is printed. No length of time ends a command that is
+``python -m ... [ENV.json] SECONDS SHELL COMMAND``: the command's output goes on as it is printed. No length of time ends a command that is
 printing or working: it is ended only when for SECONDS it has printed no byte and its processes (and what they started) have used no processor
 time, and it then says how long it ran and what it did before it went quiet. That is exit status 124.
 """

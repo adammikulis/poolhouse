@@ -2,7 +2,7 @@
 and end under it.
 
 ``Tree`` answers it for one look to the next; ``Silence`` is the rule of a command with no length of its own, which is ended only when for a time it
-has written no byte and its tree has not worked (`agent_task_shell`, `cards_check`).
+has written no byte and its tree has not worked (an agent's shell, a check).
 """
 
 from __future__ import annotations

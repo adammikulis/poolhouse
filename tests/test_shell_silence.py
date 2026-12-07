@@ -1,4 +1,4 @@
-"""The program every shell command of an agent runs under (`poolhouse.agent_task_shell`): a command is ended only for silence, never for its length.
+"""The program every shell command of an agent runs under (the program every shell command of an agent runs under): a command is ended only for silence, never for its length.
 
 The commands are Python programs that the shell of the platform starts, so the same tests run on Windows (the `windows-process` job of the CI).
 """

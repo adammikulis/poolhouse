@@ -127,7 +127,7 @@ def plugin(settings: dict[str, Any]) -> str:
     and the ``default`` and ``most`` seconds of that limit) is what every shell command runs under, never in the background. One rule gives the limit: a
     command's ``timeout`` is milliseconds (the unit of OpenCode's own tool), a number a model means as seconds is read the same and so is shorter than
     the default, and the limit is never under the default (``shell.default``) and never over ``most``. The limit is of silence, not of length: a command
-    is ended when for that long it has printed nothing and used no processor time (`agent_task_shell`)."""
+    is ended when for that long it has printed nothing and used no processor time (the program ``shell.argv`` starts)."""
     polls = (f"const jobAsked = new RegExp({json.dumps(agent_task_testrun.JOB_COMMAND.pattern)});\n"
              f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n"
              f"const repeatNote = {json.dumps(REPEAT_NOTE)};\n")

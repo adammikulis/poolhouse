@@ -24,9 +24,9 @@ startup file the profile does not read without a word."""
 SHELL_DEFAULT_S = IDLE_SECONDS
 """Seconds an agent's shell command may be silent (print no byte and use no processor time) when it names no timeout, and the least any timeout gives
 it: the project's one request timeout (`serving.IDLE_SECONDS`). It is a limit of silence only: no length of time ends a command that prints or
-works (`agent_task_shell`)."""
+works."""
 SHELL_MAX_S = 600.0
-"""The largest silence limit a model may ask for with a command's `timeout` (an agent's shell, `agent_task_shell`): a longer one is given this. It
+"""The largest silence limit a model may ask for with a command's `timeout` (an agent's shell): a longer one is given this. It
 limits nothing else: no length of a command, no check, no follow of a test run."""
 BOX_WALL_DEFAULT_S = IDLE_SECONDS
 BOX_WALL_MAX_S = 600.0
