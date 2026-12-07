@@ -26,8 +26,10 @@ of the pool, with one claim for each card: [design-pool-cards.md](../design-pool
 
 The budget is worked out from the tree each time: 30,000 tokens for the harness and its tools, what the card reads (3.5 characters a token, times
 1.5 for rereads; a changed file not listed under `read` counts whole), 2,000 a changed file, 20,000 for the check's output and 20,000 for the model's
-own work. The most is 110,000: half of the 222,822 tokens at which a 262,144 window is compacted. A run that comes within a tenth of that point is
-sent back to be split.
+own work. The most follows the window the card model is served in (`cards_keep.window`: the live server's slot, else the 1,048,576 tokens the
+runner asks for): half of the point where the harness compacts it, which is all but 15 % of the window (445,644 tokens of 1,048,576). No size of a
+finished run sends it back: a context that reached the window was compacted by the harness and the run went on, so the card's check decides. The
+ledger keeps the run's `peak` and the `window` it was given.
 
 ## What is not a card
 
@@ -102,6 +104,12 @@ built from, starts `poolhouse runtime ensure --background`; the runner then runs
 that is no longer the development branch or a closed pull request lands nothing and waits on the card for a lead, who is told.
 
 A landing is withdrawn by a lead's lower grade or `cards retry`: nothing here merges that pull request then, and the command says to close it.
+
+A card's run is never started over from the base once it has changed something. Whatever ended it (a failed check, a stop, a grade, `cards retry`,
+the runner giving the model up to someone else, a restart of the computer), what it changed is committed on its branch `agent/NAME` and pushed to
+origin, and its worktree is kept until the work has landed. The card's next run (`cards retry`, a lower grade, the runner's re-pick) is started with
+`poolhouse-agent start --continue NAME`: on that branch and in that worktree, told what the run before changed, what its last test run said and why
+it ended.
 `cards hold`, or a new reason in `docs/cards/hold.txt`, stops every landing until the next release. A grade given once the pull request has merged is
 recorded and withdraws nothing.
 

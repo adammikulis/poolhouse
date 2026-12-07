@@ -9,11 +9,10 @@ files a run would have written and says in every word it returns that it is `[CA
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
-from agent_task_kit import agent_names, said, started
+from agent_task_kit import CANNED, WRITTEN, agent_names, git, kept, run_one, said, started, written
 
 from poolhouse import (
     agent_task_record,
@@ -26,38 +25,12 @@ from poolhouse import (
 )
 
 pytest_plugins = ["node_kit", "agent_task_kit"]
-CANNED = "[CANNED RESPONSE, NOT A MODEL]"
-WRITTEN = ["made.py", "unnamed.py"]
-
-
-def git(folder, *words):
-    return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *words], check=True,
-                          capture_output=True, text=True).stdout.strip()
-
-
-@pytest.fixture
-def leading(lead_node, detached):
-    """A lead whose checkout holds a commit, an uncommitted draft and a commit hook that would leave a mark."""
-    node, lead, project = lead_node
-    project = project.resolve()
-    git(project, "add", "-A")
-    git(project, "commit", "--allow-empty", "-m", "start")
-    hook = project / ".git" / "hooks" / "pre-commit"
-    hook.write_text(f"#!/bin/sh\ntouch '{project.parent / 'hook-ran'}'\nexit 1\n")
-    hook.chmod(0o755)
-    (project / "draft.txt").write_text("the lead's draft\n")
-    return node, lead, project
 
 
 def checkout(project):
     """What of the lead's checkout an agent must leave as it was."""
     return (git(project, "rev-parse", "HEAD"), git(project, "branch", "--show-current"), git(project, "status", "--porcelain"),
             (project / ".git" / "config").read_bytes())
-
-
-def written(folder):
-    Path(folder, "made.py").write_text("x = 1\n")
-    Path(folder, "unnamed.py").write_text("written by a shell command no tool call names\n")
 
 
 def working(monkeypatch, *, accepted=True, fails=False, stopped=False):
@@ -71,17 +44,6 @@ def working(monkeypatch, *, accepted=True, fails=False, stopped=False):
         return harness.Answer(text=f"{CANNED} done", spent=harness.Usage(turns=1), review=agent_task_review.Outcome(accepted, 1, 3))
 
     monkeypatch.setattr(agent_task_run, "converse", converse)
-
-
-def run_one(node, lead, project, **kwargs):
-    assert started("--task", "add made.py", "--project", str(project), "--edit", checked=True, tree=True) == 0
-    [name] = agent_names(node, lead)
-    return name, store.load(name)
-
-
-def kept(project, base, branch):
-    """The files ``branch`` holds that ``base`` does not."""
-    return git(project, "diff", "--name-only", f"{base}..{branch}").split()
 
 
 def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_and_the_worktree_is_kept(leading, monkeypatch, capsys):

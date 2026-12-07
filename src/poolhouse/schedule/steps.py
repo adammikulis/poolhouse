@@ -42,7 +42,6 @@ INPUTS = ("config", "corpus", "items", "model", "serve", "draft", "questions", "
 REF = re.compile(r"hf:[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)*\.gguf")
 MODEL = re.compile(r"[A-Za-z0-9/~][^\x00-\x1f]*")
 WORDS = 6
-AGENT_TASK_HOURS = 4.0
 
 
 class _Quiet(argparse.ArgumentParser):
@@ -60,7 +59,7 @@ def _agent_task_parser() -> argparse.ArgumentParser:
     ap.add_argument("--kind", default="")
     ap.add_argument("--name", default="scheduled")
     ap.add_argument("--no-review", action="store_true")
-    ap.add_argument("--hours", type=float, default=AGENT_TASK_HOURS)
+    ap.add_argument("--hours", type=float, default=None)
     return ap
 
 
@@ -82,7 +81,7 @@ def _agent_task(argv: list[str], base: Path) -> dict[str, Any]:
         raise joblines.LineError(f"{bad[0]!r} is not a model's name or file")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", args.name) or (args.kind and not re.fullmatch(r"[a-z-]{1,30}", args.kind)):
         raise joblines.LineError("--name and --kind are short words of small letters, digits and hyphens")
-    if not 0 < args.hours <= 48:
+    if args.hours is not None and not 0 < args.hours <= 48:
         raise joblines.LineError("--hours is more than 0 and at most 48")
     project = ""
     if args.project:

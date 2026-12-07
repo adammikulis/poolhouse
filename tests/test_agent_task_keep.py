@@ -14,10 +14,17 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from agent_task_kit import agent_names, said, started
-from test_agent_task_tree import CANNED, WRITTEN, git, kept, leading, run_one, written  # noqa: F401  (`leading` is a fixture)
+from agent_task_kit import CANNED, WRITTEN, agent_names, git, kept, run_one, said, started, written
 
-from poolhouse import agent_task_record, agent_task_recorder, agent_task_review, agent_task_run, agent_task_store as store, agent_tasks, harness
+from poolhouse import (
+    agent_task_record,
+    agent_task_recorder,
+    agent_task_review,
+    agent_task_run,
+    agent_task_store as store,
+    agent_tasks,
+    harness,
+)
 
 pytest_plugins = ["node_kit", "agent_task_kit"]
 

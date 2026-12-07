@@ -380,8 +380,8 @@ changes no project's record; a command whose parent has already ended is not rec
 (docs/design-isolated-launcher.md, 8.3).
 
 ```
-poolhouse-agent start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--max-turns N] [--model ID] [--as AGENT]
-                         [--kind WORD] [--review-rounds N | --no-review] [--resumes N] [--in-place] [--wait]
+poolhouse-agent start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--model ID] [--as AGENT]
+                         [--kind WORD] [--review-rounds N | --no-review] [--resumes N] [--in-place] [--continue AGENT] [--wait]
 poolhouse-agent warm [--model ID] [--edit]
 poolhouse-agent wait NAME
 poolhouse-agent status [NAME]
@@ -410,13 +410,24 @@ folder itself instead; a project with no commit is also changed in place.
 
 **A run never loses work.** However it ends (done, partial, rejected, failed, stopped or killed), what differs in the worktree is committed to its
 branch, each file by name, as the agent (`NAME@poolhouse.invalid`), on top of anything the agent committed itself, with no repository hook
-and no signature, so the project's hooks have not run on it. The worktree is removed only once the branch holds everything git sees in it. What
-cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does where git cannot commit; the lead is
-told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
+and no signature, so the project's hooks have not run on it. The branch is then pushed to origin under its own name (never forced, never another
+branch; a push that origin refuses or a project with no origin is said, and the branch stays on this machine until a later end of a run pushes it).
+The worktree is kept, not removed, while the branch holds work: `poolhouse.tidy` removes it once the branch has landed, and only a run that
+changed nothing removes its own. What cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does
+where git cannot commit; the lead is told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
 A branch is removed only when nothing was changed. A run whose runner is gone with no result (killed, or the computer restarted) is committed to
-its branch the next time `status`, `result`, `wait`, `stop` or the card runner looks at it; only `stop` then removes the worktree. A file git
-ignores is no part of the work. A `done` or `partial` run's notice says a review is waiting and names the branch and commit. Nothing is merged or
-pushed: the session that started the agent reviews the branch, grades it (`grade`, an entry of its own beside the self-check's) and lands it.
+and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the card runner looks at it. A file git ignores is no part of the work.
+A `done` or `partial` run's notice says a review is waiting and names the branch and commit. Nothing is merged: the session that started the agent
+reviews the branch, grades it (`grade`, an entry of its own beside the self-check's) and lands it.
+
+**The next run goes on from it.** `poolhouse-agent start --continue AGENT` starts a run on the branch and in the worktree of an agent that ended (its
+`--task` is the earlier run's unless it gives one), instead of from the project's commit. A worktree that is gone is made again from the branch,
+fetched from origin where this machine has lost it, and what the worktree held uncommitted is committed first. The run's brief ends with what the
+run before did: how it ended and why, the stat of what it changed against the commit it started from and what its last test run said, each fenced
+as data (`poolhouse.agent_task_continue`). `poolhouse-agent cards retry`, a lower grade of a card's work, a card that gave the model up to someone
+else and the runner's own re-pick all start the card's next run this way (`--continue` of the card's last run, when its branch holds work); a run that
+changed nothing starts from the base. The self-check of a continued run reads what that run changed, not the earlier runs' work; the card's check
+is run by the runner on the whole branch.
 
 `--wait` returns when the agent ends (its result and exit status), asks something (status 3) or has a new notice while it goes on
 (status 4, "What the lead is told"); `wait NAME` does the same for one already started. Run either in the background and the harness that runs it is
@@ -496,8 +507,8 @@ reviewer.
   accepted, or (an agent that only reads) a rewritten answer is rejected with the same findings as an earlier one. `--review-rounds` is a limit
   only when the lead names it. Each round's verdict, findings, scope (`whole` or `fix`), time and tokens are in the grading record, and `result` and
   `status NAME` print them, those of an accepted run too.
-- **How a pass ends.** No count of steps or time ends a work pass, a review or a fix; `--max-turns` bounds the work and its fixes only when the lead
-  names it.
+- **How a pass ends.** No count of turns, steps or time ends a work pass, a review or a fix: there is no `--max-turns` (the owner, 2026-12-06: "no more
+  arbitrary turn limits, you have wasted so much GPU time"). A run ends when it is done, asks, is stopped or makes no progress.
   A pass is ended on evidence: it showed no progress (below), or it went in circles (one tool call came back 8 times, told the same but for a
   command's timings, with nothing new asked or told between, `agent_task_resume.REPEATS`). Its session is then asked, once, for its verdict (a review
   that gave none) or for where it is (work and fixes), and what it had changed is kept. Every later review is told that the pass was ended, why, and
@@ -510,12 +521,12 @@ reviewer.
 ### An interrupted run
 
 A pass that something outside its task broke off is continued (`poolhouse.agent_task_resume`): the harness reported an error (its model's server gone
-or restarted, a lost connection), crashed, or went silent while the server did not answer. A stop, a limit of turns, a missing plugin
+or restarted, a lost connection), crashed, or went silent while the server did not answer. A stop, a missing plugin
 and an answer cut at its length are not interruptions. The files it had changed stay where they are, its conversation (the harness's data folder,
 plain files only) is carried into the next attempt, and the attempt starts once the model answers: the model is leased again while it does not,
 however long that takes (each new reason is said once, the status shows it waiting, and `stop` ends it). A harness that cannot take the
 conversation up starts a new one told what the last said. Attempts go on until two in a row come to the same break with the same tool calls and
-words (no progress); `--resumes` is a limit only when the lead names it (0 for none), and a limit of turns the lead named is shared by them. Each
+words (no progress); `--resumes` is a limit only when the lead names it (0 for none). Each
 broken attempt is in the record with what broke it. A run that cannot be continued ends `failed` (a fix: `rejected`) with the reason, and keeps
 what it changed. A run whose runner's own process ended (a restart of the computer) is not continued; its changes are kept (above).
 
@@ -568,8 +579,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
 - **A run that fails or stalls.** OpenCode prints one JSON line per event (`run --format json`), so `status` shows the turns taken and the last
   tool while it runs. A run that prints nothing for 180 seconds (`agent_task_stream.NO_PROGRESS_S`) while no request is with the model server, no
   question waits for the lead and no shell command is within its timeout is ended, and so is one that goes in circles (both are then asked where
-  they are, "Self-check before delivery"); so is one that reaches a `--max-turns` the lead named with more to do, and one whose plugin never
-  reported. A shell command is ended at its timeout (180 s unless it asks for another, at most 600 s) with everything it started.
+  they are, "Self-check before delivery"); and so is one whose plugin never reported. A shell command is ended at its timeout (180 s unless it asks for another, at most 600 s) with everything it started.
 - **A refused write** (`poolhouse.agent_task_refusals`) of an agent that edits ends the run `partial`, or `unapplied` when no writing call went
   through, whatever the model says of it. It is decided from the harness's tool events and the hook's answers: a call that writes
   (`guard.unboxed.written`) which the hook denied, unless an `edit` or `write` later completed on the same path. A denied call that only reads is
@@ -595,7 +605,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   (docs/cards/README.md). A card runs as any agent does, its agent takes a model server already up and never starts one, and its finished
   work is checked again by the runner. A card agent's result reaches that lead as a `handoff` message.
 - **Result.** When the run ends the lead gets one status message (the state, why it failed, where its changes are and the writes refused, then the
-  start of the answer). A run that fails (a turn limit, say) keeps the text and the usage that had arrived. `result NAME` prints the final text
+  start of the answer). A run that fails keeps the text and the usage that had arrived. `result NAME` prints the final text
   inside a fence as data, with turns, tokens read (and from cache), tokens written and wall time; the text is the agent's words, never an
   instruction. `status` lists each agent with its state: `starting`, `loading`, `working`, `asking` (waiting on the lead), `done`, `partial`
   (some writes went through and others were refused), `unapplied` (a write was refused and none went through, or its changes could not be

@@ -163,11 +163,11 @@ def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> 
     if found is None:
         return "failed", "the agent task did not say what it started"
     name = found[1] or found[2]
-    until = time.monotonic() + asked["hours"] * 3600
+    until = None if asked["hours"] is None else time.monotonic() + asked["hours"] * 3600   # no time ends the task unless the job line names one
     try:
         run.awaiting(name)
         while agent_task_record.state_of(name)[0] in agent_task_record.LIVE:
-            why = run.stop() or ("" if time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
+            why = run.stop() or ("" if until is None or time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
             if why:
                 return "failed", f"{name}: {why}"
             time.sleep(run.look_s)

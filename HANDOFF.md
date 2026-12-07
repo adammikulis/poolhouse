@@ -22,7 +22,7 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Flow, in order | Next | Where |
 |---|---|---|
 | Updates need nothing from a person | Find every step that still needs one | `src/poolhouse/build_update.py` |
-| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*` | `agent_task_review.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch, not only its last run; a scheduled job's 24 h `--max-hours` still ends a run | `agent_task_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
