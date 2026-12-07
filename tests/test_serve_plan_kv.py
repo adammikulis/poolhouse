@@ -57,21 +57,24 @@ class TestKvBudget:
     @pytest.mark.parametrize("kind", ["f16", "q8_0", "q4_0"])
     def test_bytes_a_token_are_layers_times_heads_times_dims_times_the_type(self, kind):
         row = kv_row(meta(), kind, kind)
-        expected = int(12 * 2 * 256 * 2 * BYTES[kind])
-        assert row.kv_per_token == expected
-        assert row.indexer_per_token == expected
+        assert row.kv_per_token == int(12 * 2 * 256 * 2 * BYTES[kind])
+        assert row.indexer_per_token == int(12 * 2 * 128 * BYTES[kind])
 
     def test_the_f16_figure_is_24576_bytes_a_token(self):
         assert kv_row(meta(), "f16", "f16").kv_per_token == 24576
 
-    def test_the_indexer_floor_is_one_shared_key_head(self):
-        assert kv_row(meta(), "f16", "f16").indexer_floor_per_token == 12 * 128 * 2
+    def test_the_indexer_is_one_key_head_and_its_pooled_row_on_each_layer_that_holds_a_cache(self):
+        """No V, and two rows of `indexer.key_length` because the ratios pool the keys:
+        llama_memory_hybrid_idx, `qwen4exp` (raw key | pooled key)."""
+        assert kv_row(meta(), "f16", "f16").indexer_per_token == 12 * 2 * 128 * 2
+        unpooled = {k: v for k, v in meta().items() if not k.endswith("compress_ratios")}
+        assert kv_row(unpooled, "f16", "f16").indexer_per_token == 12 * 128 * 2
 
     def test_a_header_without_an_indexer_has_no_indexer_cache(self):
         bare = meta()
         del bare["qwen4exp.attention.indexer.key_length"]
         row = kv_row(bare, "f16", "f16")
-        assert (row.indexer_per_token, row.indexer_floor_per_token) == (0, 0)
+        assert row.indexer_per_token == 0
         assert row.per_token == 12 * 2 * 256 * 4
 
     def test_k_and_v_may_be_stored_differently(self):
@@ -86,7 +89,8 @@ class TestKvBudget:
     def test_128k_at_f16_is_the_hand_estimate_plus_the_allocated_indexer(self):
         row = kv_row(meta(), "f16", "f16")
         assert row.kv_per_token * 131072 == 3_221_225_472
-        assert row.total(131072) == 2 * 3_221_225_472 + row.recurrent_per_seq
+        assert row.indexer_per_token * 131072 == 805_306_368
+        assert row.total(131072) == 3_221_225_472 + 805_306_368 + row.recurrent_per_seq
 
     def test_the_plan_charges_what_the_budget_says(self, model):
         found = read_gguf_header(model)

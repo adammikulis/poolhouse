@@ -40,7 +40,8 @@ from poolhouse.units import human_bytes
 
 LAYER_EXPERTS = 3 * (2560 * 640 * 512 // 256 * 144)
 CONTEXT = 32768
-KV_PER_TOKEN = 12 * 2 * 256 * 2 * (34 / 32) * 2
+# 12 layers hold a cache: 2 KV heads x 256 x (K + V), and the indexer's one key head of 128, all at q8_0
+KV_PER_TOKEN = 12 * (2 * 256 * 2 + 128) * (34 / 32)
 
 
 @pytest.fixture(scope="module")
