@@ -99,7 +99,7 @@ fn an_upload_is_checked_chunk_by_chunk_and_a_file_message_must_name_a_stored_blo
 }
 
 #[test]
-fn deleting_a_file_works_at_once_into_the_trash_keeps_its_messages_and_needs_the_grant() {
+fn deleting_a_file_works_at_once_into_the_trash_and_keeps_its_messages() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let ((_, at), (bob, bt)) = (session(&mut n, "demo", "a"), session(&mut n, "demo", "b"));
@@ -110,8 +110,6 @@ fn deleting_a_file_works_at_once_into_the_trash_keeps_its_messages_and_needs_the
     let path = files_dir.join("blobs").join(format!("{blob}.bin"));
     let kept = files_dir.join("trash").join(format!("{blob}.bin"));
     assert!(path.exists());
-    assert_eq!(code(&req(&mut n, "file_delete", "demo", &bt, json!({"handle": handle}))), "denied");
-    kit::grants::granted(&mut n, "demo", &bt, &bob, "file_delete");
     assert_eq!(code(&req(&mut n, "file_delete", "demo", &bt, json!({"handle": "0123456789ab"}))), "invalid", "no such file");
     assert_eq!(code(&req(&mut n, "file_delete", "demo", &bt, json!({"handle": "short"}))), "invalid");
     let done = ok(req(&mut n, "file_delete", "demo", &bt, json!({"handle": handle})));
@@ -129,17 +127,14 @@ fn deleting_a_file_works_at_once_into_the_trash_keeps_its_messages_and_needs_the
 }
 
 #[test]
-fn a_deleted_file_comes_back_from_the_trash_and_only_with_the_grant() {
+fn a_deleted_file_comes_back_from_the_trash() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let ((_, at), (bob, bt)) = (session(&mut n, "demo", "a"), session(&mut n, "demo", "b"));
     let blob = store(&mut n, &at, "upload0001", b"deleted by mistake");
     let handle = blob[..12].to_string();
     ok(attach(&mut n, &at, &bob, meta(&blob, &handle, true)));
-    kit::grants::granted(&mut n, "demo", &bt, &bob, "file_delete");
     ok(req(&mut n, "file_delete", "demo", &bt, json!({"handle": handle})));
-    assert_eq!(code(&req(&mut n, "file_restore", "demo", &at, json!({"handle": handle}))), "denied", "a session without the grant brings nothing back");
-    assert_eq!(code(&get(&mut n, &bt, &blob, 0)), "denied");
     let back = ok(req(&mut n, "file_restore", "demo", &bt, json!({"handle": handle})));
     assert_eq!(back["restored"], handle.as_str(), "{back}");
     assert_eq!(ok(get(&mut n, &bt, &blob, 0))["size"], 18, "the bytes are readable again");

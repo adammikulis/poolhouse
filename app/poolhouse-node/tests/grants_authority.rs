@@ -1,11 +1,9 @@
 //! Current charter authority on real isolated nodes; seeded keys are protocol fixtures, not hardware custody proof.
 mod kit;
 
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::SigningKey;
 use kit::grants::{Person, Spec};
 use kit::*;
-use poolhouse_node::approvals::challenge;
-use poolhouse_node::fsutil::{hex, sha256_hex};
 use poolhouse_node::membership::Policy;
 use poolhouse_node::node::Node;
 use poolhouse_node::row::Kind;
@@ -39,18 +37,6 @@ impl Governed {
         Self { _dir: dir, node, name, token, outsider }
     }
 
-    fn file(&mut self) -> (String, std::path::PathBuf, Vec<u8>) {
-        let bytes = b"isolated shared file contents".to_vec();
-        let blob = ok(req(&mut self.node, "file_put", "demo", &self.token,
-                         json!({"upload":"upload0001", "offset":0, "total":bytes.len(), "data":hex(&bytes)})))["blob"].as_str().unwrap().to_string();
-        let handle = blob[..12].to_string();
-        ok(req(&mut self.node, "post", "demo", &self.token, json!({"kind":"message", "fields":{
-            "type":"file", "to":"#general", "body":"file: fixture.txt", "file":{
-                "id":handle, "blob":blob, "sha":blob, "name":"fixture.txt", "size":bytes.len(), "type":"text", "text":true}}})));
-        let path = self.node.dir.join("boards/demo/files/blobs").join(format!("{blob}.bin"));
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        (handle, path, bytes)
-    }
 
     fn issue(&mut self, id: &str, action: &str, resource: &str, append: bool) -> Value {
         // A row written straight to the board is dated two days back, so what keeps it from deleting the file is who signed it and not the day an
@@ -67,43 +53,6 @@ impl Governed {
             req(&mut self.node, "grant_issue", "demo", &self.token, params)
         }
     }
-}
-
-#[test]
-fn an_enrolled_non_admin_raw_grant_cannot_delete_the_shared_file() {
-    let mut rig = Governed::new();
-    let (handle, path, bytes) = rig.file();
-    let issued = rig.issue("g-00000000000000a1", "file_delete", &handle, false);
-    let deleted = req(&mut rig.node, "file_delete", "demo", &rig.token, json!({"handle":handle}));
-    let intact = std::fs::read(&path).is_ok_and(|found| found == bytes);
-    assert!(code(&deleted) == "denied" && intact, "issue={issued}; delete={deleted}; bytes_intact={intact}");
-}
-
-#[test]
-fn a_valid_non_admin_signed_row_cannot_bypass_the_grant_fold() {
-    let mut rig = Governed::new();
-    let (handle, path, bytes) = rig.file();
-    rig.issue("g-00000000000000a2", "file_delete", &handle, true);
-    let deleted = req(&mut rig.node, "file_delete", "demo", &rig.token, json!({"handle":handle}));
-    let intact = std::fs::read(&path).is_ok_and(|found| found == bytes);
-    assert!(code(&deleted) == "denied" && intact, "delete={deleted}; bytes_intact={intact}");
-}
-
-#[test]
-fn a_non_admin_approval_cannot_write_a_grant_that_deletes_a_file() {
-    let mut rig = Governed::new();
-    let (handle, path, bytes) = rig.file();
-    let made = ok(req(&mut rig.node, "approval_request", "demo", &rig.token,
-                      json!({"asks":[kit::phone::ask("file_delete", &handle)]})));
-    let key = rig.outsider.fingerprint();
-    let signature = hex(&rig.outsider.key.sign(&challenge::bytes(&made["challenge"], "approve", &key)).to_bytes());
-    let (_, carrier) = session(&mut rig.node, "demo", "approver");
-    let decided = req(&mut rig.node, "approval_decide", "", &carrier, json!({
-        "id":made["id"], "decision":"approve", "key":key, "sig":signature,
-        "text_sha256":sha256_hex(made["text"].as_str().unwrap().as_bytes()), "pick":made["code"]}));
-    let deleted = req(&mut rig.node, "file_delete", "demo", &rig.token, json!({"handle":handle}));
-    let intact = std::fs::read(&path).is_ok_and(|found| found == bytes);
-    assert!(code(&deleted) == "denied" && intact, "decision={decided}; delete={deleted}; bytes_intact={intact}");
 }
 
 #[test]

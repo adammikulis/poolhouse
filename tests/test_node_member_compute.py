@@ -4,6 +4,7 @@ job, files and a chat from the first device on the second, and nothing there tha
 The model server behind the second daemon is the marked canned one: what is tested is who reaches it and what of it they are shown.
 """
 
+import base64
 import contextlib
 import ctypes
 import json
@@ -51,6 +52,7 @@ from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
 from poolhouse.hub import remote as hub_remote
 from poolhouse.isolation import member_jobs, toolchain
+from poolhouse.media import inline
 from poolhouse.net import inline_media
 from poolhouse.speech.protocols import ProviderError
 from poolhouse.testing.canned import CannedServer, marked
@@ -741,18 +743,18 @@ def test_a_members_model_call_names_nothing_outside_itself(used):
         with pytest.raises(MemberError, match="400"):
             used.member._json("POST", "/infer/completion", loose)
     assert len(used.model.requests) == before
-    assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}])[0] == 200
+    assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}])[0] == 200
     assert len(used.model.requests) == before + 1
 
 
 def test_a_public_link_is_fetched_into_the_request_and_a_private_one_is_not():
     asked = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://pictures.example/a.png"}},
                                                       {"type": "image", "source": {"type": "url", "url": "https://pictures.example/b"}}]}]}
-    got = inline_media.carried(asked, lambda url: ("image/png", b"png"))
-    inline_media.check(got)
+    got = inline_media.carried(asked, lambda url: ("image/png", base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')))
+    inline.inline_bytes(got)
     first, second = got["messages"][0]["content"]
-    assert first["image_url"]["url"] == "data:image/png;base64,cG5n"
-    assert second["source"] == {"type": "base64", "media_type": "image/png", "data": "cG5n"}
+    assert first["image_url"]["url"] == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    assert second["source"] == {"type": "base64", "media_type": "image/png", "data": 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='}
     for private in ("http://127.0.0.1:9/key", "http://192.168.1.1/key", "http://169.254.169.254/key"):
         with pytest.raises(ValueError, match="public address"):
             inline_media.carried({"type": "image_url", "image_url": private})

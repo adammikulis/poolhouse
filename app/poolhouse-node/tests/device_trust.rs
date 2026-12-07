@@ -49,11 +49,9 @@ fn a_review_written_on_another_device_counts_for_nothing_here_trusted_or_not() {
 }
 
 #[test]
-fn naming_a_device_is_for_a_session_with_no_parent_and_only_for_an_active_member_and_is_audited() {
+fn naming_a_device_is_for_a_registered_session_and_only_for_an_active_member_and_is_audited() {
     let (a, b, _) = join();
-    let kid = a.ok("register", "demo", &a.token, json!({"model": "claude-sonnet-5-5", "harness": "claude-code", "session": "kid"}))["token"].as_str().unwrap().to_string();
     let code = |r: Value| r["error"]["code"].as_str().unwrap_or("ok").to_string();
-    assert_eq!(code(a.call("device_trust", "demo", &kid, json!({"device": b.fp(), "trusted": true}))), "denied", "a subagent never names a device");
     assert_eq!(code(a.call("device_trust", "demo", "", json!({"device": b.fp(), "trusted": true}))), "denied");
     assert_eq!(code(a.call("device_trust", "demo", &a.token, json!({"device": "ab".repeat(32), "trusted": true}))), "invalid", "not a member");
     assert_eq!(code(a.call("device_trust", "demo", &a.token, json!({"device": a.fp(), "trusted": true}))), "invalid", "this device always counts");

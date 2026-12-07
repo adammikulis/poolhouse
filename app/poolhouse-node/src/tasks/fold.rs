@@ -103,12 +103,10 @@ impl Task {
     }
 }
 
-/// The tasks of one board, the mode they run in, and what was left out of the count.
+/// The tasks of one board and what was left out of the count.
 #[derive(Default)]
 pub struct Board {
     pub tasks: Vec<Task>,
-    pub mode: String,
-    pub mode_by: String,
     pub ignored: usize,
     pub own: String,
     pub now: u64,
@@ -277,7 +275,6 @@ impl Board {
     fn apply(&mut self, e: &Entry) {
         match field(e, "op") {
             "create" => self.create(e),
-            "enforce" => (self.mode, self.mode_by) = (field(e, "mode").into(), e.sender.clone()),
             "claim" => self.claim(e),
             "submit" => self.submit(e),
             "review" => self.review(e),
@@ -333,7 +330,7 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     let entries = node.view(board)?;
     let writers = crate::device_trust::writers(node, board)?;
     let own = node.host(board)?.board.origin().to_string();
-    let mut out = Board { own: own.clone(), now: node.leases.now(), mode: "open".into(), ..Board::default() };
+    let mut out = Board { own: own.clone(), now: node.leases.now(), ..Board::default() };
     for e in entries.iter().filter(|e| e.kind == Kind::Task) {
         if e.origin == own || writers.trusted.contains(&e.origin) {
             out.apply(e);

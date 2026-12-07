@@ -80,6 +80,16 @@ def run(where: Path, tmp_path: Path, *argv: str, engine=None) -> tuple[int, str]
     return code, said.getvalue()
 
 
+def test_the_console_script_reads_its_flags_from_the_command_line(tmp_path, monkeypatch):
+    """The installed `poolhouse-audit` calls `main()` with no argument: its flags are the process's own."""
+    where = repo(tmp_path, **{"notes/pay.md": "the card was 0000 1111 2222 3333\n"})
+    monkeypatch.setattr(sys, "argv", ["poolhouse-audit", "--root", str(where), "--json"])
+    said = io.StringIO()
+    code = audit.main(env=wiring(tmp_path), stdout=said,
+                      engine=FakeEngine(**{"0000 1111 2222 3333": ("CREDIT_CARD", 1.0)}))
+    assert code == 1 and json.loads(said.getvalue())[0]["path"] == "notes/pay.md", said.getvalue()
+
+
 def test_a_card_number_in_a_tracked_file_is_reported(tmp_path):
     where = repo(tmp_path, **{"notes/pay.md": "the card was 0000 1111 2222 3333\n"})
     engine = FakeEngine(**{"0000 1111 2222 3333": ("CREDIT_CARD", 1.0)})

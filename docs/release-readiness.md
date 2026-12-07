@@ -231,7 +231,7 @@ item numbers are used below.
 
 | ID | The release must | Verified by | State | Depends on |
 | --- | --- | --- | --- | --- |
-| WS-1 | The node names each session, records its parent and gives it a token; nobody mints, copies or pastes a token | `app/poolhouse-node/tests/sessions.rs`, `lineage.rs`, `lineage_tokens.rs`; `tests/test_workspace_quickstart.py` | built untested | none |
+| WS-1 | The node names each session, records its parent and gives it a token; nobody mints, copies or pastes a token | `app/poolhouse-node/tests/sessions.rs`, `lineage.rs`; `tests/test_workspace_quickstart.py` | built untested | none |
 | WS-2 | No identity sprawl: a main session retires itself at the end, an idle session is retired, a device refuses a main session past its bound (24 live per harness, 8 per terminal) | `app/poolhouse-node/tests/idle.rs` | built on branch `fix/identity-sprawl`, in the landing queue (land-3971, needs a review); not on the development branch | none |
 | WS-3 | Messages, rooms, claims, leases, notes and files work across devices and survive a restart | `scripts/pool-check` steps of POOL-11; `tests/test_workspace_files.py` | built untested | none |
 | WS-4 | A worker pushes its own branch with git; a standing `land-review` reject of a commit stops the push | `scripts/test all tests/test_sealed_git.py tests/test_pre_push.py` | built untested | the session-start hook records no model after a clear, so the next review is refused until `poolhouse-workspace whoami --model` runs (`scripts/hooks/claude-session-start`) |

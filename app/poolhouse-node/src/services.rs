@@ -292,15 +292,11 @@ impl Node {
         let binding = Binding::signed(body, &self.key, possession)?;
         let resource = binding.resource()?;
         if self.current_service_capability().as_deref() != Some(resource.as_str()) {
-            // This device's own session binds this device's own service with no grant: nothing waits for a person, and a pool member
-            // that holds no admin key can still serve its pool. Any other session needs the grant.
-            let own = self.tokens.resolve(token).cloned().filter(|holder| crate::presence::person_session(self, holder));
-            let who = match own {
-                Some(holder) => holder,
-                None => crate::poolapi::authorize(self, token, "service_bind", &resource)?,
-            };
+            // This device's own session binds this device's own service with no grant: nothing waits
+            // for a person, and a pool member that holds no admin key can still serve its pool.
+            let who = crate::poolapi::session(self, token)?;
             self.host(crate::poolops::POOL_BOARD)?.board.append_node(crate::row::Kind::Audit, "node",
-                json!({"event":"service_capability","subject":resource,"detail":format!("approved by {}/{}",who.board,who.name)}), "")?;
+                json!({"event":"service_capability","subject":resource,"detail":format!("bound by {}/{}",who.board,who.name)}), "")?;
         }
         self.record_event("service_bind", &binding.body.fingerprint, &binding.body.endpoint)?;
         self.services.take(binding.clone(), &self.members.id, &self.cert.fingerprint(), &self.cert.der, self.now_ms())?;

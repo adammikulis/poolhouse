@@ -274,12 +274,12 @@ def test_limits_refuse_further_requests(rig):
     [{"type": "input_image", "image_url": "file:///etc/passwd"}],
 ])
 def test_a_guest_cannot_make_the_host_fetch_anything(content):
-    with pytest.raises(ValueError, match="link"):
+    with pytest.raises(ValueError, match="address"):
         clean("/v1/chat/completions", json.dumps(said(content)).encode(), 100)
 
 
 def test_a_data_picture_and_a_tools_own_arguments_pass():
-    content = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}},
+    content = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},
                {"type": "tool_use", "input": {"url": "https://example.org", "image_url": "x"}}]
     assert json.loads(clean("/v1/messages", json.dumps(said(content)).encode(), 100))["max_tokens"] == 100
     with pytest.raises(ValueError, match="itself"):

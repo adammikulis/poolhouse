@@ -1,6 +1,9 @@
 # Session cards
 
-A card is one session of one row of [HANDOFF.md](../../HANDOFF.md), written for the local model (Qwen3.8-Flash-Next, run by `poolhouse-agent`).
+A card is one session of one row of [HANDOFF.md](../../HANDOFF.md), written for the local model (Qwen4-35B-A3B, served as UD-Q6_K_XL with its whole 1,048,576-token window, multi-token head two ahead and q8_0 KV
+cache, by `poolhouse.cards_keep.JOB_SERVE`; run by `poolhouse-agent`). A card is also called a job. Its `check` machine-checks every explicit rule of its
+`task` (rule tests in tests/test_rules_of_jobs.py that pass on the tree as it is, and the tests the model writes first for the outcome): a model's
+own tests passing is not enough.
 HANDOFF.md stays the only backlog: a card has no priority and no state of its own. Its place is its row's (tier, row, `step`), and the change that
 lands it deletes it. Where each run stands is kept under Poolhouse's state, and the app shows it under Agent tasks. How one queue feeds every member
 of the pool, with one claim for each card: [design-pool-cards.md](../design-pool-cards.md).
@@ -65,8 +68,8 @@ when a release wants one and none runs: after an update of the host, a runner th
 It starts a card only when the model is already served with room for it and nothing else holds, claims, asks or waits for it or the device: at once,
 with no wait after its own cards. After someone else was seen with the model it leaves it to them until it has been unused for a minute
 (`cards run --idle-minutes N`), whether the runner, `cards wait` or a grade saw them, and after the runner is started again. When no server at all is
-up and nobody else was seen, it asks the broker at once for the card model, in the shape last seen served, under a lease of its own: one compute job
-through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the card model in
+up and nobody else was seen, it asks the broker at once for the job model, in the owner's shape (`cards_keep.JOB_SERVE`, or one plain sentence saying the job model is not installed), under a lease of its own: one compute job
+through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the job model in
 another shape too), anyone claims or waits for the device, or no card is ready; an ask of its own still queued is withdrawn. Nobody shares its hold: a
 `poolhouse-serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
 A card's agent takes a server already up and never starts one, and
