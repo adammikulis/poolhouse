@@ -326,6 +326,13 @@ def dynamic_tests(root: Path, tests: list[str]) -> list[str]:
     return out
 
 
+def add_dynamic(out: Selection, root: Path, changed: list[str], tests: list[str]) -> None:
+    """The tests that import a module chosen at run time, for a change under the package."""
+    if any(Path(c).parts[:2] == ("src", "poolhouse") for c in changed):
+        for rel in dynamic_tests(root, tests):
+            out.add(rel, "imports a module chosen at run time")
+
+
 def mentioning(root: Path, rel: str, tests: list[str]) -> list[str]:
     """Test files whose text contains the changed path or its base name."""
     needles = {rel, Path(rel).name}
@@ -514,9 +521,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
                 out.add(t, f"{rel} named in the test")
             if not said:
                 out.unmap(rel, "not source, a test or prose, and no test names it")
-    if any(Path(c).parts[:2] == ("src", "poolhouse") for c in changed):
-        for rel in dynamic_tests(root, tests):
-            out.add(rel, "imports a module chosen at run time")
+    add_dynamic(out, root, changed, tests)
     add_candidate_build(out, changed, reverse, tests)
     add_command_docs(out, root, changed, deleted, tests)
     add_tree_wide(out, root, changed, deleted, tests)
