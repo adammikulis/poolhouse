@@ -394,36 +394,67 @@ class Sentinel:
                                 entry["sha256"]) == (*key[1:], pin.sha256) \
             and key[1] == pin.bytes
 
-    def _remember(self, pin: Pin) -> None:
-        key = self._stat_key(pin)
-        if key is None:
+    def _remember(self, *pins: Pin) -> None:
+        """Record that each of ``pins`` was hashed now and found as pinned, by the stat it had."""
+        keys = [(pin, self._stat_key(pin)) for pin in pins]
+        if not any(key for _, key in keys):
             return
         files = dict(self._verified.load().payload.get("files", {}))
-        files[key[0]] = {"size": key[1], "mtime_ns": key[2], "inode": key[3],
-                         "sha256": pin.sha256}
+        for pin, key in keys:
+            if key is not None:
+                files[key[0]] = {"size": key[1], "mtime_ns": key[2], "inode": key[3], "sha256": pin.sha256, "at": self.clock()}
         self._verified.save({"files": files})
 
-    def scan(self, *, deep: bool = False) -> list[Finding]:
-        """Check every pin (hashing every file when ``deep``) and the decoys. A pinned file
-        that is gone is logged once and its pin dropped after `GONE_SCANS` scans in a row;
-        nothing is quarantined for it."""
+    def scan(self, *, deep: bool = False, hashing: int = 0) -> list[Finding]:
+        """Check every pin (hashing every file when ``deep``) and the decoys. A file whose size, mtime and inode are not what was pinned
+        is hashed whatever the arguments say; with ``hashing`` bytes, the files verified longest ago are hashed too, until that many
+        bytes are spent (one file at least), so every file is hashed in turn at a cost the caller bounds. A pinned file that is gone is
+        logged once and its pin dropped after `GONE_SCANS` scans in a row; nothing is quarantined for it."""
         out: list[Finding] = []
-        for pin in self.manifest.pins().values():
+        pins = self.manifest.pins()
+        turn = set() if deep else self._hash_turn(pins, hashing)
+        verified: list[Pin] = []
+        for pin in pins.values():
             if self.store.state_of(pin.kind, pin.path) == State.QUARANTINED:
                 continue
-            found = check_file(pin, deep=deep)
+            hashed = deep or pin.path in turn
+            found = check_file(pin, deep=hashed)
             if (pin.kind == "binary" or pin.source in Manifest.SELF_MADE) and (found is None or found.event.kind != MISSING):
                 self._note_binary(pin, found)
             elif found is not None:
                 out.append(found)
-            elif deep:
+            elif hashed:
                 self.manifest.refresh_stat(pin)
+            if found is None and hashed:
+                verified.append(pin)
+        self._remember(*verified)
         self._heal([f for f in out if f.event.kind == MISSING])
         out.extend(self.honey.touched())
         self.handle_all([f for f in out if f.event.kind != MISSING])
         self.last_scan = self.clock()
         self.resolve_holds()
         return out
+
+    def _hash_turn(self, pins: Mapping[str, Pin], budget: int) -> set[str]:
+        """The paths of the pins whose turn it is to be hashed: those verified longest ago (a file never verified first), until their
+        sizes pass ``budget`` bytes, one file at least when the budget is above zero."""
+        if budget <= 0:
+            return set()
+        seen = self._verified.load().payload.get("files", {})
+
+        def last(pin: Pin) -> float:
+            key = self._stat_key(pin)
+            return float(seen.get(key[0], {}).get("at", 0.0)) if key else 0.0
+
+        chosen, spent = set(), 0
+        for pin in sorted(pins.values(), key=last):
+            if self.store.state_of(pin.kind, pin.path) == State.QUARANTINED:
+                continue
+            if chosen and spent + pin.bytes > budget:
+                break
+            chosen.add(pin.path)
+            spent += pin.bytes
+        return chosen
 
     def _note_binary(self, pin: Pin, found: Finding | None) -> None:
         """A changed managed binary is logged once and never held: it is vetted before every run (`poolhouse.serve.binary_trust`), which
@@ -485,16 +516,14 @@ class Sentinel:
             if isinstance(pid, int) and not pid_alive(pid):
                 self.store.clear("server", record.key, "the server process exited")
 
-    def start(self, interval_s: float = 300.0, deep_every: int = 12) -> threading.Thread:
-        """Scan on a timer in a background thread, hashing every file every ``deep_every``
-        rounds. `stop` ends it."""
+    def start(self, interval_s: float = 300.0, hashing: int = 4 << 30) -> threading.Thread:
+        """Scan on a timer in a background thread, hashing the files verified longest ago, ``hashing`` bytes of them each
+        round (`scan`). `stop` ends it."""
         self._stop.clear()
 
         def loop() -> None:
-            rounds = 0
             while not self._stop.wait(interval_s):
-                rounds += 1
-                self.scan(deep=rounds % deep_every == 0)
+                self.scan(hashing=hashing)
 
         thread = threading.Thread(target=loop, name="sentinel-scan", daemon=True)
         thread.start()

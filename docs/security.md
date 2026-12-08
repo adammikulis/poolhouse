@@ -331,7 +331,7 @@ no more than what its tests show:
   Switching sentinel (`POOLHOUSE_SENTINEL=off`) or the scan off needs a reason in
   `POOLHOUSE_SENTINEL_BECAUSE` / `POOLHOUSE_SENTINEL_SCAN_BECAUSE`; without one the switch is
   ignored and logged. A start skips re-hashing a model whose size, mtime and inode are
-  unchanged since its last full check; an in-place edit that restores them waits for a deep scan.
+  unchanged since its last full check; an in-place edit that restores them waits for the scan loop's turn to hash that file (a few gigabytes of the longest unverified files each round) or for a deep scan.
   `docs/sentinel.md`, "What is armed by default", lists what is not wired.
 - **Repeated small signals add up.** Guard denials of a running agent, sandbox refusals during
   its tool calls, refused leases and resource-limit hits of a Broker caller are scored per
