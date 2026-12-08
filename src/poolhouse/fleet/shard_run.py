@@ -208,6 +208,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
         output = member_watch.tail(log)  # before the file goes: the decoy check reads what the run printed
+        group_file.unlink(missing_ok=True)  # whatever failed before the run began, nothing names a run that is not there
         if box:
             box.close()
         shutil.rmtree(scratch, ignore_errors=True)

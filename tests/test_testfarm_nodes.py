@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import io
 import json
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -169,6 +170,21 @@ def test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device
     result = shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
     assert result["exit"] == 70 and "path a shard does not carry" in result["output_tail"]
     assert not list(b.root.rglob("escape.py")) and not (b.root.parent / "escape.py").exists()
+
+
+def test_a_tree_that_git_refuses_gives_its_result_and_frees_its_slots_at_once(pool):
+    a, _b, shards, tree = pool
+    fp = member(a)["fingerprint"]
+    odd = tree.parent / "odd-tree"
+    shutil.copytree(tree, odd)
+    (odd / "tests" / "git~1").mkdir()
+    (odd / "tests" / "git~1" / "x.py").write_text("")
+    began = time.monotonic()
+    shard = shards.send(fp, odd, "all", ["tests/test_a.py"], 60)
+    result = shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
+    assert result["exit"] == 70, result
+    until("the slots to be free at once", 10, lambda: shards.capability(fp)["free"] == 2)
+    assert time.monotonic() - began < 60, "the shard waited for its retry time instead of being resolved"
 
 
 def runner_pids(since: float) -> Path:

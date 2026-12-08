@@ -162,6 +162,17 @@ def test_the_time_limit_cancels_the_run(tmp_path):
     assert code == 124 and result["exit"] == 124 and time.monotonic() - began < 60
 
 
+def test_a_tree_that_git_refuses_ends_the_executor_with_its_result_and_no_file_naming_a_run(tmp_path):
+    src = make_tree(tmp_path / "src", tmp_path / "pids")
+    (src / "tests" / "git~1").mkdir()
+    (src / "tests" / "git~1" / "x.py").write_text("")
+    data, _ = shard_tree.pack(src)
+    folder = job(tmp_path, tree=data)
+    code, result = run_executor(folder)
+    assert result.get("state") == "failed" and result.get("exit") == 70, (code, result)
+    assert not (folder / "run.group").exists(), "the file that says a run is starting was left behind: the node can then not call the shard gone"
+
+
 def test_split_balances_by_duration_and_keeps_mac_files_here(tmp_path):
     history = {"tests/a.py": 100.0, "tests/b.py": 50.0, "tests/c.py": 50.0, "tests/d.py": 1.0}
     targets = [shard_split.Target("local", 4), shard_split.Target("far", 4, 3.0)]

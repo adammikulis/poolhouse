@@ -37,8 +37,11 @@ pub struct OwnedExecutor {
     status: Option<ExitStatus>,
     /// The run's group was ended and seen to hold nothing alive: not asked again.
     run_gone: bool,
-    /// The run's group is not known to this node, or what is said of it is no run of this executor's: nothing says the run is gone.
+    /// The run's group, as the last look found it, is not known to this node, or what is said of it is no run of this executor's: nothing says the run
+    /// is gone. Asked again every time, so a file that is gone a moment later (the executor deleting it) resolves.
     unproven: bool,
+    /// Whether the executor was still going when it was first ended (so it is the node that ended it), once known.
+    forced: Option<bool>,
     #[cfg(windows)]
     job: win::Job,
 }
@@ -66,7 +69,7 @@ impl OwnedExecutor {
                 return Err(io::Error::other("executor control unavailable"));
             }
         };
-        Ok(Self { child, control: Some(control), reaped: false, status: None, run_gone: false, unproven: false, #[cfg(windows)] job })
+        Ok(Self { child, control: Some(control), reaped: false, status: None, run_gone: false, unproven: false, forced: None, #[cfg(windows)] job })
     }
 
     /// Request cancellation through the retained executor's pipe.
@@ -119,13 +122,18 @@ impl OwnedExecutor {
     /// when it is `false` the executor is still not reaped (its number stays ours) and this may be called again. A reaped executor is not looked at.
     pub fn end_all(&mut self, dir: &Path, within: Duration) -> bool {
         if self.reaped { return !self.unproven; }
+        if self.forced.is_none() {
+            self.forced = Some(!self.exited().unwrap_or(false));
+        }
         let until = Instant::now() + within;
         #[cfg(unix)]
         {
             if !self.run_gone {
+                self.unproven = false;
                 match self.run_leader(dir) {
                     RunEnd::None => self.run_gone = true,
                     RunEnd::Unproven => self.unproven = true,
+                    RunEnd::Unknown => {}
                     RunEnd::Signalled(group) => self.run_gone = wait_for_none_alive(group, until),
                 }
             }
@@ -160,18 +168,46 @@ impl OwnedExecutor {
     fn run_leader(&mut self, dir: &Path) -> RunEnd {
         let group = match read_run_group(dir) {
             RunGroup::None => return RunEnd::None,
+            // `starting` with an executor that ended by itself: it ended its own run before it went (the file is deleted when the run is reaped, and
+            // by the executor's `finally` when it never began one), so no run is left to end. With an executor this node had to end, a run whose group
+            // is not said cannot be shown gone.
+            RunGroup::Unknown if self.forced == Some(false) => return RunEnd::None,
             RunGroup::Unknown => return RunEnd::Unproven,
             RunGroup::Is(group) => group,
         };
         let executor = self.child.id() as i32;
-        let Some(leader) = facts(group) else { return RunEnd::None }; // no such process: the run ended and its number is free
         // SAFETY: plain system calls with integers.
         let (mine, ours) = unsafe { (libc::getpgrp(), libc::getuid()) };
+        if group <= 1 || group == mine || group == executor {
+            return RunEnd::Unproven; // 0, a negative number, init's, this node's own group or the executor's: no run's
+        }
         let began = facts(executor).map_or(u64::MAX, |facts| facts.started);
-        // SAFETY: as above.
-        let leads = unsafe { libc::getpgid(group) == group && libc::getsid(group) == group };
-        if group <= 1 || group == mine || group == executor || leader.ppid != executor || leader.uid != ours || leader.started < began || !leads {
-            return RunEnd::Unproven;
+        match facts(group) {
+            Some(leader) => {
+                // SAFETY: as above.
+                let leads = unsafe { libc::getpgid(group) == group && libc::getsid(group) == group };
+                if leader.ppid != executor || leader.uid != ours || leader.started < began || !leads {
+                    return RunEnd::Unproven;
+                }
+            }
+            None => {
+                // No live process leads it: the run's leader ended (and was reaped), and what it started may still be in its session. List the group: nothing
+                // alive in it is a run that is gone; a process of ours that began after the executor and is in that session is what the run left; a group of
+                // anyone else's, or a number no group has, is not shown to be this executor's run.
+                let Some(all) = members(group) else { return RunEnd::Unknown };
+                let alive: Vec<i32> = all.iter().filter(|(_, zombie)| !*zombie).map(|(pid, _)| *pid).collect();
+                if all.is_empty() {
+                    return RunEnd::Unproven;
+                }
+                if alive.is_empty() {
+                    return RunEnd::None;
+                }
+                // SAFETY: as above.
+                let ours_only = alive.iter().all(|pid| unsafe { libc::getsid(*pid) } == group && facts(*pid).is_some_and(|f| f.uid == ours && f.started >= began));
+                if !ours_only {
+                    return RunEnd::Unproven;
+                }
+            }
         }
         match signal_group(group, libc::SIGKILL) {
             Ok(()) => RunEnd::Signalled(group),
@@ -188,6 +224,8 @@ enum RunEnd {
     Signalled(i32),
     /// Something is said of a run that is not shown to be this executor's.
     Unproven,
+    /// The system's process list could not be read just now: neither alive nor gone is known, and this is asked again.
+    Unknown,
 }
 
 /// What the job folder says of the run's group.
@@ -242,7 +280,12 @@ fn facts(_pid: i32) -> Option<Facts> { None }
 /// The processes of group ``group`` and whether each is a zombie, from the system's process list; None when it cannot be read.
 #[cfg(unix)]
 fn members(group: i32) -> Option<Vec<(i32, bool)>> {
-    let out = Command::new("ps").args(["-A", "-o", "pid=,pgid=,stat="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    members_with("ps", group)
+}
+
+#[cfg(unix)]
+fn members_with(program: &str, group: i32) -> Option<Vec<(i32, bool)>> {
+    let out = Command::new(program).args(["-A", "-o", "pid=,pgid=,stat="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     if !out.status.success() { return None; }
     Some(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| {
         let mut words = line.split_whitespace();
@@ -254,10 +297,13 @@ fn members(group: i32) -> Option<Vec<(i32, bool)>> {
 /// Waits until every member of ``group`` that is left is a zombie (nothing runs in it), looking while a process of ours holds its number.
 #[cfg(unix)]
 fn wait_for_none_alive(group: i32, until: Instant) -> bool {
+    let mut pause = Duration::from_millis(50);
     loop {
         if members(group).is_some_and(|all| all.iter().all(|(_, zombie)| *zombie)) { return true; }
         if Instant::now() >= until { return false; }
-        std::thread::sleep(Duration::from_millis(50));
+        // Each look runs `ps` over the whole process list: asked again a little later each time, so a list that cannot be read is not hammered.
+        std::thread::sleep(pause.min(until.saturating_duration_since(Instant::now())));
+        pause = (pause * 2).min(Duration::from_secs(1));
     }
 }
 
@@ -460,6 +506,68 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(10);
         while alive(group) && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
         assert!(!alive(group), "the run's own session is gone");
+    }
+
+    #[test]
+    fn an_executor_that_ended_by_itself_after_saying_starting_leaves_no_run_to_end() {
+        // It said that a run was starting and then failed before it began one (a tree git refuses): nothing is left to end, and the end is reported at once.
+        let dir = tempfile::tempdir().unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "printf starting > \"$1/run.group\"; exit 70", "sh"]).arg(dir.path());
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !run.exited().unwrap() {
+            assert!(Instant::now() < until, "the executor did not end");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let began = Instant::now();
+        assert!(run.end_all(dir.path(), Duration::from_secs(10)), "an executor that ended by itself with `starting` left behind was not resolved");
+        assert!(began.elapsed() < Duration::from_secs(3), "and not at once: {:?}", began.elapsed());
+        assert_eq!(run.code(), Some(70));
+    }
+
+    #[test]
+    fn a_run_whose_leader_ended_but_whose_session_still_holds_a_process_is_ended_before_the_shard_is_called_gone() {
+        // The run's leader exited and was reaped; what it started stays in its session. The executor says the group and hangs.
+        let dir = tempfile::tempdir().unwrap();
+        let script = "import os, subprocess, sys, time\nrun = subprocess.Popen(['sh', '-c', 'sleep 318 & sleep 0.3'], start_new_session=True)\nrun.wait()\nopen(os.path.join(sys.argv[1], 'run.group'), 'w').write(str(run.pid))\ntime.sleep(300)\n";
+        let mut command = Command::new("python3");
+        command.args(["-c", script]).arg(dir.path());
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let group = loop {
+            if let Some(group) = std::fs::read_to_string(dir.path().join(RUN_GROUP)).ok().and_then(|t| t.trim().parse::<i32>().ok()) { break group; }
+            assert!(Instant::now() < until, "the run never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let alive = |group: i32| members(group).is_some_and(|all| all.iter().any(|(_, zombie)| !*zombie));
+        assert!(alive(group), "the sleeper is in the run's session");
+        assert!(run.end_all(dir.path(), Duration::from_secs(10)), "the shard was not called gone");
+        assert!(!alive(group), "the shard was called gone with a process of the run still alive in its session");
+    }
+
+    #[test]
+    fn a_run_group_that_is_no_group_of_ours_is_never_called_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 300"]);
+        let mut run = OwnedExecutor::spawn(&mut command).unwrap();
+        // SAFETY: a plain system call with no argument.
+        let own = unsafe { libc::getpgrp() };
+        for forged in [0, -5, 1, own, 2_000_000_000] {
+            std::fs::write(dir.path().join(RUN_GROUP), forged.to_string()).unwrap();
+            assert!(!run.end_all(dir.path(), Duration::from_millis(600)), "group {forged} was called gone: it is no run of this executor's");
+        }
+        std::fs::remove_file(dir.path().join(RUN_GROUP)).unwrap();
+        assert!(run.end_all(dir.path(), Duration::from_secs(10)), "with the file gone, nothing is in the way");
+    }
+
+    #[test]
+    fn a_process_list_that_cannot_be_read_is_not_taken_for_a_group_with_nothing_alive() {
+        // SAFETY: a plain system call with no argument.
+        let own = unsafe { libc::getpgrp() };
+        assert!(members_with("/nonexistent/ps", own).is_none(), "a list that was not read is None, not empty");
+        assert!(members(own).is_some_and(|all| all.iter().any(|(pid, _)| *pid == std::process::id() as i32)), "and a list that was read has this process in its own group");
     }
 
     #[test]

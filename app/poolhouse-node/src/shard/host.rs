@@ -416,9 +416,11 @@ impl Shards {
         if !gone {
             self.finish(id, None, cancelled, false, lease);
             let began = Instant::now();
+            let mut pause = Duration::from_millis(500);
             while !gone && began.elapsed() < retry_for {
-                std::thread::sleep(Duration::from_millis(500).min(retry_for));
+                std::thread::sleep(pause.min(retry_for));
                 gone = child.end_all(&dir, gone_within);
+                pause = (pause * 2).min(Duration::from_secs(8)); // each try lists the process table: later and later
             }
         }
         if forced && gone {
