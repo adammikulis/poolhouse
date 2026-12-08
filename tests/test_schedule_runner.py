@@ -201,6 +201,20 @@ def test_a_job_past_its_time_limit_stops_its_step(device_broker, monkeypatch):
     assert "ran past its" in record.load(made["id"])["why"]
 
 
+def test_a_job_with_no_time_limit_is_never_stopped_for_its_time_and_one_that_names_a_limit_is(device_broker):
+    """The owner's order: no arbitrary limit ends a running job (its default of 24 hours did, with a working model agent in it)."""
+    broker, _process = device_broker
+    now = time.time()
+    made = job([bench(1, REPORT)], at=now - 1, latest=now + 600)
+    world = runner.World(clock=time.time, sleep=time.sleep, tell=Told(), selection=lambda: None, look_s=0.05)
+    device = Device(made["id"], wire=Wire(broker, os.getpid()), measuring=lambda: None)
+    walking = runner.Runner(made["id"], world, device=device, awake=NoSleepAssertion())
+    record.update(made["id"], lambda kept: kept.update(max_hours=None, started=now - 1000 * 3600))
+    assert walking._stop() == "", "a job of 1000 hours with no limit named works on"
+    record.update(made["id"], lambda kept: kept.update(max_hours=200.0))   # past the old ceiling of 168 hours, named on purpose
+    assert "ran past its 200 hours" in walking._stop()
+
+
 def test_a_job_whose_process_ended_while_it_ran_is_failed_and_nothing_is_run_again(device_broker):
     broker, _process = device_broker
     now = time.time()

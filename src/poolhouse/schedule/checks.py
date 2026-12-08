@@ -240,7 +240,7 @@ def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], lis
         return "skipped", "the card is not free: " + "; ".join(busy)
     model = min(installed, key=lambda one: one.size_bytes)
     asked = {"models": [str(model.path)], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
-             "name": "daily-check", "max_turns": 0, "no_review": True, "hours": TASK_HOURS}
+             "name": "daily-check", "no_review": True, "hours": TASK_HOURS}
     return execute._one_agent_task(run, asked, str(model.path), f"daily-check-{run.job['id'][-4:]}-{step['n']}")
 
 

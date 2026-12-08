@@ -37,7 +37,6 @@ COMMANDS = Group("poolhouse schedule",
                  "is free.", errors=(ValueError, OSError, PermissionError, RuntimeError))
 main = COMMANDS.run
 WINDOW = "1h"
-MAX_HOURS = 24.0
 MIN_EVERY_S = 60.0
 _SPAN = re.compile(r"(\d+(?:\.\d+)?)([mh])")
 
@@ -134,7 +133,7 @@ class Asked:
     checkout: str = ""
     python: str = ""
     notify: str = ""
-    max_hours: float = MAX_HOURS
+    max_hours: float | None = None
     every: float = 0.0
 
 
@@ -189,8 +188,8 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
         raise ValueError(why)
     if asked.latest < time.time():
         raise ValueError(f"the latest start, {record.when(asked.latest)}, has passed")
-    if not 0 < asked.max_hours <= 168:
-        raise ValueError("--max-hours is more than 0 and at most 168")
+    if asked.max_hours is not None and asked.max_hours <= 0:
+        raise ValueError("--max-hours is more than 0")
     _check_period(asked)
     found = steps.parse(file.read_text(encoding="utf-8"), base=here)
     who.agent_task_gates(found, identity.get("sessions") or [])
@@ -227,7 +226,7 @@ def _listed(job: Mapping[str, Any]) -> None:
     flag("--code", default="", metavar="DIR", help="the source checkout whose bench the job runs (default: this one)"),
     flag("--python", default="", metavar="PATH", help="the interpreter of the bench steps (default: this one)"),
     flag("--notify", default="", metavar="AGENT", help="the session told how it ended (default: this one)"),
-    flag("--max-hours", type=float, default=MAX_HOURS, help="the longest it may run (default: %(default)s)"),
+    flag("--max-hours", type=float, default=None, help="the longest it may run (default: no limit; a job that works is never ended for its time)"),
     option("dry-run", help="check everything and say what would run; schedule nothing"),
 ])
 def add(args: argparse.Namespace) -> int:

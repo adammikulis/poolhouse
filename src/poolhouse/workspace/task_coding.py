@@ -75,9 +75,6 @@ class TaskManager(Manager):
     def _protected_paths(self, home: Path) -> tuple[str, ...]:
         return (str(home),)
 
-    def _max_turns(self):
-        return localloop.caps_of(self.agent).rounds
-
     def _arguments(self, harness, args):
         if harness not in ('pi', 'claude'):
             raise ValueError('coding needs a supported coding harness')

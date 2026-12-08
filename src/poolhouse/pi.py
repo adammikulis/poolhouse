@@ -42,8 +42,7 @@ def mcp(context: isolation.Context) -> str:
 NO_CHANGES = ("--tools", "read,grep,find,ls")
 STANCES = {coding_policy.READ_ONLY: NO_CHANGES, coding_policy.PLAN: NO_CHANGES}
 """Pi's own tool list for each `harnessing.stance` of a run in place that changes nothing; Pi has no permission prompts to set otherwise."""
-SHAPING = '''  let turns = 0;
-  pi.on("before_provider_request", (event) => {
+SHAPING = '''  pi.on("before_provider_request", (event) => {
     const payload = {...event.payload};
     delete payload.max_completion_tokens;
     delete payload.max_tokens;
@@ -51,14 +50,8 @@ SHAPING = '''  let turns = 0;
     if (cfg.thinking) payload.chat_template_kwargs = {...payload.chat_template_kwargs, ...cfg.thinking};
     return payload;
   });
-  pi.on("turn_start", (_event, ctx) => {
-    if (cfg.maxTurns != null && ++turns > cfg.maxTurns) {
-      console.log(JSON.stringify({type:"error",message:"Pi turn budget exhausted"}));
-      ctx.abort(); ctx.shutdown();
-    }
-  });
 '''
-"""The part of an extension every run has: the output limit, the model's thinking switch and the turn limit."""
+"""The part of an extension every run has: the output limit and the model's thinking switch. No count of turns ends a run."""
 POLICY = '''  pi.on("tool_call", (event) => {
     const mapped = names[event.toolName] || event.toolName;
     const input = {...event.input};
@@ -95,7 +88,6 @@ def provider_extension(settings: dict[str, Any]) -> str:
 
 def parser() -> argparse.ArgumentParser:
     ap = harnessing.parser("pi", "Pi", DEFAULT_PORT, DEFAULT_SLOTS)
-    ap.add_argument("--max-turns", type=int, default=None)
     ap.add_argument("--max-output-tokens", type=int, default=None)
     ap.add_argument("--effort", choices=("off", "low", "medium", "high"), default="off")
     return ap
@@ -116,13 +108,8 @@ def launch(argv: Sequence[str] | None = None, *, say: Callable[[str], None] = sa
     if args.max_output_tokens is not None and args.max_output_tokens <= 0:
         say("error: --max-output-tokens must be positive")
         return 2
-    if args.max_turns is not None and args.max_turns <= 0:
-        say("error: --max-turns must be positive")
-        return 2
     if not harnessing.checked(args, "pi", say, interactive=False):  # a sandboxed run of Pi always answers once
         return 2
-    if args.max_turns is None or args.max_output_tokens is None:
-        say("Task limits include none. Tasks could run indefinitely until cancelled.")
     runner = run_pi or harnessing.terminal_runner
     return harnessing.serve_and_run(args, "pi", say, lambda *got: alias_of(*got), lambda served: _run(args, [binary, *extra], served, say, runner))
 
@@ -142,7 +129,7 @@ def _run(args: argparse.Namespace, command: Sequence[str], served: tuple[str, st
 
     def direct(context: inplace.Context) -> inplace.Rendering:
         provider = json.loads(models(context.base_url, alias, window, args.max_output_tokens, context.key))["providers"]["poolhouse"]
-        made = provider_extension({"provider": provider, "maxTurns": args.max_turns, "maxOutputTokens": args.max_output_tokens,
+        made = provider_extension({"provider": provider, "maxOutputTokens": args.max_output_tokens,
                                    "thinking": families.for_model_id(alias).think_kwargs(args.effort != "off")})
         brief = ["--append-system-prompt", opened[0].brief] if opened[0].brief else []
         flags = STANCES.get(harnessing.stance(args, printing=printing(extra)), ())
@@ -154,7 +141,7 @@ def _run(args: argparse.Namespace, command: Sequence[str], served: tuple[str, st
         hook = context.file("session/poolhouse.ts")
         files = {".pi-config/models.json": models(context.base_url, alias, window, args.max_output_tokens, context.token),
                  ".pi-config/mcp.json": mcp(context),
-                 "session/poolhouse.ts": extension({"hook": context.client_argv("hook"), "root": context.stage, "maxTurns": args.max_turns,
+                 "session/poolhouse.ts": extension({"hook": context.client_argv("hook"), "root": context.stage,
                                                     "maxOutputTokens": args.max_output_tokens,
                                                     "thinking": families.for_model_id(alias).think_kwargs(args.effort != "off")})}
         return isolation.Rendering((binary, "--provider", "poolhouse", "--model", alias, "--mode", "json", "--print", "--no-session",

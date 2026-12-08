@@ -127,7 +127,8 @@ def run(name: str) -> int:
         state, why = ended(answer), answer.why
     except (KeyboardInterrupt, SystemExit) as stop:
         state, why, answer = "stopped", store.stop_why(name), getattr(stop, "answer", None)
-    except (Denied, NodeError, OSError, RuntimeError, ValueError, ImportError) as error:
+    except (Denied, NodeError, OSError, RuntimeError, ValueError, ImportError, LookupError, TypeError, AttributeError, AssertionError,
+            ArithmeticError) as error:   # a fault of the runner's own ends the run `failed` and its branch is still settled below: no crash loses work
         why = f"{type(error).__name__}: {error}"
         say(why)
     finally:

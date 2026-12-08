@@ -266,7 +266,6 @@ def parser(subparsers: Any = None) -> argparse.ArgumentParser:
                     help="conversations the server holds at once; one slot gets "
                          "the whole measured cache (default: %(default)s)")
     ap.add_argument("--cwd", default="")
-    ap.add_argument("--max-turns", type=int, default=None)
     ap.add_argument("--allow", action="append", default=[], metavar="TOOL",
                     help="a tool to allow without asking; repeatable")
     ap.add_argument("--permission-mode", default=None)
@@ -289,8 +288,6 @@ def ask(args: argparse.Namespace) -> int:
     options: dict[str, Any] = {}
     if args.cwd:
         options["cwd"] = args.cwd
-    if args.max_turns is not None:
-        options["max_turns"] = args.max_turns
     if args.allow:
         options["allowed_tools"] = list(args.allow)
     if args.permission_mode:

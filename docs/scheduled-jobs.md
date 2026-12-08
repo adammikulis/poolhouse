@@ -5,7 +5,7 @@ again (`--every`). It has a start time and a latest start, it outlives the termi
 it came to is kept and told to whoever scheduled it.
 
 ```
-poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours 24] [--dry-run]
+poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours N] [--dry-run]
 poolhouse schedule list
 poolhouse schedule show ID [--json]
 poolhouse schedule cancel ID
@@ -50,7 +50,7 @@ One command a line, read like a bench queue file (`poolhouse.joblines`): `#` com
 | line | runs |
 |---|---|
 | `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`. A bench queue file works unchanged |
-| `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours 4]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse-agent` run: `poolhouse-agent record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
+| `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse-agent` run: `poolhouse-agent record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
 | `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
 | `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 

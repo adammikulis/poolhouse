@@ -1,7 +1,7 @@
 {
- "surfaces": 943,
+ "surfaces": 944,
  "by_status": {
-  "covered": 617,
+  "covered": 618,
   "partial": 177,
   "uncovered": 51,
   "n/a": 98,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 120,
+   "covered": 121,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -12149,6 +12149,19 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:keeping.py:network",
+   "kind": "spawn",
+   "source": "keeping.py:network",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argument_each",
+    "tests/test_keeping_runs.py::test_a_push_origin_refuses_is_said_and_never_forced"
+   ],
+   "note": "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
   },
   {
    "id": "spawn:leasetable.py:Table._start",
