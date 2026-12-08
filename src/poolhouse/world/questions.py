@@ -32,6 +32,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from poolhouse.entities.paths import between
 from poolhouse.world import World
 
 __all__ = ["KINDS", "questions"]
@@ -122,13 +123,9 @@ def _people_at(t: _Truth, rel: str, target: str, units: Sequence[str],
     return out
 
 
-def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
-    """Every question the truth supports, grouped by the kind of answer it wants."""
-    b: dict[str, list[dict[str, Any]]] = {}
-    people = t.of_kind("person")
+def _who_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- people, by what joins them to somebody or something --------------------------"""
     units = t.of_kind(t.unit_kind)
-
-    # --- people, by what joins them to somebody or something --------------------------
     for rel, (phrase, side, low, high) in _WHO_BY.items():
         table = t.inc.get(rel, {}) if side == "in" else t.out.get(rel, {})
         for anchor, others in table.items():
@@ -154,7 +151,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         if 1 <= len(able) <= 8:
             b.setdefault("person", []).append(_q(f"Who could take on {t.label(opp)}?", able))
 
-    # --- organisations -------------------------------------------------------------------
+
+def _org_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- organisations -------------------------------------------------------------------"""
+    people = t.of_kind("person")
     for rel, phrase in _ORGS_BY.items():
         for target, orgs in t.inc.get(rel, {}).items():
             orgs = [o for o in orgs if t.kind(o) == "org"]
@@ -170,7 +170,11 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         if 2 <= len(employers) <= 12:
             b.setdefault("org", []).append(_q("Which companies do people here work for?", employers))
 
-    # --- places ----------------------------------------------------------------------------
+
+def _place_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- places ----------------------------------------------------------------------------"""
+    people = t.of_kind("person")
+    units = t.of_kind(t.unit_kind)
     for who in people:
         places = t.out.get("based_in", {}).get(who, ())
         if places:
@@ -185,7 +189,11 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
             b.setdefault("place", []).append(
                 _q(f"Which places are the people in {t.label(unit)} based in?", cities))
 
-    # --- subjects ---------------------------------------------------------------------------
+
+def _subject_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- subjects ---------------------------------------------------------------------------"""
+    people = t.of_kind("person")
+    units = t.of_kind(t.unit_kind)
     for who in people:
         topics = t.out.get("experienced_in", {}).get(who, ())
         if topics:
@@ -203,7 +211,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
             b.setdefault("topic", []).append(
                 _q(f"What does {t.label(unit)} know most about?", top[:2]))
 
-    # --- units: what a department, lab, group, repo or programme is ----------------------------
+
+def _unit_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- units: what a department, lab, group, repo or programme is ----------------------------"""
+    units = t.of_kind(t.unit_kind)
     for unit in units:
         b.setdefault("unit", []).append(_q(f"What does {t.label(unit)} do?", [unit]))
         for who in t.people_in(unit)[:2]:
@@ -212,7 +223,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
     if 2 <= len(units) <= 12:
         b.setdefault("unit", []).append(_q(f"Which {t.unit_kind}s are there?", units))
 
-    # --- work going spare, and where people meet ----------------------------------------------
+
+def _work_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- work going spare, and where people meet ----------------------------------------------"""
+    people = t.of_kind("person")
     opportunities = t.of_kind("opportunity")
     if 1 <= len(opportunities) <= 12:
         b.setdefault("opportunity", []).append(_q("What openings and projects are there?", opportunities))
@@ -243,16 +257,27 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
     if products and t.org:
         b.setdefault("product", []).append(_q(f"What does {t.label(t.org)} make?", products))
 
-    # --- the question names part of its own answer ----------------------------------------------
+
+def _about_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- the question names part of its own answer ----------------------------------------------"""
+    people = t.of_kind("person")
     for who in people:
         unit = [u for u in t.out.get("part_of", {}).get(who, ()) if t.kind(u) == t.unit_kind][:1]
         place = t.out.get("based_in", {}).get(who, ())[:1]
         b.setdefault("about", []).append(_q(f"Tell me about {t.label(who)}.", [who, *unit, *place]))
 
-    # --- the relations the conversations state outright -------------------------------------
-    # `world.simulate` writes "A reports to B" and "A is part of C" into the messages
-    # themselves and carries each as gold; asked back here, the answer is the same edge,
-    # so a graph built by reading the corpus can be asked exactly what the corpus said.
+
+def _stated_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- the relations the conversations state outright -------------------------------------
+
+    `world.simulate` writes "A reports to B" and "A is part of C" into the messages
+    themselves and carries each as gold; asked back here, the answer is the same edge,
+    so a graph built by reading the corpus can be asked exactly what the corpus said.
+
+    Two people the stated relations put at the same end of one edge: the connection is
+    that shared end, and the path through it is the answer.
+    """
+    people = t.of_kind("person")
     for who in people:
         for rel, phrase in _STATED_ASK.items():
             others = [o for o in t.out.get(rel, {}).get(who, ()) if t.kind(o) == "person"]
@@ -261,9 +286,6 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                                             if t.kind(o) == "person"]})
             if 1 <= len(others) <= 8:
                 b.setdefault("person", []).append(_q(phrase.format(t.label(who)), others))
-
-    # two people the stated relations put at the same end of one edge: the connection is
-    # that shared end, and the path through it is the answer
     for rel in _STATED_JOIN:
         for anchor, crowd in t.inc.get(rel, {}).items():
             crowd = sorted({p for p in crowd if t.kind(p) == "person"})
@@ -274,9 +296,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
                     b.setdefault("path", []).append(
                         _q(f"How is {t.label(a)} connected to {t.label(c)}?", [a, anchor, c]))
 
-    # --- how two people connect, through something more specific than the whole organisation --
-    from poolhouse.entities.paths import between
 
+def _path_questions(t: _Truth, rng: random.Random, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- how two people connect, through something more specific than the whole organisation --"""
+    people = t.of_kind("person")
     narrow = [e for e in t.edges if e["target"] != t.org and e["source"] != t.org
               and t.kind(e["target"]) != t.unit_kind]
     pairs = rng.sample(people, min(len(people), 24))
@@ -285,14 +308,20 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         if 3 <= len(path) <= 6:
             b.setdefault("path", []).append(_q(f"How is {t.label(a)} connected to {t.label(c)}?", path))
 
-    # --- the right answer is nobody ------------------------------------------------------------
+
+def _nobody_questions(t: _Truth, rng: random.Random, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- the right answer is nobody ------------------------------------------------------------"""
+    people = t.of_kind("person")
     b["nobody"] = [_q(text, []) for text in _NOBODY]
     if "reports_to" in t.inc:
         leaves = [p for p in people if p not in t.inc["reports_to"]]
         for who in rng.sample(leaves, min(2, len(leaves))):
             b["nobody"].append(_q(f"Who reports to {t.label(who)}?", []))
 
-    # --- counting and comparing: the count is scored as the people counted ----------------------
+
+def _aggregate_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- counting and comparing: the count is scored as the people counted ----------------------"""
+    units = t.of_kind(t.unit_kind)
     for unit in units:
         crowd = t.people_in(unit)
         if 2 <= len(crowd) <= 15:
@@ -313,7 +342,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         b.setdefault("aggregate", []).append(
             _q("Which company employs the most people here?", [busiest]))
 
-    # --- two hops: the far end of works_with or part_of, never the person in the middle ---------
+
+def _twohop_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- two hops: the far end of works_with or part_of, never the person in the middle ---------"""
+    units = t.of_kind(t.unit_kind)
     beside: dict[str, set[str]] = {}
     for x, ys in t.out.get("works_with", {}).items():
         for y in ys:
@@ -346,7 +378,11 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
             b.setdefault("twohop", []).append(
                 _q(f"Which places do the people who know about {t.label(topic)} live in?", towns))
 
-    # --- a false premise about a real person: the place is exactly as the graph has it ----------
+
+def _trap_questions(t: _Truth, rng: random.Random, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- a false premise about a real person: the place is exactly as the graph has it ----------"""
+    people = t.of_kind("person")
+    units = t.of_kind(t.unit_kind)
     settled = {p: [q for q in t.inc.get("based_in", {}).get(p, ()) if t.kind(q) == "person"]
                for p in t.of_kind("place")}
     towns = [p for p, here in settled.items() if here]
@@ -363,7 +399,10 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
             t, "based_in", place, units, premise + "who is left in {}?",
             premise + "who in {} is left in {}?"))
 
-    # --- what people said, which only their own words carry -------------------------------------
+
+def _quote_questions(t: _Truth, b: dict[str, list[dict[str, Any]]]) -> None:
+    """--- what people said, which only their own words carry -------------------------------------"""
+    people = t.of_kind("person")
     said_does: dict[str, list[str]] = {}
     labelled = {str(n.get("label") or ""): i for i, n in t.nodes.items()
                 if n.get("kind") in ("opportunity", "product", "topic")}
@@ -381,6 +420,24 @@ def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
         if 1 <= len(whom) <= 6:
             b.setdefault("quote", []).append(_q(f"Who said they {does}?", whom))
 
+
+def _buckets(t: _Truth, rng: random.Random) -> dict[str, list[dict[str, Any]]]:
+    """Every question the truth supports, grouped by the kind of answer it wants."""
+    b: dict[str, list[dict[str, Any]]] = {}
+    _who_questions(t, b)
+    _org_questions(t, b)
+    _place_questions(t, b)
+    _subject_questions(t, b)
+    _unit_questions(t, b)
+    _work_questions(t, b)
+    _about_questions(t, b)
+    _stated_questions(t, b)
+    _path_questions(t, rng, b)
+    _nobody_questions(t, rng, b)
+    _aggregate_questions(t, b)
+    _twohop_questions(t, b)
+    _trap_questions(t, rng, b)
+    _quote_questions(t, b)
     for bucket in b.values():
         rng.shuffle(bucket)
     return b
