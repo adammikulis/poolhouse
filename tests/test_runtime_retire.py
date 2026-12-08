@@ -1,0 +1,94 @@
+"""`poolhouse runtime ensure` retires what still runs on an older runtime, and removes the runtimes no process uses (`poolhouse.runtime_retire`)."""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from poolhouse import runtime, runtime_age, runtime_cli, runtime_deploy, runtime_retire, runtime_store, strays
+
+SLEEP = "import time; time.sleep(300)"
+
+
+def tree(commit: str, verified_at: float) -> Path:
+    """A runtime tree this tool made, verified at ``verified_at``, whose interpreter is a link to this one."""
+    prefix = runtime.directory() / (commit * 40) / "tree"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "bin" / "python").symlink_to(sys.executable)
+    runtime_store.mark_created(prefix, "test", "ensure")
+    (prefix / runtime_age.MARK).write_text(f'{{"verified_at": {verified_at}, "commit": "{commit * 40}", "version": "1", "identity": "x"}}')
+    return prefix
+
+
+def start(prefix: Path, *words: str) -> subprocess.Popen:
+    return subprocess.Popen([str(prefix / "bin" / "python"), "-c", SLEEP, *words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+
+
+def free_port() -> int:
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        return taken.getsockname()[1]
+
+
+def ours(*children: subprocess.Popen) -> list[strays.Row]:
+    """The process-list rows of these children alone: a test retires nothing else on the machine."""
+    return [row for row in strays.rows() if row[0] in {child.pid for child in children}]
+
+
+@pytest.fixture
+def children():
+    started: list[subprocess.Popen] = []
+    yield started
+    for child in started:
+        child.kill()
+        child.wait()
+
+
+def test_retiring_names_the_host_it_restarts_stops_a_tests_leftover_and_lets_work_end(children, tmp_path):
+    old, new = tree("a", time.time() - 5000), tree("b", time.time() - 10)
+    port = free_port()
+    host = start(old, "-m", "poolhouse.cli.daemon", "--port", str(port))
+    run = start(old, "-m", "poolhouse.agent_task_run", "agent-9")
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])
+    owner.wait()
+    state = tmp_path / "node"
+    state.mkdir()
+    leaked = start(old, "-m", "poolhouse.node_launch", "supervise", "--state", str(state), "--parent-pid", str(owner.pid))
+    children += [host, run, leaked]
+    said = runtime_retire.retire(new, procs=ours(host, run, leaked))
+    assert any(line.startswith(f"host {host.pid} on port {port}:") for line in said), said
+    assert any(f"pid {run.pid} runs on the older runtime and ends with its work" in line for line in said), said
+    assert any(line.startswith(f"stopped pid {leaked.pid}:") for line in said), said
+    assert leaked.wait(timeout=15) is not None
+    assert host.poll() is None and run.poll() is None   # a service is replaced by its own control and work ends by itself: neither is killed here
+
+
+def test_runtimes_no_process_uses_are_removed_and_the_one_a_process_uses_stays(children):
+    now = time.time()
+    trees = [tree(name, now - 1000 * (7 - n)) for n, name in enumerate("abcdef")]
+    selected = tree("9", now - 10)
+    held = start(trees[0], "-m", "poolhouse.something")
+    children.append(held)
+    said = runtime_retire.retire(selected, procs=ours(held))
+    assert sorted(each.parent.name[0] for each in runtime_store.trees()) == sorted("aef9"), [str(each) for each in runtime_store.trees()]
+    assert any(line.startswith("removed 3 runtime(s) no process uses") for line in said), said
+
+
+def test_ensure_reports_what_it_retired(monkeypatch):
+    monkeypatch.setattr(runtime, "selection_prefix", lambda: Path("/nonexistent/prefix"))
+    monkeypatch.setattr(runtime_retire, "retire", lambda prefix: [f"retired for {prefix.name}"])
+    outcome = runtime_cli._with_retired(runtime_deploy.Outcome("switched", "c" * 40, "built"))
+    assert outcome.detail == "built; retired for prefix" and outcome.action == "switched"
+    monkeypatch.setattr(runtime_retire, "retire", lambda prefix: (_ for _ in ()).throw(OSError("no process list")))
+    assert "older processes not retired: no process list" in runtime_cli._with_retired(runtime_deploy.Outcome("switched", "c" * 40, "")).detail
+
+
+def test_the_process_list_of_this_machine_is_readable_for_a_retirement():
+    assert strays.rows(), "no process could be listed"
+    assert os.getpid() not in {row[0] for row in strays.rows()}

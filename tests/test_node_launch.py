@@ -447,6 +447,48 @@ def test_stop_ends_node_and_supervisor(home, built):
     assert node_supervise.running(state)["pid"]
 
 
+def test_a_supervisor_and_its_node_end_when_their_state_folder_is_removed(home, built):
+    install_runtime(built, "a")
+    state = home / "node"
+    node_launch.ensure_node(state)
+    run = node_supervise.running(state)
+    state.rename(home / "node-removed")   # gone from where the supervisor looks, while the node and the supervisor still hold their files
+    waited("the supervisor and its node to go", lambda: not pid_alive(run["supervisor"]) and not pid_alive(run["pid"]), seconds=30)
+
+
+def test_swap_replaces_a_supervisor_that_runs_an_older_runtime_even_when_its_node_is_current(home, built, monkeypatch):
+    install_runtime(built, "a")
+    state = home / "node"
+    node_launch.ensure_node(state)
+    before = node_supervise.running(state)
+    monkeypatch.setattr(node_launch, "_older_supervisor", lambda *_args: True)
+    done = node_launch.swap(state)
+    assert done["action"] == "swapped", done
+    after = node_supervise.running(state)
+    assert after["supervisor"] != before["supervisor"] and not pid_alive(before["supervisor"])
+    assert node_health(state)["pid"] == after["pid"]
+
+
+def test_a_supervisor_is_older_when_it_runs_from_a_runtime_tree_that_is_not_the_selected_one(home, tmp_path):
+    old = runtime.directory() / ("a" * 40) / "tree"
+    new = runtime.directory() / ("b" * 40) / "tree"
+    (old / "bin").mkdir(parents=True)
+    new.mkdir(parents=True)
+    (old / "bin" / "python").symlink_to(sys.executable)
+    state = tmp_path / "node"
+    state.mkdir()
+    decoy = subprocess.Popen([str(old / "bin" / "python"), "-c", "import time; time.sleep(120)", "-m", "poolhouse.node_launch", "supervise",
+                              "--state", str(state)])
+    try:
+        run = {"supervisor": decoy.pid, "started_at": time.time()}
+        assert waited("the decoy to look like the supervisor", lambda: node_supervise.owned(state, run, "supervisor") is not None)
+        assert node_launch._older_supervisor(state, run, new) is True
+        assert node_launch._older_supervisor(state, run, old) is False
+    finally:
+        decoy.kill()
+        decoy.wait()
+
+
 def variant(home: Path, built: Path, name: str, tail: bytes) -> Path:
     """A copy of the node with other trailing bytes: another checksum, the same program."""
     copy = home / name
