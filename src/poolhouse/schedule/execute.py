@@ -133,7 +133,6 @@ def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
     words += [f"--project={asked['project']}"] if asked["project"] else []
     words += ["--edit"] if asked["edit"] else []
     words += [f"--kind={asked['kind']}"] if asked["kind"] else []
-    words += [f"--max-turns={asked['max_turns']}"] if asked["max_turns"] else []
     return words + (["--no-review"] if asked["no_review"] else [])
 
 
@@ -164,11 +163,11 @@ def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> 
     if found is None:
         return "failed", "the agent task did not say what it started"
     name = found[1] or found[2]
-    until = time.monotonic() + asked["hours"] * 3600
+    until = None if asked["hours"] is None else time.monotonic() + asked["hours"] * 3600   # no time ends the task unless the job line names one
     try:
         run.awaiting(name)
         while agent_task_record.state_of(name)[0] in agent_task_record.LIVE:
-            why = run.stop() or ("" if time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
+            why = run.stop() or ("" if until is None or time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
             if why:
                 return "failed", f"{name}: {why}"
             time.sleep(run.look_s)

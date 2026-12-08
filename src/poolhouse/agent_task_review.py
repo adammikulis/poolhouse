@@ -145,7 +145,7 @@ together in one step, and never read again what the conversation already holds. 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Pass:
     """One session of the model on an agent: its ``phase`` (work, review or fix) and ``round``, what it is told, its system prompt, its tools,
-    the permission tier it runs under and the limit of turns the lead named, if any; ``token`` is a review's verdict token. ``attempt`` counts the
+    the permission tier it runs under; ``token`` is a review's verdict token. No count of turns is in it: a pass ends on evidence, never a number. ``attempt`` counts the
     sessions started again for one pass (`agent_task_resume`), and ``session`` names the conversation one takes up."""
 
     phase: str
@@ -154,7 +154,6 @@ class Pass:
     brief: str
     tools: tuple[str, ...]
     tier: str
-    max_turns: int | None
     token: str = ""
     attempt: int = 0
     session: str = ""
@@ -395,7 +394,7 @@ def review(rec: store.AgentTask, round_: int, made: tuple[str, str, str], window
         work = (CHANGE if rec.edit else ANSWER).format(shown=_data(change if rec.edit else answer, limit))
         anew = CHECK.format(name=rec.name, lead=rec.lead, task=_data(rec.task, limit), work=work, known=known, token=token)
         message = AGAIN.format(since=since, work=work, known=known, token=token)
-    return Pass("review", round_, message if before.session else anew, _brief(rec, tools), tools, "read-only", None, token, session=before.session,
+    return Pass("review", round_, message if before.session else anew, _brief(rec, tools), tools, "read-only", token, session=before.session,
                 anew=anew)
 
 

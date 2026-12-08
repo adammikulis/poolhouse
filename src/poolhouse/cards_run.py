@@ -59,8 +59,6 @@ card is not started only to be stopped and its work lost. A model nobody else wa
 POLL_S = 10.0
 TELL_EVERY = 30
 """Looks between tellings of what waits for a lead when nothing has changed, so a lead that comes later is told too."""
-OVERSIZE = cards.COMPACTS_AT * 9 // 10
-"""A run whose context came this near the compaction point did not fit its session."""
 CANARY = "sentinel-canary"
 """The label of the broker's lease for its canary check of a served model."""
 UNUSING = ("poolhouse-serve up ", CANARY)
@@ -240,7 +238,7 @@ def listing(root: Path) -> dict[str, Any]:
             tokens = 0
         rows.append({"id": each.card.id, "title": each.card.title, "state": each.state, "why": each.why,
                      "tier": each.row.tier if each.row else "", "row": each.card.row, "budget": tokens,
-                     **{key: each.entry.get(key) for key in ("delegate", "branch", "commit", "peak", "tokens", "memory", "attempts")}})
+                     **{key: each.entry.get(key) for key in ("delegate", "branch", "commit", "peak", "window", "tokens", "memory", "attempts")}})
     broken = [{"id": ident, "title": "", "state": "invalid", "why": "; ".join(why)} for ident, why in cards.problems(root).items()
               if ident not in {row["id"] for row in rows}]
     shown = {"project": str(root), "at": time.time(), "held": cards.held(root, ledger), "release": ledger["release"], "cards": [*rows, *broken]}
@@ -290,6 +288,11 @@ def _peak(events: list[dict[str, Any]]) -> int:
                 for row in events if row.get("kind") == "usage"), default=0)
 
 
+def _window(events: list[dict[str, Any]]) -> int:
+    """The tokens the slot of the model held that the run was given, as its record says when it leased the model; 0 where it says none."""
+    return max((int(row.get("window") or 0) for row in events if row.get("kind") == "model"), default=0)
+
+
 def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, Any]:
     """What the ended run of agent ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
     has to stay within the card and the card's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
@@ -297,10 +300,8 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
     result, events = store.result(name), agent_task_record.every(name)
     tree, rec = result.get("tree") or {}, store.load(name)
     commit = str(tree.get("commit") or "")
-    peak = _peak(events)
-    if peak >= OVERSIZE:
-        why = f"oversize: its context reached {peak:,} tokens, so split the card"
-    elif state != "done":
+    peak = _peak(events)   # a context that reached the window was compacted by the harness and the run went on: no size of it sends work back
+    if state != "done":
         why = f"the run ended {state}: {agent_task_record.cleaned(result.get('error') or detail, 300)}"
         if rec is not None and (kept := agent_task_tree.recovered(rec)):   # a runner that is gone left its changes in the worktree
             why = f"{why}; {agent_task_record.cleaned(kept, 600)}"
@@ -310,14 +311,14 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
         why = (cards_check.outside(root, card, rec.commit, commit)
                or host.recheck(root, card, commit, name, store.folder(name) / "recheck.log"))
     return {"state": "returned" if why else "review", "why": why, "branch": tree.get("branch") or "", "commit": commit,
-            "peak": peak, "tokens": {key: result.get(key, 0) for key in ("input_tokens", "output_tokens", "cache_read_tokens")}}
+            "peak": peak, "window": _window(events), "tokens": {key: result.get(key, 0) for key in ("input_tokens", "output_tokens", "cache_read_tokens")}}
 
 
-def _serving(host: Host) -> tuple[str, str]:
-    """``(model, base URL)`` of a live server of the job model whose slot holds a card's session; empty when there is none."""
+def _serving(host: Host, need: int = 0) -> tuple[str, str]:
+    """``(model, base URL)`` of a live server of the job model whose slot holds ``need`` tokens (`cards.room`); empty when there is none."""
     for port, entry in host.servers().items():
         window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
-        if not entry.get("embedding") and window >= cards.CAP * 2 and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
+        if not entry.get("embedding") and window >= need and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
             return str(entry["model"]), f"http://127.0.0.1:{port}"
     return "", ""
 
@@ -397,7 +398,7 @@ def _taken(host: Host, why: str) -> tuple[str, str]:
     return why, ""
 
 
-def _not_free(host: Host) -> tuple[str, str]:
+def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty. The model is `SERVE` when no server is up at all and the
     runner holds no lease, so it may ask the broker for the job model."""
     if why := agent_task_queue.taken(host.model):
@@ -411,7 +412,7 @@ def _not_free(host: Host) -> tuple[str, str]:
         status = host.status()
         if why := _others(status, _mine(hold)):
             return _taken(host, why)
-        model, url = _serving(host)
+        model, url = _serving(host, need)
         if model and not host.takes(model):
             return f"the server of {model} is not one an agent takes as it stands, and the runner never starts another", ""
         if not model and not status.get("servers") and not host.servers() and hold is None:
@@ -466,7 +467,7 @@ def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, st
     if host.start(["stop", name, "--why",f"stopped by the card runner, since {why}"]) == 1:
         _record(root, each.card.id, yielding=why)
         return "running", f"{each.card.id}: {name} is still ending, asked to stop since {why}"
-    _record(root, each.card.id, state="", why=f"it gave the model up: {why}", delegate="", yielding="")
+    _record(root, each.card.id, state="", why=f"it gave the model up: {why}", delegate="", before=name, yielding="")
     return "waiting", f"{each.card.id}: stopped {name}, since {why}; the card is ready again"
 
 
@@ -516,7 +517,10 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     pinned = card_digest(root, card)
     task = cards.brief(root, card, lead, reasons)
     before = set(store.names())
+    earlier = str(each.entry.get("delegate") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
+    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_task_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
+             *(["--continue", earlier] if went_on else []),
              *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
     with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
@@ -525,7 +529,8 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
         return _held_for(root, f"{card.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
     _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
             attempts=int(each.entry.get("attempts") or 0) + 1)
-    return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}"
+    again = f", continuing the work of {earlier}" if went_on else ""
+    return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}{again}"
 
 
 def _nothing_to_run(root: Path, host: Host) -> str:
@@ -533,6 +538,14 @@ def _nothing_to_run(root: Path, host: Host) -> str:
     if why := cards.held(root, cards_ledger.read(root)):
         return f"the runner is held: {why}"
     return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
+
+
+def _room(root: Path, next_up: Standing) -> int:
+    """The tokens a server's slot must hold to be given the run of ``next_up`` (`cards.room`)."""
+    try:
+        return cards.room(cards.estimate(root, next_up.card))
+    except (OSError, ValueError):
+        return harnessing.MIN_WINDOW
 
 
 def step(root: Path, host: Host) -> tuple[str, str]:
@@ -553,7 +566,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
         return "idle", "no card is ready"
-    why, model = _not_free(host)
+    why, model = _not_free(host, _room(root, ready[0]))
     if why:
         return "waiting", f"waiting: {why}"
     seen = cards_ledger.last_seen()
@@ -580,6 +593,7 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
     try:
         with lock.only_one(cards_ledger.folder() / "run.lock", wait=False, announce=say):
             while True:
+                agent_task_tree.repush_all(say)   # a branch no network took at the end of its run goes to origin at a later look, in a thread
                 try:
                     kind, text = step(root, host)
                 except (Error, OSError, RuntimeError, ValueError) as why:   # a refused ask for the model too (`holding.Refusal`)

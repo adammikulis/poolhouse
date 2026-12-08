@@ -1,4 +1,4 @@
-"""An agent that edits a git project works on a worktree and branch of its own, which the launcher makes, commits to and removes; the session
+"""An agent that edits a git project works on a worktree and branch of its own, which the launcher makes and commits to, and keeps while the branch holds work; the session
 that started it is left the branch to review and is woken when it ends or asks. However the run ends (done, rejected, failed, stopped or killed),
 what it changed is kept on that branch, or stays in the worktree where it cannot be committed.
 
@@ -9,11 +9,11 @@ files a run would have written and says in every word it returns that it is `[CA
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 from agent_task_kit import agent_names, said, started
+from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
     agent_task_record,
@@ -25,39 +25,13 @@ from poolhouse import (
     harness,
 )
 
-pytest_plugins = ["node_kit", "agent_task_kit"]
-CANNED = "[CANNED RESPONSE, NOT A MODEL]"
-WRITTEN = ["made.py", "unnamed.py"]
-
-
-def git(folder, *words):
-    return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *words], check=True,
-                          capture_output=True, text=True).stdout.strip()
-
-
-@pytest.fixture
-def leading(lead_node, detached):
-    """A lead whose checkout holds a commit, an uncommitted draft and a commit hook that would leave a mark."""
-    node, lead, project = lead_node
-    project = project.resolve()
-    git(project, "add", "-A")
-    git(project, "commit", "--allow-empty", "-m", "start")
-    hook = project / ".git" / "hooks" / "pre-commit"
-    hook.write_text(f"#!/bin/sh\ntouch '{project.parent / 'hook-ran'}'\nexit 1\n")
-    hook.chmod(0o755)
-    (project / "draft.txt").write_text("the lead's draft\n")
-    return node, lead, project
+pytest_plugins = ["node_kit", "agent_task_kit", "runs_kit"]
 
 
 def checkout(project):
     """What of the lead's checkout an agent must leave as it was."""
     return (git(project, "rev-parse", "HEAD"), git(project, "branch", "--show-current"), git(project, "status", "--porcelain"),
             (project / ".git" / "config").read_bytes())
-
-
-def written(folder):
-    Path(folder, "made.py").write_text("x = 1\n")
-    Path(folder, "unnamed.py").write_text("written by a shell command no tool call names\n")
 
 
 def working(monkeypatch, *, accepted=True, fails=False, stopped=False):
@@ -73,18 +47,7 @@ def working(monkeypatch, *, accepted=True, fails=False, stopped=False):
     monkeypatch.setattr(agent_task_run, "converse", converse)
 
 
-def run_one(node, lead, project, **kwargs):
-    assert started("--task", "add made.py", "--project", str(project), "--edit", checked=True, tree=True) == 0
-    [name] = agent_names(node, lead)
-    return name, store.load(name)
-
-
-def kept(project, base, branch):
-    """The files ``branch`` holds that ``base`` does not."""
-    return git(project, "diff", "--name-only", f"{base}..{branch}").split()
-
-
-def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_and_the_worktree_is_gone(leading, monkeypatch, capsys):
+def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_and_the_worktree_is_kept(leading, monkeypatch, capsys):
     node, lead, project = leading
     before = checkout(project)
     working(monkeypatch)
@@ -98,11 +61,12 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     assert sha == git(project, "rev-parse", rec.branch) and row["tree"]["branch"] == rec.branch, row
     assert kept(project, before[0], rec.branch) == WRITTEN
     assert git(project, "log", "-1", "--format=%an %ae", rec.branch) == f"{name} {name}@poolhouse.invalid"
-    assert not Path(rec.workdir).exists() and rec.workdir not in git(project, "worktree", "list")
+    assert Path(rec.workdir, "made.py").exists() and rec.workdir in git(project, "worktree", "list"), "the worktree stays until the work has landed"
+    assert git(Path(rec.workdir), "status", "--porcelain") == "", "and holds nothing the branch does not"
     assert checkout(project) == before and not (project / "made.py").exists() and not (project.parent / "hook-ran").exists()
     [told] = [e for e in node.session(lead).read(inbox=True).entries if e.sender == name]
     assert told.fields["subject"] == "agent done (review waiting)"
-    assert f"a review is waiting for you: branch {rec.branch} at {sha}" in told.text and "nothing was merged or pushed" in told.text, told.text
+    assert f"a review is waiting for you: branch {rec.branch} at {sha}" in told.text and "nothing was merged" in told.text and "is kept until it lands" in told.text, told.text
     assert agent_tasks.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
     assert [(each["kind"], each["grader"]) for each in store.graded(name)["grades"]] == [("grade", lead.name)]
     assert store.graded(name)["run"]["tree"]["commit"] == sha
@@ -127,7 +91,7 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
         detail = row["detail"]
     assert f"kept on branch {rec.branch}" in detail, detail
     assert kept(project, before[0], rec.branch) == WRITTEN and git(project, "show", f"{rec.branch}:made.py") == "x = 1"
-    assert not Path(rec.workdir).exists() and checkout(project) == before and not (project.parent / "hook-ran").exists()
+    assert Path(rec.workdir, "made.py").exists() and checkout(project) == before and not (project.parent / "hook-ran").exists()
 
 
 def test_a_run_that_changed_nothing_leaves_no_worktree_and_no_branch(leading, capsys):
@@ -152,7 +116,7 @@ def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing
     assert Path(rec.workdir, "made.py").exists(), "a look removes nothing"
     assert agent_tasks.main(["status", name]) == 0 and git(project, "rev-parse", rec.branch) == sha, "looked at again, nothing more is committed"
     assert agent_tasks.main(["stop", name]) == 0
-    assert git(project, "rev-parse", rec.branch) == sha and not Path(rec.workdir).exists()
+    assert git(project, "rev-parse", rec.branch) == sha and Path(rec.workdir, "made.py").exists()
 
 
 @pytest.mark.parametrize("where", ["on-its-branch", "detached", "another-branch", "diverged"])
@@ -173,7 +137,7 @@ def test_commits_the_delegate_made_itself_are_never_lost(leading, where):
     assert agent_tasks.main(["stop", name]) == 0
     assert git(project, "show", f"{rec.branch}:own.py") == "own"
     later = f"{rec.branch}-head" if where == "diverged" else rec.branch
-    assert git(project, "show", f"{later}:later.py") == "later" and not tree.exists()
+    assert git(project, "show", f"{later}:later.py") == "later" and tree.exists()
 
 
 def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):

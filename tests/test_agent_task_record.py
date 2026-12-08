@@ -32,7 +32,7 @@ from poolhouse import (
 
 pytest_plugins = ["node_kit", "agent_task_kit"]
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
-WORK = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded", None)
+WORK = agent_task_review.Pass("work", 0, "task", "brief", ("shell",), "guarded")
 
 
 def a_run(name: str = "child-1") -> str:
@@ -340,7 +340,7 @@ def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_and_a_test_that
     broke = harness.Answer("", harness.Usage(turns=27), is_error=True, why="the harness reported an error: provider: 429")
     agent_task_review.noted(name, WORK, agent_task_review.Ran(broke, 1, broke.why), time.time() - 3180)
     teller.look()
-    recorder.of_pass(agent_task_review.Pass("work", 0, "m", "b", (), "guarded", None, attempt=1)).started()
+    recorder.of_pass(agent_task_review.Pass("work", 0, "m", "b", (), "guarded", attempt=1)).started()
     teller.look()
     told = posted(node, lead, name)
     assert [subject.removeprefix("agent notice: ") for subject, _text in told] == ["test setup", "attempt ended in error", "restart"], told
@@ -356,7 +356,7 @@ def test_an_error_that_ends_the_run_is_told_once_by_the_runners_last_message_and
     agent_task_review.noted(name, WORK, failed, time.time())
     teller.look()
     assert posted(node, lead, name) == []
-    agent_task_review.noted(name, agent_task_review.Pass("review", 1, "m", "b", (), "guarded", 5), failed, time.time())
+    agent_task_review.noted(name, agent_task_review.Pass("review", 1, "m", "b", (), "guarded"), failed, time.time())
     teller.close()
     [(subject, text)] = posted(node, lead, name)
     assert subject.endswith("attempt ended in error") and "review pass 1" in text and "PLUMBING: it stopped" in text
@@ -417,7 +417,7 @@ def test_the_runner_tells_the_lead_of_a_restart_while_the_run_goes_on_and_keeps_
     heard_during = []
 
     def plumbing(rec, bridge, mine):
-        agent_task_recorder.of(rec.name).of_pass(agent_task_review.Pass("work", 0, "m", "b", (), "guarded", None, attempt=2)).started()
+        agent_task_recorder.of(rec.name).of_pass(agent_task_review.Pass("work", 0, "m", "b", (), "guarded", attempt=2)).started()
         deadline = time.time() + 30
         while time.time() < deadline and not heard_during:
             heard_during.extend(each for each in posted(node, lead, rec.name) if each[0].endswith("restart"))

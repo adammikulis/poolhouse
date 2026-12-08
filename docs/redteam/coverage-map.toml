@@ -1497,6 +1497,14 @@ tests = ["tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_e
 note = "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
 
 [[group]]
+match = ["spawn:keeping.py:network"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argument_each",
+         "tests/test_keeping_runs.py::test_a_push_origin_refuses_is_said_and_never_forced"]
+note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
+
+[[group]]
 match = ["spawn:cards_run.py:landed_as"]
 status = "covered"
 count = 1

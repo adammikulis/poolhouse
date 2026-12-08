@@ -62,7 +62,7 @@ def test_warm_hands_a_delegate_the_trivial_task_and_nothing_else(monkeypatch):
     seen = []
     monkeypatch.setattr(agent_tasks, "start", lambda args: seen.append(args) or 0)
     assert agent_tasks.warm(argparse.Namespace(model="", edit=False)) == 0
-    assert seen[0].task == agent_tasks.WARM_TASK and seen[0].max_turns == 1 and not seen[0].edit and not seen[0].project
+    assert seen[0].task == agent_tasks.WARM_TASK and not hasattr(seen[0], "max_turns") and not seen[0].edit and not seen[0].project
 
 
 @pytest.fixture
@@ -150,3 +150,4 @@ def test_only_a_session_cards_delegate_leases_a_server_already_up_and_nothing_el
         with pytest.raises(RuntimeError, match="the lease was asked for"):
             agent_task_passes.converse(rec, None, None, lambda _line: None)
     assert asked == [{}, {"adopt_only": True}]
+

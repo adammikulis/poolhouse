@@ -3,7 +3,7 @@ a crash of the harness, a connection lost while the device slept), one ended bec
 
 The pass's changes stay in the held work and its conversation is carried into the next attempt, which starts once the model answers again; the model
 is leased again when its server is gone. Only a harness that itself cannot take the conversation up starts a new one, told what the last one said.
-The attempts are bounded by the run's `resumes` and share the pass's limit of turns, and each is kept in the run's record with what broke it. A
+The attempts are bounded only by the run's `resumes` where the lead named a number, and each is kept in the run's record with what broke it. A
 pass that cannot be continued failed and says why: nothing of an interrupted run is published.
 
 A pass is never ended for the steps it has taken, only on evidence: it showed no progress, or its tool calls go round (`Circles`). Its session is
@@ -81,7 +81,7 @@ def answers(url: str) -> bool:
 def broke(error: str, status: int, ended: str, passed: str, url: str) -> str:
     """Why a run that failed was broken off from outside its task, empty when it was not: ``error`` is what the harness reported, ``status`` its
     exit, ``ended`` why the launcher ended or could not run it, ``passed`` the resource bound it passed and ``url`` its model's server. A stop, a
-    limit of turns or of resources, a missing plugin and an answer cut at its length are the task's own ends; a silent run counts only while the
+    limit of resources, a missing plugin and an answer cut at its length are the task's own ends; a silent run counts only while the
     server does not answer."""
     if passed:
         return ""
@@ -278,13 +278,12 @@ def carried_on(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_tas
     if ask.session and not ran.broke and ran.answer.is_error and not ran.answer.spent.turns:   # no step ran of the conversation it was to take up
         ask = dataclasses.replace(ask, attempt=ask.attempt + 1, session="", message=ask.anew or ask.message)
         ran = attempt(ask)
-    ran, number, turns = _continued(rec, ask, ran, attempt, wait)
+    ran, number = _continued(rec, ask, ran, attempt, wait)
     why, session = stuck(ran), ran.answer.spent.session_id
     words = agent_task_review.last_words(ask, ran, why)
-    left = None if ask.max_turns is None else ask.max_turns - turns
-    if not words or not session or (left is not None and left <= 0):
+    if not words or not session:
         return ran
-    asked = dataclasses.replace(ask, attempt=number + 1, session=session, message=words, anew=ask.anew or ask.message, max_turns=left)
+    asked = dataclasses.replace(ask, attempt=number + 1, session=session, message=words, anew=ask.anew or ask.message)
     last = _continued(rec, asked, attempt(asked), attempt, wait)[0]
     calls = ran.calls + last.calls
     if last.answer.is_error:   # asking came to nothing: what the pass came to, its words and why it ended, stands
@@ -297,32 +296,29 @@ def carried_on(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_tas
 
 def _continued(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_task_review.Ran,
                attempt: Callable[[agent_task_review.Pass], agent_task_review.Ran],
-               wait: Callable[[], str]) -> tuple[agent_task_review.Ran, int, int]:
+               wait: Callable[[], str]) -> tuple[agent_task_review.Ran, int]:
     """While the pass ``ask``, whose run came to ``ran``, is broken off from outside, ``wait`` for the model and run ``attempt`` on its
     continuation, until two attempts in a row come to the same break with the same tool calls and words (no progress), or the run's `resumes` are
-    used where the lead named a number; what it comes to, the number of the last attempt and the turns they took."""
-    session, said, turns, calls = ran.answer.spent.session_id, ran.answer.text, ran.answer.spent.turns, ran.calls
+    used where the lead named a number; what it comes to and the number of the last attempt."""
+    session, said, calls = ran.answer.spent.session_id, ran.answer.text, ran.calls
     last = ask.attempt
     if not ran.broke or rec.resumes == 0:
-        return ran, last, turns
+        return ran, last
     previous: tuple[object, ...] | None = None
     for number in itertools.count(1):
         if rec.resumes is not None and number > rec.resumes:
-            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last, turns
-        if ask.max_turns is not None and turns >= ask.max_turns:
-            return _given_up(ran, f"its limit of {ask.max_turns} turn(s) is used up"), last, turns
+            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last
         store.set_status(rec.name, "loading", f"interrupted: {ran.broke}; attempt {number} to continue")
         if why := wait():
-            return _given_up(ran, why), last, turns
+            return _given_up(ran, why), last
         message = (CONTINUE.format(why=ran.broke) if session else
                    RESTART.format(message=ask.anew or ask.message, why=ran.broke,
                                   said=nudge_fence.fenced([nudge_fence.clean(said[-8000:] or "nothing")])))
         if session and ask.token:
             message += f'Your verdict token for this review is "{ask.token}".\n'
-        left = None if ask.max_turns is None else ask.max_turns - turns
         before, last = ran.broke, ask.attempt + number
-        ran = attempt(dataclasses.replace(ask, attempt=last, session=session, message=message, max_turns=left))
-        turns, calls = turns + ran.answer.spent.turns, calls + ran.calls
+        ran = attempt(dataclasses.replace(ask, attempt=last, session=session, message=message))
+        calls += ran.calls
         said = ran.answer.text or said
         if session and ran.answer.is_error and not ran.answer.spent.turns:   # no step ran: the pass is still broken off
             if _not_taken_up(ran):
@@ -331,10 +327,10 @@ def _continued(rec: store.AgentTask, ask: agent_task_review.Pass, ran: agent_tas
         else:
             session = ran.answer.spent.session_id or session
         if not ran.broke:
-            return agent_task_review.Ran(ran.answer, calls), last, turns
+            return agent_task_review.Ran(ran.answer, calls), last
         came = (ran.broke, ran.calls, ran.answer.text)
         if came == previous:
             why = "no progress: two attempts in a row broke off the same way, with the same tool calls and words"
-            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), why), last, turns
+            return _given_up(agent_task_review.Ran(ran.answer, calls, ran.broke), why), last
         previous = came
     raise AssertionError("unreachable: the attempts are counted without end")

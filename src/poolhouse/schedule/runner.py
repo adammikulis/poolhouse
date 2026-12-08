@@ -233,7 +233,7 @@ class Runner:
             return ""
         if job.get("cancel"):
             return f"cancelled by {job['cancel']['by']}"
-        if self.world.clock() - job["started"] > job["max_hours"] * 3600:
+        if job.get("max_hours") is not None and self.world.clock() - job["started"] > job["max_hours"] * 3600:
             return f"the job ran past its {job['max_hours']:g} hours"
         return ""
 

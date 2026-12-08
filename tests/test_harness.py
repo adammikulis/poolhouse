@@ -101,8 +101,7 @@ def test_session_leases_the_best_settings_and_the_command_prints_the_answer(fake
     monkeypatch.setattr("poolhouse.serve.chat_template.written_beside",
                         lambda model: pathlib.Path("/tmp/kestrel-8B.jinja"))
     assert on_a_fresh_thread(harness.main, ["what is this?", "--model", "kestrel", "--port", "8899",
-                                            "--context", "256k", "--allow", "Read",
-                                            "--max-turns", "2"]) == 0
+                                            "--context", "256k", "--allow", "Read"]) == 0
     out = capsys.readouterr()
     assert "It is a lattice." in out.out
     assert "spent: model kestrel-8B; harness claude-code; session s1; 2 turn(s)" in out.out
@@ -111,7 +110,7 @@ def test_session_leases_the_best_settings_and_the_command_prints_the_answer(fake
     assert seen["lease"]["context"] == 262144
     assert seen["lease"]["chat_template_file"] == pathlib.Path("/tmp/kestrel-8B.jinja")
     assert seen["released"]
-    assert fake_sdk["options"]["allowed_tools"] == ["Read"] and fake_sdk["options"]["max_turns"] == 2
+    assert fake_sdk["options"]["allowed_tools"] == ["Read"] and "max_turns" not in fake_sdk["options"]
 
 
 # -- the guard in front of the SDK's own tools --------------------------------------------
