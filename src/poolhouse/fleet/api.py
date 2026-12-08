@@ -33,6 +33,7 @@ from poolhouse.sentinel.adapters import watch_authenticator
 from poolhouse.speech import service as speech
 from poolhouse.speech.protocols import ProviderError
 from poolhouse.speech.service import as_json, transcribe
+from poolhouse.serve.engines import ENGINES
 
 from . import (
     app_identity,
@@ -721,11 +722,16 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     wanted = str(req.get("model") or "")
                     context = int(req.get("context") or 0)
                     parallel = max(1, int(req.get("parallel") or 1))
+                    engine = str(req.get("engine") or "")
                 except (TypeError, ValueError) as e:
                     self._send(400, {"error": str(e)})
                     return
                 if not wanted:
                     self._send(400, {"error": "name the model"})
+                    return
+                if engine and engine not in ENGINES:
+                    self._send(400, {"error": f"unknown engine {engine!r}; available engines: "
+                                              f"{', '.join(sorted(ENGINES))}"})
                     return
                 found = self._models().named(wanted)
                 if found is None:
@@ -738,7 +744,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     return
                 try:
                     served = hosting.start(found.path, ServeSettings(name=found.name, context=context,
-                                           parallel=parallel, room=int(report().get("room_bytes") or 0)))
+                                           parallel=parallel, room=int(report().get("room_bytes") or 0),
+                                           engine=engine))
                 except NoRoom as e:
                     self._send(409, {"error": str(e), "refused": "room"})
                     return
