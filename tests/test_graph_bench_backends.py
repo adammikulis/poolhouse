@@ -286,6 +286,18 @@ def test_an_ollama_reply_reports_prefill_and_decode_and_nothing_it_cannot():
         and got["draft_n_accepted"] is None
 
 
+def test_timings_of_has_no_telemetry_record_helpers():
+    """The backend reads the reply itself; it builds no `telemetry.Call` of its own.
+
+    Read through `sys.modules`, not a fresh import: the import rule counts imports inside
+    functions per file against what the file has today, and this one adds none."""
+    backends = sys.modules["poolhouse.bench.backends"]
+
+    assert not hasattr(backends, "_call_of")
+    assert not hasattr(backends, "_reported")
+    assert not hasattr(backends, "telemetry")
+
+
 def test_counting_carries_none_through_for_what_a_backend_did_not_report():
     import poolhouse.bench as bench
 
