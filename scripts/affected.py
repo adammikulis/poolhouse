@@ -405,6 +405,30 @@ def add_tree_wide(out: Selection, root: Path, changed: list[str], deleted: froze
                 out.add(f"tests/{guard}", "tree-wide guard")
 
 
+CANDIDATE_BUILDER = "poolhouse.fleet.runtime_wheel"
+CANDIDATE_BUILDER_TEST = "tests/test_runtime_candidate_builder.py"
+"""The module `poolhouse runtime ensure` imports from inside the built wheel, and the test that does the same."""
+CLOSURE_DEPTH = 64
+
+
+def add_candidate_build(out: Selection, changed: list[str], reverse: dict[str, set[str]], tests: list[str]) -> None:
+    """The candidate-builder test for a change the built wheel carries into the builder's own import.
+
+    The builder imports the package from inside the wheel (a zip), so a module it reaches at any depth, or a data file the
+    package reads, can fail there while every test that imports it from the source tree passes. The import graph reaches a
+    test only one step from a module, so this reaches it from the builder's whole closure.
+    """
+    if CANDIDATE_BUILDER_TEST not in tests:
+        return
+    for rel in changed:
+        if not rel.startswith("src/poolhouse/") or rel.endswith((".md", ".rs")):
+            continue
+        module = module_of(rel)
+        if module is None or CANDIDATE_BUILDER in reach({module}, reverse, CLOSURE_DEPTH):
+            out.add(CANDIDATE_BUILDER_TEST, f"{rel} is imported or read by the candidate builder from inside the wheel")
+            return
+
+
 def reverse_graph(root: Path, known: dict[str, str], memo_file: Path | None) -> tuple[dict[str, set[str]], dict[str, Raw]]:
     """Module to the modules that depend on it, and each module's parse; the parses are kept in ``memo_file`` between calls."""
     memo = load_memo(memo_file)
@@ -493,6 +517,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     if any(Path(c).parts[:2] == ("src", "poolhouse") for c in changed):
         for rel in dynamic_tests(root, tests):
             out.add(rel, "imports a module chosen at run time")
+    add_candidate_build(out, changed, reverse, tests)
     add_command_docs(out, root, changed, deleted, tests)
     add_tree_wide(out, root, changed, deleted, tests)
     return out
