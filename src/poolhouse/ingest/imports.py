@@ -396,6 +396,136 @@ def _titled(uri: str) -> tuple[str, str]:
     return _slug(stem), title
 
 
+@dataclass
+class _Reading:
+    """What one pass over the CSV pair reads onto the source: the concepts the rows name,
+    the units they were read from, what each unit holds, and which models and runs wrote it."""
+
+    got: Imported
+    confidence: str
+    provisional: bool
+    core_only: bool
+    nodes: Path
+    edges: Path
+    by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    units: dict[str, Unit] = field(default_factory=dict)
+    per_unit: dict[str, dict[str, list]] = field(default_factory=dict)
+    models: Counter = field(default_factory=Counter)
+    runs: Counter = field(default_factory=Counter)
+    counted: Counter = field(default_factory=Counter)
+    verbs: dict[str, tuple[str, bool]] = field(default_factory=dict)
+
+    def unit_for(self, row: Mapping[str, str], where: str) -> Unit:
+        """The unit one row was read from, read once: every row of a unit shares it."""
+        unit = _where_of(row, self.got.slug, where)
+        return self.units.setdefault(unit.id, unit)
+
+    def holding(self, unit: Unit) -> dict[str, list]:
+        """What one unit holds so far, started the first time a row is read from it."""
+        return self.per_unit.setdefault(unit.id, {"concepts": [], "relations": []})
+
+    def taken(self, row: Mapping[str, str], where: str, what: str) -> bool:
+        """Whether one row survives the confidence and provisional filters."""
+        if not _confident(row, self.confidence):
+            self.got.dropped[f"a {what} under {self.confidence} confidence"] += 1
+            return False
+        if not self.provisional and _provisional(row, where):
+            self.got.dropped[f"a provisional {what}"] += 1
+            return False
+        return True
+
+    def keep(self, row: Mapping[str, str], where: str) -> None:
+        """What this pair's extractor was and when it wrote the row."""
+        self.models[row.get("model") or ""] += 1
+        self.runs[row.get("run_id") or ""] += 1
+        when = (row.get("created_at") or "").strip()
+        if when and (not self.got.written_at or when < self.got.written_at):
+            self.got.written_at = when
+
+
+def _concept_of(row: Mapping[str, str], where: str) -> dict[str, Any]:
+    """One node row as this library's concept."""
+    aliases = _json(row.get("aliases", ""), where, "aliases")
+    return {"name": " ".join(row["label"].split()),
+            "kind": KINDS.get((row.get("category") or "").strip().casefold(), _KIND),
+            "definition": " ".join((row.get("definition") or "").split())[:400],
+            "aliases": [str(a) for a in aliases or () if str(a).strip()]}
+
+
+def _name_of(read: _Reading, row: Mapping[str, str]) -> None:
+    """The first row's file as the source's name, and its title with it."""
+    if not read.got.slug:
+        read.got.slug, read.got.title = _titled(row["source_uri"])
+        read.got.path = row["source_uri"]
+    elif not read.got.title:
+        read.got.title = _titled(row["source_uri"])[1]
+        read.got.path = row["source_uri"]
+
+
+def _concepts(read: _Reading) -> None:
+    """The nodes file: what this library's concepts are, each under its own unit."""
+    for where, row in _rows_of(read.nodes, ("node_id", "label", "source_uri")):
+        read.got.node_rows += 1
+        _name_of(read, row)
+        if not read.taken(row, where, "concept"):
+            continue
+        concept = _concept_of(row, where)
+        read.by_id[row["node_id"]] = concept
+        read.holding(read.unit_for(row, where))["concepts"].append(concept)
+        read.got.concepts += 1
+        read.keep(row, where)
+
+
+def _said(read: _Reading, word: str) -> tuple[tuple[str, bool], dict[str, Any]] | None:
+    """What one predicate became: its verb and whether the ends swap, with the marks the
+    edge carries, or None when the table leaves the row out altogether."""
+    got = read.got
+    found, said = verb_for(word), {}
+    if found is not None:
+        return found, said
+    if not named(word):
+        got.unnamed[word] += 1
+    if vague(word):
+        got.vague[word] += 1
+        if not got.kept_vague:
+            return None
+        said = {"vague": True}
+    elif read.core_only:
+        got.left[word] += 1
+        return None
+    else:
+        got.extensions[word] += 1
+    return (word, False), said
+
+
+def _relations(read: _Reading) -> None:
+    """The edges file: what each relation says, written under the unit it was read from."""
+    for where, row in _rows_of(read.edges, ("subject_id", "predicate", "object_id")):
+        read.got.edge_rows += 1
+        if not read.taken(row, where, "relation"):
+            continue
+        source, target = read.by_id.get(row["subject_id"]), read.by_id.get(row["object_id"])
+        if source is None or target is None:
+            read.got.dropped["a relation whose ends the nodes file does not hold"] += 1
+            continue
+        word = _word(row["predicate"])
+        said = _said(read, word)
+        if said is None:
+            continue
+        found, marks = said
+        verb, flipped = found
+        one, other = (target, source) if flipped else (source, target)
+        held = read.holding(read.unit_for(row, where))
+        held["relations"].append({"from": one["name"], "rel": verb, "to": other["name"],
+                                  **marks})
+        # the unit a relation was read from names both its ends
+        held["concepts"].extend([source, target])
+        read.got.relations += 1
+        read.counted[word] += 1
+        read.verbs[word] = (verb, flipped)
+        read.keep(row, where)
+
+
 def imported(nodes: str | Path, edges: str | Path, *, slug: str = "",
              confidence: str = "medium", provisional: bool = True,
              core_only: bool = False, keep_vague: bool = False) -> Imported:
@@ -409,103 +539,20 @@ def imported(nodes: str | Path, edges: str | Path, *, slug: str = "",
     """
     if confidence not in CONFIDENCE:
         raise ValueError(f"confidence is one of {', '.join(CONFIDENCE)}, not {confidence!r}")
-    nodes, edges = Path(nodes).expanduser(), Path(edges).expanduser()
-    got = Imported(slug=slug, title="", kept_vague=keep_vague and not core_only)
-    by_id: dict[str, dict[str, Any]] = {}
-    units: dict[str, Unit] = {}
-    per_unit: dict[str, dict[str, list]] = {}
-    models: Counter = Counter()
-    runs: Counter = Counter()
-
-    def unit_for(row: Mapping[str, str], where: str) -> Unit:
-        unit = _where_of(row, got.slug, where)
-        return units.setdefault(unit.id, unit)
-
-    for where, row in _rows_of(nodes, ("node_id", "label", "source_uri")):
-        got.node_rows += 1
-        if not got.slug:
-            got.slug, got.title = _titled(row["source_uri"])
-            got.path = row["source_uri"]
-        elif not got.title:
-            got.title = _titled(row["source_uri"])[1]
-            got.path = row["source_uri"]
-        if not _confident(row, confidence):
-            got.dropped[f"a concept under {confidence} confidence"] += 1
-            continue
-        if not provisional and _provisional(row, where):
-            got.dropped["a provisional concept"] += 1
-            continue
-        unit = unit_for(row, where)
-        aliases = _json(row.get("aliases", ""), where, "aliases")
-        label = " ".join(row["label"].split())
-        concept = {"name": label,
-                   "kind": KINDS.get((row.get("category") or "").strip().casefold(), _KIND),
-                   "definition": " ".join((row.get("definition") or "").split())[:400],
-                   "aliases": [str(a) for a in aliases or () if str(a).strip()]}
-        by_id[row["node_id"]] = concept
-        held = per_unit.setdefault(unit.id, {"concepts": [], "relations": []})
-        held["concepts"].append(concept)
-        got.concepts += 1
-        models[row.get("model") or ""] += 1
-        runs[row.get("run_id") or ""] += 1
-        when = (row.get("created_at") or "").strip()
-        if when and (not got.written_at or when < got.written_at):
-            got.written_at = when
-
-    counted: Counter = Counter()
-    verbs: dict[str, tuple[str, bool]] = {}
-    for where, row in _rows_of(edges, ("subject_id", "predicate", "object_id")):
-        got.edge_rows += 1
-        if not _confident(row, confidence):
-            got.dropped[f"a relation under {confidence} confidence"] += 1
-            continue
-        if not provisional and _provisional(row, where):
-            got.dropped["a provisional relation"] += 1
-            continue
-        source = by_id.get(row["subject_id"])
-        target = by_id.get(row["object_id"])
-        if source is None or target is None:
-            got.dropped["a relation whose ends the nodes file does not hold"] += 1
-            continue
-        word = _word(row["predicate"])
-        found, said = verb_for(word), {}
-        if found is None:
-            if not named(word):
-                got.unnamed[word] += 1
-            if vague(word):
-                got.vague[word] += 1
-                if not got.kept_vague:
-                    continue
-                said = {"vague": True}
-            elif core_only:
-                got.left[word] += 1
-                continue
-            else:
-                got.extensions[word] += 1
-            found = (word, False)
-        verb, flipped = found
-        unit = unit_for(row, where)
-        one, other = (target, source) if flipped else (source, target)
-        held = per_unit.setdefault(unit.id, {"concepts": [], "relations": []})
-        held["relations"].append({"from": one["name"], "rel": verb, "to": other["name"],
-                                  **said})
-        # the unit a relation was read from names both its ends
-        held["concepts"].extend([source, target])
-        got.relations += 1
-        counted[word] += 1
-        verbs[word] = (verb, flipped)
-        models[row.get("model") or ""] += 1
-        runs[row.get("run_id") or ""] += 1
-
-    got.table = sorted(((word, verbs[word][0], verbs[word][1], count)
-                        for word, count in counted.items()),
-                       key=lambda r: (-r[3], r[0]))
-    got.models = [m for m, _ in models.most_common() if m]
-    got.runs = [r for r, _ in runs.most_common() if r]
-    got.units = units
-    got.rows = [_a_read(units[unit_id], per_unit.get(unit_id) or {})
-                for unit_id in sorted(per_unit)]
-    return got
+    read = _Reading(got=Imported(slug=slug, title="", kept_vague=keep_vague and not core_only),
+                    confidence=confidence, provisional=provisional, core_only=core_only,
+                    nodes=Path(nodes).expanduser(), edges=Path(edges).expanduser())
+    _concepts(read)
+    _relations(read)
+    read.got.table = sorted(((word, read.verbs[word][0], read.verbs[word][1], count)
+                             for word, count in read.counted.items()),
+                            key=lambda r: (-r[3], r[0]))
+    read.got.models = [m for m, _ in read.models.most_common() if m]
+    read.got.runs = [r for r, _ in read.runs.most_common() if r]
+    read.got.units = read.units
+    read.got.rows = [_a_read(unit, read.per_unit.get(unit.id) or {})
+                     for unit in sorted(read.units.values(), key=lambda u: u.id)]
+    return read.got
 
 
 def _a_read(unit: Unit, held: Mapping[str, list]) -> dict[str, Any]:
