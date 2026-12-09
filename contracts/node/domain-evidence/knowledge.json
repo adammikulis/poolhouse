@@ -110,10 +110,6 @@
     {
       "path": "contracts/node/domains/resource_leases.toml",
       "sha256": "5ecb73f21aaba95cb0f8a4c44c5f2ea48a725701f7ef944eb42b1f9713df4a57"
-    },
-    {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
     }
   ],
   "sites": [
