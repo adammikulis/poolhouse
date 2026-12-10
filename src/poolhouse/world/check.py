@@ -104,6 +104,142 @@ def _read(corpus: Sequence[str | Path], people: Mapping[str, Mapping[str, str]],
     return out
 
 
+@dataclass
+class _ConsistencyContext:
+    """Shared state for the consistency checks."""
+    graph: dict[str, Any]
+    labels: dict[str, tuple[str, str]]
+    people: dict[str, str]
+    said: list[tuple[str, Message]]
+    report: Report
+    blob: str
+    words: set[str]
+    by_id: dict[str, Message]
+    threads: dict[str, list[str]]
+    where: str | Path
+
+
+def _check_cycles(ctx: _ConsistencyContext) -> None:
+    """Nobody reports to somebody who reports to them, and nothing is part of itself."""
+    for rel, ring in cycles(ctx.graph.get("edges") or ()):
+        ctx.report.counts["cycles"] += 1
+        ctx.report.misses.append(
+            f"{rel} runs round "
+            + " -> ".join(ctx.labels.get(i, (i, ""))[0] for i in ring)
+            + f" -> {ctx.labels.get(ring[0], (ring[0], ''))[0]}")
+
+
+def _check_people_reached(ctx: _ConsistencyContext) -> None:
+    """Every person is an author, a recipient, or named."""
+    reached: set[str] = set()
+    for _, m in ctx.said:
+        reached.add(m.sender)
+        reached.update(m.recipients)
+    for pid, label in ctx.people.items():
+        if pid in reached or label in ctx.blob or _given(label) in ctx.words:
+            continue
+        ctx.report.misses.append(f"{label} ({pid}) never speaks, is written to, or is named")
+
+
+def _check_senders_recipients_in_graph(ctx: _ConsistencyContext) -> None:
+    """Every sender and recipient is somebody in the graph."""
+    strangers: dict[str, str] = {}
+    for where_, m in ctx.said:
+        if m.sender not in ctx.people:
+            name = str(m.attrs.get("sender_name") or "")
+            strangers.setdefault(m.sender, f"sender {m.sender!r}"
+                                 + (f" ({name})" if name else "")
+                                 + f" in {where_} is not in the truth (first {m.id})")
+        for r in m.recipients:
+            if r not in ctx.people:
+                strangers.setdefault(r, f"recipient {r!r} in {where_} is not in the truth "
+                                        f"(first {m.id})")
+    ctx.report.misses.extend(strangers.values())
+
+
+def _names_end(end: str, text: str, labels: dict[str, tuple[str, str]]) -> bool:
+    label, kind = labels.get(end, (end, ""))
+    return label in text or (kind == "person" and bool(_names_first(label).search(text)))
+
+
+def _name_of(end: str, labels: dict[str, tuple[str, str]]) -> str:
+    return labels.get(end, (end, ""))[0]
+
+
+def _check_outcomes_named_in_threads(ctx: _ConsistencyContext) -> None:
+    """Every outcome an arc wrote back was said in a message the corpus holds, in a thread
+    that names both ends."""
+    for edge in ctx.graph.get("edges") or ():
+        attrs = edge.get("attrs") or {}
+        rel = str(edge.get("rel") or edge.get("relation") or "")
+        said_in = str(attrs.get("said_in") or "")
+        if not said_in and rel not in OUTCOMES:
+            continue
+        ctx.report.counts["spoken"] += 1
+        a, b = str(edge.get("source") or ""), str(edge.get("target") or "")
+        first = ctx.by_id.get(said_in)
+        if first is None:
+            ctx.report.misses.append(f"{rel} {_name_of(a, ctx.labels)} -> {_name_of(b, ctx.labels)} "
+                                    f"was said in {said_in or 'no message'}, which the corpus does not hold")
+            continue
+        root = first.thread or first.id
+        thread = "\n".join(ctx.threads.get(root, ()))
+        if all(_names_end(end, thread, ctx.labels) for end in (a, b)):
+            ctx.report.counts["spoken_found"] += 1
+        else:
+            ctx.report.misses.append(f"{rel} {_name_of(a, ctx.labels)} -> {_name_of(b, ctx.labels)} "
+                                    f"(said in {said_in}) is not named by both ends in its thread")
+
+
+def _check_asserted_relations(ctx: _ConsistencyContext) -> None:
+    """Every relation a message asserts is named by both ends in that message."""
+    recorded = Path(ctx.where).expanduser()
+    recorded = recorded / "messages.jsonl" if recorded.is_dir() else recorded.parent / "messages.jsonl"
+    ctx.report.counts["asserted"] = ctx.report.counts["asserted_found"] = 0
+    if recorded.is_file():
+        from poolhouse.world.ops import read_messages
+
+        for told in read_messages(recorded):
+            if not told.attrs.get("asserts_exact", True):
+                continue
+            for a, rel, b in ((told.attrs.get("asserts") or {}).get("relations") or ()):
+                ctx.report.counts["asserted"] += 1
+                heard = ctx.by_id.get(told.id)
+                if heard is None:
+                    ctx.report.misses.append(f"{told.id} asserts {rel} {_name_of(a, ctx.labels)} -> {_name_of(b, ctx.labels)} "
+                                           "and the corpus does not hold it")
+                elif _names_end(a, heard.text, ctx.labels) and _names_end(b, heard.text, ctx.labels):
+                    ctx.report.counts["asserted_found"] += 1
+                else:
+                    ctx.report.misses.append(f"{told.id} asserts {rel} {_name_of(a, ctx.labels)} -> {_name_of(b, ctx.labels)} "
+                                           f"and its text names neither: {heard.text[:80]!r}")
+
+
+def _check_name_phrases_in_graph(ctx: _ConsistencyContext) -> None:
+    """No name-shaped phrase is somebody outside the graph."""
+    rules = shapes()
+    known = {label.casefold() for label, _ in ctx.labels.values()}
+    windows: set[str] = set()
+    for label, _ in ctx.labels.values():
+        windows |= _windows(label)
+    truth_words = {w.casefold() for label, _ in ctx.labels.values() for w in WORD.findall(label)}
+    seen: dict[str, str] = {}
+    for where_, m in ctx.said:
+        for found_ in PAIR.finditer(m.text):
+            body = found_.group(1)
+            key = body.casefold()
+            if key in known or key in windows or key in seen:
+                continue
+            if rules.stood_down(body) or rules.in_context(body, m.text, found_.span(1)):
+                continue
+            if SENTENCE_END.search(m.text[:found_.start(1)]):
+                rest = body.split()[1:]
+                if all(w.casefold() in truth_words for w in rest):
+                    continue
+            seen[key] = f"{body!r} in {where_} ({m.id}) is not in the truth"
+    ctx.report.misses.extend(seen.values())
+
+
 def consistency(corpus: Sequence[str | Path], where: str | Path, *,
                 domain: str = "example.com") -> Report:
     """Read every path in ``corpus`` back and hold it against the graph at ``where``.
@@ -126,118 +262,22 @@ def consistency(corpus: Sequence[str | Path], where: str | Path, *,
                             "cycles": 0})
     blob = "\n".join(m.text for _, m in said)
     words = {w for w in WORD.findall(blob)}
-
-    # nobody reports to somebody who reports to them, and nothing is part of itself
-    for rel, ring in cycles(graph.get("edges") or ()):
-        report.counts["cycles"] += 1
-        report.misses.append(
-            f"{rel} runs round "
-            + " -> ".join(labels.get(i, (i, ""))[0] for i in ring)
-            + f" -> {labels.get(ring[0], (ring[0], ''))[0]}")
-
-    # every person is an author, a recipient, or named
-    reached: set[str] = set()
-    for _, m in said:
-        reached.add(m.sender)
-        reached.update(m.recipients)
-    for pid, label in people.items():
-        if pid in reached or label in blob or _given(label) in words:
-            continue
-        report.misses.append(f"{label} ({pid}) never speaks, is written to, or is named")
-
-    # every sender and recipient is somebody in the graph
-    strangers: dict[str, str] = {}
-    for where_, m in said:
-        if m.sender not in people:
-            name = str(m.attrs.get("sender_name") or "")
-            strangers.setdefault(m.sender, f"sender {m.sender!r}"
-                                 + (f" ({name})" if name else "")
-                                 + f" in {where_} is not in the truth (first {m.id})")
-        for r in m.recipients:
-            if r not in people:
-                strangers.setdefault(r, f"recipient {r!r} in {where_} is not in the truth "
-                                        f"(first {m.id})")
-    report.misses.extend(strangers.values())
-
-    # every outcome an arc wrote back was said in a message the corpus holds, in a thread
-    # that names both ends
     by_id = {m.id: m for _, m in said}
     threads: dict[str, list[str]] = {}
     for _, m in said:
         threads.setdefault(m.thread or m.id, []).append(m.text)
 
-    def names(end: str, text: str) -> bool:
-        label, kind = labels.get(end, (end, ""))
-        return label in text or (kind == "person" and bool(_names_first(label).search(text)))
+    ctx = _ConsistencyContext(graph=graph, labels=labels, people=people, said=said,
+                             report=report, blob=blob, words=words, by_id=by_id,
+                             threads=threads, where=where)
 
-    def name_of(end: str) -> str:
-        return labels.get(end, (end, ""))[0]
+    _check_cycles(ctx)
+    _check_people_reached(ctx)
+    _check_senders_recipients_in_graph(ctx)
+    _check_outcomes_named_in_threads(ctx)
+    _check_asserted_relations(ctx)
+    _check_name_phrases_in_graph(ctx)
 
-    for edge in graph.get("edges") or ():
-        attrs = edge.get("attrs") or {}
-        rel = str(edge.get("rel") or edge.get("relation") or "")
-        said_in = str(attrs.get("said_in") or "")
-        if not said_in and rel not in OUTCOMES:
-            continue
-        report.counts["spoken"] += 1
-        a, b = str(edge.get("source") or ""), str(edge.get("target") or "")
-        first = by_id.get(said_in)
-        if first is None:
-            report.misses.append(f"{rel} {name_of(a)} -> {name_of(b)} was said in "
-                                 f"{said_in or 'no message'}, which the corpus does not hold")
-            continue
-        root = first.thread or first.id
-        thread = "\n".join(threads.get(root, ()))
-        if all(names(end, thread) for end in (a, b)):
-            report.counts["spoken_found"] += 1
-        else:
-            report.misses.append(f"{rel} {name_of(a)} -> {name_of(b)} (said in {said_in}) is "
-                                 "not named by both ends in its thread")
-
-    # every relation a message asserts is named by both ends in that message
-    recorded = Path(where).expanduser()
-    recorded = recorded / "messages.jsonl" if recorded.is_dir() else recorded.parent / "messages.jsonl"
-    report.counts["asserted"] = report.counts["asserted_found"] = 0
-    if recorded.is_file():
-        from poolhouse.world.ops import read_messages
-
-        for told in read_messages(recorded):
-            if not told.attrs.get("asserts_exact", True):
-                continue
-            for a, rel, b in ((told.attrs.get("asserts") or {}).get("relations") or ()):
-                report.counts["asserted"] += 1
-                heard = by_id.get(told.id)
-                if heard is None:
-                    report.misses.append(f"{told.id} asserts {rel} {name_of(a)} -> {name_of(b)} "
-                                         "and the corpus does not hold it")
-                elif names(a, heard.text) and names(b, heard.text):
-                    report.counts["asserted_found"] += 1
-                else:
-                    report.misses.append(f"{told.id} asserts {rel} {name_of(a)} -> {name_of(b)} "
-                                         f"and its text names neither: {heard.text[:80]!r}")
-
-    # no name-shaped phrase is somebody outside the graph
-    rules = shapes()
-    known = {label.casefold() for label, _ in labels.values()}
-    windows: set[str] = set()
-    for label, _ in labels.values():
-        windows |= _windows(label)
-    truth_words = {w.casefold() for label, _ in labels.values() for w in WORD.findall(label)}
-    seen: dict[str, str] = {}
-    for where_, m in said:
-        for found_ in PAIR.finditer(m.text):
-            body = found_.group(1)
-            key = body.casefold()
-            if key in known or key in windows or key in seen:
-                continue
-            if rules.stood_down(body) or rules.in_context(body, m.text, found_.span(1)):
-                continue
-            if SENTENCE_END.search(m.text[:found_.start(1)]):
-                rest = body.split()[1:]
-                if all(w.casefold() in truth_words for w in rest):
-                    continue
-            seen[key] = f"{body!r} in {where_} ({m.id}) is not in the truth"
-    report.misses.extend(seen.values())
     return report
 
 
