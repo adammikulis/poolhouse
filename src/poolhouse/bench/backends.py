@@ -197,7 +197,8 @@ def timings_of(reply: Any) -> dict[str, float | int | None]:
 
     A reply carrying ``timings`` is a llama-server's: every figure in it is read, and a
     draft it did not run is 0. A reply carrying Ollama's ``eval_count`` and durations is
-    read from those, and it has no cache or draft figure. Anything else says nothing.
+    read from those, and it has no cache or draft figure. Anything else says nothing but
+    its ``usage.prompt_tokens_details.cached_tokens``, when it is above 0.
     """
     raw = getattr(reply, "raw", None) or {}
     out: dict[str, float | int | None] = dict.fromkeys(TIMING_KEYS)
@@ -219,9 +220,8 @@ def timings_of(reply: Any) -> dict[str, float | int | None]:
         for key in ("draft_n_verified", "verify_n"):
             out[key] = None if timings.get(key) is None else int(timings[key])
         if out["cache_n"] is None and "cache_n" not in timings:
-            usage = raw.get("usage") or {}
-            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
-            out["cache_n"] = int(cached) if cached is not None else 0
+            cached = _cached_tokens(raw)
+            out["cache_n"] = 0 if cached is None else cached
         return out
     if isinstance(raw, Mapping) and any(k in raw for k in _OLLAMA):
         for theirs, ours in _OLLAMA.items():
@@ -231,37 +231,26 @@ def timings_of(reply: Any) -> dict[str, float | int | None]:
             if raw.get(theirs) is not None:
                 out[ours] = float(raw[theirs]) / 1e6
         return out
-    call = _call_of(reply)
-    if call is not None:
-        # the client's own record, for a program the bench does not read itself: a field
-        # that record leaves None is None here, and one it fills is taken
-        for key in TIMING_KEYS:
-            got = getattr(call, key, None)
-            if got is not None and _reported(call, key):
-                out[key] = got
+    # A program the bench does not read itself: the only figure its reply can carry is
+    # the prompt cache count, and only when it said one above 0.
+    cached = _cached_tokens(raw)
+    if cached:
+        out["cache_n"] = cached
     return out
 
 
-def _call_of(reply: Any) -> Any | None:
-    try:
-        from poolhouse.telemetry import Call
-
-        return Call.from_reply(reply, 0.0)
-    except Exception:  # noqa: BLE001 - a reply the record cannot read says nothing
+def _cached_tokens(raw: Any) -> int | None:
+    """The prompt cache count a reply's ``usage`` says: ``usage.prompt_tokens_details.
+    cached_tokens``, None when the reply says nothing there."""
+    if not isinstance(raw, Mapping):
         return None
-
-
-def _reported(call: Any, key: str) -> bool:
-    """Whether ``call.key`` is a figure the reply carried: a record whose default for the
-    field is None says so by the value; one whose default is 0 cannot, so its zeros are
-    not read as measurements."""
-    fields = getattr(type(call), "__dataclass_fields__", {})
-    field = fields.get(key)
-    if field is None:
-        return False
-    if field.default is None:
-        return True
-    return bool(getattr(call, key, 0))
+    usage = raw.get("usage")
+    if not isinstance(usage, Mapping):
+        return None
+    details = usage.get("prompt_tokens_details")
+    if not isinstance(details, Mapping) or details.get("cached_tokens") is None:
+        return None
+    return int(details["cached_tokens"])
 
 
 DRAFT_OBEYED = "obeyed"
