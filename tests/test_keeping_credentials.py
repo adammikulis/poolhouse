@@ -6,21 +6,25 @@ Two things kept the card runner from pushing a finished card's branch, both abou
    configuration under ``HOME``, so every read found nothing: the push carried no credential helper at all, and with `GIT_TERMINAL_PROMPT=0`
    it ended as the runner's log repeated: `fatal: could not read Username for 'https://github.com': terminal prompts disabled`, while
    `git push` from the account's own shell, whose environment has its home, went through with the helper the account set there.
-   (`keeping._account_home` puts the home back for every git of here.)
+   (`keeping._account_home` puts the home back for every git of here, and the account's places are read from outside every repository.)
 2. It read too few keys. A person's working authentication for one host commonly stands in the URL-scoped key
    (`credential.https://github.com.helper`, as the `gh` CLI writes it) while the bare `credential.helper` there is empty. A push that carried
    only the bare key's values reached the host with no helper. (`keeping._helpers` carries every helper key the account names, each reset
    before its own values are put back, for the host the address dials and for every other the account set one under.)
 
+A push over ssh dials the account's own ssh, read from the account's places (`core.sshCommand`) and, standing last, from the account's
+environment (`transport_options`), which the runner that pushes its branches hands over; it is never read from the configuration of the
+repository being pushed or of a worktree of it, which a run could have written — `--no-local` reaches none of that from inside a worktree, and
+so is not asked.
+
 `keeping` still never runs what the project's configuration names: each key is reset and only the account's values put back, and the account's
-places are read with `--no-local` so no repository's configuration is among them.
+places are read of the account's global configuration alone.
 
 PLUMBING ONLY: no network is reached. The helper is a program of the test that answers a decoy and holds no credential, and every origin is a
 bare repository on this computer or an address of a host that is never dialled. The settings a push signs in with are read as they leave
-`keeping.network`, which still runs git. One test pushes for real to a bare repository here over ssh, with the account's helper standing in
-for the program git dials (an ssh push runs what it is given as its transport, and the decoy it answers is what that transport signs in
-with): the branch lands on origin, and nothing outside this machine was ever reached. Real git, temporary repositories and a temporary HOME
-only.
+`keeping.network`, which still runs git. Some tests push for real to a bare repository here — over a local path, and over ssh with a program of
+the test standing in for the transport, which runs the receive-pack it is given on a repository here — so the branch lands on origin, and
+nothing outside this machine was ever reached. Real git, temporary repositories and a temporary HOME only.
 """
 
 from __future__ import annotations
@@ -272,14 +276,57 @@ def test_a_push_dials_the_ssh_the_account_names_only_in_its_configuration(tmp_pa
     (found / ".gitconfig").write_text((found / ".gitconfig").read_text(encoding="utf-8") + f"\n[core]\n\tsshCommand = {account_named}\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(found / ".gitconfig"))   # where the one git that reads the account's places finds them
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)   # the account names its ssh in one place only
-    folder, origin, ran = _project(tmp_path, "ssh-config-only")
+    folder, origin, _ran = _project(tmp_path, "ssh-config-only")
     git(folder, "config", "core.sshCommand", str(poison))
     every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20, options=keeping.transport_options())
     assert every, said
     assert (tmp_path / "DIALED").exists(), "the ssh of the account's configuration is the one dialled"
     assert not (tmp_path / "REPOSITORY-RAN").exists(), "and no program of the repository's configuration ran"
     assert f"core.sshCommand={account_named}" in carried[0][1], f"the account's own ssh is not among what the push carries: {carried[0][1]}"
+    assert not any(each.startswith("core.sshCommand=") and each != f"core.sshCommand={account_named}" for each in carried[0][1]), \
+        f"no other ssh stands between the push and the account's own: {carried[0][1]}"
     assert origin_at(origin, "work") == git(folder, "rev-parse", "work"), "the branch is on origin"
+
+
+def test_the_helpers_a_push_carries_are_the_accounts_and_none_a_run_wrote(tmp_path, monkeypatch, carried):
+    """What a push is given to sign in with is what stands in the account's places — the bare key and the one key of the host the address dials,
+    each reset before its values are put back — and never a helper a run wrote into the project's own configuration, under either of those
+    keys. (A push is made from a bare repository of nothing beside the account's, so what git reads there is the account's and nothing a run
+    could have written; a worktree of a project is no place a push reads a helper from, which is why the read is never asked of the repository
+    being pushed at all.)"""
+    scoped, bare = (_helper(tmp_path / f"account-{each}.sh", "echo username=plumbing", "echo password=not-a-secret") for each in ("scoped", "bare"))
+    found = _account(tmp_path / "account-alone", str(scoped), str(bare))
+    for each in ("HOME", "USERPROFILE"):   # git finds the account's places the way `keeping` gives them: the home, no `GIT_CONFIG_GLOBAL`
+        monkeypatch.setenv(each, str(found))
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_SYSTEM", raising=False)   # read through git's own places, which hold this file's account alone
+    folder, origin, ran = _project(tmp_path, "account-alone-project")
+    assert keeping.push(str(folder), ["work"], str(origin))[0], "a branch reaches an origin here, signed in as the account"
+    _command, options = carried[0]
+    assert credentials(options) == ["credential.helper=", f"credential.helper={bare}"], \
+        f"what a push is given to sign in with is the account's own, each key reset first: {credentials(options)}"
+    assert not ran.exists(), "and nothing the project's configuration named ran"
+
+
+def test_a_push_carries_the_accounts_helper_where_the_account_set_it_for_one_host_only(tmp_path, monkeypatch, carried):
+    """A helper the account set for one host and no other (`credential.<scheme>://<host>.helper`, the key `gh auth` writes) is what signs a
+    push to that host in, and the bare key of the account's configuration — the place a person's authentication for every host stands — is
+    what a push to a repository here is given. Both are read from the account's places and from nowhere a run could have written them."""
+    scoped, bare = (_helper(tmp_path / f"account-{each}.sh", "echo username=plumbing", "echo password=not-a-secret") for each in ("scoped", "bare"))
+    found = _account(tmp_path / "one-host", str(scoped), str(bare))
+    for each in ("HOME", "USERPROFILE"):   # git finds the account's places the way `keeping` gives them: the home, no `GIT_CONFIG_GLOBAL`
+        monkeypatch.setenv(each, str(found))
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_SYSTEM", raising=False)   # read through git's own places, which hold this file's account alone
+    folder, origin, ran = _project(tmp_path, "one-host-project")
+    assert keeping.push(str(folder), ["work"], str(origin))[0], "a branch reaches an origin here, signed in as the account"
+    assert credentials(carried[0][1]) == ["credential.helper=", f"credential.helper={bare}"], \
+        f"a push to a repository here takes no helper of any host but the account's bare one: {credentials(carried[0][1])}"
+    assert keeping.push(str(folder), ["work"], f"https://{HOSTED}/gone.git", seconds=20)[0] is False   # the host is never dialled
+    _command, options = carried[1]
+    assert credentials(options) == [f"{SCOPED}=", f"{SCOPED}={scoped}", "credential.helper=", f"credential.helper={bare}"], \
+        f"a push to a host takes the account's key for that host first, then the bare one, each reset: {credentials(options)}"
+    assert not ran.exists(), "and nothing the project's configuration named ran"
 
 
 @pytest.mark.parametrize("address", ("git@nowhere.invalid:a/b.git", "ssh://git@nowhere.invalid/a/b.git"))   # both spellings dial ssh
@@ -325,7 +372,7 @@ def test_the_home_an_environment_names_is_the_one_git_reads_the_accounts_configu
     monkeypatch.setenv("HOME", str(named))
     monkeypatch.setattr(keeping.home, "user_home", lambda: other)   # what `poolhouse.home` would say, which git never read
     assert keeping._env()["HOME"] == str(named), "an environment with a home is left the home it has"
-    code, answer = keeping.network(".", "config", "--global", "--no-local", "--get", SCOPED)
+    code, answer = keeping.network(".", "config", "--global", "--get", SCOPED)
     assert not code and answer == "named-host-scoped.sh", f"the configuration of the home the environment named is what git read: {code} {answer!r}"
     monkeypatch.delenv("HOME", raising=False)
     monkeypatch.setenv("USERPROFILE", str(named))   # what git for Windows reads when there is no `HOME`
@@ -373,7 +420,7 @@ def test_the_git_that_reads_the_accounts_places_and_pushes_runs_with_the_account
     for each in ("HOME", "USERPROFILE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):   # as the runner's environment: the home is nowhere in it
         monkeypatch.delenv(each, raising=False)
     monkeypatch.setattr(keeping.home, "user_home", lambda: home)   # and `keeping`'s last way of finding it names this folder
-    code, found = keeping.network(".", "config", "--global", "--no-local", "--get", SCOPED)
+    code, found = keeping.network(".", "config", "--global", "--get", SCOPED)
     assert not code and found == "account-home-scoped.sh", f"a git with no home in its environment reads no helper: {code} {found!r}"
     assert keeping._env()["HOME"] == str(home), "and every git of here is started with the account's home"
 
