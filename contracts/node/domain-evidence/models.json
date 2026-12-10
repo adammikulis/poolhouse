@@ -434,13 +434,6 @@
       "symbol": "headroom",
       "sha256": "5de267a97a02fe232c347d12817f0dcc30a4f3c61fbfb97d46b363bb7b309388",
       "line_text": "            worst = (name, budget - need, used)"
-    },
-    "whole_inventory": {
-      "path": "contracts/node/retained-features.json",
-      "line": 2,
-      "symbol": "inventory_version",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592",
-      "line_text": "\"inventory_version\": 1,"
     }
   },
   "operation_mapping": [
@@ -871,7 +864,7 @@
     "No arbitrary source registration, credential acquisition or publisher trust approval API is introduced. Required approvals are governed by shared approval domain; data approval IDs are not grants.",
     "Model/asset/resource identity issuance, content-pinning manifests, source catalogue custody, active-use removal locking, storage accounting and exact tenant mapping require reviewed node implementation.",
     "Protocol list bounds are proposed declaration bounds, not measured physical capacities or permission to raise runtime budgets.",
-    "All ten prior jobs/agents declarations and other retained UI/CLI/API/native domains remain outside this fragment. Source inventory at whole_inventory remains incomplete discovery evidence."
+    "All ten prior jobs/agents declarations and other retained UI/CLI/API/native domains remain outside this fragment."
   ],
   "validation_limits": "Offline source and closed-schema checks only. No models, fake models, product imports, model servers, generated SDK changes, installed adapters or device proof performed."
 }

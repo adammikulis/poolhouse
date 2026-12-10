@@ -334,12 +334,6 @@
       "git_blob": "e004b6e5a2b90efbf890d4daaadb17146a4c71f0"
     },
     {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592",
-      "line_count": 1661,
-      "git_blob": "29cdc80363ec53639a7a721a30e28d909f2011f8"
-    },
-    {
       "path": "src/poolhouse/chat.py",
       "sha256": "e8e12cbebb3e4c1e2b41d008004f2b2ee41a041e1efc0da884210be1f28d71e1",
       "line_count": 727,
