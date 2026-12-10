@@ -93,17 +93,15 @@ def _host(where: str) -> str:
 
 
 def _helpers(where: str) -> tuple[str, ...]:
-    """The `-c` settings that carry every credential helper the account's own global configuration names, each key reset before its values are
-    put back: the bare `credential.helper`, the one for the host of ``where`` (`credential.<scheme>://<host>.helper`, the key git itself
-    matches) and every other URL- or host-scoped key (`credential.<url>.helper`, which is how `gh auth` and the like set the account's working
-    authentication for one host while leaving the bare key empty). A helper the account does not name is none, and the push is asked nothing
-    (`GIT_TERMINAL_PROMPT=0`)."""
-    keys = {"credential.helper"}
-    if host := _host(where):
-        keys.add(f"credential.{host}.helper")
-    keys.update(each.split(" ", 1)[0] for each in _global_config(r"^credential\..*\.helper$") if each.startswith("credential."))
+    """The `-c` settings that carry the credential helpers the account's own global configuration names, each key reset before its values are
+    put back: the one key of the address ``where`` (`credential.<scheme>://<host>.helper`, the key git itself matches, how `gh auth` and the
+    like set the account's working authentication for one host while leaving the bare key empty) and the bare `credential.helper` that answers
+    for every host. No other host's key is read and none is put on the command line: what signs a push in is the account's own helpers for the
+    host it dials, nothing else. A helper the account does not name is none, and the push is asked nothing (`GIT_TERMINAL_PROMPT=0`)."""
+    keys = [f"credential.{host}.helper"] if (host := _host(where)) else []   # a local path has no host and needs no helper for one
+    keys.append("credential.helper")   # the host's key first, as git reads it, then the bare one that answers for every host
     words: list[str] = []
-    for key in sorted(keys):
+    for key in keys:
         found = _account_config(key)   # the account's own places only: `--global --no-local` reads no repository's configuration
         words += ["-c", f"{key}="]   # each key is reset first: no helper from anywhere the account did not name survives the push
         words += [word for each in found for word in ("-c", f"{key}={each}")]   # an empty value is one too: how the account turns one off
@@ -114,14 +112,6 @@ def _account_config(key: str) -> list[str]:
     """Every value the account's global git configuration gives ``key``; empty when it names none. Read with `--no-local`, so the
     configuration of whatever repository this runs in (the project's, which a run may have written) is never among them."""
     code, found = network(".", "config", "--global", "--no-local", "--get-all", key)
-    return found.splitlines() if not code else []
-
-
-def _global_config(pattern: str) -> list[str]:
-    """The `key value` lines of the account's global git configuration whose keys match ``pattern``; empty when it holds none or cannot be
-    read. Asked of `git config` with `--no-local`, so the configuration of whatever repository this runs in (the project's, which a run may
-    have written) is never read: the account's own places only."""
-    code, found = network(".", "config", "--global", "--no-local", "--get-regexp", pattern)
     return found.splitlines() if not code else []
 
 
