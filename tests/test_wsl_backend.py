@@ -392,8 +392,9 @@ def test_replacement_control_uses_existing_wsl_runtime_before_install(monkeypatc
 def test_wsl_owned_restart_propagates_job_preserving_mode(monkeypatch, restart):
     from poolhouse.fleet import wsl
     calls = []
-    monkeypatch.setattr(wsl, '_read', lambda *args: calls.append(args) or '/home/test/runtime/bin/python')
+    monkeypatch.setattr(wsl, '_read', lambda *args, **limit: calls.append((args, limit)) or '/home/test/runtime/bin/python')
     wsl.replace_running([], 8770, {'launcher_control': 'a' * 32}, 'b' * 40, restart=restart)
-    action = next(row for row in calls if row[0] == 'env')
+    action, limit = next(row for row in calls if row[0][0] == 'env')
     assert action[-1] == restart
     assert 'restart=sys.argv[5]' in action[action.index('-c') + 1]
+    assert limit == {'timeout': None}, 'requests in flight are let finish, however long they take'

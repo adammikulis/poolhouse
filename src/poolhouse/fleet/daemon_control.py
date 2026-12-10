@@ -7,6 +7,8 @@ import ipaddress
 import json
 import os
 import secrets
+import select
+import socket
 import stat
 import sys
 import threading
@@ -26,8 +28,6 @@ ROUTE = '/launcher/replace'
 MAX_RECORD = 4096
 MAX_LAUNCH_WORDS = 64
 MAX_LAUNCH_WORD = 1024
-DRAIN_S = 20.0
-"""How long a job-preserving replacement lets requests in flight finish, with new ones refused, before it stops anyway."""
 
 
 class ControlError(RuntimeError):
@@ -113,7 +113,8 @@ def claim_path(root: Path, port: int) -> Path:
 
 
 def request_replacement(root: Path, port: int, running: dict, expected: str, *, restart: str = 'idle') -> dict:
-    """Ask the owned older daemon to stop at its maintained idle boundary."""
+    """Ask the owned older daemon to stop at its maintained idle boundary. A job-preserving replacement is answered when
+    the requests in flight have finished, however long they take; closing this one before that calls it off."""
     record = _record(root, port)
     instance = running.get('launcher_control')
     capability = record.get('capability', '')
@@ -137,7 +138,7 @@ def request_replacement(root: Path, port: int, running: dict, expected: str, *, 
         if remaining <= 0:
             raise ControlError('Daemon replacement did not reach its idle boundary.')
         try:
-            return _acknowledge(endpoint, request, capability, guard, remaining)
+            return _acknowledge(endpoint, request, capability, guard, None if restart == 'preserve' else remaining)
         except ServerError as exc:
             if exc.status != 409:
                 raise
@@ -198,9 +199,11 @@ class Control:
         self.idle, self.admission, self.shutdown = idle, admission, shutdown
         self.restart_safe = None
         self.in_the_way = lambda: ''
+        self.hand_over = lambda: None
         self.lock = threading.Lock()
         self.held = contextlib.ExitStack()
         self.stopping = False
+        self.replaced = False
         self.active = 0
         row = {'version': 1, 'port': port, 'instance': self.instance, 'capability': self.capability}
         launch = [sys.executable, *sys.orig_argv[1:]]
@@ -236,7 +239,7 @@ class Control:
             if not isinstance(request, dict) or request.get('instance') != self.instance:
                 raise ControlError('Daemon replacement instance does not match.')
             restart = _restart_mode(request)
-            preserved = self._stop(restart)
+            preserved = self._stop(restart, lambda: _hung_up(handler.connection))
         except (ControlError, Busy, ValueError, OSError, sealing.SealError) as exc:
             handler._send(409, {'error': str(exc), 'retryable': isinstance(exc, Retryable)})
             return True
@@ -244,11 +247,17 @@ class Control:
             handler._send(202, {'instance': self.instance, 'stopping': True, 'preserved': preserved})
             handler.wfile.flush()
         finally:
-            threading.Thread(target=self.shutdown, name='launcher-daemon-stop', daemon=True).start()
+            self.replaced = True
+            try:
+                self.hand_over()
+            finally:
+                threading.Thread(target=self.shutdown, name='launcher-daemon-stop', daemon=True).start()
         return True
 
-    def _stop(self, restart: str) -> dict:
-        """Admit the replacement: an idle one only when nothing runs, a job-preserving one after draining requests."""
+    def _stop(self, restart: str, gone) -> dict:
+        """Admit the replacement: an idle one only when nothing runs, a job-preserving one when the requests in flight have
+        finished, with new ones refused meanwhile. ``gone`` says the launcher has stopped waiting, and no one would start
+        the successor."""
         if restart == 'idle':
             with self.lock:
                 if self.stopping or self.active:
@@ -260,8 +269,9 @@ class Control:
             self.stopping = True
         admitted = False
         try:
-            deadline = time.monotonic() + DRAIN_S
-            while time.monotonic() < deadline:
+            while True:
+                if gone():
+                    raise ControlError('The launcher stopped waiting for the replacement.')
                 with self.lock:
                     if not self.active:
                         break
@@ -299,6 +309,16 @@ class Control:
                 return
             if row.get('instance') == self.instance:
                 self.path.unlink(missing_ok=True)
+
+
+def _hung_up(connection) -> bool:
+    """Whether the sender of the request on ``connection``, which has sent all of it, has closed it."""
+    try:
+        return bool(select.select([connection], [], [], 0)[0]) and not connection.recv(1, socket.MSG_PEEK)
+    except ValueError:  # a TLS socket takes no peek
+        return False
+    except OSError:
+        return True
 
 
 def protected(method, control):
@@ -357,8 +377,10 @@ def create(runtime):
     waiting = in_the_way(runtime)
     control = Control(runtime.root, runtime.port, lambda: not waiting(),
                       runtime.update_admission, lambda: runtime.httpd.shutdown())
-    control.in_the_way = waiting
+    # a replacement refuses new requests until the ones in flight end, so one started by itself waits for a gap
+    control.in_the_way = lambda: waiting() or ('a request is being answered' if control.active else '')
     control.restart_safe = lambda: _preserve(runtime)
+    control.hand_over = lambda: runtime.hosting.hand_over()
     return control
 
 

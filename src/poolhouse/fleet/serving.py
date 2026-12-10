@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
@@ -17,11 +18,21 @@ from poolhouse import lock
 from poolhouse.client.counters import read_speculative
 from poolhouse.client.health import is_healthy, reported_models, serving_params
 from poolhouse.client.settings import Transport
-from poolhouse.files import stat_signature, write_json
+from poolhouse.files import read_json, stat_signature, write_json
 from poolhouse.http import pin
 from poolhouse.hub.capabilities import capabilities
 from poolhouse.hub.probe import machine_memory
-from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port
+from poolhouse.log import warn
+from poolhouse.ownership import recorded_servers
+from poolhouse.serve import (
+    LlamaServerBackend,
+    ServerManager,
+    ServerSpec,
+    exit_guard,
+    free_port,
+    inuse,
+)
+from poolhouse.serve.broker_wire import spec_from, spec_to_json
 from poolhouse.serve.estimate import DEFAULT_KV, Setup, estimate, verdict
 from poolhouse.serve.preflight import read_gguf_header
 from poolhouse.serve.process import every_server
@@ -50,6 +61,8 @@ __all__ = [
 PROBE_TIMEOUT = 1.0
 CONNECT_TIMEOUT = 0.25
 LIVE_CACHE_S = 5.0
+HANDED_OVER = "handed-over.json"
+"""In the state folder: what a daemon that was replaced held, by port, for its successor to lease again."""
 
 
 @dataclass
@@ -164,6 +177,7 @@ class Started:
     lease: Any
     manager: Any
     served: Served | None = None
+    spec: ServerSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,25 +256,21 @@ def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSett
         if found.get(f"{arch}.nextn_predict_layers"):
             kind = "draft-mtp"
     _check_context_model(model_path, settings)
-    if manager is None:
-        from .llama import ensure_server
-        manager = ServerManager(
-            backend=LlamaServerBackend(binary=ensure_server(root)))
+    manager = _own_manager(root) if manager is None else manager
 
     sizing = estimate(model_path, Setup(context=int(context), parallel=parallel, draft=draft, mmproj=projector,
                                        draft_cache_type=DEFAULT_KV))
     if verdict(sizing, machine_memory()) == "red":
         raise NoRoom(f"{Path(model_path).name}: not enough free memory for the model, head and context")
     _check_context_model(model_path, settings)
-    lease = manager.lease(ServerSpec(model=model_path, port=port, context=int(context) * parallel,
-                                     parallel=parallel, draft=str(draft) if draft else None,
-                                     mmproj=str(projector) if projector else None,
-                                     cache_type_k=DEFAULT_KV, cache_type_v=DEFAULT_KV,
-                                     spec_draft_type_k=DEFAULT_KV if draft else "",
-                                     spec_draft_type_v=DEFAULT_KV if draft else "",
-                                     spec_type=kind, spec_draft_ngl=99 if draft else None),
-                          escalate=bool(settings.escalate),
-                          reason=f"fleet serving of {Path(model_path).name}")
+    spec = ServerSpec(model=model_path, port=port, context=int(context) * parallel,
+                      parallel=parallel, draft=str(draft) if draft else None,
+                      mmproj=str(projector) if projector else None,
+                      cache_type_k=DEFAULT_KV, cache_type_v=DEFAULT_KV,
+                      spec_draft_type_k=DEFAULT_KV if draft else "",
+                      spec_draft_type_v=DEFAULT_KV if draft else "",
+                      spec_type=kind, spec_draft_ngl=99 if draft else None)
+    lease = manager.lease(spec, escalate=bool(settings.escalate), reason=f"fleet serving of {Path(model_path).name}")
     retained = False
     try:
         _check_context_model(model_path, settings)
@@ -268,12 +278,18 @@ def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSett
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError('The model broker did not return a valid serving endpoint.')
         served = serving.register(port, [settings.name or Path(model_path).name], slots=parallel) if serving else None
-        started = Started(port=port, lease=lease, manager=manager, served=served)
+        started = Started(port=port, lease=lease, manager=manager, served=served, spec=replace(spec, port=port))
         retained = True
         return started
     finally:
         if not retained:
             manager.release(lease)
+
+
+def _own_manager(root: Path | str) -> ServerManager:
+    """A manager running this state folder's own llama-server, installed first when there is none."""
+    from .llama import ensure_server
+    return ServerManager(backend=LlamaServerBackend(binary=ensure_server(root)))
 
 
 class NoRoom(RuntimeError):
@@ -290,6 +306,7 @@ class Hosting:
         self.manager = manager
         self.fits = fits
         self.leases: dict[int, list[Any]] = {}
+        self.specs: dict[int, ServerSpec] = {}
         self._lock = threading.RLock()
 
     def already(self, name: str) -> Served | None:
@@ -332,6 +349,8 @@ class Hosting:
                                   manager=self.manager, serving=self.serving)
             self.manager = started.manager
             held = self.leases.setdefault(started.port, [])
+            if started.spec is not None:
+                self.specs[started.port] = started.spec
             if not any(lease is started.lease for lease in held):
                 held.append(started.lease)
             while len(held) > 1:
@@ -351,6 +370,51 @@ class Hosting:
             if not held:
                 self.leases.pop(port, None)
                 self.serving.unregister(port)
+
+    def hand_over(self) -> None:
+        """Let each server held here outlive this process, with what was asked of it written down for the successor to
+        lease again (`take_back`): a replacement ends this process, and its exit stops the servers it still guards."""
+        with self._lock:
+            held = [port for port, leases in self.leases.items() if leases and port in self.specs]
+            if not held:
+                return
+            records = recorded_servers(self.manager.state_file)
+            held = [port for port in held if port in records]
+            write_json(self.root / HANDED_OVER, {
+                str(port): spec_to_json(replace(self.specs[port], context=records[port]["context"],
+                                                parallel=records[port]["parallel"])) for port in held})
+            for port in held:
+                exit_guard.release(records[port]["pid"])
+
+    def take_back(self) -> None:
+        """Lease again each server the daemon this one replaced handed over; it starts none, and one that is gone stays
+        gone. Each stops with this process again, unless someone else holds it too."""
+        with self._lock:
+            path = self.root / HANDED_OVER
+            for port, asked in read_json(path, {}).items():
+                try:
+                    self._take(spec_from(asked))
+                except (OSError, RuntimeError, ValueError) as error:
+                    warn(f"  the model server on port {port} was not taken back: {error}")
+            path.unlink(missing_ok=True)
+
+    def _take(self, spec: ServerSpec) -> None:
+        manager = self.manager or _own_manager(self.root)
+        lease = manager.lease(spec, roam=False, adopt_only=True, reason="served by the app before it was replaced")
+        self.manager = manager
+        self.leases.setdefault(lease.port, []).append(lease)
+        self.specs[lease.port] = spec
+        entry = recorded_servers(manager.state_file).get(lease.port, {})
+        if manager.stop_on_exit and not inuse.held_by(lease.port, entry, manager.state_file, inuse.Asking(asker=os.getpid())):
+            exit_guard.protect(lease.pid)
+
+    def close(self) -> None:
+        """Let go of every server held here, as this process ends: each stops unless someone else holds it."""
+        with self._lock:
+            for leases in self.leases.values():
+                for lease in leases:
+                    self.manager.release(lease)
+            self.leases.clear()
 
 
 def stop_model(started: Started, serving: Serving | None = None) -> None:

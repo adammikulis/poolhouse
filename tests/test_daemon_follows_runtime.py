@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import runtime_cli, runtime_deploy, runtime_host
-from poolhouse.fleet import updates
+from poolhouse.fleet import daemon_control, updates
 from poolhouse.fleet.daemon import DaemonRuntime
 
 OLD, NEW = "1" * 40, "2" * 40
@@ -101,6 +101,30 @@ def test_a_model_that_is_loaded_but_idle_does_not_hold_the_host_back(tmp_path, m
     assert gate() == "", "a model server is its own process: the job-preserving restart leaves it running"
     PlumbingOnlySlots.busy = True
     assert "/slots" in gate(), "a model server that is busy, or does not answer its probe, is in the way and is named so"
+
+
+def test_a_request_being_answered_holds_the_host_back(tmp_path, monkeypatch, slots):
+    """The replacement would refuse every new request until this one ended, so the host moves between requests."""
+    host = a_host(tmp_path, slots)
+    gate = captured_follow(monkeypatch, host)["in_the_way"]
+    said = []
+    daemon_control.protected(lambda _handler: said.append(gate()), lambda: host.control)(SimpleNamespace(command="GET", path="/models"))
+    assert said == ["a request is being answered"] and gate() == ""
+
+
+def test_the_host_hands_its_served_models_over_when_it_follows(tmp_path, monkeypatch, slots, stop):
+    """The restart ends this process, and a served model ends with it unless it was handed over first."""
+    host = a_host(tmp_path, slots)
+    done = []
+    host.hosting = SimpleNamespace(hand_over=lambda: done.append("handed over"))
+    leaving = captured_follow(monkeypatch, host)["leaving"]
+    monkeypatch.undo()
+    monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "restart_after_update", lambda: done.append("restart") or "relaunched")
+    updates.follow_runtime(in_the_way=lambda: "", leaving=leaving,
+                           schedule=updates.UpdateSchedule(interval=0.02, first_after_s=0, retry_after_s=60), stop=stop)
+    assert until(lambda: "restart" in done) and done == ["handed over", "restart"]
 
 
 def test_a_running_job_holds_the_host_back_and_is_named(tmp_path, monkeypatch, slots):

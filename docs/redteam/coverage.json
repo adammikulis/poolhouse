@@ -1,7 +1,7 @@
 {
- "surfaces": 944,
+ "surfaces": 945,
  "by_status": {
-  "covered": 618,
+  "covered": 619,
   "partial": 177,
   "uncovered": 51,
   "n/a": 98,
@@ -51,7 +51,7 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 61,
+   "covered": 62,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
@@ -4063,6 +4063,21 @@
    "id": "human:fleet/runtime_wheel.py:prepare",
    "kind": "human",
    "source": "fleet/runtime_wheel.py:prepare",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
+   "id": "human:fleet/serving.py:Hosting._take",
+   "kind": "human",
+   "source": "fleet/serving.py:Hosting._take",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",

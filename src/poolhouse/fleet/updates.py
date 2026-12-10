@@ -758,13 +758,14 @@ def _following(chosen: str, behind: bool, why: str) -> str:
 
 def follow_runtime(*, in_the_way: Callable[[], str], schedule: UpdateSchedule = _FOLLOW_SCHEDULE,
                    admission: Callable[..., contextlib.AbstractContextManager[Any]] = contextlib.nullcontext,
+                   leaving: Callable[[], None] = lambda: None,
                    stop: threading.Event | None = None) -> threading.Thread | None:
     """Restart this process onto the selected runtime when it is behind it and nothing is running, and say where it stands.
 
     ``in_the_way`` is why the process cannot be replaced now, or "" (`in_the_way`); a process that waits says what for in
-    ``following`` (`state`), and moves on the first look that finds nothing in the way, with no one asked. The loop ends with
-    ``stop`` being set (a test's end; a process has no other), with ``schedule.rounds``, or with the process. Returns None when
-    no runtime is selected.
+    ``following`` (`state`), and moves on the first look that finds nothing in the way, with no one asked. ``leaving`` is called
+    before the restart, which may end this process without running its exit work. The loop ends with ``stop`` being set (a
+    test's end; a process has no other), with ``schedule.rounds``, or with the process. Returns None when no runtime is selected.
     """
     if not selected_commit():
         return None
@@ -789,6 +790,7 @@ def follow_runtime(*, in_the_way: Callable[[], str], schedule: UpdateSchedule = 
                     with admission(current):
                         if current():
                             note(commit=chosen)
+                            leaving()
                             started = bool(restart_after_update())
             except Busy:
                 pass
