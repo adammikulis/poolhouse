@@ -13,7 +13,7 @@
   "job-types": 5,
   "local-imports": 367,
   "long-docstrings": 72,
-  "long-functions": 4,
+  "long-functions": 3,
   "module-skips": 10,
   "mutation-survivors": 0,
   "print-calls": 0,
