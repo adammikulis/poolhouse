@@ -1,6 +1,6 @@
-"""The card runner: held until a lead releases it, a card only on an unused served model, one at a time, its work kept to the card and its check run
+"""The job runner: held until a lead releases it, a job only on an unused served model, one at a time, its work kept to the job and its check run
 again by the runner, and a lead's grade deciding what happens to it; with no lead live, it goes on under its own session, asks the broker for the
-card model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
+job model when the device is unused, gives it back to anyone else, runs again on new code and tells a lead what waits. Git is real; what the
 computer says of its servers, its sessions, its code and the runner's own run of a check is given here. No model is served or asked."""
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ import pytest
 from cards_kit import card, committed, git, project, work
 
 from poolhouse import (
+    agent_task_record,
+    agent_task_store as store,
     cards,
+    cards_keep,
     cards_ledger,
     cards_run,
-    delegate_record,
-    delegate_store as store,
-    harnessing,
     jobs,
 )
 from poolhouse.board import session as sessions
@@ -35,7 +35,7 @@ from poolhouse.serve import broker_wire, holding
 from poolhouse.serve.broker import Broker
 from poolhouse.workspace import screen
 
-MODEL = f"{harnessing.PREFERRED_MODEL}.gguf"
+MODEL = f"{cards_keep.JOB_SERVE['model']}.gguf"
 HOLDER = 4321
 """The pid of the runner's own hold's holder, by which the broker's queue names its ask."""
 
@@ -47,7 +47,7 @@ SERVER = {"model": MODEL, "context": 262_144, "parallel": 1}
 
 
 class Computer:
-    """What the runner is told: its servers and holders, and the command lines it started and stopped delegates by."""
+    """What the runner is told: its servers and holders, and the command lines it started and stopped agents by."""
 
     def __init__(self) -> None:
         self.holders: list[dict] = []
@@ -60,7 +60,7 @@ class Computer:
         self.requests: dict[str, list[dict]] = {}
         self.claim_waiters: list[dict] = []
         self.measured, self.taken_up, self.gone, self.fails = None, True, "", ""
-        self.stopped = 0   # what `poolhouse-delegate stop` answers: 1 while the run is still ending
+        self.stopped = 0   # what `poolhouse-agent stop` answers: 1 while the run is still ending
         self.below: set[int] = set()
         self.rechecked: list[tuple[str, str]] = []
         self.only_existing: list[bool] = []
@@ -80,12 +80,13 @@ class Computer:
             return 2
         given = dict(pairwise(words))
         name = f"run-{len(self.asked)}"
-        source = given.get("--project") or str(Path.cwd())   # with no `--project`, a delegate works on the project of the folder it starts in
+        source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
-        store.save(store.Delegate(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
-                                  memory="--memory" in words, commit=committed(Path(source))))
+        store.save(store.AgentTask(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
+                                  memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
+                                  branch=f"agent/{name}" if "--edit" in words else ""))
         store.set_status(name, "working")
-        jobs.record(delegate_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
+        jobs.record(agent_task_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
         return 0
 
     def status(self) -> dict:
@@ -100,7 +101,7 @@ class Computer:
         """What `holding.up` leaves for a hold that queues: its own id of 8 hexadecimal digits, the holder's pid, no broker lease yet."""
         self.served.append(self.now)
         self.hold = holding.Hold(id=os.urandom(4).hex(), shape="shape", model=MODEL, context=262_144, parallel=1, status="queued", pid=HOLDER)
-        return "asked the broker for the card model: queued"
+        return "asked the broker for the job model: queued"
 
     def unserve(self) -> str:
         hold, self.hold = self.hold, None
@@ -117,7 +118,7 @@ class Computer:
             busy=lambda _url: self.processing, queued=lambda _url: self.waiting, takes=lambda _model: self.taken_up,
             family=lambda pid: {pid, *self.below}, recheck=self.recheck,
             session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
-            serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, remember=lambda _entry: None, land=lambda _root: [],
+            serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, land=lambda _root: [],
             tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
 
 
@@ -126,7 +127,7 @@ def root(tmp_path, monkeypatch):
     found = project(tmp_path / "project")
     card(found, "junk-card")
     card(found, "left-card", row="A paused row", write='["left.txt"]', check="test ! -e left.txt")
-    monkeypatch.setattr(delegate_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
+    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
     return found
 
 
@@ -142,16 +143,16 @@ def states(root: Path) -> dict[str, str]:
 
 
 def ended(name: str, state: str = "done", *, changes: dict | None = None, checked: int | None = 0, peak: int = 50_000) -> str:
-    """What a delegate's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
+    """What an agent's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
     (by default junk.txt deleted; none for an empty mapping) on the commit it started from; that commit."""
     rec = store.load(name)
     changes = {"junk.txt": None} if changes is None else changes
     commit = work(Path(rec.source), rec.commit, changes) if changes else ""
-    delegate_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
+    agent_task_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
     if checked is not None:
-        delegate_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
+        agent_task_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
     store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
-                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"delegate/{name}", "commit": commit}})
+                             "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
     store.set_status(name, state)
     return commit
 
@@ -175,7 +176,7 @@ def test_a_paused_tier_is_worked_only_when_the_release_names_it(root):
     assert states(root) == {"junk-card": "ready", "left-card": "ready"}
 
 
-def test_a_card_starts_on_a_branch_under_the_runners_own_session_with_memory_and_only_one_runs(root):
+def test_a_job_starts_on_a_branch_under_the_runners_own_session_with_memory_and_only_one_runs(root):
     release(root, "lead-two")
     computer = Computer()
     assert cards_run.step(root, computer.host()) == ("launched", "junk-card: started run-1 under cards-runner-1, released by lead-two")
@@ -222,14 +223,14 @@ def checked_turn(running: bool) -> dict:
     return {"pid": 6, "running": running, "port": 8080, "check": True}
 
 
-def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_a_card_starts_at_once(root):
+def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_a_job_starts_at_once(root):
     release(root)
     computer = Computer()
     computer.holders = [{"pid": 5, "label": "poolhouse-serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse-serve up"}]
     assert cards_run.step(root, computer.host(idle_s=600))[0] == "launched"
 
 
-def test_the_next_card_starts_as_soon_as_the_one_before_it_is_settled_with_no_wait_between_them(root):
+def test_the_next_job_starts_as_soon_as_the_one_before_it_is_settled_with_no_wait_between_them(root):
     release(root, tiers=("5",))
     computer = Computer()
     slept: list[tuple[int, int]] = []
@@ -248,7 +249,7 @@ def test_the_next_card_starts_as_soon_as_the_one_before_it_is_settled_with_no_wa
     with pytest.raises(Enough):
         cards_run.run(root, host, lambda _line: None)
     assert [words[words.index("--card") + 1] for words in computer.asked] == ["junk-card", "left-card"]
-    assert slept == [(1, 4242), (2, 4242)], "after each start a pause the delegate's end cuts short, and none between a settled card and the next"
+    assert slept == [(1, 4242), (2, 4242)], "after each start a pause the agent's end cuts short, and none between a settled card and the next"
 
 
 def test_the_runners_pause_ends_with_the_delegates_process_and_lasts_its_time_otherwise():
@@ -263,7 +264,7 @@ def test_the_runners_pause_ends_with_the_delegates_process_and_lasts_its_time_ot
         assert time.monotonic() - began >= 0.19, pid
 
 
-def test_after_someone_else_used_the_model_a_card_waits_a_short_while_from_when_they_were_last_seen(root):
+def test_after_someone_else_used_the_model_a_job_waits_a_short_while_from_when_they_were_last_seen(root):
     release(root)
     computer = Computer()
     host = computer.host(idle_s=cards_run.IDLE_S)
@@ -303,8 +304,8 @@ LOOKER = """
 import dataclasses, sys
 from pathlib import Path
 from test_cards_run import Computer
-from poolhouse import cards_run, delegate_record
-delegate_record.jobs.alive = lambda _kind, home: 4242
+from poolhouse import cards_run, agent_task_record
+agent_task_record.jobs.alive = lambda _kind, home: 4242
 computer = Computer()
 computer.holders = [{"pid": 77, "label": "the app's chat"}]
 host = dataclasses.replace(computer.host(idle_s=60), clock=cards_run.Host(computer.start).clock)
@@ -360,7 +361,7 @@ def test_poolhouses_own_canary_is_waited_out_and_counts_as_nobodys_use(root, see
 
 
 @pytest.mark.parametrize("seen", [
-    {"waiting": 1},   # the server's count of waiting requests names nobody: the delegate's own second request is one
+    {"waiting": 1},   # the server's count of waiting requests names nobody: the agent's own second request is one
     {"waiting": 1, "processing": True, "holders": [canary()]},
     {"waiting": 1, "queue": [canary()]},
     {"waiting": 1, "requests": {"gpu": [checked_turn(True)]}},
@@ -369,7 +370,7 @@ def test_poolhouses_own_canary_is_waited_out_and_counts_as_nobodys_use(root, see
     {"waiting": 2, "requests": {"gpu": [{"pid": 4243, "running": True, "port": 8080}, {"pid": 4242, "running": False, "port": 8080},
                                         {"pid": 77, "running": True, "port": 8081}]}},
 ])
-def test_a_delegate_is_stopped_for_neither_its_own_requests_nor_poolhouses_canary_nor_one_nobody_is_named_for(root, seen):
+def test_a_run_is_stopped_for_neither_its_own_requests_nor_poolhouses_canary_nor_one_nobody_is_named_for(root, seen):
     release(root)
     computer = Computer()
     computer.below = {4243}
@@ -411,7 +412,7 @@ def test_a_runner_that_finds_no_broker_starts_one_as_other_callers_do_and_loads_
             thread.join(30)
 
 
-def test_the_runner_gives_the_model_up_to_someone_else_and_the_card_is_ready_again(root):
+def test_the_runner_gives_the_model_up_to_someone_else_and_the_job_is_ready_again(root):
     release(root)
     computer = Computer()
     host = computer.host()
@@ -428,7 +429,7 @@ def test_the_runner_gives_the_model_up_to_someone_else_and_the_card_is_ready_aga
 
 
 @pytest.mark.parametrize(("came", "kind", "state"), [("stopped", "waiting", "ready"), ("done", "settled", "review")])
-def test_a_delegate_still_ending_when_stopped_keeps_its_card_until_it_has_ended(root, came, kind, state):
+def test_a_run_still_ending_when_stopped_keeps_its_job_until_it_has_ended(root, came, kind, state):
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())
@@ -472,7 +473,7 @@ def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
     computer = Computer()
     cards_run.step(root, computer.host())
     computer.below = {4243}
-    computer.holders = [{"pid": 4243, "label": "delegate session"}]
+    computer.holders = [{"pid": 4243, "label": "agent session"}]
     assert cards_run.step(root, computer.host())[0] == "running"
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
@@ -482,7 +483,7 @@ def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
         child.wait()
 
 
-def test_a_card_starts_with_no_lead_live_since_the_release_and_not_any_session_decide_what_runs(root, monkeypatch):
+def test_a_job_starts_with_no_lead_live_since_the_release_and_not_any_session_decide_what_runs(root, monkeypatch):
     release(root, "lead-gone")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     computer = Computer()
@@ -495,12 +496,12 @@ def no_server(computer: Computer) -> None:
     computer.status = lambda: {"claims": computer.claims, "claim_waiters": [], "queue": computer.queue, "requests": {}, "servers": []}
 
 
-def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_at_once_and_gives_it_to_anyone_else_who_asks(root):
+def test_with_no_server_up_the_runner_asks_the_broker_for_the_job_model_at_once_and_gives_it_to_anyone_else_who_asks(root):
     release(root)
     computer = Computer()
     no_server(computer)
     host = computer.host(idle_s=600)
-    assert cards_run.step(root, host) == ("serving", "asked the broker for the card model: queued"), "no wait for an unused device"
+    assert cards_run.step(root, host) == ("serving", "asked the broker for the job model: queued"), "no wait for an unused device"
     computer.queue = [asked(HOLDER)]
     for _look in range(3):
         kind, text = cards_run.step(root, host)
@@ -509,10 +510,10 @@ def test_with_no_server_up_the_runner_asks_the_broker_for_the_card_model_at_once
     computer.queue.append(asked(77))
     kind, text = cards_run.step(root, host)
     assert kind == "serving" and computer.given_back == [computer.given_back[0]] and len(computer.given_back[0]) == 8, "the hold's own id"
-    assert "waited for by" in text and computer.asked == [], "the card model asked for by another is someone's; no card started"
+    assert "waited for by" in text and computer.asked == [], "the job model asked for by another is someone's; no card started"
 
 
-def test_its_own_server_loading_and_coming_up_starts_the_card_at_once(root):
+def test_its_own_server_loading_and_coming_up_starts_the_job_at_once(root):
     release(root)
     computer = Computer()
     no_server(computer)
@@ -530,7 +531,7 @@ def test_its_own_server_loading_and_coming_up_starts_the_card_at_once(root):
     assert cards_run.step(root, host)[0] == "launched", "no minute's wait after its own load"
 
 
-def test_the_runners_lease_is_given_back_when_no_card_is_ready_or_it_is_held(root):
+def test_the_runners_lease_is_given_back_when_no_job_is_ready_or_it_is_held(root):
     release(root)
     computer = Computer()
     no_server(computer)
@@ -569,7 +570,7 @@ def test_a_live_lead_is_told_what_waits_and_that_the_queue_is_low(root):
     computer.code = "code two"   # the run below ends at its first look
     cards_run.run(root, host, lambda _line: None)
     [news] = computer.told
-    assert any("review branch delegate/run-1" in line for line in news.values()), news
+    assert any("review branch agent/run-1" in line for line in news.values()), news
     assert any(key.startswith("low ") and "queue is low" in line for key, line in news.items()), news
 
 
@@ -604,7 +605,8 @@ def test_nothing_the_runner_starts_or_stops_registers_an_ended_session_again(roo
     ({"checked": None}, "review", ""),
     ({"changes": {}}, "returned", "changed nothing"),
     ({"state": "failed"}, "returned", "ended failed"),
-    ({"peak": 215_000}, "returned", "oversize"),
+    ({"peak": 222_868}, "review", ""),   # a context the harness compacted at the model's window is no reason to send the work back
+    ({"peak": 5_000_000}, "review", ""),
 ])
 def test_an_ended_run_waits_for_review_only_when_the_runners_own_run_of_the_check_passes(root, how, state, why):
     release(root)
@@ -645,7 +647,7 @@ def test_a_record_that_shows_the_check_passing_counts_for_nothing_when_the_runne
     {"junk.txt": None, "docs/cards/hold.txt": ""},
     {"junk.txt": None, "extra.txt": "more\n"},
 ])
-def test_work_that_changes_more_than_its_card_allows_is_sent_back_and_never_run(root, changes):
+def test_work_that_changes_more_than_its_job_allows_is_sent_back_and_never_run(root, changes):
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())
@@ -657,7 +659,7 @@ def test_work_that_changes_more_than_its_card_allows_is_sent_back_and_never_run(
     assert computer.rechecked == []
 
 
-def test_the_edits_that_land_a_card_are_part_of_its_work(root):
+def test_the_edits_that_land_a_job_are_part_of_its_work(root):
     card(root, "junk-card", closes=True)
     waiting = card(root, "next-card", row="A paused row", after='["junk-card"]', write='["left.txt"]', check="test ! -e left.txt")
     release(root)
@@ -679,7 +681,7 @@ def test_work_that_is_not_one_commit_on_where_it_started_is_sent_back(root):
     first = work(root, store.load("run-1").commit, {"extra.txt": "more\n"})
     second = work(root, first, {"extra.txt": None, "junk.txt": None})
     ended("run-1", changes={})
-    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "delegate/run-1", "commit": second}})
+    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
     cards_run.step(root, computer.host())
     assert "not one commit" in cards_ledger.read(root)["cards"]["junk-card"]["why"]
 
@@ -691,9 +693,10 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
     ended("run-1")
     kind, _text = cards_run.watch(root, computer.host())
     assert kind == "settled" and states(root)["junk-card"] == "review" and cards_run.watch(root, computer.host()) is None
+    assert cards_ledger.read(root)["ran"] == {"at": computer.host().clock(), "card": "junk-card", "state": "review"}, "the check of local compute reads it"
 
 
-def test_a_card_added_or_changed_since_the_release_waits_for_the_next_one(root):
+def test_a_job_added_or_changed_since_the_release_waits_for_the_next_one(root):
     release(root)
     card(root, "late-card")
     card(root, "junk-card", task="Delete everything.")
@@ -704,7 +707,7 @@ def test_a_card_added_or_changed_since_the_release_waits_for_the_next_one(root):
     assert states(root)["junk-card"] == "ready"
 
 
-def test_a_card_landed_on_the_development_branch_after_the_release_runs_without_another(root, monkeypatch):
+def test_a_job_landed_on_the_development_branch_after_the_release_runs_without_another(root, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
     release(root)
     card(root, "new-card", title="Delete the leftovers", row="Make the junk go away", write='["junk.txt"]')
@@ -715,7 +718,7 @@ def test_a_card_landed_on_the_development_branch_after_the_release_runs_without_
     assert states(root)["new-card"] == "unreleased", "a change not landed waits"
 
 
-def test_a_card_that_changes_while_it_runs_is_sent_back(root):
+def test_a_job_that_changes_while_it_runs_is_sent_back(root):
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())
@@ -725,7 +728,7 @@ def test_a_card_that_changes_while_it_runs_is_sent_back(root):
     assert "changed while it ran" in cards_ledger.read(root)["cards"]["junk-card"]["why"] and computer.rechecked == []
 
 
-def test_a_returned_card_is_ready_again_once_its_file_changes_and_is_released(root):
+def test_a_returned_job_is_ready_again_once_its_file_changes_and_is_released(root):
     release(root)
     computer = Computer()
     computer.fails = "its check does not pass"
@@ -768,13 +771,13 @@ def test_a_checked_grade_accepts_the_work_and_a_lower_one_returns_the_reasons_to
     cards_run.step(root, computer.host())
     assert "accepted" in graded("correct", True, "run-2") and states(root)["junk-card"] == "accepted"
     assert cards_run.step(root, computer.host())[0] == "idle"
-    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-delegate cards land junk-card` opens, reviews and merges its pull request"]
+    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-agent cards land junk-card` opens, reviews and merges its pull request"]
     (root / "docs" / "cards" / "junk-card.toml").unlink()
     cards_run.listing(root)
     assert "junk-card" not in cards_ledger.read(root)["cards"], "its change has landed"
 
 
-def test_a_delegate_that_cannot_be_started_holds_the_runner_until_a_lead_releases_it_again(root):
+def test_a_run_that_cannot_be_started_holds_the_runner_until_a_lead_releases_it_again(root):
     release(root)
     computer = Computer()
     computer.refuses = True
@@ -783,7 +786,7 @@ def test_a_delegate_that_cannot_be_started_holds_the_runner_until_a_lead_release
     assert cards_run.step(root, computer.host())[0] == "held" and len(computer.asked) == 1
 
 
-def test_the_listing_the_web_page_shows_holds_each_card_and_why_it_waits(root):
+def test_the_listing_the_web_page_shows_holds_each_job_and_why_it_waits(root):
     shown = cards_run.listing(root)
     assert cards_ledger.published()["cards"] == shown["cards"] and shown["held"].startswith("no lead has released")
     assert [(row["id"], row["state"]) for row in shown["cards"]] == [("junk-card", "ready"), ("left-card", "paused")]

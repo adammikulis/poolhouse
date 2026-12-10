@@ -24,12 +24,17 @@ PROJECT = "a" * 32
 OTHER = "b" * 32
 
 
+def install_tasks_extension(monkeypatch) -> None:
+    """Register the ``tasks`` UI extension the way the installed package does, for a page that asks for a project's tasks."""
+    entry = SimpleNamespace(name="tasks", load=lambda: task_routes.route)
+    monkeypatch.setattr(extension_routes, "entry_points", lambda **kw: [entry])
+
+
 @pytest.fixture
 def tasks_ui(workspace_node, monkeypatch, tmp_path):
     """A signed-in daemon serving ``/ui/tasks`` for the node's board, and the node: ``(server, node)``."""
     monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
-    entry = SimpleNamespace(name="tasks", load=lambda: task_routes.route)
-    monkeypatch.setattr(extension_routes, "entry_points", lambda **kw: [entry])
+    install_tasks_extension(monkeypatch)
     server = signed(Serving(tmp_path))
     try:
         yield server, workspace_node

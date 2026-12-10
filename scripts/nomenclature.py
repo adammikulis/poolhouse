@@ -24,6 +24,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = ROOT / "contracts" / "glossary-allowlist.toml"
@@ -106,10 +107,11 @@ def policy(root: Path) -> tuple[dict, dict]:
         except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
             raise ValueError("Missing or malformed vocabulary policy") from exc
     rules, allow = data
-    names = {"stems", "kind_stems", "overrides", "literal", "phrase", "family", "revoke_near", "renames", "gate"}
+    names = {"stems", "kind_stems", "overrides", "literal", "phrase", "family", "revoke_near", "renames", "gate",
+             "retired"}
     if rules.keys() - names or not {"family", "stems", "gate"} <= rules.keys():
         raise ValueError("Unknown or incomplete vocabulary rules")
-    if allow.keys() - {"exclude", "allow", "token"}:
+    if allow.keys() - {"exclude", "allow", "token", "retired_allow"}:
         raise ValueError("Unknown vocabulary allowances")
     for key in ("stems", "overrides", "renames"):
         if not _table(rules.get(key, {})):
@@ -128,18 +130,48 @@ def policy(root: Path) -> tuple[dict, dict]:
     _entries(rules, "gate", {"pattern": _text, "family": _text, "say": _text}, {"pattern", "family", "say"})
     if not rules["gate"]:
         raise ValueError("Missing vocabulary gates")
+    _entries(rules, "retired", {"name": _text, "say": _text, "step": _text, "landed": _boolean, "words": _strings,
+                                "pattern": _text, "paths": _strings}, {"name", "say", "step"})
+    retired = rules.get("retired", [])
+    if len({row["name"] for row in retired}) != len(retired) or any(("words" in row) == ("pattern" in row) for row in retired):
+        raise ValueError("A retired word has one name and either words or a pattern")
     _entries(allow, "exclude", {"path": _text, "reason": _text}, {"path", "reason"})
     _entries(allow, "allow", {"path": _paths, "words": _strings, "reason": _text}, {"path", "words", "reason"})
     _entries(allow, "token", {"token": _text, "reason": _text}, {"token", "reason"})
+    _entries(allow, "retired_allow", {"path": _paths, "names": _strings, "reason": _text}, {"path", "names", "reason"})
     known = set(families) | {row["family"] for row in rules["gate"]}
     if any(set(row["words"]) - known for row in allow.get("allow", [])):
         raise ValueError("Unknown vocabulary allowance family")
+    if any(set(row["names"]) - {row["name"] for row in retired} for row in allow.get("retired_allow", [])):
+        raise ValueError("Unknown retired word in an allowance")
     try:
-        for row in rules.get("phrase", []) + rules["gate"]:
+        for row in rules.get("phrase", []) + rules["gate"] + [r for r in retired if "pattern" in r]:
             re.compile(row["pattern"])
     except re.error as exc:
         raise ValueError("Invalid vocabulary pattern") from exc
     return rules, allow
+
+
+class Retired(NamedTuple):
+    """A word or phrase the glossary retires: ``landed`` once the code and the documents no longer use it, until then counted by a budget."""
+
+    name: str
+    say: str
+    step: str
+    landed: bool
+    words: frozenset[str]
+    pattern: re.Pattern | None
+    paths: tuple[str, ...]
+
+    def uses(self, text: str) -> list[tuple[int, str]]:
+        """``(line, found)`` for each use in ``text``."""
+        if self.pattern is not None:
+            return [(text.count("\n", 0, m.start()) + 1, m.group(0)) for m in self.pattern.finditer(text)]
+        lowered = text.lower()
+        if not any(word in lowered for word in self.words):
+            return []
+        return [(n, word) for n, line in enumerate(text.split("\n"), 1) if any(w in line.lower() for w in self.words)
+                for found in WORD.findall(line) for word in [found] * sum(p.lower() in self.words for p in PART.findall(found))]
 
 
 class Vocabulary:
@@ -163,6 +195,27 @@ class Vocabulary:
         self.keep_tokens = {t["token"] for t in allow.get("token", [])}
         self.renames: dict[str, str] = rules.get("renames", {})
         self.gates = [(re.compile(g["pattern"], re.I), g["family"], g["say"]) for g in rules.get("gate", [])]
+        self.retired = [Retired(r["name"], r["say"], r["step"], r.get("landed", False), frozenset(w.lower() for w in r.get("words", ())),
+                                re.compile(r["pattern"], re.I) if "pattern" in r else None, tuple(r.get("paths", ())))
+                        for r in rules.get("retired", [])]
+        self.retired_allow = [(pattern, tuple(a["names"]), a["reason"]) for a in allow.get("retired_allow", [])
+                              for pattern in ([a["path"]] if isinstance(a["path"], str) else a["path"])]
+
+    def retired_hits(self, text: str, path: str, *, landed: bool) -> list[tuple[int, str, str]]:
+        """Every use of a retired word in a file as ``(line, found, name)``, for the rules whose rename has (``landed``) or has not landed.
+
+        A rule names ``words`` (parts of an identifier, cut as the rest of the vocabulary cuts them) or a ``pattern`` over a line, and
+        may be limited to ``paths``; a use in a file the allowlist names for the rule does not count.
+        """
+        kept = {n for pattern, names, _ in self.retired_allow if fnmatch.fnmatch(path, pattern) for n in names}
+        found: list[tuple[int, str, str]] = []
+        for rule in self.retired:
+            if rule.landed != landed or rule.name in kept:
+                continue
+            if rule.paths and not any(fnmatch.fnmatch(path, pattern) for pattern in rule.paths):
+                continue
+            found += [(n, word, rule.name) for n, word in rule.uses(text)]
+        return sorted(found)
 
     def excluded(self, path: str) -> bool:
         """Whether the whole file is outside the vocabulary (history, vendored, third party)."""
@@ -265,7 +318,7 @@ class Vocabulary:
                     found.append((n, word, family))
             found += [(n, m.group(0), fam) for pattern, fam, _ in self.gates if fam not in keep
                       for m in pattern.finditer(line)]
-        return found
+        return found + self.retired_hits(text, path, landed=True)
 
 
 def plain_word(text: str, match: re.Match) -> bool:

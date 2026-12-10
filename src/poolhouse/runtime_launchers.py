@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import os
 import re
@@ -12,6 +14,7 @@ from pathlib import Path
 
 from poolhouse import runtime, windows_private
 from poolhouse.files import writing
+from poolhouse.log import warn
 
 
 def owned(path: Path) -> None:
@@ -53,6 +56,102 @@ def entrypoints(chosen: runtime.Runtime) -> dict[str, str]:
     return validate_entries(entries)
 
 
+_NAME = re.compile(r"poolhouse(?:-[a-z0-9-]+)?")
+_PYTHON = re.compile(rb"^python = ('[^'\n]*')$", re.M)
+_TAIL = re.compile(
+    rb"os\.execve\(python, \[python, '-I', \*\[(?:'-m', '(?P<module>[a-z_.0-9]+)'"
+    rb"|'-c', \"import sys;sys\.argv\[0\]='[a-z0-9-]+';from (?P<target>[a-z_.0-9]+) import (?P<function>[a-z_0-9]+);"
+    rb"sys\.exit\((?P=function)\(\)\)\")\], \*sys\.argv\[1:\]\], env\)\n?\Z")
+_EARLIER = ((b"'--background']", b"'--background', '--now']"),)
+"""Bodies a template of an earlier build wrote differ from the current one by these substitutions (current text, earlier text)."""
+
+
+def managed_target(path: Path) -> str | None:
+    """The `module:function` a Poolhouse launcher file runs; None for any other file. The whole file must be the bytes a template wrote
+    for that command (the current one, or an earlier one's), so an edited launcher, a file that only mentions one and a name
+    that is no command's are never taken for one."""
+    if not _NAME.fullmatch(path.name):
+        return None
+    try:
+        owned(path)
+        with path.open("rb") as stream:
+            body = stream.read(65537)
+    except OSError:
+        return None
+    python, tail = _PYTHON.search(body), _TAIL.search(body[-1024:])
+    if len(body) > 65536 or python is None or tail is None:
+        return None
+    module, target, function = (tail[name].decode() if tail[name] else "" for name in ("module", "target", "function"))
+    try:
+        interpreter = Path(ast.literal_eval(python[1].decode()))
+        for follow in (False, True):
+            current = runtime.launcher_text(path, target or module, function, interpreter, follow_selection=follow)
+            if body in (current, *(current.replace(now, before) for now, before in _EARLIER)):
+                return f"{target}:{function}" if target else f"{module}:"
+    except (ValueError, SyntaxError):
+        return None
+    return None
+
+
+def retired_entries(entries: dict[str, str], directory: Path | None = None) -> tuple[runtime.Runtime | None, dict[str, str]]:
+    """Commands this build no longer declares: every Poolhouse launcher in `directory`, however long ago it was written
+    (a command dropped two builds back, or by an earlier launcher template, stays in the folder otherwise and dies with
+    `No module named ...`), and the previous runtime's own executables on Windows. Names alone never authorize deleting a file."""
+    previous = runtime.available()
+    retired: dict[str, str] = {}
+    if os.name == "nt":
+        old = entrypoints(previous) if previous is not None else {}
+        retired = {name: value for name, value in old.items() if name not in entries}
+    elif directory is not None and directory.is_dir():
+        for path in sorted(directory.iterdir()):
+            value = managed_target(path)
+            if value is not None and path.name.casefold() not in {name.casefold() for name in entries}:
+                retired[path.name] = value
+    return previous, retired
+
+
+def _signature(path: Path) -> tuple[int, int, int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _matches_previous(target: Path, previous: runtime.Runtime | None, value: str) -> bool:
+    if os.name == "nt":
+        source = previous.python.parent / target.name
+        owned(source)
+        if target.stat().st_size != source.stat().st_size:
+            return False
+        with source.open("rb") as stream:
+            expected = hashlib.file_digest(stream, "sha256").digest()
+        with target.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest() == expected
+    return managed_target(target) == value
+
+
+def _retire(directory: Path, previous: runtime.Runtime | None, entries: dict[str, str]) -> None:
+    if previous is not None and directory.resolve().is_relative_to(previous.prefix.resolve()):
+        return  # An immutable runtime is kept for the agents already using it.
+    if previous is None and os.name == "nt":
+        return
+    for name, value in entries.items():
+        target = directory / (name + ".exe" if os.name == "nt" else name)
+        if not target.exists() and not target.is_symlink():
+            continue
+        try:
+            owned(target)
+            identity = _signature(target)
+            if _matches_previous(target, previous, value):
+                owned(target)
+                if _signature(target) == identity and _matches_previous(target, previous, value) and _signature(target) == identity:
+                    target.unlink()
+                else:
+                    warn(f"leaving retired command {name} unchanged: another writer changed it during deployment")
+            else:
+                warn(f"leaving retired command {name} unchanged: its contents are not the previous managed launcher")
+        except OSError as why:
+            warn(f"leaving retired command {name} unchanged: {why}")
+
+
 def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_selection: bool = False) -> list[Path]:
     """Replace the selected distribution's owned console entrypoints atomically."""
     chosen = runtime.verify(chosen) if chosen is not None else runtime.selected()
@@ -64,6 +163,7 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
             (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022))):
         raise OSError("launcher directory must belong to the current account")
     entries = entrypoints(chosen)
+    previous, retired = retired_entries(entries, directory)
     targets = []
     for name, value in entries.items():
         target = directory / (name + ".exe" if os.name == "nt" else name)
@@ -79,4 +179,5 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
                 runtime.protect(temporary)
         else:
             runtime.write_launcher(target, module, function, chosen, follow_selection=follow_selection)
+    _retire(directory, previous, retired)
     return [target for target, _ in targets]

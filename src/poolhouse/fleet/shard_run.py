@@ -21,7 +21,7 @@ import psutil
 from poolhouse.credentials import child_environment
 from poolhouse.platform import start_grouped, terminate_process_group
 
-from . import shard_result, shard_tree
+from . import member_watch, shard_result, shard_tree
 
 GRACE_S = 30.0
 CUT_S = 2.0
@@ -122,6 +122,8 @@ class Limit:
 
     seconds: int
     cancel: threading.Event = field(default_factory=threading.Event)
+    started: Callable[[int], object] | None = None
+    """Told the runner's process id once it runs (`member_watch` samples what is below it)."""
 
 
 def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: Limit) -> int:
@@ -130,6 +132,8 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
     with log.open("wb") as out:
         proc = start_grouped(argv, cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL)
+        if limit.started:
+            limit.started(proc.pid)
         reader = threading.Thread(target=keep_output, args=(proc.stdout, out, flooded), daemon=True)
         reader.start()
         deadline = time.monotonic() + limit.seconds
@@ -153,20 +157,25 @@ def execute(argv: list[str], tree: Path, env: dict[str, str], log: Path, limit: 
 def run_shard(shard: dict, data: bytes, folder: Path,
               command: Callable[[Path, str, list[str], Path], list[str]] = shard_command,
               cancel: threading.Event | None = None) -> dict:
-    """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there."""
+    """Run ``shard`` in a scratch checkout under ``folder`` and write ``result.json`` there. `member_watch` looks on, at the sent
+    code and the run's processes, and changes nothing: it starts beside the work, the result is written before it looks at the
+    output, and nothing waits for it."""
+    watch = member_watch.shard(folder, shard, data)
     scratch = Path(tempfile.mkdtemp(prefix="shard-", dir=folder))
     began, cpu = time.monotonic(), cpu_seconds()
     tree, junit, log = scratch / "tree", scratch / "junit.xml", scratch / "output.log"
     try:
-        checkout(data, shard["tree_sha256"], tree)
-        code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
-                       Limit(shard["timeout_s"], cancel or threading.Event()))
-        tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
-        result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
-                  "state": "failed"}
+        try:
+            checkout(data, shard["tree_sha256"], tree)
+            code = execute(command(tree, shard["tier"], shard["files"], junit), tree, environment(scratch), log,
+                           Limit(shard["timeout_s"], cancel or threading.Event(), watch.start))
+            tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
+            result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)),
+                      "state": "failed"}
+        (folder / RESULT).write_text(json.dumps(result))
+        watch.ended(member_watch.tail(log))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    (folder / RESULT).write_text(json.dumps(result))
     return result

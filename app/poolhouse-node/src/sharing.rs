@@ -1,7 +1,7 @@
 //! With which member devices this device shares each of its boards. The device that serves a board decides, for a list, a pull and a
 //! push, and its own sync keeps to the same answer; nothing a member says changes it, and the choices are never replicated.
 //!
-//! A member a person or a delegate let in is shared every board unless this device says otherwise. A member nobody vouched for (it
+//! A member a person or an admission signer let in is shared every board unless this device says otherwise. A member nobody vouched for (it
 //! joined an `open` pool without a code) is shared nothing until this device shares it (`board_share`).
 
 use std::collections::BTreeMap;
@@ -102,8 +102,7 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
     }
 }
 
-/// The local `board_share`: a session that holds the grant `board_share` for the device, or the person's own session with the ticket
-/// the node made for exactly this change.
+/// The local `board_share`: the person's own session shares this device's boards with an invited member, or withholds them.
 pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let (device, board, ticket) = (text(p, "device")?, text(p, "board")?, text(p, "ticket")?);
     let shared = p.get("shared").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("shared is true or false".into()))?;
@@ -113,16 +112,13 @@ pub fn call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Valu
     if !board.is_empty() && !node.boards.contains_key(board) {
         return Err(Error::Invalid("this device holds no board of that name".into()));
     }
-    let by = if ticket.is_empty() {
-        let holder = crate::poolapi::authorize(node, token, SHARE, device)?;
-        format!("{}/{}", holder.board, holder.name)
-    } else {
-        let by = crate::poolapi::asker_by(node, token).ok_or_else(|| Error::Denied("A yes at the computer's prompt is for a session the node asks it of.".into()))?;
+    let holder = crate::poolapi::person_only(node, token, SHARE, "it changes which devices get this computer's boards")?;
+    let by = format!("{}/{}", holder.board, holder.name);
+    if !ticket.is_empty() {
         let mut args = p.clone();
         args.remove("ticket");
         node.spend_op(&by, ticket, SHARE, &args)?;
-        by
-    };
+    }
     let pool = node.members.id.clone();
     node.sharing.set(&pool, device, (!board.is_empty()).then_some(board), shared)?;
     let what = if board.is_empty() { "every board".into() } else { format!("the board {board}") };

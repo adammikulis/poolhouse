@@ -24,13 +24,13 @@ def test_the_route_lists_every_feature_with_stage_risk_and_state(daemon):
     by_name = {row["name"]: row for row in body["features"]}
     assert set(by_name) == set(features.FEATURES)
     assert by_name["test-runner-extras"]["stage"] == "experimental" and by_name["test-runner-extras"]["risk"]
-    assert not any(row["enabled"] for row in body["features"])
+    assert {row["name"] for row in body["features"] if row["enabled"]} == {"daily-checks"}, "only what the device does by itself is on"
 
 
 def test_the_route_reads_the_daemons_own_settings_file(daemon):
     features.switch("test-runner-extras", True, root=str(daemon.ui.settings_path.parent))
     _, body, _ = daemon.call("/ui/features")
-    assert {row["name"] for row in body["features"] if row["enabled"]} == {"test-runner-extras"}
+    assert {row["name"] for row in body["features"] if row["enabled"]} == {"daily-checks", "test-runner-extras"}
 
 
 def test_the_route_changes_nothing(daemon):

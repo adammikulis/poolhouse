@@ -1,4 +1,4 @@
-"""The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config and plugin: a delegate's runs on the folder itself, and
+"""The real pinned OpenCode (`opencode_install.VERSION`) on poolhouse's config and plugin: an agent's runs on the folder itself, and
 `poolhouse-opencode` in place and inside the real confinement.
 
 It runs where the release is kept under the account's state root, or in the folder ``POOLHOUSE_TEST_OPENCODE`` names (read, and copied into the
@@ -23,16 +23,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from agent_task_kit import agent_names, started
 from confined_kit import repository
-from delegate_kit import agent_names, started
 
 from poolhouse import (
-    delegate_passes,
-    delegate_record,
-    delegate_resume,
-    delegate_run,
-    delegate_store as store,
-    delegate_stream,
+    agent_task_passes,
+    agent_task_record,
+    agent_task_resume,
+    agent_task_run,
+    agent_task_store as store,
+    agent_task_stream,
     harnessid,
     harnessing,
     home,
@@ -48,7 +48,7 @@ from poolhouse.serve.process import kill_process_tree, started_at
 from poolhouse.testing import canned
 from poolhouse.testing.registry import record_server
 
-pytest_plugins = ["node_kit", "delegate_kit", "tests.confined_kit"]
+pytest_plugins = ["node_kit", "agent_task_kit", "tests.confined_kit"]
 
 SAID = canned.marked("done")
 """What the canned server says once the calls a test named have run out."""
@@ -95,8 +95,8 @@ def system_of(request):
 
 @pytest.fixture
 def delegated(lead_node, release, served, monkeypatch, request):
-    """A lead's project, and ``run(asked, *words)``: one delegate in it, run by the delegate's own runner on the real binary while the canned server
-    asks for each call of ``asked``; the answer carries what the parent heard from the box and the delegate's log."""
+    """A lead's project, and ``run(asked, *words)``: one agent in it, run by the agent's own runner on the real binary while the canned server
+    asks for each call of ``asked``; the answer carries what the parent heard from the box and the agent's log."""
     request.getfixturevalue("detached")
     node, lead, project = lead_node
     project = project.resolve()
@@ -105,16 +105,16 @@ def delegated(lead_node, release, served, monkeypatch, request):
     def leased(_model, _say):
         yield served.base_url, SimpleNamespace(serving=SimpleNamespace(slot_context=32768)), "canned.gguf"
 
-    heard, original = [], delegate_stream.Hooks.heard
+    heard, original = [], agent_task_stream.Hooks.heard
 
     def listened(self, event, payload, said):
         heard.append((event, dict(payload)))
         original(self, event, payload, said)
 
-    monkeypatch.setattr(delegate_passes, "leased", leased)
-    monkeypatch.setattr(delegate_passes.harnessing, "binary_for", lambda _name, **_: release)
-    monkeypatch.setattr(delegate_resume.claude, "alias_of", lambda _url, _model: canned.CANNED_MODEL_ID)
-    monkeypatch.setattr(delegate_stream.Hooks, "heard", listened)
+    monkeypatch.setattr(agent_task_passes, "leased", leased)
+    monkeypatch.setattr(agent_task_passes.harnessing, "binary_for", lambda _name, **_: release)
+    monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda _url, _model: canned.CANNED_MODEL_ID)
+    monkeypatch.setattr(agent_task_stream.Hooks, "heard", listened)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
     before = signal.getsignal(signal.SIGTERM)
@@ -124,7 +124,7 @@ def delegated(lead_node, release, served, monkeypatch, request):
         assert started("--task", "PLUMBING: call the tools", "--project", str(project), *words, resumes=resumes) == 0
         [name] = agent_names(node, lead)
         node.session(lead).post(name, "status", "PLUMBING word from the lead")
-        status = delegate_run.run(name)
+        status = agent_task_run.run(name)
         return SimpleNamespace(name=name, status=status, row=store.result(name), log=store.log_file(name).read_text(errors="replace"), heard=heard)
 
     yield SimpleNamespace(project=project, run=run)
@@ -170,7 +170,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
     ran = delegated.run([("shell", {"command": "echo PLUMBING > denied.txt; git push --force"}),
                          ("write", {"path": "made.py", "content": "x = 1\n"}),
                          ("edit", {"path": "made.py", "oldString": "x = 1", "newString": "x = 2"}),
-                         ("shell", {"command": "cat made.py; sleep 30", "timeout": 1000, "background": True}),
+                         ("shell", {"command": "cat made.py; sleep 1", "timeout": 1000, "background": True}),
                          ("grep", {"pattern": "x = 2"})], "--edit")
     assert ran.status == 1 and ran.row["state"] == "partial", (ran.row, ran.log[-4000:])
     assert ("denied.txt", "bash", "rules") in [(each["path"], each["tool"], each["by"]) for each in ran.row["refused_writes"]], ran.row
@@ -180,7 +180,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
     requests, results = offered(served)
     assert tools_in(requests[0]) == ["edit", "glob", "grep", "lead_ask", "lead_note", "read", "shell", "write"]
     assert "poolhouse: " in results[0] and "force-pushes" in results[0], "the block's refusal is the tool's error"
-    assert "x = 2" in results[3] and "ended at its timeout of 1s" in results[3], "the command was rewritten to end at its timeout, in the foreground"
+    assert "x = 2" in results[3] and "ended" not in results[3], "the command was rewritten to run in the foreground under the shell program, and a tiny timeout does not end it"
     assert (delegated.project / "made.py").read_text() == "x = 2\n"
     assert not (delegated.project / "denied.txt").exists(), "the refused command never ran"
     assert not (delegated.project / "PROJECT-PLUGIN-RAN").exists(), "the project's own plugin never ran"
@@ -190,7 +190,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
 def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_pass(delegated, served, monkeypatch, words):
     """The server refuses one request after the first tool call (PLUMBING, not a model), so the harness ends with an error; the next attempt has a
     home of its own and continues the same conversation."""
-    original, made = delegate_resume.waited, served.frames
+    original, made = agent_task_resume.waited, served.frames
 
     def broken(body):
         said = made(body)
@@ -205,7 +205,7 @@ def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_i
 
     served.refused_once = False
     monkeypatch.setattr(served, "frames", broken)
-    monkeypatch.setattr(delegate_resume, "waited", mended)
+    monkeypatch.setattr(agent_task_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], *words, resumes=1)
     phases = store.graded(ran.name)["run"]["phases"]
     assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, False)], (phases, ran.log[-4000:])
@@ -234,7 +234,7 @@ def rewritten(requests):
 def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
     """The second continuation takes up a conversation last held in the first one's home, which is gone with that pass (the refusals are
     PLUMBING, not a model)."""
-    original, made, mends = delegate_resume.waited, served.frames, []
+    original, made, mends = agent_task_resume.waited, served.frames, []
     watched, sent = [], prompt_watch.Watch.sent
 
     def seen_by(self, route, body):
@@ -255,7 +255,7 @@ def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversatio
         return original(model, say)
 
     monkeypatch.setattr(served, "frames", broken)
-    monkeypatch.setattr(delegate_resume, "waited", mended)
+    monkeypatch.setattr(agent_task_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], "--edit", resumes=2)
     phases = store.graded(ran.name)["run"]["phases"]
     assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, True), (2, False)], (phases, ran.log[-4000:])
@@ -273,7 +273,7 @@ def test_the_pinned_release_gives_up_on_a_replys_head_only_where_the_config_name
 
     def hurried(setup):
         held = json.loads(made(setup))
-        assert held["provider"][setup.provider]["options"]["headerTimeout"] is False, "a delegate's request waits as long as it takes"
+        assert held["provider"][setup.provider]["options"]["headerTimeout"] is False, "an agent's request waits as long as it takes"
         held["provider"][setup.provider]["options"]["headerTimeout"] = 500
         return json.dumps(held)
 
@@ -323,7 +323,7 @@ def test_no_request_of_a_long_run_on_the_pinned_release_rewrites_what_the_server
         assert after["tools"] == before["tools"], (number, tools_in(before), tools_in(after))
         assert after["messages"][: len(before["messages"])] == before["messages"], number
     assert requests[-1]["tools"] == requests[0]["tools"] and "PLUMBING summary" in json.dumps(requests[4]["messages"])
-    rewrites = [each for each in delegate_record.read(ran.name)[0] if each["kind"] == "rewrite"]
+    rewrites = [each for each in agent_task_record.read(ran.name)[0] if each["kind"] == "rewrite"]
     assert not rewrites, "a conversation this short costs nothing worth saying to read again"
 
 
@@ -551,7 +551,7 @@ def test_in_place_the_interactive_screen_of_the_pinned_release_opens_on_the_serv
         assert canned.CANNED_MODEL_ID.encode() in screen, shown
 
 
-def test_a_delegate_runs_the_pinned_release_on_the_folder_and_asks_the_hook(delegated, served, tmp_path):
+def test_a_agent_task_runs_the_pinned_release_on_the_folder_and_asks_the_hook(delegated, served, tmp_path):
     outside = tmp_path / "outside.txt"
     ran = delegated.run([("write", {"path": "made.py", "content": "x = 1\n"}), ("write", {"path": str(outside), "content": "x"}),
                          ("shell", {"command": "cat made.py"})], "--edit")

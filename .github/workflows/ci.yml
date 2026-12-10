@@ -80,7 +80,7 @@ jobs:
           sudo apt-get install -y bubblewrap rustc cargo
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
@@ -164,7 +164,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -205,9 +205,9 @@ jobs:
           pids=$(pgrep -d, -if 'python|llama') && ps -o pid,ppid,rss,etime,command -p "$pids" || true
           vm_stat
 
-  # A delegate can run every test it is assigned: the whole suite, nightly, as a delegate's launcher runs it (a copy of the commit inside the
-  # fence, scripts/delegate_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
-  delegate-suite:
+  # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
+  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  agent-task-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
@@ -229,14 +229,14 @@ jobs:
           python -m playwright install chromium
           python -m pip install torch
 
-      - name: what a delegate's computer already holds
+      - name: what an agent's computer already holds
         run: |
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
 
-      - name: the suite, as a delegate runs it
-        run: python scripts/delegate_suite.py -n 3
+      - name: the suite, as an agent runs it
+        run: python scripts/agent_task_suite.py -n 3
 
   # The language registry snapshot (docs/design-isolated-launcher.md, 4.4.2): nightly, the committed `contracts/language-kinds.json` must equal the one
   # generated from GitHub's public registry, so a registry change is a red job and a reviewed diff and never a silent drift; then the oracle runs the
@@ -363,7 +363,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32
           $env:PYTHONPATH = "src"
-          python -m pytest tests/test_owned_windows.py -q -n 0 -p no:cacheprovider
+          python -m pytest tests/test_owned_windows.py tests/test_shell_silence.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows process tests failed" }
 
   # Runs install.ps1 -Headless end to end: a virtualenv under a scratch prefix, the console
@@ -516,13 +516,18 @@ jobs:
       - name: preflight
         run: python scripts/preflight gate
 
+      # The gate's script steps run here; its structure tests run in gate-node (tests/test_ci_runs_the_gate.py fails when a step of
+      # `gate_steps` in scripts/test is missing from the two jobs).
+      - name: red-team coverage map is complete and docs/redteam/coverage.json is current
+        run: python scripts/redteam_coverage.py --check
+
+      - name: docs/commands.md is current
+        run: python scripts/reference --check
+
+      # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
+      # minutes, and the job has five.
       - name: gate tests
-        run: |
-          files=()
-          for f in tests/test_budgets.py tests/test_wiring.py tests/test_layers.py; do
-            [ -f "$f" ] && files+=("$f")
-          done
-          python -m pytest "${files[@]}" -q
+        run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
 
       - name: the base commit's gate over this tree
         if: github.event_name == 'pull_request'
@@ -560,6 +565,58 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
+  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no five minutes for: they take four on
+  # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
+  # of the local gate and that `gates` names none that starts the node.
+  gate-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: install pytest and what the test kernel imports
+        run: python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml
+      # the node's supervisor starts `python -m poolhouse.node_launch`
+      - name: install the library
+        run: python -m pip install -e .
+
+      # scripts/testnode.py names a build by the cargo workspace's files and the compiler, and keeps the binary of each key and the compiled
+      # dependencies under ~/.cache/test-cargo. The key here is the same inputs, so a run that changes none of them builds nothing; a change to
+      # a source restores the newest cache of the same compiler, and cargo recompiles only what changed.
+      - name: the compiler the node is built with
+        id: rust
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          restore-keys: |
+            test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+      - name: build the node the tests start
+        run: |
+          binary=$(python scripts/testnode.py build)
+          echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
+      - name: gate tests that start the node
+        run: |
+          python -m pytest -q --gate \
+            tests/test_layers.py \
+            tests/test_budgets.py \
+            tests/test_no_data_files.py \
+            tests/test_affected_scripts.py \
+            tests/test_budget_floors.py \
+            tests/test_budget_ratchet.py \
+            tests/test_redteam_automatic_floor.py \
+            tests/test_onboard_human.py \
+            tests/test_cli_reference.py \
+            tests/test_documented_env_vars.py \
+            tests/test_net_no_bypass.py \
+            tests/test_ci_runs_the_gate.py
+
   # The test files the changes of a pull request into a development branch reach, on macOS (a supported system), by the same
   # selection and runner as `python scripts/hooks/affected_push.py`: a failure that the base commit shows too is named and not
   # held against the pull request. Informational: no rule requires it.
@@ -582,7 +639,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_delegate.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm

@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Close your work: the one command an agent runs when it is done (the close-work skill).
+
+    scripts/close-work [TREE]     TREE: the worktree to close (default: the one this runs in)
+
+For work development does not hold yet it runs the affected tests and the gate and states what is open: commits not pushed or
+not landed, the pull request, uncommitted files. It then cancels the test jobs and stops the processes the tests left in the
+tree, deletes its build output, releases its claims, removes the tree and its branch once development holds them (a tree the
+harness locks for the agent asking goes when that agent stops; unlanded work stays, and goes by itself after its merge) and
+tidies every other finished tree and landed branch (`poolhouse.tidy`). Exit 0: nothing is open. 1: a check failed. 3: something
+is open.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "hooks"), str(SCRIPTS.parent / "src")]
+
+import stop_jobs  # noqa: E402
+import workspace_hook  # noqa: E402
+
+from poolhouse import branches, devbranch, leftovers, tidy, trees  # noqa: E402
+from poolhouse.gitstate import git  # noqa: E402
+
+STAGE = "close-work"
+SHOWN = 8
+ASK_S = 30.0
+
+
+class Closing:
+    """One tree being closed: what is said, what is left open and which checks failed."""
+
+    def __init__(self, tree: trees.Tree, primary: trees.Tree, inside: bool) -> None:
+        self.tree, self.primary, self.inside = tree, primary, inside
+        self.agent = os.environ.get("POOLHOUSE_WORKSPACE_AGENT", "")
+        self.label, self.tip = branches.landed_tip(primary.path, primary.head)
+        self.open: list[str] = []
+        self.failed: list[str] = []
+
+    def say(self, text: str) -> None:
+        print(f"close-work: {text}", flush=True)
+
+    def left(self, text: str) -> None:
+        """Something that stays open."""
+        self.open.append(text)
+        self.say(f"open: {text}")
+
+    def check(self, name: str, command: list[str]) -> None:
+        self.say(f"running {name}")
+        env = {key: value for key, value in os.environ.items() if key not in tidy.REDIRECTS}
+        status = subprocess.run(command, cwd=self.tree.path, env=env, stdin=subprocess.DEVNULL, check=False).returncode
+        if status:
+            self.failed.append(name)
+        self.say(f"{name}: {f'failed (exit {status}); run it again with: {' '.join(command[1:])}' if status else 'passed'}")
+
+    def checks(self) -> None:
+        """The tests the tree's commits reach and the project's gate, where the project has them."""
+        head = git(self.tree.path, "rev-parse", "HEAD")
+        if (self.tree.path / "scripts/hooks/affected_push.py").is_file():
+            base = git(self.tree.path, "merge-base", self.tip, head)
+            self.check("the affected tests", [sys.executable, "scripts/hooks/affected_push.py",
+                                              devbranch.development_branch(self.tree.path), base, head])
+        if (self.tree.path / "scripts/test").is_file():
+            self.check("the gate", [sys.executable, "scripts/test", "gate"])
+
+    def pull_request(self) -> str:
+        """Where the branch's pull request stands, in words."""
+        try:
+            done = subprocess.run(["gh", "pr", "list", "--head", self.tree.branch, "--state", "open", "--json", "number,url"],
+                                  cwd=self.tree.path, capture_output=True, text=True, check=False, timeout=ASK_S)
+            rows = json.loads(done.stdout) if not done.returncode else None
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            rows = None
+        if rows is None:
+            return "whether a pull request is open could not be asked (gh)"
+        if not rows:
+            return f"no open pull request for {self.tree.branch}: open one (gh pr create)"
+        return f"pull request #{rows[0]['number']} waits for review and merge: {rows[0].get('url', '')}"
+
+    def commits(self) -> bool:
+        """State what is committed but not landed and what is not committed; True when the tree holds no unsaved work."""
+        held = branches.unlanded(self.tree.path, self.tip, "HEAD")
+        if held:
+            self.checks()
+            unpushed = int(git(self.tree.path, "rev-list", "--count", "HEAD", "--not", f"--remotes={branches.REMOTE}"))
+            self.left(f"{held} commit{'' if held == 1 else 's'} not on {self.label}")
+            if unpushed:
+                self.left(f"{unpushed} commit{'' if unpushed == 1 else 's'} not pushed (git push {branches.REMOTE} HEAD)")
+            else:
+                self.say(f"pushed: {branches.REMOTE} holds {git(self.tree.path, 'rev-parse', '--short', 'HEAD')}")
+            if self.tree.branch:
+                self.left(self.pull_request())
+        else:
+            self.say(f"landed: {self.label} holds every commit")
+        operations, unsaved = trees.dirt(self.tree.path)
+        names = [*operations, *unsaved.changed, *unsaved.ignored, *unsaved.hidden]
+        if names:
+            more = f" and {len(names) - SHOWN} more" if len(names) > SHOWN else ""
+            self.left(f"{len(names)} uncommitted path{'' if len(names) == 1 else 's'}: {', '.join(names[:SHOWN])}{more}")
+        return not names
+
+    def another_agents(self) -> bool:
+        """Whether the harness holds the tree for a subagent that has not stopped, and someone else asks."""
+        locked = self.tree.harness and self.tree.locked and str(self.tree.path) not in trees.finished(self.primary.path)
+        return locked and not self.inside
+
+    def occupied(self) -> bool:
+        return trees.occupied(self.tree.path, tidy.working())
+
+    def processes(self) -> None:
+        """Cancel the test jobs and stop the processes the tests left; then delete the build output nobody else is using."""
+        if self.inside:
+            for job in stop_jobs.cancel(STAGE, str(self.tree.path), self.agent, dict(os.environ)):
+                self.say(f"cancelled test job {job}")
+        for each in leftovers.stop(self.tree.path):
+            self.say(f"stopped a process a test left: {each}")
+        if self.occupied():
+            self.left("another process is still working in the tree")
+            return
+        if count := trees.remove_build_output(self.tree.path):
+            self.say(f"deleted {count} file(s) of build output")
+
+    def claims(self) -> bool:
+        """Release the claims on this tree and its branch, and every claim of a subagent closing its own tree; True when no
+        other agent holds one on them."""
+        done = workspace_hook.run(["poolhouse-workspace", "claims", "--json"], STAGE)
+        try:
+            rows = json.loads(done.stdout) if done else []
+        except ValueError:
+            rows = []
+        mine_all = self.inside and bool(os.environ.get("POOLHOUSE_SUBAGENT"))
+        free = True
+        for row in (row for row in rows if isinstance(row, dict)):
+            kind, key, owner = row.get("kind"), str(row.get("key")), row.get("owner")
+            here = (kind, key) in (("worktree", str(self.tree.path)), ("branch", self.tree.branch))
+            own = mine_all and owner == self.agent and kind in ("branch", "worktree", "area")
+            if not (here or own):
+                continue
+            if self.agent and owner != self.agent:
+                free = False
+                self.left(f"{owner} holds the claim on {kind} {key}")
+            elif workspace_hook.run(["poolhouse-workspace", "release", str(kind), key], STAGE):
+                self.say(f"released the claim on {kind} {key}")
+            else:
+                free = False
+                self.left(f"the claim on {kind} {key} was not released")
+        return free
+
+    def remove(self, clean: bool, free: bool) -> list[str]:
+        """Remove the tree when development holds it and nothing keeps it; the paths the tidy must leave alone."""
+        path, primary = self.tree.path, self.primary.path
+        running = self.tree.harness and self.tree.locked and str(path) not in trees.finished(primary)
+        keep = [str(path)] if running else []
+        if not clean:
+            return keep
+        if not free or self.occupied():    # before the mark: a finished tree is the tidy's to take
+            self.left(f"{path} was not removed: another agent holds or works in it")
+            return [str(path)]
+        if not running:    # a running agent's tree is finished by its stop, not while it still works there
+            trees.finish(primary, path, self.agent)
+        row = next(row for row in trees.rows(primary, 0.0) if row["path"] == str(path))
+        if not (row["landed"] or row["new"]):
+            self.say("tree: kept with its branch until the merge, which removes both by itself")
+            return keep
+        if running:
+            self.say("tree: the harness holds it while you run; it and its branch are removed when this agent stops")
+            return keep
+        os.chdir(primary)
+        try:
+            done = trees.close(primary, path, ("landed", ""))
+        except (trees.Refused, RuntimeError) as error:
+            self.left(f"{path} was not removed: {error}")
+            return [str(path)]
+        self.say(f"tree: removed {path}")
+        if "branch_deleted" in done:
+            self.say(f"branch: deleted {done['branch']} ({done['branch_deleted'][:12]})")
+        elif "branch_kept" in done:
+            self.left(f"branch {done['branch']} was kept: {done['branch_kept']}")
+        return []
+
+    def tidied(self, keep: list[str]) -> None:
+        """Every other finished tree and every branch development holds."""
+        os.chdir(self.primary.path)
+        for line in tidy.run(self.primary.path, tidy.Probes(working=lambda: [*tidy.working(), *keep])):
+            self.say(line)
+
+    def verdict(self) -> int:
+        if self.failed:
+            self.say(f"failed: {', '.join(self.failed)}")
+            return 1
+        if self.open:
+            self.say(f"{len(self.open)} thing(s) open, listed above")
+            return 3
+        self.say("done: nothing left open")
+        return 0
+
+
+def close(path: str) -> int:
+    """Close the worktree at ``path``, or the one this runs in."""
+    here = Path.cwd().resolve()
+    top = Path(git(path or here, "rev-parse", "--show-toplevel")).resolve()
+    found = trees.listing(top)
+    tree = next((tree for tree in found if tree.path == top), None)
+    if tree is None:
+        raise RuntimeError(f"{top} is not a worktree of this repository")
+    closing = Closing(tree, found[0], tree.path == here or tree.path in here.parents)
+    closing.say(f"closing {tree.path} ({tree.branch or 'detached'})")
+    if why := tidy.fetch(found[0].path):
+        closing.say(why)
+    if tree == found[0]:
+        closing.say("the primary checkout is never removed")
+        closing.commits()
+        closing.tidied([])
+        return closing.verdict()
+    if closing.another_agents():
+        closing.left(f"{tree.path} is locked for an agent that has not stopped, so nothing in it was touched")
+        closing.tidied([])
+        return closing.verdict()
+    clean = closing.commits()
+    free = closing.claims()
+    if free:
+        closing.processes()
+    closing.tidied(closing.remove(clean, free))
+    return closing.verdict()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="close-work", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("tree", nargs="?", default="", help="the worktree to close (default: the one this runs in)")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        return close(args.tree)
+    except (RuntimeError, OSError) as error:
+        print(f"close-work: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

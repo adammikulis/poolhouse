@@ -79,8 +79,19 @@ poolhouse-serve status
 poolhouse-serve down Qwen3.8-27B
 ```
 
-`down` says a server stopped only once its process has ended; one left running, by a request in progress or a refusal of the
-broker's, is said to be running, with why, and the command exits non-zero.
+**`down` frees the card.** `poolhouse-serve down [LEASE|PORT|MODEL]` and the app's Stop and "Free the graphics card" buttons are one
+function, `serve.freeing.free`: it ends every lease on the servers it names (nothing named is every server of this machine),
+whoever holds each one (a hold of `up`, a process that took a lease from the broker itself, or only a record) and whether or not
+the holder still runs, stops the server through the broker, and says each lease it freed with its holder's pid
+(`freed lease 1a2b3c4d of pid 4242 (the app), whose process had ended`). It reaches this machine's broker, records and holds and
+nothing else: a lease of the lease table that is no server here is not touched. A server is said to be stopped only once its
+process has ended; one left running, by a refusal of the broker's, is said to be running, with why, and the command exits non-zero.
+A person's `down` (and the app) cuts off a holder that still runs, and a request that never ends. An agent's `down` never takes a
+server from under a holder that still runs or a request in progress, and never signals the holder of an `up` it did not take (one
+asked under its own name from its own worktree and branch is its own): it leaves them, names who holds them, and exits 1; a holder
+whose process has ended never counts as one. The app's request waits at most 10 s for each `up` holder to end and `stopping.END_WAIT_S`
+for each server, one after another. `public.down`, which `cards_keep` uses, stays the library's release of one's own lease (the server
+stops when no other lease uses it), not this one.
 
 **A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
 coding harnesses and `plan` ask one function, `serve.suggest.largest_fit(model, machine=None, *, slots=1, kv, draft)`, and it
@@ -211,6 +222,27 @@ client = slot(serving, index=request_number, n_predict=16384)
 
 crowded = replace(serving, slots=4, slot_context=32768)   # four conversations at once
 ```
+
+A model that ships a vision projector is served with it. A pull of a GGUF build fetches the
+projector of the same commit. A start that names none loads the one of the model's own
+revision when it fits in the memory no server is admitted against, so a server that fits
+without it is never turned away by it. A projector belongs to a model when its file name names
+that model, or when it is a plain `mmproj-F16.gguf` beside builds of one model only.
+
+llama.cpp serves a model with a projector without prompt reuse (`--cache-reuse`) and context
+shift. A lease that asks for prompt reuse, as the coding launchers do, therefore gets no
+projector unless it asks for pictures:
+
+| Ask | `poolhouse-serve up` | `ph.serve.up` and `ServerSpec` |
+|---|---|---|
+| pictures, with prompt reuse off | `--mmproj auto` | `mmproj="auto"` |
+| a projector of your choice | `--mmproj PATH` | `mmproj="PATH"` |
+| text only | `--mmproj none` | `mmproj="none"` |
+| the default | nothing | nothing |
+
+A projector asked for is counted as the server's memory. A server somebody holds is never
+restarted to add or remove one: a lease that differs gets a server of its own when there is
+room. A start that cannot have the default projector serves text only and says why.
 
 A serving holds one slot unless it is asked for more, and that slot gets the whole context.
 `slots=N` divides the same memory between N conversations, each with its own KV cache. A
@@ -846,12 +878,10 @@ UD-IQ4_XS header on this machine 1.1 GB.
 for the layers that hold a cache, `head_count_kv`, `key_length`, `value_length`,
 `attention.indexer.key_length`, the `ssm.*` sizes for the recurrent state). For Flash-Next:
 12 layers x 2 KV heads x 256 x (K + V) = 24,576 B/token at f16, 13,056 at q8_0, 6,912 at
-q4_0, so 3.22 GB / 1.71 GB / 0.91 GB at 131,072 tokens. The indexer cache is **not** the
-0.4 GB the card's description implies: the header implies one shared key head of 128 (3,072
-B/token at f16, 0.4 GB at 128k), but llama.cpp allocates an indexer cache the size of the K/V
-cache (measured 2026-09-02, 49,152 B/token at f16, 26,112 at q8_0; `fit`,
-docs/architectures/qwen4exp.md), so the plan charges the allocated size: 6.1 GB at f16 and
-3.3 GB at q8_0 for K/V plus indexer at 128k, plus 112 MB of recurrent state a sequence
+q4_0, so 3.22 GB / 1.71 GB / 0.91 GB at 131,072 tokens. The sparse-attention indexer keeps a
+cache beside the K/V of the same 12 layers: one key head of 128 and its pooled row (256 values,
+no V; `llama_memory_hybrid_idx`), 6,144 B/token at f16, 3,264 at q8_0, 0.81 GB / 0.43 GB at
+128k, so K/V plus indexer is 4.03 GB at f16 and 2.14 GB at q8_0 (30,720 B/token at f16: from llama.cpp's source, **not measured** on build b13035; the 2026-09-02 measurement was 49,152), plus 112 MB of recurrent state a sequence
 (36 layers x (3 x (6144 + 2 x 16 x 128) + 128 x 6144) x 4 B). Quantised K costs more quality
 than quantised V, so q8_0 for both is the default and V goes to q4_0 before K does. Compute
 buffers are an assumption (`--compute`, default 2 GB with the runtime; the measured Metal

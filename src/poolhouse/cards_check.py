@@ -1,7 +1,7 @@
-"""What the card runner settles for itself once a card's delegate has ended: that its commit changes only what the card allows (`outside`), and
-that the card's check passes on that commit, run again by this process (`rerun`). Nothing the delegate's record says counts for either.
+"""What the card runner settles for itself once a card's agent has ended: that its commit changes only what the card allows (`outside`), and
+that the card's check passes on that commit, run again by this process (`rerun`). Nothing the agent's record says counts for either.
 
-The check runs as the delegate's shell does, as this account with no sandbox, in a checkout of the commit in a folder of its own, and what it leaves
+The check runs as the agent's shell does, as this account with no sandbox, in a checkout of the commit in a folder of its own, and what it leaves
 running is ended with it: the processes it started and no other. The runner of the check is the base commit's: a commit that changes it, or anything
 else that judges a card (`cards.guarded`), is outside what any card allows and is never run.
 """
@@ -14,17 +14,19 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from poolhouse import (
+    agent_task_candidate,
+    agent_task_passes,
+    agent_task_record,
     cards,
-    delegate_candidate,
-    delegate_passes,
-    delegate_record,
     platform,
 )
 from poolhouse.errors import Denied
-from poolhouse.isolation.environment import SHELL, SHELL_MAX_S
+from poolhouse.isolation.environment import SHELL, SHELL_DEFAULT_S
+from poolhouse.process_work import Silence
 from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["outside", "rerun"]
@@ -35,12 +37,12 @@ FAILED = (Denied, OSError, RuntimeError, ValueError)
 
 
 def _text(root: Path, commit: str, path: str) -> str:
-    return delegate_candidate.git(root, "show", f"{commit}:{path}").decode("utf-8")
+    return agent_task_candidate.git(root, "show", f"{commit}:{path}").decode("utf-8")
 
 
 def _held(root: Path, base: str) -> dict[str, cards.Card]:
     """The cards the commit ``base`` holds, by id."""
-    names = delegate_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{cards.FOLDER}/").split(b"\0")
+    names = agent_task_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{cards.FOLDER}/").split(b"\0")
     paths = [os.fsdecode(name) for name in names if name.endswith(b".toml")]
     return {Path(path).stem: cards.card_from(Path(path).stem, _text(root, base, path)) for path in paths}
 
@@ -70,9 +72,9 @@ def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
     """Why the work ``commit``, made on ``base``, is not the card's to hand over: it is no single commit on that base, or it changes a path that is
     neither one the card writes or creates nor an edit that lands it. Empty when it is."""
     try:
-        if delegate_candidate.git(root, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:] != [base]:
+        if agent_task_candidate.git(root, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:] != [base]:
             return "its work is not one commit on the commit it started from"
-        words = delegate_candidate.git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, commit).split(b"\0")
+        words = agent_task_candidate.git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, commit).split(b"\0")
         allowed = {*card.write, *(each for each in card.creates if "::" not in each)}
         extra = []
         for status, name in zip(words[::2], words[1::2], strict=False):
@@ -83,7 +85,7 @@ def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
                 extra.append(path)
     except FAILED as why:
         return f"what it changed could not be read: {why}"
-    return f"it changed what its card does not allow: {delegate_record.cleaned(', '.join(extra), SAID)}" if extra else ""
+    return f"it changed what its card does not allow: {agent_task_record.cleaned(', '.join(extra), SAID)}" if extra else ""
 
 
 def _end(process: subprocess.Popen[bytes]) -> None:
@@ -96,36 +98,42 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _run(tree: Path, check: str, name: str, log: Path) -> str:
-    """Why ``check`` does not pass in the folder ``tree``, run as the shell of delegate ``name`` runs a command."""
+def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
+    """Why ``check`` does not pass in the folder ``tree``, run as the shell of agent ``name`` runs a command and ended only when for ``quiet``
+    seconds it has printed nothing and used no processor time."""
     shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
     with log.open("wb") as out:
-        process = platform.start_process([shell, "-c", check], cwd=tree, env={**delegate_passes.shell_environment(name), "PWD": str(tree)},
+        process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_task_passes.shell_environment(name), "PWD": str(tree)},
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
-            status = process.wait(timeout=SHELL_MAX_S)
-        except subprocess.TimeoutExpired:
-            return f"its check did not end within {SHELL_MAX_S:.0f}s on the committed tree"
+            silence, size = Silence(process.pid, quiet), 0
+            while (status := process.poll()) is None:   # as an agent's shell command: no length of time ends it while it prints or works
+                if (now := log.stat().st_size) != size:
+                    size = now
+                    silence.heard()
+                if silence.over():
+                    return f"its check was silent for {silence.limit:.0f}s (it printed nothing and used no processor time) on the committed tree"
+                time.sleep(.1)
         finally:
             _end(process)
     if not status:
         return ""
     lines = [line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
-    said = delegate_record.cleaned(" | ".join(lines[-3:])[-SAID:], SAID)
+    said = agent_task_record.cleaned(" | ".join(lines[-3:])[-SAID:], SAID)
     return f"its check does not pass on the committed tree (exit {status}): {said}"
 
 
 def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> str:
-    """Why ``card``'s check does not pass on ``commit``, the work of delegate ``name``: it is checked out in a folder of its own and the check is
+    """Why ``card``'s check does not pass on ``commit``, the work of agent ``name``: it is checked out in a folder of its own and the check is
     run there by this process, with what it prints kept in ``log``. Empty when it exits 0."""
     try:
         with tempfile.TemporaryDirectory(prefix="poolhouse-card-check-") as held:
             tree = Path(os.path.realpath(held)) / "tree"
-            delegate_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
+            agent_task_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
-                return _run(tree, card.check, name, log)
+                return _run(tree, card.check, name, log, SHELL_DEFAULT_S)
             finally:
                 with contextlib.suppress(OSError, ValueError):
-                    delegate_candidate.git(root, "worktree", "remove", "--force", str(tree))
+                    agent_task_candidate.git(root, "worktree", "remove", "--force", str(tree))
     except FAILED as why:
-        return f"its check could not be rerun: {delegate_record.cleaned(why, SAID)}"
+        return f"its check could not be rerun: {agent_task_record.cleaned(why, SAID)}"

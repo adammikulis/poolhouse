@@ -12,7 +12,7 @@ import os
 import platform
 import struct
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.counters import Speculative, read_speculative
 from poolhouse.client.health import serving_params
 from poolhouse.fleet.serving import Serving
+from poolhouse.hub import naming
 from poolhouse.log import warn
 from poolhouse.ownership import lease_file, recorded_servers, same_process
 from poolhouse.serve import (
@@ -35,6 +36,7 @@ from poolhouse.serve import (
     measuring as measuring_mod,
     preflight as preflight_mod,
     profile as profile_mod,
+    projector,
     reclaim as reclaim_mod,
     stopping,
     tablestate,
@@ -47,6 +49,7 @@ from poolhouse.serve.backend import (
     ServerSpec,
 )
 from poolhouse.serve.binary import BinaryNotFound
+from poolhouse.serve.broker import Broker
 from poolhouse.serve.children import Children
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.leases import orphaned
@@ -58,7 +61,7 @@ from poolhouse.serve.process import every_server, machine_memory, pid_exists
 from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.units import human_bytes, parse_duration
 
-__all__ = ["FIT_HEAD", "PROBE_TIMEOUT", "Drafting", "Limits",
+__all__ = ["FIT_HEAD", "PROBE_TIMEOUT", "Drafting", "Left", "Limits",
            "Machine",
            "Processes", "Recorded", "Refused", "Resolved", "Snapshot", "Started",
            "Status", "Stopped", "alongside", "announce", "base_url_for", "beacon",
@@ -76,6 +79,11 @@ class Refused(Exception):
     def __init__(self, *lines: str) -> None:
         super().__init__(lines[0] if lines else "")
         self.lines = tuple(lines)
+
+
+class Left(Refused):
+    """A server `down` leaves running by rule, not by failure: an agent never takes one from under a holder or a request that is still
+    going, and poolhouse never stops one it did not start."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,17 +415,21 @@ def alongside(model: str, asked: str, prefix: str, *, best: bool = False) -> str
     if reference.startswith("hf:"):
         return beside("/".join(reference[3:].split("/")[:2]), prefix, best=best)
     # A Hub cache keeps one folder per revision, and a sharded download puts the weights in
-    # a per-quantisation subfolder with the projector at the snapshot root: beside the file,
-    # then the directory above, then every revision of the same repository.
+    # a per-quantisation subfolder with the projector at the revision's root. A projector
+    # comes from the model's own revision; a draft head from any revision.
     where = home.expand(reference).parent
     places: list[tuple[Path, str]] = [(where, f"{prefix}*.gguf"),
                                       (where.parent, f"{prefix}*.gguf")]
-    for parent in where.parents:
-        if parent.name == "snapshots":
-            places.append((parent, f"*/**/{prefix}*.gguf"))
-            break
+    revision = next((each for each in (where, *where.parents) if each.parent.name == "snapshots"), None)
+    if revision is not None:
+        places.append((revision, f"**/{prefix}*.gguf") if prefix.startswith("mmproj")
+                      else (revision.parent, f"*/**/{prefix}*.gguf"))
     for here, pattern in places:
-        found = sorted(here.glob(pattern))
+        found = sorted(each for each in here.glob(pattern) if each.is_file())   # a link whose bytes are gone is no file
+        if prefix.startswith("mmproj") and found:   # a projector is another model's unless its name, or the one model beside it, says so
+            shelf = revision.rglob("*.gguf") if revision else [*where.glob("*.gguf"), *here.glob("*.gguf")]
+            names = [each.name for each in shelf]
+            found = [each for each in found if naming.projector_fits(each.name, reference, names)]
         if found:
             return str(min(found, key=lambda f: _precision(f.name)) if best else found[0])
     return ""
@@ -434,9 +446,7 @@ def drafted(model: str, asked: str, *, borrows: bool | None = None,
     """
     if asked.lower() != "auto":
         return asked
-    from poolhouse.hub import choose_head
-
-    chosen = choose_head(model, binary=binary, borrows=borrows)
+    chosen = hub.choose_head(model, binary=binary, borrows=borrows)
     warn(f"draft head: {chosen.path or 'none'} -- {chosen.why}")
     return chosen.path
 
@@ -459,11 +469,9 @@ def _binary_of(manager: ServerManager) -> Path | None:
 
 def _head_for(spec: ServerSpec, manager: ServerManager) -> tuple[str, list[str]]:
     """The draft head 'auto' picks for ``spec``, and the lines saying why."""
-    from poolhouse.hub import choose_head
-
     # The chooser is told which binary will serve: a head that borrows its target's
     # embeddings loads only under a named fork build.
-    chosen = choose_head(str(spec.model), binary=_binary_of(manager))
+    chosen = hub.choose_head(str(spec.model), binary=_binary_of(manager))
     build_said = "a fork build" if chosen.borrows else "mainline"
     notes = [f"draft head: {chosen.path} -- {chosen.why} (serving with {build_said})"
              if chosen.path else f"no draft head served -- {chosen.why}"]
@@ -482,6 +490,8 @@ def resolve_spec(spec: ServerSpec, *, manager: ServerManager) -> Resolved:
         draft, said = _head_for(spec, manager)
         notes += said
     asked_mmproj = str(spec.mmproj or "")
+    if asked_mmproj.lower() == projector.NONE:
+        spec, asked_mmproj = replace(spec, mmproj=None, vision=False), ""
     seeing = alongside(str(spec.model), asked_mmproj, "mmproj-", best=True)
     # A head implements one method and says which in its name.
     kind = str(spec.spec_type or "")
@@ -509,7 +519,10 @@ def preflight(spec: ServerSpec, *, manager: ServerManager) -> Any:
         return report_for(spec, limit_bytes=hub.room())
     binary = manager.backend.binary
     # a draft named by hf: file is fetched and served by path, exactly as start() does
-    return preflight_mod.Preflight(LlamaServerBackend.resolved_draft(spec), binary=binary,
+    seen = projector.chosen(spec)
+    if seen.note:
+        warn(seen.note)
+    return preflight_mod.Preflight(LlamaServerBackend.resolved_draft(seen.spec), binary=binary,
                                    limit_bytes=hub.room())
 
 
@@ -730,12 +743,15 @@ def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
     return reclaim_mod.reclaim_idle(older_than=older, idleness=watcher, say=say)
 
 
-def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
+def down(port: int, *, root: str | Path | None = None, manager: ServerManager | None = None,
+         leaving: Collection[str] = ()) -> tuple[Stopped, str]:
     """Stop the server this machine recorded on ``port``, remove its record and withdraw it from the fleet. `Refused`, with
     the broker's answer where it gave one, when the broker will not stop it or its process runs on. A recorded pid that is no
-    longer that server is not signalled: only the record is removed."""
-    records = recorded_servers(lease_file())
-    entry = records.get(port)
+    longer that server is not signalled: only the record is removed. ``manager`` is the one whose records and broker hold the server
+    when this process started it through its own broker (the app does); the machine's records and broker otherwise. ``leaving`` are
+    the leases of the caller's own that this stop ends, which an agent's stop does not count as somebody else's use."""
+    state_file = manager.state_file if manager is not None else lease_file()
+    entry = recorded_servers(state_file).get(port)
     url = base_url_for(port)
 
     if entry is None:
@@ -747,23 +763,26 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
                       "record of starting it.", "  stop it the way it was started.")
 
     if entry.get("unmanaged"):
-        raise Refused(f"{url} was adopted and not started by poolhouse, so poolhouse does not "
-                      "stop it.", "  stop it the way it was started.")
+        raise Left(f"{url} was adopted and not started by poolhouse, so poolhouse does not "
+                   "stop it.", "  stop it the way it was started.")
     owner = _int_or_none(entry.get("owner_pid"))
     pid = _int_or_none(entry.get("pid"))
-    brokers = owner is not None and owner == broker_wire.running()
+    # the broker that holds the lease: the machine's, over its socket; or this process's own, which it started the server through
+    own = manager.broker if manager is not None else None
+    via = (broker_wire if owner is not None and owner == broker_wire.running()
+           else own if isinstance(own, Broker) and port in own.servers else None)
     # a person's `down` stops the server; an agent's never takes one from under whoever holds it. The broker that owns the record is
     # not a user of the server it manages: only a lease somebody else holds is.
-    if caller.marked() and (used := inuse.held_by(port, entry, lease_file(), inuse.Asking(asker=owner if brokers else 0))):
-        raise Refused(f"{url} is left running: {used}.", "  it stops once they let go.")
+    if caller.marked() and (used := inuse.why_in_use(port, entry, state_file, inuse.Asking(asker=owner if via is not None else 0, leaving=leaving))):
+        raise Left(f"{url} is left running: {used}.", "  it stops once they let go.")
     if pid is None and admission.live(entry):
         raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
-    if not brokers and owner is not None and owner != pid and pid_exists(owner):
+    if via is None and owner is not None and owner != pid and pid_exists(owner):
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
 
     ours = same_process(entry)   # asked before the stop: whether the recorded pid is still the server the record was written for
-    answer = broker_wire.stop(port, force=True) if brokers else {"unknown": True}
+    answer = via.stop(port, force=True) if via is not None else {"unknown": True}
     if answer.get("unknown"):   # no broker holds it: only a process the record proves to be that server is ended
         if ours:
             inuse.stopped(port, pid, "asked to stop it, and no broker holds it")
@@ -776,20 +795,20 @@ def down(port: int, *, root: str | Path | None = None) -> tuple[Stopped, str]:
     if refused:
         raise Refused(f"{url} was not stopped: {refused}.",
                       f"  the server its record was written for (pid {pid}) is not running; the record is kept.")
-    kept = _drop_record(port, pid, brokers)
+    kept = _drop_record(port, pid, via, state_file)
     return Stopped(port, url, pid, ours, owner), "\n".join(filter(None, (kept, withdraw(root, port))))
 
 
-def _drop_record(port: int, pid: int | None, brokers: bool) -> str:
-    """Remove the record of a server that has ended, the running broker's copy first so that it is not written back; what to say
-    when that copy could not be dropped."""
+def _drop_record(port: int, pid: int | None, via: Any, state_file: Path) -> str:
+    """Remove the record of a server that has ended, the holding broker's copy (``via``) first so that it is not written back; what to
+    say when that copy could not be dropped."""
     said = ""
-    if brokers:
+    if via is not None:
         try:
-            broker_wire.forget(port, pid)
+            via.forget(port, pid)
         except (broker_wire.BrokerError, OSError) as why:
             said = f"  the broker did not drop its copy of the record: {why}"
-    ServerManager(state_file=lease_file()).drop_record(port, pid)
+    ServerManager(state_file=state_file).drop_record(port, pid)
     return said
 
 

@@ -1,4 +1,4 @@
-"""Landing a card's accepted work, everything after the lead's judgement: `propose` pushes the delegate's branch, opens its pull request into the
+"""Landing a card's accepted work, everything after the lead's judgement: `propose` pushes the agent's branch, opens its pull request into the
 development branch and records the lead's review of the exact commit it graded; `advance` waits for the required checks, merges, brings the primary
 checkout up to the merge and starts the runtime build when the project is the one Poolhouse runs from.
 
@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import cards, cards_ledger, delegate_store as store, devbranch, runtime_trust
+from poolhouse import agent_task_store as store, cards, cards_ledger, devbranch, runtime_trust
 
 __all__ = ["Run", "advance", "body", "merged", "note", "propose", "run"]
 
@@ -43,11 +43,11 @@ def _first(said: str) -> str:
 
 
 def note(name: str, reviewer: str) -> str:
-    """The review note of delegate ``name``'s work: the last checked grade ``reviewer`` gave it, its critique and what each check showed. ValueError
+    """The review note of agent ``name``'s work: the last checked grade ``reviewer`` gave it, its critique and what each check showed. ValueError
     unless that is a `correct` and the last checked grade of all is one too: the accept the review records is the reviewer's own."""
     grades = [each for each in store.graded(name)["grades"] if each.get("kind") == "grade" and each.get("verified")]
     if not grades:
-        raise ValueError(f"{name} has no checked grade: `poolhouse-delegate grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
+        raise ValueError(f"{name} has no checked grade: `poolhouse-agent grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
     last = grades[-1]
     own = next((each for each in reversed(grades) if each.get("grader") == reviewer), {})
     if last.get("verdict") != "correct" or own.get("verdict") != "correct":
@@ -58,8 +58,8 @@ def note(name: str, reviewer: str) -> str:
 
 
 def body(card: cards.Card, name: str, model: str) -> str:
-    """The pull request's description: the card, who worked it on what, and the delegate as its author."""
-    return (f"Session card {card.id}, worked by the local model ({model or 'unknown'}) as delegate {name} and graded by its lead. "
+    """The pull request's description: the card, who worked it on what, and the agent as its author."""
+    return (f"Session card {card.id}, worked by the local model ({model or 'unknown'}) as agent {name} and graded by its lead. "
             f"{card.title}.\n\nAuthor-agent: {name}\n")
 
 
@@ -78,7 +78,7 @@ def _entry(root: Path, ident: str, reviewer: str) -> dict[str, Any]:
 
 
 def _same(entry: dict[str, Any], ident: str, work: tuple[str, str, str], number: str) -> None:
-    """ValueError unless ``entry`` of card ``ident`` still holds ``work`` (delegate, commit, lead) accepted, as it did when pull request
+    """ValueError unless ``entry`` of card ``ident`` still holds ``work`` (agent, commit, lead) accepted, as it did when pull request
     ``number`` was begun."""
     if entry.get("state") != "accepted" or (entry.get("delegate"), entry.get("commit"), entry.get("accepted_by")) != work:
         raise ValueError(f"card {ident} changed while pull request {number} was proposed (graded lower, retried or dropped): nothing here merges "
@@ -196,10 +196,10 @@ def _advanced(root: Path, landing: dict[str, Any], stands: Callable[[], bool], c
         return {**landing, "state": "failed" if state == "fail" else "checks", "why": why}
     if not stands():
         return landing
-    code, said = call(["gh", "pr", "merge", number, "--merge", "--delete-branch", "--match-head-commit", commit], root)
+    code, said = call(["gh", "pr", "merge", number, "--merge", "--match-head-commit", commit], root)
     again, view = call(["gh", "pr", "view", number, "--json", "state,mergeCommit"], root)
     found = json.loads(view) if again == 0 else {}
-    if found.get("state") != "MERGED":   # a branch a worktree still holds is not deleted locally, and the merge is still done
+    if found.get("state") != "MERGED":   # the merge may be done though `gh` said otherwise: ask
         return {**landing, "why": f"the merge of pull request {number} was refused: {_first(said)}" if code else "merged; GitHub has not said so yet"}
     done = str((found.get("mergeCommit") or {}).get("oid") or "")
     return {**landing, "state": "merged", "merged": done, "why": _after(root, done, call)}

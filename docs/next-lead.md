@@ -23,7 +23,7 @@ Merged, not yet in effect: larger prompt cache and prompt wording (#212). Instal
 
 ## Local model queue
 
-`poolhouse-delegate status` (they run one at a time): `claude-52fdc0` faster tests, `claude-a2b97f` fewer wasted steps and benchmark tasks, `claude-e3fe78` splitting tasks, `claude-35d90e` draft measurements. They are Qwen runs despite the names. A finished run leaves `delegate/NAME` to review and merge. The session-card queue is held (`poolhouse-delegate cards release`); several finished card branches await review.
+`poolhouse-agent status` (they run one at a time): `claude-52fdc0` faster tests, `claude-a2b97f` fewer wasted steps and benchmark tasks, `claude-e3fe78` splitting tasks, `claude-35d90e` draft measurements. They are Qwen runs despite the names. A finished run leaves `delegate/NAME` to review and merge. The session-card queue is held (`poolhouse-delegate cards release`); several finished card branches await review.
 
 ## Open pull requests
 
@@ -33,7 +33,7 @@ Merged, not yet in effect: larger prompt cache and prompt wording (#212). Instal
 
 ## Landing
 
-Review the exact commit, `scripts/lead-review N FULLSHA --verdict accept --note "..."`, then `gh pr merge N --merge --delete-branch --match-head-commit FULLSHA` once `gates`, `privacy` and `licenses` pass. Authors do not merge their own. The `gates` job judges guard files from development.
+Review the exact commit, `scripts/lead-review N FULLSHA --verdict accept --note "..."`, then `gh pr merge N --merge --match-head-commit FULLSHA` once `gates`, `privacy` and `licenses` pass. Authors do not merge their own. The `gates` job judges guard files from development.
 
 ## Also open
 

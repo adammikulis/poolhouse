@@ -31,7 +31,11 @@ pub fn device_with(cfg: NetConfig) -> Dev {
     let node = Arc::new(Mutex::new(super::node(dir.path())));
     let net = Net::start(node.clone(), cfg).unwrap();
     let mut d = Dev { dir, node, net, token: String::new() };
-    let (name, token) = d.session("demo", "main");
+    // The rig's own session is the person's: what only a person does (ending a place in the pool, who governs it, which devices count and get the
+    // boards) is refused to every other session, and a test that does it as the device's main session does it as its person.
+    let proof = super::proof_in(&d.node.lock().unwrap().dir);
+    let made = d.ok("register_person", "demo", "", json!({"session": "main", "proof": proof}));
+    let (name, token) = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
     d.allow("demo", &token, &name, &[]);
     d.token = token;
     d

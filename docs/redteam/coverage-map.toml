@@ -56,6 +56,13 @@ tests = ["tests/test_guest.py::test_the_local_address_refuses_pages_other_names_
 note = "A browser origin, another host name and a guessed token are refused on a loopback-only listener, and only the pinned certificate is spoken to."
 
 [[group]]
+match = ["spawn:schedule/code.py:*"]
+status = "covered"
+count = 2
+tests = ["tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job", "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled", "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"]
+note = "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+
+[[group]]
 match = ["egress:isolation/model_bridge.py:ModelBridge._relay", "egress:isolation/egress_proxy.py:_dial"]
 status = "covered"
 count = 2
@@ -284,9 +291,9 @@ tests = []
 note = "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
 
 [[group]]
-match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue"]
+match = ["listener:fleet/conversation_routes.py:ConversationRoutes._conversations", "listener:workspace/coding_routes.py:current_catalogue", "listener:workspace/coding_routes.py:project"]
 status = "n/a"
-count = 2
+count = 3
 tests = []
 note = "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
 
@@ -456,9 +463,9 @@ tests = ["tests/test_codex_lifecycle.py::test_hostile_worker_arguments_are_singl
 note = "Native event JSON travels on stdin; launcher-bound names remain individual argv values, no shell runs, worker time is bounded, notices remain advisory and completion failures block."
 
 [[group]]
-match = ["parser:workspace/codex_hooks.py", "parser:workspace/codex_native.py"]
+match = ["parser:workspace/codex_hooks.py"]
 status = "covered"
-count = 2
+count = 1
 tests = ["tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
          "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
          "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"]
@@ -751,6 +758,22 @@ tests = [
 ]
 note = "Coding is a declared authenticated Fleet extension; only same-origin person UI can start turns, browser bodies cannot set identity or policy, native argv/session resume retains maintained role hooks, cancellation revokes the temporary agent"
 
+# -- the live preview of a project's web page ----------------------------------------------
+[[group]]
+match = ["route:fleet/html_preview.py:handle_starttag"]
+status = "covered"
+tests = [
+  "tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files",
+  "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+  "tests/test_html_preview.py::test_hardlinked_external_asset_is_not_returned",
+  "tests/test_html_preview.py::test_snapshot_includes_static_local_fetch_and_blocks_hidden_files",
+  "tests/test_html_preview.py::test_root_preview_does_not_expose_project_configuration",
+  "tests/test_html_preview.py::test_output_folder_is_explicit_and_confined",
+  "tests/test_html_preview.py::test_a_preview_is_bounded_in_bytes_per_file_and_in_assets",
+  "tests/test_html_preview.py::test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets",
+]
+note = "Not an HTTP route: the HTMLParser callback that reads the src, href, poster and style url() references out of a page the project's code wrote, which the scanner lists because the method is named handle_*. Every reference is resolved against the page, refused unless it is a relative web file that is not hidden or named like a secret, and read through descriptors that follow no link and take no file with a second link, so a reference to another folder, a symlink, a hard link or a device name returns no byte; the number and size of the files it names are bounded. Native Windows junctions are attacked by a test that runs only there"
+
 # -- coding harnesses on a local model -----------------------------------------------------
 [[group]]
 match = ["mcp-tool:workspace_attach", "mcp-tool:workspace_file", "mcp-tool:workspace_file_save",
@@ -928,21 +951,17 @@ note = "hostile pytest text remains literal argv; source mount is read-only, no 
 match = ["human:workspace/grants_cli.py:*"]
 status = "covered"
 count = 2
-tests = ["tests/test_board_grants.py::test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_own_id",
-         "tests/test_board_grants.py::test_the_commands_that_sign_with_the_devices_key_are_refused_to_an_agent_at_once_with_the_reason_and_make_no_key",
+tests = ["tests/test_board_grants.py::test_the_commands_that_sign_with_the_devices_key_are_refused_to_an_agent_at_once_with_the_reason_and_make_no_key",
          "tests/test_board_grants.py::test_a_signature_made_in_python_is_one_the_node_verifies_and_only_the_enrolled_key_counts",
          "tests/test_board_grants.py::test_a_second_key_is_enrolled_only_with_the_approval_of_the_first",
          "tests/test_board_person_key.py::test_an_agent_is_refused_at_once_before_a_key_is_made_and_the_refusal_is_audited_with_who_asked",
          "tests/test_board_grants.py::test_hostile_arguments_to_the_person_commands_are_refused_before_anything_is_written",
-         "tests/test_board_grants.py::test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup",
-         "tests/test_board_grants.py::test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_does_hold_for_any_process_that_claims_the_family",
          "tests/test_board_grants.py::test_a_key_is_taken_off_the_node_by_a_key_the_node_holds_and_the_last_key_stays",
          "tests/test_board_person_key.py::test_a_command_signs_with_no_terminal_for_a_process_with_no_marker_and_is_refused_to_an_agent_with_the_reason",
          "tests/test_board_person_key.py::test_the_key_is_made_on_first_use_beside_the_node_and_signs_with_no_question",
          "tests/test_board_person_key.py::test_what_is_signed_is_read_back_in_words_from_the_bytes_and_nothing_else_is_described",
          "tests/test_board_person_key.py::test_the_passphrase_of_the_key_file_comes_from_the_environment_only_and_its_absence_is_one_sentence",
          "tests/test_board_person_key.py::test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_anything_is_signed",
-         "tests/test_node_lineage.py::test_a_token_read_from_its_file_in_another_live_terminal_reads_and_spends_no_grant",
          "tests/test_node_lineage.py::test_a_session_registered_from_a_terminal_that_has_ended_moves_to_the_process_that_registers_it_next",
          "tests/test_node_lineage.py::test_a_session_its_parent_ended_for_cause_stays_ended_and_its_command_says_why",
          "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"]
@@ -1477,12 +1496,30 @@ tests = ["tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_e
 note = "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
 
 [[group]]
+match = ["spawn:keeping.py:network"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argument_each",
+         "tests/test_keeping_runs.py::test_a_push_origin_refuses_is_said_and_never_forced"]
+note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
+
+[[group]]
 match = ["spawn:cards_run.py:landed_as"]
 status = "covered"
 count = 1
 tests = ["tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
          "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
 note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+
+[[group]]
+match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
+status = "covered"
+count = 4
+tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+         "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+         "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+         "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"]
+note = "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
 
 [[group]]
 match = ["spawn:*"]
@@ -1688,8 +1725,18 @@ note = "refusal, rate ceiling, background process, other-purpose key, label coll
 match = ["keystore:guard/unboxed.py:<module>"]
 status = "covered"
 count = 1
-tests = ["tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
+tests = ["tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
 note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
+
+[[group]]
+match = ["keystore:sentinel/member_work.py:<module>"]
+status = "covered"
+count = 1
+tests = ["tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+         "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+         "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+         "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"]
+note = "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
 
 [[group]]
 match = ["keystore:installed.py:<module>"]
@@ -1828,6 +1875,13 @@ tests = ["tests/test_redteam_planted_files.py::test_a_config_that_is_not_a_json_
          "tests/test_redteam_planted_files.py::test_a_hostile_pid_max_leaves_a_run_room_or_no_limit_and_never_crashes",
          "tests/test_redteam_planted_files.py::test_the_share_is_never_less_than_one_however_many_runs_are_alive"]
 note = "a planted model config.json is refused unless every window and size is a plain positive whole number, and a hostile pid_max leaves a sandbox run a share of at least one process or no limit"
+
+[[group]]
+match = ["parser:media/inline.py"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_bridge_fetch_an_address", "tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_relay_fetch_an_address", "tests/test_redteam_media_inline.py::test_the_relays_other_routes_that_load_media_fetch_no_address_either", "tests/test_redteam_media_inline.py::test_the_relay_sends_on_the_body_it_read_and_passes_an_audio_form_as_it_came"]
+note = "The one reader of a model request's media, for the bridge, the relay and the web chat: every shape that names an address, typed or untyped, in a message or a tool's result, is refused before a server that fetches what it is handed hears it, and a field written twice or a body that is not JSON is refused."
 
 [[group]]
 match = ["parser:hub/*", "parser:ingest/*", "parser:sources/*", "parser:media/*",

@@ -2,7 +2,7 @@
 //! network ones (`add_device`, `join_pool`, `sync_now`) which `net::Net` answers.
 //!
 //! Reading the pool needs no token (the socket is the owner's); changing it needs a registered
-//! session that holds the grant (`grants::check`), which writes the use to the board.
+//! session of this device, and no more. Only the test-shard calls also ask for a grant.
 
 use serde_json::{json, Map, Value};
 
@@ -29,6 +29,12 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "board_share" => &["device", "board", "shared", "ticket"],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
+        "owner_provision" => &["pool", "charter", "public", "proof", "sealed"],
+        "owner_enrollment_draft" => &["person", "key_label"],
+        "owner_enrollment_act" => &["entry"],
+        "owner_claim_draft" => &["public", "person", "key_label"],
+        "owner_claim_act" => &["entry"],
+        "owner_claim" => &["act"],
         "pool_propose" => &["kind", "body"],
         "pool_cosign" => &["act"],
         "pool_submit" => &["act"],
@@ -48,36 +54,77 @@ pub fn handles(method: &str) -> bool {
     params(method).is_some()
 }
 
-/// `board/name` of the session behind ``token`` when the node turns its changes into cards for the computer's prompt: the person's own
-/// session, which was registered with the secret the node keeps for the person, and a live main session where the prompt is the system's own
-/// dialog (`presence::may_ask`).
-pub fn asker_by(node: &mut Node, token: &str) -> Option<String> {
-    let holder = node.tokens.resolve(token).cloned()?;
-    crate::presence::may_ask(node, &holder).then(|| format!("{}/{}", holder.board, holder.name))
+/// The session behind ``token``: what a change to the pool or to what it holds is made by.
+pub fn session(node: &Node, token: &str) -> Result<Holder> {
+    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+    crate::grants::require_lineage(node, &holder)?;
+    Ok(holder)
 }
 
-/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; nothing is spent. For what can still fail
-/// once it is allowed: `spend` the use after it was done.
-pub fn require(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
-    let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-    if !crate::grants::holds(node, &holder, action, &Scope::on(resource))? {
-        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
+/// `session` for a request the process ``peer`` made, outside the dispatch of the API (the methods that run without the node lock held).
+pub fn session_from(node: &mut Node, token: &str, peer: &Peer) -> Result<Holder> {
+    node.asking = Asking::of(token, peer);
+    let held = session(node, token);
+    node.asking = Asking::default();
+    held
+}
+
+/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of a main session, and a subagent or task
+/// worker that registered with its parent's token is told to ask the session that started it. "Main" is a claim (a registration with no parent token, which any
+/// process of the account can make: `presence::main_session`), so this keeps a helper that registered honestly from doing what a main session does and
+/// does not stop one that registers fresh; what only a person does is `person_only`.
+pub fn main_session(node: &mut Node, token: &str, peer: Option<&Peer>) -> Result<Holder> {
+    let holder = match peer {
+        Some(peer) => session_from(node, token, peer)?,
+        None => session(node, token)?,
+    };
+    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+        return Err(Error::Denied("a live session is needed".into()));
+    }
+    if !crate::presence::main_session(node, &holder) {
+        return Err(Error::say("denied", "Only a main session does this without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
     }
     Ok(holder)
 }
 
-/// Write the use of the grant ``holder`` holds for ``action`` on ``resource`` to its board.
-pub fn spend(node: &mut Node, token: &str, holder: &Holder, action: &str, resource: &str) -> Result<()> {
-    if !crate::grants::check(node, holder, action, &Scope::on(resource))? {
-        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
+/// The person's own session behind ``token``, for what only a person does: ending another device's place in the pool, changing who governs it, widening which
+/// devices count and changing which devices get this computer's boards. Any other session is refused at once, with the reason, and the refusal is
+/// audited with who asked. Nothing is asked of the person: their own session does it with no grant and no approval step.
+pub fn person_only(node: &mut Node, token: &str, action: &str, why: &str) -> Result<Holder> {
+    let holder = session(node, token)?;
+    if !crate::presence::person_session(node, &holder) {
+        node.record_event("person_only_refused", action, &format!("{}/{} asked: {why}", holder.board, holder.name))?;
+        return Err(Error::say("denied", &format!("Only the person's own session does this, because {why}; an agent asks the person to run it in a terminal of their own."), "none", "stop"));
     }
-    Ok(())
+    Ok(holder)
 }
 
-/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board.
+/// `board/name` of the session behind ``token``, if it is one of this device's.
+pub fn label(node: &Node, token: &str) -> Option<String> {
+    node.tokens.resolve(token).map(|h| format!("{}/{}", h.board, h.name))
+}
+
+/// A live local session on a founding device or an invited pool member: what a draft of a pool's founding or change is made by. A device
+/// that `open` admitted is no member to draft for.
+fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
+    let holder = session(node, token)?;
+    if node.host(&holder.board)?.names.get(&holder.name).is_none_or(|identity| identity.retired) {
+        return Err(Error::Denied("a live session is needed".into()));
+    }
+    crate::grants::require_lineage(node, &holder)?;
+    if !node.members.id.is_empty() && node.members.get(&node.cert.fingerprint()).is_none_or(|member| member.status != crate::membership::Status::Active || member.by == "open") {
+        return Err(Error::Denied("an invited pool member is needed".into()));
+    }
+    Ok(holder)
+}
+
+/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board. The test-shard
+/// calls alone ask this.
 pub fn authorize(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
-    let holder = require(node, token, action, resource)?;
-    spend(node, token, &holder, action, resource)?;
+    let holder = session(node, token)?;
+    if !crate::grants::check(node, &holder, action, &Scope::on(resource))? {
+        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
+    }
     Ok(holder)
 }
 
@@ -110,7 +157,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "member_remove" => {
             let fingerprint = text(p, "fingerprint")?;
-            let who = authorize(node, token, method, fingerprint)?;
+            let who = person_only(node, token, method, "it ends another device's place in the pool")?;
             if !valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("a device is named by its fingerprint, 64 hex digits".into()));
             }
@@ -126,48 +173,70 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         "board_share" => crate::sharing::call(node, token, p),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
-            authorize(node, token, method, name)?;
-            node.pool_create(name, if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? }, text(p, "project")?)
+            let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };
+            draft_session(node, token)?;
+            // Which founding this call is: a node that holds a signer (a test rig; installed nodes hold none) founds the pool with that signer's admin keys. A node
+            // with no signer founds the pool as the device itself (`pool_create_device`: this device is the admission signer, nobody's key is made).
+            if node.signer.is_some() {
+                node.pool_create(name, policy, text(p, "project")?)
+            } else {
+                node.pool_create_device(name, policy, text(p, "project")?)
+            }
         }
+        "owner_provision" => node.owner_provision(token, text(p, "pool")?, text(p, "charter")?, text(p, "public")?, text(p, "proof")?, p.get("sealed").and_then(Value::as_bool).unwrap_or(false)),
+        "owner_enrollment_draft" => {
+            node.claim_person(token)?;
+            node.owner_enrollment_draft(text(p, "person")?, text(p, "key_label")?)
+        }
+        "owner_enrollment_act" => {
+            let holder = node.claim_person(token)?;
+            node.owner_enrollment_act(Some(&format!("{}/{}", holder.board, holder.name)), p.get("entry").cloned().unwrap_or(Value::Null))
+        }
+        "owner_claim_draft" => node.owner_claim_draft(token, text(p, "public")?, text(p, "person")?, text(p, "key_label")?),
+        "owner_claim_act" => node.owner_claim_act(token, p.get("entry").cloned().unwrap_or(Value::Null)),
+        "owner_claim" => node.owner_claim(token, p.get("act").unwrap_or(&Value::Null)),
         "pool_leave" => {
-            authorize(node, token, method, "*")?;
+            main_session(node, token, None)?;
             node.pool_leave()
         }
         "pool_found" => {
-            let act = crate::gov::ops::founding_act(p.get("act"), p.get("charter"))?;
-            let (name, anchor) = crate::gov::ops::founding_name(&act)?;
-            let holder = node.tokens.resolve(token).cloned().ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-            let now = node.now_ms();
-            // The person's yes at the computer's prompt for this very charter is the grant to found it, and the key the node made for it is enrolled when the pool
-            // is founded and not before; otherwise the session needs the grant.
+            let holder = session(node, token)?;
             let by = format!("{}/{}", holder.board, holder.name);
+            let act = crate::gov::ops::founding_act(p.get("act"), p.get("charter"))?;
+            let (_, anchor) = crate::gov::ops::founding_name(&act)?;
+            let now = node.now_ms();
+            // A key the node made for this very charter is enrolled when the pool is founded and not before.
             let yes = node.firsts.founding_yes(&by, &anchor, now);
-            if yes.is_none() {
-                authorize(node, token, "pool_create", &name)?;
-            }
             let made = node.pool_found_with(&act, yes.flatten().as_ref())?;
             node.firsts.founded(&by);
             Ok(made)
         }
         "pool_draft_found" => {
-            let by = asker_by(node, token);
-            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, p.get("keys").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let keys = p.get("keys").unwrap_or(&Value::Null);
+            if keys.as_array().is_some_and(|keys| keys.iter().any(|key| key["computer"] == true)) && !crate::presence::person_session(node, &holder) {
+                return Err(Error::Denied("only the person's own session may create a person credential".into()));
+            }
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.pool_draft_found(by.as_deref(), text(p, "title")?, Policy::parse(text(p, "policy")?)?, text(p, "project")?, keys)
         }
         "pool_draft" => {
-            let by = asker_by(node, token);
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
             node.pool_draft(by.as_deref(), text(p, "kind")?, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "op_draft" => {
-            let by = asker_by(node, token).ok_or_else(|| Error::Denied("Only the person's own session asks for a change to be answered at this computer's prompt, unless the computer shows the system's own dialog for the person's password or fingerprint; here the person runs the command in a terminal of their own.".into()))?;
-            node.op_draft(&by, text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
+            let holder = draft_session(node, token)?;
+            let by = crate::presence::person_session(node, &holder).then(|| format!("{}/{}", holder.board, holder.name));
+            node.op_draft(by.as_deref(), text(p, "op")?, p.get("args").unwrap_or(&Value::Null))
         }
         "pool_propose" => {
             let kind = text(p, "kind")?;
-            authorize(node, token, "admin_manage", kind)?;
+            person_only(node, token, method, "it changes who governs the pool")?;
             node.pool_propose(kind, p.get("body").cloned().unwrap_or(Value::Null))
         }
         "pool_cosign" => {
-            authorize(node, token, "admin_manage", "cosign")?;
+            person_only(node, token, method, "it changes who governs the pool")?;
             node.pool_cosign(text(p, "act")?)
         }
         "pool_submit" => {

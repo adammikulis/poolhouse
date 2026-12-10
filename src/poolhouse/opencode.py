@@ -9,7 +9,7 @@ read. The provider is the bridge's URL with its token, minted for the launch; Op
 downloads) is switched off, and its server listens on a Unix socket on macOS, where the box binds no address (`through_socket`). A plugin written
 read-only in a folder of its own asks the parent's classifier over the session bridge before each tool call and after it, as Pi's extension does.
 OpenCode starts without a plugin it cannot load and says so only in a warning of its server, so the server's warnings go to the run's error output (a
-delegate's log), and a run whose plugin never reported publishes nothing.
+agent's log), and a run whose plugin never reported publishes nothing.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from poolhouse import (
+    agent_task_testrun,
     coding_policy,
-    delegate_testrun,
     harness_js,
     harnessing,
     inplace,
@@ -57,6 +57,12 @@ reads its `ENTRY`. It lies under ``bin``, which the box holds read-only as a who
 ENTRY = "index.js"
 BRIEF = "poolhouse-brief.md"
 UNGUARDED = "OpenCode ran without poolhouse's plugin reporting, so its tool calls were not judged"
+REPEAT_NOTE = ("poolhouse: this call came back with this same result before; that makes {times} times in this session. "
+               "Nothing new is in it: use what it showed and go on.")
+"""What the plugin adds to the result of a call that came back with a result the session already had, `times` being how often it has now."""
+REPEAT_SEEN = re.compile(r"\n*" + re.escape(REPEAT_NOTE).replace(r"\{times\}", r"\d+"))
+"""`REPEAT_NOTE` as it is found in a result. It differs by its count in each repeat, so a run's progress is judged without it
+(`Circles`, the rule that ends a run that goes in circles): with it no two repeats of a call would ever be told the same."""
 
 
 COMPACTION = {"background": False}
@@ -114,21 +120,26 @@ def plugin(settings: dict[str, Any]) -> str:
     refuses, or cannot ask about, throws, which OpenCode returns to the model as the tool's error. It tells the parent it is loaded before the first
     request to the model, and adds to a tool's result what the lead sent and, when the same call (a separator echoed or a count of lines asked aside)
     brings back what it already brought back in the session, that it did: a model whose older results were summarised away runs them again. A look at
-    a test job that has not ended (`delegate_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
+    a test job that has not ended (`agent_task_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
     model; ``fixed`` lists ``[text, replacement]``, each text taken out of the system prompt and the tools' descriptions, so every run starts with the same
     prompt. Both shape a step's request and a compaction's alike (this release asks each through a hook of its own), so a summary is asked with the
-    prompt the server has already read; ``shell`` (``argv`` of a program that ends a command at its timeout, the ``program`` it runs the command with, and the ``default`` and
-    ``most`` seconds) is what every shell command runs under, never in the background."""
-    polls = (f"const jobAsked = new RegExp({json.dumps(delegate_testrun.JOB_COMMAND.pattern)});\n"
-             f"const jobGoing = new RegExp({json.dumps(delegate_testrun.RUNNING.pattern)}, \"m\");\n")
+    prompt the server has already read; ``shell`` (``argv`` of a program that ends a command that is silent for its limit, the ``program`` it runs the command with,
+    and the ``default`` and ``most`` seconds of that limit) is what every shell command runs under, never in the background. One rule gives the limit: a
+    command's ``timeout`` is milliseconds (the unit of OpenCode's own tool), a number a model means as seconds is read the same and so is shorter than
+    the default, and the limit is never under the default (``shell.default``) and never over ``most``. The limit is of silence, not of length: a command
+    is ended when for that long it has printed nothing and used no processor time (the program ``shell.argv`` starts)."""
+    polls = (f"const jobAsked = new RegExp({json.dumps(agent_task_testrun.JOB_COMMAND.pattern)});\n"
+             f"const jobGoing = new RegExp({json.dumps(agent_task_testrun.RUNNING.pattern)}, \"m\");\n"
+             f"const repeatNote = {json.dumps(REPEAT_NOTE)};\n")
     return harness_js.prelude(settings) + polls + r'''const fileTools = ["read", "edit", "write"];
 const quoted = (word) => "'" + String(word).replaceAll("'", "'\\''") + "'";
+const BACKSTOP = 24 * 60 * 60 * 1000;   // OpenCode's own limit on a tool call: the program that runs the command ends it for silence long before
 const stable = (text) => (cfg.fixed || []).reduce((out, [from, to]) => out.replaceAll(from, to), text);
 function bounded(input) {
-  const asked = Number(input.timeout);
-  const seconds = asked > 0 ? Math.min(asked / 1000, cfg.shell.most) : cfg.shell.default;
+  const asked = Number(input.timeout) / 1000;   // OpenCode's own bash tool takes milliseconds, so this is read as them, and never as less than the default
+  const seconds = Math.min(Math.max(asked > 0 ? asked : 0, cfg.shell.default), cfg.shell.most);
   const words = [...cfg.shell.argv, seconds, cfg.shell.program, input.command];
-  return {...input, command: words.map(quoted).join(" "), timeout: Math.ceil(seconds + 30) * 1000, background: false};
+  return {...input, command: words.map(quoted).join(" "), timeout: BACKSTOP, background: false};
 }
 function added(result, said) {
   const base = result || {};
@@ -161,8 +172,7 @@ function again(event) {
   const mark = key + "\0" + shown.split("\n").filter((line) => !marks.test(line)).join("\n").trim();
   const times = (came.get(mark) || 0) + 1;
   came.set(mark, times);
-  return times < 2 ? "" : "poolhouse: this call came back with this same result before; that makes " + times +
-    " times in this session. Nothing new is in it: use what it showed and go on.";
+  return times < 2 ? "" : repeatNote.replace("{times}", times);
 }
 function before(event) {
   asking.set(event.id, [asked(event), event.tool === "shell" ? String(event.input?.command || "") : ""]);

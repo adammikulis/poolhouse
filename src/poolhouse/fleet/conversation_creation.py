@@ -7,6 +7,7 @@ import re
 import stat
 from pathlib import Path
 
+from poolhouse import windows_private
 from poolhouse.graph.columns import column
 from poolhouse.studio.store import digest
 
@@ -48,8 +49,16 @@ def binding(root: Path, identity):
         raise PermissionError(ERROR)
     canonical = root.resolve(strict=True)
     info = root.lstat()
-    if (canonical != root.absolute() or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-            or info.st_mode & 0o022):
+    if canonical != root.absolute() or not stat.S_ISDIR(info.st_mode):
+        raise PermissionError(ERROR)
+    if os.name == "nt":
+        try:
+            windows_private.validate(root)
+        except ValueError as error:
+            raise PermissionError(ERROR) from error
+        if windows_private.storage_problem(root, base=True):
+            raise PermissionError(ERROR)
+    elif info.st_uid != os.getuid() or info.st_mode & 0o022:
         raise PermissionError(ERROR)
     return {**identity, "storage": [str(canonical), info.st_dev, info.st_ino]}
 

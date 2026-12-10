@@ -1,4 +1,4 @@
-# Generated proposal. No dispatch or authority is implemented. Schema 26c35ab9ca0928c4fa235f6c602ff6ee33aa403c3f5168299cbe0a5b753bb2cb
+# Generated proposal. No dispatch or authority is implemented. Schema 6ab05fda7ddfd23707fd675ad600c4176d14b0e69e78a4caa187bbb783955683
 from . import node_contract as data
 
 OPERATION_TYPES = {
@@ -300,8 +300,6 @@ OPERATION_TYPES = {
     "tasks.review": (data.TaskReviewRequest, data.TaskReviewView, data.TaskContractError),
     "tasks.block": (data.TaskBlockRequest, data.TaskView, data.TaskContractError),
     "tasks.ready": (data.TaskReadyRequest, data.TaskView, data.TaskContractError),
-    "tasks.mode.inspect": (data.TaskModeInspectRequest, data.TaskModeView, data.TaskContractError),
-    "tasks.mode.set": (data.TaskModeSetRequest, data.TaskModeView, data.TaskContractError),
     "tasks.complete": (data.TaskCompleteRequest, data.TaskView, data.TaskContractError),
     "tasks.admit.inspect": (data.TaskAdmitInspectRequest, data.TaskView, data.TaskContractError),
     "claims.take": (data.CoordinationClaimTakeRequest, data.CoordinationClaimTakeResult, data.TaskContractError),

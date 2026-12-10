@@ -271,12 +271,13 @@ Rollback: `gh api -X DELETE repos/$R/rulesets/$(gh api repos/$R/rulesets --jq '.
 ### Pull requests on 0.3dev
 
 A second ruleset, `0.3dev: pull request and checks`, requires a pull request (no approving review, because every agent
-signs in as the repository owner) and the checks `gates`, `privacy`, `licenses` and `lead-review`.
+signs in as the repository owner) and the checks `gates`, `gate-node`, `privacy`, `licenses` and `lead-review`. A ruleset made before `gate-node` was named
+lacks it until `scripts/dev-branch-rule --apply` runs again, which adds it and removes nothing.
 `scripts/dev-branch-rule` prints it; `--apply` creates it, or adds what it lacks. An agent may run the script: the
 repository, branch, name and rules are constants in it, it runs isolated on the standard library, it removes nothing and
 it never changes another ruleset. An agent may not edit it, so a new development branch needs the owner's order.
 Administrators may bypass this ruleset only while merging a pull request, so a check broken on the base branch cannot
-block its own fix; the bypass reaches no other rule. `lead-review` records that the spawning agent reviewed the commit;
+block its own fix; the bypass reaches no other rule. `lead-review` records that a session other than the authors reviewed the commit;
 it is no security boundary, since anything with the owner's sign-in can set it. Turn it on only once the pull request
 landing flow is on the branch: with it in force, a direct push is refused, and no agent can remove it.
 
@@ -439,7 +440,7 @@ specific lines record which paths decide what the gates accept: `.github/`, `.cl
 `scripts/test*`, `scripts/release-key`, `scripts/github-protection*`, `scripts/audit_gate.py`, `scripts/notices.py`,
 `tests/known-fixtures.txt`, the three gate tests, `release-please-config.json`, `.release-please-manifest.json`,
 `src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
-`src/poolhouse/person.py`, `src/poolhouse/worktreerules.py` and `src/poolhouse/workspace/person_*.py`.
+`src/poolhouse/worktreerules.py` and `src/poolhouse/board/person.py`.
 `scripts/github-protection` holds the same list and reports a tracked path that falls under the `*` rule, and a listed
 pattern that matches nothing. A pull request that lowers a number in `budgets.json` is reviewed like any other.
 

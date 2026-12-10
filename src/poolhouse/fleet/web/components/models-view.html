@@ -34,7 +34,7 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
     <div class="models-overview"><div class="models-stat"><div class="stat-icon" aria-hidden="true">▦</div><div><strong id="models-count">—</strong><br><span>Installed models</span></div></div><div class="models-stat"><div class="stat-icon" aria-hidden="true">↗</div><div><strong id="models-running">—</strong><br><span>Running models</span></div></div><div class="models-stat"><div class="stat-icon" aria-hidden="true">◉</div><div><strong id="models-free">—</strong><br><span>Free storage on this device</span></div></div></div>
     <section id="models-here"><models-library></models-library></section>
     <section id="model-discovery" aria-label="Add models from your Pool or Hugging Face" hidden><model-browser></model-browser></section>
-    <div class="models-utilities"><a href="#fit">Explore capacity &amp; performance →</a><a href="#settings">Manage model runtimes in Settings →</a></div>
+    <div class="models-utilities"><a href="#fit">Explore capacity &amp; performance →</a><a href="#settings">Manage model runtimes in Settings →</a><button type="button" class="ghost small" id="free-the-card" title="End every lease on a model server of this device, whoever holds it, and stop the servers">Free the graphics card</button></div>
     <div class="models-auxiliary" role="region" aria-label="Model downloads and device controls" tabindex="0">
     <div id="models-note" role="status"></div>
     <section id="models-getting" hidden><h2>Downloads</h2><div id="download-rows"></div></section>
@@ -57,6 +57,7 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
       this.browser.owner = this;
       const add = this.querySelector('#add-model'), discovery = this.querySelector('#model-discovery');
       add.setAttribute('aria-controls', 'model-discovery'); add.setAttribute('aria-expanded', 'false');
+      this.querySelector('#free-the-card').onclick = () => this.halt();
       this.querySelector('#models-here').addEventListener('focusin', event => { this.libraryFocus = event.composedPath()[0]; });
       add.onclick = () => {
         discovery.hidden = !discovery.hidden;
@@ -185,13 +186,14 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
       M.go('chat');
     }
 
-    async halt(port) {
+    async halt(port = 0) {   // no port: every model server of this device
       if (this.stopping.has(port)) return;
       this.stopping.add(port);
       try {
-        const stopped = await api("/ui/serving", { method: "DELETE", body: JSON.stringify({ port }) });
-        if (!stopped.ok) throw new Error(stopped.error || "Could not stop the model server.");
-        this.note.replaceChildren(); this.draw();
+        const stopped = await api("/ui/serving", { method: "DELETE", body: JSON.stringify(port ? { port } : {}) });
+        if (!stopped.ok) throw new Error(stopped.error || "Could not free the graphics card.");
+        this.note.replaceChildren(...(stopped.freed || []).map(line => el("div", { class: "hint" }, line)));
+        this.draw();
       } catch (error) { this.note.replaceChildren(el("div", {class:"err"}, error.message)); }
       finally { this.stopping.delete(port); }
     }

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import hub
-from poolhouse.serve import kvcache
+from poolhouse.ownership import same_process
+from poolhouse.serve import kvcache, projector
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.preflight import (
     RUNTIME_ALLOWANCE_BYTES,
@@ -113,11 +114,12 @@ def estimate_bytes(spec: ServerSpec) -> int:
 
 
 def live(entry: Mapping[str, Any]) -> bool:
-    """Whether a registry entry is a server that is up or about to be: its process exists,
-    or it is a start in progress whose owner exists."""
+    """Whether a registry entry is a server that is up or about to be: its process is the one the record was written for
+    (a recorded pid is anybody's once the server ends, and a record kept by one that is not the server takes the memory of a
+    server that is not there), or it is a start in progress whose owner exists."""
     pid, owner = entry.get("pid"), entry.get("owner_pid")
     if isinstance(pid, int):
-        return pid_exists(pid)
+        return pid_exists(pid) and same_process(dict(entry))
     return bool(entry.get("pending")) and isinstance(owner, int) and pid_exists(owner)
 
 
@@ -129,7 +131,7 @@ def pending_serves(spec: ServerSpec, entry: Mapping[str, Any]) -> bool:
             and held >= max(1, int(spec.parallel or 1))
             and bool(entry.get("embedding")) == bool(spec.embedding)
             and bool(entry.get("reranking")) == bool(spec.reranking)
-            and not (spec.mmproj and not entry.get("mmproj")))
+            and not projector.unlike(spec, entry))
 
 
 def engine_difference(asked: str, entry: Mapping[str, Any]) -> str:
@@ -186,9 +188,7 @@ def _unlike(spec: ServerSpec, entry: Mapping[str, Any]) -> list[str]:
         if asked and (not loaded or Path(asked).resolve() != Path(loaded).resolve()):
             out.append(f"{field}: asked for {Path(str(asked)).name}, the server runs "
                        f"{Path(str(loaded)).name if loaded else 'none'}")
-    if spec.mmproj and not entry.get("mmproj"):
-        out.append("mmproj: a vision projector was asked for and the server runs none")
-    return out
+    return out + projector.unlike(spec, entry)
 
 
 def compatible(spec: ServerSpec, entry: Mapping[str, Any], mismatches: list[str]) -> bool:

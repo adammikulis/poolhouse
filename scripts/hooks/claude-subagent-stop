@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Compatibility notification: a subagent turn ending does not finish its task."""
+"""A SubagentStop hook: marks the subagent's own worktree finished and starts the tidy in the background (`tree_events`).
+
+A turn ending finishes no task and cancels no job: only a tree that development holds is ever removed, and a start of the same
+subagent takes the mark away.
+"""
 
 from __future__ import annotations
 
+import tree_events
 import workspace_hook
 
 
 def main() -> int:
-    workspace_hook.event("SubagentStop")
+    event = workspace_hook.event("SubagentStop")
+    if event is not None:
+        tree_events.stopped(event)
     return 0
 
 

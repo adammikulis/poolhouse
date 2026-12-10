@@ -4,6 +4,7 @@ job, files and a chat from the first device on the second, and nothing there tha
 The model server behind the second daemon is the marked canned one: what is tested is who reaches it and what of it they are shown.
 """
 
+import base64
 import contextlib
 import ctypes
 import json
@@ -50,7 +51,8 @@ from poolhouse.fleet.models import ModelError, Models
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
 from poolhouse.hub import remote as hub_remote
-from poolhouse.isolation import member_jobs, toolchain
+from poolhouse.isolation import member_jobs as members_box, toolchain
+from poolhouse.media import inline
 from poolhouse.net import inline_media
 from poolhouse.speech.protocols import ProviderError
 from poolhouse.testing.canned import CannedServer, marked
@@ -87,14 +89,14 @@ class Used:
     hosting: NoModelStarted = field(default_factory=NoModelStarted)
 
 
-def refused_without_the_grant(nodes) -> None:
-    """A session that is not the device's own binds nothing without the grant, whatever it proves about the key."""
+def refused_without_a_session(nodes) -> None:
+    """A caller that holds no registered session of the device binds nothing, whatever it proves about the key: a grant is no longer asked of a session."""
     params = {"cert": nodes.idb.der.hex(), "endpoint": "https://127.0.0.1:9"}
     draft = node_health.call(nodes.b.state, "service_draft", params)
     key = serialization.load_pem_private_key(nodes.idb.keyfile.read_bytes(), password=None)
     proof = key.sign(bytes.fromhex(draft["proof_bytes"]), ec.ECDSA(hashes.SHA256())).hex()
-    with pytest.raises(ValueError, match="grant"):
-        node_health.call(nodes.b.state, "service_bind", {**params, "challenge": draft["challenge"], "proof": proof}, token=nodes.b.token)
+    with pytest.raises(ValueError, match="registered session"):
+        node_health.call(nodes.b.state, "service_bind", {**params, "challenge": draft["challenge"], "proof": proof}, token="not-a-session-token")
     assert not any(row.fingerprint == nodes.idb.fingerprint for row in service_pool.Pool(nodes.b.state).services())
 
 
@@ -119,7 +121,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     (tmp_path / "b" / "ui").mkdir()
     ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
-                    service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_jobs=member_jobs, ui=ui,
+                    service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_jobs=members_box, ui=ui,
                     models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving),
                     schedule=Availability(), bench=BenchHost(runner, home=tmp_path / "b" / "bench", name="b"))
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
@@ -128,7 +130,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     try:
         endpoint = f"https://127.0.0.1:{server.server_port}"
         # The keeper each daemon runs binds its own service; the second device holds no admin key of the pool.
-        refused_without_the_grant(nodes)
+        refused_without_a_session(nodes)
         assert Keeper(nodes.a.state, lambda: nodes.ida, lambda: "https://127.0.0.1:9").check() is True
         assert Keeper(nodes.b.state, lambda: nodes.idb, lambda: endpoint).check() is True
         nodes.settle()
@@ -362,12 +364,12 @@ def test_a_box_names_resolved_paths_when_the_root_is_reached_through_a_link(tmp_
     (tmp_path / "real" / "files" / "shared").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "real")
     files = tmp_path / "link" / "files"
-    box = member_jobs.policy(files / "members" / "me", "j1", shared=files / "shared").validated()
+    box = members_box.policy(files / "members" / "me", "j1", shared=files / "shared").validated()
     assert str((tmp_path / "real" / "files" / "members" / "me" / "out" / "j1").resolve()) in box.write
 
 
 def test_a_device_that_cannot_box_a_members_job_runs_none(used, monkeypatch):
-    monkeypatch.setattr(member_jobs, "unavailable", lambda: "this device cannot box another device's job (none here), so it runs none")
+    monkeypatch.setattr(members_box, "unavailable", lambda: "this device cannot box another device's job (none here), so it runs none")
     with pytest.raises(MemberError, match="503"):
         used.member.submit([sys.executable, "-c", "print('ran')"], name="unboxed")
     assert [job for job in used.runner.jobs.values() if job.name == "unboxed"] == []
@@ -538,7 +540,7 @@ def test_no_member_work_reads_a_key_by_any_name(used, tmp_path):
     (staged / "data").write_text("staged")
     output = tmp_path / "work" / "out"
     output.mkdir()
-    box = member_jobs.confine_work("studio-remote-probe", output=output, staged=staged, python=pathlib.Path(sys.executable),
+    box = members_box.confine_work("studio-remote-probe", output=output, staged=staged, python=pathlib.Path(sys.executable),
                                    hidden=(used.runner.root, used.files))
     probe = _probe([*asked, str((staged / "data").resolve())]) + "open('made', 'w').write('made')\n"
     ran = subprocess.run(box.wrap([os.path.realpath(sys.executable), "-c", probe]), env=box.env, cwd=output, capture_output=True,
@@ -741,18 +743,18 @@ def test_a_members_model_call_names_nothing_outside_itself(used):
         with pytest.raises(MemberError, match="400"):
             used.member._json("POST", "/infer/completion", loose)
     assert len(used.model.requests) == before
-    assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}])[0] == 200
+    assert call([{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}])[0] == 200
     assert len(used.model.requests) == before + 1
 
 
 def test_a_public_link_is_fetched_into_the_request_and_a_private_one_is_not():
     asked = {"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://pictures.example/a.png"}},
                                                       {"type": "image", "source": {"type": "url", "url": "https://pictures.example/b"}}]}]}
-    got = inline_media.carried(asked, lambda url: ("image/png", b"png"))
-    inline_media.check(got)
+    got = inline_media.carried(asked, lambda url: ("image/png", base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')))
+    inline.inline_bytes(got)
     first, second = got["messages"][0]["content"]
-    assert first["image_url"]["url"] == "data:image/png;base64,cG5n"
-    assert second["source"] == {"type": "base64", "media_type": "image/png", "data": "cG5n"}
+    assert first["image_url"]["url"] == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    assert second["source"] == {"type": "base64", "media_type": "image/png", "data": 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='}
     for private in ("http://127.0.0.1:9/key", "http://192.168.1.1/key", "http://169.254.169.254/key"):
         with pytest.raises(ValueError, match="public address"):
             inline_media.carried({"type": "image_url", "image_url": private})

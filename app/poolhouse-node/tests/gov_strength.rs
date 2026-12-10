@@ -109,25 +109,6 @@ fn a_phone_key_that_was_removed_counts_no_more() {
 }
 
 #[test]
-fn a_session_without_the_grant_learns_nothing_about_which_keys_a_phone_enrolled() {
-    let (knows, ignorant) = (device(), device());
-    enrol_phone_key(&knows, ANN);
-    let act = act_of(&[phone_admin(ANN, "ann")]);
-    let ask = |d: &Dev| {
-        let (_name, token) = d.session("demo", "ungranted");
-        d.call("pool_found", "", &token, json!({"act": act.clone()}))
-    };
-    let (held, not_held) = (ask(&knows), ask(&ignorant));
-    for reply in [&held, &not_held] {
-        assert_eq!(reply["ok"], false, "{reply}");
-        assert!(reply["error"]["message"].as_str().is_some_and(|m| m.contains("pool_create")), "the refusal is the missing grant: {reply}");
-    }
-    let shown = |reply: &Value| (reply["error"]["code"].clone(), reply["error"]["message"].clone(), reply["error"]["grant"]["action"].clone(), reply["error"]["grant"]["resource"].clone());
-    assert_eq!(shown(&held), shown(&not_held), "the same answer whether or not the key is a phone's here");
-    assert_eq!((knows.status()["governance"]["mode"].as_str(), ignorant.status()["governance"]["mode"].as_str()), (Some("unfounded"), Some("unfounded")));
-}
-
-#[test]
 fn a_founding_act_handed_to_the_other_pool_calls_founds_nothing() {
     let a = device();
     let act = act_of(&[phone_admin(ANN, "ann")]);

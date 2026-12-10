@@ -6,7 +6,7 @@ The backlog, highest priority first. Take work from the numbered tiers top down;
 
 A branch named below without a pull request is on GitHub and unmerged, except one called local. Every item needs an accepting review of its exact commit before it lands; security items also need an attack pass.
 
-A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-delegate cards`; a card has no place or state of its own.
+A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-agent cards`; a card has no place or state of its own.
 
 ## 0. Core flows work on real devices (active)
 
@@ -16,29 +16,29 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 |---|---|---|
 | Protections built ahead of features stop the work when they refuse, crash or lack something | A merge guard crashed on a missing library; Windows refused the task queue for lack of a sandbox | Delete protections on the owner's own agents; a check that cannot run says why and stops nothing |
 | Stuck states have no way out | A stale lease held a graphics card; a node catching up refused work | Every held state has one release that always works, with a test |
-| Features land without real use | Delegates could not run tests; the test runner did not run on Windows | Done means proven on the installed devices |
+| Features land without real use | Agents could not run tests; the test runner did not run on Windows | Done means proven on the installed devices |
 | Changes pile up in parallel and isolated tests count as working | A reviewed sandbox let runs read credential files | Fewer branches at once; live checks decide |
 
 | Flow, in order | Next | Where |
 |---|---|---|
-| One command and app button frees the graphics card | `poolhouse-serve down` cannot release a lease only the live broker holds | `src/poolhouse/serve` |
 | Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. The service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
-| The local model takes a task, runs its tests and delivers | Live proof of a delegate and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*` | `delegate_review.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_task_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
-| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
+| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
+| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 
 ## 1. Speed of the local model (paused)
 
 | Order | Item | Next | Where |
 |---|---|---|---|
-| 1 | A long delegate run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long delegate task as the live proof | #113 |
+| 1 | A long agent run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long agent task as the live proof | #113 |
 | 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Merged. Open: live proof of head choice, fallback and reuse on the real model, clean speed compared with the older fork, attack pass on the automatic head download | #120, branch `backup/bench-engines` |
 | 3 | Strata engine | Served on a Windows 24 GB card (`unsloth-ud-iq2_xs`, context 262,144, MTP, 64 to 111 tok/s). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp; the Windows measurements are in #180's rows below | #116, `docs/strata.md` |
-| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Scheduled jobs first need three failing tests settled and an attack pass | #107, `docs/examples/qwen3.8-27b-quants.queue` |
+| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Measure with a scheduled job once the device is free | `docs/scheduled-jobs.md`, `docs/examples/qwen3.8-27b-quants.queue` |
 | 5 | Card runner follow-ups | Start the next card while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the card ready; a lead whose terminal was killed reads as live | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
-| 6 | A delegate is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `delegate_review.py`, `isolation/environment.py`, `delegate_candidate.py` |
+| 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_task_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
 | 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 | 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. A stopped attempt found: the fit check raises before an adopt-only lease, and `ServerFailed` and `BrokerError` escape the session | `src/poolhouse/harnessing.py` |
 | 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem` (#174, #177 fixed two). Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
@@ -77,7 +77,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Private compute-only guest access with a one-scan join | #165 merged. Open: app screens; one shared server keeping each person's context apart | `src/poolhouse/guest` |
 | Tailscale inside Poolhouse | Compile the helper, daemon control, sign-in and share screens | #115 (draft) |
 | Screens saying what each device can do | Show only what works across devices | #117 |
-| Poolhouse runs its own commands later, when the device is free | Settle three failing tests, attack pass, merge | #107 |
 
 ## 5. Landing, checks and friction (paused)
 
@@ -98,7 +97,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Item | Where |
 |---|---|
 | Native-speed isolated code execution on the phone; starts only when the owner asks | `app/phone-isolation/README.md` in #119 |
-| macOS signing certificate opt-in; images and other input across the product; macOS read-ahead patch for llama.cpp; Splash engine trial; delegate runs visible in the app; alerts on unanswered agent questions; remaining browser failures; cleanup of merged worktrees | |
+| macOS signing certificate opt-in; images and other input across the product; macOS read-ahead patch for llama.cpp; Splash engine trial; agent runs visible in the app; alerts on unanswered agent questions; remaining browser failures | |
 
 ## Release setup and guard paths
 
@@ -120,18 +119,16 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | A refused or shut-down pool is deleted after 3 days; a compromised pool is sealed read-only and never restorable | Not built | `docs/design-phone-free-pools.md` |
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
-| `serve()` resolves a draft head or projector asked for as `auto` | `serve(model, draft="auto")` and `mmproj="auto"` hand the word to llama-server, which fails to open a file of that name (issue #40, item 2): resolve both before the lease, with a test | `src/poolhouse/serve/manager.py` |
 | Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
-| Strata engine choice in the app and delegates | Both serve llama.cpp unless a Strata server is already up, which a session or delegate then takes; no start control in the app, no `poolhouse-delegate start --engine` | `src/poolhouse/fleet/serving.py` |
+| Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse-agent start --engine` | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
 | Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
-| `node_key.migrate` passphrase branch | Reported unreachable (the `elif passphrase` arm), not proved. Delete it with its test once confirmed | `src/poolhouse/node_key.py` |
 | `bench` builds a `telemetry.Call` itself | `Call.from_reply(reply, 0.0)` in the backend instead of the client's own record | `src/poolhouse/bench/backends.py` |
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |
-| The `absorb` and `tidy` splits are not carded | A delegate now runs the graph store and node contract tests: card both splits | `src/poolhouse/graph/store.py` |
+| The `absorb` and `tidy` splits are not carded | An agent now runs the graph store and node contract tests: card both splits | `src/poolhouse/graph/store.py` |
 | `contracts/node/retained-features.json` | Mostly paths of deleted code; no script, source or test reads it, but other files in `contracts/` cite it with a sha256, so deleting it means rewriting those pins | `contracts/node/` |
 | `scripts/sync-dev` | Its own shell fast-forward beside `scripts/primary_sync.py`; merging them changes messages `tests/test_sync_dev.py` asserts and adds a Python dependency to a script for a plain clone | `scripts/sync-dev` |
 | Launcher recovery runs no working-tree source | With no usable runtime the launcher starts `runtime ensure` with the recorded checkout's `src` on `PYTHONPATH`, so whatever branch is checked out there runs unattended; run the published commit or a verified tree instead | `src/poolhouse/runtime.py` |

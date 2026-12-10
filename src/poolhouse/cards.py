@@ -1,7 +1,7 @@
 """Session cards: one focused piece of backlog work each, sized for one session of the local model.
 
 HANDOFF.md is the backlog: what is pending, and in what order. A card (``docs/cards/ID.toml``) is one session of one of its rows and holds what a
-delegate needs: the task, the files, and the acceptance check the delegate and then the runner run. It keeps no priority and no state of its own:
+agent needs: the task, the files, and the acceptance check the agent and then the runner run. It keeps no priority and no state of its own:
 its place is its row's (tier, row, ``step``), its state is the runner's (`cards_ledger`), and the change that lands it deletes it. Its context
 budget is worked out from the tree each time it is read, so it is never a stale number.
 """
@@ -18,20 +18,45 @@ from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import delegate_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse import agent_task_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse.cards_keep import window as served_window
 
-__all__ = ["BACKLOG", "CAP", "COMPACTS_AT", "FOLDER", "HOLD", "RULES", "Budget", "Card", "Row", "backlog", "brief", "card_from", "cells", "digest",
-           "estimate", "guarded", "held", "load", "ordered", "problems", "row_of", "rows", "rules", "split", "stated"]
+__all__ = [
+    "BACKLOG",
+    "FOLDER",
+    "HOLD",
+    "RULES",
+    "Budget",
+    "Card",
+    "Row",
+    "backlog",
+    "brief",
+    "card_from",
+    "cells",
+    "compacts_at",
+    "digest",
+    "estimate",
+    "guarded",
+    "held",
+    "load",
+    "most",
+    "ordered",
+    "problems",
+    "room",
+    "row_of",
+    "rows",
+    "rules",
+    "split",
+    "stated",
+]
 
 FOLDER = "docs/cards"
 HOLD = f"{FOLDER}/hold.txt"
 """The reason the runner is held, as the project states it; empty or absent holds nothing (`held`)."""
 BACKLOG = "HANDOFF.md"
 IDENT = re.compile(r"[a-z0-9][a-z0-9-]{2,47}")
-COMPACTS_AT = harnessing.PREFERRED_WINDOW * 85 // 100
-"""The tokens at which a delegate's conversation is compacted on the preferred model: 15 % of the window is kept free."""
-CAP = 110_000
-"""The most tokens a card may be estimated at: half of `COMPACTS_AT`, so an estimate that is wrong by double still ends before a compaction."""
+KEPT_FREE = 15
+"""The percent of a window that is kept free: a conversation is compacted by the harness when it comes to the rest of the window (`compacts_at`)."""
 HARNESS_TOKENS = 30_000
 CHARS_PER_TOKEN = 3.5
 REREADS = 1.5
@@ -41,7 +66,7 @@ WORK_TOKENS = 20_000
 GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "src/poolhouse/sandbox/", "src/poolhouse/keystore",
               "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/worktreerules.py",
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
-              "src/poolhouse/cards", "src/poolhouse/delegate", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
+              "src/poolhouse/cards", "src/poolhouse/agent_task", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
               "pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", ".github/", ".claude/", "budgets.json", "AGENTS.md", "CLAUDE.md",
               "docs/agent-policy.md", "docs/cards/")
 """What no card may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
@@ -80,7 +105,7 @@ class Row:
 @dataclass(frozen=True, slots=True)
 class Card:
     """One session card. ``row`` begins the words of its backlog row; ``read`` names files, or ``path:first-last`` lines of one; ``creates`` names the
-    files and test selectors the work itself makes; ``closes`` says landing it finishes the row; ``memory`` gives its delegate project memory."""
+    files and test selectors the work itself makes; ``closes`` says landing it finishes the row; ``memory`` gives its agent project memory."""
 
     id: str
     title: str
@@ -115,6 +140,23 @@ class Budget:
                 f"{self.writing:,} changes, {self.check:,} check output, {self.work:,} reasoning")
 
 
+def compacts_at(window: int) -> int:
+    """The tokens at which the harness compacts a conversation in a slot of ``window`` tokens: all but `KEPT_FREE` percent of it."""
+    return window * (100 - KEPT_FREE) // 100
+
+
+def most(window: int) -> int:
+    """The most tokens a card may be estimated at for a slot of ``window`` tokens: half of where it is compacted, so an estimate that is wrong by
+    double still ends before a compaction. It follows the window the job model is served in, not a number of its own."""
+    return compacts_at(window) // 2
+
+
+def room(budget: Budget) -> int:
+    """The tokens a slot has to hold for a run of ``budget`` to be given a server already up: twice the estimate, and what a coding session
+    needs of any (`harnessing.MIN_WINDOW`)."""
+    return max(harnessing.MIN_WINDOW, 2 * budget.total)
+
+
 def digest(text: str) -> str:
     """The short digest by which a card's file and a stated reason to hold are told apart."""
     return hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -134,7 +176,7 @@ def held(root: Path, ledger: dict[str, Any]) -> str:
     release = ledger["release"]
     if release and release.get("hold") == digest(stated(root)):
         return ""
-    return stated(root) or "no lead has released the runner: `poolhouse-delegate cards release --why TEXT`"
+    return stated(root) or "no lead has released the runner: `poolhouse-agent cards release --why TEXT`"
 
 
 def guarded(path: str) -> bool:
@@ -254,7 +296,7 @@ def _selector(root: Path, card: Card, selector: str) -> str:
 
 
 def _check_problems(root: Path, card: Card) -> list[str]:
-    """What keeps ``card.check`` from being an exact check a delegate can run: ``scripts/test all SELECTORS`` or ``test [!] -e PATH``, joined
+    """What keeps ``card.check`` from being an exact check an agent can run: ``scripts/test all SELECTORS`` or ``test [!] -e PATH``, joined
     by ``&&``."""
     if "\n" in card.check or not card.check.strip():
         return ["the check is one shell line"]
@@ -327,8 +369,9 @@ def problems(root: Path) -> dict[str, list[str]]:
         except (OSError, ValueError) as why:
             wrong.append(str(why))
         else:
-            if budget.total > CAP:
-                wrong.append(f"too large for one session, split it: {budget.said()}; the most is {CAP:,}")
+            if budget.total > (cap := most(window := served_window())):
+                wrong.append(f"too large for one session, split it: {budget.said()}; the most is {cap:,}, half of where the harness compacts "
+                             f"the {window:,} tokens the job model is served in")
         if wrong:
             found[card.id] = wrong
     return found
@@ -346,7 +389,7 @@ def ordered(root: Path) -> list[Card]:
 
 
 def rules(root: Path) -> list[str]:
-    """The project's own rules a delegate works under, quoted from its rule files (`RULES`), so a brief says what they say now; ValueError naming
+    """The project's own rules an agent works under, quoted from its rule files (`RULES`), so a brief says what they say now; ValueError naming
     one that is no longer there."""
     found = []
     for name, start in RULES:
@@ -361,7 +404,7 @@ def rules(root: Path) -> list[str]:
 
 
 def brief(root: Path, card: Card, lead: str, reasons: Sequence[str] = ()) -> str:
-    """The task a delegate of ``lead`` is given for ``card``: the work, how to reach its lead, its part and the project's rules quoted, its report,
+    """The task an agent of ``lead`` is given for ``card``: the work, how to reach its lead, its part and the project's rules quoted, its report,
     what the change that lands it also removes, and why an earlier run was rejected (``reasons``)."""
     others = [each for each in load(root)[0] if each.id != card.id]
     waiting = [each.id for each in others if card.id in each.after]
@@ -377,7 +420,7 @@ def brief(root: Path, card: Card, lead: str, reasons: Sequence[str] = ()) -> str
         f"Change only: {', '.join(card.write)}, and what the last paragraph names.{made}\n"
         f"Acceptance check, run from the project root exactly as written, with no pipe after it:\n    {card.check}\n"
         "The work is done when that command exits 0. Do not weaken, skip or delete a test to make it pass.",
-        CONTACT.format(lead=lead, wait=delegate_record.span(lead_bridge.ask_wait())) + (REMEMBER if card.memory else ""),
+        CONTACT.format(lead=lead, wait=agent_task_record.span(lead_bridge.ask_wait())) + (REMEMBER if card.memory else ""),
         PART.format(lead=lead),
         "Project rules, quoted from its rule files:\n" + "\n".join(rules(root)),
         REPORT,

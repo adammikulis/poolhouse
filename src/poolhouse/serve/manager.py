@@ -22,6 +22,7 @@ from poolhouse.client.chat import forget_server
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.files import write_json
 from poolhouse.hub import free_memory, room as machine_room, uploads
+from poolhouse.lazy import load
 from poolhouse.limits import read as limits_read
 from poolhouse.lock import only_one
 from poolhouse.ownership import lease_file, recorded_servers, same_process
@@ -37,6 +38,7 @@ from poolhouse.serve import (
     llamacpp_provider,
     mtp,
     private,
+    projector,
     provenance,
     quant_guard,
     stopping,
@@ -75,6 +77,7 @@ from poolhouse.serve.process import (
     pid_exists,
     self_or_ancestor,
 )
+from poolhouse.serve.projecting import Projecting
 from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.serve.weights import resident_of, scaled_timeout, weight_of
 
@@ -148,7 +151,7 @@ class Starting:
                 "warmup_request": self.warmup_request}
 
 
-class ServerManager(Admitting):
+class ServerManager(Admitting, Projecting):
     """Leases model servers, one per (model, port), shared across this machine."""
 
     def __init__(
@@ -405,8 +408,8 @@ class ServerManager(Admitting):
                 chosen = mtp.Plan(note=f"MTP off: {refused}", loud=True)
         return mtp.applied(spec, chosen), chosen
 
-    def _launch(self, spec: ServerSpec, *, timeout: float, on_event: Event | None = None,
-                anyway: bool = False, reuse: bool = False, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
+    def _launched(self, spec: ServerSpec, *, timeout: float, given: projector.Asked, on_event: Event | None = None,  # noqa: PLR0913 - `_launch` adds `given`
+                  anyway: bool = False, reuse: bool = False, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
         """Start ``spec``, telling ``on_event`` when the load begins and ends. Answers the server and the spec it
         started with, which names another draft head, or none, where the one asked for would not do (`draftstart`).
 
@@ -422,21 +425,19 @@ class ServerManager(Admitting):
                 f"{measurement_said(held)}. Loading a second model onto it would spoil "
                 f"that measurement and this one. Wait for it to finish, stop it with "
                 f"'python -m poolhouse.bench stop', or pass --anyway to load beside it.")
-
         def verify(part: object) -> None:
             guarded.verify(part, state_file=self.state_file, stop=self.reclaim)
 
         for part in guarded.parts_of(spec):
             if part:
                 verify(part)
-        emit(on_event, "loading", port=spec.port, model=Path(str(spec.model)).name,
-              slots=max(1, int(spec.parallel or 1)))
+        emit(on_event, "loading", port=spec.port, model=Path(str(spec.model)).name, slots=max(1, int(spec.parallel or 1)))
         start = draftstart.Start(spec, self.backend_for(spec), verify=verify, say=self.say or logger.warning)
-        admitted = self._admitted(start.first.spec, on_event=on_event, reuse=reuse, load_s=timeout, asked=spec)
+        admitted = self._admitted(start.first.spec, on_event=on_event, reuse=reuse, load_s=timeout,
+                                  **self._counted(given, spec, start.first.spec))
         if isinstance(admitted, ServerInfo):
             return admitted, spec
-        info, served = start.run(
-            lambda backend, tried: backend.start(tried, lease=admitted, timeout=timeout, **starting))
+        info, served = start.run(lambda backend, tried: self._started(backend, tried, admitted, given.picked, timeout=timeout, **starting))
         emit(on_event, "ready", port=served.port, load_s=info.load_s, warmup_s=info.warmup_s)
         uploads.serving(served.model, served.draft or "", say=self.say or logger.warning)
         return info, served
@@ -447,8 +448,7 @@ class ServerManager(Admitting):
         another engine among them, or for nothing answering at all -- an escalation is a
         repair for one specific mismatch, not a second way to adopt."""
         base_url = f"http://{DEFAULT_HOST}:{spec.port}"
-        other = admission.engine_difference(spec.engine, self._load().get(str(spec.port)) or {})
-        if other or not is_healthy(base_url, timeout=1.0):
+        if self._differs(spec) or not is_healthy(base_url, timeout=1.0):
             return None
         models = reported_models(base_url)
         params = serving_params(base_url)
@@ -593,7 +593,8 @@ class ServerManager(Admitting):
             )
 
         live, prompts = slots_on(run)
-        room_bytes = int(room) if room is not None else machine_room()
+        spec = projector.kept(spec, entry := self._load().get(str(spec.port)) or {})
+        room_bytes = (int(room) if room is not None else machine_room()) - projector.held_bytes(spec.mmproj)
         plan = plan_for(spec, new_slots=new_slots, per_slot=per_slot, live=live,
                         room_bytes=room_bytes)
 
@@ -619,7 +620,7 @@ class ServerManager(Admitting):
         resolved_timeout = (
             timeout if timeout is not None else scaled_timeout(weight_of(spec.model)))
         info, served = self._launch(new_spec, timeout=resolved_timeout, on_event=on_event,
-                                    anyway=anyway)
+                                    anyway=anyway, spare=bool(entry.get("spare_mb")))
         # recorded now, not after every restore: a restore failure below must not leave a
         # live, healthy process this manager has forgotten it started
         self._record(served, info, asked=new_spec)
@@ -700,7 +701,7 @@ class ServerManager(Admitting):
 
     # ------------------------------------------------------------------ state file
 
-    def _pending(self, spec: ServerSpec, *, lease: str = "", est_mb: int = 0) -> Lease:
+    def _pending(self, spec: ServerSpec, *, lease: str = "", est_mb: int = 0, spare_mb: int = 0) -> Lease:
         """Write the server down before it exists, and hand the backend the proof.
 
         The record carries the port, the model, this process as owner with no pid yet and the node's lease of the memory and
@@ -708,7 +709,7 @@ class ServerManager(Admitting):
         and gives the lease back if it never does. Between the two, a port that looks unrecorded is one this
         manager is starting on -- never one it may kill.
         """
-        self._mine[str(spec.port)] = ledger.entry(spec, backend=self.backend_for(spec).name, lease=lease, est_mb=est_mb)
+        self._mine[str(spec.port)] = ledger.entry(spec, backend=self.backend_for(spec).name, lease=lease, est_mb=est_mb, extra={"spare_mb": spare_mb})
         self._save()
         return Lease(port=spec.port, owner_pid=os.getpid(), state_file=str(self.state_file),
                      stop_on_exit=self.stop_on_exit)
@@ -727,6 +728,7 @@ class ServerManager(Admitting):
                    "kv_notes": list(kept.notes), "draft": str(spec.draft or "") if drafting else "",
                    "spec_type": spec.spec_type if drafting else "",
                    "chat_template_file": str(spec.chat_template_file or ""), "mtp_note": info.mtp_note,
+                   "spare_mb": pending.get("spare_mb", 0) if info.mmproj else 0,   # held for a projector only where one is loaded
                    **({"iq_warning": iq.name} if iq is not None else {}),
                    **({"asked": {"draft": str(asked.draft or ""), "spec_type": asked.spec_type,
                                  **({"mtp": Path(str(asked.draft or "embedded")).name} if asked.mtp else {})}}
@@ -851,6 +853,14 @@ def serve(
         context=context,
         **spec_kwargs,  # type: ignore[arg-type]
     )
+    if "auto" in (str(spec.draft or "").lower(), str(spec.mmproj or "").lower()):
+        # `ops` imports this module, so it loads on first use; it is what `poolhouse-serve up` asks.
+        resolved = load("poolhouse.serve.ops").resolve_spec(spec, manager=manager)
+        spec = replace(spec, draft=resolved.spec.draft, mmproj=resolved.spec.mmproj,
+                       spec_type=resolved.spec.spec_type)
+        if say is not None:
+            for note in resolved.notes:
+                say(note)
     info = manager.lease(spec, timeout=timeout, roam=roam, escalate=escalate,
                          anyway=anyway, iq=iq, on_event=on_event, say=say, reason=reason, adopt_only=adopt_only)
     try:

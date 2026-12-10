@@ -1,10 +1,10 @@
 {
- "surfaces": 930,
+ "surfaces": 944,
  "by_status": {
-  "covered": 608,
+  "covered": 618,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 94,
+  "n/a": 98,
   "unmapped": 0
  },
  "by_kind": {
@@ -33,7 +33,7 @@
    "covered": 1,
    "partial": 0,
    "uncovered": 0,
-   "n/a": 6,
+   "n/a": 7,
    "unmapped": 0
   },
   "egress": {
@@ -51,14 +51,14 @@
    "unmapped": 0
   },
   "human": {
-   "covered": 60,
+   "covered": 61,
    "partial": 0,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
   },
   "keystore": {
-   "covered": 5,
+   "covered": 6,
    "partial": 0,
    "uncovered": 0,
    "n/a": 0,
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 36,
+   "n/a": 39,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 123,
+   "covered": 124,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 114,
+   "covered": 121,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -513,7 +513,7 @@
   {
    "id": "cli:poolhouse-agent",
    "kind": "cli",
-   "source": "poolhouse.harness:main",
+   "source": "poolhouse.agent_tasks:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "partial",
@@ -583,16 +583,6 @@
    "id": "cli:poolhouse-decide",
    "kind": "cli",
    "source": "poolhouse.decide_cli:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-delegate",
-   "kind": "cli",
-   "source": "poolhouse.delegate:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -776,6 +766,16 @@
    "id": "cli:poolhouse-runtime",
    "kind": "cli",
    "source": "poolhouse.runtime_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "n/a",
+   "tests": [],
+   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
+  },
+  {
+   "id": "cli:poolhouse-schedule",
+   "kind": "cli",
+   "source": "poolhouse.schedule.cli:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -1336,6 +1336,16 @@
    "id": "desktop:protectedwrites.py:<module>",
    "kind": "desktop",
    "source": "protectedwrites.py:<module>",
+   "trust": "names of members, sessions, files",
+   "attacker": "attacker text reaches a dialog, notification or shell command",
+   "status": "n/a",
+   "tests": [],
+   "note": "fixed scripts that read the battery, focus or login item; no text from outside"
+  },
+  {
+   "id": "desktop:sentinel/member_work.py:<module>",
+   "kind": "desktop",
+   "source": "sentinel/member_work.py:<module>",
    "trust": "names of members, sessions, files",
    "attacker": "attacker text reaches a dialog, notification or shell command",
    "status": "n/a",
@@ -3833,6 +3843,21 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:agent_tasks.py:start",
+   "kind": "human",
+   "source": "agent_tasks.py:start",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:authority.py:require",
    "kind": "human",
    "source": "authority.py:require",
@@ -3911,21 +3936,6 @@
    "id": "human:chatpolicy.py:ProtectedRail.before_tool_call",
    "kind": "human",
    "source": "chatpolicy.py:ProtectedRail.before_tool_call",
-   "trust": "an agent process or a member",
-   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
-    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
-   ],
-   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
-  },
-  {
-   "id": "human:delegate.py:start",
-   "kind": "human",
-   "source": "delegate.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4381,6 +4391,21 @@
    "note": "both authority gates, authenticated main-session identity, exact queue review and source commit are rechecked at runtime selection and node admission"
   },
   {
+   "id": "human:schedule/who.py:agent_task_gates",
+   "kind": "human",
+   "source": "schedule/who.py:agent_task_gates",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:sentinel/adapters.py:agent_gate.gate",
    "kind": "human",
    "source": "sentinel/adapters.py:agent_gate.gate",
@@ -4675,21 +4700,17 @@
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
    "tests": [
-    "tests/test_board_grants.py::test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_own_id",
     "tests/test_board_grants.py::test_the_commands_that_sign_with_the_devices_key_are_refused_to_an_agent_at_once_with_the_reason_and_make_no_key",
     "tests/test_board_grants.py::test_a_signature_made_in_python_is_one_the_node_verifies_and_only_the_enrolled_key_counts",
     "tests/test_board_grants.py::test_a_second_key_is_enrolled_only_with_the_approval_of_the_first",
     "tests/test_board_person_key.py::test_an_agent_is_refused_at_once_before_a_key_is_made_and_the_refusal_is_audited_with_who_asked",
     "tests/test_board_grants.py::test_hostile_arguments_to_the_person_commands_are_refused_before_anything_is_written",
-    "tests/test_board_grants.py::test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup",
-    "tests/test_board_grants.py::test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_does_hold_for_any_process_that_claims_the_family",
     "tests/test_board_grants.py::test_a_key_is_taken_off_the_node_by_a_key_the_node_holds_and_the_last_key_stays",
     "tests/test_board_person_key.py::test_a_command_signs_with_no_terminal_for_a_process_with_no_marker_and_is_refused_to_an_agent_with_the_reason",
     "tests/test_board_person_key.py::test_the_key_is_made_on_first_use_beside_the_node_and_signs_with_no_question",
     "tests/test_board_person_key.py::test_what_is_signed_is_read_back_in_words_from_the_bytes_and_nothing_else_is_described",
     "tests/test_board_person_key.py::test_the_passphrase_of_the_key_file_comes_from_the_environment_only_and_its_absence_is_one_sentence",
     "tests/test_board_person_key.py::test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_anything_is_signed",
-    "tests/test_node_lineage.py::test_a_token_read_from_its_file_in_another_live_terminal_reads_and_spends_no_grant",
     "tests/test_node_lineage.py::test_a_session_registered_from_a_terminal_that_has_ended_moves_to_the_process_that_registers_it_next",
     "tests/test_node_lineage.py::test_a_session_its_parent_ended_for_cause_stays_ended_and_its_command_says_why",
     "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"
@@ -4704,21 +4725,17 @@
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
    "tests": [
-    "tests/test_board_grants.py::test_a_person_sets_up_the_lead_grants_once_and_every_item_is_revoked_by_its_own_id",
     "tests/test_board_grants.py::test_the_commands_that_sign_with_the_devices_key_are_refused_to_an_agent_at_once_with_the_reason_and_make_no_key",
     "tests/test_board_grants.py::test_a_signature_made_in_python_is_one_the_node_verifies_and_only_the_enrolled_key_counts",
     "tests/test_board_grants.py::test_a_second_key_is_enrolled_only_with_the_approval_of_the_first",
     "tests/test_board_person_key.py::test_an_agent_is_refused_at_once_before_a_key_is_made_and_the_refusal_is_audited_with_who_asked",
     "tests/test_board_grants.py::test_hostile_arguments_to_the_person_commands_are_refused_before_anything_is_written",
-    "tests/test_board_grants.py::test_a_process_that_registers_as_the_leads_family_with_a_lying_model_inherits_nothing_from_the_setup",
-    "tests/test_board_grants.py::test_a_class_grant_needs_the_person_to_say_registration_is_open_and_then_does_hold_for_any_process_that_claims_the_family",
     "tests/test_board_grants.py::test_a_key_is_taken_off_the_node_by_a_key_the_node_holds_and_the_last_key_stays",
     "tests/test_board_person_key.py::test_a_command_signs_with_no_terminal_for_a_process_with_no_marker_and_is_refused_to_an_agent_with_the_reason",
     "tests/test_board_person_key.py::test_the_key_is_made_on_first_use_beside_the_node_and_signs_with_no_question",
     "tests/test_board_person_key.py::test_what_is_signed_is_read_back_in_words_from_the_bytes_and_nothing_else_is_described",
     "tests/test_board_person_key.py::test_the_passphrase_of_the_key_file_comes_from_the_environment_only_and_its_absence_is_one_sentence",
     "tests/test_board_person_key.py::test_a_carried_key_whose_name_is_not_plain_text_is_refused_before_anything_is_signed",
-    "tests/test_node_lineage.py::test_a_token_read_from_its_file_in_another_live_terminal_reads_and_spends_no_grant",
     "tests/test_node_lineage.py::test_a_session_registered_from_a_terminal_that_has_ended_moves_to_the_process_that_registers_it_next",
     "tests/test_node_lineage.py::test_a_session_its_parent_ended_for_cause_stays_ended_and_its_command_says_why",
     "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"
@@ -4778,7 +4795,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_delegate_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -4849,6 +4866,21 @@
    "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
   },
   {
+   "id": "keystore:sentinel/member_work.py:<module>",
+   "kind": "keystore",
+   "source": "sentinel/member_work.py:<module>",
+   "trust": "the process environment and the files on disk",
+   "attacker": "a failure path leaks, downgrades or overwrites a secret",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_watch.py::test_a_clearly_harmful_line_is_named",
+    "tests/test_member_watch.py::test_no_secret_a_sender_wrote_is_stored_or_shown_whatever_shape_it_has",
+    "tests/test_member_watch.py::test_a_secret_that_a_list_of_secret_shapes_would_miss_is_not_kept_either",
+    "tests/test_member_watch.py::test_no_pattern_that_reads_sent_code_is_slow_on_a_line_written_to_make_it_slow"
+   ],
+   "note": "the module only names the credential-store commands a sent line is read for and the commands a quoted text may begin with; it opens no keystore, holds no secret, and no command or line of code is stored as sent"
+  },
+  {
    "id": "listener:board/service_binding.py:Keeper.check",
    "kind": "listener",
    "source": "board/service_binding.py:Keeper.check",
@@ -4873,6 +4905,16 @@
     "tests/test_local_coordination.py::test_relay_connection_deadline_closes_without_waiting_for_client_data"
    ],
    "note": "Only the claimed IPv4 loopback port accepts opaque TLS, with current own resource claims, verified immutable executable custody, one active connection, bounded bytes and cancellation cleanup; no HTTP parsing or alternate destination."
+  },
+  {
+   "id": "listener:fleet/board_routes.py:BoardRoutes.route",
+   "kind": "listener",
+   "source": "fleet/board_routes.py:BoardRoutes.route",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
   },
   {
    "id": "listener:fleet/chat.py:stream",
@@ -5352,9 +5394,29 @@
    "note": "This bind call associates an existing software-owned webhook source with a subscription grant. It neither creates a socket nor listens for connections."
   },
   {
+   "id": "listener:workspace/coding_routes.py:_preview",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:_preview",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
    "id": "listener:workspace/coding_routes.py:current_catalogue",
    "kind": "listener",
    "source": "workspace/coding_routes.py:current_catalogue",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "setup_context.bind ties a request to the signed-in browser session and identity it came with. It neither creates a socket nor listens for connections; the routes that call it are mapped as routes."
+  },
+  {
+   "id": "listener:workspace/coding_routes.py:project",
+   "kind": "listener",
+   "source": "workspace/coding_routes.py:project",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
@@ -7085,6 +7147,21 @@
    "note": "files the product wrote for itself (stores, caches, snapshots, case files) are read back; a hand-edited or planted file is not tried"
   },
   {
+   "id": "parser:media/inline.py",
+   "kind": "parser",
+   "source": "media/inline.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_bridge_fetch_an_address",
+    "tests/test_redteam_media_inline.py::test_no_media_shape_makes_the_server_behind_the_relay_fetch_an_address",
+    "tests/test_redteam_media_inline.py::test_the_relays_other_routes_that_load_media_fetch_no_address_either",
+    "tests/test_redteam_media_inline.py::test_the_relay_sends_on_the_body_it_read_and_passes_an_audio_form_as_it_came"
+   ],
+   "note": "The one reader of a model request's media, for the bridge, the relay and the web chat: every shape that names an address, typed or untyped, in a message or a tool's result, is refused before a server that fetches what it is handed hears it, and a field written twice or a body that is not JSON is refused."
+  },
+  {
    "id": "parser:media/wav.py",
    "kind": "parser",
    "source": "media/wav.py",
@@ -7731,20 +7808,6 @@
    "id": "parser:workspace/codex_hooks.py",
    "kind": "parser",
    "source": "workspace/codex_hooks.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_malformed_event_is_advisory",
-    "tests/test_codex_lifecycle.py::test_spoofed_parent_field_and_native_header_id_are_refused",
-    "tests/test_codex_lifecycle.py::test_native_header_symlink_or_other_writable_file_is_refused"
-   ],
-   "note": "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
-  },
-  {
-   "id": "parser:workspace/codex_native.py",
-   "kind": "parser",
-   "source": "workspace/codex_native.py",
    "trust": "files, pages and archives from outside",
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
@@ -8523,6 +8586,25 @@
     "tests/test_fleet_workspace_routes.py"
    ],
    "note": "actual daemon sockets reject malformed bodies before dispatch, unauthenticated controls, coerced fields, command injection, private-path traversal, symlinked reviews and camera files"
+  },
+  {
+   "id": "route:fleet/html_preview.py:handle_starttag",
+   "kind": "route",
+   "source": "fleet/html_preview.py:handle_starttag",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_html_preview.py::test_snapshot_serves_live_html_and_assets_but_not_private_files",
+    "tests/test_html_preview.py::test_symlink_outside_workspace_never_returns_its_bytes",
+    "tests/test_html_preview.py::test_hardlinked_external_asset_is_not_returned",
+    "tests/test_html_preview.py::test_snapshot_includes_static_local_fetch_and_blocks_hidden_files",
+    "tests/test_html_preview.py::test_root_preview_does_not_expose_project_configuration",
+    "tests/test_html_preview.py::test_output_folder_is_explicit_and_confined",
+    "tests/test_html_preview.py::test_a_preview_is_bounded_in_bytes_per_file_and_in_assets",
+    "tests/test_html_preview.py::test_names_windows_opens_as_devices_or_rewrites_are_never_preview_assets"
+   ],
+   "note": "Not an HTTP route: the HTMLParser callback that reads the src, href, poster and style url() references out of a page the project's code wrote, which the scanner lists because the method is named handle_*. Every reference is resolved against the page, refused unless it is a relative web file that is not hidden or named like a secret, and read through descriptors that follow no link and take no file with a second link, so a reference to another folder, a symlink, a hard link or a device name returns no byte; the number and size of the files it names are bounded. Native Windows junctions are attacked by a test that runs only there"
   },
   {
    "id": "route:fleet/infer_proxy.py:/infer",
@@ -10797,6 +10879,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:agent_task_candidate.py:_run_git",
+   "kind": "spawn",
+   "source": "agent_task_candidate.py:_run_git",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "partial",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
+   ],
+   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
    "id": "spawn:app_bundle.py:tool",
    "kind": "spawn",
    "source": "app_bundle.py:tool",
@@ -10866,6 +10960,36 @@
     "tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git"
    ],
    "note": "the repository path is a value of git -C, never an option or a shell word; a hostile directory name resolves to no board"
+  },
+  {
+   "id": "spawn:branches.py:delete_remote",
+   "kind": "spawn",
+   "source": "branches.py:delete_remote",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+  },
+  {
+   "id": "spawn:branches.py:open_pull_requests",
+   "kind": "spawn",
+   "source": "branches.py:open_pull_requests",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
   },
   {
    "id": "spawn:build_update.py:count",
@@ -11002,18 +11126,6 @@
    "id": "spawn:credentials/writing.py:_owner_only_windows",
    "kind": "spawn",
    "source": "credentials/writing.py:_owner_only_windows",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:delegate_candidate.py:_run_git",
-   "kind": "spawn",
-   "source": "delegate_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -12039,6 +12151,19 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:keeping.py:network",
+   "kind": "spawn",
+   "source": "keeping.py:network",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argument_each",
+    "tests/test_keeping_runs.py::test_a_push_origin_refuses_is_said_and_never_forced"
+   ],
+   "note": "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
+  },
+  {
    "id": "spawn:leasetable.py:Table._start",
    "kind": "spawn",
    "source": "leasetable.py:Table._start",
@@ -12677,6 +12802,34 @@
    "note": ""
   },
   {
+   "id": "spawn:schedule/code.py:check_bench",
+   "kind": "spawn",
+   "source": "schedule/code.py:check_bench",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job",
+    "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled",
+    "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"
+   ],
+   "note": "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+  },
+  {
+   "id": "spawn:schedule/code.py:revision.git",
+   "kind": "spawn",
+   "source": "schedule/code.py:revision.git",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job",
+    "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled",
+    "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"
+   ],
+   "note": "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
+  },
+  {
    "id": "spawn:scripts/test-on-linux",
    "kind": "spawn",
    "source": "scripts/test-on-linux",
@@ -13019,6 +13172,36 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:tidy.py:claimed",
+   "kind": "spawn",
+   "source": "tidy.py:claimed",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+  },
+  {
+   "id": "spawn:tidy.py:fetch",
+   "kind": "spawn",
+   "source": "tidy.py:fetch",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
+    "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
+    "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+    "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
+   ],
+   "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
   },
   {
    "id": "spawn:workspace/backlog.py:fetch",

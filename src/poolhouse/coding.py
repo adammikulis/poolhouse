@@ -42,8 +42,6 @@ def launch_coding_agent(model: str, policy: coding_policy.Policy, project: str |
         argv += ["--protect", str(path)]
     if context := options.pop("context", 0):
         argv += ["--ctx", str(context)]
-    if harness == "pi" and (max_turns := options.pop("max_turns", 0)):
-        argv += ["--max-turns", str(max_turns)]
     if harness == "pi":
         for key, flag in (("max_output_tokens", "--max-output-tokens"), ("effort", "--effort")):
             if key in options:

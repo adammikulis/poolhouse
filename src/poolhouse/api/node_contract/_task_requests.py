@@ -45,7 +45,6 @@ if TYPE_CHECKING:
         TaskActorRef,
         TaskBlockKind,
         TaskCommitText,
-        TaskEnforcementMode,
         TaskOptionalLine2000,
         TaskReadyReason,
         TaskReason,
@@ -65,33 +64,6 @@ class TaskListRequest(_Record):
 
 
 _register(TaskListRequest)
-
-
-@dataclass(frozen=True)
-class TaskModeInspectRequest(_Record):
-    board: CatalogBoardRef
-    generation: ResourceGeneration
-    _fields: ClassVar[dict[str, str]] = {'board': 'CatalogBoardRef', 'generation': 'ResourceGeneration'}
-
-
-_register(TaskModeInspectRequest)
-
-
-@dataclass(frozen=True)
-class TaskModeSetRequest(_Record):
-    board: CatalogBoardRef
-    generation: ResourceGeneration
-    request_id: RequestId
-    expected_revision: U64
-    mode: TaskEnforcementMode
-    _fields: ClassVar[dict[str, str]] = {'board': 'CatalogBoardRef',
- 'generation': 'ResourceGeneration',
- 'request_id': 'RequestId',
- 'expected_revision': 'U64',
- 'mode': 'TaskEnforcementMode'}
-
-
-_register(TaskModeSetRequest)
 
 
 @dataclass(frozen=True)

@@ -1,35 +1,31 @@
-"""A pool is founded on this device at once: the node drafts the charter, this computer's own key signs it, the node takes it back (docs/pools-and-serving.md, 2 and 3).
+"""Found a pool: as the calling agent (this device becomes its admission signer and no person's key is made), or, for the person's own process, with a key this computer makes or one another computer holds.
 
-Nobody is asked and nothing waits. The signature that makes the pool true is this computer's own admin key (`computer_key`: the node makes it,
-enrols it and hands it to the local user's session once, and it is kept in the keystore). `Admin` is another computer's key, when that key governs
-the pool (docs/design-phone-free-pools.md). How a key counts, the node says: the draft of the charter carries the claim the node derives for it. Every refusal is a `Refusal`: one sentence an agent passes on and what is missing.
+Nobody is asked and nothing waits. `found_here` picks the path from who calls; every refusal is a `Refusal`: one sentence an agent passes on and what is missing.
 """
 
 from __future__ import annotations
 
+import os
 import socket
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from poolhouse import errors, keystore
 from poolhouse.board import (
-    approval,
-    autoapprove,
     computer_key,
     credentials,
     grants,
     place,
     presence,
+    session as board_session,
 )
 from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.session import Session
 from poolhouse.board.terminal import terminal_id
 from poolhouse.fleet.onboard.signing import KeyStoreError
 
-__all__ = ["Admin", "Founded", "NoComputerKey", "Refusal", "asking_session", "found", "found_here", "found_on_computer", "govern", "pool_session", "ticket_for", "with_card"]
+__all__ = ["Admin", "Founded", "NoComputerKey", "Refusal", "asking_session", "found", "found_here", "found_on_computer", "govern", "pool_session", "ticket_for"]
 
-POOL_GRANT_LASTS = "10m"
 POLICIES = ("open", "secure")
 NOT_COUNTED = ("That key counts for nothing in this pool: found the pool without naming a key, and this computer makes its own.")
 NOT_THE_DEVICE = "The node did not accept this process as this device's own session: the node must run as the same operating-system user."
@@ -101,44 +97,6 @@ def _enrolled(session: Session, admin: Admin) -> None:
         raise _refused(err) from None
 
 
-def _live(session: Session, name: str) -> bool:
-    return any(g.action == "pool_create" and g.status == "live" and g.mine and g.scope["resource"] in ("*", name) for g in grants.listing(session).grants)
-
-
-def _card(session: Session, ask: approval.Ask, note: str) -> None:
-    """Get the grant ``ask`` at once: this device's key signs it when policy allows, and a refusal says why. Nobody is waited for."""
-    try:
-        made = autoapprove.request(session, [ask], note=note)
-    except Denied as err:
-        raise Refusal(str(err).removeprefix("denied: "), needs="none", then="stop") from None
-    if made.state != "approved":
-        raise Refusal(made.message(), needs="none", then="stop")
-
-
-def with_card[T](session: Session, send: Callable[[], T]) -> T:
-    """``send()``; when the node says a grant is missing, get exactly that grant at once by policy and send again."""
-    try:
-        return send()
-    except NodeError as err:
-        if not err.grant:
-            raise
-        ask = approval.Ask(str(err.grant["action"]), str(err.grant["resource"]), lasts=POOL_GRANT_LASTS, uses=1)
-        _card(session, ask, f"the node asked for {ask.action}")
-        return send()
-
-
-def _allowed(session: Session, admin: Admin, name: str) -> None:
-    """The session holds the grant to make this pool, signed by the admin key."""
-    if _live(session, name):
-        return
-    _enrolled(session, admin)
-    want = grants.Want("pool_create", {"kind": "session", "name": session.name}, name, grants.listing(session).device, 600_000, 1)
-    try:
-        grants.issue(session, admin.key, want)
-    except (NodeError, RuntimeError) as err:
-        raise _refused(err) from None
-
-
 def _draft(session: Session, key: dict[str, Any], name: str, policy: str) -> dict[str, Any]:
     """The node's draft of the charter of the key ``key`` names (a key someone holds, or ``computer`` for the key the node makes)."""
     try:
@@ -197,7 +155,7 @@ def found(session: Session, admin: Admin, name: str, policy: str = "secure") -> 
     """
     if (done := _checked(session, policy)) is not None:
         return done
-    _allowed(session, admin, name)  # first: the node drafts the charter with the claim it recorded for the key, so a key it holds as a typed yes says so
+    _enrolled(session, admin)  # first: the node drafts the charter with the claim it recorded for the key, so a key it holds as a typed yes says so
     draft = _draft(session, {"key": admin.key.public.hex(), "person": admin.person, "label": admin.label}, name, policy)
     if not draft["counting"]:
         raise Refusal(NOT_COUNTED, needs="none")
@@ -235,7 +193,7 @@ def found_on_computer(session: Session, name: str, policy: str = "secure", *, ks
 def ticket_for(session: Session, op: str, args: dict[str, Any], *, ks: keystore.Keystore | None = None) -> dict[str, Any]:
     """The ticket for the operation ``op`` (`add_device`, `join_pool` or `board_share`) with ``args``, made at once, as the params the call then carries: the
     ticket, and for a window the act this computer's key signs under that same ticket, which lets this device admit what proves the window's
-    code. The device's own session holds no grant; it opens a window, joins a pool or shares boards with this ticket for exactly that."""
+    code."""
     try:
         drawn = session.client.call("op_draft", "", session.token, op=op, args=args)
     except NodeError as err:
@@ -292,12 +250,24 @@ def device_name() -> str:
     return host[:40] or "home"
 
 
-def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None) -> Founded:
-    """What an agent does when asked to "make a pool": found it on the device ``client`` reaches, with ``admin`` (another computer's key) or, by
-    default, a key this computer makes. Nobody is asked: the node confirms at once for the local user's session (`pool_session`)."""
-    if admin is not None:
-        return found(pool_session(client), admin, name or device_name(), policy)
-    return found_on_computer(asking_session(client), name or device_name(), policy)
+def found_here(client: Client, name: str | None, policy: str, *, admin: Admin | None = None, person: Session | None = None) -> Founded:
+    """Found this device's pool. The calling agent's own session founds it by default: the node makes this device the pool's admission signer, makes
+    no key and asks nobody, and the local person claims ownership later (`ph.pool.claim_owner`). ``admin`` is a key another computer holds, which
+    governs the pool instead. ``person`` is the device's own session, given by a caller that is the person's (the app's page, a terminal of the
+    person's): the pool is then governed by a key this computer makes (`found_on_computer`) or by ``admin``."""
+    name = name or device_name()
+    if person is not None:
+        return found(person, admin, name, policy) if admin is not None else found_on_computer(person, name, policy)
+    try:
+        actor = board_session.connect(client=client) if os.environ.get(place.BOARD_ENV) else board_session.device(client)
+        if admin is not None:
+            return found(actor, admin, name, policy)
+        if (done := _checked(actor, policy)) is not None:
+            return done
+        made = client.call("pool_create", "", actor.token, title=name, policy=policy, project="")
+        return Founded(str(made["pool"]), str(made["name"]), str(made["policy"]), int(made["epoch"]))
+    except NodeError as err:
+        raise _refused(err, needs="none") from None
 
 
 def govern(client: Client, kind: str, body: dict[str, Any], *, ks: keystore.Keystore | None = None) -> dict[str, Any]:

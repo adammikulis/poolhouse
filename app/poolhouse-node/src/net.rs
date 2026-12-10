@@ -433,15 +433,15 @@ impl Net {
     fn adopt(&self, c: &PeerClient, reply: &Value, addr: SocketAddr) -> Result<()> {
         let read = |key: &str| -> Result<Vec<crate::gov::act::Act>> { serde_json::from_value(reply[key].clone()).map_err(|_| Error::Invalid(format!("{key} is a list of acts"))) };
         let found: crate::gov::act::Act = serde_json::from_value(reply["found"].clone()).map_err(|_| Error::Invalid("found is an act".into()))?;
-        let (settled, delegates, rest) = (read("settled")?, read("delegates")?, read("acts")?);
+        let (settled, admission_signers, rest) = (read("settled")?, read("admission_signers")?, read("acts")?);
         let mut node = tracked_node(&self.node, Source::Network)?;
         if reply["pool"].as_str() != Some(found.pool.as_str()) {
             return Err(Error::Denied("the pool the device named is not the pool its founding act makes".into()));
         }
         if node.members.gov().is_some_and(|g| g.id == found.pool) {
-            node.gov_ingest_many(delegates.into_iter().chain(rest).collect(), false)?;
+            node.gov_ingest_many(admission_signers.into_iter().chain(rest).collect(), false)?;
         } else {
-            node.adopt_governed(found, settled, delegates, rest)?;
+            node.adopt_governed(found, settled, admission_signers, rest)?;
         }
         node.facts.set_addr(&c.fingerprint, &addr.to_string())?;
         node.facts.peer(&c.fingerprint).last_seen_ms = wall_ms();
@@ -889,19 +889,19 @@ impl Net {
         let text=|k: &str| c.params.get(k).and_then(Value::as_str).unwrap_or("");
         let mut by_yes=false;
         {
-            let resource=if c.method=="join_pool" { text("host") } else { "*" };
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            let ticket=text("ticket");
+            let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+            let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
             if ticket.is_empty() {
-                if c.method=="add_device" && node.members.gov().is_some_and(|g| !g.state().chain.latest().charter.has_phone()) {
-                    return Err(Error::say("denied","Only you open a window for another device on this pool, at a terminal of your own: run `poolhouse-pool add-device` there. The code is for you alone.","approval","ask-owner"));
+                // A join code lets a device in and a join puts this one in a pool: a main session of this device does either without the person, and a
+                // subagent or task worker that registered with its parent's token asks the session that started it. "Main" is a claim (`presence::main_session`).
+                let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
+                if c.method=="add_device" {
+                    node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
                 }
-                authorize_from(&mut node,&c.token,peer,&c.method,resource)?;
             } else {
-                // The person's own session holds no grant: it opens a window or joins with the yes it was given at the computer's prompt for this
-                // very operation, which the node checks against the call it received.
-                let by=crate::poolapi::asker_by(&mut node,&c.token).ok_or_else(|| Error::Denied("A yes at the computer's prompt is for a session the node asks it of.".into()))?;
+                // A window this computer's key signed: the ticket the node made binds it to the call it received.
                 let mut args=c.params.clone();
                 args.remove("ticket");
                 let window=args.remove("window");
@@ -926,7 +926,7 @@ impl Net {
         {
             let mut node=tracked_node(&self.node,Source::Network)?;
             node.gov_tick()?;
-            authorize_from(&mut node,&c.token,peer,&c.method,"*")?;
+            crate::poolapi::session_from(&mut node,&c.token,peer)?;
         }
         Ok(json!({"reached":self.sync_once_admitted(true,effect)?}))
     }

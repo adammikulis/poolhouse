@@ -2,9 +2,9 @@
 for, what it tells a live lead, and the start of a runner where one is wanted and none runs.
 
 Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.cards_cli`); a grade decides the work
-(`poolhouse.cards_ledger.graded`). The runner's own session is the board parent of the delegates it starts, so a run outlives the session that
-released it, and a delegate's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
-grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.delegate`).
+(`poolhouse.cards_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
+released it, and an agent's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
+grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.agent_tasks`).
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import (
+    agent_task_record,
     cards_ledger,
-    delegate_record,
     files,
-    harnessing,
+    hub,
     jobs,
     node_launch,
     paths,
@@ -35,21 +35,38 @@ from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
 from poolhouse.lock import Busy
 from poolhouse.log import say
-from poolhouse.serve import holding, public
+from poolhouse.ownership import recorded_servers
+from poolhouse.serve import admission, holding, public
+from poolhouse.serve.matching import model_matches
 
-__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "served_shape", "unserve",
-           "wanted"]
+__all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "unserve",
+           "wanted", "window"]
 
-HARNESS = delegate_record.CARDS_HARNESS
+HARNESS = agent_task_record.CARDS_HARNESS
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
 LOW = 2
 """Cards left to start at or below which a live lead is told to write more."""
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
+JOB_MODEL = "Qwen4-35B-A3B"
+"""The model cards are written for: any quant of it a server holds."""
+JOB_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
+"""What the runner asks the broker for when no server of `JOB_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
+the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
+
+
 HOLD_IDLE_S = 15 * 60.0
 """How long the runner's own server may go unused before its holder gives it back by itself: a runner that ended or is held leaves nothing up."""
 NOTICE_KIND = "task"
+
+
+def window() -> int:
+    """The tokens one slot of the job model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
+    the window the runner asks the broker for (`JOB_SERVE`). A job is sized, and a run judged, by this and never by a number of its own."""
+    held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
+            if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), JOB_MODEL) and admission.live(entry)]
+    return max(held, default=0) or int(JOB_SERVE["context"]) // max(1, int(JOB_SERVE["parallel"]))
 
 
 def code() -> str:
@@ -66,7 +83,7 @@ def code() -> str:
 def reexec() -> None:
     """Run this process again on the code `code` names, with the same arguments and process id: the selected runtime when it is another, else
     the same interpreter, which reads the source again."""
-    if not runtime.forward("poolhouse.delegate", sys.argv[1:]):
+    if not runtime.forward("poolhouse.agent_tasks", sys.argv[1:]):
         os.execv(sys.executable, sys.orig_argv)   # noqa: S606 - the same interpreter and arguments this process was started with
 
 
@@ -87,27 +104,19 @@ def _served_file() -> Path:
     return cards_ledger.folder() / SERVED
 
 
-def served_shape(entry: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The shape of the card model's server the runner last saw up (``entry``, kept), or the one kept before; empty for none."""
-    if entry:
-        shape = {key: entry.get(key) for key in ("model", "context", "parallel")}
-        if shape != files.read_json(_served_file(), {}).get("shape"):
-            files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "shape": shape})
-        return shape
-    found = files.read_json(_served_file(), {})
-    return dict(found.get("shape") or {}) if isinstance(found, dict) else {}
-
-
 def serve() -> str:
-    """Ask this device's broker for a server of the card model, in the shape last seen up (else the default coding model at the preferred
-    window), held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against
-    the device's memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's
-    alone (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up.
-    What came of it."""
-    shape = served_shape() or {"model": harnessing.default_model(), "context": harnessing.PREFERRED_WINDOW, "parallel": 1}
+    """Ask this device's broker for a server of the job model in the owner's shape (`JOB_SERVE`, whatever quant or window of it was seen up),
+    held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
+    memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
+    (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
+    it; with the job model not installed, one sentence saying so, and nothing is downloaded or asked."""
+    shape = JOB_SERVE
+    if not hub.located(str(shape["model"])):
+        return f"the job model is not installed: {shape['model']}"
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
                           reason="the card runner: a card is ready and nobody else asks for the device")
-    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms)
+    made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,
+                       ahead=int(shape.get("ahead") or 0) or None)
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
     return f"asked the broker for {made.model}: {made.state}"
 
@@ -204,7 +213,7 @@ def keep(*, start: Callable[[Path], object] | None = None, every: float = KEEP_S
     def begin(project: Path) -> object:
         log = cards_ledger.folder() / "runner.log"
         with contextlib.chdir(project):
-            return jobs.detach("poolhouse.delegate", ["cards", "run", "--project", str(project)], log=log, kind="runner", home=cards_ledger.folder())
+            return jobs.detach("poolhouse.agent_tasks", ["cards", "run", "--project", str(project)], log=log, kind="runner", home=cards_ledger.folder())
 
     def loop() -> None:
         seen = 0

@@ -13,11 +13,12 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import coding, coding_policy, harnessing, isolation
+from poolhouse import coding, coding_policy, errors, harnessing
 from poolhouse.board import person
 from poolhouse.fleet import conversation_graph as graph
 from poolhouse.fleet.conversation_types import safe
@@ -43,6 +44,7 @@ class Turn:
     error: str = ""
     output: Any = None
     cancellation: Any = None
+    launch_authority: Any = None
 
     def emit(self, payload: dict) -> None:
         if self.output is not None:
@@ -76,16 +78,34 @@ class Turn:
             kill_process_tree(process.pid, grace_s=2)
 
 
+def checked_project(resolve: Callable[[str, int], Path], ident: str, revision: int) -> tuple[Path, tuple[int, int]]:
+    """Return the selected project path and its filesystem identity."""
+    folder = resolve(ident, revision).resolve(strict=True)
+    info = folder.stat()
+    if not folder.is_dir():
+        raise ValueError("Choose an existing project directory")
+    return folder, (info.st_dev, info.st_ino)
+
+
+def same_folder(project: str, identity: tuple[int, int]) -> None:
+    """Refuse a project folder that is no longer the one chosen (replaced, moved or linked elsewhere)."""
+    folder = Path(project)
+    info = folder.stat()
+    if folder.resolve(strict=True) != folder or (info.st_dev, info.st_ino) != identity:
+        raise ValueError("The selected project changed. Choose it again.")
+
+
 class Manager:
     def __init__(self, conversations) -> None:
         self.store = conversations
         self.turns: dict[str, Turn] = {}
         self.lock = threading.Lock()
 
-    def start(self, cid: str, prompt: str) -> Turn:
+    def start(self, cid: str, prompt: str, project: Callable[[str, int], Path], *, preview: bool = False) -> Turn:
         if not safe(cid) or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200000:
             raise ValueError("a turn needs an existing conversation and a nonempty message under 200000 characters")
-        isolation.require_capable()
+        if type(preview) is not bool:
+            raise ValueError("preview must be a boolean")
         conversation = self.store.get(cid)
         if conversation is None:
             raise ValueError("choose an existing conversation first")
@@ -99,9 +119,7 @@ class Manager:
             raise ValueError(f"the selected tool runtime could not be installed: {why}") from why
         if not found:
             raise ValueError(f"the selected tool runtime ({settings['harness']}) is not on this device, and Poolhouse cannot install it")
-        folder = Path(settings["project"]).expanduser().resolve()
-        if not settings["project"] or not folder.is_dir():
-            raise ValueError("choose an existing project directory")
+        folder, identity = checked_project(project, settings["project_id"], conversation.policy_revision)
         root = self.store.root.resolve()
         if folder == root or folder in root.parents or root in folder.parents:
             raise ValueError("the project and saved conversation directory must not overlap")
@@ -117,18 +135,29 @@ class Manager:
                         del self.turns[key]
                         break
             turn = Turn(cid)
-            self.turns[cid] = turn
-            self.store.append(cid, "user", prompt)
             context = multiprocessing.get_context("spawn")
             messages = context.Queue(maxsize=128)
+            parent_authority, child_authority = context.Pipe()
             turn.cancellation = context.Event()
-            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, prompt, (messages, turn.cancellation)), daemon=True)
+
+            def unchanged() -> bool:
+                latest, latest_identity = checked_project(project, settings["project_id"], conversation.policy_revision)
+                return latest == folder and latest_identity == identity
+
+            if not unchanged():
+                raise ValueError("The selected project changed. Choose it again.")
+            parent = self._parent(str(folder))
+            agent_prompt = prompt + ("\n\nPlace the browser-facing HTML, styles, scripts and assets in public/ for the live preview. Keep private files outside public/." if preview else "")
+            process = context.Process(target=worker, args=(str(self.store.root), turn.conversation, conversation, agent_prompt,
+                (messages, turn.cancellation, str(folder), identity, child_authority, parent)), daemon=True)
             turn.process = process
+            self.turns[cid] = turn
+            self.store.append(cid, "user", prompt)
             process.start()
-            threading.Thread(target=self._collect, args=(turn, messages), daemon=True).start()
+            threading.Thread(target=self._collect, args=(turn, messages, parent_authority, unchanged), daemon=True).start()
         return turn
 
-    def _collect(self, turn, messages) -> None:
+    def _collect(self, turn, messages, authority, unchanged) -> None:
         while True:
             try:
                 payload = messages.get(timeout=.2)
@@ -140,6 +169,15 @@ class Manager:
                     turn.error = "" if turn.cancelled.is_set() else "The coding worker ended before completing the turn"
                     turn.emit({"state": turn.state, "error": turn.error, "done": True})
                 break
+            if payload.get("authorize_launch") is True:
+                allowed = False
+                try:
+                    allowed = unchanged() and turn.state != "cancelling" and not turn.cancelled.is_set()
+                except (OSError, ValueError, RuntimeError, errors.Error):
+                    pass
+                finally:
+                    authority.send(allowed)
+                continue
             if "state" in payload:
                 turn.state = payload["state"]
             if "session" in payload:
@@ -149,6 +187,7 @@ class Manager:
             turn.emit(payload)
         turn.process.join(timeout=1)
         messages.close()
+        authority.close()
 
     def status(self, cid: str) -> dict:
         turn = self.turns.get(cid)
@@ -162,10 +201,24 @@ class Manager:
         turn = self.turns.get(cid)
         if turn and turn.state in ("starting", "running"):
             turn.state = "cancelling"
+            turn.cancelled.set()
+            if turn.cancellation is not None:
+                turn.cancellation.set()
             threading.Thread(target=turn.cancel, daemon=True).start()
         return self.status(cid)
 
-    def _run(self, turn: Turn, conversation, prompt: str) -> None:
+    def remove(self, cid: str) -> bool:
+        """Stop an active turn before removing its conversation."""
+        with self.lock:
+            turn = self.turns.get(cid)
+            if turn and turn.state in ("starting", "running", "cancelling"):
+                turn.state = "cancelling"
+                turn.cancel()
+                if turn.process is not None and turn.process.is_alive():
+                    raise RuntimeError("The coding worker is still running; the conversation was kept.")
+            return self.store.remove(cid)
+
+    def _run(self, turn: Turn, conversation, prompt: str, project: str, identity: tuple[int, int] | None = None) -> None:
         settings = conversation.settings
         fingerprint = hashlib.sha256(json.dumps({"model": conversation.model, **settings}, sort_keys=True).encode()).hexdigest()[:24]
         home = self.store.root / "harness" / conversation.id / fingerprint
@@ -184,7 +237,7 @@ class Manager:
             turn.emit({"state": "starting"})
             harness = settings["harness"]
             if harness == "pi":
-                args = []
+                args = ["--mode", "json", "--print"]  # the prompt goes in on stdin: a command line holds about 32k on Windows and shows in the process list
             elif harness == "codex":
                 args = ["exec", "--json", "--color", "never", "--skip-git-repo-check", "-"]
                 if turn.session:
@@ -194,20 +247,19 @@ class Manager:
                 if turn.session:
                     args += ["--resume", turn.session]
             args = self._arguments(harness, args)
-            # a turn is reached through Poolhouse's own web surface, so it is always sandboxed; only a launch typed here runs in place
-            launch_options = {"protected_paths": self._protected_paths(home), "sandbox": True}
+            # The signed-in owner's coding session uses the selected folder directly.
+            launch_options = {"protected_paths": self._protected_paths(home), "sandbox": True} if self._sandboxed() else {}
             if harness != "pi" and (extras := self._extras(harness)):
                 launch_options["extras"] = extras
             if harness == "pi":
-                launch_options["max_turns"] = self._max_turns()
                 launch_options["max_output_tokens"] = settings["max_output_tokens"]
                 launch_options["effort"] = (localeffort.pick_for(prompt, settings["max_effort"])
                     if settings["effort"] == "auto" else localeffort.clamp(settings["effort"], settings["max_effort"]))
             result = coding.launch_coding_agent(conversation.model, coding_policy.Policy(settings["permissions"], settings["execution_mode"]),
-                settings["project"], harness=harness, context=settings["context"], draft=settings.get("draft", "auto"), name=f"chat-{conversation.id}",
-                parent=self._parent(settings["project"]),
+                project, harness=harness, context=settings["context"], draft=settings.get("draft", "auto"), name=f"chat-{conversation.id}",
+                parent=self._parent(project),
                 harness_args=args, say=lambda text: turn.emit({"status": text}),
-                **{f"run_{harness}": lambda confinement: self._process(turn, confinement, (home, harness, prompt, settings["project"]))},
+                **{f"run_{harness}": lambda confinement: self._process(turn, confinement, (home, harness, prompt, project, identity))},
                 **launch_options)
             if result and not turn.cancelled.is_set():
                 raise RuntimeError(turn.error or f"{harness} exited with status {result}")
@@ -238,9 +290,6 @@ class Manager:
     def _parent(self, project):
         return person.session(project).name
 
-    def _max_turns(self):
-        return 60
-
     def _event(self, turn, row, harness) -> None:
         payload = coding_events.event(row, harness)
         if payload.get("blocked"):
@@ -261,33 +310,49 @@ class Manager:
         if payload:
             turn.emit(payload)
 
+    def _sandboxed(self) -> bool:
+        """The signed-in owner's own coding turn works on the selected folder itself; a task worker, which nobody watches, stays confined (TaskManager)."""
+        return False
+
+    @staticmethod
+    def _authorized(turn) -> bool:
+        """Ask the parent to recheck the signed-in session, conversation policy and project just before the launch; False once the turn was cancelled."""
+        turn.emit({"authorize_launch": True})
+        while not turn.launch_authority.poll(.2):
+            if turn.cancelled.is_set():
+                return False
+        if turn.launch_authority.recv() is not True:
+            raise ValueError("The coding session or selected project changed. Choose it again.")
+        return not turn.cancelled.is_set()
+
     def _process(self, turn, confinement, context) -> int:
         """Start the harness in ``confinement`` for one turn: the conversation's saved history is copied into the harness's config folder in the
         agent home before it starts, and what it wrote comes back after, so a native session resumes. The harness gets pipes, never a terminal."""
-        home, harness, prompt, _folder = context
+        home, harness, prompt, folder, identity = context
         config = confinement.config
-        if harness in ("codex", "claude"):
+        if config is not None and harness in ("codex", "claude"):
             for path in home.iterdir():
                 destination = config / path.name
                 if path.is_dir():
                     shutil.copytree(path, destination, dirs_exist_ok=True)
                 elif not destination.exists():
                     shutil.copy2(path, destination)
-        if harness == "claude":
+        if config is not None and harness == "claude":
             self._relocate(config / "projects", confinement.cwd)
         if turn.cancelled.is_set():
             return 0
+        if turn.launch_authority is not None and not self._authorized(turn):
+            return 0
+        if identity is not None:
+            same_folder(folder, identity)
         with (home / "stderr.log").open("wb") as errors:
             process = confinement.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             turn.process = process
             turn.state = "running"
             turn.emit({"state": turn.state})
             try:
-                if harness == "pi":
-                    process.stdin.close()
-                else:
-                    process.stdin.write(prompt.encode())
-                    process.stdin.close()
+                process.stdin.write(prompt.encode())
+                process.stdin.close()
                 while line := process.stdout.readline(MAX_EVENT + 1):
                     if len(line) > MAX_EVENT:
                         raise RuntimeError("the harness emitted an oversized event")
@@ -302,7 +367,7 @@ class Manager:
                     kill_process_tree(process.pid, grace_s=2)
                     process.wait()
                 turn.process = None
-                if harness in ("codex", "claude"):
+                if config is not None and harness in ("codex", "claude"):
                     for path in config.iterdir():
                         if path.name in ("config.toml", "AGENTS.md", "auth.json"):
                             continue
@@ -323,9 +388,9 @@ class Manager:
             shutil.copytree(earlier, here, dirs_exist_ok=True)
 
 
-def worker(root, cid, conversation, prompt, communication) -> None:
-    output, cancellation = communication
-    turn = Turn(cid, output=output)
+def worker(root, cid, conversation, prompt, execution) -> None:
+    output, cancellation, project, identity, authority, parent = execution
+    turn = Turn(cid, output=output, launch_authority=authority)
     finished = threading.Event()
     def watch():
         while not finished.is_set():
@@ -338,6 +403,10 @@ def worker(root, cid, conversation, prompt, communication) -> None:
         raise InterruptedError("The coding turn was cancelled")
     signal.signal(signal.SIGTERM, stop)
     try:
-        Manager(Conversations(root))._run(turn, conversation, prompt)
+        same_folder(project, identity)
+        manager = Manager(Conversations(root))
+        manager._parent = lambda _project: parent
+        manager._run(turn, conversation, prompt, project, identity)
     finally:
         finished.set()
+        authority.close()

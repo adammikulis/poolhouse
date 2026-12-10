@@ -66,6 +66,10 @@ pub struct Ident {
     /// Whether this is the person's own session, made by `register_person`; no claim sets it and no other device's entry carries it.
     #[serde(default)]
     pub person: bool,
+    /// The parent was read from native metadata and not proven by the parent's own token: shown so until that parent registers the session.
+    /// It gates nothing: a review counts for any session other than its authors, wherever it stands in the tree.
+    #[serde(default)]
+    pub provisional: bool,
     /// Wall milliseconds of the last request this session made (written at most every 30 s).
     pub seen_ms: u64,
     /// The processes the session was registered from (`lineage`); empty when they were not known.
@@ -177,15 +181,6 @@ impl Registry {
         &self.names
     }
 
-    /// ``name`` and every session above it by parent links, nearest first; a name the registry does not hold is alone.
-    pub fn line_of(&self, name: &str) -> Vec<String> {
-        let mut line = vec![name.to_string()];
-        while let Some(parent) = self.names.get(line[line.len() - 1].as_str()).map(|i| i.parent.as_str()).filter(|p| !p.is_empty() && line.len() <= self.names.len()) {
-            line.push(parent.to_string());
-        }
-        line
-    }
-
     /// What the share of a log is kept under for ``name``: the process tree its main session was registered from, or that main session
     /// alone when no tree is known.
     pub fn tree(&self, name: &str) -> String {
@@ -256,6 +251,16 @@ impl Registry {
         let ident = self.names.get_mut(name).ok_or_else(|| Error::Denied("no such session".into()))?;
         if !ident.person {
             ident.person = true;
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// Record inferred parentage, or its establishment by the actual authenticated parent.
+    pub fn set_provisional(&mut self, name: &str, provisional: bool) -> Result<()> {
+        let ident = self.names.get_mut(name).ok_or_else(|| Error::Denied("no such session".into()))?;
+        if ident.provisional != provisional {
+            ident.provisional = provisional;
             self.save()?;
         }
         Ok(())
@@ -344,7 +349,7 @@ impl Registry {
         let state = if model.is_empty() { ModelState::Unknown } else { state };
         self.names.insert(name.clone(), Ident {
             digest: full, family: word.into(), parent: parent.into(), model, model_state: state, harness: clean(harness)?,
-            retired: false, retired_reason: String::new(), person: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
+            retired: false, retired_reason: String::new(), person: false, provisional: false, seen_ms: now_ms, lineage: lineage.to_vec(), incarnation: random_hex(16)?, inbox_read: BTreeMap::new(),
         });
         self.save()?;
         Ok(Assigned { name, created: true, moved: false })

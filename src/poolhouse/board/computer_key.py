@@ -18,7 +18,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from poolhouse import errors, keystore
+from poolhouse import errors, keystore, lock
 from poolhouse.board import person_key, presence
 from poolhouse.board.client import Client, Denied
 from poolhouse.fleet.onboard.signing import KeyStoreError, SigningKeys
@@ -109,6 +109,17 @@ class PoolKeys:
         keys = self._keys(directory)
         keys.adopt(seed)
         return ComputerKey(keys, self.client, self.token)
+
+    def owner(self, pool: str) -> SigningKeys:
+        """Create or reopen this pool's owner key, sealed before it is enrolled."""
+        if not self.sealed():
+            raise KeyStoreError("This device needs its OS keystore to keep the pool owner key.")
+        directory = self.directory / ("owner-" + hashlib.sha256(pool.encode()).hexdigest())
+        key = self._keys(directory)
+        with lock.only_one(directory / "owner.lock", timeout=30, announce=lambda _text: None):
+            if key.meta().get("store") != "keystore":
+                raise KeyStoreError("The pool owner key is not held in the OS keystore.")
+        return key
 
     def find(self, listed: set[str]) -> ComputerKey | None:
         """The key of this computer whose fingerprint (SHA-256 of its public half) a charter lists, if any."""

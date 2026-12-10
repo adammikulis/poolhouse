@@ -3,6 +3,7 @@ import argparse
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -14,7 +15,7 @@ from node_kit import node_binary, workspace_node  # noqa: F401
 
 from poolhouse import node_health
 from poolhouse.board import session
-from poolhouse.workspace import codex_hooks as lifecycle, codex_native
+from poolhouse.workspace import codex_hooks as lifecycle
 
 IDS = {name: str(uuid.uuid4()) for name in ("native-root", "native-child", "native-nested", "child", "new-child", "unregistered-child")}
 
@@ -34,6 +35,12 @@ def header(home, identifier, parent, **extra):
     return path
 
 
+@pytest.fixture(autouse=True)
+def native_home_before_node(tmp_path, monkeypatch):
+    """The real scratch node inherits only this test's native metadata home, never the account's."""
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
+
+
 @pytest.fixture
 def node(workspace_node, monkeypatch, tmp_path):  # noqa: F811
     project_owner = workspace_node.member("notification-project-owner")
@@ -46,6 +53,7 @@ def node(workspace_node, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
     native_home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(native_home))
+    header(native_home, IDS["native-root"], IDS["native-root"], source='cli')
     header(native_home, IDS["native-child"], IDS["native-root"])
     header(native_home, IDS["native-nested"], IDS["native-child"])
     header(native_home, IDS["child"], IDS["native-root"])
@@ -75,7 +83,7 @@ def test_root_child_nested_are_separate_authenticated_sessions(node):
                                      {"agent_id": "new-child", "parent_agent_id": "new-child"}])
 def test_missing_ambiguous_or_self_parentage_never_falls_back(node, fields):
     lifecycle.handle(event("SessionStart"), node=node.client)
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, session.Denied)):  # the hook refuses what is missing; the node refuses a child with no record
         lifecycle.handle(event("SubagentStart", **fields), node=node.client)
     assert session.find("codex", IDS["new-child"], client=node.client) == ""
 
@@ -189,26 +197,27 @@ def test_documented_child_event_uses_actual_header_parent(node):
 
 def test_spoofed_parent_field_and_native_header_id_are_refused(node):
     lifecycle.handle(event("SessionStart"), node=node.client)
-    with pytest.raises(ValueError, match="conflicts"):
+    with pytest.raises((ValueError, session.Denied), match="conflicts"):
         lifecycle.handle(event("SubagentStart", agent_id="native-child", parent_agent_id="native-nested"), node=node.client)
+    assert session.find("codex", IDS["native-child"], client=node.client) == "", "a claim the record contradicts registers nothing"
     home = Path(__import__("os").environ["CODEX_HOME"])
     header(home, IDS["native-child"], IDS["native-root"], id=IDS["native-nested"])
-    with pytest.raises(ValueError, match="does not match"):
-        codex_native.parent(event("SubagentStart", agent_id="native-child"))
+    with pytest.raises(session.Denied, match="does not match"):
+        lifecycle.handle(event("SubagentStart", agent_id="native-child"), node=node.client)
 
 
 def test_native_header_symlink_or_other_writable_file_is_refused(node, tmp_path):
     home = Path(__import__("os").environ["CODEX_HOME"])
     path = header(home, IDS["native-child"], IDS["native-root"])
     path.chmod(0o666)
-    with pytest.raises(ValueError, match="owned regular"):
-        codex_native.parent(event("SubagentStart", agent_id="native-child"))
+    with pytest.raises(session.Denied, match="owned, plain"):
+        lifecycle.handle(event("SubagentStart", agent_id="native-child"), node=node.client)
     path.unlink()
     target = tmp_path / "outside-header"
     target.write_text("{}")
     path.symlink_to(target)
-    with pytest.raises(ValueError, match="owned regular"):
-        codex_native.parent(event("SubagentStart", agent_id="native-child"))
+    with pytest.raises(session.Denied, match="owned, plain"):
+        lifecycle.handle(event("SubagentStart", agent_id="native-child"), node=node.client)
 
 
 def test_child_notification_without_agent_id_uses_actual_child(node, monkeypatch):
@@ -384,3 +393,213 @@ def test_notification_in_unknown_git_project_leaves_running_node_projects_and_se
     assert lifecycle.handle(event('SessionStart', cwd=str(root)), node=workspace_node.client) == {}
     assert workspace_node.client.call('project_list') == before_projects
     assert workspace_node.session(probe).agents() == before_agents
+
+
+def test_first_workspace_command_registers_native_root_without_hook_or_settings(node, monkeypatch):
+    native_home = Path(os.environ['CODEX_HOME'])
+    path = header(native_home, IDS['native-root'], IDS['native-root'], source='cli')
+    before = {who.name for who in node.session(node.member('observer')).agents(True)}
+    actor = session.connect(client=node.client)
+    assert actor.whoami().parent == ''
+    assert actor.whoami().harness == 'codex'
+    assert not actor.whoami().provisional
+    assert session.connect(client=node.client).name == actor.name
+    assert {who.name for who in actor.agents(True)} == before | {actor.name}
+    assert not (native_home / 'config.toml').exists()
+    assert path.is_file()
+
+
+@pytest.mark.parametrize('source', [None, {}, {'subagent': {'thread_spawn': {'parent_thread_id': 'other'}}}, 'unknown'])
+def test_first_use_never_promotes_child_or_unknown_native_source(node, source):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source=source)
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(session.Denied, match=r'native.*root|native.*source'):
+        session.connect(client=node.client)
+    assert observer.agents(True) == before
+
+
+@pytest.mark.parametrize('selector', ['agent', 'token', 'other-harness', 'existing-only'])
+def test_conflicting_first_use_selectors_create_no_session(node, monkeypatch, selector):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source='cli')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    options = {}
+    if selector == 'agent':
+        options['agent'] = 'not-this-session'
+    elif selector == 'token':
+        monkeypatch.setenv(session.TOKEN_ENV, 'not-a-token')
+    elif selector == 'other-harness':
+        monkeypatch.setenv('POOLHOUSE_SESSION_ID', 'other-native-session')
+    if selector == 'existing-only':
+        with session.only_existing(), pytest.raises(session.Denied):
+            session.connect(client=node.client)
+    else:
+        with pytest.raises(session.Denied):
+            session.connect(client=node.client, **options)
+    assert observer.agents(True) == before
+
+
+def test_notification_with_known_root_metadata_does_not_register_a_session(node, monkeypatch):
+    from poolhouse.workspace import board_cli
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['native-root'], IDS['native-root'], source='vscode')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    monkeypatch.setattr(board_cli, 'Client', lambda *args, **kwargs: node.client)
+    with pytest.raises(session.Denied):
+        board_cli.connect(argparse.Namespace(token_file='', agent='', board=''), notification=True)
+    assert observer.agents(True) == before
+
+
+@pytest.mark.parametrize('row', [[], 1, {'type': 'session_meta', 'payload': None}, {'type': 'session_meta', 'payload': []}])
+def test_first_use_malformed_header_shapes_are_refused_without_registration(node, row):
+    path = header(Path(os.environ['CODEX_HOME']), IDS['native-root'], IDS['native-root'], source='cli')
+    path.write_text(json.dumps(row) + '\n')
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(session.Denied, match='metadata object'):
+        session.connect(client=node.client)
+    assert observer.agents(True) == before
+
+
+def test_session_start_of_actual_child_never_registers_it_as_root(node, monkeypatch):
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    observer = node.session(node.member('observer'))
+    before = observer.agents(True)
+    with pytest.raises(session.Denied, match='native parent'):
+        lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
+    assert observer.agents(True) == before
+
+
+def test_fresh_native_child_and_nested_child_register_without_hooks_or_parent_token_reads(node, monkeypatch):
+    root = session.connect(client=node.client)
+    loaded = []
+    original = session.credentials.load
+    def own_only(state, board, name):
+        loaded.append(name)
+        assert name != root.name, 'a child must never read its parent token'
+        return original(state, board, name)
+    monkeypatch.setattr(session.credentials, 'load', own_only)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    child = session.connect(client=node.client)
+    assert child.whoami().parent == root.name
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-nested'])
+    nested = session.connect(client=node.client)
+    assert nested.whoami().parent == child.name
+    assert child.name in loaded and nested.name in loaded
+    assert not (Path(os.environ['CODEX_HOME']) / 'config.toml').exists()
+
+
+@pytest.mark.parametrize('status', ['missing', 'retired'])
+def test_native_child_needs_its_live_registered_parent_without_creating_another_root(node, monkeypatch, status):
+    observer = node.session(node.member('observer'))
+    if status == 'retired':
+        root = session.connect(client=node.client)
+        root.retire()
+    before = observer.agents(True)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    with pytest.raises(session.Denied, match='native parent'):
+        session.connect(client=node.client)
+    assert observer.agents(True) == before
+
+
+def test_a_native_root_its_record_and_root_proof_establish_stands_as_a_main_session_and_may_review(node):
+    actor = session.connect(client=node.client)
+    assert not actor.whoami().provisional and actor.whoami().parent == ''
+    sha = 'a' * 40
+    author = node.session(node.member('author-of-the-commit'))  # another session, which the commit is for: the root created nothing on this branch
+    said = actor.call('land_review', branch='review/scratch', sha=sha, verdict='accept')
+    assert (said['sha'], said['verdict']) == (sha, 'accept'), "the root's review is written, not refused for any reason"
+    counted = author.call('land_accepts', branch='review/scratch', sha=sha)['reviews']
+    assert [(r['by'], r['verdict']) for r in counted] == [(actor.name, 'accept')], 'and it counts for a different session as an independent accept'
+    assert not actor.whoami().provisional
+
+
+def test_a_child_with_an_inferred_parent_reviews_and_counts_like_any_other_session(node, monkeypatch):
+    """Provisional says only that its parent was read from a record: a review needs a different session, and this is one."""
+    root = session.connect(client=node.client)
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    child = session.connect(client=node.client)
+    assert child.whoami().parent == root.name and child.whoami().provisional
+    made = child.register(session.Native('', 'codex', IDS['new-child']))
+    grandchild = session.Session(node.client, node.board, made.token, made.name)
+    assert grandchild.whoami().parent == child.name and grandchild.whoami().provisional
+    sha = 'a' * 40
+    for actor in (child, grandchild):
+        assert actor.call('land_review', branch='review/scratch', sha=sha, verdict='accept')['verdict'] == 'accept'
+    counted = root.call('land_accepts', branch='review/scratch', sha=sha)['reviews']
+    assert sorted(r['by'] for r in counted) == sorted([child.name, grandchild.name])
+
+
+def test_only_an_established_authenticated_parent_can_confirm_inferred_child_parentage(node, monkeypatch):
+    native_home = Path(os.environ['CODEX_HOME'])
+    header(native_home, IDS['new-child'], IDS['native-root'], source='cli')
+    trusted = session.register(node.client, node.board, session.Native('', 'codex', IDS['new-child']))
+    parent = session.Session(node.client, node.board, trusted.token, trusted.name)
+    header(native_home, IDS['child'], IDS['new-child'])
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['child'])
+    child = session.connect(client=node.client)
+    assert child.whoami().provisional
+    parent.register(session.Native('', 'codex', IDS['child']))
+    assert not child.whoami().provisional and child.whoami().parent == parent.name
+
+
+def test_optional_session_start_uses_the_same_native_path(node, monkeypatch):
+    lifecycle.handle(event('SessionStart'), node=node.client)
+    root = session.connect(client=node.client)
+    assert not root.whoami().provisional
+    monkeypatch.setenv('CODEX_THREAD_ID', IDS['native-child'])
+    lifecycle.handle(event('SessionStart', 'native-child'), node=node.client)
+    child = session.connect(client=node.client)
+    assert child.whoami().parent == root.name and child.whoami().provisional
+
+
+def turn(model):
+    return json.dumps({'timestamp': 't', 'type': 'turn_context', 'payload': {'model': model}}) + '\n'
+
+
+def test_a_threads_model_is_read_by_the_node_from_its_own_record_and_nothing_is_started_or_written(node, monkeypatch):
+    native_home = Path(os.environ['CODEX_HOME'])
+    path = header(native_home, IDS['native-root'], IDS['native-root'], source='cli')
+    with path.open('a') as stream:
+        stream.write(turn('gpt-6.1-terra'))
+    started = []
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, 'Popen', lambda *args, **kwargs: started.append(args) or real(*args, **kwargs))
+
+    def files():
+        return sorted((p.relative_to(native_home).as_posix(), p.stat().st_size, p.stat().st_mtime_ns) for p in native_home.rglob('*'))
+    actor = session.connect(client=node.client)
+    assert actor.whoami().model == 'gpt-6.1-terra' and actor.whoami().harness == 'codex'
+    with path.open('a') as stream:
+        stream.write(turn('gpt-6.2-switched'))
+    before = files()
+    session.connect(client=node.client)
+    assert actor.whoami().model == 'gpt-6.2-switched', 'a model switched mid-thread is the one recorded'
+    assert files() == before, 'the Codex home is read, never written'
+    assert not started, 'no Codex process is started to ask for a model'
+
+
+def test_the_callers_codex_home_is_authoritative_and_the_nodes_environment_is_not(node, monkeypatch, tmp_path):
+    forged = Path(os.environ['CODEX_HOME'])  # what the node was started with: it holds a valid record of the thread
+    mine = tmp_path / 'mine'
+    (mine / 'sessions').mkdir(parents=True)
+    monkeypatch.setenv('CODEX_HOME', str(mine))
+    with pytest.raises(session.Denied, match='not available'):
+        session.connect(client=node.client)
+    header(mine, IDS['native-root'], IDS['native-root'], source='cli')
+    shutil.rmtree(forged)
+    actor = session.connect(client=node.client)
+    assert actor.whoami().harness == 'codex' and not actor.whoami().provisional
+
+
+def test_a_process_denied_the_node_root_key_cannot_register_a_main_session_and_the_refusal_says_why(node, monkeypatch):
+    def denied(state):
+        raise PermissionError('the sandbox profile denies hook-credentials')
+    monkeypatch.setattr(node_health, '_root_key', denied)
+    with pytest.raises(session.Denied, match=r"denied the node's root credential"):
+        session.connect(client=node.client)
+    assert session.find('codex', IDS['native-root'], client=node.client) == '', 'nothing was registered'

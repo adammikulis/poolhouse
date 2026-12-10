@@ -18,7 +18,7 @@ test_coding_import_boundary.py
 test_coding_routes.py
 test_coding_workspace.py
 test_coding_workspace_resume.py
-test_delegate_record_pinned.py
+test_agent_task_record_pinned.py
 test_harness_rails.py
 test_isolation_bounds.py
 test_isolation_capability.py
@@ -59,6 +59,7 @@ test_sandbox_process_environment.py
 test_sandbox_process_tree.py
 test_sandbox_redteam.py
 test_sandbox_seatbelt.py
+test_schedule_process.py
 test_sentinel_sandbox_owner.py
 test_sentinel_score_wiring.py
 test_sentinel_screens_wired.py
@@ -77,4 +78,4 @@ test_net_browser.py
 test_isolation_test_run.py
 test_isolation_test_nest.py
 test_isolation_test_reads.py
-test_delegate_suite.py
+test_agent_task_suite.py

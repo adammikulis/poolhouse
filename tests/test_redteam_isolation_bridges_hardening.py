@@ -93,8 +93,8 @@ def test_a_picture_or_a_file_named_by_an_address_is_refused_and_never_reaches_th
 
 
 def test_a_picture_sent_as_its_own_bytes_and_a_tool_input_that_holds_a_url_pass(bridge, upstream):
-    parts = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
-             {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
+    parts = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},
+             {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},
              {"type": "tool_use", "id": "t", "name": "WebFetch", "input": {"url": "https://example.test/page"}}]
     body = json.dumps({"model": ALIAS, "messages": [{"role": "user", "content": parts}]}).encode()
     assert status_of(talk(bridge.port, asked("POST", "/v1/messages", bridge.token, body))) == 200 and len(upstream.requests) == 1

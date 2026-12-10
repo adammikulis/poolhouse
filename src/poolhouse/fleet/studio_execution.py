@@ -15,6 +15,7 @@ from poolhouse.studio.contracts import _finite, _parameters
 from poolhouse.studio.model_lineage import bind_model_base
 from poolhouse.studio.store import Conflict, StudioStore, digest
 
+from . import member_watch
 from .managed_compute import process_environment
 from .studio_references import validate_models
 from .studio_transfer import TransferStore
@@ -116,8 +117,9 @@ class DeviceExecutions:
                    "implementation": request["implementation"],
                    "command_digest": digest(command), "python": command["argv"][0], "created_at": time.time()}
             self.store.put("execution", row)
-            self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"],
-                                  confine=self._confine(row, context) if boxed else None)
+            job = self.ui.runner.submit(node["type"], command["argv"], command["cwd"], command.get("env"), job_id=row["job_id"],
+                                        confine=self._confine(row, context) if boxed else None)
+            member_watch.dispatched(getattr(self.ui, "pool", None), source.partition(":")[0], self.ui.runner, job, node)
             row["state"] = "queued"
             self.store.put("execution", row)
             return self._public(row)

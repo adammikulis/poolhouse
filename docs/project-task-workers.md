@@ -30,8 +30,8 @@ the task baseline through the native commit, including deleted files. Its propos
 final clean commit and hashed artifacts for independent review. A final answer alone does not
 award reputation or accept a task.
 
-Coding workers run on a supported coding harness (`pi` or `claude`). The Claude profile caps native
-turns with `--max-turns`; output tokens per response use `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, and
+Coding workers run on a supported coding harness (`pi` or `claude`). The Claude profile passes a count of
+native turns only where the task names one (`rounds`, no default); output tokens per response use `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, and
 effort stays within the saved worker ceiling. These are not a total task token budget. A task accepts model, wall
 time and retry limits; memory, context, total-token and custom step requirements remain unsupported and are
 rejected by its schema. Memory admission and

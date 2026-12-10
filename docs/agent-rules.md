@@ -42,7 +42,7 @@ model/GPU work retains its authoritative broker allocation. Repeated cleanup mus
 
 ### Delegation, accounts and limits
 
-- **Delegate by capability and difficulty.** Select an available model and harness using the work's required
+- **Assign work by capability and difficulty.** Select an available model and harness using the work's required
   capabilities, measured benchmark/task evidence, context needs, latency, resource availability and expected cost.
   The brief names the exact model/runtime and the required outcome. Keep independent review and name exact runtime
   provenance. Read-only lookup, routine implementation and architecture/security diagnosis have different
@@ -125,7 +125,7 @@ gate.
   throughout merges and cleanup; report the resulting commit and final upstream state.
 - **Keep landing short.** Throughput is limited by unmerged work, not typing speed. Branches are cut from
   current development, stay under ten commits, and become a pull request the moment they are ready and verified. A ready
-  pull request never waits for a day, an hour or another task: the agent that spawned its author reviews and merges it.
+  pull request never waits for a day, an hour or another task: a session other than its authors reviews and merges it (by default the agent that spawned its author).
   Land a stack bottom-up, one layer at a time. Past the branch notes (more than 30 commits ahead or 20
   behind development; `scripts/worktrees` `NOTE_AHEAD` = 30; AGENTS.md, "Branch hygiene and landing"), split a branch into
   separately landing batches instead of carrying it. Run `git cherry <dev> <branch>` before porting and
@@ -142,13 +142,10 @@ gate.
 
 ### Landed trees, work trees and nested trees
 
-`scripts/worktrees` shows every tree as *landed* (clean, every commit in the development branch) or *work* (anything
-else), with its unlanded commits, dirty files and age. `scripts/worktrees sweep` removes landed trees untouched for ten
-minutes; a work tree is removed only by `scripts/worktrees close TREE --landed`, `--bundle` or `--abandon 'reason'`
-(docs/worktrees.md). Cleanup applies to documentation, investigations that created a worktree, cancelled tasks and
-subagents too. If work must remain, name the path, branch, pending work and responsible agent in the handoff; do not
-report it as complete. The lead checks cleanup for every branch it requested. Existing nested worktrees get the same preservation checks before removal; an unregistered directory is
-not proof that it is disposable.
+`scripts/worktrees` shows every tree as *landed* or *work*, with its unlanded commits, dirty files and age;
+`scripts/close-work` closes a tree and the tidy removes finished and landed ones (docs/worktrees.md). A work tree is
+removed only by `scripts/worktrees close TREE --bundle` or `--abandon 'reason'`. An unregistered directory is not proof
+that it is disposable.
 
 ## Testing and gates (AGENTS.md, section 5)
 

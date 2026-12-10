@@ -31,7 +31,7 @@ pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
 SRC = str(Path(__file__).resolve().parent.parent / "src")
 MIB = 1024 * 1024
 CONTEXT = 262_144
-"""The window the card model is asked for in: room for a card's session."""
+"""The window the job model is asked for in: room for a card's session."""
 
 DAEMON = """
 import poolhouse.serve.unmanaged as unmanaged
@@ -109,10 +109,10 @@ def root(tmp_path):
 
 
 @pytest.fixture
-def served(device) -> str:
-    """The card model, whose shape the runner is to ask for as it last saw it served."""
-    path = device("cardmodel.gguf")
-    cards_keep.served_shape({"model": path, "context": CONTEXT, "parallel": 1})
+def served(device, monkeypatch) -> str:
+    """The job model as a stand-in file the runner is to ask for, in a window this test's memory holds."""
+    path = device(f"{cards_keep.JOB_SERVE['model']}.gguf")
+    monkeypatch.setattr(cards_keep, "JOB_SERVE", {"model": path, "context": CONTEXT, "parallel": 1, "ahead": 0})
     return path
 
 
@@ -123,7 +123,7 @@ def runner() -> cards_run.Host:
 
     return cards_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
                           session=lambda _release, _root: types.SimpleNamespace(name="cards-runner-1"), tell=lambda _root, _news: [],
-                          model="cardmodel")
+                          model=cards_keep.JOB_MODEL)
 
 
 def ready_hold() -> holding.Hold:
@@ -157,7 +157,7 @@ def test_the_runners_queued_ask_is_its_own_and_is_withdrawn_for_whoever_else_ask
     assert [Path(server["model"]).name for server in broker_wire.status()["servers"]] == ["theirs.gguf"]
 
 
-def test_a_person_who_asks_for_the_card_model_in_the_runners_shape_keeps_it_when_the_runner_gives_back(root, served):
+def test_a_person_who_asks_for_the_job_model_in_the_runners_shape_keeps_it_when_the_runner_gives_back(root, served):
     host = runner()
     assert cards_run.step(root, host)[0] == "serving"
     own = ready_hold()
@@ -179,14 +179,14 @@ def test_a_person_who_asks_for_the_card_model_in_the_runners_shape_keeps_it_when
     assert [each["pid"] for each in server["holders"]] == [their.pid] and listening(theirs.port)
 
 
-def test_a_refused_ask_for_the_card_model_leaves_the_runner_waiting_with_the_reason(root, served):
+def test_a_refused_ask_for_the_job_model_leaves_the_runner_waiting_with_the_reason(root, served):
     class Looked(Exception):
         pass
 
     def looked(_seconds: float, _pid: int = 0) -> None:
         raise Looked
 
-    limits.changed(memory_bytes=256 * MIB)   # the card model no longer fits this device at all
+    limits.changed(memory_bytes=256 * MIB)   # the job model no longer fits this device at all
     host, said = dataclasses.replace(runner(), sleep=looked), []
     with pytest.raises(Looked):   # it comes to rest between looks instead of ending
         cards_run.run(root, host, said.append)

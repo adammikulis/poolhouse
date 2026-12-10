@@ -1,4 +1,4 @@
-"""The deterministic blocks of a delegate, which runs with no sandbox: asked before every tool call and judged from the call alone.
+"""The deterministic blocks of an agent, which runs with no sandbox: asked before every tool call and judged from the call alone.
 
 Refused: the person folder, the session tokens, the authority registry and the guards (`poolhouse.protectedwrites`); a force push and a remote
 deletion; a read of a credential store; a write outside the project, any write to the user's global configuration and a recursive deletion outside
@@ -24,7 +24,7 @@ __all__ = ["Effect", "Ground", "effects", "refusal", "written"]
 
 @dataclass(frozen=True, slots=True)
 class Ground:
-    """The ``root`` a delegate works in, the user's ``home`` and the ``state`` root the blocks protect, and the delegate's own ``scratch`` folder."""
+    """The ``root`` an agent works in, the user's ``home`` and the ``state`` root the blocks protect, and the agent's own ``scratch`` folder."""
 
     root: str
     home: str
@@ -58,7 +58,14 @@ LOOKS = ("-get", "-list", "-show", "-print", "-version", "-help")
 """How the options of `networksetup` and `systemsetup` that only read begin."""
 LEAD = ("mcp__lead__ask", "mcp__lead__note", "mcp__lead__recall", "mcp__lead__remember")
 NOWHERE = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "nul"})
-OUTSIDE = "writes outside the project folder"
+
+
+def outside(ground: Ground) -> str:
+    """What a refusal of a write outside the project says: where the project is and where a write may go."""
+    where = f"{ground.root} or its scratch folder {ground.scratch}" if ground.scratch else ground.root
+    return f"writes outside the project folder: use a path inside {where}, such as a relative path"
+
+
 GLOBAL = "changes the user's global configuration, or installs for the whole computer"
 DELETES = "deletes a folder tree outside the project"
 UNREAD = "names its target through a variable, a substitution or another command, so where it writes cannot be told"
@@ -98,7 +105,7 @@ DEPTH = 3
 
 
 def refusal(name: str, args: Mapping[str, Any], ground: Ground) -> str:
-    """Why the tool call ``name`` with ``args`` is refused, empty when no block applies; a tool a delegate is not given is refused."""
+    """Why the tool call ``name`` with ``args`` is refused, empty when no block applies; a tool an agent is not given is refused."""
     return next((each.why for each in effects(name, args, ground) if each.why), "")
 
 
@@ -120,11 +127,11 @@ def effects(name: str, args: Mapping[str, Any], ground: Ground) -> Iterator[Effe
     environ = {"HOME": ground.home, "POOLHOUSE_HOME": ground.state}
     if name in SHELL:
         line = str(args.get("command") or "")
-        yield Effect(protectedwrites.refusal(line, ground.root, lambda _cwd: "an unattended delegate never publishes", environ))
+        yield Effect(protectedwrites.refusal(line, ground.root, lambda _cwd: "an unattended agent never publishes", environ))
         yield from _line(line, ground, ground.root, 0)
         return
     if name not in READS and name not in WRITES:
-        yield Effect(f"{name} is not one of a delegate's tools")
+        yield Effect(f"{name} is not one of an agent's tools")
         return
     yield Effect(protectedwrites.tool_refusal(name, args, cwd=ground.root, environ=environ))
     if name in READS:
@@ -143,7 +150,7 @@ def effects(name: str, args: Mapping[str, Any], ground: Ground) -> Iterator[Effe
         elif protectedwrites.guarded(place, environ) or protectedwrites.secret(place, environ):
             yield Effect(f"{text} is a guard, a hook setting, the person folder or the authority registry", place)
         else:
-            yield Effect("" if _inside(place, ground) else f"{text} {OUTSIDE}", place)
+            yield Effect("" if _inside(place, ground) else f"{text} {outside(ground)}", place)
 
 
 def _expanded(text: str, ground: Ground) -> str:
@@ -213,7 +220,7 @@ def _program(word: str) -> str:
     return PurePath(word.replace("\\", "/")).name.lower().removesuffix(".exe")
 
 
-def _written(target: str, here: str | None, ground: Ground, why: str = OUTSIDE) -> Effect:
+def _written(target: str, here: str | None, ground: Ground, why: str = "") -> Effect:
     """The write of ``target``, refused when it cannot be told or is outside the project."""
     if target.lower() in NOWHERE:
         return Effect()
@@ -221,7 +228,7 @@ def _written(target: str, here: str | None, ground: Ground, why: str = OUTSIDE) 
     place = _place(fixed or ".", here, ground)
     if place is None:
         return Effect(f"{target} {UNREAD}", target)
-    return Effect("" if _inside(place, ground) else f"{target} {why}", place)
+    return Effect("" if _inside(place, ground) else f"{target} {why or outside(ground)}", place)
 
 
 def _command(words: list[str], ground: Ground, here: str | None, depth: int) -> Iterator[Effect]:

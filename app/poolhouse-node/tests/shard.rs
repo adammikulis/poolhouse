@@ -331,6 +331,8 @@ fn a_shard_runs_under_a_lease_with_a_clean_environment_and_its_result_comes_back
     let done = rig.wait_for(&i, "done");
     assert_eq!(done["result"]["exit"], 0);
     assert_eq!(done["result"]["seen"], "unsetunset", "no agent marker and no PYTHONPATH reached the run");
+    let sender: Value = serde_json::from_slice(&std::fs::read(job_dir(&rig, &i).join("sender.json")).expect("the run is told who sent it")).unwrap();
+    assert_eq!(sender["fingerprint"], rig.a.fp(), "the sender is the certificate it showed: {sender}");
     let leases = rig.b.ok("lease_list", "demo", &rig.b.token, json!({}));
     assert!(leases["leases"].as_array().unwrap().is_empty(), "the lease is given back: {leases}");
     let trail = rig.b.node.lock().unwrap().view("pool").unwrap();
