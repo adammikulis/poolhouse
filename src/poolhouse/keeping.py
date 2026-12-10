@@ -47,15 +47,21 @@ def _env() -> dict[str, str]:
     the process was started without one (`_account_home`), for git reads its global configuration there and finds its helpers: a detached
     runner with no ``HOME`` in its environment reaches an https origin with no helper at all, and what it prints is the card runner's repeated
     `fatal: could not read Username for 'https://github.com': terminal prompts disabled` while a push from the account's own shell, whose
-    environment has its home, goes through with the helper the account configured there."""
-    return {**os.environ, "HOME": _account_home(), "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
+    environment has its home, goes through with the helper the account configured there. A detached process may have lost the account's home
+    and kept everything else it was started with, including another process's `GIT_SSH_COMMAND` standing where the account's own transport
+    would: it is dropped, so a push dials what the account's configuration names, never a program that was not named there."""
+    started = {**os.environ, "HOME": _account_home(), "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
+    started.pop("GIT_SSH_COMMAND", None)   # the account's ssh is what its configuration names (`_transport`), not what a process carried
+    return started
 
 
 def _account_home() -> str:
-    """The account's home as git understands it: ``HOME``, else ``USERPROFILE``, else the home `poolhouse.home` names for this account. A
-    detached process of the host can be started with ``HOME`` empty or gone, which leaves git reading no global configuration — no helper for
-    any address — and the push of a finished card's branch sign in to nobody."""
-    return os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(home.user_home())
+    """The account's home as git understands it: the home `poolhouse.home` names for the account this runs as, else ``HOME``, else
+    ``USERPROFILE``. A detached process of the host can be started with ``HOME`` empty or gone, which leaves git reading no global
+    configuration — no helper for any address — and the push of a finished card's branch sign in to nobody. It is `poolhouse.home` that names
+    the account, so it answers first: what a process was started with never outranks the account the host runs as."""
+    named = str(home.user_home())
+    return named or os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
 
 
 def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:
@@ -74,9 +80,9 @@ def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: fl
 
 
 def _host(where: str) -> str:
-    """The host of an address as its scheme and host only (``user@`` and the path are dropped); empty for a local path, whose push needs no
-    helper for any host. The one key git itself matches (`credential.<scheme>://<host>.helper`). A bare `git@host:path` dials ssh, so it reads as
-    one; and a scheme outside `PROTOCOLS` names no host a push is signed in under, since its transport starts a program the address names."""
+    """The host of an address as its scheme and host only (``user@``, the port and the path are dropped); empty for a local path, whose push
+    needs no helper for any host. The one key git itself matches (`credential.<scheme>://<host>.helper`). A bare `git@host:path` dials ssh, so
+    it reads as one; and a scheme `PROTOCOLS` does not allow starts a program the address names rather than dialling a host."""
     scheme, _, _ = where.partition("://")
     if "//" not in where and "@" in scheme and ":" in scheme:   # scp-style `git@host:path`: the transport is ssh, and the path follows the colon
         return f"ssh://{scheme.rpartition('@')[-1].partition(':')[0]}"
@@ -119,12 +125,22 @@ def _global_config(pattern: str) -> list[str]:
     return found.splitlines() if not code else []
 
 
+def _transport(folder: str, where: str) -> tuple[str, ...]:
+    """The `-c` settings that give a push the ssh it dials with and no way to be asked: the account's `core.sshCommand`, else plain `ssh`,
+    never a program the configuration of the repository being pushed (or of a worktree of it) names, which a run could write. The account's
+    places are read with `--no-local`, so no repository's configuration is among them, and `network` runs git with the account's home
+    (`_account_home`), so a detached process started with none finds them too. A push is asked nothing (`GIT_TERMINAL_PROMPT=0`,
+    `credential.interactive=never`, no `core.askPass`), and no proxy or program an environment carried stands between it and the address."""
+    code, ssh = network(folder, "config", "--global", "--no-local", "--get", "core.sshCommand")
+    settings = ["credential.interactive=never", "core.askPass=", "core.gitProxy=",
+                f"core.sshCommand={ssh if not code and ssh else 'ssh'}"]
+    return tuple(word for setting in settings for word in ("-c", setting)) + _helpers(where)
+
+
 def _trusted(folder: str, where: str) -> tuple[str, ...]:
     """The `-c` settings a push signs in with: the account's own helpers for the address ``where``, read from its global configuration only
-    (never the project's), else none, and a plain `ssh` rather than any program a configuration names."""
-    code, ssh = network(folder, "config", "--global", "--no-local", "--get", "core.sshCommand")
-    settings = ["core.askPass=", "core.gitProxy=", f"core.sshCommand={ssh if not code and ssh else 'ssh'}"]
-    return tuple(word for setting in settings for word in ("-c", setting)) + _helpers(where)
+    (never the project's), else none, and the account's own transport rather than any program a repository's configuration names."""
+    return _transport(folder, where)
 
 
 def origin_of(folder: str) -> str:
