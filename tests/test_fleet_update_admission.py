@@ -128,6 +128,7 @@ def test_daemon_wires_shared_update_admission(tmp_path, monkeypatch, tracked):
     daemon.serving = SimpleNamespace(live=lambda: [])
     daemon.environment = SimpleNamespace()
     daemon.managed_alignment = SimpleNamespace(start=lambda *a: None)
+    daemon.keepers = ()
     monkeypatch.setattr("poolhouse.fleet.managed_alignment.idle", lambda *a: contextlib.nullcontext())
     monkeypatch.setattr(updates, 'checkout_here', lambda: tmp_path)
     captured = {}
