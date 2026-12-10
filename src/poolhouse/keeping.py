@@ -113,33 +113,28 @@ def _account_config(key: str) -> list[str]:
     return found.splitlines() if not code else []
 
 
-def _ssh(where: str) -> str:
-    """Whether a push to the address ``where`` dials ssh, and reads its transport there: a URL of that scheme, or a bare `git@host:path`."""
-    scheme, _, _ = where.partition("://")
-    return where.startswith("ssh://") or ("//" not in where and "@" in scheme and ":" in scheme)
-
-
 def transport_options() -> tuple[str, ...]:
-    """The `-c` settings that give a push the ssh of the account it runs as, as its environment names it (`GIT_SSH_COMMAND`): the runner's own,
-    which a person sets on the machine that runs the card runner, so it belongs to the account as much as its credential helpers do. It is
-    handed to `push`, `holds` and `fetch` by the one who asks them and is put after the account's `core.sshCommand`, so the ssh of the account
-    answers for the transport either way and a push never dials a program the configuration of the repository being pushed names. An empty
-    string is no answer: the account's ssh is what the account's environment does not name either."""
+    """The `-c` settings that give a push over ssh the ssh of the account it runs as, as that account's environment names it
+    (`GIT_SSH_COMMAND`): what a person sets on the machine that runs the card runner, so it belongs to the account as much as its credential
+    helpers do. The one who asks for a push, a fetch or a look at origin hands it over, standing as the caller of `keeping.push` and its
+    friends, and git reads it after every configuration, so the ssh of the account answers for the transport either way and a push never
+    dials a program the configuration of the repository being pushed names. Only for an address that dials ssh, for a program the environment
+    names is run by no other transport; an empty one is no answer."""
     carried = os.environ.get("GIT_SSH_COMMAND") or ""
     return () if not carried.strip() else ("-c", f"core.sshCommand={carried}")
 
 
 def _transport(folder: str, where: str) -> tuple[str, ...]:
-    """The `-c` settings that give a push the ssh it dials with and no way to be asked: the account's `core.sshCommand`, else plain `ssh`,
-    never a program the configuration of the repository being pushed (or of a worktree of it) names, which a run could write. The account's
+    """The `-c` settings that give a push the ssh it dials with and no way to be asked: the account's `core.sshCommand` where the address dials
+    ssh, never a program the configuration of the repository being pushed (or of a worktree of it) names, which a run could write. The account's
     places are read with `--no-local`, so no repository's configuration is among them, and `network` runs git with the account's home
-    (`_account_home`), so a detached process started with none finds them too. A push is asked nothing (`GIT_TERMINAL_PROMPT=0`,
-    `credential.interactive=never`, no `core.askPass`), and no proxy stands between it and the address. Where the account names no ssh of its
-    own in its configuration, a caller that runs as the account hands its own over (`transport_options` in ``options``), which is what makes a
-    push over ssh go through on the machine that names its transport there."""
+    (`_account_home`), so a detached process started with none finds them too. Where the account names no ssh in its configuration, a caller
+    that runs as the account hands over its environment's (`transport_options` in ``options``), and git reads that after these settings, so the
+    transport a push dials is the account's either way. A push is asked nothing (`GIT_TERMINAL_PROMPT=0`, `credential.interactive=never`, no
+    `core.askPass`), and no proxy stands between it and the address."""
     code, ssh = network(folder, "config", "--global", "--no-local", "--get", "core.sshCommand")
     settings = ["credential.interactive=never", "core.askPass=", "core.gitProxy="]
-    if _ssh(where) and (not code and ssh.strip()):   # the account's ssh, only for a transport that reads it
+    if _host(where).startswith("ssh://") and not code and ssh.strip():   # the account's ssh, only for a transport that reads it
         settings.append(f"core.sshCommand={ssh.strip()}")
     return tuple(word for setting in settings for word in ("-c", setting)) + _helpers(where)
 
