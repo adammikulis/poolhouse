@@ -97,7 +97,7 @@ class Fence:
     """The folders of one run: ``root`` holds its copy, its home, its Poolhouse state and its results, and with its temporary folder is all it
     writes of its own. Each run has one, made where no run writes (`isolation.test_run`), so no run writes another's."""
 
-    def __init__(self, root: Path, programs: Path | None = None, reads: Iterable[str] = ()) -> None:
+    def __init__(self, root: Path, programs: Path | None = None, reads: Iterable[str] = (), slots: Path | None = None) -> None:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root = Path(os.path.realpath(root))
         self.programs = programs
@@ -115,7 +115,10 @@ class Fence:
             self.temp = self.root / "tmp"
             self.temp.mkdir(exist_ok=True, mode=0o700)
         """The run's temporary folder."""
-        shared = Path(os.environ.get("DEV_TEST_SLOTS_DIR") or home.user_home() / ".cache" / "dev-test-slots")
+        shared = slots or Path(os.environ.get("DEV_TEST_SLOTS_DIR") or home.user_home() / ".cache" / "dev-test-slots")
+        """``slots`` is the broker's folder of a run that must not share the account's: a received run takes its own."""
+        if slots:
+            slots.mkdir(parents=True, exist_ok=True)
         shared.mkdir(parents=True, exist_ok=True, mode=0o700)   # made here, so that no run makes it, a link among what it could make
         self.slots = Path(os.path.realpath(shared))
         """The shared test broker's folder (`scripts/testslots.py`), whose locks a run takes as every test run of this account does."""

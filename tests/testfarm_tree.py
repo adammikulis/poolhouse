@@ -3,7 +3,7 @@
 The stub is the shipped tree's own `scripts/test`, which is what a real shard runs, so the whole path
 below the node is real: unpack, a scratch checkout, a child process, junit, the result. What it does
 depends on the files it is given: `tests/test_fail.py` fails, `tests/test_hang.py` starts a child and
-sleeps (and writes both pids to a file the test names), anything else passes. It also fails when
+sleeps (and writes both pids to a file in `DEV_TEST_SLOTS_DIR`, or the file the test names), anything else passes. It also fails when
 a variable that marks an agent's shell reached it.
 """
 
@@ -28,7 +28,8 @@ junit = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--junitxml=")
 files = [a for a in sys.argv[2:] if a.startswith("tests/")]
 if "tests/test_hang.py" in files:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
-    with open(PIDS, "w") as out:
+    slots = os.environ.get("DEV_TEST_SLOTS_DIR")   # a fenced run writes only its own folders and this one
+    with open(os.path.join(slots, "pids") if slots else PIDS, "w") as out:
         out.write(f"{os.getpid()} {child.pid}")
     time.sleep(600)
 if tier == "gate":

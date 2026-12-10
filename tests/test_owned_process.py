@@ -157,3 +157,17 @@ def test_simultaneous_cleanup_preserves_an_unrelated_process():
         run.close()
         bystander.terminate()
         bystander.wait()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX process groups')
+def test_the_leader_is_reaped_when_the_group_cannot_be_signalled_or_verified(monkeypatch):
+    """A leader that ended on its own is no zombie afterwards, also when the signal to its group is refused and the group cannot be verified."""
+    run = owned_process.start([sys.executable, '-c', 'pass'], stdout=subprocess.PIPE)
+    while run.poll() is None:
+        time.sleep(.02)
+    monkeypatch.setattr(owned_process.os, 'killpg', lambda *_: (_ for _ in ()).throw(PermissionError('refused')))
+    monkeypatch.setattr(owned_process.darwin_group, 'quiescent', lambda _p: (_ for _ in ()).throw(OSError('the group could not be verified')))
+    with pytest.raises(OSError):
+        run.close()
+    assert run.process.returncode is not None, 'the leader was left unreaped'
+    assert not alive(run.pid) or psutil.Process(run.pid).status() != psutil.STATUS_ZOMBIE
