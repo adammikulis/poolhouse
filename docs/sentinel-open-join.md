@@ -40,7 +40,7 @@ proposal. Words: the board, one kind of pool, join policy `open | secure`.
 | Detectors | `PeerWatch` (bad signature, replay, clock, lockout, oversize, rate, flapping, version or binary mismatch), `ToolMix`, `Abuse`, `RailWatch`, honeytokens, canaries, integrity pins | `rates.py`, `rails.py`, `honey.py`, `canary.py`, `integrity.py` [V] |
 | Policy | modes `observe`, `guarded` (default), `enforce`, `off`; `guarded` acts only on high-confidence signals | `policy.py` [V] |
 | HumanGrant | release, purge and mode changes need a grant minted at a terminal (or a dialog button), 120 s, one action on one subject, refused under any agent marker | `human.py` [V] |
-| Heartbeat and scan threads | `Scanner` is a daemon thread in the Broker daemon and the fleet daemon: every pin and decoy at start, then every `POOLHOUSE_SENTINEL_SCAN` s (300), deep hash every 12th round, canaries after each scan; a sealed `scanner.json` heartbeat says it is alive | `watch.py` [V] |
+| Heartbeat and scan threads | `Scanner` is a daemon thread in the Broker daemon and the fleet daemon: every pin and decoy at start and then every `POOLHOUSE_SENTINEL_SCAN` s (300), each round hashing the pinned files hashed longest ago up to `HASH_BYTES` (4 GiB), canaries after each scan; a sealed `scanner.json` heartbeat says it is alive | `watch.py` [V] |
 | Heads-up | one dialog, never a stack; single-flight lock; fixed sentences | `heads_up.py`, `explain.py` [V] |
 
 ### 1.2 What it protects

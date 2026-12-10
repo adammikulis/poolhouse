@@ -358,9 +358,8 @@ class Sentinel:
             return False
         if cached and self._verified_before(pin):
             return True
-        found = check_file(pin, deep=True)
+        found = self._check_now(pin)
         if found is None:
-            self._remember(pin)
             return True
         if found.event.kind != MISSING:
             self.handle(found)
@@ -371,13 +370,17 @@ class Sentinel:
         unchanged since its last full verification is not hashed again."""
         if self._verified_before(pin):
             return ""
-        found = check_file(pin, deep=True)
-        if found is None:
-            self._remember(pin)
-            return ""
-        if found.event.kind not in ("integrity.content_changed", "integrity.link_retargeted"):
+        found = self._check_now(pin)
+        if found is None or found.event.kind not in ("integrity.content_changed", "integrity.link_retargeted"):
             return ""
         return str(found.event.evidence.get("sha256") or sha256_file(Path(pin.path)))
+
+    def _check_now(self, pin: Pin) -> Finding | None:
+        """Hash ``pin``'s file now, compare it with the pin and note the hash (`_hashed`)."""
+        seen = self._stat_key(pin)
+        found = check_file(pin, deep=True)
+        self._hashed([(pin, seen, found is None)])
+        return found
 
     def _stat_key(self, pin: Pin) -> tuple[str, int, int, int] | None:
         path = Path(pin.path)
@@ -394,36 +397,81 @@ class Sentinel:
                                 entry["sha256"]) == (*key[1:], pin.sha256) \
             and key[1] == pin.bytes
 
-    def _remember(self, pin: Pin) -> None:
-        key = self._stat_key(pin)
-        if key is None:
+    def _hashed(self, checked: list[tuple[Pin, tuple[str, int, int, int] | None, bool]]) -> None:
+        """Note one hash of each pin's file: ``(pin, the stat it had before it was read, whether it was as pinned)``. The hash spends the
+        file's turn (`_hash_turn`) whatever came of it, so no file keeps the oldest one. Only a file found as pinned is vouched for,
+        and by the stat from before the read: a write during or after the hash leaves that stat behind, so the next load hashes
+        again. A file found otherwise loses what vouched for it."""
+        if not checked:
             return
-        files = dict(self._verified.load().payload.get("files", {}))
-        files[key[0]] = {"size": key[1], "mtime_ns": key[2], "inode": key[3],
-                         "sha256": pin.sha256}
-        self._verified.save({"files": files})
+        payload = self._verified.load().payload
+        files, turns = dict(payload.get("files", {})), dict(payload.get("turns", {}))
+        turn = max(turns.values(), default=0) + 1
+        for pin, key, as_pinned in checked:
+            turns[pin.path] = turn
+            if key is None:
+                continue
+            if as_pinned:
+                files[key[0]] = {"size": key[1], "mtime_ns": key[2], "inode": key[3], "sha256": pin.sha256}
+            else:
+                files.pop(key[0], None)
+        self._verified.save({"files": files, "turns": turns})
 
-    def scan(self, *, deep: bool = False) -> list[Finding]:
-        """Check every pin (hashing every file when ``deep``) and the decoys. A pinned file
-        that is gone is logged once and its pin dropped after `GONE_SCANS` scans in a row;
-        nothing is quarantined for it."""
+    def scan(self, *, deep: bool = False, hashing: int = 0) -> list[Finding]:
+        """Check every pin (hashing every file when ``deep``) and the decoys. A file whose size, mtime and inode are not what was pinned
+        is hashed whatever the arguments say; with ``hashing`` bytes, the files hashed longest ago are hashed too, until that many
+        bytes are spent (one file at least), so every file is hashed in turn at a cost the caller bounds. A pinned file that is gone is
+        logged once and its pin dropped after `GONE_SCANS` scans in a row; nothing is quarantined for it. A file that cannot be read
+        stops no other from being checked: its error is raised when the round is done."""
         out: list[Finding] = []
-        for pin in self.manifest.pins().values():
+        pins = self.manifest.pins()
+        turn = set() if deep else self._hash_turn(pins, hashing)
+        checked: list[tuple[Pin, tuple[str, int, int, int] | None, bool]] = []
+        unread: OSError | None = None
+        for pin in pins.values():
             if self.store.state_of(pin.kind, pin.path) == State.QUARANTINED:
                 continue
-            found = check_file(pin, deep=deep)
+            seen = self._stat_key(pin)   # before a byte is read: the only stat this round's hash can speak for
+            hashed = deep or pin.path in turn or (seen is not None and seen[1:] != (pin.bytes, pin.mtime_ns, pin.inode))
+            try:
+                found = check_file(pin, deep=hashed)
+            except OSError as exc:
+                unread = unread or exc
+                checked.append((pin, seen, False))
+                continue
+            if hashed:
+                checked.append((pin, seen, found is None))
             if (pin.kind == "binary" or pin.source in Manifest.SELF_MADE) and (found is None or found.event.kind != MISSING):
                 self._note_binary(pin, found)
             elif found is not None:
                 out.append(found)
-            elif deep:
-                self.manifest.refresh_stat(pin)
+            elif hashed and seen is not None:
+                self.manifest.refresh_stat(pin, seen[1:])
+        self._hashed(checked)
         self._heal([f for f in out if f.event.kind == MISSING])
         out.extend(self.honey.touched())
         self.handle_all([f for f in out if f.event.kind != MISSING])
         self.last_scan = self.clock()
         self.resolve_holds()
+        if unread is not None:
+            raise unread
         return out
+
+    def _hash_turn(self, pins: Mapping[str, Pin], budget: int) -> set[str]:
+        """The paths of the pins whose turn it is to be hashed: those hashed longest ago (a file never hashed first), until their
+        sizes pass ``budget`` bytes, one file at least when the budget is above zero."""
+        if budget <= 0:
+            return set()
+        turns = self._verified.load().payload.get("turns", {})
+        chosen, spent = set(), 0
+        for pin in sorted(pins.values(), key=lambda p: turns.get(p.path, 0)):
+            if self.store.state_of(pin.kind, pin.path) == State.QUARANTINED:
+                continue
+            if chosen and spent + pin.bytes > budget:
+                break
+            chosen.add(pin.path)
+            spent += pin.bytes
+        return chosen
 
     def _note_binary(self, pin: Pin, found: Finding | None) -> None:
         """A changed managed binary is logged once and never held: it is vetted before every run (`poolhouse.serve.binary_trust`), which
@@ -485,16 +533,14 @@ class Sentinel:
             if isinstance(pid, int) and not pid_alive(pid):
                 self.store.clear("server", record.key, "the server process exited")
 
-    def start(self, interval_s: float = 300.0, deep_every: int = 12) -> threading.Thread:
-        """Scan on a timer in a background thread, hashing every file every ``deep_every``
-        rounds. `stop` ends it."""
+    def start(self, interval_s: float = 300.0, hashing: int = 4 << 30) -> threading.Thread:
+        """Scan on a timer in a background thread, hashing the files hashed longest ago, ``hashing`` bytes of them each
+        round (`scan`). `stop` ends it."""
         self._stop.clear()
 
         def loop() -> None:
-            rounds = 0
             while not self._stop.wait(interval_s):
-                rounds += 1
-                self.scan(deep=rounds % deep_every == 0)
+                self.scan(hashing=hashing)
 
         thread = threading.Thread(target=loop, name="sentinel-scan", daemon=True)
         thread.start()

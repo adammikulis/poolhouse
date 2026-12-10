@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from poolhouse.sentinel.core import Sentinel
 
 __all__ = ["BECAUSE", "CANARY_BECAUSE", "CANARY_INTERVAL_S", "DEFAULT_INTERVAL_S", "ENV_CANARY",
-           "ENV_SCAN", "Cadence", "Scanner", "arm_scan", "cadence", "canary_cadence",
+           "ENV_SCAN", "HASH_BYTES", "Cadence", "Scanner", "arm_scan", "cadence", "canary_cadence",
            "ensure_honey", "opt_out", "scanner_state"]
 
 logger = logging.getLogger("poolhouse.sentinel")
@@ -34,7 +34,9 @@ ENV_CANARY = "POOLHOUSE_SENTINEL_CANARY"
 CANARY_BECAUSE = "POOLHOUSE_SENTINEL_CANARY_BECAUSE"
 DEFAULT_INTERVAL_S = 300.0
 CANARY_INTERVAL_S = 3600.0
-DEEP_EVERY = 12
+HASH_BYTES = 4 << 30
+"""Bytes of pinned files each scan hashes, the ones hashed longest ago first (one file at least), so a device with 500 GB of
+models is hashed through in about ten hours at under one percent of a core, and the scan after a start costs what any other does."""
 HEARTBEAT = "scanner.json"
 
 
@@ -111,8 +113,8 @@ class Scanner:
     the sentinel's state so another process can tell the loop is running."""
 
     def __init__(self, sentinel: Sentinel, interval_s: float, *,
-                 deep_every: int = DEEP_EVERY, rounds: Sequence[Callable[[], object]] = ()) -> None:
-        self.sentinel, self.interval_s, self.deep_every = sentinel, interval_s, deep_every
+                 hashing: int = HASH_BYTES, rounds: Sequence[Callable[[], object]] = ()) -> None:
+        self.sentinel, self.interval_s, self.hashing = sentinel, interval_s, hashing
         self.rounds = list(rounds)
         self._file = SealedFile(sentinel.root / HEARTBEAT)
         self._stop = threading.Event()
@@ -120,7 +122,7 @@ class Scanner:
         self._started = 0.0
 
     def start(self) -> Scanner:
-        """Scan now, deeply, then every ``interval_s`` seconds until `stop`."""
+        """Scan now, then every ``interval_s`` seconds until `stop`."""
         if self._thread is not None:
             return self
         self._started = self.sentinel.clock()
@@ -138,15 +140,13 @@ class Scanner:
             self._beat(False)
 
     def _loop(self) -> None:
-        rounds = 0
-        self._once(deep=True)
+        self._once()
         while not self._stop.wait(self.interval_s):
-            rounds += 1
-            self._once(deep=rounds % self.deep_every == 0)
+            self._once()
 
-    def _once(self, *, deep: bool) -> None:
+    def _once(self) -> None:
         try:
-            self.sentinel.scan(deep=deep)
+            self.sentinel.scan(hashing=self.hashing)
             for extra in self.rounds:
                 extra()
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
@@ -157,7 +157,7 @@ class Scanner:
 
     def _beat(self, running: bool) -> None:
         self._file.save({"pid": os.getpid(), "interval_s": self.interval_s,
-                         "deep_every": self.deep_every, "started": self._started,
+                         "hashing": self.hashing, "started": self._started,
                          "process_started": psutil.Process(os.getpid()).create_time(),
                          "beat": self.sentinel.clock(), "running": running})
 

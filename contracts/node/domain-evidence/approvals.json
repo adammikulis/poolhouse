@@ -102,10 +102,6 @@
     {
       "path": "docs/native-plan-windows-linux.md",
       "sha256": "6695a56337b71104c27b00f5db126280dee6e240d85a97813b22a8c2f9db6df0"
-    },
-    {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
     }
   ],
   "sites": [

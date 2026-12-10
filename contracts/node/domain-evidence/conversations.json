@@ -94,10 +94,6 @@
     {
       "path": "contracts/node/domains/models.toml",
       "sha256": "39688adacea0dad8a689e8b45a22cbc7415543ba156815860cea1f0b70424814"
-    },
-    {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
     }
   ],
   "sites": [
