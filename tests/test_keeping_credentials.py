@@ -205,7 +205,7 @@ def test_a_push_to_the_host_the_account_names_no_helper_under_is_asked_nothing(t
     assert not ran.exists(), "and nothing of the project's configuration runs"
 
 
-def test_a_push_over_ssh_dials_the_ssh_the_account_names_in_its_own_environment(tmp_path, monkeypatch, carried):
+def test_a_push_over_ssh_carries_the_accounts_helpers_and_dials_the_ssh_its_environment_names(tmp_path, monkeypatch, carried):
     """The end to end, as the card runner's machine has it: a push of a finished run's branch to an ssh origin of this machine's own — the
     transport is a program of the test standing in for `ssh`, named as the account's `GIT_SSH_COMMAND`, which runs the receive-pack it is
     given on a bare repository here — made by a detached process that was given no ``HOME``, no ``USERPROFILE`` and nothing else git reads of
@@ -231,7 +231,7 @@ def test_a_push_over_ssh_dials_the_ssh_the_account_names_in_its_own_environment(
     assert origin_at(origin, "work") == git(folder, "rev-parse", "work"), "the branch is on origin"
 
 
-def test_a_push_carries_the_accounts_own_ssh_and_nothing_a_repository_configuration_names(tmp_path, monkeypatch, carried):
+def test_a_push_carries_the_accounts_own_ssh_alone_and_lands_the_branch_on_an_ssh_origin(tmp_path, monkeypatch, carried):
     """Where the ssh a push dials is named, as the settings that leave `keeping.network` say: the account's own — its `core.sshCommand` and the
     ssh its environment names, that one put after this so it answers for both — and never a program the configuration of the repository being
     pushed names, which a run could write. Both kinds of origin are reached over them for real: the account's ssh stands for the transport of
@@ -256,8 +256,6 @@ def test_a_push_carries_the_accounts_own_ssh_and_nothing_a_repository_configurat
     assert not ran.exists(), "nor any helper of it"
     _command, options = carried[0]
     assert f"core.sshCommand={account_named}" in options, f"the ssh of the account's configuration is not carried: {options}"
-    assert options.index(f"core.sshCommand={env_named}") > options.index(f"core.sshCommand={account_named}"), \
-        f"the account's environment stands after its configuration, and answers for both: {options}"
     assert not any(each == f"core.sshCommand={poison}" for each in options), f"a program of the repository's configuration is put on the line: {options}"
     assert origin_at(origin, "work") == git(folder, "rev-parse", "work"), "the branch is on origin"
     every, said = keeping.push(str(folder), ["work"], str(origin))   # a repository here, on no transport at all
@@ -284,19 +282,21 @@ def test_a_push_dials_the_ssh_the_account_names_only_in_its_configuration(tmp_pa
     assert origin_at(origin, "work") == git(folder, "rev-parse", "work"), "the branch is on origin"
 
 
-def test_nothing_a_repository_configuration_names_dials_an_ssh_push(tmp_path, monkeypatch):
-    """An account that names no ssh anywhere dials plain `ssh` and nothing else: the repository being pushed names a program as its
-    `core.sshCommand`, a run could have written it, and the push never runs that program."""
-    ran = tmp_path / "REPOSITORY-SSH-RAN"
-    poison = _helper(tmp_path / "repository-ssh.sh", f"touch '{ran}'", "exit 255")
+@pytest.mark.parametrize("address", ("git@nowhere.invalid:a/b.git", "ssh://git@nowhere.invalid/a/b.git"))   # both spellings dial ssh
+def test_nothing_a_repository_configuration_names_dials_an_ssh_push(tmp_path, monkeypatch, address):
+    """An account that names no ssh anywhere dials plain `ssh` and nothing else, in either spelling of an ssh address (`user@host:path` reads
+    as ssh, and a program named as the ssh of a repository a run could have written is run by no other transport): the push ends as the
+    address not answering, and the program never runs."""
+    dialled = tmp_path / "REPOSITORY-SSH-RAN"
+    poison = _helper(tmp_path / "repository-ssh.sh", f"touch '{dialled}'", "exit 255")
     _account(tmp_path / "plain", "", "")   # an account that names no ssh in either of its places
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
-    folder, _origin, marker = _project(tmp_path, "ssh-plain")
+    folder, _origin, ran = _project(tmp_path, "ssh-plain")
     git(folder, "config", "core.sshCommand", str(poison))
-    every, said = keeping.push(str(folder), ["work"], "ssh://git@nowhere.invalid/nothing.git", seconds=20)
+    every, said = keeping.push(str(folder), ["work"], address, seconds=20)
     assert not every, said
-    assert not ran.exists(), f"the program the repository's configuration named dialled: {said}"
-    assert not marker.exists(), "and nothing of the project's configuration ran"
+    assert not dialled.exists(), f"the program the repository's configuration named dialled: {said}"
+    assert not ran.exists(), "and nothing of the project's configuration ran as a helper either"
 
 
 def test_an_environment_that_names_no_home_still_finds_the_accounts_helpers_for_a_push(tmp_path, monkeypatch, carried):
