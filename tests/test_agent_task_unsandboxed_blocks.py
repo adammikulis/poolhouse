@@ -154,6 +154,12 @@ def test_a_write_outside_the_project_is_refused(ground, name, args):
     assert judged(ground, name, **args)
 
 
+@pytest.mark.parametrize("command", ["python3 -m pytest --version > /tmp/pt.txt", "echo x | tee /tmp/pt.txt"])
+def test_the_refusal_of_a_write_outside_the_project_names_the_project_folder_and_says_to_use_a_path_inside_it(ground, command):
+    why = unboxed.refusal("Bash", {"command": command}, ground)
+    assert "writes outside the project folder" in why and ground.root in why and ground.scratch in why and "use a path inside" in why, why
+
+
 @pytest.mark.parametrize(("name", "args"), GLOBAL_CONFIG)
 def test_a_write_to_the_users_global_configuration_is_refused(ground, name, args):
     assert judged(ground, name, **args)

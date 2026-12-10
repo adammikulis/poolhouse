@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from poolhouse import (
@@ -24,7 +25,8 @@ from poolhouse import (
     platform,
 )
 from poolhouse.errors import Denied
-from poolhouse.isolation.environment import SHELL, SHELL_MAX_S
+from poolhouse.isolation.environment import SHELL, SHELL_DEFAULT_S
+from poolhouse.process_work import Silence
 from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["outside", "rerun"]
@@ -96,16 +98,22 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _run(tree: Path, check: str, name: str, log: Path) -> str:
-    """Why ``check`` does not pass in the folder ``tree``, run as the shell of agent ``name`` runs a command."""
+def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
+    """Why ``check`` does not pass in the folder ``tree``, run as the shell of agent ``name`` runs a command and ended only when for ``quiet``
+    seconds it has printed nothing and used no processor time."""
     shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
     with log.open("wb") as out:
         process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_task_passes.shell_environment(name), "PWD": str(tree)},
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
-            status = process.wait(timeout=SHELL_MAX_S)
-        except subprocess.TimeoutExpired:
-            return f"its check did not end within {SHELL_MAX_S:.0f}s on the committed tree"
+            silence, size = Silence(process.pid, quiet), 0
+            while (status := process.poll()) is None:   # as an agent's shell command: no length of time ends it while it prints or works
+                if (now := log.stat().st_size) != size:
+                    size = now
+                    silence.heard()
+                if silence.over():
+                    return f"its check was silent for {silence.limit:.0f}s (it printed nothing and used no processor time) on the committed tree"
+                time.sleep(.1)
         finally:
             _end(process)
     if not status:
@@ -123,7 +131,7 @@ def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> st
             tree = Path(os.path.realpath(held)) / "tree"
             agent_task_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
-                return _run(tree, card.check, name, log)
+                return _run(tree, card.check, name, log, SHELL_DEFAULT_S)
             finally:
                 with contextlib.suppress(OSError, ValueError):
                     agent_task_candidate.git(root, "worktree", "remove", "--force", str(tree))

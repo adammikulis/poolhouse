@@ -43,13 +43,13 @@ lapsed while its card was still ledger-kept is taken again when it is free; if a
 
 ## The model
 
-A card runs where its runner runs, on that device's served card model (`cards_run._serving`, as now). So each member with the model works the
+A card runs where its runner runs, on that device's served job model (`cards_run._serving`, as now). So each member with the model works the
 queue at once, one card at a time on it, and the GPU rule holds: the runner starts nothing while another job holds the device. The Mac's cards, ready
 and none started, are then claimable once: whichever runner claims a card first runs it.
 
 Not designed as working: a runner on one device using another member's server through pool compute (#163). #163 says a delegate or coding session
 cannot use a server on another device (loopback only), and nobody has run it. When it is shown, `_serving` also offers a member's server that
-serves the card model with room and a free slot, and the delegate reaches it through the lease and proxy of #163 (one compute job on that device;
+serves the job model with room and a free slot, and the delegate reaches it through the lease and proxy of #163 (one compute job on that device;
 the lease is the claim of the model, so a stop by the host ends the run). The sandbox and model devices may then differ; the delegate's own tools
 still run where its runner runs.
 

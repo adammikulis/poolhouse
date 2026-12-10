@@ -32,8 +32,9 @@ def accepts(s: Session, sha: str, branch: str = "", worktree: str = "") -> dict[
 def trust(s: Session, device: str, trusted: bool = True) -> dict[str, Any]:
     """Count (or stop counting) the tasks and grants of another device of the pool, by its certificate fingerprint.
 
-    Authority is this device's own until this says otherwise; the node needs a session with no parent that
-    holds the grant `device_trust` and records the change on the board.
+    Authority is this device's own until this says otherwise; only the person's own session changes it (the node refuses any other, at once,
+    and records the change on the board), so ``s`` is the person's session of the board (`landing_cli` makes it), which a process that cannot
+    read the person's secret does not get.
     """
     return dict(s.call("device_trust", device=device, trusted=trusted))
 

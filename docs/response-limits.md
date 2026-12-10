@@ -10,11 +10,11 @@ Chat uses real model deltas through the local/member transport, SDK event stream
 | --- | --- | --- |
 | Direct maintained client output | 16,384 tokens | `Request(n_predict=…)`, or explicit per-call `n_predict`; generation ceiling independent of thinking |
 | Fleet Chat output | Selected server default | Maximum output tokens in Advanced; forwarded unchanged |
-| General SDK agent turns / tool calls | 8 / 64 | `Budget(max_steps=…, max_tool_calls=…)`; execution bounds, not response-token caps |
+| General SDK agent turns / tool calls | No default | `Budget(max_steps=…, max_tool_calls=…)`, named by the caller; execution bounds, not response-token caps |
 | General SDK agent total output tokens | No aggregate cap | Optional `Budget.max_tokens`; assessed between model calls |
 | Repair turns / parallel tools | 2 / 4 | `Budget.max_repairs` / `parallel`; prevents endless rejected-call loops and controls concurrency |
 | General agent tool result shown to model | 4,000 characters | `Budget.max_result_chars`; bounds tool context, not generated answer length |
-| CLI chat / task model turns | 12 / 40 | `--rounds`; shows exhausted-turn status rather than claiming completion |
+| CLI chat / task model turns | No default | `--rounds`, named by the person; shows exhausted-turn status rather than claiming completion |
 | CLI chat tool result shown to model | 6,000 characters | Existing `chat.CUT`; still fixed and should be assessed separately for large artifacts |
 | Context compaction | At 80%, target 50%, keep 6 recent units | `Compaction`; uses selected server context or explicit context-size override |
 | SDK device stream timeout | 600 seconds | Current fixed upstream wait; transport reads available bytes with `read1(4096)`, which does not buffer a whole answer |

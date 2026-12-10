@@ -145,6 +145,8 @@ pub fn approved(call: Call, board: &str, token: &str, actions: &[&str], decide: 
         let carrier = carrier["result"]["token"].as_str().expect("the approving session registers").to_string();
         let done = call("approval_decide", "", &carrier, decide(&made["result"]));
         assert_eq!(done["ok"], true, "approve {chunk:?}: {done}");
+        // The approving session is done: it must not stand as the older main session of this terminal that a later one is the helper of.
+        call("retire", board, &carrier, json!({}));
     }
 }
 

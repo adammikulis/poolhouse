@@ -105,16 +105,6 @@ fn a_verified_note_is_not_replaced_by_a_claimed_one() {
 }
 
 #[test]
-fn recording_a_verification_is_a_grant() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let (_, token) = session(&mut n, "demo", "a");
-    let id = ok(note(&mut n, &token, json!({"verify_cmd": "true"})))["seq"].to_string();
-    assert_eq!(code(&req(&mut n, "note_verify", "demo", &token, json!({"note": id, "exit": 0, "out_sha": SHA}))), "denied");
-    assert_eq!(notes(&mut n, &token, json!({}))[0]["trust"], "agent-claimed");
-}
-
-#[test]
 fn a_link_shares_notes_only_when_it_names_them() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());

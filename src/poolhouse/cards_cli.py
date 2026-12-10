@@ -119,7 +119,8 @@ def _show(root: Path, args: argparse.Namespace) -> int:
     if each.why:
         say(nudge_fence.fenced([nudge_fence.clean(each.why)]))
     say(f"row: {each.row.tier} / {each.row.item}" if each.row else f"row: none begins {each.card.row!r}")
-    say(f"budget: {cards.estimate(root, each.card).said()} (most {cards.CAP:,}; compaction at {cards.COMPACTS_AT:,})")
+    window = cards_keep.window()
+    say(f"budget: {cards.estimate(root, each.card).said()} (most {cards.most(window):,}; the harness compacts at {cards.compacts_at(window):,} of the {window:,} the job model is served in)")
     lead = str(cards_ledger.read(root)["release"].get("lead") or "the lead that releases the runner")
     say(cards.brief(root, each.card, lead, [str(one) for one in each.entry.get("reasons") or []]))
     return 0
@@ -174,7 +175,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
 def _hold(root: Path, args: argparse.Namespace) -> int:
     _leads("holding the card runner")
     why = _reason(args)
-    cards_ledger.edit(root, lambda ledger: ledger.update(hold=why))
+    cards_ledger.hold(root, why, time.time())
     caller.record("cards.hold", project=str(root), why=why)
     say("held: no further card starts and nothing lands; an agent that is running goes on (`poolhouse-agent stop NAME` ends it)")
     cards_run.listing(root)

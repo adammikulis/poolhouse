@@ -205,3 +205,30 @@ def test_submit_with_malformed_live_spec_refuses_before_creation(table, spec):
     with pytest.raises(testjobs.Busy, match=r"fixture-job \(unknown\) already runs a whole tier"):
         jobs.submit(["full"], BOB, root, script, {})
     assert jobs.ids() == before
+
+
+@pytest.fixture
+def beating(table, monkeypatch):
+    """A follower that speaks after half a second of silence."""
+    monkeypatch.setattr(sys.modules[type(table[0]).__module__], "HEARTBEAT_S", 0.5)   # the module of the job table
+
+
+def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, beating, capsys):
+    """An agent's shell ends a command that prints nothing and uses no processor time: the follower of a queued or slow run is to be heard from."""
+    jobs, _script, _root = table
+    job = start(table, ["x", "3", "0"])
+    status = jobs.wait(job, 60, tail=True)
+    shown = capsys.readouterr().out
+    assert status["state"] == "done" and "working" in shown
+    assert f"test: job {job} is still running after " in shown, shown
+
+
+def test_a_wait_that_prints_no_log_says_the_job_is_still_going_too(table, beating, capsys):
+    """`scripts/test wait JOB` is what an agent polls with: its shell ends a command that prints nothing."""
+    jobs, _script, _root = table
+    job = start(table, ["x", "3", "0"])
+    status = jobs.wait(job, 60, beats=True)
+    shown = capsys.readouterr().out
+    assert status["state"] == "done" and "working" not in shown
+    assert f"test: job {job} is still running after " in shown, shown
+    assert jobs.wait(job, 60) and capsys.readouterr().out == "", "a wait that is not asked to speak prints nothing"

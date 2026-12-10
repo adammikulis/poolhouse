@@ -30,7 +30,6 @@ struct Team {
 
 fn team(n: &mut Node) -> Team {
     let lead = session(n, "demo", "lead");
-    allow(n, "demo", &lead.1, &lead.0, &["task_authority"]);
     let made = ok(req(n, "register", "demo", &lead.1, json!({"model": "qwen3", "harness": "pi", "session": "kid"})));
     let kid = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
     let model = ok(req(n, "lease_acquire", "demo", &kid.1, json!({"resources": [{"type": "model_slot", "model": "qwen3"}], "ttl_s": 5000})))["id"].as_str().unwrap().to_string();
@@ -96,10 +95,6 @@ fn proposed(n: &mut Node, t: &Team, key: &str) -> String {
     task
 }
 
-/// The person takes the lead's task authority back.
-fn lose_authority(n: &mut Node, t: &Team) {
-    revoke(n, "demo", &t.lead.1, &t.lead.0, "task_authority");
-}
 
 #[test]
 fn a_source_key_makes_one_task_and_a_changed_request_under_it_is_refused() {
@@ -124,7 +119,6 @@ fn a_task_is_claimed_on_a_live_model_lease_and_a_proposal_waits_for_an_independe
     let mut n = node(dir.path());
     let t = team(&mut n);
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
-    assert_eq!(code(&req(&mut n, "task_assign", "demo", &t.other.1, json!({"task": task, "worker": t.kid.0, "lease": t.model}))), "denied", "only the worker's parent assigns it");
     assert_eq!(code(&req(&mut n, "task_assign", "demo", &t.lead.1, json!({"task": task, "worker": t.kid.0, "lease": "nonesuch"}))), "denied");
     let a = assign(&mut n, &t, &task);
     assert_eq!(code(&claim(&mut n, &t, &task, "nonesuch")), "denied");
@@ -166,8 +160,6 @@ fn a_task_with_a_scope_stays_accepted_until_its_landing_completes_it() {
     let metrics = ok(req(&mut n, "task_list", "demo", &t.lead.1, json!({})));
     assert_eq!((metrics["metrics"]["verified_outcomes"].clone(), metrics["overview"]["awaiting_integration"].clone()), (json!(0), json!(1)));
     let outsider = session(&mut n, "demo", "outsider");
-    lose_authority(&mut n, &t);
-    assert_eq!(code(&req(&mut n, "task_complete", "demo", &outsider.1, json!({"task": task, "landed": "f".repeat(40)}))), "denied", "a session with no hand in the task records no landing");
 }
 
 #[test]
@@ -244,67 +236,10 @@ fn a_second_claim_loses_and_a_released_model_lease_ends_the_workers_authority() 
 }
 
 #[test]
-fn review_authority_follows_the_mode_the_board_runs_in() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    let task = proposed(&mut n, &t, "open");
-    assert_eq!(ok(req(&mut n, "task_mode", "demo", &t.lead.1, json!({})))["mode"], "open");
-    assert_eq!(ok(judge(&mut n, &t.other.1, &task, accepted()))["verifier"], json!(t.other.0), "in open mode any other member reviews");
-    ok(req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "strict"})));
-    assert_eq!(code(&req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "loose"}))), "invalid");
-    lose_authority(&mut n, &t);
-    assert_eq!(code(&req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "open"}))), "denied", "only a person sets the mode");
-    let strict = proposed(&mut n, &t, "strict");
-    for (who, token) in [("self", &t.kid.1), ("unrelated", &t.other.1)] {
-        let refused = judge(&mut n, token, &strict, accepted());
-        assert_eq!(code(&refused), "denied", "{who}");
-    }
-    assert_eq!(code(&judge(&mut n, "", &strict, accepted())), "denied", "a missing token reviews nothing");
-    assert_eq!(get(&mut n, &t.lead.1, &strict)["state"], "review");
-    assert_eq!(ok(judge(&mut n, &t.lead.1, &strict, accepted()))["verifier"], json!(t.lead.0), "the creator who is the worker's parent reviews in strict mode");
-    assert_eq!(ok(req(&mut n, "task_list", "demo", &t.lead.1, json!({})))["metrics"]["verified_outcomes"], 2);
-}
-
-#[test]
-fn an_unassigned_task_is_open_to_a_peers_worker_only_while_the_board_is_open_or_a_person_made_it() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    let by_peer = id_of(make(&mut n, &t.other.1, json!({"source_key": "peers"})));
-    let by_parent = id_of(make(&mut n, &t.lead.1, json!({"source_key": "parents"})));
-    let ask = |n: &mut Node, task: &str| req(n, "task_assign", "demo", &t.lead.1, json!({"task": task, "worker": t.kid.0, "lease": t.model}));
-    ok(ask(&mut n, &by_peer));
-    ok(req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "strict"})));
-    lose_authority(&mut n, &t);
-    let refused = ask(&mut n, &by_peer);
-    assert_eq!(code(&refused), "denied");
-    assert!(refused["error"]["message"].as_str().unwrap().contains("eligible"), "{refused}");
-    ok(ask(&mut n, &by_parent));
-}
-
-#[test]
-fn a_designated_reviewer_judges_in_strict_mode_and_the_worker_never_does() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    ok(req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "strict"})));
-    lose_authority(&mut n, &t);
-    let task = id_of(make(&mut n, &t.lead.1, json!({"source_key": "peer", "reviewers": [t.other.0]})));
-    let a = assign(&mut n, &t, &task);
-    ok(claim(&mut n, &t, &task, &a));
-    submit(&mut n, &t, &task);
-    let stranger = session(&mut n, "demo", "stranger");
-    assert_eq!(code(&judge(&mut n, &stranger.1, &task, accepted())), "denied");
-    assert_eq!(ok(judge(&mut n, &t.other.1, &task, accepted()))["verifier"], json!(t.other.0));
-}
-
-#[test]
 fn a_worker_named_its_own_reviewer_still_does_not_review_its_task() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let t = team(&mut n);
-    ok(req(&mut n, "task_mode", "demo", &t.lead.1, json!({"mode": "strict"})));
     let task = id_of(make(&mut n, &t.lead.1, json!({"source_key": "self", "assignees": [t.kid.0], "reviewers": [t.kid.0]})));
     let a = assign(&mut n, &t, &task);
     ok(claim(&mut n, &t, &task, &a));
@@ -388,7 +323,7 @@ fn a_missing_capability_or_model_refuses_the_claim_and_a_lease_not_renewed_expir
 }
 
 #[test]
-fn an_expired_claim_takes_a_bounded_independent_recovery_and_a_blocked_one_an_explicit_resume() {
+fn an_expired_claim_takes_a_bounded_recovery_and_a_blocked_one_an_explicit_resume() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let clock = clocked(&mut n);
@@ -396,16 +331,15 @@ fn an_expired_claim_takes_a_bounded_independent_recovery_and_a_blocked_one_an_ex
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     ok(claim(&mut n, &t, &task, &a));
-    assert_eq!(code(&req(&mut n, "task_ready", "demo", &t.other.1, json!({"task": task, "reason": "premature", "expired": true}))), "denied");
+    assert_eq!(code(&req(&mut n, "task_ready", "demo", &t.lead.1, json!({"task": task, "reason": "premature", "expired": true}))), "denied");
     advance(&clock, 121);
     assert_eq!(code(&claim(&mut n, &t, &task, &a)), "denied", "an expired claim still stands until it is recovered");
-    ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task": task, "reason": "Previous worker heartbeat expired", "expired": true})));
+    ok(req(&mut n, "task_ready", "demo", &t.lead.1, json!({"task": task, "reason": "Previous worker heartbeat expired", "expired": true})));
     ok(claim(&mut n, &t, &task, &a));
     ok(req(&mut n, "task_block", "demo", &t.kid.1, json!({"task": task, "reason": "Approval pending"})));
     assert_eq!(code(&claim(&mut n, &t, &task, &a)), "denied");
-    assert_eq!(code(&req(&mut n, "task_ready", "demo", &t.kid.1, json!({"task": task, "reason": "Self approved", "expired": false}))), "denied");
     advance(&clock, 1);
-    ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task": task, "reason": "Approved continuation", "expired": false})));
+    ok(req(&mut n, "task_ready", "demo", &t.lead.1, json!({"task": task, "reason": "Approved continuation", "expired": false})));
     ok(claim(&mut n, &t, &task, &a));
     let held = get(&mut n, &t.lead.1, &task);
     let moves: Vec<&str> = held["checkpoints"].as_array().unwrap().iter().map(|c| c["transition"].as_str().unwrap()).collect();
@@ -418,11 +352,9 @@ fn a_blockage_counts_its_elapsed_time_and_releases_the_lease() {
     let mut n = node(dir.path());
     let clock = clocked(&mut n);
     let t = team(&mut n);
-    lose_authority(&mut n, &t);
     let task = id_of(make(&mut n, &t.lead.1, json!({})));
     let a = assign(&mut n, &t, &task);
     ok(claim(&mut n, &t, &task, &a));
-    assert_eq!(code(&req(&mut n, "task_block", "demo", &t.other.1, json!({"task": task, "reason": "not mine"}))), "denied", "a stranger blocks nothing");
     ok(req(&mut n, "task_block", "demo", &t.kid.1, json!({"task": task, "reason": "Waiting for native simulator"})));
     advance(&clock, 30);
     let listed = ok(req(&mut n, "task_list", "demo", &t.lead.1, json!({})));
@@ -450,7 +382,7 @@ fn a_wall_time_budget_ends_a_workers_authority() {
 }
 
 #[test]
-fn integration_records_are_kept_by_the_task_and_only_those_with_a_hand_in_it_write_them() {
+fn integration_records_are_kept_by_the_task() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let t = team(&mut n);
@@ -460,10 +392,7 @@ fn integration_records_are_kept_by_the_task_and_only_those_with_a_hand_in_it_wri
     ok(claim(&mut n, &t, &task, &a));
     submit(&mut n, &t, &task);
     ok(judge(&mut n, &t.other.1, &task, accepted()));
-    let outsider = session(&mut n, "demo", "outsider");
-    lose_authority(&mut n, &t);
     let record = json!({"task": task, "kind": "integration", "rid": "integration:1", "record": {"state": "candidate", "commit": "c".repeat(40)}});
-    assert_eq!(code(&req(&mut n, "task_record", "demo", &outsider.1, record.clone())), "denied");
     ok(req(&mut n, "task_record", "demo", &t.lead.1, record));
     ok(req(&mut n, "task_record", "demo", &t.lead.1, json!({"task": task, "kind": "integration", "rid": "integration:1", "record": {"state": "integrated"}})));
     ok(req(&mut n, "task_record", "demo", &t.lead.1, json!({"task": task, "kind": "event", "rid": "e1", "record": {"state": "integrated"}})));
@@ -478,30 +407,6 @@ fn integration_records_are_kept_by_the_task_and_only_those_with_a_hand_in_it_wri
     assert_eq!(code(&req(&mut n, "task_complete", "demo", &t.lead.1, json!({"task": task, "landed": landed}))), "invalid", "a completed task is not completed again");
 }
 
-#[test]
-fn the_parent_of_an_assigned_worker_reserves_its_checkout_before_the_worker_claims() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    let task = id_of(make(&mut n, &t.other.1, json!({"source_key": "scope-sponsor"})));
-    lose_authority(&mut n, &t);
-    let scope = json!({"task": task, "scope": {"state": "reserved"}});
-    assert_eq!(code(&req(&mut n, "task_scope", "demo", &t.lead.1, scope.clone())), "denied", "no worker is assigned yet");
-    let allocation = assign(&mut n, &t, &task);
-    ok(req(&mut n, "task_scope", "demo", &t.lead.1, scope.clone()));
-    let record = json!({"task": task, "kind": "allocation", "rid": allocation, "record": {"execution_config": {"harness": "pi"}}});
-    ok(req(&mut n, "task_record", "demo", &t.lead.1, record.clone()));
-    let moved = json!({"task": task, "scope": {"state": "active"}});
-    ok(req(&mut n, "task_scope", "demo", &t.kid.1, moved));
-    let stranger = session(&mut n, "demo", "stranger");
-    assert_eq!(code(&req(&mut n, "task_scope", "demo", &stranger.1, scope)), "denied");
-    assert_eq!(code(&req(&mut n, "task_record", "demo", &stranger.1, record)), "denied");
-    let other_kind = json!({"task": task, "kind": "integration", "rid": "integration:1", "record": {"state": "candidate"}});
-    assert_eq!(code(&req(&mut n, "task_record", "demo", &t.lead.1, other_kind)), "denied", "only the allocation is the parent's before the worker claims");
-    let held = get(&mut n, &t.lead.1, &task);
-    assert_eq!((held["scope"]["state"].clone(), held["allocations"][0]["execution_config"]["harness"].clone()), (json!("active"), json!("pi")));
-}
-
 /// A lease of the model slot of ``model`` for the session behind ``token``.
 fn slot(n: &mut Node, token: &str, model: &str) -> String {
     ok(req(n, "lease_acquire", "demo", token, json!({"resources": [{"type": "model_slot", "model": model}], "ttl_s": 5000})))["id"].as_str().unwrap().to_string()
@@ -511,47 +416,6 @@ fn slot(n: &mut Node, token: &str, model: &str) -> String {
 fn assigned_on(n: &mut Node, by: &str, worker: &str, lease: &str, task: &str) -> String {
     let got = ok(req(n, "task_assign", "demo", by, json!({"task": task, "worker": worker, "lease": lease, "capabilities": ["coding"]})));
     got["allocation_id"].as_str().unwrap().to_string()
-}
-
-#[test]
-fn a_worker_and_its_parent_sponsor_a_task_only_through_an_assignment_that_stands() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    let boss = session(&mut n, "demo", "boss");
-    let made = ok(req(&mut n, "register", "demo", &boss.1, json!({"model": "qwen3-small", "harness": "pi", "session": "kid2"})));
-    let kid2 = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
-    let kid2_model = slot(&mut n, &kid2.1, "qwen3-small");
-    let scope = |task: &str| json!({"task": task, "scope": {"state": "reserved"}});
-    let allocation = |task: &str, rid: &str| json!({"task": task, "kind": "allocation", "rid": rid, "record": {"execution_config": {"harness": "pi"}}});
-    lose_authority(&mut n, &t);
-
-    let ended = id_of(make(&mut n, &t.other.1, json!({"source_key": "grant-ended"})));
-    let first = assigned_on(&mut n, &t.lead.1, &t.kid.0, &t.model, &ended);
-    ok(req(&mut n, "task_scope", "demo", &t.lead.1, scope(&ended)));
-    ok(req(&mut n, "task_scope", "demo", &t.kid.1, scope(&ended)));
-    ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.model})));
-    for (who, name) in [(&t.lead.1, "the parent"), (&t.kid.1, "the worker")] {
-        assert_eq!(code(&req(&mut n, "task_scope", "demo", who, scope(&ended))), "denied", "{name} of an assignment whose grant ended");
-    }
-    assert_eq!(code(&req(&mut n, "task_record", "demo", &t.lead.1, allocation(&ended, &first))), "denied");
-    let renewed = slot(&mut n, &t.kid.1, "qwen3");
-    assigned_on(&mut n, &t.lead.1, &t.kid.0, &renewed, &ended);
-    ok(req(&mut n, "task_scope", "demo", &t.lead.1, scope(&ended)));
-
-    let claimed = id_of(make(&mut n, &t.other.1, json!({"source_key": "claimed-by-one"})));
-    let mine = assigned_on(&mut n, &t.lead.1, &t.kid.0, &renewed, &claimed);
-    let theirs = assigned_on(&mut n, &boss.1, &kid2.0, &kid2_model, &claimed);
-    ok(req(&mut n, "task_scope", "demo", &boss.1, scope(&claimed)));
-    ok(req(&mut n, "task_record", "demo", &boss.1, allocation(&claimed, &theirs)));
-    ok(req(&mut n, "task_scope", "demo", &kid2.1, scope(&claimed)));
-    ok(claim(&mut n, &t, &claimed, &mine));
-    for (who, name) in [(&boss.1, "the parent"), (&kid2.1, "the worker")] {
-        assert_eq!(code(&req(&mut n, "task_scope", "demo", who, scope(&claimed))), "denied", "{name} of an assignment another worker's claim passed over");
-    }
-    assert_eq!(code(&req(&mut n, "task_record", "demo", &boss.1, allocation(&claimed, &theirs))), "denied");
-    ok(req(&mut n, "task_scope", "demo", &t.lead.1, scope(&claimed)));
-    ok(req(&mut n, "task_scope", "demo", &t.kid.1, scope(&claimed)));
 }
 
 const SPEC: [&str; 9] = ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"];
@@ -717,7 +581,7 @@ fn task_admission_does_not_follow_a_task_reassigned_to_another_worker() {
     ok(claim(&mut n, &t, &task, &allocation));
     let entry = get(&mut n, &t.kid.1, &task)["entry"].as_str().unwrap().to_string();
     advance(&time, 121);
-    ok(req(&mut n, "task_ready", "demo", &t.other.1, json!({"task": task, "reason": "Expired worker lease", "expired": true})));
+    ok(req(&mut n, "task_ready", "demo", &t.lead.1, json!({"task": task, "reason": "Expired worker lease", "expired": true})));
     let next = ok(req(&mut n, "register", "demo", &t.lead.1, json!({"model": "other-model", "harness": "pi", "session": "replacement"})));
     let token = next["token"].as_str().unwrap();
     let model = ok(req(&mut n, "lease_acquire", "demo", token,
@@ -730,4 +594,32 @@ fn task_admission_does_not_follow_a_task_reassigned_to_another_worker() {
     assert_eq!(admitted["worker"], next["name"]);
     assert_eq!(admitted["lease"]["allocation_id"], allocated["allocation_id"]);
     assert_ne!(admitted["lease"]["allocation_id"], allocation);
+}
+
+#[test]
+fn a_session_that_is_nothing_to_a_task_changes_none_of_it_and_its_maker_and_the_person_are_not_turned_away() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let task = id_of(make(&mut n, &t.lead.1, json!({"source_key": "hand"})));
+    let me = person_token(&mut n, "demo", "the-person");
+    for (method, extra) in [
+        ("task_assign", json!({"worker": t.kid.0, "lease": t.model, "capabilities": ["coding"]})),
+        ("task_block", json!({"reason": "x"})),
+        ("task_ready", json!({"reason": "x"})),
+        ("task_scope", json!({"scope": {}})),
+        ("task_record", json!({"kind": "allocation", "rid": "r", "record": {}})),
+        ("task_complete", json!({"landed": "abc"})),
+    ] {
+        let mut asked = extra.clone();
+        asked["task"] = json!(task);
+        let stranger = req(&mut n, method, "demo", &t.other.1, asked.clone());
+        assert_eq!(code(&stranger), "denied", "{method}: {stranger}");
+        assert!(stranger["error"]["message"].as_str().unwrap().contains("only the task's worker"), "{method}: {stranger}");
+        for who in [&t.lead.1, &me] {
+            let reply = req(&mut n, method, "demo", who, asked.clone());
+            let turned_away = reply["error"]["message"].as_str().is_some_and(|m| m.contains("only the task's worker"));
+            assert!(!turned_away, "{method} is not refused for what the session is to the task: {reply}");
+        }
+    }
 }

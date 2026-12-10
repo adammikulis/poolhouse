@@ -22,12 +22,12 @@ Owner order, 2026-11-28: no new features until these work on the real devices, e
 | Flow, in order | Next | Where |
 |---|---|---|
 | Updates need nothing from a person | Find every step that still needs one | `src/poolhouse/build_update.py` |
-| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*` | `agent_task_review.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_task_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | Close the findings on the open change | #191 |
 | Talk to the local model from the phone | App chat against any pool device's model | `app/` |
-| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that one rule, with a test | `scripts/testwritedeny.py` |
-| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (free the card, host follows the runtime, app answers with a clean log, a local agent round trip, the helper that ends a run's processes; the real proof that an ordinary test run signals no process outside itself stays the live proof of the row above), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
+| An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
+| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 | The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/cards/` |
 
 ## 1. Speed of the local model (paused)
@@ -126,7 +126,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
 | Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
-| `node_key.migrate` passphrase branch | Reported unreachable (the `elif passphrase` arm), not proved. Delete it with its test once confirmed | `src/poolhouse/node_key.py` |
 | `bench` builds a `telemetry.Call` itself | `Call.from_reply(reply, 0.0)` in the backend instead of the client's own record | `src/poolhouse/bench/backends.py` |
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | Three functions over 80 statements in the world and CSV import code (`consistency`, `_buckets`, `imported`) | Split each where it changes subject, behaviour unchanged | `src/poolhouse/world`, `src/poolhouse/ingest` |

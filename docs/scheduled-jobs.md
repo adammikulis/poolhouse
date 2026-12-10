@@ -5,7 +5,7 @@ again (`--every`). It has a start time and a latest start, it outlives the termi
 it came to is kept and told to whoever scheduled it.
 
 ```
-poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours 24] [--dry-run]
+poolhouse schedule add FILE --at "2026-11-28 23:07" --window 2h [--every 24h] [--name N] [--code DIR] [--python PATH] [--max-hours N] [--dry-run]
 poolhouse schedule list
 poolhouse schedule show ID [--json]
 poolhouse schedule cancel ID
@@ -50,7 +50,7 @@ One command a line, read like a bench queue file (`poolhouse.joblines`): `#` com
 | line | runs |
 |---|---|
 | `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`. A bench queue file works unchanged |
-| `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours 4]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse-agent` run: `poolhouse-agent record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
+| `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse-agent` run: `poolhouse-agent record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
 | `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
 | `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 
@@ -69,7 +69,7 @@ them.
 ## The daily checks of the core flows
 
 HANDOFF.md, section 0, asks every core flow for a check that runs by itself each day. The definitions are data the repository ships:
-`src/poolhouse/schedule/daily/core.job` and `card.job` (lines of `check NAME`, and nothing else is accepted there), and
+`src/poolhouse/schedule/daily/core.job`, `card.job` and `compute.job` (lines of `check NAME`, and nothing else is accepted there), and
 `poolhouse.daily_checks.DEFINITIONS` (each check's name, flow and job). The daemon installs each file as a job that repeats every 24
 hours, from now, with a start window of 23 hours, as the device itself: nobody is asked and no session is needed. It looks at every
 start and every 30 seconds, so a job whose shipped file changed with an update comes back with the new checks. Nothing is installed
@@ -91,6 +91,7 @@ the report does): a job planted under a daily job's name changes nothing.
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
 | `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
+| `local-compute-used` | the owner's local compute works on the repository's code (docs/agent-policy.md, section 6) | read from the card runner's ledger (`poolhouse.cards_ledger`: the latest run that ended with an outcome, the hold and the cards), never its log. **ok** when a job ended in the last 24 hours or no card was ready (running, waiting for a lead, waiting on another card); **failed** when cards are ready and no job ended in 24 hours (saying whether the runner runs), when the runner has been held more than 24 hours (a lead's `cards hold`, `docs/cards/hold.txt`, or no lead has released it: dated from when it was written or first seen), or when no card has been written for more than 24 hours ("no jobs written: stock the queue"); **skipped** when no project with a card queue is known here or the job model is not installed. A failure is also sent as a `task` message to each live lead of the project's board (the runner's own channel, `cards_keep.Teller`) |
 
 A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. A stored step of a
 kind, or a check, this Poolhouse does not have fails that step and nothing else. The Scheduled page lists each check's last answer

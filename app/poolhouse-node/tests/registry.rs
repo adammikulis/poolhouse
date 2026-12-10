@@ -132,16 +132,11 @@ fn only_a_session_of_the_project_adds_a_place_to_it() {
     let mut n = node(state.path());
     ok(add(&mut n, "alpha", "folder", &a));
     ok(add(&mut n, "beta", "folder", &b));
-    let (alpha_name, alpha) = session(&mut n, "alpha", "s");
-    let (beta_name, beta) = session(&mut n, "beta", "s");
+    let (_, alpha) = session(&mut n, "alpha", "s");
+    let (_, beta) = session(&mut n, "beta", "s");
     let source = |n: &mut poolhouse_node::node::Node, token: &str| req(n, "source_add", "", token, json!({"id": "alpha", "kind": "onedrive", "path": extra.to_str().unwrap()}));
     assert_eq!(code(&source(&mut n, "")), "denied");
     assert_eq!(code(&source(&mut n, &beta)), "denied");
-    let held = source(&mut n, &alpha);
-    assert_eq!((code(&held), held["error"]["grant"]["action"].clone(), held["error"]["grant"]["resource"].clone()), ("denied".to_string(), json!("source_add"), json!("alpha")), "a place is added by a grant");
-    allow(&mut n, "beta", &beta, &beta_name, &["source_add"]);
-    assert_eq!(code(&source(&mut n, &beta)), "denied", "a grant on beta is not a grant on alpha");
-    allow(&mut n, "alpha", &alpha, &alpha_name, &["source_add"]);
     ok(source(&mut n, &alpha));
     assert_eq!(ok(resolve(&mut n, &extra))["board"], "alpha");
 }
@@ -178,27 +173,13 @@ fn a_folder_that_holds_a_git_repository_of_its_own_is_not_one_place() {
 }
 
 #[test]
-fn a_place_that_is_not_a_git_repository_is_added_by_a_session_that_holds_source_add() {
+fn a_place_that_is_not_a_git_repository_is_added_by_a_session_of_the_project() {
     let (state, work) = (tempdir().unwrap(), tempdir().unwrap());
-    let (docs, repo) = (work.path().join("docs"), work.path().join("shop"));
+    let docs = work.path().join("docs");
     std::fs::create_dir_all(&docs).unwrap();
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    git(&repo, &["commit", "-q", "--allow-empty", "-m", "start"]);
     let mut n = node(state.path());
-    let (name, token) = session(&mut n, "specs", "placer");
-    let held = add_as(&mut n, &token, "specs", "folder", &docs);
-    assert_eq!((code(&held), held["error"]["grant"]["action"].clone(), held["error"]["grant"]["resource"].clone()), ("denied".to_string(), json!("source_add"), json!("specs")), "{held}");
-    assert_eq!(code(&resolve(&mut n, &docs)), "denied", "a refused project is not registered");
-    for kind in ["gdrive", "onedrive"] {
-        assert_eq!(code(&add_as(&mut n, &token, "specs", kind, &docs)), "denied", "{kind} is no git repository either");
-    }
-    let (_, git_token) = session(&mut n, "shop", "placer");
-    ok(add_as(&mut n, &git_token, "shop", "git", &repo));
+    let (_, token) = session(&mut n, "specs", "placer");
 
-    allow(&mut n, "specs", &token, &name, &["source_add"]);
     ok(add_as(&mut n, &token, "specs", "folder", &docs));
     assert_eq!(ok(resolve(&mut n, &docs))["board"], "specs");
-    let log = ok(req(&mut n, "grant_log", "specs", &token, json!({"limit": 20})))["log"].clone();
-    assert!(log.as_array().unwrap().iter().any(|e| e["op"] == "use" && e["action"] == "source_add" && e["target"] == "specs"), "the use is on the board: {log}");
 }

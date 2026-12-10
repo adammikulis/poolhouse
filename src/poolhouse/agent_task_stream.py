@@ -1,7 +1,7 @@
 """What an agent's harness says as it runs, and how it is followed to its end: the events it prints, what its hook was asked, and the program
 every shell command of it runs under.
 
-A run that shows no progress for `NO_PROGRESS_S` while neither the model server, the lead nor a shell command within its timeout has the turn, or
+A run that shows no progress for `NO_PROGRESS_S` while neither the model server, the lead nor a shell command that has not ended has the turn, or
 that its caller says must end, raises; `poolhouse.agent_task_resume` then asks its session where it is. Only processes the run started are ever
 ended: the harness's own tree while it runs, and each shell command's process group.
 """
@@ -27,25 +27,17 @@ from poolhouse import (
     lead_bridge,
 )
 from poolhouse.isolation import prompt_watch
-from poolhouse.isolation.environment import SHELL_DEFAULT_S, SHELL_MAX_S
 from poolhouse.isolation.serving import IDLE_SECONDS
 
-__all__ = ["NO_PROGRESS_S", "Hooks", "Stopped", "Stream", "allowed_seconds", "follow"]
+__all__ = ["NO_PROGRESS_S", "Hooks", "Stopped", "Stream", "follow"]
 
 EDITING = frozenset({"Edit", "Write"})
 """The tools, as the classifier names them, that always change files: a run that called one, or a shell line that writes
 (`agent_task_refusals.writes`), tried to change the project."""
 SHELL_TOOL = "Bash"
 NO_PROGRESS_S = IDLE_SECONDS
-"""Seconds a run may print nothing while neither the model server nor the lead has the turn and no shell command is within its timeout, before it
+"""Seconds a run may print nothing while neither the model server nor the lead has the turn and no shell command is going, before it
 is ended: the project's one request timeout."""
-
-
-def allowed_seconds(asked: object) -> float:
-    """The timeout a shell call runs under, given the milliseconds it asked for: the default, and never past the maximum."""
-    if isinstance(asked, bool) or not isinstance(asked, (int, float)) or not asked > 0:
-        return SHELL_DEFAULT_S
-    return min(asked / 1000, SHELL_MAX_S)
 
 
 class Hooks:
@@ -58,8 +50,8 @@ class Hooks:
         self.loaded, self.tried, self.tool, self.moved, self.answered = False, False, "", moved, answered
         self.calls = 0
         """The tool calls the harness was let make."""
-        self._shells: dict[str, float] = {}
-        """The shell calls that have no result yet, by id: when the time each may take is over."""
+        self._shells: set[str] = set()
+        """The shell calls that have no result yet, by id. A command is ended for silence by the program that runs it, so each has a result."""
         self._lock = threading.Lock()
 
     def heard(self, event: str, payload: Mapping[str, Any], said: Mapping[str, Any]) -> None:
@@ -69,7 +61,7 @@ class Hooks:
         if event != "pre":
             if not payload.get("loaded"):
                 with self._lock:
-                    self._shells.pop(call, None)
+                    self._shells.discard(call)
             return
         name = str(payload.get("tool_name") or "")
         asked = payload.get("tool_input")
@@ -81,13 +73,13 @@ class Hooks:
         self.answered(call, name, asked, denied)
         if name == SHELL_TOOL and not denied:
             with self._lock:
-                self._shells[call] = time.monotonic() + allowed_seconds(asked.get("timeout"))
+                self._shells.add(call)
         self.moved()
 
     def running(self) -> bool:
-        """Whether a shell command is within its timeout now."""
+        """Whether a shell command has not ended."""
         with self._lock:
-            return any(time.monotonic() < over for over in self._shells.values())
+            return bool(self._shells)
 
 
 class Stream:
@@ -198,7 +190,7 @@ def follow(running: inplace.Direct, process: subprocess.Popen[bytes], message: b
     """Hand the harness its task and read what it says until it has ended and its pipe is read out. ``watch`` is what is called after each event of the
     run, whether the lead or a shell command has the turn, and why the run must be ended now (empty while it need not). A harness that has exited
     is read until nothing more arrives, so a child that holds the pipe does not hold the run. A run that must be ended, or that prints nothing for
-    `NO_PROGRESS_S` while neither the model server, the lead nor a shell command within its timeout has the turn, raises."""
+    `NO_PROGRESS_S` while neither the model server, the lead nor a shell command that has not ended has the turn, raises."""
     moved_on, held_by_another, over = watch
 
     def feed() -> None:

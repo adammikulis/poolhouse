@@ -23,6 +23,7 @@ DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("host-runtime", "The installed host follows the selected runtime", "core", False),
     ("app-answers", "The app answers and its log has no traceback", "core", False),
     ("kill-helper", "The helper that ends a run's processes leaves the others alone", "core", False),
+    ("local-compute-used", "The owner's local compute works on the repository's code", "compute", False),
 )
 """Each check: its name, the flow it proves in the words the app shows, the job file that holds it (`daily/NAME.job`) and whether it
 needs the device to itself."""
