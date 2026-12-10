@@ -45,7 +45,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
-    timeout-minutes: 90
+    timeout-minutes: 45   # a Linux shard takes about half an hour with its setup
     env:
       SHARDS: "8"
     steps:
