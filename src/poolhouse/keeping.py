@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from poolhouse import branches
 from poolhouse.workspace import nudge_fence
@@ -42,12 +43,25 @@ REJECTION = re.compile(r"^(?:!|error:|fatal:|remote: (?:error|fatal)|remote: [A-
 
 
 def _env() -> dict[str, str]:
-    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
+    """The environment every git of here runs with: asked nothing, on no transport but the ones allowed. The account's home is put back when
+    the process was started without one (`_account_home`), for git reads its global configuration there and finds its helpers: a detached
+    runner with no ``HOME`` in its environment reaches an https origin with no helper at all, and what it prints is the card runner's repeated
+    `fatal: could not read Username for 'https://github.com': terminal prompts disabled` while a push from the account's own shell, whose
+    environment has its home, goes through with the helper the account configured there."""
+    return {**os.environ, "HOME": _account_home(), "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
+
+
+def _account_home() -> str:
+    """The account's home as git understands it: ``HOME``, else ``USERPROFILE``, else the home the operating system says this account has. A
+    detached process of the host can be started with ``HOME`` empty or gone, which leaves git reading no global configuration — no helper for
+    any address — and the push of a finished card's branch sign in to nobody."""
+    return os.environ.get("HOME") or os.environ.get("USERPROFILE") or os.path.expanduser("~")
 
 
 def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:
-    """``git`` ``words`` in ``folder`` as this account runs git, asked nothing, with no hook of the repository and no program a configuration
-    names for these (``options`` are more `-c` settings), ended after ``seconds``; its exit status and what it printed."""
+    """``git`` ``words`` in ``folder`` as this account runs git — with its home as the account's, whether or not the process was started with
+    one (`_account_home`) — asked nothing, with no hook of the repository and no program a configuration names for these (``options`` are more
+    `-c` settings), ended after ``seconds``; its exit status and what it printed."""
     argv = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *options, "-C", folder, *words]
     try:
         with tempfile.TemporaryFile() as printed:   # a file, not a pipe: a program git started that outlives it (a hung ssh) holds nothing open that is waited for
@@ -59,14 +73,58 @@ def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: fl
         return 1, str(why)
 
 
-def _trusted(folder: str) -> tuple[str, ...]:
-    """The `-c` settings a push signs in with: the account's own helpers, read from its global configuration only (never the project's), else none."""
-    code, helpers = network(folder, "config", "--global", "--get-all", "credential.helper")
-    code_ssh, ssh = network(folder, "config", "--global", "--get", "core.sshCommand")
-    settings = ["core.askPass=", "core.gitProxy=", f"core.sshCommand={ssh if not code_ssh and ssh else 'ssh'}", "credential.helper="]
-    if not code:
-        settings += [f"credential.helper={each}" for each in helpers.splitlines() if each.strip()]
-    return tuple(word for setting in settings for word in ("-c", setting))
+def _host(where: str) -> str:
+    """The host of an address as its scheme and host only (``user@`` and the path are dropped); empty for a local path, whose push needs no
+    helper for any host. The one key git itself matches (`credential.<scheme>://<host>.helper`). A bare `git@host:path` dials ssh, so it reads as
+    one; and a scheme outside `PROTOCOLS` names no host a push is signed in under, since its transport starts a program the address names."""
+    scheme, _, _ = where.partition("://")
+    if "//" not in where and "@" in scheme and ":" in scheme:   # scp-style `git@host:path`: the transport is ssh, and the path follows the colon
+        return f"ssh://{scheme.rpartition('@')[-1].partition(':')[0]}"
+    if "//" not in where:   # a local path, whose push needs no helper for any host
+        return ""
+    found = urlsplit(where)
+    return f"{found.scheme}://{found.hostname}" if found.hostname and found.scheme in PROTOCOLS.split(":") else ""
+
+
+def _helpers(where: str) -> tuple[str, ...]:
+    """The `-c` settings that carry every credential helper the account's own global configuration names, each key reset before its values are
+    put back: the bare `credential.helper`, the one for the host of ``where`` (`credential.<scheme>://<host>.helper`, the key git itself
+    matches) and every other URL- or host-scoped key (`credential.<url>.helper`, which is how `gh auth` and the like set the account's working
+    authentication for one host while leaving the bare key empty). A helper the account does not name is none, and the push is asked nothing
+    (`GIT_TERMINAL_PROMPT=0`)."""
+    keys = {"credential.helper"}
+    if host := _host(where):
+        keys.add(f"credential.{host}.helper")
+    keys.update(each.split(" ", 1)[0] for each in _global_config(r"^credential\..*\.helper$") if each.startswith("credential."))
+    words: list[str] = []
+    for key in sorted(keys):
+        found = _account_config(key)   # the account's own places only: `--global --no-local` reads no repository's configuration
+        words += ["-c", f"{key}="]   # each key is reset first: no helper from anywhere the account did not name survives the push
+        words += [word for each in found for word in ("-c", f"{key}={each}")]   # an empty value is one too: how the account turns one off
+    return tuple(words)
+
+
+def _account_config(key: str) -> list[str]:
+    """Every value the account's global git configuration gives ``key``; empty when it names none. Read with `--no-local`, so the
+    configuration of whatever repository this runs in (the project's, which a run may have written) is never among them."""
+    code, found = network(".", "config", "--global", "--no-local", "--get-all", key)
+    return found.splitlines() if not code else []
+
+
+def _global_config(pattern: str) -> list[str]:
+    """The `key value` lines of the account's global git configuration whose keys match ``pattern``; empty when it holds none or cannot be
+    read. Asked of `git config` with `--no-local`, so the configuration of whatever repository this runs in (the project's, which a run may
+    have written) is never read: the account's own places only."""
+    code, found = network(".", "config", "--global", "--no-local", "--get-regexp", pattern)
+    return found.splitlines() if not code else []
+
+
+def _trusted(folder: str, where: str) -> tuple[str, ...]:
+    """The `-c` settings a push signs in with: the account's own helpers for the address ``where``, read from its global configuration only
+    (never the project's), else none, and a plain `ssh` rather than any program a configuration names."""
+    code, ssh = network(folder, "config", "--global", "--no-local", "--get", "core.sshCommand")
+    settings = ["core.askPass=", "core.gitProxy=", f"core.sshCommand={ssh if not code and ssh else 'ssh'}"]
+    return tuple(word for setting in settings for word in ("-c", setting)) + _helpers(where)
 
 
 def origin_of(folder: str) -> str:
@@ -104,20 +162,23 @@ def _clean(folder: str, where: str) -> Iterator[tuple[str, str]]:
         yield bare, common
 
 
-def holds(folder: str, branch: str, where: str, *, seconds: float | None = None) -> bool:
-    """Whether the origin ``where`` holds the branch ``branch``, asked from a bare repository with no configuration for at most ``seconds``."""
+def holds(folder: str, branch: str, where: str, *, seconds: float | None = None, options: tuple[str, ...] = ()) -> bool:
+    """Whether the origin ``where`` holds the branch ``branch``, asked from a bare repository with no configuration for at most ``seconds``
+    (``options`` are more `-c` settings, for a caller that runs git on the account's places and none of its own)."""
     with _clean(folder, where) as (bare, _common):
-        return bool(bare) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}", options=_trusted(bare), seconds=HOLDS_S if seconds is None else seconds)[0]
+        return bool(bare) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}",
+                                          options=_trusted(bare, where) + options, seconds=HOLDS_S if seconds is None else seconds)[0]
 
 
-def fetch(folder: str, branch: str, where: str) -> tuple[bool, str]:
+def fetch(folder: str, branch: str, where: str, *, options: tuple[str, ...] = ()) -> tuple[bool, str]:
     """Bring the branch ``branch`` from the origin ``where`` into the repository at ``folder`` as a branch of that name it does not hold yet (never
     over one it holds); whether it came, and why not. The objects come as packs copied from the bare repository, so no configuration of the
-    project (an `insteadOf`, a helper) is part of the fetch."""
+    project (an `insteadOf`, a helper) is part of the fetch (``options`` are more `-c` settings, for a caller that runs git on the account's
+    places and none of its own)."""
     with _clean(folder, where) as (bare, common):
         if not bare:
             return False, f"this project has no plain remote {branches.REMOTE} recorded"
-        code, why = network(bare, "fetch", "--quiet", where, f"refs/heads/{branch}:refs/heads/{branch}", options=_trusted(bare))
+        code, why = network(bare, "fetch", "--quiet", where, f"refs/heads/{branch}:refs/heads/{branch}", options=_trusted(bare, where) + options)
         code_sha, sha = network(bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
         if code or code_sha or not sha:
             return False, _reason(why)
@@ -129,10 +190,10 @@ def fetch(folder: str, branch: str, where: str) -> tuple[bool, str]:
         return not code, _reason(why) if code else ""
 
 
-def push(folder: str, names: list[str], where: str, *, seconds: float | None = None) -> tuple[bool, str]:
+def push(folder: str, names: list[str], where: str, *, seconds: float | None = None, options: tuple[str, ...] = ()) -> tuple[bool, str]:
     """Push the branches ``names`` of the repository at ``folder`` to the origin ``where``, each under its own name and never forced: a branch that
     origin holds differently stays as it is there. Whether all were pushed, and what became of each as a sentence; the local branch is the work's
-    one copy until it says pushed."""
+    one copy until it says pushed (``options`` are more `-c` settings, for a caller that runs git on the account's places and none of its own)."""
     said, every = [], True
     with _clean(folder, where) as (bare, _common):
         if not bare:
@@ -145,7 +206,7 @@ def push(folder: str, names: list[str], where: str, *, seconds: float | None = N
                 continue
             network(bare, "update-ref", f"refs/heads/{name}", sha)
             code, why = network(bare, "push", "--quiet", "--receive-pack=git-receive-pack", where, f"refs/heads/{name}:refs/heads/{name}",
-                                options=_trusted(bare), seconds=seconds)
+                                options=_trusted(bare, where) + options, seconds=seconds)
             every = every and not code
             said.append(f"pushed to {branches.REMOTE} as {name}" if not code else
                         f"not pushed to {branches.REMOTE} ({_reason(why)}); it is kept on the local branch {name} and is pushed again at the next look")
