@@ -1,8 +1,10 @@
-//! Whether this device takes test shards, and which interpreter and checkout run them.
+//! Whether this device takes test shards and sends them, and which interpreter and checkout run them.
 //!
-//! `<state>/shards.json` is read at every request, so switching a device off stops the next
-//! upload at once. The file is absent on a device nobody enabled: that is off. Enabling is
-//! `shard_consent` on the local API, which writes an audit entry to the pool board.
+//! Being a member of the pool is the whole rule: a device takes tests from, and sends tests to, every other member that came in through a
+//! person (`Pool::vouched`), with no grant, no approval and no list. `<state>/shards.json` holds the one thing a person may change on a
+//! device: `off`, which stops the next upload and the next send at once. The file is absent on a device nobody changed: that is `on`. A file
+//! that cannot be read, or that is of an older shape, counts as `off`, never as `on`, and the next change replaces it. Changing it is
+//! `shard_consent` on the local API, for any registered session. The Python and checkout that run a shard are the starter's alone (`Places`).
 
 use std::path::Path;
 
@@ -10,33 +12,88 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::fsutil::write_atomic;
+use crate::node::Node;
 use crate::row::is_line;
 
 pub const FILE: &str = "shards.json";
 /// The file inside a checkout the executor is started from; a `repo` that lacks it is refused.
 pub const EXECUTOR: &str = "src/poolhouse/fleet/shard_exec.py";
 
+/// Whether this device takes test shards and sends them.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Takes tests from every vouched member and sends them to every vouched member: the default.
+    #[default]
+    On,
+    /// Takes none and sends none: a person opted this device out.
+    Off,
+}
+
+impl Mode {
+    pub fn parse(text: &str) -> Result<Mode> {
+        match text {
+            "on" => Ok(Mode::On),
+            "off" => Ok(Mode::Off),
+            _ => Err(Error::Invalid("mode is on or off".into())),
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::On => "on",
+            Mode::Off => "off",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Consent {
-    pub enabled: bool,
-    /// The interpreter that runs the executor and the tests: absolute, and Python 3.13.
-    pub python: String,
-    /// This device's own checkout, where the executor code comes from (never from a sender).
-    pub repo: String,
-    /// Fingerprints of the pool members whose tests this device takes. Empty: nobody, whoever is in the pool.
-    pub allowed: Vec<String>,
+    pub mode: Mode,
     /// Who last changed it (`board/name`) and when.
     pub by: String,
     pub at_ms: u64,
 }
 
-/// The saved consent; off when there is none.
+/// The interpreter and checkout the process that started this node named (`--shard-python`, `--shard-repo`): what runs a shard here, and
+/// nothing else does. Neither a peer nor a session of the local API changes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub python: String,
+    pub repo: String,
+}
+
+/// The saved consent; the default (on) when there is none.
 pub fn load(dir: &Path) -> Result<Consent> {
     match std::fs::read(dir.join(FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| Error::Damaged(format!("{FILE} is unreadable: {e}"))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Consent::default()),
         Err(e) => Err(e.into()),
+    }
+}
+
+/// The saved consent, or `off` when the file cannot be read: a device that cannot tell what its person chose takes nothing.
+pub fn load_or_off(dir: &Path) -> Consent {
+    load(dir).unwrap_or_else(|_| Consent { mode: Mode::Off, ..Consent::default() })
+}
+
+impl Places {
+    /// The reason the interpreter and checkout cannot run a shard; Ok when they can be tried.
+    pub fn usable(&self) -> Result<()> {
+        if self.python.is_empty() || self.repo.is_empty() {
+            return Err(Error::Invalid("this device's node was started with no Python 3.13 and checkout for shards: restart it from the checkout whose Python 3.13 should run them".into()));
+        }
+        check_places(&self.python, &self.repo)
+    }
+}
+
+impl Consent {
+    /// Whether this device takes the tests of ``fp`` now, and sends tests to it: this device is not opted out, and both it and ``fp`` are members a
+    /// person vouched for. A device that joined under policy `open` is not, so it takes nobody's tests and sends none, whoever founded the pool it
+    /// joined; and a member that was put out or left is not an active member at all.
+    pub fn reaches(&self, node: &Node, fp: &str) -> bool {
+        self.mode == Mode::On && node.members.vouched(fp) && node.members.vouched(&node.cert.fingerprint())
     }
 }
 
@@ -59,18 +116,6 @@ pub fn check_places(python: &str, repo: &str) -> Result<()> {
         return Err(Error::Invalid(format!("repo {repo} has no {EXECUTOR}: name this device's own checkout")));
     }
     Ok(())
-}
-
-/// Take ``fp`` out of the allowed list (a member put out of the pool, or denied); whether it was there.
-pub fn forget(dir: &Path, fp: &str) -> Result<bool> {
-    let mut saved = load(dir)?;
-    let before = saved.allowed.len();
-    saved.allowed.retain(|a| a != fp);
-    let changed = saved.allowed.len() != before;
-    if changed {
-        save(dir, &saved)?;
-    }
-    Ok(changed)
 }
 
 pub fn save(dir: &Path, consent: &Consent) -> Result<()> {

@@ -8,7 +8,6 @@ use serde_json::{json, Map, Value};
 
 use crate::cert::valid_fingerprint;
 use crate::error::{Error, Result};
-use crate::grants::Scope;
 use crate::identity::Holder;
 use crate::lineage::{Asking, Peer};
 use crate::membership::Policy;
@@ -45,7 +44,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "add_device" => &["passphrase", "ttl_s", "presigned", "ticket", "window"],
         "join_pool" => &["host", "port", "passphrase", "fingerprint", "ticket"],
         "shard_call" => &["device", "op", "args"],
-        "shard_consent" => &["enabled", "python", "repo", "allow", "deny"],
+        "shard_consent" => &["mode"],
         _ => return None,
     })
 }
@@ -118,24 +117,6 @@ fn draft_session(node: &mut Node, token: &str) -> Result<Holder> {
     Ok(holder)
 }
 
-/// The session behind ``token``, if it holds a grant for ``action`` on ``resource``; the use is written to its board. The test-shard
-/// calls alone ask this.
-pub fn authorize(node: &mut Node, token: &str, action: &str, resource: &str) -> Result<Holder> {
-    let holder = session(node, token)?;
-    if !crate::grants::check(node, &holder, action, &Scope::on(resource))? {
-        return Err(crate::grants::refused_for(node, token, action, resource, &format!("this session does not hold the grant for {action}")));
-    }
-    Ok(holder)
-}
-
-/// `authorize` for a request the process ``peer`` made, outside the dispatch of the API (the methods that run without the node lock held).
-pub fn authorize_from(node: &mut Node, token: &str, peer: &Peer, action: &str, resource: &str) -> Result<Holder> {
-    node.asking = Asking::of(token, peer);
-    let held = authorize(node, token, action, resource);
-    node.asking = Asking::default();
-    held
-}
-
 fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
     match p.get(key) {
         Some(Value::String(s)) => Ok(s),
@@ -157,7 +138,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
         }
         "member_remove" => {
             let fingerprint = text(p, "fingerprint")?;
-            let who = person_only(node, token, method, "it ends another device's place in the pool")?;
+            person_only(node, token, method, "it ends another device's place in the pool")?;
             if !valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("a device is named by its fingerprint, 64 hex digits".into()));
             }
@@ -165,9 +146,6 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
                 return Err(Error::Denied("a device does not revoke itself; leave by removing its state".into()));
             }
             let device = node.remove_device(fingerprint)?;
-            if crate::shard::consent::forget(&node.dir, fingerprint)? {
-                node.record_event("shard_allow", fingerprint, &format!("removed: put out of the pool by {}/{}", who.board, who.name))?;
-            }
             Ok(json!({"fingerprint": device.fingerprint, "status": device.status}))
         }
         "board_share" => crate::sharing::call(node, token, p),

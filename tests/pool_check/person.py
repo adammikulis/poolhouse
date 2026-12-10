@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from pool_check.device import BOARD, Device
+from pool_check.device import Device
 
 from poolhouse.board import grants
 from poolhouse.fleet.onboard.manifest import Signer
@@ -28,9 +28,6 @@ ABOUT = "the pool check's person"
 LASTS_MS = 6 * 3_600_000
 POOL_ACTIONS = ("add_device", "join_pool", "board_share", "member_remove", "sync_now", "pool_create")
 """What the rig's pool session does on each device: the pool calls every step makes."""
-SESSION_ACTIONS = ("shard_call", "shard_consent")
-"""What the rig's session of the demo board does: send tests to another device, and (as the receiver) name who may."""
-
 
 class NoLineage(RuntimeError):
     """The node cannot read which process asks (Windows, docs/node.md "Identity"), so a signature cannot name the terminal it was made in."""
@@ -132,9 +129,6 @@ class RigPerson:
         self.enrol(pool)
         for action in POOL_ACTIONS:
             self.allow(pool, action)
-        demo = Holder(device, BOARD, device.token, device.session)
-        for action in SESSION_ACTIONS:
-            self.allow(demo, action)
 
     def signed(self, drafted: dict) -> dict:
         """The act of a `pool_draft` reply with the admin key's signature over the bytes the node gave."""

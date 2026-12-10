@@ -121,33 +121,23 @@ Found by reading `docs/workspace.md`, `poolhouse.jobs` and the node's ops:
   (docs/local-agent.md). Nothing starts one on another device from here.
 - **`poolhouse-jobs`** runs long commands on the device you are on only.
 
-Running tests on another device is `scripts/test TIER --on DEVICE` (docs/test-farm.md). A device takes tests once the person
-turns it on at the device that runs the tests, below.
+Running tests on another device is `scripts/test TIER --on DEVICE` (docs/test-farm.md). A device in a secure pool takes tests from,
+and sends them to, the members a person vouched for, with nothing to turn on.
 
 ## Letting the Mac run tests on this device
 
-Only on the owner's order (for example "let the Mac test on this device"), because it lets any member of the pool
-run a checkout's tests here as this user. The Windows and WSL sides are separate pool devices: each needs its own
-node (this document's steps) and its own switch, in its own checkout.
+A device that founded the pool or joined with a code takes tests from other invited members. On Windows and WSL those tests run as the device user without a filesystem sandbox, and can access that user's files and credentials. The Windows and WSL sides are separate pool devices, each with its own node and checkout.
 
 1. Have Python 3.13 on this device (`python --version`; Windows: `py -3.13 --version`; WSL and Linux: `python3.13
    --version`). If it is missing, install it (Windows: `winget install Python.Python.3.13`; WSL: the distribution's
-   package or pyenv) and give it the test dependencies the way this device already installs Poolhouse (`AGENTS.md`).
-2. Turn the experimental feature on (`poolhouse features enable remote-tests`), then turn it on from the repository
-   root, with that Python and `PYTHONPATH=src`:
-   `python -m poolhouse.testfarm.consent on --from MAC_NAME` (Windows: `py -3.13 -m poolhouse.testfarm.consent on --from MAC_NAME`, with
-   `$env:PYTHONPATH="src"`). It prints `test shards: on (python ..., checkout ...)`. If it says Python 3.13 is
-   needed, run it with the 3.13 interpreter, or pass `--python PATH`; if it says the repo has no `shard_exec.py`,
-   this checkout is older than the feature: update it, restart the node (`python -m poolhouse.node_launch swap`) and
-   run it again. The node must be the new build, since it carries the shard ops.
-   `MAC_NAME` is the Mac's name in `poolhouse test-devices` (or its fingerprint). This device takes tests only from
-   the devices it names; to add or remove one later: `python -m poolhouse.testfarm.consent allow NAME` or `deny NAME`.
-   Never allow a device you did not mean to: it can run code here as this user. Joining the pool is not enough.
-3. Ask the Mac's agent to run `poolhouse test-devices` and then `scripts/test all tests/test_x.py --on THIS_DEVICE`;
-   the result comes back to the Mac's session, and a `test-result` message is on the board.
-4. To stop: `python -m poolhouse.testfarm.consent off`. It takes effect on the next upload; a run already going
-   finishes or is cancelled from the Mac. Everything on and off is in the pool board's audit entries.
+   package or pyenv) and give it the test dependencies the way this device already installs Poolhouse (`AGENTS.md`). The node runs shards
+   on the interpreter that started it, and on this checkout.
+2. Send from here: `poolhouse test-devices`, then `scripts/test all tests/test_x.py --on MAC`; the result comes back to this session, and a
+   `test-result` message is on the board. No grant is needed.
+3. To opt this device out of sending and taking: `python -m poolhouse.testfarm.consent off`; `on` takes it back. The Python 3.13 that runs a
+   shard is the one that started the node. It takes effect on the next upload; a run going is ended when the sender is no
+   longer taken. Everything is in the pool board's audit entries.
 
-Failures say what to do: `Python 3.13 is missing` (install it and run step 2), `test shards are off on this
-device` (step 2), `this device's CPU slots are in use` (wait), `no other active device ... is called` (the name
-in `poolhouse test-devices`).
+Failures say what to do: `Python 3.13 is missing` (install it and start the node with it), `test shards are off on this
+device` (`consent on`), `this device's CPU slots are in use`
+(wait), `no other active device ... is called` (the name in `poolhouse test-devices`).

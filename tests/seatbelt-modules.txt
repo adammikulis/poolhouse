@@ -79,3 +79,8 @@ test_isolation_test_run.py
 test_isolation_test_nest.py
 test_isolation_test_reads.py
 test_agent_task_suite.py
+test_testfarm.py
+test_testfarm_nodes.py
+test_testfarm_fence.py
+test_redteam_test_shards.py
+test_member_watch.py

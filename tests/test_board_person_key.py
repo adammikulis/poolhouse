@@ -9,12 +9,10 @@ from __future__ import annotations
 import json
 
 import pytest
-from node_kit import PASSPHRASE, NoKeystore, enrol_as_phone_key, enrol_first
+from node_kit import PASSPHRASE, NoKeystore
 
 from poolhouse import caller, keystore
-from poolhouse.board import grants, person, person_key
-from poolhouse.board.client import Denied
-from poolhouse.fleet.onboard.manifest import Signer
+from poolhouse.board import grants, person_key
 from poolhouse.fleet.onboard.signing import UNLOCK_ENV, KeyStoreError
 
 pytest_plugins = ["node_kit"]
@@ -128,74 +126,6 @@ def test_an_agent_is_refused_at_once_before_a_key_is_made_and_the_refusal_is_aud
     assert not person_key.kept(tmp_path / "node"), "refused before any key was made or opened"
     rows = [r for r in caller.audit_rows() if r["event"] == "grant.refused"]
     assert [(r["action"], "agent CLAUDECODE" in r["who"]) for r in rows] == [(action, True)] and rows[0]["why"] == person_key.AGENT_REFUSED[action]
-
-
-def test_a_process_with_no_agent_marker_has_the_same_grants_signed_at_once_and_a_node_takes_them(workspace_node):
-    team = workspace_node
-    lead, plain = team.member("lead"), team.member("plain")
-    team.keep_person_key(lead)
-    with pytest.raises(Denied) as refused:
-        team.client.call("shard_consent", "", plain.token, enabled=False)
-    for action in sorted(person_key.AGENT_REFUSED):
-        token = person_key.provider(team.state)(plain.token, {**refused.value.grant, "action": action})
-        assert token == plain.token, f"{action} is signed at once for a process with no agent marker"
-        assert any(g.action == action and g.status == "live" and g.uses == 1 and g.until_ms - g.at_ms == person_key.LASTS_MS
-                   for g in grants.listing(team.session(plain)).grants), "good for one use and two minutes, for the session that was refused"
-    issued = [r for r in caller.audit_rows() if r["event"] == "grant.issued"]
-    assert [r["action"] for r in issued] == sorted(person_key.AGENT_REFUSED) and all(r["who"].startswith("user ") for r in issued)
-
-
-def test_the_grant_an_agent_may_have_is_signed_for_it_at_once_and_a_node_spends_it_once(workspace_node, monkeypatch):
-    team = workspace_node
-    lead, plain = team.member("lead"), team.member("plain")
-    team.keep_person_key(lead)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    team.client.person = person_key.provider(team.state)
-    team.client.call("shard_consent", "", plain.token, enabled=False)  # allowed by policy, signed, spent: the node then does the call itself
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
-    team.client.person = None
-    with pytest.raises(Denied) as again:
-        team.client.call("shard_consent", "", plain.token, enabled=False)
-    assert again.value.grant["action"] == "shard_consent", "the one use is spent: a second call is refused again, naming the grant"
-    assert [r["who"] for r in caller.audit_rows() if r["event"] == "grant.issued" and r["action"] == "shard_consent"] == [caller.who()]
-    assert "agent CLAUDECODE" in caller.who()
-
-
-def test_the_key_a_node_does_not_hold_yet_is_made_and_enrolled_by_the_first_grant_a_command_needs(workspace_node):
-    team = workspace_node
-    plain = team.member("plain")
-    assert grants.listing(team.session(plain)).persons == [] and not person_key.kept(team.state)
-    team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
-    team.client.call("shard_consent", "", plain.token, enabled=False)  # refused for want of a grant, the key made and enrolled, the grant signed and spent: the node then does the call
-    held = grants.listing(team.session(plain))
-    assert person_key.kept(team.state) and held.persons == [grants.fingerprint(person_key.keys(team.state).public)], "the device's own key is the node's first key"
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
-
-
-def test_a_phone_key_enrolled_first_leaves_the_devices_own_key_to_be_enrolled_by_the_first_grant_a_command_needs(workspace_node):
-    team = workspace_node
-    plain = team.member("plain")
-    phone = Signer.generate()
-    enrol_as_phone_key(team, phone)
-    assert grants.listing(team.session(plain)).persons == [grants.fingerprint(phone.public)] and not person_key.kept(team.state)
-    team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
-    team.client.call("shard_consent", "", plain.token, enabled=False)  # no phone tap: the key was made and enrolled beside the phone's, the grant signed and spent
-    mine = grants.fingerprint(person_key.keys(team.state).public)
-    assert sorted(grants.listing(team.session(plain)).persons) == sorted([grants.fingerprint(phone.public), mine])
-    assert [e["op"] for e in grants.log(team.session(plain)) if e["action"] == "shard_consent"] == ["use", "issue"]
-
-
-def test_a_node_that_holds_another_key_is_given_no_second_first_key_by_a_command_and_the_refusal_says_so(workspace_node):
-    team = workspace_node
-    plain = team.member("plain")
-    enrol_first(team.client, plain.token, Signer.generate())
-    with pytest.raises(Denied, match="another key"):
-        person_key.enrolled(team.client, team.session(plain))
-    team.client.person = person_key.provider(team.state, acting=person.acting(team.state))
-    with pytest.raises(Denied) as refused:
-        team.client.call("shard_consent", "", plain.token, enabled=False)
-    assert refused.value.grant["action"] == "shard_consent", "nothing was signed: the node's refusal stands and names the grant"
-    assert grants.log(team.session(plain)) == []
 
 
 def test_a_command_signs_with_no_terminal_for_a_process_with_no_marker_and_is_refused_to_an_agent_with_the_reason(workspace_node):
