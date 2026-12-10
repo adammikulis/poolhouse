@@ -56,28 +56,37 @@ def forwarding(policy: Policy) -> list[str]:
     return [_interpreter()[0], "-I", "-S", FORWARDER, SOCKETS, ",".join(map(str, policy.net.ports)), "--"]
 
 
-def _protected(policy: Policy) -> list[str]:
-    """The binds that freeze the policy's protected paths, which come after the binds of the trees that hold them. A path directly
-    under a writable tree is bound read-only over itself (a name that does not exist over the null device, which makes an empty
-    read-only placeholder in the tree, so the name cannot be created); a path to hide is covered by an empty read-only tree or by the
-    null device. Nothing below such a path can be written, created, renamed or removed, and the path cannot be renamed. A path
-    deeper in a writable tree is refused: the directories above it could be renamed and the name made again beside the frozen one."""
+def _protected(policy: Policy) -> tuple[list[str], list[str]]:
+    """The binds that hold the policy's protected paths, which come after the binds of the trees that hold them, in two parts. A path
+    in a writable tree is bound read-only over itself (a name that does not exist over the null device, which makes an empty read-only
+    placeholder in the tree, so the name cannot be created); a path to hide is covered by an empty read-only tree or by the null
+    device. Nothing below such a path can be written, created, renamed or removed. The first part binds every directory between the
+    writable tree and a deeper protected path over itself, shallowest first: it stays writable, and as a mount point it cannot be
+    renamed or removed, so the protected name cannot be made again beside the frozen one. Below a name that does not exist, that name
+    is the one held."""
     writable = (*policy.write, *([policy.cache] if policy.cache else []))
-    hidden, out = set(policy.deny_read), []
+    hidden, above, frozen = set(policy.deny_read), set(), {}
     for path in dict.fromkeys((*policy.deny_read, *policy.deny_write)):
-        holder = next((root for root in writable if path == root or path.startswith(root + "/")), None)
-        if holder and path != holder and str(Path(path).parent) != holder:
-            raise PolicyError(f"protected path {path}: bubblewrap holds a protected path only directly under a writable tree; the "
-                              f"directories above a deeper one could be renamed and the name made again; command was not run")
-        if holder is None and not (path in hidden and os.path.lexists(path)):
+        holders = [root for root in writable if path == root or path.startswith(root + "/")]
+        if not holders and not (path in hidden and os.path.lexists(path)):
             continue  # not writable here, and nothing of it to hide
+        if holders:
+            top = Path(min(holders, key=len))
+            parts = Path(path).relative_to(top).parts
+            for depth in range(1, len(parts)):
+                step = str(top.joinpath(*parts[:depth]))
+                if not os.path.lexists(step):
+                    path = step
+                    break
+                above.add(step)
         if not os.path.lexists(path):
-            out += ["--ro-bind", os.devnull, path]
+            frozen[path] = ["--ro-bind", os.devnull, path]
         elif path in hidden and Path(path).is_dir():
-            out += ["--tmpfs", path, "--remount-ro", path]
+            frozen[path] = ["--tmpfs", path, "--remount-ro", path]
         else:
-            out += ["--ro-bind", os.devnull if path in hidden else path, path]
-    return out
+            frozen[path] = ["--ro-bind", os.devnull if path in hidden else path, path]
+    mounted = [word for step in sorted(above) for word in ("--bind", step, step)]
+    return mounted, [word for words in frozen.values() for word in words]
 
 
 def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
@@ -109,11 +118,13 @@ def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
         out += ["--ro-bind", relay, SOCKETS, "--ro-bind", str(Path(netforward.__file__).resolve()), FORWARDER]
     for path in policy.write:
         out += ["--bind", path, path]
-    for source, target, writable in policy.binds:
-        out += ["--bind" if writable else "--ro-bind", source, target]
     if policy.cache:
         out += ["--bind", policy.cache, policy.cache]
-    out += _protected(policy)
+    mounted, frozen = _protected(policy)
+    out += mounted
+    for source, target, writable in policy.binds:
+        out += ["--bind" if writable else "--ro-bind", source, target]
+    out += frozen
     if policy.gpu:
         for path in ("/dev/dxg", "/dev/nvidiactl", "/dev/nvidia0", "/dev/nvidia-uvm",
                      "/dev/nvidia-uvm-tools", "/dev/dri"):
