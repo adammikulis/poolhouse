@@ -450,8 +450,10 @@ pub fn build(chain: &Chain, acts: &BTreeMap<String, Act>, (seen, ready): (&Seen,
         let admits = || ok.iter().filter(|c| c.fingerprint == fp);
         let Some(c) = admits().max_by_key(|c| (c.at_ms, c.id.clone())) else { continue };
         // `by` is `open` only where nobody vouched for the certificate (`sharing`): one standing admit that no member signed for a device on
-        // its segment vouches for it, whatever is signed later
-        let vouched = admits().filter(|c| c.admit.via != "segment").max_by_key(|c| (c.at_ms, c.id.clone()));
+        // its segment vouches for it, whatever is signed later; but only an admit since the device's last leave counts, so a device that left and
+        // came back through `open` is not vouched for by the admit of its first stay
+        let last_leave = list.iter().filter(|(_, left)| *left).map(|(at, _)| *at).max();
+        let vouched = admits().filter(|c| c.admit.via != "segment" && last_leave.is_none_or(|left| c.at_ms > left)).max_by_key(|c| (c.at_ms, c.id.clone()));
         let came = vouched.map_or_else(|| "open".into(), |v| v.admit.how.clone());
         let status = if gone.contains(&fp) { Status::Revoked } else if left { Status::Left } else { Status::Active };
         out.signed_by.insert(fp.clone(), by.get(&c.id).cloned().unwrap_or_default());
