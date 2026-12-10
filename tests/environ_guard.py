@@ -12,18 +12,31 @@ from __future__ import annotations
 import os
 
 import pytest
+from machine_guard import own
 
+from poolhouse import strays
 from poolhouse.node_supervise import PARENT_ENV
+
+
+def only_this_runs(stop):
+    """``strays.stop`` bounded to this run's processes (`machine_guard.own`). Code under test reads every process of the computer, as
+    ``runtime ensure`` does, and signals none but the run's own."""
+    return lambda found, **options: stop([each for each in found if own(each.pid)], **options)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def nodes_stop_with_this_process():
     """A node a test starts, from this process or a child of it, is stopped by its supervisor once this process has exited.
     Set for the session and not at import: the runner imports ``conftest.py`` to check the selectors, and the value must not reach its
-    environment."""
+    environment. A process still running below this one when the session ends was started by a test and not stopped: it is stopped and the
+    run fails (`poolhouse.strays.left_behind`). No test signals a process outside the run (`only_this_runs`)."""
     os.environ[PARENT_ENV] = str(os.getpid())
+    stop, strays.stop = strays.stop, only_this_runs(strays.stop)
     yield
+    strays.stop = stop
     os.environ.pop(PARENT_ENV, None)
+    if left := strays.left_behind(os.getpid()):
+        raise AssertionError("this test run left processes running, which are stopped now; the test that starts one stops it: " + "; ".join(left))
 
 
 @pytest.fixture(autouse=True)

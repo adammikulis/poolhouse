@@ -244,6 +244,12 @@ def behind(state: Path | None = None) -> bool:
     return build_update.advertises_other(node_health(state or default_state()) or {})
 
 
+def supervisor_behind(state: Path | None = None) -> bool:
+    """Whether the supervisor of ``state`` runs the code of a runtime other than the selected one."""
+    state, prefix = state or default_state(), runtime.selection_prefix()
+    return prefix is not None and _older_supervisor(state, node_supervise.running(state), prefix)
+
+
 def _older_supervisor(state: Path, run: dict, prefix: Path) -> bool:
     """Whether the supervisor ``run`` records for ``state`` runs code from a runtime other than the selected one (``prefix``): it follows the
     selection by itself, but its own code is the old runtime's, and nothing else ever replaces it."""

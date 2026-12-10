@@ -2,8 +2,8 @@
 no longer the selected one (docs/agent-policy.md, section 4).
 
 It is `ok` when `poolhouse.strays` finds nothing, and `failed`, naming each process, why it is one and how to end it, when a test's node outlived its
-owner or has run on temporary state for an hour, or a process runs from an older runtime an hour after the selected one was verified (a day for work
-that ends by itself). It is `skipped` where the computer will not list processes (inside a sandbox).
+owner or has run on temporary state for an hour, or a process runs from an older runtime an hour after the selected one was verified (a day for one
+that is working). It is `skipped` where the computer will not list processes (inside a sandbox).
 """
 
 from __future__ import annotations

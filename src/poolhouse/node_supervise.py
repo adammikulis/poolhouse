@@ -221,9 +221,8 @@ def _pause(state: Path, seconds: float, seen: tuple[bytes, bytes], stopping: Cal
 
 
 def _note(state: Path, text: str) -> None:
-    with contextlib.suppress(OSError):   # a state folder that is gone has no log to write to
-        with (state / LOG).open("a", encoding="utf-8") as out:
-            out.write(f"{time.strftime('%FT%T')} supervisor: {text}\n")
+    with contextlib.suppress(OSError), (state / LOG).open("a", encoding="utf-8") as out:   # a state folder that is gone has no log
+        out.write(f"{time.strftime('%FT%T')} supervisor: {text}\n")
 
 
 def refusal(state: Path, within_s: float) -> str:

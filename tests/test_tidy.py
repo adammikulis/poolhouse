@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 from close_work_kit import (
     DEV,
@@ -122,6 +123,26 @@ def test_an_orphan_no_test_started_is_never_stopped(project):
         assert leftovers.stop(path) == [] and swept(project, LATER) == [] and path.exists() and not gone(left)
     finally:
         end(left)
+
+
+def test_a_process_that_runs_a_program_from_inside_the_tree_is_stopped_with_it_whoever_started_it(project, tmp_path):
+    path = project.landed("agent-built")
+    trees.finish(project.root, path)
+    (path / "bin").mkdir()
+    (path / "bin" / "node").symlink_to(sys.executable)
+    plain = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+    code = ("import subprocess, sys; print(subprocess.Popen([sys.argv[1], '-c', 'import time; time.sleep(120)'], stdin=subprocess.DEVNULL, "
+            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid)")   # started by a process that exits: nothing is above it
+    started = [psutil.Process(int(subprocess.run([sys.executable, "-c", code, program], cwd=tmp_path, env=plain, capture_output=True, text=True,
+                                                 check=True).stdout)) for program in (str(path / "bin" / "node"), sys.executable)]
+    running, outside = started
+    try:
+        assert {each.pid for each in leftovers.found(path)} == {running.pid}
+        assert [line.split()[0] for line in leftovers.stop(path)] == [str(running.pid)]
+        assert gone(running) and not gone(outside)
+    finally:
+        for each in started:
+            end(each)
 
 
 def test_only_a_node_fixtures_state_folder_marks_a_process_as_a_tests(project):

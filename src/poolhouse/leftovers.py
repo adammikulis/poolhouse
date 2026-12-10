@@ -2,7 +2,8 @@
 
 A process is a leftover of a test when its working directory is inside the checkout, a test started it (pytest's variables in its
 environment, or pytest's temporary folder or a test node's state folder in its command line) and no test run owns it any more: no
-test run works in the checkout and none is above the process. This process and those above it are never counted.
+test run works in the checkout and none is above the process. A process that runs a program from inside the checkout (a node built there)
+is a leftover whoever started it: the checkout is going away. This process and those above it are never counted.
 """
 
 from __future__ import annotations
@@ -53,6 +54,12 @@ def _from_a_test(process: psutil.Process, command: list[str]) -> bool:
     return any(name in environment for name in VARIABLES)
 
 
+def _runs_from(info: dict, base: str) -> bool:
+    """Whether the program of a process lies inside ``base``."""
+    command = info.get("cmdline") or []
+    return _inside(info.get("exe"), base) or _inside(command[0] if command else None, base)
+
+
 def _under_a_run(pid: int, table: dict[int, tuple[psutil.Process, dict]]) -> bool:
     """Whether a test run is above the process ``pid``."""
     seen: set[int] = set()
@@ -67,13 +74,14 @@ def _under_a_run(pid: int, table: dict[int, tuple[psutil.Process, dict]]) -> boo
 def found(path: Path | str) -> list[psutil.Process]:
     """The processes test runs left working in the checkout ``path``; none while a test run works in it."""
     base, mine = str(Path(path).resolve()), own()
-    table = {process.pid: (process, info) for process, info in procscan.readable(["pid", "ppid", "cwd", "cmdline"])}
+    table = {process.pid: (process, info) for process, info in procscan.readable(["pid", "ppid", "cwd", "cmdline", "exe"])}
     others = [(process, info) for pid, (process, info) in table.items() if pid not in mine]
     if any(_runs_tests(command := info.get("cmdline") or []) and (_inside(info.get("cwd"), base) or any(base + os.sep in w for w in command))
            for _process, info in others):
         return []
     return [process for process, info in others
-            if _inside(info.get("cwd"), base) and _from_a_test(process, info.get("cmdline") or []) and not _under_a_run(process.pid, table)]
+            if ((_inside(info.get("cwd"), base) and _from_a_test(process, info.get("cmdline") or [])) or _runs_from(info, base))
+            and not _under_a_run(process.pid, table)]
 
 
 def stop(path: Path | str, grace_s: float = GRACE_S) -> list[str]:

@@ -469,6 +469,22 @@ def test_swap_replaces_a_supervisor_that_runs_an_older_runtime_even_when_its_nod
     assert node_health(state)["pid"] == after["pid"]
 
 
+def test_ensure_replaces_an_older_runtimes_supervisor_when_no_build_is_needed(home, built, monkeypatch):
+    from poolhouse import runtime_cli
+
+    install_runtime(built, "a")
+    state = node_launch.default_state()
+    assert state == home / "node", "the machine's default state must be this test's own"
+    monkeypatch.setattr(node_launch.node_pool, "network_args", lambda: ["--listen", "127.0.0.1:0"])
+    node_launch.ensure_node(state)
+    before = node_supervise.running(state)
+    assert node_launch.behind(state) is False and node_launch.supervisor_behind(state) is False
+    monkeypatch.setattr(node_launch, "_older_supervisor", lambda *_args: True)
+    monkeypatch.setattr(runtime_cli, "_planned", lambda _: None)
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    assert node_supervise.running(state)["supervisor"] != before["supervisor"] and not pid_alive(before["supervisor"])
+
+
 def test_a_supervisor_is_older_when_it_runs_from_a_runtime_tree_that_is_not_the_selected_one(home, tmp_path):
     old = runtime.directory() / ("a" * 40) / "tree"
     new = runtime.directory() / ("b" * 40) / "tree"

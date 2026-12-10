@@ -11,7 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import runtime, runtime_age, runtime_cli, runtime_deploy, runtime_retire, runtime_store, strays
+from poolhouse import (
+    runtime,
+    runtime_age,
+    runtime_cli,
+    runtime_deploy,
+    runtime_retire,
+    runtime_store,
+    strays,
+)
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -37,8 +45,18 @@ def free_port() -> int:
 
 
 def ours(*children: subprocess.Popen) -> list[strays.Row]:
-    """The process-list rows of these children alone: a test retires nothing else on the machine."""
-    return [row for row in strays.rows() if row[0] in {child.pid for child in children}]
+    """The process-list rows of these children and what they started, and nothing else: a test retires nothing else on the machine."""
+    mine = {child.pid for child in children} | {each.pid for child in children for each in strays.descendants_alive(child.pid)}
+    return [row for row in strays.rows() if row[0] in mine]
+
+
+def working(prefix: Path) -> subprocess.Popen:
+    """A process of the runtime ``prefix`` that is part of work in progress: it has a live child of its own."""
+    run = subprocess.Popen([str(prefix / "bin" / "python"), "-c", f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {SLEEP!r}]); {SLEEP}"])
+    deadline = time.monotonic() + 20
+    while not strays.descendants_alive(run.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return run
 
 
 @pytest.fixture
@@ -46,6 +64,8 @@ def children():
     started: list[subprocess.Popen] = []
     yield started
     for child in started:
+        for each in strays.descendants_alive(child.pid):
+            each.kill()
         child.kill()
         child.wait()
 
@@ -54,7 +74,7 @@ def test_retiring_names_the_host_it_restarts_stops_a_tests_leftover_and_lets_wor
     old, new = tree("a", time.time() - 5000), tree("b", time.time() - 10)
     port = free_port()
     host = start(old, "-m", "poolhouse.cli.daemon", "--port", str(port))
-    run = start(old, "-m", "poolhouse.agent_task_run", "agent-9")
+    run = working(old)
     owner = subprocess.Popen([sys.executable, "-c", "pass"])
     owner.wait()
     state = tmp_path / "node"

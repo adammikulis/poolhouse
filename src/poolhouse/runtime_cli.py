@@ -168,9 +168,9 @@ def _audited(args: argparse.Namespace, command: str, commit: str, result: str, d
 
 
 def _node_on_selection() -> None:
-    """Start the node again when it advertises another build than the selected runtime's: a node keeps the build it was started
-    with, and a selection that needs no build would otherwise leave it behind its pool."""
-    if node_launch.behind():
+    """Start the node again when it advertises another build than the selected runtime's, or its supervisor runs an older runtime's code: each
+    keeps what it was started with, and a selection that needs no build would otherwise leave it so."""
+    if node_launch.behind() or node_launch.supervisor_behind():
         moved = node_launch.swap()
         say(f"node {moved['action']}: {moved['detail']}")
 
@@ -466,7 +466,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
     if _building():
         lines.append(f"building     {_building()}")
     if row.get("prefix"):
-        lines += [f"stray        {stray.line()}" for stray in strays.scan(prefix=Path(row["prefix"]), older_after_s=0.0, working_after_s=0.0)]
+        lines += [f"stray        {stray.line()}" for stray in strays.scan(prefix=Path(row["prefix"]), limits=strays.NOW)]
     foreign = runtime_store.unmanaged(root)
     for tree in foreign:
         lines.append(f"unmanaged    {tree['path']}  {tree['bytes']} bytes  {'process inside' if tree['in_use'] else 'idle'}")
@@ -479,7 +479,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
 def _older_pids(row: dict) -> list[int]:
     if not row.get("prefix"):
         return []
-    return [stray.pid for stray in strays.scan(prefix=Path(row["prefix"]), older_after_s=0.0, working_after_s=0.0) if stray.kind == "older runtime"]
+    return [stray.pid for stray in strays.scan(prefix=Path(row["prefix"]), limits=strays.NOW) if stray.kind == "older runtime"]
 
 
 def node_line() -> str:

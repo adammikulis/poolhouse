@@ -1,16 +1,10 @@
 """Retire what runs on a runtime that is no longer the selected one, when `poolhouse runtime ensure` selects another.
 
-Selecting a runtime changes what the next start runs; a process that started earlier keeps running the code it started with, for days. After a
-switch each process of an older runtime (`poolhouse.strays`) is dealt with by what it is:
-
-* the host (the app's daemon) is replaced by the job-preserving restart (`runtime_host.restart`), which keeps its port and root;
-* the node's supervisor is replaced by `node_launch.swap`, which the switch has already asked; the broker hands over by itself (`broker_wire`);
-* a test's node or supervisor whose owner is gone is stopped, and so is any other process that is safe to stop;
-* work that ends by itself (an agent's run, a hold, the card runner, which starts again on the new code between two cards) is left to end,
-  and is named, so that one which outlives the switch by a day is a failure of the daily check `no-stale-processes`;
-* every other process is named with how to end it: a store writer is never killed.
-
-Last, every runtime tree no process uses any more beyond those kept is removed (`runtime_store.collect`).
+A process that started earlier keeps running the code it started with, for days. After a switch each process of an older runtime
+(`poolhouse.strays`) is dealt with by what it is: the host is replaced by its job-preserving restart (`runtime_host.restart`); the node's
+supervisor by `node_launch.swap` and the broker by its own hand-over, both already asked; a test's leftover is stopped; work in progress
+(an agent's run, a hold, a card runner mid-card) is left to end and is a failure of the daily check `no-stale-processes` after a day; every
+other process is named with how to end it (a store writer is never killed). Last, runtimes no process uses are removed.
 """
 
 from __future__ import annotations
@@ -49,13 +43,13 @@ def retire(prefix: Path, *, procs: list[strays.Row] | None = None) -> list[str]:
     """What was done about each process of a runtime older than ``prefix`` (the one just selected), one line each, then what was removed. ``procs``
     limits it to those processes (a test's own); by default every process of this user."""
     lines = []
-    found = strays.scan(procs=procs, prefix=prefix, older_after_s=0.0, working_after_s=0.0)
+    found = strays.scan(procs=procs, prefix=prefix, limits=strays.NOW)
     for stray in found:
         if stray.safe:
             continue
         if DAEMON in stray.argv:
             lines.append(_host(stray))
-        elif strays.working(stray.argv):
+        elif stray.working:
             lines.append(f"pid {stray.pid} runs on the older runtime and ends with its work; the new code runs from its next start")
         else:
             lines.append(stray.line())

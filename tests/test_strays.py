@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import runtime_age, strays
+from poolhouse import node_health, procscan, runtime_age, strays
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -39,12 +39,14 @@ def children():
     started: list[subprocess.Popen] = []
     yield started
     for child in started:
+        for each in strays.descendants_alive(child.pid):
+            each.kill()
         child.kill()
         child.wait()
 
 
 def found(pid: int, **options) -> list[strays.Stray]:
-    return [each for each in strays.scan(default=Path("/nonexistent/default"), **options) if each.pid == pid]
+    return [each for each in strays.scan(**options) if each.pid == pid]
 
 
 def test_a_supervisor_whose_owner_has_exited_is_a_stray_that_is_stopped(tmp_path, children):
@@ -52,7 +54,7 @@ def test_a_supervisor_whose_owner_has_exited_is_a_stray_that_is_stopped(tmp_path
     state.mkdir()
     leaked = supervisor_of(state, gone_pid())
     children.append(leaked)
-    [stray] = found(leaked.pid, temp_after_s=3600.0)
+    [stray] = found(leaked.pid)
     assert stray.safe and "has exited" in stray.why and stray.ends == f"kill {leaked.pid}"
     assert [each.pid for each in strays.stop([stray], grace_s=5)] == [leaked.pid]
     assert leaked.wait(timeout=10) is not None
@@ -75,22 +77,25 @@ def test_a_supervisor_whose_state_folder_is_gone_is_a_stray(tmp_path, children):
     assert "is gone" in stray.why and stray.safe
 
 
-def test_a_supervisor_on_temporary_state_with_no_owner_is_a_stray_only_after_its_hour(tmp_path, children):
+def test_a_supervisor_on_temporary_state_is_named_after_its_hour_and_never_signalled_for_its_age(tmp_path, children):
     state = tmp_path / "node"
     state.mkdir()
-    experiment = supervisor_of(state, None)
+    experiment = supervisor_of(state, os.getpid())
     children.append(experiment)
     assert found(experiment.pid) == []
     [stray] = found(experiment.pid, now=time.time() + strays.STRAY_AFTER_S + 5)
-    assert "temporary state" in stray.why and "no owner" not in stray.why
+    assert "temporary state" in stray.why and stray.ends == f"kill {experiment.pid}"
+    assert not stray.safe and strays.stop([stray], grace_s=5) == [] and experiment.poll() is None
 
 
-def test_the_devices_own_node_state_and_a_state_outside_the_temporary_area_are_never_a_test_stray(tmp_path, children):
+def test_the_devices_own_node_state_and_a_state_outside_the_temporary_area_are_never_a_test_stray(tmp_path, children, monkeypatch):
     state = tmp_path / "node"
     state.mkdir()
     own = supervisor_of(state, gone_pid())
     children.append(own)
-    assert [each for each in strays.scan(default=state) if each.pid == own.pid] == []
+    assert len(found(own.pid)) == 1
+    monkeypatch.setattr(node_health, "default_state", lambda: state)
+    assert found(own.pid) == []
     here = Path(__file__).resolve().parent / "no-such-state-folder"
     elsewhere = supervisor_of(here, gone_pid())
     children.append(elsewhere)
@@ -101,10 +106,10 @@ def test_a_node_with_no_supervisor_above_it_on_temporary_state_is_a_stray(tmp_pa
     state = tmp_path / "node"
     state.mkdir()
     argv = ("/x/Poolhouse.app/Contents/MacOS/poolhouse-node", "run", "--state", str(state))
-    [stray] = strays.scan(procs=[(1, 0, 0.0, ("init",)), (10, 1, time.time(), argv)], default=Path("/nonexistent/default"))
+    [stray] = strays.scan(procs=[(1, 0, 0.0, ("init",)), (10, 1, time.time(), argv)])
     assert stray.pid == 10 and stray.safe and "supervisor has gone" in stray.why
     above = (11, 1, time.time(), ("a-supervisor-that-lives",))
-    assert strays.scan(procs=[above, (10, 11, time.time(), argv)], default=Path("/nonexistent/default")) == []
+    assert strays.scan(procs=[above, (10, 11, time.time(), argv)]) == []
 
 
 def runtime_tree(root: Path, commit: str, verified_at: float) -> Path:
@@ -127,13 +132,23 @@ def test_a_process_of_an_older_runtime_is_a_stray_an_hour_after_the_selected_one
     assert found(daemon.pid, prefix=old, trees=trees, now=later) == []   # it runs the selected runtime
 
 
-def test_work_that_ends_by_itself_on_an_older_runtime_is_a_stray_only_after_a_day(tmp_path, children):
+def test_work_on_an_older_runtime_is_a_stray_only_after_a_day_and_an_idle_service_after_an_hour(tmp_path, children):
     old, new = runtime_tree(tmp_path, "a", 1000.0), runtime_tree(tmp_path, "b", time.time())
-    run = sleeper("-m", "poolhouse.agent_task_run", "agent-1", program=str(old / "bin" / "python"))
-    children.append(run)
-    assert found(run.pid, prefix=new, trees=[old, new], now=time.time() + strays.STRAY_AFTER_S + 5) == []
-    assert len(found(run.pid, prefix=new, trees=[old, new], now=time.time() + strays.WORKING_AFTER_S + 5)) == 1
-    assert len(found(run.pid, prefix=new, trees=[old, new], working_after_s=0.0, older_after_s=0.0)) == 1
+    parent = sleeper("-m", "poolhouse.cli.daemon", program=str(old / "bin" / "python"))
+    children.append(parent)
+    work = subprocess.Popen([str(old / "bin" / "python"), "-c", f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {SLEEP!r}]); {SLEEP}"])
+    children.append(work)
+    deadline = time.monotonic() + 20
+    while not strays.descendants_alive(work.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    [child] = strays.descendants_alive(work.pid)   # it runs the same runtime's interpreter, so it is of the same runtime
+    ours = {parent.pid, work.pid, child.pid}
+    listed = [row for row in strays.rows() if row[0] in ours]
+    hour, day = time.time() + strays.STRAY_AFTER_S + 5, time.time() + strays.WORKING_AFTER_S + 5
+    options = {"procs": listed, "prefix": new, "trees": [old, new]}
+    assert {each.pid: each.working for each in strays.scan(now=hour, **options)} == {parent.pid: False}   # work with a live parent or live children has its day
+    assert {each.pid: each.working for each in strays.scan(now=day, **options)} == {parent.pid: False, work.pid: True, child.pid: True}
+    assert {each.pid: each.working for each in strays.scan(limits=strays.NOW, **options)} == {parent.pid: False, work.pid: True, child.pid: True}
 
 
 def test_a_process_that_runs_from_no_runtime_is_never_an_older_runtime_stray(tmp_path, children):
@@ -148,13 +163,13 @@ def test_what_a_run_left_behind_is_found_by_its_group_and_by_its_owner(tmp_path)
                                "time.sleep(300)"], start_new_session=True)
     try:
         deadline = time.monotonic() + 20
-        while len(strays.in_group(leader.pid)) < 2 and time.monotonic() < deadline:
+        while len(procscan.in_group(leader.pid)) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert {each.pid for each in strays.in_group(leader.pid)} >= {leader.pid}
-        assert len(strays.in_group(leader.pid)) == 2
+        assert {each.pid for each in procscan.in_group(leader.pid)} >= {leader.pid}
+        assert len(procscan.in_group(leader.pid)) == 2
         assert len(strays.descendants_alive(leader.pid)) == 1
     finally:
-        for each in strays.in_group(leader.pid):
+        for each in procscan.in_group(leader.pid):
             each.kill()
         leader.wait()
     state = tmp_path / "node"

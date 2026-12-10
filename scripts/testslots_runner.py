@@ -1,6 +1,7 @@
 """Supervise bounded pytest collection and release idle worker CPU permits."""
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import os
@@ -12,6 +13,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
 import testjobs
 import testqueue
 import testscope
@@ -20,7 +22,7 @@ import testslots_policy as policy
 import testslots_rpc
 import testwritedeny
 
-from poolhouse import owned_process
+from poolhouse import owned_process, procscan
 
 ROOT = Path(__file__).resolve().parent.parent
 ARTIFACT_CONTEXT = contextvars.ContextVar("test_artifact_context", default=None)
@@ -147,7 +149,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             while not admission.ready.wait(.01):
                 testjobs.check_cancelled()
                 if process.poll() is not None:
-                    return process.wait()
+                    return ended(process)
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"testslots: pytest collection did not finish within {testslots.wait_limit(environment):.0f} s "
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
@@ -156,7 +158,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             testjobs.CANCEL_REQUESTED.wait(.02)
             testjobs.check_cancelled()
         testjobs.check_cancelled()
-        return process.wait()
+        return ended(process)
     finally:
         if process is not None:
             process.cancel()
@@ -170,6 +172,27 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             finally:
                 if prepared.browser is not None:
                     prepared.browser.close()
+
+
+LEFT_BEHIND_STATUS = 4
+"""The status of a run that ended well and left processes running in its group."""
+
+
+def ended(process) -> int:
+    """The status of the ended run ``process``, which is `LEFT_BEHIND_STATUS` when it ended well and left processes of its own group running: they
+    are named and ended with the group, and the run fails, because every process a test starts has an owner and ends with it."""
+    while process.poll() is None:
+        time.sleep(.02)
+    _gone, left = psutil.wait_procs(procscan.in_group(process.pid), timeout=procscan.SETTLE_S)   # an exiting helper gets to end
+    names = []
+    for each in left:
+        with contextlib.suppress(*procscan.UNREADABLE):
+            names.append(f"{each.pid} {' '.join(each.cmdline())[:140]}")
+    status = process.wait()
+    if names and status == 0:
+        print(f"test: the run ended well and left {len(names)} process(es) running, which are stopped now: {'; '.join(names)}", flush=True)
+        return LEFT_BEHIND_STATUS
+    return status
 
 
 def relay(process, confined):
