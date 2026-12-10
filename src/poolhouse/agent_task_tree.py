@@ -97,7 +97,7 @@ def continuable(prior: Rec) -> bool:
     if not prior.branch or not prior.edit or _running(prior):
         return False
     tip = _head(prior.source, f"refs/heads/{prior.branch}")
-    return tip != prior.commit if tip else keeping.holds(prior.source, prior.branch, origin_of(prior))
+    return tip != prior.commit if tip else keeping.holds(prior.source, prior.branch, origin_of(prior), options=keeping.transport_options())
 
 
 def stat(prior: Rec) -> str:
@@ -121,7 +121,7 @@ def continued(prior: Rec) -> tuple[str, str]:
         raise ValueError(f"{prior.name} has no branch of its own to continue")
     if not Path(folder).is_dir():
         if not _head(prior.source, f"refs/heads/{branch}"):
-            came, why = keeping.fetch(prior.source, branch, origin_of(prior))
+            came, why = keeping.fetch(prior.source, branch, origin_of(prior), options=keeping.transport_options())
             if not came:
                 raise ValueError(f"branch {branch} is neither here nor on {branches.REMOTE}: {why}")
         with contextlib.suppress(ValueError):
@@ -173,7 +173,8 @@ def _pushed(rec: Rec, branch: str, commit_branch: str) -> str:
     """Push what a run kept (``branch``, and the branch its own commits are on when that is another) to the origin recorded for it and say what
     became of it. A push that did not go through is remembered in the run's folder (`UNPUSHED`), for `repush`."""
     names = [branch, commit_branch]
-    every, said = keeping.push(rec.source if Path(rec.source).is_dir() else rec.workdir, names, origin_of(rec))
+    every, said = keeping.push(rec.source if Path(rec.source).is_dir() else rec.workdir, names, origin_of(rec),
+                                options=keeping.transport_options())
     mark = store.folder(rec.name) / UNPUSHED
     if every:
         mark.unlink(missing_ok=True)
@@ -198,7 +199,7 @@ def repush(rec: Rec, *, now: float | None = None, seconds: float | None = None) 
     if not names:
         mark.unlink(missing_ok=True)
         return ""
-    every, said = keeping.push(folder, names, origin_of(rec), seconds=seconds)
+    every, said = keeping.push(folder, names, origin_of(rec), seconds=seconds, options=keeping.transport_options())
     if every:
         mark.unlink(missing_ok=True)
     else:
