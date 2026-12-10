@@ -145,13 +145,13 @@ def test_the_client_is_the_one_the_docs_name(tmp_path):
     assert ph.hub.discover([tmp_path]) == [] and ph.hub.ModelInfo is not None
 
 
-def test_remote_tests_refuse_what_is_off_and_name_what_is_wrong(mine, tmp_path):
+def test_remote_tests_name_what_is_wrong(mine, tmp_path):
     assert ph.test.devices() == []
     with pytest.raises(ph.Error, match="one of fast"):
         ph.test.run("everything", on="x")
     with pytest.raises(ph.Error, match=r"tests/NAME\.py"):
         ph.test.run("all", on="x", files=("../evil.py",))
-    with pytest.raises(ph.Error, match="remote tests are off"):
+    with pytest.raises(ph.Error, match="no active pool device"):
         ph.test.run("fast", on="x")
 
 

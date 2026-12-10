@@ -88,7 +88,7 @@ fn a_file_delete_a_phone_approved_starts_at_once() {
 
 #[test]
 fn a_key_below_the_pools_floor_approves_nothing_sensitive_or_irreversible() {
-    for (action, resource) in [("file_delete", "notes"), ("shard_consent", "notes"), ("add_device", "*")] {
+    for (action, resource) in [("file_delete", "notes"), ("add_device", "*")] {
         let (rig, phone, name, _token, made) = asked(json!([ask(action, resource)]));
         let seen = rig.get(&phone, made["id"].as_str().unwrap());
         let _pool = in_pool(&rig);

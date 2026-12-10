@@ -1,8 +1,8 @@
 """``ph.test``: run a project's tests on other devices of the pool, so the work lands where compute is free.
 
 The tree of the checkout is sent to the device through this device's node, over TLS pinned to the device's
-certificate; the device runs the tier with its own interpreter and answers with the result. Nothing runs on a
-device until a person turns remote tests on there and names the devices it takes tests from
+certificate; the device runs the tier with its own interpreter and answers with the result. A device takes
+tests from every member of the pool a person let in, with nothing turned on and nobody asked, until a person there turns it off
 (docs/test-farm.md). `scripts/test` adds content-keyed reuse, `quick` selection and splitting a run between
 devices on top of this.
 """
@@ -12,13 +12,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import errors, features
+from poolhouse import errors
 from poolhouse.api import _node
 from poolhouse.fleet.shard_spec import TEST_FILE
 from poolhouse.testfarm import report
 from poolhouse.testfarm.api import config, units
 from poolhouse.testfarm.client import ShardError, Shards, choose, pool_devices
-from poolhouse.testfarm.consent import FEATURE
 from poolhouse.testfarm.model import Config, Unit
 
 __all__ = ["Config", "Device", "Result", "Unit", "config", "devices", "run", "units"]
@@ -83,8 +82,6 @@ def run(tier: str, *, on: str, root: str | Path = ".", files: tuple[str, ...] = 
         raise errors.Error(f"the tier is one of {', '.join(TIERS)}, not {tier!r}")
     if any(not TEST_FILE.match(f) for f in files) or (tier == "gate" and files):
         raise errors.Error("name test files as tests/NAME.py; the gate takes none")
-    if not features.enabled(FEATURE):
-        raise errors.Error(f"remote tests are off here; a person turns them on with `poolhouse features enable {FEATURE}`")
     chosen = choose(on, pool_devices())[0]
     session = Shards(_node.session())
     caps = session.capability(chosen["fingerprint"])

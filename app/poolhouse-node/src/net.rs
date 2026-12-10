@@ -27,7 +27,7 @@ use crate::nearby::Nearby;
 use crate::node::Node;
 use crate::join_code::{context_for, new_code, Session, Window};
 use crate::peer::{self, PeerClient};
-use crate::poolapi::{authorize_from, NETWORK};
+use crate::poolapi::NETWORK;
 use crate::poolops::wall_ms;
 use crate::shard::{self, Shards};
 use crate::tls::{server_config, StandingFn};
@@ -876,7 +876,7 @@ impl Net {
             let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
             return self.join_request_admitted(c,peer,&effect);
         }
-        if c.method=="shard_call" { return self.shard_call(c,peer); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
+        if c.method=="shard_call" { return self.shard_call(c, peer); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
         Err(Error::Invalid("unknown network method".into()))
     }
 
@@ -966,8 +966,17 @@ impl Net {
         let name=c.params.get("device").and_then(Value::as_str).unwrap_or("");
         let (fp,addr,by)={
             let mut node=tracked_node(&self.node,Source::Network)?;
-            let who=authorize_from(&mut node,&c.token,peer,"shard_call",name)?;
+            let who=crate::poolapi::session_from(&mut node,&c.token,peer)?;
             let (fp,addr)=self.device_named(&node,name)?;
+            // Between members a person vouched for, any registered session sends tests: no grant (`Consent::reaches`); a device a person turned off,
+            // and any device that is not such a member, is refused here.
+            let consent=shard::consent::load_or_off(&node.dir);
+            if !consent.reaches(&node,&fp) {
+                return Err(Error::Denied(shard::host::not_taken(&consent)));
+            }
+            if request["op"]=="shard_start" {
+                node.record_event("shard_send",&fp,&format!("{}/{} asked {} to run tests",who.board,who.name,name.chars().take(60).collect::<String>()))?;
+            }
             (fp,addr,format!("{}/{}",who.board,who.name))
         };
         request["by"]=json!(by);

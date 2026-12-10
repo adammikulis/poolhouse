@@ -289,10 +289,8 @@ def log(session: Session, limit: int = 50) -> list[dict[str, Any]]:
     return list(session.call("grant_log", limit=limit)["log"])
 
 
-DEFAULT_ACTIONS = ("shard_call",)
-DESCRIPTIONS = {
-    "shard_call": "run tests on another device of the pool that allowed this device",
-}
+DEFAULT_ACTIONS: tuple[str, ...] = ()
+DESCRIPTIONS: dict[str, str] = {}
 
 
 def default_bundle(who: Sequence[dict[str, Any]], device: str, days: int = 30) -> list[tuple[Want, str]]:

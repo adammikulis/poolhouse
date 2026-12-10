@@ -72,10 +72,13 @@ class Run:
         with self._lock:
             if self._closed:
                 return
-            self.poll()
-            self._signal(signal.SIGKILL)
-            self.process.wait()
-            self._closed = True
+            try:
+                self.poll()
+                self._signal(signal.SIGKILL)
+            finally:
+                # The leader is reaped on every path, also when the group could not be signalled or verified, so that none is left a zombie.
+                self.process.wait()
+                self._closed = True
 
 
 def start(argv, **kwargs) -> Run | owned_windows.OwnedProcess:

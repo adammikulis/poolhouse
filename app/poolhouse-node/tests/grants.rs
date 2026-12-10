@@ -49,8 +49,7 @@ fn nothing_is_allowed_until_a_grant_names_it() {
         assert!(!check(&mut n, &me, action, &Scope::any()).unwrap(), "{action} is refused by default");
         assert!(!holds(&mut n, &me, action, &Scope::any()).unwrap());
     }
-    for (method, params) in [("pool_leave", json!({})), ("member_remove", json!({"fingerprint": "ab".repeat(32)})),
-                             ("shard_consent", json!({"enabled": false}))] {
+    for (method, params) in [("pool_leave", json!({})), ("member_remove", json!({"fingerprint": "ab".repeat(32)}))] {
         assert_eq!(code(&req(&mut n, method, "", &token, params)), "denied", "{method}");
     }
     enrolled(&n.dir.clone(), &mut caller(&mut n), &token);
@@ -138,7 +137,7 @@ fn a_use_count_on_an_action_another_device_may_use_names_the_one_device() {
     let mut n = node(dir.path());
     let (a, at) = session(&mut n, "demo", "a");
     let here = n.cert.fingerprint();
-    for action in ["task_authority", "note_verify", "sync_now", "shard_call"] {
+    for action in ["task_authority", "note_verify", "sync_now"] {
         let anywhere = put(&mut n, &at, "g-00000000000000b9", &Spec::session(&a, action).uses(3));
         assert_eq!(code(&anywhere), "invalid", "{action} for any device with a use count");
         ok(put(&mut n, &at, &format!("g-00000000000000c{}", action.len()), &Spec::session(&a, action).uses(3).device(&here)));
