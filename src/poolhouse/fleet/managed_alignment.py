@@ -24,6 +24,11 @@ from .environment import CATALOG
 from .managed_compute import process_environment
 from .runtime_wheel import cache_wheel, wheel_commit
 
+RETRY_S = 5.0
+"""How long the alignment waits before it asks again whether the device is quiet. A served model's lease keeps it from being quiet for as
+long as the model is up, and each ask opens the store of the background installations for writing and closes it (a checkpoint), so the wait is the whole cost
+of an idle device: 12 asks a minute, where a wait of 0.2 s kept the daemon at 40% of a core."""
+
 _retiring = None
 
 
@@ -243,7 +248,7 @@ class Alignment:
                 self.pending = runner.managed_alignment_pending = False
                 return
             except Busy:
-                self.done.wait(.2)
+                self.done.wait(RETRY_S)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 self.error = redact(str(error), env_secrets(os.environ))[0][:1000]
                 warn('Managed runtime synchronization stopped; new compute remains paused: ' + self.error)

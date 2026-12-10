@@ -92,10 +92,6 @@
       "sha256": "7bce2f24be640a042aa704404c4b7cb536a06af8bbc3c25be8710701df93a8d7"
     },
     {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
-    },
-    {
       "path": "app/poolhouse-node/src/netif.rs",
       "sha256": "4ba7d976b2942280ddec9acf6849b4a91b902811ae6258816198c50c959399b1"
     }

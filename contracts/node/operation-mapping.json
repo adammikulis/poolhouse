@@ -8,8 +8,7 @@
     "declared_operation_count": 10,
     "mapped_operation_count": 10,
     "canonical_runtime_implementation": "not established; generated type/Operation markers do not constitute dispatch or enforcement",
-    "runtime_dispatch_evidence": "native_dispatch",
-    "retained_inventory": "full_inventory"
+    "runtime_dispatch_evidence": "native_dispatch"
   },
   "sites": {
     "workspace_jobs": {
@@ -346,14 +345,6 @@
       "symbol": "params_for",
       "sha256": "334be05253eaa0aa24b3e557a00cb87b64498f7de521b4d0b9cccfe17995ac94",
       "line_text": "fn params_for(method: &str) -> Option<&'static [&'static str]> {",
-      "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
-    },
-    "full_inventory": {
-      "path": "contracts/node/retained-features.json",
-      "line": 2,
-      "symbol": "inventory_version",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592",
-      "line_text": "\"inventory_version\": 1,",
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "contract_jobs.get": {
@@ -729,7 +720,6 @@
     "jobs.submit and typed JobWork mapping, plan/preview, capacity status, job metadata/artifacts, startup/recovery/adoption and detached-kind job controls remain unmapped.",
     "agents.start/list/model/settings discovery, backlog configuration/decisions, scheduler and durable task/issue watches remain unmapped.",
     "No attach or subscription operation is declared in these ten operations; current UI polling remains caller evidence only.",
-    "All other retained CLI/UI/API/native domains in retained-features.json remain outside this mapping.",
     "All 33 built-in Command library families, optional training/Gym and installed extensions require typed per-operation mapping; no generic argv/env/cwd escape is accepted.",
     "Every generated operation still requires reviewed handler implementation, caller migration, refusal/idempotency/race tests and relevant installed-device proof.",
     "Metrics read remains separate and uncontracted. member_metrics is related_unmapped evidence; jobs.output.read and OutputCursor cover log bytes only."

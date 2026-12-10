@@ -160,10 +160,11 @@ class Manifest:
                 self._save(pins)
         return gone is not None
 
-    def refresh_stat(self, pin: Pin) -> None:
-        """Record changed file metadata while preserving a concurrent pin update or removal."""
-        size, mtime, inode, link = _state(Path(pin.path))
-        refreshed = replace(pin, bytes=size, mtime_ns=mtime, inode=inode, link=link)
+    def refresh_stat(self, pin: Pin, seen: tuple[int, int, int]) -> None:
+        """Record the ``(size, mtime_ns, inode)`` a file had before it was read and found as pinned, preserving a concurrent pin
+        update or removal. The caller takes ``seen`` first: a stat taken after the hash would speak for bytes nothing read."""
+        size, mtime, inode = seen
+        refreshed = replace(pin, bytes=size, mtime_ns=mtime, inode=inode)
         if refreshed == pin or self.pins().get(pin.path) != pin:
             return
         with only_one(self._file.path.with_suffix(".lock")):
