@@ -35,7 +35,7 @@ CANARY_BECAUSE = "POOLHOUSE_SENTINEL_CANARY_BECAUSE"
 DEFAULT_INTERVAL_S = 300.0
 CANARY_INTERVAL_S = 3600.0
 HASH_BYTES = 4 << 30
-"""Bytes of pinned files each scan hashes, the ones verified longest ago first (one file at least), so a device with 500 GB of
+"""Bytes of pinned files each scan hashes, the ones hashed longest ago first (one file at least), so a device with 500 GB of
 models is hashed through in about ten hours at under one percent of a core, and the scan after a start costs what any other does."""
 HEARTBEAT = "scanner.json"
 
