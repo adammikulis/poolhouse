@@ -244,8 +244,9 @@ def test_metadata_refresh_preserves_concurrent_pin_change(operation, monkeypatch
         with take_lock(*args, **kwargs) as held:
             yield held
 
+    now = path.stat()
     monkeypatch.setattr(integrity, "only_one", concurrent_pin)
-    node.manifest.refresh_stat(old)
+    node.manifest.refresh_stat(old, (now.st_size, now.st_mtime_ns, now.st_ino))
     assert node.manifest.pins() == ({str(path): changed[0]} if operation == "repin" else {})
 
 

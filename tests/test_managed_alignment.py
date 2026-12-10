@@ -391,3 +391,30 @@ def test_managed_idle_resident_is_drained_before_scanning_surviving_children(tmp
             if child.poll() is None:
                 child.terminate()
             child.wait(timeout=5)
+
+
+def test_alignment_blocked_by_a_live_model_looks_a_few_times_a_minute_not_five_times_a_second(tmp_path):
+    """A model server's lease keeps the device from being quiet for as long as it is served, which is days. Each look of the alignment asks
+    the daemon's quiet check, which opens a graph store for writing and closes it (a checkpoint), so a look at 5 Hz was a daemon at 40% of
+    a core all day. The idle pass looks once, then waits `RETRY_S` (the wait is the whole idle cost)."""
+    import time
+
+    from poolhouse.graph.store import GraphStore
+
+    looks, opened = [], []
+
+    def quiet():
+        looks.append(time.monotonic())
+        with GraphStore(tmp_path / 'installs.db') as graph:   # the real store the daemon's check opens, on a real file
+            opened.append(len(graph.nodes('install')))
+        return False   # a lease on a served model: the device is never quiet while it is up
+
+    state = alignment.Alignment(Environment(tmp_path))
+    state.pending = True
+    runner = SimpleNamespace(managed_alignment_pending=True)
+    state.start(runner, quiet, contextlib.nullcontext)
+    time.sleep(1.5)
+    state.close()
+    assert len(looks) == 1, f'{len(looks)} looks in 1.5 s: the alignment polls the device faster than it needs to'
+    assert opened == [0]
+    assert state.pending and runner.managed_alignment_pending   # nothing was aligned: it is only waiting its turn
