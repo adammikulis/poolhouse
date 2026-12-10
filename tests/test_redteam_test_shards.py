@@ -14,7 +14,7 @@ import secrets
 import tarfile
 
 import pytest
-from testfarm_kit import enable, enter, jobs_on, member, until
+from testfarm_kit import enter, jobs_on, member, until
 
 from poolhouse import node_health
 from poolhouse.board import session as board_session
@@ -71,7 +71,6 @@ def finished_with_70(shards: Shards, fp: str, request: dict) -> dict:
                                   "tests/.hidden.py", "tests/test_a.py::test_one", "--rootdir=/", "tests/test a.py", "", "tests/"])
 def test_a_path_outside_the_plain_test_files_is_refused(pool, name):
     _a, b, shards, _tree = pool
-    enable(b)
     fp = member(_a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, files=[name])
     refused(shards, fp, "shard_start", **request)
@@ -82,8 +81,7 @@ def test_a_path_outside_the_plain_test_files_is_refused(pool, name):
 @pytest.mark.parametrize("files", [[f"tests/test_{n}.py" for n in range(201)], ["tests/test_a.py"] * 2, "tests/test_a.py", None,
                                    [["tests/test_a.py"]], [1], {"tests/test_a.py": 1}])
 def test_a_file_list_that_is_not_a_short_list_of_distinct_names_is_refused(pool, files):
-    a, b, shards, _tree = pool
-    enable(b)
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, files=files)
     refused(shards, fp, "shard_start", **request)
@@ -91,8 +89,7 @@ def test_a_file_list_that_is_not_a_short_list_of_distinct_names_is_refused(pool,
 
 
 def test_a_file_that_is_not_in_the_shipped_tree_is_refused(pool):
-    a, b, shards, _tree = pool
-    enable(b)
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     data = archive([("tests/test_a.py", tarfile.REGTYPE, b"x = 1\n")])
     result = finished_with_70(shards, fp, uploaded(shards, fp, data, files=["tests/test_missing.py"]))
@@ -102,8 +99,7 @@ def test_a_file_that_is_not_in_the_shipped_tree_is_refused(pool):
 @pytest.mark.parametrize(("bad", "value"), [("id", "short"), ("id", "AB" * 16), ("id", "../" * 10 + "ab"), ("id", "g" * 32), ("id", 7),
                                             ("tree_sha256", "0" * 63), ("tree_sha256", "G" * 64), ("tree_sha256", "A" * 64), ("tree_sha256", None)])
 def test_a_malformed_id_or_digest_is_refused(pool, bad, value):
-    a, b, shards, _tree = pool
-    enable(b)
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64)
     refused(shards, fp, "shard_start", **{**request, bad: value})
@@ -113,7 +109,6 @@ def test_a_malformed_id_or_digest_is_refused(pool, bad, value):
 @pytest.mark.parametrize("field", ["argv", "env", "cwd", "command", "shell", "python", "repo", "requester", "owner", "mine", "extra"])
 def test_extra_fields_are_refused_whatever_they_say(pool, field):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, **{field: ["rm", "-rf", "/"] if field == "argv" else "1"})
     refused(shards, fp, "shard_start", **request)
@@ -124,8 +119,7 @@ def test_extra_fields_are_refused_whatever_they_say(pool, field):
 
 @pytest.mark.parametrize("seconds", [0, -1, 3601, 10**9, True, "60", 1.5, None])
 def test_a_time_limit_outside_the_allowed_range_is_refused(pool, seconds):
-    a, b, shards, _tree = pool
-    enable(b)
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, timeout_s=seconds)
     refused(shards, fp, "shard_start", **request)
@@ -134,7 +128,6 @@ def test_a_time_limit_outside_the_allowed_range_is_refused(pool, seconds):
 
 def test_a_tree_that_does_not_match_its_digest_is_refused(pool):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     request = uploaded(shards, fp, b"x" * 64, tree_sha256=hashlib.sha256(b"something else").hexdigest())
     refused(shards, fp, "shard_start", "does not match its digest", **request)
@@ -152,7 +145,6 @@ def test_a_tree_that_does_not_match_its_digest_is_refused(pool):
 ])
 def test_a_tree_with_anything_but_plain_shipped_files_is_refused(pool, members):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     data = archive([("tests/test_a.py", tarfile.REGTYPE, b"x\n"), *members])
     result = finished_with_70(shards, fp, uploaded(shards, fp, data))
@@ -161,8 +153,7 @@ def test_a_tree_with_anything_but_plain_shipped_files_is_refused(pool, members):
 
 
 def test_a_tree_that_inflates_past_the_limit_is_refused(pool):
-    a, b, shards, _tree = pool
-    enable(b)
+    a, _b, shards, _tree = pool
     fp = member(a)["fingerprint"]
     bomb = archive([("tests/test_a.py", tarfile.REGTYPE, b"\0" * (300 << 20))])
     assert len(bomb) < 1 << 20
@@ -172,7 +163,6 @@ def test_a_tree_that_inflates_past_the_limit_is_refused(pool):
 
 def test_an_oversized_or_malformed_body_is_refused(pool):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     for bad in ("xyz", "0", "", "zz" * 8, "00" * (256 * 1024 + 1)):
         refused(shards, fp, "shard_put", id=GOOD_ID, offset=0, data=bad)
@@ -187,7 +177,6 @@ def test_an_oversized_or_malformed_body_is_refused(pool):
 
 def test_a_replayed_shard_id_is_refused_and_runs_once(pool):
     a, b, shards, tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     shard = shards.send(fp, tree, "all", ["tests/test_a.py"], 60)
     assert shards.wait(fp, shard, timeout_s=60, poll_s=0.2)["exit"] == 0
@@ -197,8 +186,7 @@ def test_a_replayed_shard_id_is_refused_and_runs_once(pool):
 
 
 def test_a_shard_past_the_running_cap_is_refused(pool):
-    a, b, shards, tree = pool
-    enable(b)
+    a, _b, shards, tree = pool
     fp = member(a)["fingerprint"]
     held = [shards.send(fp, tree, "all", ["tests/test_hang.py"], 600) for _ in range(2)]
     until("both to run", 30, lambda: shards.capability(fp)["free"] == 0)
@@ -212,6 +200,7 @@ def test_a_shard_past_the_running_cap_is_refused(pool):
 def test_a_device_with_shards_off_runs_nothing_and_says_so(pool):
     a, b, shards, tree = pool
     fp = member(a)["fingerprint"]
+    b.call("shard_consent", token=b.token, mode="off")
     refused(shards, fp, "shard_put", "off on this device", id=GOOD_ID, offset=0, data="00")
     refused(shards, fp, "shard_start", "off on this device", **start_request(b"x"))
     with pytest.raises(ShardError, match="off on this device"):
@@ -219,13 +208,12 @@ def test_a_device_with_shards_off_runs_nothing_and_says_so(pool):
     assert shards.capability(fp)["accepts"] is False and jobs_on(b) == 0
 
 
-def test_a_joined_device_that_is_not_marked_as_the_owners_is_refused(pool, joiner):
-    """Being the owner's device is standing in the pool: a device put out of it asks nothing, however it got in."""
+def test_a_device_a_person_let_in_is_taken_and_one_put_out_of_the_pool_asks_nothing(pool, joiner):
+    """Standing in the pool is the whole switch: a device put out of it asks nothing, however it got in."""
     a, b, _shards, _tree = pool
-    enable(b)
     enter(b, joiner)
     ours, fp_b = Shards(session(joiner)), member(a)["fingerprint"]
-    assert ours.capability(fp_b)["accepts"] is False, "a member is answered, and told it is not allowed"
+    assert ours.capability(fp_b)["accepts"] is True, "it came in with a join code, so a person vouched for it"
     b.person.remove_member(b, node_health.call(joiner.state, "pool_status")["fingerprint"])
     with pytest.raises(ShardError):
         ours.capability(fp_b)
@@ -236,7 +224,6 @@ def test_a_joined_device_that_is_not_marked_as_the_owners_is_refused(pool, joine
 
 def test_a_member_that_is_not_joined_is_refused_before_anything_is_read(pool, third):
     a, b, _shards, _tree = pool
-    enable(b)
     stranger = Shards(session(third))
     with pytest.raises(ShardError, match="no other active device"):
         stranger.call(member(a)["fingerprint"], "shard_put", id=GOOD_ID, offset=0, data="00")
@@ -246,18 +233,16 @@ def test_a_member_that_is_not_joined_is_refused_before_anything_is_read(pool, th
 def test_the_pool_secret_is_not_a_joined_device(pool, third):
     """A session token of the pool, held by a device that is not in it, opens nothing: tokens belong to one node."""
     a, b, _shards, _tree = pool
-    enable(b)
     with pytest.raises(NodeError):
         third.call("shard_call", token=a.token, device=member(a)["fingerprint"], op="shard_caps", args={})
     with pytest.raises(NodeError):
-        third.call("shard_consent", token=a.token, enabled=True, python="/usr/bin/python3", repo="/")
+        third.call("shard_consent", token=a.token, mode="off")
     assert jobs_on(b) == 0
 
 
 @pytest.mark.parametrize("shard_id", ["../../etc/passwd", "ab" * 16, "AB" * 16, "", "x", "ab" * 32, "..", "ab/cd"])
 def test_an_unknown_or_hostile_shard_id_has_no_result(pool, shard_id):
     a, b, shards, _tree = pool
-    enable(b)
     fp = member(a)["fingerprint"]
     refused(shards, fp, "shard_status", id=shard_id)
     refused(shards, fp, "shard_cancel", id=shard_id)
@@ -269,29 +254,11 @@ def session(device):
     return board_session.Session(device.client, "demo", device.token)
 
 
-def test_a_member_that_is_not_on_the_allowed_list_is_refused_every_op_but_the_question(pool, joiner):
-    """Joining the pool, however it happened (a code, or `open` on the same network), does not let a device run anything here."""
-    a, b, _shards, _tree = pool
-    enable(b)
-    enter(b, joiner)
-    ours, fp_b = Shards(session(joiner)), member(a)["fingerprint"]
-    asked = ours.capability(fp_b)
-    assert asked["accepts"] is False and asked["allowed"] is False
-    for op, args in [("shard_put", {"id": GOOD_ID, "offset": 0, "data": "00"}), ("shard_start", start_request(b"x")),
-                     ("shard_status", {"id": GOOD_ID}), ("shard_cancel", {"id": GOOD_ID})]:
-        refused(ours, fp_b, op, "does not take tests from you", **args)
-    assert jobs_on(b) == 0
-
-
-def test_allowing_a_device_names_a_pool_member_and_never_everyone(pool, third):
+def test_the_one_switch_a_person_has_names_no_device_and_no_other_mode(pool):
+    """Being a member is the rule: there is no list to name a device in and no mode but on and off."""
     _a, b, _shards, _tree = pool
-    stranger = node_health.call(third.state, "pool_status")["fingerprint"]
-    with pytest.raises(NodeError, match="another active member"):
-        b.call("shard_consent", token=b.token, allow=[stranger])
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow=["*"])
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow="all")
-    with pytest.raises(NodeError):
-        b.call("shard_consent", token=b.token, allow=[node_health.call(b.state, "pool_status")["fingerprint"]])
-    assert b.call("shard_consent")["allowed"] == [], "nobody is allowed until a person names a device"
+    for params in ({"allow": ["f" * 64]}, {"deny": ["f" * 64]}, {"mode": "gated"}, {"mode": "all"}):
+        with pytest.raises(NodeError):
+            b.call("shard_consent", token=b.token, **params)
+    held = b.call("shard_consent")
+    assert held["mode"] == "on" and "allowed" not in held and "denied" not in held

@@ -24,8 +24,10 @@ else on the LAN.
 sends (`PUT /files/*`). A request from another machine
 is answered only over mutual TLS 1.3 by a device whose own certificate the node lists as a member
 (`docs/node.md, "Pool compute service bindings"`), so a device is put out alone (`poolhouse pool remove`) and is refused
-from its next handshake and next request. A member runs the test shards (a tree of code and test files) that any
-member sends it, as its user, until a person runs `poolhouse features disable remote-tests` there (docs/test-farm.md).
+from its next handshake and next request. A member a person let in runs the test shards (a tree of code and test files) that any other such member sends it, with
+no approval, in a fence that keeps the run from this device's keys and credentials where the platform has one (macOS only: other
+platforms take no test run); a person runs `python -m poolhouse.testfarm.consent off` to opt a device out. A device that joined
+under policy `open` and a removed member get none (docs/test-farm.md).
 A job a device submits is limited to an allowlist of Poolhouse commands
 (`docs/fleet.md`).
 ## What listens
@@ -331,7 +333,7 @@ no more than what its tests show:
   Switching sentinel (`POOLHOUSE_SENTINEL=off`) or the scan off needs a reason in
   `POOLHOUSE_SENTINEL_BECAUSE` / `POOLHOUSE_SENTINEL_SCAN_BECAUSE`; without one the switch is
   ignored and logged. A start skips re-hashing a model whose size, mtime and inode are
-  unchanged since its last full check; an in-place edit that restores them waits for a deep scan.
+  unchanged since its last full check; an in-place edit that restores them waits for the scan loop's turn to hash that file (a few gigabytes of the longest unverified files each round) or for a deep scan.
   `docs/sentinel.md`, "What is armed by default", lists what is not wired.
 - **Repeated small signals add up.** Guard denials of a running agent, sandbox refusals during
   its tool calls, refused leases and resource-limit hits of a Broker caller are scored per

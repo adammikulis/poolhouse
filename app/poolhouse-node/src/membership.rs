@@ -254,6 +254,16 @@ impl Pool {
         self.devices().into_iter().filter(|d| d.status == Status::Active).collect()
     }
 
+    /// Whether ``fingerprint`` is a member of this pool by a person's say: an active member of a governed pool that founded it, or was let in with a
+    /// join code, a tap, a delegate's window or a handoff. A device nobody signed for (`open`, one on the network segment of an open pool), a
+    /// device that left or was removed, and any device of an unfounded pool is not: test shards and nothing else are shared on this.
+    pub fn vouched(&self, fingerprint: &str) -> bool {
+        self.gov.is_some()
+            && self.devices.get(fingerprint).is_some_and(|d| {
+                d.status == Status::Active && matches!(d.by.as_str(), "found" | "join-code" | "tap" | "delegate" | "handoff")
+            })
+    }
+
     /// Whether no device but one is active: the pool is one device (or none yet).
     pub fn alone(&self) -> bool {
         self.devices.values().filter(|d| d.status == Status::Active).count() <= 1

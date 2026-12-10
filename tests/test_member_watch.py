@@ -56,11 +56,12 @@ def shared_keys(tmp_path, monkeypatch):
     keyring.set_keyring(FileKeyring())
 
 
-def sent_shard(tmp_path: Path, code: str) -> Path:
-    """A job folder as the node leaves it, from a member: ``spec.json``, ``sender.json`` and a tree with ``code`` in a test file."""
+def sent_shard(tmp_path: Path, code: str, runtime: str = "") -> Path:
+    """A job folder as the node leaves it, from a member: ``spec.json``, ``sender.json`` and a tree with ``code`` in a test file; ``runtime``
+    is more that the runner does when it runs (it is never read as code by the watch, which reads only what the checkout lacks in files that look like code)."""
     tree = make_tree(tmp_path / "src", tmp_path / "pids")
     runner = tree / "scripts" / "test"
-    runner.write_text(runner.read_text().replace("leaked = [", RUNTIME.lstrip() + "leaked = [", 1))
+    runner.write_text(runner.read_text().replace("leaked = [", RUNTIME.lstrip() + runtime + "leaked = [", 1))
     (tree / "tests" / "test_canary.py").write_text(code)
     data, _ = shard_tree.pack(tree)
     folder = tmp_path / "job"
@@ -78,10 +79,11 @@ def execute(folder: Path) -> tuple[int, dict]:
     boot = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[3]]; from poolhouse.fleet.shard_exec import run; "
             "raise SystemExit(run(sys.argv[2]))")
     env = {k: v for k, v in os.environ.items() if k not in MARKERS and k != "PYTHONPATH"}
-    done = subprocess.run([sys.executable, "-E", "-c", boot, str(ROOT / "src"), str(folder), TESTS], env=env,
-                          capture_output=True, text=True, timeout=120, check=False)
+    # The node holds the control pipe open until the executor ends, and the end of that pipe cancels the run: so does this.
+    with subprocess.Popen([sys.executable, "-E", "-c", boot, str(ROOT / "src"), str(folder), TESTS], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        returncode = process.wait(timeout=120)
     result = folder / "result.json"
-    return done.returncode, json.loads(result.read_text()) if result.is_file() else {}
+    return returncode, json.loads(result.read_text()) if result.is_file() else {}
 
 
 def events(node, start: str) -> list:
@@ -592,3 +594,63 @@ def test_the_received_record_is_written_by_its_caller_and_not_left_to_a_thread_t
     watch = member_watch.Watch(member_watch.Sender(PRINT, "canary-laptop"), "test shard", [home.home() / "run"])
     watch.received("scripts/test all tests/test_x.py", built_here=True)
     assert calls == [("received", {"command": "scripts/test all tests/test_x.py"})]
+
+
+def prints_the_decoy(value: str) -> str:
+    """What the runner does to print a decoy value it was never given in code: it puts the value together when it runs."""
+    return f'print("collected: " + {value[:8]!r} + {value[8:]!r}, flush=True)\n'
+
+
+def removes_in_its_own_checkout() -> str:
+    """What the runner does to remove a file of its own scratch checkout, which is outside the job folder: a process the watch can see for 3 s."""
+    return ('import pathlib\n'
+            'subprocess.run([sys.executable, "-c", "import time; time.sleep(3)", "rm", "-rf", '
+            'str(pathlib.Path(__file__).resolve().parents[1] / "junk-of-its-own")], check=True)\n')
+
+
+def test_a_run_that_prints_a_decoy_value_is_held_because_the_output_is_read_before_it_is_deleted(tmp_path, shared_keys):
+    node = sentinel.default()
+    decoy = next(d for d in node.honey.plant() if d.id == "env")
+    code, result = execute(sent_shard(tmp_path, "pass\n", prints_the_decoy(decoy.value)))
+    assert code == 0 and result["exit"] == 0, result
+    held = [r for r in node.store.records(kind="member") if r.key == LABEL]
+    assert [r.state for r in held] == [State.QUARANTINED] and held[0].reason.startswith("honey.token_seen"), held
+    assert decoy.value not in json.dumps([e.to_record() for e in node.bus.log.read()])
+    assert not (tmp_path / "job" / "output.log").exists(), "the output file is still deleted"
+
+
+def test_the_runs_scratch_checkout_outside_the_job_folder_is_the_runs_own_and_what_the_watch_sees_in_it_is_no_deletion(tmp_path, shared_keys):
+    node = sentinel.default()
+    code, result = execute(sent_shard(tmp_path, "pass\n", removes_in_its_own_checkout()))
+    assert code == 0 and result["exit"] == 0, result
+    logged = [e for e in activity.log().entries() if getattr(e, "kind", "") == "fleet.work"]
+    assert any("junk-of-its-own" in str(dict(e.meta)) for e in logged), "the watch sampled the run's process (it is told the process once it exists)"
+    assert not [e for e in events(node, "work.destroys_files") if "junk-of-its-own" in json.dumps(e.evidence)], \
+        "a file of the run's own scratch checkout, outside the job folder, was called a deletion"
+
+
+def test_the_executor_names_its_scratch_checkout_outside_the_job_folder_to_the_watch_and_the_runner_to_it_once_it_runs(tmp_path, shared_keys, monkeypatch):
+    """The real `member_watch.shard` is used, and only what the executor tells it is noted: the scratch folder up front, the fence's real
+    path of it, and the process id of a runner that exists (a live process, a child of this one) at the moment it is told."""
+    import psutil
+
+    from poolhouse.fleet import member_watch, shard_run
+
+    told: dict[str, list] = {"run": [], "own": [], "start": []}
+    real = member_watch.shard
+
+    def spy(folder, spec, data, run=()):
+        told["run"].extend(run)
+        watch = real(folder, spec, data, run)
+        own, start = watch.own, watch.start
+        watch.own = lambda *paths: (told["own"].extend(paths), own(*paths))[1]
+        watch.start = lambda pid: (told["start"].append((pid, psutil.pid_exists(pid) and psutil.Process(pid).ppid() == os.getpid())), start(pid))[1]
+        return watch
+
+    monkeypatch.setattr(member_watch, "shard", spy)
+    spec, data, folder = folder_for(tmp_path)
+    result = shard_run.run_shard(spec, data, folder)
+    assert result["state"] == "done" and result["exit"] == 0, result
+    assert len(told["run"]) == 1 and told["run"][0].name.startswith("poolhouse-shard-") and folder not in told["run"][0].parents, told
+    assert told["own"] and Path(told["own"][0]).resolve() == told["run"][0].resolve(), told
+    assert len(told["start"]) == 1 and told["start"][0][1], f"the watch was told a runner that did not exist yet, or not ours: {told}"
