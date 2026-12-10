@@ -242,8 +242,9 @@ def _helper(process: psutil.Process) -> bool:
 
 
 def left_behind(owner: int, *, grace_s: float = GRACE_S) -> list[str]:
-    """Stop what the process ``owner``, a test run that is ending, started and did not end, and say what each was (``pid command``): the processes
-    still running below it, and the node supervisors it owns (`--parent-pid`) with their nodes. One already on its way out is waited for."""
+    """Stop what the process ``owner``, a test run that is ending, started and did not end, and say what each was (`procscan.process_line`): the
+    processes still running below it, and the node supervisors it owns (`--parent-pid`) with their nodes. One already on its way out is waited
+    for."""
     found = {each.pid: each for each in descendants_alive(owner)}
     for row in owned_by(owner):
         try:
@@ -254,7 +255,7 @@ def left_behind(owner: int, *, grace_s: float = GRACE_S) -> list[str]:
     said = []
     for each in running:
         try:
-            said.append(f"{each.pid} {' '.join(each.cmdline())[:140]}")
+            said.append(procscan.process_line(each))
             each.terminate()
         except procscan.UNREADABLE:
             continue

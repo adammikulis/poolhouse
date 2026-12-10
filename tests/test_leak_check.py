@@ -37,6 +37,15 @@ import multiprocessing
 def test_uses_what_makes_the_interpreter_start_a_helper_of_its_own():
     multiprocessing.get_context("spawn").Event()
 """
+KEPT = """
+import sys
+from poolhouse.sandbox import denial_log
+def test_starts_the_stream_this_process_keeps_to_its_end(monkeypatch):
+    # PLUMBING: a sleeper stands in for `log stream`, which no run inside a sandbox may start
+    monkeypatch.setattr(denial_log, "stream_command", lambda: [sys.executable, "-c", "import time; time.sleep(300)"])
+    denial_log.shared()._launch()
+    assert denial_log.shared().running()
+"""
 #: starts a process that carries a leaked supervisor's command line and exits, so that nothing is above what it started
 DETACH = ("import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)', *sys.argv[1:]], "
           "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)")
@@ -57,6 +66,7 @@ def test_a_run_that_leaves_a_process_running_fails_and_the_process_is_stopped(tm
     run, leaked = inner_run(tmp_path, LEAKING)
     assert run.returncode != 0, run.stdout
     assert "this test run left processes running" in run.stdout and str(leaked) in run.stdout
+    assert "[started in test_inner.py::test_starts_a_process_and_forgets_it (call)]" in run.stdout   # it says which test to fix
     deadline = time.monotonic() + 15
     while pid_alive(leaked) and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -70,6 +80,11 @@ def test_a_run_whose_tests_end_what_they_start_passes(tmp_path):
 
 def test_the_helper_the_interpreter_starts_for_itself_is_not_a_process_a_test_left(tmp_path):
     run, _leaked = inner_run(tmp_path, TRACKED)
+    assert run.returncode == 0, run.stdout
+
+
+def test_the_one_log_stream_a_process_keeps_for_its_sandbox_is_not_a_process_a_test_left(tmp_path):
+    run, _leaked = inner_run(tmp_path, KEPT)
     assert run.returncode == 0, run.stdout
 
 
@@ -94,13 +109,15 @@ def test_code_that_stops_strays_signals_no_process_outside_the_run(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a process group is a POSIX thing; Windows runs hold their processes in a job")
-def test_the_runner_fails_a_run_that_ended_well_and_left_a_process_in_its_group():
-    run = owned_process.start(["/bin/sh", "-c", "sleep 300 & exit 0"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+def test_the_runner_fails_a_run_that_ended_well_and_left_a_process_in_its_group(capsys):
+    sleeps = [sys.executable, "-c", "import time; time.sleep(300)"]   # macOS shows no environment of a system program such as `sleep`
+    run = owned_process.start(["/bin/sh", "-c", '"$@" & exit 0', "sh", *sleeps], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     deadline = time.monotonic() + 15
     while not procscan.in_group(run.pid) and run.poll() is None and time.monotonic() < deadline:
         time.sleep(0.02)
     try:
         assert testslots_runner.ended(run) == testslots_runner.LEFT_BEHIND_STATUS
+        assert "test_the_runner_fails_a_run_that_ended_well_and_left_a_process_in_its_group (call)]" in capsys.readouterr().out
     finally:
         run.cancel()
     assert procscan.in_group(run.pid) == []

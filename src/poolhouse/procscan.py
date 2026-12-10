@@ -62,6 +62,16 @@ def in_group(group: int) -> list[Any]:
     return found
 
 
+def process_line(process: Any) -> str:
+    """``process``'s pid and command line, and the test that started it when one did (`PYTEST_CURRENT_TEST`, which it inherited)."""
+    said = f"{process.pid} {' '.join(process.cmdline())[:140]}"
+    try:
+        test = process.environ().get("PYTEST_CURRENT_TEST", "")
+    except UNREADABLE:
+        test = ""
+    return f"{said} [started in {test}]" if test else said
+
+
 def connections(proc: Any, kind: str = "inet") -> list[Any]:
     """``proc``'s sockets, or none when the process vanished or may not be inspected."""
     try:

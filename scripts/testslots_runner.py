@@ -187,7 +187,7 @@ def ended(process) -> int:
     names = []
     for each in left:
         with contextlib.suppress(*procscan.UNREADABLE):
-            names.append(f"{each.pid} {' '.join(each.cmdline())[:140]}")
+            names.append(procscan.process_line(each))
     status = process.wait()
     if names and status == 0:
         print(f"test: the run ended well and left {len(names)} process(es) running, which are stopped now: {'; '.join(names)}", flush=True)
