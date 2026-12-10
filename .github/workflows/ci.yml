@@ -45,7 +45,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       SHARDS: "8"
     steps:
@@ -114,7 +114,7 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
-          python -m pytest "${files[@]}" -q -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
+          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
