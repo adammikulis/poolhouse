@@ -30,10 +30,10 @@ from poolhouse.graph.guard import MAX_BODY
 from poolhouse.hub import remote
 from poolhouse.macauth import Verdict
 from poolhouse.sentinel.adapters import watch_authenticator
+from poolhouse.serve.engines import ENGINES
 from poolhouse.speech import service as speech
 from poolhouse.speech.protocols import ProviderError
 from poolhouse.speech.service import as_json, transcribe
-from poolhouse.serve.engines import ENGINES
 
 from . import (
     app_identity,

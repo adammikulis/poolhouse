@@ -2,13 +2,13 @@
 lease with a port; no server, no Strata install, no network, no model."""
 from __future__ import annotations
 
-import json
 import socket
 import threading
 from types import SimpleNamespace
 
 import pytest
 from conftest import write_gguf
+
 from poolhouse.fleet import serving
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
