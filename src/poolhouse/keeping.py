@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from poolhouse import branches
+from poolhouse import branches, home
 from poolhouse.workspace import nudge_fence
 
 __all__ = ["HOLDS_S", "MARK", "PUSH_S", "fetch", "holds", "network", "note", "origin_of", "push"]
@@ -52,10 +52,10 @@ def _env() -> dict[str, str]:
 
 
 def _account_home() -> str:
-    """The account's home as git understands it: ``HOME``, else ``USERPROFILE``, else the home the operating system says this account has. A
+    """The account's home as git understands it: ``HOME``, else ``USERPROFILE``, else the home `poolhouse.home` names for this account. A
     detached process of the host can be started with ``HOME`` empty or gone, which leaves git reading no global configuration — no helper for
     any address — and the push of a finished card's branch sign in to nobody."""
-    return os.environ.get("HOME") or os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    return os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(home.user_home())
 
 
 def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:
