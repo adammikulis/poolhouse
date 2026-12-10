@@ -93,7 +93,7 @@ def test_hosting_start_with_an_engine_skips_fitting(model, tmp_path, monkeypatch
         return original_fits_in(self, name, **kwargs)
     monkeypatch.setattr(serving.Hosting, 'fits_in', tracking_fits_in)
     
-    # Mock ServerManager to avoid real node connection
+    # a stand-in manager, so no real node is reached
     mock_manager = SimpleNamespace(lease=lambda spec, **_kw: SimpleNamespace(port=23456),
                                    release=lambda _lease: None)
     monkeypatch.setattr(serving, 'ServerManager', lambda **_kw: mock_manager)
