@@ -25,7 +25,7 @@ Rules.
 Outcome. Write tests/test_serve_chat_template_unreadable.py first and watch its last test fail. It holds, in `tmp_path` with real files and no mock: a path that does not exist, an
 empty file, a file of random bytes, and a real GGUF cut short after its magic and version (write the header bytes by hand: `b"GGUF"` and a little-endian version 3) each give
 `template_of(...) == ""` and `trained_context(...) == 0` (these pass before your change as well: they prove the narrow tuple covers every way a real unreadable file fails; say
-`exempt: <test id>: behaviour pinned before a narrowing` for them), and, copied as it is (tests/test_card_rules_more.py pins it), this head with this test:
+`exempt: <test id>: behaviour pinned before a narrowing` for them), and, copied as it is (tests/test_rules_of_jobs_more.py pins it), this head with this test:
 
     from pathlib import Path
     import sys
@@ -45,7 +45,7 @@ empty file, a file of random bytes, and a real GGUF cut short after its magic an
             assert broad_in(name) == []
             assert "BLE001" not in (ROOT / "src" / name).read_text(encoding="utf-8")
 
-tests/test_card_rules_more.py in the check holds the rules above (the handler counts, each narrowed one naming only the listed exceptions and none raising, a `BLE001` mark only on a
+tests/test_rules_of_jobs_more.py in the check holds the rules above (the handler counts, each narrowed one naming only the listed exceptions and none raising, a `BLE001` mark only on a
 broad handler, the import counts) and passes now and after. tests/test_serve_chat_template.py and tests/test_backend.py pass unchanged: exempt from fail first.
 
 After you. Your lead (not you) reads your branch, grades it, lowers `broad-excepts` in budgets.json by 4 in the landing change, and lands it by pull request; you push nothing and
@@ -54,6 +54,6 @@ open no pull request. The row of HANDOFF.md stays: it is the standing queue. Lan
 read = ["src/poolhouse/serve/chat_template.py", "src/poolhouse/backend/determinism.py:55-93", "src/poolhouse/serve/layout.py:1-60"]
 write = ["src/poolhouse/serve/chat_template.py", "src/poolhouse/backend/determinism.py", "tests/test_serve_chat_template_unreadable.py"]
 creates = ["tests/test_serve_chat_template_unreadable.py"]
-check = "scripts/test all tests/test_serve_chat_template_unreadable.py tests/test_serve_chat_template.py tests/test_backend.py tests/test_card_rules_more.py::test_chat_template_keeps_its_two_handlers_and_each_narrowed_one_names_real_exceptions tests/test_card_rules_more.py::test_determinism_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_card_rules_more.py::test_the_chat_template_and_determinism_test_is_the_one_the_task_gives"
+check = "scripts/test all tests/test_serve_chat_template_unreadable.py tests/test_serve_chat_template.py tests/test_backend.py tests/test_rules_of_jobs_more.py::test_chat_template_keeps_its_two_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_determinism_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_the_chat_template_and_determinism_test_is_the_one_the_task_gives"
 step = 1
 memory = false

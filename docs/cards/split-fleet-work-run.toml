@@ -25,7 +25,7 @@ Rules.
    your lead reads it, so keep it as it is and say in your report where it now is.
 6. Change no existing test: tests/test_fleet_work.py (32 tests, real daemons) is pinned by a digest. Change no other file than the two in `write`.
 
-Outcome. Write tests/test_fleet_work_split.py first and watch it fail. It holds exactly this (copy it as it is; tests/test_card_rules_more.py pins it):
+Outcome. Write tests/test_fleet_work_split.py first and watch it fail. It holds exactly this (copy it as it is; tests/test_rules_of_jobs_more.py pins it):
 
     from pathlib import Path
     import sys
@@ -48,6 +48,6 @@ HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add t
 read = ["src/poolhouse/fleet/work.py"]
 write = ["src/poolhouse/fleet/work.py", "tests/test_fleet_work_split.py"]
 creates = ["tests/test_fleet_work_split.py"]
-check = "scripts/test all tests/test_fleet_work_split.py tests/test_fleet_work.py tests/test_card_rules_more.py::test_fleet_work_run_keeps_its_signature_and_the_module_its_names tests/test_card_rules_more.py::test_fleet_work_says_the_same_five_things_with_the_same_keywords_and_adds_no_import_inside_a_function tests/test_card_rules_more.py::test_fleet_work_keeps_its_threads_its_stop_and_the_save_after_the_joins tests/test_card_rules_more.py::test_fleet_work_keeps_its_three_broad_handlers_with_their_marks_and_adds_none tests/test_card_rules_more.py::test_the_fleet_work_tests_are_the_ones_that_were_written tests/test_card_rules_more.py::test_the_fleet_work_split_test_is_the_one_the_task_gives"
+check = "scripts/test all tests/test_fleet_work_split.py tests/test_fleet_work.py tests/test_rules_of_jobs_more.py::test_fleet_work_run_keeps_its_signature_and_the_module_its_names tests/test_rules_of_jobs_more.py::test_fleet_work_says_the_same_five_things_with_the_same_keywords_and_adds_no_import_inside_a_function tests/test_rules_of_jobs_more.py::test_fleet_work_keeps_its_threads_its_stop_and_the_save_after_the_joins tests/test_rules_of_jobs_more.py::test_fleet_work_keeps_its_three_broad_handlers_with_their_marks_and_adds_none tests/test_rules_of_jobs_more.py::test_the_fleet_work_tests_are_the_ones_that_were_written tests/test_rules_of_jobs_more.py::test_the_fleet_work_split_test_is_the_one_the_task_gives"
 step = 1
 memory = false

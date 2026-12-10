@@ -27,7 +27,7 @@ Rules.
    you read: another that is gone is fixed the same way and named in your report.
 4. No other document or file changes (docs/earned-trust.md also says `work_dimensions` is unlanded: that is another job, name it in your report).
 
-Outcome. Write tests/test_service_note_current.py first and watch both its tests fail. It holds exactly this (copy it as it is; tests/test_card_rules_more.py pins it):
+Outcome. Write tests/test_service_note_current.py first and watch both its tests fail. It holds exactly this (copy it as it is; tests/test_rules_of_jobs_more.py pins it):
 
     import re
     from pathlib import Path
@@ -53,7 +53,7 @@ Outcome. Write tests/test_service_note_current.py first and watch both its tests
         assert "workspace/work_dimensions.py" in row and "**Unlanded.**" not in row
         assert row.split("|")[3].strip().startswith("Yes.")
 
-tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows in the check passes now and after, and so does tests/test_documents_name_current_files.py. No code
+tests/test_rules_of_jobs_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows in the check passes now and after, and so does tests/test_documents_name_current_files.py. No code
 changes: the fail-first lines are the two new tests, run before your edit.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
@@ -62,6 +62,6 @@ HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add t
 read = ["docs/service.md:12-22", "docs/service.md:128-145", "docs/service.md:348-356", "src/poolhouse/workspace/work_dimensions.py:1-12"]
 write = ["docs/service.md", "tests/test_service_note_current.py"]
 creates = ["tests/test_service_note_current.py"]
-check = "scripts/test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_card_rules_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows tests/test_card_rules_more.py::test_the_service_note_test_is_the_one_the_task_gives"
+check = "scripts/test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_rules_of_jobs_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows tests/test_rules_of_jobs_more.py::test_the_service_note_test_is_the_one_the_task_gives"
 step = 1
 memory = false
