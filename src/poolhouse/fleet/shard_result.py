@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import stat
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -47,15 +48,42 @@ def outcome(case: ET.Element) -> tuple[str, str]:
     return "passed", ""
 
 
+def read_regular(path: Path, most: int) -> bytes | None:
+    """The bytes of the plain file a run left at ``path``, or None: never through a link, never a file that has another name too (a hard link
+    to a file of this device's), never a file that is not a regular one, never more than ``most`` bytes. A run controls what is at ``path``,
+    so it is opened once, without following a link, and judged by what was opened."""
+    try:
+        before = os.lstat(path)
+        if stat.S_ISLNK(before.st_mode) or getattr(before, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+        descriptor = os.open(path, flags)
+    except OSError:
+        return None
+    try:
+        found = os.fstat(descriptor)
+        if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1 or found.st_size > most:
+            return None
+        if found.st_ino and (found.st_dev, found.st_ino) != (before.st_dev, before.st_ino):
+            return None   # it was replaced between the two looks
+        with os.fdopen(descriptor, "rb", closefd=False) as opened:
+            return opened.read(most + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+
+
 def read_junit(path: Path, files: list[str]) -> dict:
-    """Per-file counts, durations and failures out of the junit file at ``path``."""
+    """Per-file counts, durations and failures out of the junit file at ``path`` (a file a run wrote: `read_regular`)."""
     counts = {name: {"passed": 0, "failed": 0, "error": 0, "skipped": 0, "wall_s": 0.0} for name in files}
     failures: list[dict] = []
     tests: list[list] = []
-    if not path.is_file() or path.stat().st_size > MOST_JUNIT:
+    data = read_regular(path, MOST_JUNIT)
+    if data is None or len(data) > MOST_JUNIT:
         return {"files": counts, "failures": failures, "tests": tests}
     try:
-        cases = list(ET.parse(path).getroot().iter("testcase"))  # noqa: S314
+        cases = list(ET.fromstring(data).iter("testcase"))  # noqa: S314
     except ET.ParseError:
         return {"files": counts, "failures": failures, "tests": tests}
     for case in cases:

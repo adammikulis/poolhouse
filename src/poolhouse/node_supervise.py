@@ -12,6 +12,7 @@ import math
 import os
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -173,9 +174,14 @@ def _program(binary: Path, sha: str, extra: list[str]) -> Path:
     return node_app.bundled(binary, sha) if node_app.uses_bundle(extra) else binary
 
 
+def shard_places() -> list[str]:
+    """Interpreter and checkout used for received tests."""
+    return ["--shard-python", sys.executable, "--shard-repo", str(Path(__file__).resolve().parents[2])]
+
+
 def _spawn(state: Path, binary: Path, sha: str, extra: list[str], key: node_key.Released | None) -> subprocess.Popen:
     """Start the node; a key that is kept in the keystore or under a passphrase goes to it on its standard input and nowhere else."""
-    argv = [str(_program(binary, sha, extra)), "run", "--state", str(state), *(key.argv() if key else []), *extra, *build_update.node_args()]
+    argv = [str(_program(binary, sha, extra)), "run", "--state", str(state), *(key.argv() if key else []), *extra, *build_update.node_args(), *shard_places()]
     kept = {name: value for name, value in os.environ.items() if name != node_key.PASSPHRASE_ENV}
     with (state / LOG).open("ab") as out:
         child = start_process(argv, stdin=subprocess.PIPE if key else subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=kept)

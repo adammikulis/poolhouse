@@ -251,8 +251,8 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `add_device` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token is told to ask the session that started it; `ticket` and `window`, the act this computer's key signed under it, for a window drafted by `op_draft`) | `passphrase` (else a six-digit code is made), `ttl_s`, `presigned` (true: open the window with no signer on this node, for a device an admin already signed an admit for and submitted here; the window admits no other), `ticket`, `window` | `{code, expires_in_s, port, fingerprint}`. A member that did not make the pool and can admit nobody is told to add the device from the computer that made it, by its name |
 | `join_pool` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token asks the session that started it) | `host, port, passphrase` (`host` is a name or an IPv4 or IPv6 address; of the addresses a name has, an IPv4 one is dialed first); without a passphrase `fingerprint` (join under `open`); `ticket` | `{pool, peer}` |
 | `sync_now` | token | | `{reached}` |
-| `shard_call` | token with the grant `shard_call` | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, and refuses `op`/`by` in `args` |
-| `shard_consent` | (token with the grant `shard_consent` to change) | `enabled`, `python`, `repo` | `{enabled, python, repo, by, at_ms}`; turning it on or off writes an audit entry to the pool board; shards are off until a person turns them on at that device |
+| `shard_call` | a registered token; no grant | `device` (name or fingerprint), `op`, `args` | the device's answer to one test-shard op (docs/test-farm.md); the node adds `op` and the session as `by`, refuses `op`/`by` in `args`, and refuses a device that is not a member a person let in or when this device is off |
+| `shard_consent` | a registered token to change; none to read | `mode` (`on` or `off`), `python`, `repo` | `{mode, python, repo, accepts, by, at_ms}`; a change writes an audit entry to the pool board; the default is `on`: a device takes tests from, and sends them to, every member a person let in, and `accepts` lists those it takes tests from now |
 
 | `lease_acquire`, `lease_renew`, `lease_release`, `lease_list`, `lease_wait` | board, token | see "Leases" | a lease |
 | `grant_issue`, `grant_revoke` | board, any session (it only carries the request) | the signed grant or revocation, see "Standing grants" | `{gid, action, until_ms, entry}` / `{gid, revoked, entry}` |
@@ -263,9 +263,7 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `approval_pending`, `approval_decide` | token (any registered session; a session only carries a decision) | `key, sig, at_ms` / `id, decision (approve, approve_repeat, deny, block), key, sig, text_sha256, pick` | the session's own waiting requests, or every one with the signature of an enrolled key made in the last thirty seconds / the request decided, once, by the signature of an enrolled key |
 | `phone_info`, `phone_offer`, `phones` | none, token, token | `secret` / / | where phones reach this node and its pinned certificate / a code for a further phone (once a person key exists); in a pool its link also carries `admit`, the terms a phone accepts being listed under / the phones held |
 
-Only the test-shard calls (`shard_call`, `shard_consent`) ask for a grant; every other method needs a registered session of this device and no
-more. A refusal for want of a shard grant is `denied` and carries `error.grant`: the action, the resource, the session, its board and this
-device, so a client a person is running can sign a grant for exactly that and ask again. The network methods
+No method of the node asks for a grant: every method needs a registered session of this device and no more (test shards need none either: membership is the only rule, docs/test-farm.md). The network methods
 (`add_device`, `join_pool`, `sync_now`) run without the node's lock held, so a slow peer blocks no
 other request.
 
@@ -430,7 +428,7 @@ disk, so a killed node restarts with every committed entry and every token.
 
 ## Standing grants
 
-Grants are asked for by `shard_call` and `shard_consent` alone (docs/test-farm.md). No other method refuses a session for want of one: a member
+No method refuses a session for want of a grant: a member
 of the pool, and every registered session of a member device, uses what the pool offers.
 
 Nothing a session may do beyond reading and writing its own board's messages, notes, claims and leases is allowed until a
@@ -441,7 +439,7 @@ allows nothing. What gates a signature is the custody of the key: the operating-
 ("Key custody" below says exactly what that does and does not protect).
 
 **The registry.** The actions in `grants::spec::ACTIONS` are `member_remove`, `add_device`, `join_pool`, `board_share`,
-`sync_now`, `shard_call`, `shard_consent`, `device_trust`, `task_authority`, `note_verify`, `quarantine_release`,
+`sync_now`, `device_trust`, `task_authority`, `note_verify`, `quarantine_release`,
 `file_delete`, `link_read`, `link_write`, `link_remove`, `source_add`, `pool_create`, `pool_leave`, `admin_manage` and `service_bind`. Anything else is `invalid` to grant. A `service_bind` grant names one exact `service:<digest>` resource, the receiving device fingerprint and one use; it authorizes the compute certificate and endpoint shown by `service_draft`. A fresh proof of the same service private key renews the current approved capability across restarts, with a new live generation. **The floors** are refused by name, at issue, in the fold and at every
 use, whoever signed: `push_main`, `merge_main`, `release_main`, `tag_release`, `force_push`, `act_as_person`, `agent_is_human`,
 `keystore`, `second_gpu`, `forge`, `grant_issue`, `grant_revoke`, `person_enroll` and `sudo`. Pushing `main` stays with the
@@ -458,7 +456,7 @@ each use needs an independent review behind it, which no call site supplies yet,
 is Ed25519 over `poolhouse/grant/v1` and a line break, then the canonical JSON of the body without `sig` (including `op` and
 `board`); bodies are plain ASCII so Rust and Python canonicalise alike. `at_ms` must be within five minutes of the node's clock
 when it is issued, so a captured request cannot be replayed later, and a repeated `gid` is refused. A grant with `uses` on an action
-another device may use (`task_authority`, `note_verify`, `sync_now`, `shard_call`) names the one device it is used on, so its count is
+another device may use (`task_authority`, `note_verify`, `sync_now`) names the one device it is used on, so its count is
 kept where it is spent.
 
 **Who may sign.** On a device in no pool, any key enrolled in `persons.json`. On a device in a pool (founded or joined; leaving keeps it so) the
@@ -597,11 +595,11 @@ other users, bound to a lineage ("Identity").
 board, this device (or `*`), a resource the pattern covers, a session or class the grant names (a class never covers a subagent
 unless `main` is false), before `until_ms`, with uses left, not revoked. `holds` asks without spending. An entry written on
 another device counts only when that device is on this device's device trust list and still a member, the signature verifies
-against a key enrolled here, and the action may travel: `task_authority`, `note_verify`, `sync_now` and `shard_call`. The rest (the
-pool actions, `device_trust`, `shard_consent`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
+against a key enrolled here, and the action may travel: `task_authority`, `note_verify` and `sync_now`. The rest (the
+pool actions, `device_trust`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
 A revocation or a use from a device this one does not trust changes nothing.
 
-**Where it is checked.** `shard_call` (the device) and `shard_consent`, before they run. A non-git folder that is or lies in a folder of the
+**Where it is checked.** No call of the node asks for a grant: test shards need none, because membership is the only rule (docs/test-farm.md). A non-git folder that is or lies in a folder of the
 user's home that keeps keys and credentials (`.ssh`, `.aws`, `.gnupg`, `.config`, `Library`, `AppData` and the like) is refused as a project's
 place for every session, and a confined session reaches no socket of the node at all.
 
@@ -615,8 +613,7 @@ sign that grant for one use and two minutes and, on a typed `yes`, asks again as
 (`board.person.acting`: the grant is signed for that session, since another terminal's token spends no grant here, and the use is
 written under its name); a process an agent started, or one with no terminal, is not asked.
 
-**The first-run bundle.** `grants-setup` signs grants for the lead's own sessions, named at setup (`--session NAME`, repeated for several). Of what it
-signs only `shard_call` is asked for by the node; it is revoked by its id.
+**The first-run bundle.** `grants-setup` signs nothing now: no action of the node is asked for with a grant (test shards need none, docs/test-farm.md), and the grant machinery is deleted with the modules that carried it in the change that follows.
 
 **What the grants protect against, and what they do not.** A grant names one session. A token is a bearer secret, kept in a file
 every process of the same operating-system user can read, protected by the file mode against other users only. What the node adds is the
