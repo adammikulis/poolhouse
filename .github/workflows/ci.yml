@@ -87,14 +87,20 @@ jobs:
           echo "POOLHOUSE_TEST_LLAMA_SERVER=$server" >> "$GITHUB_ENV"
 
       # One worker, no other model on the runner. The judge test needs --redteam; a test that cannot run here fails.
+      - name: why the node's process tests do not compile on Linux
+        run: |
+          cargo test --manifest-path app/Cargo.toml -p poolhouse-node --test processes --no-run 2>&1 | grep -v "^ *Compiling" | tail -60 || true
       - name: the real-model tests
         run: |
           sudo apt-get install -y strace
-          strace -f -qq -s 300 -e trace=%file,execve -Z -o strace.log python -m pytest -x -q -rfE --tb=long --slow --real-model -n 0 --timeout=1800 \
+          strace -f -qq -Y -s 300 -e trace=%file,execve,connect -o strace.log python -m pytest -x -q -rfE --tb=long --slow --real-model -n 0 --timeout=1800 \
             tests/test_real_model_uses.py || true
-          grep -E "ENOENT" strace.log | grep -E "poolhouse-node|leases|/tmp/ml|\.poolhouse|llama" | grep -v -E "site-packages|\.pyc|__pycache__|\.so" | tail -150
-          echo ---- node pids
-          grep -E "execve\(.*poolhouse-node" strace.log | tail -5
+          echo ---- failed writes, renames, programs and connections of programs other than Python
+          grep -E "= -1 ENOENT" strace.log | grep -v "<python" | grep -E "O_CREAT|O_DIRECTORY|rename|mkdir|execve|connect|unlink|bind" | sed -E "s/^[0-9]+//" | sort | uniq -c | sort -rn | head -80
+          echo ---- every failed path of the node under its state
+          grep -E "= -1 ENOENT" strace.log | grep -v "<python" | grep -E "/tmp/ml|leases|activity" | grep -v sentinel | sed -E "s/^[0-9]+//" | sed -E "s/0x[0-9a-f]+/P/g" | sort | uniq -c | sort -rn | head -80
+          echo ---- who started the node
+          grep -E "execve\(.*poolhouse-node.*= 0" strace.log | tail -5
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -103,4 +109,3 @@ jobs:
           path: junit.xml
           if-no-files-found: ignore
           retention-days: 14
-
