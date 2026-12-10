@@ -154,22 +154,23 @@ def test_a_push_to_the_host_the_account_names_its_helper_under_carries_that_help
 
 def test_the_helpers_a_push_carries_are_the_accounts_for_the_host_alone(tmp_path, account, carried):
     """The keys a push is given are the account's bare helper and the one key of the address's host, each reset and put back with the values
-    the account stands there: the account's helper for another host is not read and not carried, though it stands in the account's global
-    configuration, and an `insteadOf` of the project's configuration rewrites no address that is asked for here."""
+    the account stands there, and the host's own key standing last so its helper answers for the address it dials: the account's helper for
+    another host is not read and not carried, though it stands in the account's global configuration, and an `insteadOf` of the project's
+    configuration rewrites no address that is asked for here."""
     scoped, other, bare = (_helper(tmp_path / f"account-{each}.sh", "echo username=plumbing", "echo password=not-a-secret")
                            for each in ("scoped", "other", "bare"))
     account(str(scoped), str(bare), other=str(other))
     folder, _origin, _ran = _project(tmp_path, "carried-two")
     assert keeping.push(str(folder), ["work"], f"https://{HOSTED}/nothing.git")[0] is False
     [(_command, options)] = carried
-    assert credentials(options) == [f"{SCOPED}=", f"{SCOPED}={scoped}", "credential.helper=", f"credential.helper={bare}"], \
-        f"only the account's own keys for this host, each reset and put back as it stands there: {credentials(options)}"
+    assert credentials(options) == ["credential.helper=", f"credential.helper={bare}", f"{SCOPED}=", f"{SCOPED}={scoped}"], \
+        f"only the account's own keys for this host, the host's standing last, each reset and put back as it stands there: {credentials(options)}"
 
 
 def test_a_local_path_and_an_unnamed_host_sign_in_with_the_accounts_bare_helper_only(tmp_path, account, carried):
-    """An address of a repository here needs no helper for any host, and a host the account names none under takes none either: what stands is
-    the account's bare helper, reset of everything else. (The scoped key of the log's host is asked for too, because a push to a host is the
-    one thing that decides which of the account's helpers signs it in: see the test above.)"""
+    """An address of a repository here needs no helper for any host, and a host the account names none under takes the account's bare helper
+    alone too, reset of everything else. (The key of the host an ssh address dials is carried after it, reset, because a push to a host is the
+    one thing that decides which of the account's helpers signs it in: see the test above, and the one that stands the host's key last.)"""
     bare = _helper(tmp_path / "account-bare.sh", "echo username=plumbing", "echo password=not-a-secret")
     _scoped = _helper(tmp_path / "account-scoped.sh", "echo username=plumbing", "echo password=not-a-secret")
     account(str(_scoped), str(bare))
@@ -179,8 +180,8 @@ def test_a_local_path_and_an_unnamed_host_sign_in_with_the_accounts_bare_helper_
     for command, options in carried:
         keys = list(dict.fromkeys(each.split("=", 1)[0] for each in credentials(options)))
         assert keys == ["credential.helper"] or \
-            keys == [f"credential.ssh://{HOSTED}.helper", "credential.helper"], \
-            f"a push takes its keys from the account and the host it is named for, not from anywhere else ({command}): {keys}"
+            keys == ["credential.helper", f"credential.ssh://{HOSTED}.helper"], \
+            f"a push takes its keys from the account and the host it is named for, the bare one first, not from anywhere else ({command}): {keys}"
 
 
 def test_a_look_at_origin_and_a_fetch_ask_signed_in_the_same_way_as_the_push(tmp_path, account, carried):
@@ -226,7 +227,8 @@ def test_a_push_over_ssh_carries_the_accounts_helpers_and_dials_the_ssh_its_envi
     monkeypatch.setenv("GIT_SSH_COMMAND", str(transport))   # the ssh of the account, as its environment names it
     folder, origin, ran = _project(tmp_path, "ssh-end")
     assert origin.name == "origin.git", _project.__doc__   # the transport runs the receive-pack of this very repository
-    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20, options=keeping.transport_options())
+    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20,   # as the runner that pushes its branches asks
+                               options=keeping.transport_options(f"ssh://localhost{origin}"))
     assert every, said
     assert (tmp_path / "DIALED").exists(), "the push dialled the ssh the account names in its environment"
     assert f"credential.helper={helper}" in credentials(carried[0][1]), f"a detached runner pushes with no helper: {carried}"
@@ -252,7 +254,8 @@ def test_a_push_carries_the_accounts_own_ssh_alone_and_lands_the_branch_on_an_ss
     folder, origin, ran = _project(tmp_path, "ssh-order")
     git(folder, "config", "core.sshCommand", str(poison))   # the shared configuration, as a run could have written it
     assert origin.name == "origin.git"
-    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20, options=keeping.transport_options())
+    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20,   # as the runner that pushes its branches asks
+                               options=keeping.transport_options(f"ssh://localhost{origin}"))
     assert every, said
     assert (tmp_path / "DIALED").exists(), "the push dialled the account's ssh, not one another configuration named"
     assert "environment" in (tmp_path / "DIALED").read_text(encoding="utf-8"), "and the environment of the account answers for it"
@@ -278,13 +281,13 @@ def test_a_push_dials_the_ssh_the_account_names_only_in_its_configuration(tmp_pa
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)   # the account names its ssh in one place only
     folder, origin, _ran = _project(tmp_path, "ssh-config-only")
     git(folder, "config", "core.sshCommand", str(poison))
-    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20, options=keeping.transport_options())
+    every, said = keeping.push(str(folder), ["work"], f"ssh://localhost{origin}", seconds=20)
     assert every, said
     assert (tmp_path / "DIALED").exists(), "the ssh of the account's configuration is the one dialled"
     assert not (tmp_path / "REPOSITORY-RAN").exists(), "and no program of the repository's configuration ran"
     assert f"core.sshCommand={account_named}" in carried[0][1], f"the account's own ssh is not among what the push carries: {carried[0][1]}"
     assert not any(each.startswith("core.sshCommand=") and each != f"core.sshCommand={account_named}" for each in carried[0][1]), \
-        f"no other ssh stands between the push and the account's own: {carried[0][1]}"
+        f"the account's ssh answers for the transport alone, with nothing but its own name before it: {carried[0][1]}"
     assert origin_at(origin, "work") == git(folder, "rev-parse", "work"), "the branch is on origin"
 
 
@@ -324,8 +327,8 @@ def test_a_push_carries_the_accounts_helper_where_the_account_set_it_for_one_hos
         f"a push to a repository here takes no helper of any host but the account's bare one: {credentials(carried[0][1])}"
     assert keeping.push(str(folder), ["work"], f"https://{HOSTED}/gone.git", seconds=20)[0] is False   # the host is never dialled
     _command, options = carried[1]
-    assert credentials(options) == [f"{SCOPED}=", f"{SCOPED}={scoped}", "credential.helper=", f"credential.helper={bare}"], \
-        f"a push to a host takes the account's key for that host first, then the bare one, each reset: {credentials(options)}"
+    assert credentials(options) == ["credential.helper=", f"credential.helper={bare}", f"{SCOPED}=", f"{SCOPED}={scoped}"], \
+        f"a push to a host takes the account's bare key and, standing last for git to answer with, the account's key for that host: {credentials(options)}"
     assert not ran.exists(), "and nothing the project's configuration named ran"
 
 
@@ -389,8 +392,8 @@ def test_the_helpers_a_push_to_an_ssh_address_carries_name_the_host_the_address_
     folder, _origin, _ran = _project(tmp_path, "ssh-carried")
     assert keeping.push(str(folder), ["work"], f"ssh://localhost{tmp_path / 'gone.git'}", seconds=10)[0] is False
     [(_command, options)] = carried
-    assert credentials(options) == [f"{LOCAL}=", "credential.helper=", f"credential.helper={helper}"], \
-        f"the account's bare helper and the host's own key, reset first, and nothing of another host: {options}"
+    assert credentials(options) == ["credential.helper=", f"credential.helper={helper}", f"{LOCAL}="], \
+        f"the account's bare helper, and the host's own key reset last so nothing of another host answers for this one: {options}"
     assert not any(each.split("=", 1)[0] == SCOPED for each in options), "the account's helper for another host is not carried for this one"
     assert keeping._host(f"{SSHED}/origin.git") == SSHED, "and the key git asks is the host of the address it dials"
 

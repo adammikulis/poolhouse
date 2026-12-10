@@ -91,17 +91,20 @@ def _host(where: str) -> str:
 
 def _helpers(where: str) -> tuple[str, ...]:
     """The `-c` settings that carry the credential helpers the account's own configuration names, each key reset before its values are put
-    back: the one key of the address ``where`` (`credential.<scheme>://<host>.helper`, the key git itself matches, how `gh auth` and the like
-    set the account's working authentication for one host while leaving the bare key empty) and the bare `credential.helper` that answers for
-    every host. No other host's key is read and none is put on the command line: what signs a push in is what the account stands there,
-    nothing else. A helper the account does not name is none, and the push is asked nothing (`GIT_TERMINAL_PROMPT=0`)."""
-    keys = [f"credential.{host}.helper"] if (host := _host(where)) else []   # a local path has no host and needs no helper for one
-    keys.append("credential.helper")   # the host's key first, as git reads it, then the bare one that answers for every host
+    back. The bare `credential.helper` comes first — the place a person's authentication for every host stands, which a local path and a host
+    the account names none under are signed in with alone — and then the one key of the address's host (`credential.<scheme>://<host>.helper`,
+    the key git itself matches, how `gh auth` and the like set the account's working authentication for one host while leaving the bare key
+    empty). A `-c` value for a key git reads after the configuration's, and the last of them is the one it uses: standing the host's key last
+    makes the account's helper for this one host answer for the address it dials, and resetting it there turns off a host's helper the account
+    keeps in no key but the bare one. No other host's key is read and none is put on the command line: what signs a push in is what the account
+    stands there, nothing else. A helper the account does not name is none, and the push is asked nothing (`GIT_TERMINAL_PROMPT=0`)."""
+    keys = ["credential.helper"]   # the bare one first, for every address, local ones included
+    if host := _host(where):   # then the host's own key, whose value git reads last and uses: the account's helper for this one host
+        keys.append(f"credential.{host}.helper")   # a local path has no host and needs no helper for one
     words: list[str] = []
-    for key in keys:
-        found = _account_config(key)   # the account's places: what signs a push in, and the same places a shell's `git push` reads
-        words += ["-c", f"{key}="]   # each key is reset first: no helper from anywhere else survives the push
-        words += [word for each in found for word in ("-c", f"{key}={each}")]   # an empty value is one too: how the account turns one off
+    for key in keys:   # the bare key first, then the host's own: git reads the last value it matches, so the host's helper answers for it
+        words += ["-c", f"{key}="]   # each key is reset: no helper from anywhere the account did not name survives the push
+        words += [word for each in _account_config(key) for word in ("-c", f"{key}={each}")]   # an empty value is one too: how the account turns one off
     return tuple(words)
 
 
@@ -115,27 +118,28 @@ def _account_config(key: str) -> list[str]:
     return [each.strip() for each in found.splitlines() if each.strip()] if not code else []
 
 
-def transport_options() -> tuple[str, ...]:
+def transport_options(where: str = "") -> tuple[str, ...]:
     """The `-c` settings that give a push over ssh the ssh of the account it runs as, as that account's environment names it
     (`GIT_SSH_COMMAND`): what a person sets on the machine that runs the card runner, so it belongs to the account as much as its credential
     helpers do. The one who asks for a push, a fetch or a look at origin hands it over, standing as the caller of `keeping.push` and its
-    friends, and git reads it after every configuration, so the ssh of the account answers for the transport either way and a push never
-    dials a program the configuration of the repository being pushed names. Only for an address that dials ssh, for a program the environment
-    names is run by no other transport; an empty one is no answer."""
+    friends, and `push` puts what it gives after its own settings, so the ssh of the account answers for the transport either way and a push
+    never dials a program the configuration of the repository being pushed names. Only for an address that dials ssh (``where``), for a
+    program the environment names is run by no other transport; an empty one is no answer."""
     carried = os.environ.get("GIT_SSH_COMMAND") or ""
-    return () if not carried.strip() else ("-c", f"core.sshCommand={carried}")
+    return () if not (carried.strip() and _host(where).startswith("ssh://")) else ("-c", f"core.sshCommand={carried}")
 
 
 def _transport(where: str) -> tuple[str, ...]:
-    """The `-c` settings that give a push over ssh the ssh the account dials with, and no way to be asked: the account's `core.sshCommand`
-    where the address dials ssh, and the ssh the account's environment names, put after it so that the account's ssh answers for the transport
-    either way (`transport_options` stands with these in ``options``, which the caller of `push` that runs as the account hands over). Neither
-    is read from the configuration of the repository being pushed or of a worktree of it, which a run could write. A push is asked nothing
-    (`GIT_TERMINAL_PROMPT=0`, `credential.interactive=never`, no `core.askPass`), and no proxy stands between it and the address."""
+    """The `-c` settings that give a push over ssh the ssh the account dials with, and no way to be asked: where the address dials ssh, the ssh
+    the account's own global configuration names, and no ssh before it (`transport_options` stands after these in ``options``, so the account's
+    environment answers for the transport where its configuration names none, and a plain `ssh` is what git dials when the account named none
+    anywhere). None of it is read from the configuration of the repository being pushed or of a worktree of it, which a run could write. A push
+    is asked nothing (`GIT_TERMINAL_PROMPT=0`, `credential.interactive=never`, no `core.askPass`), and no proxy stands between it and the
+    address."""
     ssh = _account_config("core.sshCommand")   # the account's places alone: no repository's configuration is read here
     settings = ["credential.interactive=never", "core.askPass=", "core.gitProxy="]
-    if _host(where).startswith("ssh://") and ssh:   # the account's ssh, only for a transport that reads it
-        settings.append(f"core.sshCommand={ssh[-1]}")
+    if _host(where).startswith("ssh://") and ssh:   # the account names no ssh: git dials its plain one of its own accord
+        settings.append(f"core.sshCommand={ssh[-1]}")   # the account's ssh, and the environment's after it (`transport_options`)
     return tuple(word for setting in settings for word in ("-c", setting))
 
 
