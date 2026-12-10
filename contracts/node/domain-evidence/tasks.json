@@ -120,11 +120,6 @@
       "git_blob": "222b0a56c292b72190fafd6813964d94b931d6f4"
     },
     {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592",
-      "git_blob": "29cdc80363ec53639a7a721a30e28d909f2011f8"
-    },
-    {
       "path": "contracts/node/types.toml",
       "sha256": "a69c0924f3fa3deba8600242eacf2dd3990e07322ee046250ae76c3e5008cf19",
       "git_blob": "5baec74baa001729d5c46325e1f2f4bf6f5ae261"

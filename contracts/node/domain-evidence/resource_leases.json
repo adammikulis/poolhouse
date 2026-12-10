@@ -106,10 +106,6 @@
     {
       "path": "contracts/node/domains/inference.toml",
       "sha256": "a7e8fe21d08e535a8798c6a1035a90b7c35644c016566554635f3efc79cbce9c"
-    },
-    {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
     }
   ],
   "sites": [
