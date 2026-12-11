@@ -63,6 +63,170 @@ class Placement:
         return self.state == "done"
 
 
+class _Fanout:
+    """The shared state and logic for running units across members."""
+
+    def __init__(self, units: Sequence[Unit], *, kind: str = "", retries: int = 1,
+                 poll_s: float = 2.0, rates: Rates,
+                 held: Callable[[Member, Unit], float] | None = None,
+                 on_event: Callable[[str, dict[str, Any]], None] | None = None) -> None:
+        self.units = units
+        self.kind = kind
+        self.retries = retries
+        self.poll_s = poll_s
+        self.rates = rates
+        self.held = held
+        self.emit = emitting(on_event)
+
+        self.results: dict[str, Placement] = {u.id: Placement(unit_id=u.id) for u in units}
+        self.by_id = {u.id: u for u in units}
+        self.pending = [u.id for u in units]
+        self.strikes: dict[str, int] = {}
+        self.cooldown: dict[str, float] = {}
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.live: dict[str, tuple[Member, str]] = {}
+        self.admits: dict[str, tuple[str, ...]] = {}
+
+    def take(self, machine: str) -> str | None:
+        """The next unit the member on ``machine`` may run, or None."""
+        with self.lock:
+            for uid in list(self.pending):
+                if machine not in self.admits.get(uid, ()):
+                    continue
+                if (machine in self.results[uid].tried and len(self.results[uid].tried) <= self.retries
+                        and any(o != machine for o in self._admitting(uid))):
+                    continue
+                self.pending.remove(uid)
+                return uid
+            return None
+
+    def _admitting(self, uid: str) -> list[str]:
+        return list(self.admits.get(uid, ()))
+
+    def _place_unit(self, uid: str, member: Member, machine: str, name: str) -> Placement:
+        """Submit one unit to a member and wait for it to finish."""
+        unit = self.by_id[uid]
+        place = self.results[uid]
+        place.attempts += 1
+        place.tried = tuple(dict.fromkeys((*place.tried, machine)))
+        place.member, place.machine, place.base_url = name, machine, member.base_url
+        place.started_at = place.started_at or time.time()
+        self.emit("start", unit=uid, member=name, attempt=place.attempts)
+        try:
+            job = member.submit(list(unit.argv), name=unit.name or uid)
+            place.job_id = job["id"]
+            with self.lock:
+                self.live[uid] = (member, job["id"])
+            final = member.wait(job["id"], poll_s=self.poll_s)
+            place.returncode = final.get("returncode")
+            place.state = "done" if final.get("state") == "done" else "failed"
+            place.error = "" if place.ok else f"exit {place.returncode}"
+        except Exception as exc:                  # noqa: BLE001
+            place.state = "unreachable"
+            place.error = str(exc)
+        finally:
+            with self.lock:
+                self.live.pop(uid, None)
+        place.finished_at = time.time()
+        return place
+
+    def _handle_result(self, uid: str, place: Placement, member: Member,
+                       machine: str, name: str) -> None:
+        """Count a success or failure, and quarantine or requeue as needed."""
+        unit = self.by_id[uid]
+
+        if place.ok:
+            self.strikes[machine] = 0
+            rate = self.rates.record(machine, self.kind, units=unit.work,
+                                     seconds=place.elapsed_s)
+            self.emit("done", unit=uid, member=name, seconds=place.elapsed_s, rate=rate)
+            return
+
+        self.strikes[machine] = self.strikes.get(machine, 0) + 1
+        self.emit("fail", unit=uid, member=name, state=place.state, error=place.error)
+        if self.strikes[machine] >= QUARANTINE_AFTER:
+            wait = min(300.0, 30.0 * 2 ** (self.strikes[machine] - QUARANTINE_AFTER))
+            self.cooldown[machine] = time.time() + wait
+            self.emit("quarantine", member=name, seconds=wait, strikes=self.strikes[machine])
+
+        if len(place.tried) <= self.retries and len(self._admitting(uid)) > len(place.tried):
+            place.state = "pending"
+            with self.lock:
+                self.pending.append(uid)
+        elif place.state == "pending":
+            place.state = "failed"
+
+    def worker(self, member: Member, machine: str, name: str) -> None:
+        """Run units until stopped or out of work."""
+        while not self.stop.is_set():
+            held_until = self.cooldown.get(machine, 0.0)
+            if held_until > time.time():
+                if all(self.results[u].state != "pending" for u in self.by_id):
+                    return
+                time.sleep(min(1.0, held_until - time.time()))
+                continue
+            uid = self.take(machine)
+            if uid is None:
+                if all(self.results[u].state != "pending" for u in self.by_id):
+                    return
+                time.sleep(0.1)
+                continue
+            place = self._place_unit(uid, member, machine, name)
+            self._handle_result(uid, place, member, machine, name)
+
+    def place_units(self, snapshot: list) -> None:
+        """Decide which members can run each unit, and mark unplaceable ones."""
+        for unit in self.units:
+            kept, refused = eligible(list(snapshot), unit.requires)
+            if unit.member:
+                kept = [c for c in kept if unit.member in (c.name, c.machine)]
+            self.admits[unit.id] = tuple(c.machine for c in kept)
+            if not kept:
+                place = self.results[unit.id]
+                place.state = "unplaceable"
+                place.error = "; ".join(f"{n}: {r}" for n, r in sorted(refused.items())) \
+                    or "no member answered"
+                place.finished_at = time.time()
+                with self.lock:
+                    if unit.id in self.pending:
+                        self.pending.remove(unit.id)
+                self.emit("unplaceable", unit=unit.id, reasons=refused)
+
+    def run_and_join(self, snapshot: list) -> None:
+        """Start the worker threads and wait for them; stop live jobs on interrupt."""
+        threads = [threading.Thread(target=self.worker, args=(c.member, c.machine, c.name),
+                                    daemon=True, name=f"fanout-{c.name}-{i}")
+                   for c in snapshot for i in range(max(1, c.slots))]
+        for t in threads:
+            t.start()
+        try:
+            for t in threads:
+                t.join()
+        except BaseException:
+            self.stop.set()
+            with self.lock:
+                outstanding = list(self.live.items())
+            for uid, (member, job_id) in outstanding:
+                try:
+                    member.stop(job_id)
+                    self.results[uid].state = "stopped"
+                except Exception:                         # noqa: BLE001
+                    pass
+            raise
+        finally:
+            self.stop.set()
+            with contextlib.suppress(OSError):
+                self.rates.save()
+
+    def mark_unrun(self) -> None:
+        """Any unit still pending at the end never ran; mark it failed."""
+        for place in self.results.values():
+            if place.state == "pending":
+                place.state = "failed"
+                place.error = place.error or "never ran"
+
+
 def run(units: Sequence[Unit], members: Sequence[Member], *, kind: str = "",
         score: Score | None = None, retries: int = 1, poll_s: float = 2.0,
         rates: Rates | None = None,
@@ -74,139 +238,15 @@ def run(units: Sequence[Unit], members: Sequence[Member], *, kind: str = "",
         raise ValueError("no members to run on")
 
     rates = rates if rates is not None else Rates()
-    results: dict[str, Placement] = {u.id: Placement(unit_id=u.id) for u in units}
-    by_id = {u.id: u for u in units}
-    pending = [u.id for u in units]
-    strikes: dict[str, int] = {}
-    cooldown: dict[str, float] = {}
-    lock = threading.Lock()
-    stop = threading.Event()
-    live: dict[str, tuple[Member, str]] = {}
-
-    emit = emitting(on_event)
-
-    def take(machine: str) -> str | None:
-        """The next unit the member on ``machine`` may run, or None."""
-        with lock:
-            for uid in list(pending):
-                if machine not in admits.get(uid, ()):
-                    continue
-                if (machine in results[uid].tried and len(results[uid].tried) <= retries
-                        and any(o != machine for o in _admitting(uid))):
-                    continue
-                pending.remove(uid)
-                return uid
-            return None
-
-    def _admitting(uid: str) -> list[str]:
-        return list(admits.get(uid, ()))
-
-    admits: dict[str, tuple[str, ...]] = {}
-
-    def worker(member: Member, machine: str, name: str) -> None:
-        while not stop.is_set():
-            held_until = cooldown.get(machine, 0.0)
-            if held_until > time.time():
-                if all(results[u].state != "pending" for u in by_id):
-                    return
-                time.sleep(min(1.0, held_until - time.time()))
-                continue
-            uid = take(machine)
-            if uid is None:
-                if all(results[u].state != "pending" for u in by_id):
-                    return
-                time.sleep(0.1)
-                continue
-            unit = by_id[uid]
-            place = results[uid]
-            place.attempts += 1
-            place.tried = tuple(dict.fromkeys((*place.tried, machine)))
-            place.member, place.machine, place.base_url = name, machine, member.base_url
-            place.started_at = place.started_at or time.time()
-            emit("start", unit=uid, member=name, attempt=place.attempts)
-            try:
-                job = member.submit(list(unit.argv), name=unit.name or uid)
-                place.job_id = job["id"]
-                with lock:
-                    live[uid] = (member, job["id"])
-                final = member.wait(job["id"], poll_s=poll_s)
-                place.returncode = final.get("returncode")
-                place.state = "done" if final.get("state") == "done" else "failed"
-                place.error = "" if place.ok else f"exit {place.returncode}"
-            except Exception as exc:                  # noqa: BLE001
-                place.state = "unreachable"
-                place.error = str(exc)
-            finally:
-                with lock:
-                    live.pop(uid, None)
-            place.finished_at = time.time()
-
-            if place.ok:
-                strikes[machine] = 0
-                rate = rates.record(machine, kind, units=unit.work,
-                                    seconds=place.elapsed_s)
-                emit("done", unit=uid, member=name, seconds=place.elapsed_s, rate=rate)
-                continue
-
-            strikes[machine] = strikes.get(machine, 0) + 1
-            emit("fail", unit=uid, member=name, state=place.state, error=place.error)
-            if strikes[machine] >= QUARANTINE_AFTER:
-                wait = min(300.0, 30.0 * 2 ** (strikes[machine] - QUARANTINE_AFTER))
-                cooldown[machine] = time.time() + wait
-                emit("quarantine", member=name, seconds=wait, strikes=strikes[machine])
-
-            if len(place.tried) <= retries and len(_admitting(uid)) > len(place.tried):
-                place.state = "pending"
-                with lock:
-                    pending.append(uid)
-            elif place.state == "pending":
-                place.state = "failed"
+    fanout = _Fanout(units, kind=kind, retries=retries, poll_s=poll_s,
+                     rates=rates, held=held, on_event=on_event)
 
     bench = {machine: score for (machine, k), score in rates.as_map().items()
              if k == BENCH_KIND}
     snapshot = candidates(members, kind=kind, rates=rates.as_map(), bench=bench)
-    for unit in units:
-        kept, refused = eligible(list(snapshot), unit.requires)
-        if unit.member:
-            kept = [c for c in kept if unit.member in (c.name, c.machine)]
-        admits[unit.id] = tuple(c.machine for c in kept)
-        if not kept:
-            place = results[unit.id]
-            place.state = "unplaceable"
-            place.error = "; ".join(f"{n}: {r}" for n, r in sorted(refused.items())) \
-                or "no member answered"
-            place.finished_at = time.time()
-            with lock:
-                if unit.id in pending:
-                    pending.remove(unit.id)
-            emit("unplaceable", unit=unit.id, reasons=refused)
 
-    threads = [threading.Thread(target=worker, args=(c.member, c.machine, c.name), daemon=True,
-                                name=f"fanout-{c.name}-{i}")
-               for c in snapshot for i in range(max(1, c.slots))]
-    for t in threads:
-        t.start()
-    try:
-        for t in threads:
-            t.join()
-    except BaseException:
-        stop.set()
-        with lock:
-            outstanding = list(live.items())
-        for uid, (member, job_id) in outstanding:
-            try:
-                member.stop(job_id)
-                results[uid].state = "stopped"
-            except Exception:                         # noqa: BLE001
-                pass
-        raise
-    finally:
-        stop.set()
-        with contextlib.suppress(OSError):
-            rates.save()
+    fanout.place_units(snapshot)
+    fanout.run_and_join(snapshot)
+    fanout.mark_unrun()
 
-    for place in results.values():
-        if place.state == "pending":
-            place.state = "failed"
-            place.error = place.error or "never ran"
-    return [results[u.id] for u in units]
+    return [fanout.results[u.id] for u in units]
