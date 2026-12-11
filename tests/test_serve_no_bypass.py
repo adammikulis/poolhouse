@@ -110,10 +110,11 @@ def test_only_the_known_modules_start_a_process_and_name_the_server_binary():
 
 
 def test_a_backend_is_only_started_by_the_manager():
+    """The manager's start is `Projecting._started`, a mixin of `ServerManager` in its own module."""
     found = {name for name, tree in parsed().items()
              for c in calls(tree)
              if called_name(c) == "start" and any(k.arg == "lease" for k in c.keywords)}
-    assert found == {"serve/manager.py", CORE}, where(found)
+    assert found == {"serve/projecting.py", CORE}, where(found)
 
 
 def test_the_proof_a_backend_needs_is_only_made_by_the_manager():
@@ -182,10 +183,10 @@ def test_a_connection_to_a_server_goes_through_the_request_queue():
                if any(isinstance(node, ast.ImportFrom) and node.module == "poolhouse.http"
                       and any(alias.name == "_open" for alias in node.names)
                       for node in ast.walk(tree))}
-    assert guarded == {"fleet/api.py"}, where(guarded)
-    api = parsed()["fleet/api.py"]
-    assert any(dotted(c) == "_open" for c in calls(api))
-    assert any(dotted(c) == "gate.turn" for c in calls(api))
+    assert guarded == {"fleet/infer_proxy.py"}, where(guarded)
+    proxy = parsed()["fleet/infer_proxy.py"]
+    assert any(dotted(c) == "_open" for c in calls(proxy))
+    assert any(dotted(c) == "gate.turn" for c in calls(proxy))
     http = parsed()["http.py"]
     assert sum(1 for c in calls(http) if dotted(c) == "gate.turn") == 1
 
