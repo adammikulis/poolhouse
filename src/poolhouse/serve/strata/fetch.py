@@ -39,7 +39,7 @@ def whole(url: str, dest: Path, want: net.Want) -> Path:
     _allowed(want.purpose)
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        net.download(url, dest, want)
+        net.download(url, dest, want, pipeline=net.default())
     except (net.Blocked, net.ChecksumMismatch, net.Truncated, net.NeedsApproval, net.Distrusted) as exc:
         raise Refused(f"{want.purpose} could not be downloaded: {exc}") from exc
     return dest
