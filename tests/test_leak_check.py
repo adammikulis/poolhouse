@@ -88,14 +88,15 @@ def test_the_one_log_stream_a_process_keeps_for_its_sandbox_is_not_a_process_a_t
     assert run.returncode == 0, run.stdout
 
 
-def test_code_that_stops_strays_signals_no_process_outside_the_run(tmp_path):
+@pytest.mark.parametrize("whose", ["another session's", "another worker's of this run"])
+def test_code_that_stops_strays_signals_no_process_this_one_did_not_start(tmp_path, whose):
     state = tmp_path / "node"
     state.mkdir()
     owner = subprocess.Popen([sys.executable, "-c", "pass"])
     owner.wait()
     words = ["-m", "poolhouse.node_launch", "supervise", "--state", str(state), "--parent-pid", str(owner.pid)]
-    unmarked = {name: value for name, value in os.environ.items() if name != MARK}   # as another session's process: not of this run
-    started = subprocess.run([sys.executable, "-c", DETACH, *words], env=unmarked, capture_output=True, text=True, check=True)
+    environment = {name: value for name, value in os.environ.items() if name != MARK or whose != "another session's"}
+    started = subprocess.run([sys.executable, "-c", DETACH, *words], env=environment, capture_output=True, text=True, check=True)
     outside = int(started.stdout)
     try:
         listed = [row for row in strays.rows() if row[0] == outside]

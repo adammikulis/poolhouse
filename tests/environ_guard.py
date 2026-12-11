@@ -12,17 +12,25 @@ from __future__ import annotations
 import os
 import sys
 
+import psutil
 import pytest
-from machine_guard import own
 
 from poolhouse import strays
 from poolhouse.node_supervise import PARENT_ENV
 
 
-def only_this_runs(stop):
-    """``strays.stop`` bounded to this run's processes (`machine_guard.own`). Code under test reads every process of the computer, as
-    ``runtime ensure`` does, and signals none but the run's own."""
-    return lambda found, **options: stop([each for each in found if own(each.pid)], **options)
+def below(pid: int) -> bool:
+    """Whether ``pid`` is a process below this one: what this test process, one worker of the run, started itself."""
+    try:
+        return any(parent.pid == os.getpid() for parent in psutil.Process(pid).parents())
+    except (psutil.Error, OSError, SystemError):
+        return False
+
+
+def only_below_this_process(stop):
+    """``strays.stop`` bounded to the processes below this one. Code under test reads every process of the computer, as ``runtime ensure``
+    does; it signals neither anyone else's nor another worker's, whose test may be using it."""
+    return lambda found, **options: stop([each for each in found if below(each.pid)], **options)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -31,9 +39,9 @@ def nodes_stop_with_this_process():
     Set for the session and not at import: the runner imports ``conftest.py`` to check the selectors, and the value must not reach its
     environment. A process still running below this one when the session ends was started by a test and not stopped: it is stopped and the
     run fails (`poolhouse.strays.left_behind`). The sandbox's one ``log stream`` a process, which ends when its process exits, is ended first.
-    No test signals a process outside the run (`only_this_runs`)."""
+    No test signals a process its own worker did not start (`only_below_this_process`)."""
     os.environ[PARENT_ENV] = str(os.getpid())
-    stop, strays.stop = strays.stop, only_this_runs(strays.stop)
+    stop, strays.stop = strays.stop, only_below_this_process(strays.stop)
     yield
     strays.stop = stop
     os.environ.pop(PARENT_ENV, None)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -125,24 +126,84 @@ def test_an_orphan_no_test_started_is_never_stopped(project):
         end(left)
 
 
-def test_a_process_that_runs_a_program_from_inside_the_tree_is_stopped_with_it_whoever_started_it(project, tmp_path):
-    path = project.landed("agent-built")
-    trees.finish(project.root, path)
-    (path / "bin").mkdir()
-    (path / "bin" / "node").symlink_to(sys.executable)
-    plain = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
-    code = ("import subprocess, sys; print(subprocess.Popen([sys.argv[1], '-c', 'import time; time.sleep(120)'], stdin=subprocess.DEVNULL, "
-            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True).pid)")   # started by a process that exits: nothing is above it
-    started = [psutil.Process(int(subprocess.run([sys.executable, "-c", code, program], cwd=tmp_path, env=plain, capture_output=True, text=True,
-                                                 check=True).stdout)) for program in (str(path / "bin" / "node"), sys.executable)]
-    running, outside = started
+def built(path: Path) -> Path:
+    """A program inside the tree ``path``, where a build puts one (the repository ignores it)."""
+    program = path / "app" / "target" / "debug" / "node"
+    program.parent.mkdir(parents=True)
+    program.symlink_to(sys.executable)
+    return program
+
+
+def untested() -> dict[str, str]:
+    """The environment of a process no test started."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
+
+
+@pytest.fixture
+def apart():
+    """A project outside pytest's folder: there, no command line names a test by where the tree lies."""
+    with tempfile.TemporaryDirectory(prefix="tree-kit-") as where:
+        yield Project(Path(where).resolve())
+
+
+def test_a_program_run_from_inside_a_tree_that_no_test_started_is_never_stopped_and_keeps_the_tree(apart, tmp_path):
+    path = apart.landed("agent-job")
+    trees.finish(apart.root, path)
+    job = orphan(tmp_path, untested(), program=built(path))   # somebody's job on the tree's own build, working elsewhere
     try:
-        assert {each.pid for each in leftovers.found(path)} == {running.pid}
-        assert [line.split()[0] for line in leftovers.stop(path)] == [str(running.pid)]
-        assert gone(running) and not gone(outside)
+        assert leftovers.found(path) == [] and leftovers.stop(path) == []
+        assert swept(apart, LATER) == [] and path.exists() and not gone(job)
+    finally:
+        end(job)
+
+
+def test_a_node_a_test_built_in_the_tree_and_left_running_is_stopped_and_the_tree_goes(apart, tmp_path):
+    path = apart.landed("agent-built")
+    trees.finish(apart.root, path)
+    left = orphan(tmp_path, program=built(path))   # a test's, by the variables it inherited; it works elsewhere
+    try:
+        assert swept(apart) == ["agent-built"]
+        assert gone(left) and not path.exists()
+    finally:
+        end(left)
+
+
+@pytest.mark.parametrize("why", ["dirty", "unlanded", "occupied"])
+def test_the_tidy_stops_nothing_in_a_tree_that_is_dirty_unlanded_or_occupied(project, why):
+    path = project.work("agent-kept") if why == "unlanded" else project.landed("agent-kept")
+    trees.finish(project.root, path)
+    if why == "dirty":
+        (path / "note").write_text("unsaved")
+    started = [orphan(path)]
+    if why == "occupied":
+        started.append(orphan(path, untested()))
+    try:
+        assert swept(project, LATER) == [] and path.exists()
+        assert not any(gone(each) for each in started)
     finally:
         for each in started:
             end(each)
+
+
+def test_a_test_process_whose_parent_still_runs_is_no_orphan(project, tmp_path):
+    path, told = project.tree("agent-kept"), tmp_path / "child"
+    keeper = ("import os, pathlib, subprocess, sys, time; child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], "
+              "cwd=sys.argv[1], env={**os.environ, 'PYTEST_VERSION': '9'}); pathlib.Path(sys.argv[2]).write_text(str(child.pid)); "
+              "time.sleep(120)")
+    parent = orphan(tmp_path, untested(), str(path), str(told), code=keeper)
+    deadline = time.monotonic() + 10
+    while not (told.exists() and told.read_text()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    child = psutil.Process(int(told.read_text()))
+    try:
+        assert leftovers.found(path) == [], "what started it still runs and may be waiting for it"
+        end(parent)
+        while child.ppid() != 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert [each.pid for each in leftovers.found(path)] == [child.pid]
+    finally:
+        end(parent)
+        end(child)
 
 
 def test_only_a_node_fixtures_state_folder_marks_a_process_as_a_tests(project):

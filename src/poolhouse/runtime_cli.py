@@ -379,7 +379,7 @@ def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
 
 
 def _with_retired(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
-    """Retire what still runs on an older runtime (`runtime_retire`): the host is replaced, a test's leftovers are stopped, unused runtimes are removed."""
+    """Retire what still runs on an older runtime (`runtime_retire`): a test's leftovers are stopped, unused runtimes are removed, the rest is named."""
     prefix = runtime.selection_prefix()
     try:
         said = runtime_retire.retire(prefix) if prefix is not None else []

@@ -6,7 +6,8 @@ Every process Poolhouse or a test starts has an owner and ends with it. This is 
   owner (`--parent-pid`) has exited, its supervisor has gone or its state folder is gone (`stop` ends these), or once it has run for
   `STRAY_AFTER_S` (named only: its owner may be at work);
 * a process that runs from a runtime other than the selected one, `STRAY_AFTER_S` after the selected one was verified, is a stray; one that is
-  working (it has a live parent or live children, so it ends with its work) is a stray after `WORKING_AFTER_S`.
+  working (it has a live parent or live children, so it ends with its work) is a stray after `WORKING_AFTER_S`. A job's or a lease's own
+  process (`HOLDERS`) may wait days and ends with what it holds: it is never a failure, only listed where every older process is (`NOW`).
 
 The same scan serves the daily check `no-stale-processes`, `poolhouse runtime ensure` (`poolhouse.runtime_retire`) and the test runs.
 """
@@ -14,6 +15,7 @@ The same scan serves the daily check `no-stale-processes`, `poolhouse runtime en
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import tempfile
 import time
@@ -34,6 +36,8 @@ STRAY_AFTER_S = 3600.0
 WORKING_AFTER_S = 24 * 3600.0
 GRACE_S = 10.0
 """How long a process asked to stop has to go before it is forced to."""
+HOLDERS = (("poolhouse.schedule.cli", "poolhouse schedule cancel"), ("poolhouse.serve.cli", "poolhouse serve down"))
+"""A job's and a lease's own process (``-m MODULE hold ID``), with the command that ends what it holds."""
 HELPERS = ("multiprocessing.resource_tracker", "multiprocessing.forkserver")
 """What the interpreter starts for itself and ends with it: never something a test left running."""
 SUPERVISOR = ("-m", "poolhouse.node_launch", "supervise")
@@ -43,14 +47,16 @@ Row = tuple[int, int, float, tuple[str, ...]]
 
 @dataclass(frozen=True)
 class Limits:
-    """How long a process may run past its cause before it is a stray: a test's node, a process of an older runtime, and one that is working."""
+    """How long a process may run past its cause before it is a stray: a test's node, a process of an older runtime, one that is working and a
+    job's or lease's own (`HOLDERS`)."""
 
     temporary_s: float = STRAY_AFTER_S
     older_s: float = STRAY_AFTER_S
     working_s: float = WORKING_AFTER_S
+    held_s: float = math.inf
 
 
-NOW = Limits(older_s=0.0, working_s=0.0)
+NOW = Limits(older_s=0.0, working_s=0.0, held_s=0.0)
 """Every process of an older runtime counts at once: what `runtime ensure` retires and `runtime status` lists (a test's node still gets its hour)."""
 
 
@@ -103,6 +109,31 @@ def owner_of(argv: tuple[str, ...]) -> int | None:
     return None
 
 
+def _named_by(pid: int, state: Path) -> Path | None:
+    """``state`` as the process ``pid`` names it: a relative folder is in its working directory, not ours; None when that cannot be read."""
+    if state.is_absolute():
+        return state
+    try:
+        return Path(psutil.Process(pid).cwd()) / state
+    except procscan.UNREADABLE:
+        return None
+
+
+def _runs(pid: int, listed: set[int]) -> bool:
+    """Whether the process ``pid`` is running: one whose command line cannot be read is not listed and runs all the same."""
+    return pid in listed or psutil.pid_exists(pid)
+
+
+def _held(argv: tuple[str, ...]) -> str:
+    """The command that ends what the process holds, when it is a job's or a lease's own (`HOLDERS`); else empty."""
+    for module, command in HOLDERS:
+        words = ("-m", module, "hold")
+        for i in range(len(argv) - len(words)):
+            if argv[i : i + len(words)] == words:
+                return f"{command} {argv[i + len(words)]}"
+    return ""
+
+
 def temporary_areas() -> tuple[Path, ...]:
     """The folders the operating system keeps temporary things in: where a test's or an experiment's state lives."""
     where = [tempfile.gettempdir(), *(each for each in ("/tmp", "/var/tmp") if Path(each).is_dir())]   # noqa: S108 -- the places a state is looked for
@@ -139,14 +170,15 @@ def _age(now: float, started: float) -> str:
 def _temporary_node(row: Row, live: set[int], now: float, after_s: float, default: Path) -> Stray | None:
     pid, parent, started, argv = row
     state = state_of(argv)
+    state = None if state is None else _named_by(pid, state)
     if state is None or os.path.realpath(state) == os.path.realpath(default) or not is_temporary(state):
         return None
     supervisor = _follows(argv, SUPERVISOR)
     kind = "test supervisor" if supervisor else "test node"
     stop = f"kill {pid}"
-    if (owner := owner_of(argv)) and owner not in live:
+    if (owner := owner_of(argv)) and not _runs(owner, live):
         return Stray(pid, kind, f"its owner, process {owner}, has exited", stop, argv, True)
-    if not supervisor and (parent <= 1 or parent not in live):
+    if not supervisor and (parent <= 1 or not _runs(parent, live)):
         return Stray(pid, kind, "its supervisor has gone, so nothing restarts it or ends it", stop, argv, True)
     if not state.exists():
         return Stray(pid, kind, f"its state folder {state} is gone", stop, argv, True)
@@ -170,12 +202,13 @@ def _older(row: Row, listed: list[Row], known: tuple[list[Path], Path | None, fl
     tree = runtime_tree_of(argv, trees)
     if tree is None or prefix is None or os.path.realpath(tree) == os.path.realpath(prefix) or verified <= 0:
         return None
-    working = (parent > 1 and any(each[0] == parent for each in listed)) or any(each[1] == pid for each in listed)
-    if now - verified < (limits.working_s if working else limits.older_s):
+    held = _held(argv)
+    working = bool(held) or (parent > 1 and any(each[0] == parent for each in listed)) or any(each[1] == pid for each in listed)
+    if now - verified < (limits.held_s if held else limits.working_s if working else limits.older_s):
         return None
     module = next((word for word in argv if word.startswith("poolhouse.")), Path(argv[0]).name)
     return Stray(pid, "older runtime", f"{module} began {_age(now, started)} ago on runtime {tree.parent.name[:7]}, and the selected runtime "
-                 f"{prefix.parent.name[:7]} was verified {_age(now, verified)} ago", _how_to_end(pid, argv), argv, working=working)
+                 f"{prefix.parent.name[:7]} was verified {_age(now, verified)} ago", held or _how_to_end(pid, argv), argv, working=working)
 
 
 def scan(*, procs: list[Row] | None = None, now: float | None = None, limits: Limits | None = None, prefix: Path | None = None,

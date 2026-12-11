@@ -35,7 +35,8 @@ scripts/close-work [PATH]     # the one command an agent runs last (the close-wo
 
 For a tree with commits development lacks it runs the affected tests and the gate and states what is open: commits not
 pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's test jobs and stops the processes
-the tests left in the tree, deletes its build output, releases its claims and marks a tree with no uncommitted path
+the tests left in the tree (in a tree it does not run in, only when development holds all of it and nothing else works in or
+runs from it), deletes its build output, releases its claims and marks a tree with no uncommitted path
 *finished*. A finished tree that development holds is removed at once with its branch; a tree the harness locks for the
 agent asking is removed when that agent stops; unlanded work stays with its branch and goes by itself after its merge. It
 ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is open.
@@ -55,10 +56,12 @@ machine and in a repository whose hooks are installed (log: `<git-common-dir>/po
 | landed, not finished | after ten minutes with no change to its directory, HEAD, index or HEAD log |
 | new, or held by a live agent or claim | after a day untouched, whatever `--min-age` says |
 
-No tree is removed while a process works in it. A tree is finished by `close-work` or its subagent's stop, until it gets
+No tree is removed while a process works in it or runs a program from it. A tree is finished by `close-work` or its subagent's stop, until it gets
 another commit or the subagent starts again. The harness's lock (`claude agent agent-ID (pid N ...)`) is lifted only from
-the finished tree it names; any other lock of a live process keeps its tree. A process a test left in a tree (pytest's
-variables or folders, and no test run owning it) is stopped first; no other process is.
+the finished tree it names; any other lock of a live process keeps its tree. A process a test left in a tree that is about to
+be removed is stopped first when it is shown to be an orphan (pytest's variables or folders, no test run owning it, and what
+started it gone). No other process is, and nothing is signalled in a tree that holds work or that anything else works in or
+runs from.
 
 A branch is deleted when development holds all of it: every commit of it is in development's history (a patch
 development holds only as another commit does not count, as for a tree). That covers local branches and branches of `origin`. These stay: `main`, `master`, the

@@ -16,6 +16,7 @@ from poolhouse import (
     runtime_age,
     runtime_cli,
     runtime_deploy,
+    runtime_host,
     runtime_retire,
     runtime_store,
     strays,
@@ -70,7 +71,10 @@ def children():
         child.wait()
 
 
-def test_retiring_names_the_host_it_restarts_stops_a_tests_leftover_and_lets_work_end(children, tmp_path):
+def test_retiring_leaves_the_host_to_move_itself_stops_a_tests_leftover_and_lets_work_end(children, tmp_path, monkeypatch):
+    restarted = []   # a restart cuts what the host serves and answers; only the host knows when nothing is in the way
+    monkeypatch.setattr(runtime_host, "restart",
+                        lambda *args, **options: restarted.append(args) or runtime_host.Outcome("restarting", detail="asked"))
     old, new = tree("a", time.time() - 5000), tree("b", time.time() - 10)
     port = free_port()
     host = start(old, "-m", "poolhouse.cli.daemon", "--port", str(port))
@@ -82,7 +86,8 @@ def test_retiring_names_the_host_it_restarts_stops_a_tests_leftover_and_lets_wor
     leaked = start(old, "-m", "poolhouse.node_launch", "supervise", "--state", str(state), "--parent-pid", str(owner.pid))
     children += [host, run, leaked]
     said = runtime_retire.retire(new, procs=ours(host, run, leaked))
-    assert any(line.startswith(f"host {host.pid} on port {port}:") for line in said), said
+    assert restarted == [], "retiring restarted the host"
+    assert any(line.startswith(f"host {host.pid} on port {port} runs on the older runtime and moves itself") for line in said), said
     assert any(f"pid {run.pid} runs on the older runtime and ends with its work" in line for line in said), said
     assert any(line.startswith(f"stopped pid {leaked.pid}:") for line in said), said
     assert leaked.wait(timeout=15) is not None

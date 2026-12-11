@@ -158,6 +158,40 @@ def test_a_process_that_runs_from_no_runtime_is_never_an_older_runtime_stray(tmp
     assert found(plain.pid, prefix=new, trees=[new], now=time.time() + 10 * strays.WORKING_AFTER_S) == []
 
 
+def test_a_relative_state_folder_is_read_against_the_processs_own_working_directory(tmp_path, children, monkeypatch):
+    (tmp_path / "node").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    words = ["-m", "poolhouse.node_launch", "supervise", "--state", "node", "--parent-pid", str(os.getpid())]
+    owned = subprocess.Popen([sys.executable, "-c", SLEEP, *words], cwd=tmp_path, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    children.append(owned)
+    monkeypatch.chdir(tmp_path / "elsewhere")   # the scan runs somewhere with no folder of that name
+    assert found(owned.pid) == [] and owned.poll() is None
+
+
+def test_an_owner_that_runs_is_not_taken_for_exited_because_the_list_does_not_hold_it(tmp_path, children):
+    state = tmp_path / "node"
+    state.mkdir()
+    owner = sleeper()
+    children.append(owner)
+    owned = supervisor_of(state, owner.pid)
+    children.append(owned)
+    listed = [row for row in strays.rows() if row[0] == owned.pid]   # as when the owner's command line cannot be read
+    assert strays.scan(procs=listed) == []
+    node = ("/x/poolhouse-node", "run", "--state", str(state))
+    assert strays.scan(procs=[(owned.pid, owner.pid, time.time(), node)]) == []
+
+
+def test_a_jobs_or_leases_own_process_on_an_older_runtime_is_no_daily_failure_and_never_said_to_be_killed(tmp_path, children):
+    old, new = runtime_tree(tmp_path, "a", 1000.0), runtime_tree(tmp_path, "b", time.time())
+    job, lease = (sleeper("-m", module, "hold", name, program=str(old / "bin" / "python"))
+                  for module, name in (("poolhouse.schedule.cli", "job-1"), ("poolhouse.serve.cli", "lease-1")))
+    children += [job, lease]
+    options = {"procs": [row for row in strays.rows() if row[0] in {job.pid, lease.pid}], "prefix": new, "trees": [old, new]}
+    assert strays.scan(now=time.time() + 30 * 86400, **options) == [], "a job may wait days for its time, and its process ends with it"
+    listed = {each.pid: (each.ends, each.working, each.safe) for each in strays.scan(limits=strays.NOW, **options)}
+    assert listed == {job.pid: ("poolhouse schedule cancel job-1", True, False), lease.pid: ("poolhouse serve down lease-1", True, False)}
+
+
 def test_what_a_run_left_behind_is_found_by_its_group_and_by_its_owner(tmp_path):
     leader = subprocess.Popen([sys.executable, "-c", "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)']); "
                                "time.sleep(300)"], start_new_session=True)
