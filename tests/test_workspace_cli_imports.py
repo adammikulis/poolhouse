@@ -6,7 +6,7 @@ process's imports; see HANDOFF.md section 5 ("A workspace command a hook runs st
 about 165 modules) nor the Agents panel routes (`poolhouse.workspace.localroute`): each loads when its
 command runs, through `poolhouse.lazy.load` (src/poolhouse/lazy.py).
 
-Every check here runs in a fresh `python -I -c` subprocess, with PYTHONPATH set to this project's src,
+Every check here runs in a fresh `python -c` subprocess, with PYTHONPATH set to this project's src,
 so nothing an earlier test imported can hide what this file is about. The module count is a budget:
 `test_the_workspace_cli_stays_under_its_module_budget` fails when importing the command drags in more
 modules than it needs.
@@ -44,11 +44,13 @@ from the fixed-import tree at 869; a heavier import path fails this test, and a 
 
 
 def run_poolhouse(code: str) -> str:
-    """What a fresh `python -I -c` subprocess of this project's src prints for ``code``.
+    """What a fresh `python -c` subprocess of this project's src prints for ``code``.
 
     Standard library only (json and sys, both in every run), so nothing of the package is loaded
-    before ``code`` names what to measure."""
-    done = subprocess.run([sys.executable, "-I", "-c", f"import json, sys\n{code}"],
+    before ``code`` names what to measure. No `-I` flag: an editable install's `.pth` file adds the
+    primary checkout's src to sys.path, and `-I` ignores PYTHONPATH, so the subprocess would measure
+    the wrong tree. Without `-I`, PYTHONPATH comes first and the worktree's code is measured."""
+    done = subprocess.run([sys.executable, "-c", f"import json, sys\n{code}"],
                           capture_output=True, text=True, check=False, cwd=str(ROOT),
                           env={"PYTHONPATH": str(SRC), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, f"{done.stderr}\n{code}"
