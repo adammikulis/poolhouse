@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -68,6 +69,19 @@ def remaining_supervisors(started: list[Started]) -> list[int]:
     return left
 
 
+def in_a_wider_fixture() -> bool:
+    """Whether a fixture of a scope wider than one test is being set up (a test may ask for one by name while it runs): what it starts lives
+    as long as that fixture, which stops it, so it is not this test's to stop or to count as left."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        if frame.f_code.co_name == 'pytest_fixture_setup':
+            definition = frame.f_locals.get('fixturedef')
+            if definition is not None and definition.scope != 'function':
+                return True
+        frame = frame.f_back
+    return False
+
+
 class _Spawns:
     def __init__(self, started: list[Started]) -> None:
         self._started = started
@@ -76,7 +90,7 @@ class _Spawns:
         return getattr(subprocess, name)
 
     def Popen(self, command: list[str], *args: Any, **kwargs: Any):
-        if not (name := kind(command)):
+        if not (name := kind(command)) or in_a_wider_fixture():
             return subprocess.Popen(command, *args, **kwargs)
         kwargs.pop('start_new_session', None)
         owner = owned_process.start(command, *args, **kwargs)

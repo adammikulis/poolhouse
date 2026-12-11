@@ -176,3 +176,29 @@ def test_checking_a_finished_job_keeps_ownership_of_its_descendant(tmp_path, mon
 
 def test_stopping_a_recorded_job_keeps_ownership_of_its_descendant(tmp_path, monkeypatch):
     check_job_descendant(tmp_path, monkeypatch, stop=True)
+
+
+@pytest.fixture(scope="module")
+def wider_supervisor(tmp_path_factory):
+    """A supervisor a module-scoped fixture starts, as `service_kit.studio_node` and `serve_node.lease_node` start the node of many tests."""
+    fake, patches = tmp_path_factory.mktemp("fake"), pytest.MonkeyPatch()
+    (fake / "poolhouse").mkdir()
+    (fake / "poolhouse" / "__init__.py").write_text("")
+    (fake / "poolhouse" / "node_launch.py").write_text("import time; time.sleep(120)")
+    patches.setenv("PYTHONPATH", str(fake))
+    patches.setattr(jobs.runtime, "available", lambda: None)
+    patches.setattr(jobs.runtime, "python", lambda: sys.executable)
+    ran = jobs.detach("poolhouse.node_launch", ["supervise", "--state", str(fake / "node")], log=fake / "node.log")
+    try:
+        yield ran
+    finally:
+        psutil.Process(ran.pid).kill()
+        patches.undo()
+
+
+def test_a_supervisor_a_module_fixture_starts_while_a_test_runs_is_not_that_tests_to_stop(request):
+    """A test that asks for a wider fixture by name (``request.getfixturevalue``) sets it up inside its own guard: the guard stopped the node
+    of every later test of the module, which started another, and called each one left running."""
+    started = request.getfixturevalue("daemons_stop_with_the_test")
+    ran = request.getfixturevalue("wider_supervisor")
+    assert started == [] and psutil.pid_exists(ran.pid)
