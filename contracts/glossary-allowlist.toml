@@ -282,7 +282,7 @@ reason = "Tailscale status uses this literal key for other devices."
 path = ["app/poolhouse-node/*", "app/android/*", "app/contracts/*", "app/native-approval/*", "contracts/node/*",
         "tests/fixtures/phone-founding-vectors.json", "tests/test_android_vectors_agree.py", "src/poolhouse/api/pool.py",
         "src/poolhouse/api/node_contract/_approval_intent.py", "docs/compromise-containment.md", "docs/design-phone-free-pools.md",
-        "docs/pools-and-serving.md", "docs/api.md", "docs/pool-encryption.md", "docs/release-readiness.md", "docs/node-contract.md",
+        "docs/pools-and-serving.md", "docs/api.md", "docs/pool-encryption.md", "docs/node-contract.md",
         "tests/test_governed_grants_native.py", "docs/design-pool-keys-and-custody.md", "docs/person-delegation.md",
         "docs/design-signed-ordering.md", "docs/design-multi-pool-devices.md", "docs/node.md", "docs/limits.md"]
 names = ["delegate"]

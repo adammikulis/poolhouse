@@ -290,8 +290,11 @@ no address beyond the machine, to no Unix socket of the host and to no abstract 
 A path in `deny_write` or `deny_read` is frozen with a read-only bind over itself, after the bind of the tree that holds it: nothing below it can be
 written, created, renamed or removed, and it cannot itself be renamed. A name that does not exist is bound to the null device, which makes an empty
 read-only placeholder in the writable tree, so the name cannot be created; a path to hide is covered by an empty read-only tree, or by the null device.
-Only a path directly under a writable tree (or that tree itself) is held: a deeper one is refused, because the directories above it could be renamed and
-the name made again beside the frozen one. The namespace also binds the null device read-only at `/run/poolhouse/confined`, which
+For a path deeper in a writable tree, each directory between the tree and the path is also bound over itself: it stays writable, and as a mount point it
+cannot be renamed or removed, so the name cannot be made again beside the frozen one (a rename of a file across one of these mounts fails with EXDEV).
+Below a directory that does not exist, that directory's name is the one held. A bind takes its source from the host, so the paths to hide are
+mounted after the paths that are only frozen, parents before what is below them, and nothing is mounted below a hidden tree: a hidden path stays
+hidden whichever list holds the tree around it. The namespace also binds the null device read-only at `/run/poolhouse/confined`, which
 `sandbox.confined()` reads (a character device no unprivileged process can make). These are VERIFIED only as the bubblewrap behaviour the design measured
 (docs/design-isolated-launcher.md, 5.6 B-ns, B-placeholder); `tests/test_sandbox_linux.py` runs them on a host that can make the namespaces.
 What a namespace leaves visible is declared as X3 (`bubblewrap.ACCOUNT_AND_HOST_FILES`): the `/etc` files it binds.

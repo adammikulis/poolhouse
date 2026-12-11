@@ -181,6 +181,9 @@ def test_codex_is_fetched_once_at_its_pinned_release_and_digest(switched_on, mon
 
 
 def test_codex_switched_off_is_not_fetched_and_pi_is_not_one_poolhouse_installs(monkeypatch):
+    # a computer a release is pinned for: on one with none (Linux) the refusal names that before it reaches the switch
+    monkeypatch.setattr(codex_install.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(codex_install.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(harnessing.shutil, "which", lambda name: None)
     monkeypatch.setattr(opencode_install, "keep", lambda *a, **k: pytest.fail("downloaded"))
     with pytest.raises(opencode_install.InstallFailed, match=provision.SWITCH):

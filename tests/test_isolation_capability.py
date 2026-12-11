@@ -50,7 +50,9 @@ def test_a_watched_resource_is_named_and_the_process_count_is_the_kernels_on_mac
     assert {each.evidence for each in report.guarantees} == {"VERIFIED"}
 
 
-def test_a_backend_that_is_not_on_this_computer_refuses_every_guarantee_with_the_sentence_that_names_the_fact():
+def test_a_backend_that_is_not_on_this_computer_refuses_every_guarantee_with_the_sentence_that_names_the_fact(monkeypatch):
+    # read as a Mac wherever the test runs: a Linux host names the cause from its own kernel settings
+    monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "darwin")
     report = isolation.capability(via=AbsentBackend())
     expected = sentence("no_sandbox_tool")
     assert not report.can_start and report.enforcement_error == expected

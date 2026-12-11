@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(github.event_name == 'schedule' && '["3.13", "3.14"]' || '["3.13"]') }}
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
-    timeout-minutes: 30
+    timeout-minutes: 30   # a stuck shard holds the run's concurrency group; the files are split so each ends well before this
     env:
-      SHARDS: "8"
+      SHARDS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +78,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y bubblewrap rustc cargo
+          # Ubuntu restricts unprivileged user namespaces by AppArmor profile, which refuses bubblewrap its box; the
+          # runner is given what Poolhouse's installation adds on a person's computer, so the sandbox tests run
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
           # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
@@ -114,7 +117,7 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
-          python -m pytest "${files[@]}" -q -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
+          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -258,6 +261,8 @@ jobs:
       - name: install
         run: python -m pip install pytest pytest-timeout pyyaml cryptography psutil numpy
       - name: the committed snapshot equals the registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/refresh_language_kinds.py --check
       - name: the oracle on the tools this runner has
         run: python -m pytest tests/test_publication_oracle.py tests/test_publication_rule.py -q --timeout=300

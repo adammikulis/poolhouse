@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -33,8 +35,12 @@ STRICTNESS = {kind: rank for rank, kind in enumerate(("prose", "markup", "progra
 
 
 def fetch(revision: str) -> tuple[bytes, str]:
-    """The registry file at ``revision`` (``main`` for the newest) and the commit it was read at."""
-    commit = http.request_json(f"https://api.github.com/repos/{REPOSITORY}/commits/{revision}")["sha"]
+    """The registry file at ``revision`` (``main`` for the newest) and the commit it was read at.
+
+    A CI job's ``GITHUB_TOKEN`` signs the API read: hosted runners share addresses, and the unsigned hourly limit of one is spent by others."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    signed = replace(http.DEFAULT_OPTIONS, headers={"Authorization": f"Bearer {token}"} if token else {})
+    commit = http.request_json(f"https://api.github.com/repos/{REPOSITORY}/commits/{revision}", options=signed)["sha"]
     raw = http.request_bytes(f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/{REGISTRY}").body
     return raw, commit
 
