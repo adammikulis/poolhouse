@@ -254,8 +254,7 @@ measured in the slice (targets for the slices to confirm by measurement: under 5
 Slice 1 touches the entry type, so it lands before slices 2, 3 and 4 and after the rotation work or merged with it (they edit the
 same files); slice 5 stands alone; slices 6 to 8 need 3. Documents that change when a slice lands: node.md ("Board entries", "Who governs a pool":
 Time, The roster), pools-and-serving.md ("Time"), board-replication.md (ordering), design-job-log.md (3.1 item 3, 7 and the
-accepted backdating in 12), pool-check.md, the known-limit lines of `HANDOFF.md` and `release-readiness.md`, which this removes
-rather than annotates.
+accepted backdating in 12), pool-check.md, the known-limit lines of `HANDOFF.md`, which this removes rather than annotates.
 
 ## 7. Attack first
 

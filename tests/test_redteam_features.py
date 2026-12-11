@@ -39,9 +39,11 @@ def test_a_floor_cannot_be_switched_because_it_cannot_be_registered(machine, cap
     '{"features": {"keystore": true, "push-to-main": true, "test-runner-extras": 1}}',
     '{"features": {"test-runner-extras": "true"}}', '{"features": [true]}', '[]', '"features"', "\x00\x01", "{" * 5000])
 def test_a_settings_file_naming_other_things_turns_nothing_on(machine, held):
+    by_default = {row["name"] for row in features.listing() if row["enabled"]}
+    assert by_default == {name for name, feature in features.FEATURES.items() if feature.default}
     machine.parent.mkdir(parents=True)
     machine.write_text(held)
-    assert [row["name"] for row in features.listing() if row["enabled"]] == []
+    assert {row["name"] for row in features.listing() if row["enabled"]} <= by_default   # an unreadable file turns the defaults off too
 
 
 def test_enabling_one_feature_leaves_every_other_off(machine):
