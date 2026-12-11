@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(github.event_name == 'schedule' && '["3.13", "3.14"]' || '["3.13"]') }}
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
-    timeout-minutes: 90   # a Linux shard takes from half an hour to near an hour with its setup
+    timeout-minutes: 30   # a stuck shard holds the run's concurrency group; the files are split so each ends well before this
     env:
-      SHARDS: "8"
+      SHARDS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

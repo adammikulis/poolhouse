@@ -90,7 +90,7 @@ def _protected(policy: Policy) -> tuple[list[str], list[str]]:
         else:
             held[path] = (path in hidden, ["--ro-bind", os.devnull if path in hidden else path, path])
     frozen: list[str] = []
-    for path, (hide, words) in sorted(held.items(), key=lambda item: (item[1][0], item[0])):  # a parent sorts before what is below it
+    for path, (_, words) in sorted(held.items(), key=lambda item: (item[1][0], item[0])):  # a parent sorts before what is below it
         over = [held[str(parent)][0] for parent in Path(path).parents if str(parent) in held]
         if not (any(over) or (over and not os.path.lexists(path))):
             frozen += words
