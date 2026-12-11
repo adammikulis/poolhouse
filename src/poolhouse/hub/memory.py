@@ -50,7 +50,7 @@ def total_memory() -> int:
         import psutil
 
         return int(psutil.virtual_memory().total)
-    except Exception:  # noqa: BLE001 - a machine that will not say has no total
+    except (ImportError, OSError, ValueError, AttributeError, TypeError):  # a machine that will not say has no total
         return 0
 
 
@@ -60,7 +60,7 @@ def free_memory() -> int | None:
         import psutil
 
         return int(psutil.virtual_memory().available)
-    except Exception:  # noqa: BLE001 - no psutil here; ask the platform instead
+    except (ImportError, OSError, ValueError, AttributeError, TypeError):  # no psutil here; ask the platform instead
         pass
     both = _windows_memory()
     return both[1] if both is not None else None
@@ -87,7 +87,7 @@ def machine_room() -> int:
                              capture_output=True, text=True, timeout=5)
         if got.returncode == 0 and got.stdout.strip().isdigit():
             return int(int(got.stdout.strip()) * 0.75)   # Metal's own default share
-    except Exception:  # noqa: BLE001 - not every machine answers, and that is not a failure
+    except (OSError, ValueError, subprocess.SubprocessError):  # not every machine answers, and that is not a failure
         pass
     return 0
 

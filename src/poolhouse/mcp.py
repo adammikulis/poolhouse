@@ -32,6 +32,7 @@ import time
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -512,7 +513,7 @@ def _version() -> str:
         from importlib.metadata import version
 
         return version("poolhouse")
-    except Exception:  # noqa: BLE001
+    except PackageNotFoundError:
         return "0"
 
 
