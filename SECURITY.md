@@ -70,7 +70,7 @@ Local logs, boards and retained state can contain work content; redact exports a
 Android protocol checks and APK builds do not verify real biometric authentication, hardware key policy, callback
 lifecycle or the installed phone/node founding journey. PoolKey foundations do not provide remote hardware
 attestation. Recovery, compromise shutdown, uninstall and platform claims need their own installed-workflow evidence.
-See [release readiness](docs/release-readiness.md) for unfinished work and recorded checks. A refusal or fatigue limit
+See [release readiness](docs/release-readiness.md) for what 0.3.0 proves and leaves out. A refusal or fatigue limit
 must not be bypassed by repeated prompts, a weaker authenticator, a fresh request or a less restrictive policy.
 
 ## Release downloads and updates
