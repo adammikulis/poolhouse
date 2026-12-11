@@ -190,9 +190,10 @@ def test_exact_body_of_a_header_that_gives_no_Content_Length_reads_the_empty_obj
     assert exact_body(context, []) == {}
 
 
-def test_exact_body_of_a_Content_Length_header_of_the_default_value_reads_the_empty_object():
+def test_exact_body_of_a_Content_Length_header_that_is_not_a_number_raises_value_error():
     context = context_with(b"", length="0x")
-    assert exact_body(context, []) == {}
+    with pytest.raises(ValueError):
+        exact_body(context, [])
 
 
 def test_object_body_of_a_missing_Content_Length_header_reads_the_empty_object():
