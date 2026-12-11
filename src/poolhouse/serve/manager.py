@@ -260,7 +260,7 @@ class ServerManager(Admitting, Projecting):
         resolved_timeout = (
             timeout if timeout is not None else scaled_timeout(weight_of(spec.model)))
         if how.adopt_only:
-            return self._already_up(spec, on_event=on_event)
+            return self._already_up(spec, on_event=on_event, roam=how.roam)
 
         self._sweep_orphans(spec.port, told)
         with self._port_lock(spec.port):

@@ -278,11 +278,12 @@ class DaemonRuntime:
             leases=lambda: bool(self.serving.live()),
         )
         self.managed_alignment.start(self.runner, self.nothing_running, self.update_admission)
-        updating.follow_runtime(idle=self.nothing_running, admission=self.code_update_admission)
+        self.control = create_control(self)
+        updating.follow_runtime(in_the_way=self.control.in_the_way, admission=lambda ready: self.update_admission(),
+                                leaving=lambda: self.hosting.hand_over())
         uploads.watch(self.announcer(lambda: self.projects.boards()) if self.announcer else None)
         for keeper in self.keepers:
             keeper()
-        self.control = create_control(self)
         self.tracked = str(getattr(self.settings, "track_branch", "") or "").strip()
         self.tracked_from = str(getattr(self.settings, "track_repo", "") or "") or updating.GIT_URL
         self.checkout = updating.checkout_here() if self.tracked else None
@@ -370,6 +371,7 @@ class DaemonRuntime:
             say(f"  reclaiming a server unused for {self.idle_s:.0f}s")
             self.reclaiming.enter_context(watching(older_than=self.idle_s, say=print))
         runtime_repair.resume_stored(self.interface, self.root)
+        threading.Thread(target=self.hosting.take_back, name="take-back", daemon=True).start()
         keeper = None
         if self.compute_service is not None and self.listening != LOOPBACK:
             keeper = self.compute_service(self.members.state, self.identity, self.service_endpoint)
@@ -384,6 +386,8 @@ class DaemonRuntime:
                     keeper.close()
                 self.reclaiming.close()
                 self.scanner.stop()
+                if not self.control.replaced:   # a replacement that did not happen may have unguarded what it serves
+                    self.hosting.close()
                 self._shutdown_jobs()
             finally:
                 try:

@@ -34,9 +34,9 @@ def command(*args: str) -> list[str]:
     return [executable, "--distribution", distro, "--exec", *args]
 
 
-def _read(*args: str) -> str:
+def _read(*args: str, timeout: float | None = 60) -> str:
     done = subprocess.run(command(*args), capture_output=True, text=True,
-                          encoding="utf-8", timeout=60)
+                          encoding="utf-8", timeout=timeout)
     if done.returncode:
         detail = (done.stderr or done.stdout).strip().replace("\x00", "")
         raise WSLError(f"WSL could not run {args[0]}: {detail}")
@@ -171,7 +171,9 @@ request_replacement(root, int(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4]
         if value := os.environ.get(key):
             translated = _read("wslpath", "-a", "-u", str(Path(value).expanduser().resolve()))
             environment.append(key + "=" + translated)
-    _read("env", *environment, executable, "-c", script, root, str(port), json.dumps(running), expected, restart)
+    unlimited = {"timeout": None} if restart == "preserve" else {}   # it waits for the requests in flight
+    _read("env", *environment, executable, "-c", script, root, str(port), json.dumps(running), expected, restart,
+          **unlimited)
 
 
 def _port(arguments: list[str]) -> int:

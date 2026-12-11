@@ -1,12 +1,18 @@
 """Owned launcher replacement admission over real loopback HTTP."""
 
 import json
+import os
+import subprocess
+import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
 import pytest
 
 from poolhouse import macauth, sealing
+from poolhouse.fleet import daemon_control
 from poolhouse.fleet.daemon_control import (
     ROUTE,
     Control,
@@ -16,6 +22,15 @@ from poolhouse.fleet.daemon_control import (
 )
 from poolhouse.http import Options, Server, ServerError, request_json
 from poolhouse.lock import Busy, only_one
+
+SOURCE = Path(__file__).resolve().parent.parent / 'src'
+
+
+def until(predicate, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return predicate()
 
 
 @pytest.fixture
@@ -31,7 +46,7 @@ def device(tmp_path):
             if holder[0].route(self):
                 return
             active.set()
-            release.wait(5)
+            release.wait(30)
             self._send(200, {'accepted': True})
 
         def _body(self, limit):
@@ -519,33 +534,52 @@ def test_preserving_restart_keeps_unsafe_background_work_running(busy):
         _preserve(runtime)
 
 
-def test_a_preserving_restart_drains_a_long_lived_request_instead_of_refusing_for_ever(device, monkeypatch):
-    from poolhouse.fleet import daemon_control
-    monkeypatch.setattr(daemon_control, 'DRAIN_S', 0.3, raising=False)
+def test_a_preserving_restart_lets_a_request_in_flight_finish_however_long_it_has_run(device, monkeypatch):
+    """No clock cuts a request: the daemon's own says an hour has gone by, and the launcher waits past its idle restart's 10 s."""
+    from types import SimpleNamespace
+
+    skew = [0.0]
+    monkeypatch.setattr(daemon_control, 'time', SimpleNamespace(monotonic=lambda: time.monotonic() + skew[0], sleep=time.sleep))
     root, port, control, _busy, stopped, active, release = device
-    thread = threading.Thread(target=lambda: request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={}))
-    thread.start()
-    assert active.wait(2)
     control.restart_safe = lambda: {'queued': 0, 'running': 0}
-    answer = request_replacement(root, port, {'launcher_control': control.instance}, 'new', restart='preserve')
-    assert answer['stopping'] and stopped.wait(2)
-    with pytest.raises(ServerError):
-        request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={})
-    release.set()
-    thread.join(3)
-
-
-def test_a_preserving_restart_waits_for_a_request_that_finishes_within_the_drain(device, monkeypatch):
-    from poolhouse.fleet import daemon_control
-    monkeypatch.setattr(daemon_control, 'DRAIN_S', 5.0, raising=False)
-    root, port, control, _busy, stopped, active, release = device
-    done = []
+    done, answers = [], []
     thread = threading.Thread(target=lambda: done.append(request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={})))
     thread.start()
     assert active.wait(2)
-    control.restart_safe = lambda: {'queued': 0, 'running': 0}
-    threading.Timer(0.3, release.set).start()
-    assert request_replacement(root, port, {'launcher_control': control.instance}, 'new', restart='preserve')['stopping']
-    thread.join(3)
+    launcher = threading.Thread(target=lambda: answers.append(
+        request_replacement(root, port, {'launcher_control': control.instance}, 'new', restart='preserve')))
+    launcher.start()
+    assert until(lambda: control.stopping)
+    skew[0] = 3600.0
+    with pytest.raises(ServerError) as refused:
+        request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={})
+    assert refused.value.status == 503, 'new requests wait for the successor'
+    assert not stopped.wait(11), 'the request is still being answered'
+    release.set()
+    thread.join(5)
+    launcher.join(5)
     assert done == [{'accepted': True}]
-    assert stopped.wait(2)
+    assert answers and answers[0]['stopping'] and stopped.wait(2)
+
+
+def test_a_preserving_restart_whose_launcher_has_gone_leaves_the_daemon_serving(device):
+    """A launcher stopped while it waits takes its restart with it: nothing would start the daemon again."""
+    root, port, control, _busy, stopped, active, release = device
+    control.restart_safe = lambda: {'queued': 0, 'running': 0}
+    thread = threading.Thread(target=lambda: request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={}))
+    thread.start()
+    assert active.wait(2)
+    asked = subprocess.Popen([sys.executable, '-c',
+        'import sys; from pathlib import Path; from poolhouse.fleet.daemon_control import request_replacement; '
+        'request_replacement(Path(sys.argv[1]), int(sys.argv[2]), {"launcher_control": sys.argv[3]}, "new", restart="preserve")',
+        str(root), str(port), control.instance], env={**os.environ, 'PYTHONPATH': str(SOURCE)})
+    try:
+        assert until(lambda: control.stopping)
+    finally:
+        asked.kill()
+        asked.wait()
+    assert until(lambda: not control.stopping, 5), 'the daemon takes requests again'
+    release.set()
+    thread.join(5)
+    assert request_json(f'http://127.0.0.1:{port}/jobs', method='POST', payload={}) == {'accepted': True}
+    assert not stopped.is_set()

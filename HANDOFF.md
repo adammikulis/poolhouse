@@ -12,14 +12,14 @@ The bar and its checked state are in [docs/release-readiness.md](docs/release-re
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Merge ready work | Review and merge #290, #318, #319; finish the draft #268 | `docs/landing.md` |
+| Merge ready work | Review and merge #318, #319; finish the draft #268 | `docs/landing.md` |
 | Finish the card-to-job rename | Cut `integration/jobs` and take steps J1 to J10 | `docs/design-job-rename.md` |
 
 A check that cannot run says why and stops nothing; every held state has one release that always works, with a test; done means proven on the installed devices; fewer branches at once.
 
 | Flow, in order | Next | Where |
 |---|---|---|
-| Updates need nothing from a person | Land #290, then live proof on Mac and Windows | #290, `src/poolhouse/build_update.py` |
+| Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. The service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_task_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | #191 merged. Open: live run on two devices | `docs/test-farm.md` |
