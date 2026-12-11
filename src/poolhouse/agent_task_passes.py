@@ -356,7 +356,10 @@ class _Passes:
         try:
             folder = Path(self.rec.workdir)
             if reviewing and self.before is not None:
-                folder = self.scratch / f"review{ask.round}.{ask.attempt}"
+                # One path for every review, copied anew: a conversation taken up works in the folder it was first held in, so a later round's own
+                # folder would be left unread and the first round's copy read in its place.
+                folder = self.scratch / "review-copy"
+                shutil.rmtree(folder, ignore_errors=True)
                 folder.mkdir()
                 self.before.copy(folder)
             reached = (f"http://127.0.0.1:{bridge.start()}", alias, window)
