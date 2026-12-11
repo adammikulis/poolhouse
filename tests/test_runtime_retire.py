@@ -1,7 +1,9 @@
-"""`poolhouse runtime ensure` retires what still runs on an older runtime, and removes the runtimes no process uses (`poolhouse.runtime_retire`)."""
+"""`poolhouse runtime ensure` retires what still runs on an older runtime, and removes the runtimes no process uses (`poolhouse.runtime_retire`),
+and has the broker that runs older code hand over (`runtime_cli._with_broker`, on the answer `runtime_age.is_older` gives of a process)."""
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -21,6 +23,7 @@ from poolhouse import (
     runtime_store,
     strays,
 )
+from poolhouse.serve import broker_wire
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -117,3 +120,68 @@ def test_ensure_reports_what_it_retired(monkeypatch):
 def test_the_process_list_of_this_machine_is_readable_for_a_retirement():
     assert strays.rows(), "no process could be listed"
     assert os.getpid() not in {row[0] for row in strays.rows()}
+
+
+@pytest.fixture
+def selected(tmp_path, monkeypatch):
+    """A runtime selection in an isolated runtimes directory, whose prefix is verified when the test says; the verification time is the only
+    thing chosen, the processes are real."""
+    root = tmp_path / "runtimes"
+    root.mkdir()
+    monkeypatch.setattr(runtime, "directory", lambda: root)
+    prefix = root / ("c" * 40) / "prefix"
+    prefix.mkdir(parents=True)
+    (root / "selected.json").write_text(json.dumps({"prefix": str(prefix)}), encoding="utf-8")
+
+    def verified(at: float) -> Path:
+        (prefix / runtime_age.MARK).write_text(json.dumps({"verified_at": at}), encoding="utf-8")
+        return prefix
+
+    return verified
+
+
+def test_a_process_knows_it_began_before_the_selected_runtime(selected, children):
+    child = subprocess.Popen([sys.executable, "-c", SLEEP])
+    children.append(child)
+    selected(time.time() + 600)
+    assert runtime_age.is_older() and runtime_age.is_older(child.pid)
+
+
+def test_a_process_is_not_older_than_a_runtime_verified_before_it_began(selected, children):
+    child = subprocess.Popen([sys.executable, "-c", SLEEP])
+    children.append(child)
+    selected(time.time() - 3600)
+    assert not runtime_age.is_older() and not runtime_age.is_older(child.pid)
+
+
+def test_a_process_running_from_the_selected_runtime_is_not_older(selected, children):
+    prefix = selected(time.time() + 600)
+    child = subprocess.Popen([sys.executable, "-c", SLEEP, str(prefix)])   # the selected runtime's tree is in its command line
+    children.append(child)
+    assert not runtime_age.is_older(child.pid) and runtime_age.is_older()
+
+
+def test_nothing_is_older_when_no_runtime_is_selected_it_was_never_verified_or_the_process_is_gone(tmp_path, monkeypatch, selected):
+    selected(time.time() + 600)
+    assert not runtime_age.is_older(2**22 + 1)   # no such process
+    selected(0.0)
+    assert not runtime_age.is_older()   # never verified
+    monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "none")
+    assert not runtime_age.is_older()   # nothing selected
+
+
+@pytest.mark.parametrize(("answer", "said"), [("gone", "broker replaced"), ("busy", "replaced when that work ends"), ("current", ""), ("no broker", "")])
+def test_ensure_says_what_became_of_the_broker_that_runs_older_code(monkeypatch, answer, said):
+    monkeypatch.setattr(broker_wire, "replace_stale", lambda: answer)
+    outcome = runtime_cli._with_broker(runtime_deploy.Outcome("switched", "a" * 40, "selected"))
+    assert outcome.action == "switched" and outcome.detail.startswith("selected")
+    assert said in outcome.detail and (bool(said) == (outcome.detail != "selected"))
+
+
+def test_ensure_does_not_fail_because_the_broker_cannot_be_reached(monkeypatch):
+    def refused() -> str:
+        raise broker_wire.BrokerError("access denied")
+
+    monkeypatch.setattr(broker_wire, "replace_stale", refused)
+    outcome = runtime_cli._with_broker(runtime_deploy.Outcome("switched", "a" * 40, ""))
+    assert outcome.action == "switched" and "access denied" in outcome.detail
