@@ -280,7 +280,9 @@ class _Passes:
         self.used: list[harness.Usage] = []
         self.tried = False
         self.before: agent_task_candidate.Folder | None = None
-        self.reading = self.scratch   # the folder the round that runs next reads: its own copy, once `_once` names it for the review it starts
+        self.reading: Path | None = None   # the folder the round that runs next reads: the copy `_once` takes for the review it starts, of the
+        # work's folder as it stands when that round begins; None until one is taken, for the passes of a run that only answers read no copy
+        self.uncompared = "no copy of the folder was taken before the work"
         self.paths: list[list[str]] = []
         self.watches: dict[tuple[str, int], prompt_watch.Watch] = {}
         """What compares the prompts of each pass, by its phase and round: one for every attempt of it."""
@@ -324,7 +326,9 @@ class _Passes:
         but it — every file as its passes left it, each instruction name the project's own. A change told to that round or carried to the next is
         told from there, never from the work's folder or the state before the work — which is how a continued run's rounds came to say a file still
         holds the old lines while the branch's final commit holds the new."""   # PLUMBING-CARDED
-        return self.reading
+        if self.reading is None:   # no pass of this run has taken a copy yet, so no round has read anything of the work: what stands here answers
+            raise ValueError("no round of this run has been given a copy of the folder to read")   # for nothing, and none is taken from the work's
+        return self.reading   # folder or from the state before the work, which is where a continued run's fix once went astray
 
     def edits(self) -> list[agent_task_candidate.Edit] | None:
         """The files that differ from before the work; None where no copy of the folder was taken or it cannot be compared."""
@@ -365,6 +369,9 @@ class _Passes:
             if reviewing and self.before is not None:
                 folder = self.scratch / f"review{ask.round}.{ask.attempt}"
                 folder.mkdir(exist_ok=True)
+                # the folder this round reads: `copy` fills it from the work's folder as it stands now — every name the passes left, the ones they
+                # made it hide from their own listing among them — and takes away what no pass left standing there any more, so a round of an
+                # attempt reads nothing the folder holds nothing of, and nothing an earlier round's copy left standing behind it
                 self.reading = folder   # what `change` compared and `_read` marks for this round comes from the copy taken now, as it stands now
                 self.before.copy(folder)   # PLUMBING-CARDED: a round reads nothing but this copy, so the change it is told of is measured here
             reached = (f"http://127.0.0.1:{bridge.start()}", alias, window)

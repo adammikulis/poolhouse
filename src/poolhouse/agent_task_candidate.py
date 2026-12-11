@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import hashlib
 import os
@@ -63,21 +64,25 @@ def _held(path: Path | None) -> tuple[str, bytes] | None:
     return "file", path.read_bytes()
 
 
-def _walk(root: Path) -> list[str]:
+def _walk(root: Path, aside: set[str] | None = None) -> list[str]:
     """Every name of every file and link that stands under ``root``, as `os` reads it and `.git` is left out; a folder git will not answer for is
-    named in full, which is how `listed` reads it when there is no git."""   # PLUMBING-CARDED: what a listing need not answer is what a pass may
-    return sorted((Path(folder) / name).relative_to(root).as_posix()   # have made be ignored, and no round's copy may miss it
-                  for folder, dirs, names in os.walk(root) if not dirs.__setitem__(slice(None), [d for d in dirs if d != ".git"]) for name in names)
+    named in full, which is how `listed` reads it when there is no git. Given ``aside``, only the names off it — what a listing of the folder
+    answers nothing of, which a pass may have written and made the folder's tools ignore."""   # PLUMBING-CARDED: what a listing need not answer
+    return sorted(name for name in (                                # is what a pass may have made be ignored, and no round's
+        (Path(folder) / each).relative_to(root).as_posix()         # copy may miss it
+        for folder, dirs, names in os.walk(root) if not dirs.__setitem__(slice(None), [d for d in dirs if d != ".git"]) for each in names)
+        if aside is None or name not in aside)
 
 
 def _aside(root: Path, listed: set[str]) -> set[str]:
-    """Every name that stands in ``root`` as `os` reads it and is none of the folder's own listing ``listed``: a pass may have written a name, or
-    changed one, and made the folder's tools take it to be ignored — which hides that work from every listing, every change and every reviewer's
-    copy after the pass that did it. None of the project's plumbing or the folder's build junk; every instruction or settings name is kept, for a
-    round reads those as the work left them and no name may vanish from its copy because a listing answers nothing of it."""   # PLUMBING-CARDED
-    return {name for name in _walk(root) if name not in listed   # PLUMBING-CARDED: what a listing need not answer is what a pass may
-            and not (secretpaths.name_hit(name) or publication.junk(name))}   # have made be ignored, and no round's
-            # copy may miss it
+    """Every name that stands in ``root`` and is none of the folder's own listing ``listed``, as `os` reads them: a pass may have written a name,
+    or changed one, and made the folder's tools take it to be ignored — which hides that work from every listing, every change and every reviewer's
+    copy after the pass that did it. None of the project's plumbing or the folder's build junk, and none of what a reader cannot open at all, for
+    such a name answers nothing in any round's copy either; every instruction or settings name is kept, for a round reads those as the work left
+    them and no name may vanish from its copy because a listing answers nothing of it."""   # PLUMBING-CARDED: what a listing need not answer is
+    return {name for name in _walk(root, listed)   # what a pass may have made be ignored, and no round's copy may miss it
+            if not (secretpaths.name_hit(name) or publication.junk(name))
+            and ((root / name).is_file() or (root / name).is_symlink())}
 
 
 def _written(target: Path, held: tuple[str, bytes] | None) -> Path | None:
@@ -93,35 +98,43 @@ def _written(target: Path, held: tuple[str, bytes] | None) -> Path | None:
 
 
 class Reviewed:
-    """The changed files ``found`` as one review was given them: the sides of each as it holds them — the bytes of its own copy ``read``, never
-    the work's folder, for a copy of the folder as the run found it holds none of what the passes left there — so that a later one can be shown
-    only what has changed since. They are held in this process: a program the work runs can write any folder."""   # PLUMBING-CARDED
+    """The changed files ``found`` as one review was given them, so a later round or the fix pass its rejection goes to can be shown only what has
+    changed since. A round reads its own copy ``read`` and nothing else — never the work's folder and never the state before the work, for a copy of
+    the folder as the run found it holds none of what the passes left there — and what a later one is told comes from the bytes of that copy alone,
+    name by name. A name the copy holds nowhere is one the round read nothing of: no state of it was ever shown to the round, so what stands of it
+    now comes as pure added content — none of the state before the work, which no round was shown — or nothing, where none of the change stands any
+    more. The bytes are read once, when the round began, and held in this process: a program the work runs can write any folder, and no folder read
+    later answers for what this round read."""   # PLUMBING-CARDED
 
     def __init__(self, found: Sequence[Edit], read: Path) -> None:
-        self.read_nothing: set[str] = set()
-        sides = {}
-        for each in found:
-            where = read / each.path   # what stands in the round's copy is what it read, whatever the folder holds now
-            if os.path.lexists(where):   # a name the copy holds nowhere is one the round read nothing of: its state before the work is none of
-                sides[each.path] = (_held(where), _held(where))   # what was shown to it, so no side of the change comes to it
-            elif each.before is not None or each.after is not None:
-                self.read_nothing.add(each.path)
-        self.sides = sides
+        self.read_nothing: set[str] = set()   # each name the round read nothing of: it was shown no state of the name at all, so `since` has
+        sides = {}   # none to change from — the folder holding it, or no folder holding it, was never among what the round was given. What
+        for each in found:   # stands of it now can therefore only be what a pass wrote since, and comes onward as pure added content
+            where = read / each.path   # what stands in the round's copy is what it read, whatever the folder holds since
+            if os.path.lexists(where):   # and the bytes are read once now and held here, for a program the work runs can write any folder
+                sides[each.path] = (_held(where), _held(where))   # what was shown to it, so no side of the change comes to it unasked
+            else:   # a name the copy holds nowhere is one the round read nothing of, and none of the state before the work is its state either
+                self.read_nothing.add(each.path)   # which no round was shown; a name read whole in the copy never joins this set
+        self.sides = sides   # answered once, when the round read: the bytes its copy held, name by name, and nothing else of what it could see
 
     def since(self, found: Sequence[Edit]) -> str:
         """What differs between what this round read and the changed files ``found`` now, as `diff` gives it; a file put back is shown as changed
-        back, and a name this round read nothing of comes as pure added content, which is where a continued run's fix once went astray: shown the
-        state before the work instead of its own reading, a fix pass writes what stands there again, and the rounds end for want of progress."""
-        # PLUMBING-CARDED
+        back. Of a name the round read in its own copy, no state but the bytes it read there is carried onward: what a pass wrote after the round
+        read comes as a change from what the round read, and none of the branch the run found does. A name the round read nothing of was shown to
+        that round in no state at all, so it has none to change from: what stands of it now comes as pure added content, and where it stands no
+        more it comes as nothing — for none of the state before the work, nor of the folder as it stands, was ever shown to a round. Shown the
+        state before the work instead, a fix pass writes its own work again and the rounds end for want of progress."""   # PLUMBING-CARDED
         now = {each.path: each for each in found}
         with tempfile.TemporaryDirectory(prefix="poolhouse-reviewed-") as folder:
             made = []
             for path in sorted(self.sides.keys() | now.keys()):
-                # what the round read nothing of has no state to change from: what stands of it now, it now or later, comes as pure added content
-                was = None if path in self.read_nothing else (self.sides[path][1] if path in self.sides else _held(now[path].before))
-                current = self.sides[path][0] if path not in now else (
-                    None if path in self.read_nothing and now[path].after is None else _held(now[path].after))
-                if was != current:
+                # what the round read of a name — in its copy, or nowhere in it — is the last word on its state until a pass writes after it read
+                if path in self.sides:   # the bytes it read are the state it was shown; what the change holds of the name now answers for it
+                    was, current = self.sides[path][0], _held(now[path].after) if path in now else None
+                else:   # a name the round read nothing of was shown no state at all, so what stands of it now — what a pass wrote since, or the
+                    was = None   # folder as its passes left it — comes as pure added content, and none of the branch the run found, which the
+                    current = _held(now[path].after) if path in now else None   # round never saw, comes with it; a name none holds any more is
+                if was != current:   # carried no state either, and comes as added if a pass writes it again
                     made.append(Edit(path, _written(Path(folder, "before", path), was), _written(Path(folder, "after", path), current)))
             return diff(made)
 
@@ -259,16 +272,17 @@ class Folder:
             raise ValueError(f"the folder holds {size} bytes, more than the {FOLDER_BYTES} a copy of it may take")
         for name in self.names:
             _copy(root / name, held / name)
-        self._listed = set(self.names)   # what the folder's own listing answered when the run began: a pass that writes one of these over and
-        # makes the folder ignore it moves the name back onto every round's list of what the work changed, which `copy` must not lose
 
     def _seen(self) -> tuple[set[str], set[str]]:
         """The names as the folder stands now, both ways it is read: the ones its own listing answers (`listed`, which takes no note of a name the
-        folder's tools ignore) and the ones that stand there and no listing answers — a pass may have written a name, or changed one, and made the
-        folder ignore it, and every round's copy must carry it all the same."""   # PLUMBING-CARDED
+        folder's tools ignore) and the ones that stand there and no listing answers. A pass may have written a name, or changed one, and made the
+        folder ignore it, and every round's copy must carry it all the same — above all a name the run *already had there*, listed when it began and
+        made to be ignored after, for that is the very file the work changed and no later round may read it as absent. The second set is therefore
+        every name that stands and no listing answers now, none of them build junk or a secret; it overlaps `listed` for nothing, since a name in the
+        listing is not one the listing hides."""   # PLUMBING-CARDED
         now = set(listed(self.root))
-        return now, _aside(self.root, now | self._listed)   # every name that stands and no listing answers, and what the run found listed and the
-        # folder's listing has come to hide — a pass wrote over it and made the folder ignore it — which every round's copy must carry all the same
+        return now, _aside(self.root, now)   # every name that stands and no listing answers now — the hidden names among them, whichever state the
+        # run found them in: a name listed at the run's start that a pass made be ignored is the file the work changed, and comes to every round
 
     def edits(self) -> list[Edit]:
         """What differs from the copy now, of every name that stands: the ones a listing answers and the ones the folder's tools hide from it.
@@ -289,12 +303,20 @@ class Folder:
         wrote, or the very file it changed — says its lines are absent whatever the fix pass wrote, which is how a continued run's rounds came to
         say a file still holds the old lines while the branch's final commit holds the new. What a work writes under an instruction name is of the
         change and comes to every round; a reviewer's own brief and tools answer for what it reads, and no file of the folder sets a reviewer what
-        to accept."""
-        # PLUMBING-CARDED: a name taken from the held copy, or dropped for standing off the folder's listing, answers nothing of what a round's
-        # passes left in the folder; every round reads the folder as it stands when the round begins
+        to accept. A copy made in a folder one round has read before is remade whole: what stands nowhere in the folder now, a name its passes
+        removed or came to hide from its listing, stands nowhere in the copy either, for a round reads its copy and nothing else."""   # PLUMBING-CARDED
+        # a name taken from the held copy, dropped for standing off the folder's listing or left standing from an earlier round's copy answers
+        # nothing of what this round's passes left in the folder; every round reads the folder as it stands when the round begins
         now, hidden = self._seen()
-        for name in sorted(now | hidden):
-            _copy(self.root / name, into / name)
+        seen = set(_walk(into))   # what an earlier round's copy left standing here; a copy is made only for a round to read
+        for name in sorted(now | hidden):   # every name the folder answers for, off its listing or not, stands as its passes left it: a held copy
+            _copy(self.root / name, into / name)   # taken before a pass wrote it holds nothing of that change, and neither does the folder's
+            # listing answer for one a pass made the folder hide, which is why `copy` reads what stands rather than what is listed
+        for name in sorted(seen - (now | hidden)):   # every name of the last copy that stands nowhere in the folder now goes, with the folders
+            (into / name).unlink(missing_ok=True)   # that no name of this one holds any more, so a round finds nothing where no pass left anything
+        for folder, _dirs, _names in os.walk(into, topdown=False):   # the folders no name of this copy holds anything in go too
+            with contextlib.suppress(OSError):   # one another copy of this pass filled, or one it cannot take away, stays
+                Path(folder).rmdir()
 
 
 def _lines_differ(old: Path, new: Path) -> bool:

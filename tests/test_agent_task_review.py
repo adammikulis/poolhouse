@@ -33,6 +33,7 @@ from poolhouse import (
     harness,
     lead_bridge,
 )
+from poolhouse.isolation import ancestry
 from tests import isolation_kit as kit
 
 pytest_plugins = ["node_kit", "agent_task_kit"]
@@ -129,6 +130,14 @@ def folder_read(where):
                        for name in ("src/feature.py", "src/carried.py")])
 
 
+def reading(where):
+    """The names this round's reading finds, in the list shape its verdict settles on: `folder_read` of it as a Python list of `name:line` strings,
+    which is what a round of this mode compares against the work as its passes left it. A round given the folder as the run found it reads none of
+    the names as the passes left them, and the comparison fails."""
+    return [f"{{name}}:{{read_from(where, name).splitlines()[-1].strip() if read_from(where, name) != 'missing' else 'absent'}}"
+            for name in ("src/feature.py", "src/carried.py")]
+
+
 talk = os.path.join(os.environ["XDG_DATA_HOME"], "conversation.txt")
 said_now, remembered = task, bool(taken_up) and os.path.exists(talk)
 if remembered:
@@ -175,10 +184,11 @@ if tokens:
     seen += f" stale={{'the files have changed since this run' in said_now}} unfinished={{'went in circles' in said_now}}"
     seen += f" unknown={{'is not known, so it settles' in said_now}}"
     seen += f" narrow={{'narrower than a first one' in said_now}} untouched={{'UNTOUCHED-WORK' in said_now}}"
-    if "mode:carried" in task:   # a review of a run reads the file it was told to check only from the folder it is given, says what it read, from
-        # where and what that folder holds of what the passes made, and settles on what it read: a round given the folder as the run found it, or a
+    if "mode:carried" in task:   # a review of a run reads the file it was told to check only from the folder it is given, says what it read and
+        # what that folder holds of what the passes made, and settles on what it read: a round given the folder as the run found it, or a copy
         # copy that drops the names the work made the folder hide, reads none of what its passes left there, whatever its message tells it
-        seen += f" files-read={{read_from(cfg['root'], 'src/feature.py')!r}} read-from={{cfg['root']!r}} held={{folder_read(cfg['root'])}}"
+        seen += f" files-read={{read_from(cfg['root'], 'src/feature.py')!r}} held={{folder_read(cfg['root'])}}"   # `root` is never named, for a
+        # round is never given the work's folder to read: naming it here would only repeat what a message of the run says, and prove nothing
         good = reading(cfg["root"]) == ["src/feature.py:return 2   # CARRIED", "src/carried.py:carried = 2"]
         ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]) if good else
               verdict("reject", [{{"what": "the fix is not in the files you read", "evidence": seen}}], []))
@@ -557,46 +567,16 @@ def test_a_review_reads_the_work_as_it_stands_now_and_no_name_of_it_hides_from_t
         "pass wrote — the same fault under another name"
 
 
-def test_a_later_review_reads_the_files_as_the_fix_pass_left_them_not_as_the_run_found_them(checked):
-    """What a self-check reads of a run whose work a round cannot see: the work as its passes left it, not the folder as the run found it. The
-    work pass writes in the worker's own folder, where what it changed stands in the files at once, and makes the folder hide both names it wrote
-    from its own listing, as a real continued run did; a round of the self-check must read the folder as it stands when the round begins, which
-    needs the folder copy to take every name from the folder itself — a name a pass made be ignored once came from the state before the work, or
-    nowhere in the copy at all, and every round after the pass made it read the fix as absent, whatever the message it was sent said. A copy taken
-    as the round's pass ran holds every name as its passes left it, so the first round sees the work and accepts. Each round here says exactly what
-    it read, from which folder and what that folder holds, and settles on what it read. PLUMBING: the run's own path (`converse` of `passes`),
-    with the marked stand-in in the harness's place and the kit's canned server in the model's, as every test of a run here has them."""
-    node, lead, project = checked.node, checked.lead, checked.project
-    (project / "src").mkdir(parents=True, exist_ok=True)
-    (project / "src" / "feature.py").write_text("def feature():\n    return 0\n")   # what the run finds when it starts
-    name = "carried"   # the hidden names come when the work pass writes `.gitignore`, as a real continued run wrote its fix
-    rec = store.AgentTask(name=name, lead=lead.name, board=node.board, task="mode:carried add the feature", workdir=str(project), model=kit.MODEL,
-                          source=str(project), edit=True, review_rounds=None)   # the self-check runs until a round accepts
-    store.save(rec)
-    answer = passes.converse(   # the run's own path, what `run` of the runner takes from the board
-        rec, SimpleNamespace(name=name), SimpleNamespace(record_model=lambda *_: None), lambda _said: None)
-    rounds = [each for each in store.graded(name)["grades"] if each["kind"] == "self-check"]
-    assert [each["verdict"] for each in rounds] == ["accept"], (rounds, answer.text)
-    seen = rounds[0]["checks"][0]["result"]
-    assert "files-read='def feature():\\n    return 2   # CARRIED\\n'" in seen, \
-        "the round reads the file as the work left it, in its own copy: " + seen
-    assert "['src/feature.py:return 2   # CARRIED', 'src/carried.py:carried = 2']" in seen, \
-        "and the hidden name too: a name the folder hides from its own listing is not hidden from a round's copy, which is what made a round say " \
-        "the fix was never applied though the branch's final commit holds it: " + seen
-    assert "absent" not in seen, "and the round's own reading says nothing of the work's files is absent from its copy: " + seen
-    assert not answer.is_error and answer.review is not None and answer.review.accepted, (answer.text, rounds)
-    assert (project / "src" / "carried.py").read_text() == "carried = 2\n", "the work's change stands in the folder the rounds read through"
-
-
 def test_a_fix_pass_is_shown_only_what_changed_since_the_round_that_rejected_read(tmp_path):
     """The other half of the same bug, held together: what a rejecting round sends to its fix pass and to the next round is what changed since that
     round read the work — through the copy it was given (`_read` of the round, taken when its own pass ran) — and the
     sides of it come from that copy, not from the state before the work. A name no listing of the folder answers — its work wrote a file and made
-    the folder ignore it, so the run's listing takes no note of it and its held copy holds it nowhere — is one no round is shown the branch of:
-    what stands of it, in the folder or in a round's copy of it, comes as added, and a fix pass shown the state before the work instead is told its
-    own work is absent, writes it again, and the rounds end for want of progress. A name the copy does hold is shown against its bytes there, so
-    what is carried of it is the change since the round read, which tells the fix pass what the work wrote over. Here the branch holds one line of
-    one file; the work changes that file, writes a second file and makes the folder ignore its name, after the rejecting round's copy —
+    the folder ignore it, so the run's listing takes no note of it and its held copy holds it nowhere — is one no round is shown the branch of: a
+    name its copy does not hold was never shown to that round in any state, so what stands of it now can only be what its passes wrote there and
+    comes as added. Shown the state before the work instead, a fix pass is told its own work is absent, writes it again, and the rounds end for want
+    of progress. A name the copy does hold is shown against its bytes there, so what is carried of it is the change since the round read, which
+    tells the fix pass what the work wrote over. Here the branch holds one line of one file; the work changes that file, writes a second file and
+    makes the folder ignore its name, after the rejecting round's copy —
     the folder copy made when its pass ran — was taken. A later round reads a copy of its own, made when its pass ran after the fix,
     which holds both files as the fix left them, and carries to the fix pass that follows it only what a pass wrote after it read. PLUMBING:
     `_read`, `_since` and the `fix` message over real files and a marked `Bench` in stand-in; the folder's git is set up by
@@ -618,7 +598,11 @@ def test_a_fix_pass_is_shown_only_what_changed_since_the_round_that_rejected_rea
     bench.edits, bench.read_in = lambda: folder.edits(), lambda: read
     whole = cand.diff(folder.edits())   # the whole change, as a round that read no copy is shown it
     assert "-    return 0\n" in whole and "added src/wanted.py (+1 -0)" in whole, whole
-    carried = check._since(bench, check._read(bench, folder.edits()), whole)   # since the round read its copy
+    mark = check._read(bench, folder.edits())   # what the round read, in the copy its pass was given
+    assert mark.read_nothing == {"src/wanted.py", ".gitignore"}, \
+        "the names the round's copy holds nowhere are carried no state of the work's folder nor of the branch — none of them was ever shown to the " \
+        "round — so what stands of them now comes as what its passes wrote: " + str(mark.read_nothing)
+    carried = check._since(bench, mark, whole)   # since the round read its copy
     assert "changed src/feature.py (+1 -1)" in carried and "+    return 1\n" in carried and "-    return 0\n" in carried, \
         "the file the round read comes as a change from the bytes its copy held: " + carried
     assert "added src/wanted.py (+1 -0)" in carried and "+wanted = 2\n" in carried and "wanted.py (+1 -1)" not in carried, \
@@ -646,8 +630,9 @@ def test_a_fix_pass_is_shown_only_what_changed_since_the_round_that_rejected_rea
     carried = check._since(bench, mark, folder.edits())
     assert "+    return 4\n" in carried and "-    return 3\n" in carried, \
         "the fix pass that follows is carried the change since the round read its copy: " + carried
-    assert "+wanted = 7\n" in carried and "+    return 1" not in carried and "return 0" not in carried, \
-        "the round read both files whole in its own copy, so only what was written after it comes on, and none of the branch: " + carried
+    assert "+wanted = 7\n" in carried and "-wanted = 2\n" in carried and "+    return 1" not in carried and "return 0" not in carried, \
+        "the round read one file in its own copy and nothing of the name the folder hides, so the change its passes made to that name comes as a " \
+        "change from what stands there, and none of the branch comes to it again: " + carried
     (work / ".gitignore").write_text("src/wanted.py\nsrc/elsewhere.py\n")   # the fix pass writes a third file, under a name it makes the
     (work / "src" / "elsewhere.py").write_text("elsewhere = 6\n")   # folder ignore, after the round read — a name no copy ever held
     carried = check._since(bench, mark, folder.edits())
@@ -769,3 +754,40 @@ def test_only_the_closing_object_holding_this_reviews_token_is_a_verdict():
                  verdict(verdict="reject"), verdict(verdict="maybe"), verdict(findings="none"), "{" * 5000):
         assert check.verdict_of(text, "tok")[0] is None, text[:80]
     assert check.verdict_of(verdict(review=""), "")[0] is None
+
+
+def test_a_later_review_reads_the_files_as_the_fix_pass_left_them_not_as_the_run_found_them(checked):
+    """What a self-check reads of a run whose work a round cannot see: the work as its passes left it, not the folder as the run found it. The
+    work pass writes in the worker's own folder, where what it changed stands in the files at once, and makes the folder hide both names it wrote
+    from its own listing, as a real continued run did; a round of the self-check must read the folder as it stands when the round begins, which
+    needs the folder copy to take every name from the folder itself — a name a pass made be ignored once came from the state before the work, or
+    nowhere in the copy at all, and every round after the pass made it read the fix as absent, whatever the message it was sent said. A copy taken
+    as the round's pass ran holds every name as its passes left it, so the first round sees the work and accepts. Each round here says what it read
+    and what its folder holds, and settles on what it read. PLUMBING: the run's own path (`converse` of `passes`), with the marked stand-in in the
+    harness's place and the kit's canned server in the model's, as every test of a run here has them. The harness refuses a session to a pass under
+    an unattended runner, so this skips there and runs in `tests/test_agent_task_carried_review_run.py`, where one may."""
+    if ancestry.unattended():   # the harness asks the same of every pass, and refuses one that stands under such a runner
+        pytest.skip("SKIPPED BY DESIGN: `ancestry.unattended` finds the runner of an unattended agent above this process, so no pass of the run "
+                    "below can have a session and the run cannot start here. The plumbing tests of the same fault in "
+                    "`tests/test_agent_task_carried_review.py` — the folder copy, the round's reading and the fix pass's message over the real "
+                    "`Folder` and real files — run and settle wherever pytest stands, and do not skip.")
+    node, lead, project = checked.node, checked.lead, checked.project
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src" / "feature.py").write_text("def feature():\n    return 0\n")   # what the run finds when it starts
+    name = "carried"   # the hidden names come when the work pass writes `.gitignore`, as a real continued run wrote its fix
+    rec = store.AgentTask(name=name, lead=lead.name, board=node.board, task="mode:carried add the feature", workdir=str(project), model=kit.MODEL,
+                          source=str(project), edit=True, review_rounds=None)   # the self-check runs until a round accepts
+    store.save(rec)
+    answer = passes.converse(   # the run's own path, what `run` of the runner takes from the board
+        rec, SimpleNamespace(name=name), SimpleNamespace(record_model=lambda *_: None), lambda _said: None)
+    rounds = [each for each in store.graded(name)["grades"] if each["kind"] == "self-check"]
+    assert [each["verdict"] for each in rounds] == ["accept"], (rounds, answer.text)   # the first round's own reading is the evidence
+    seen = rounds[0]["checks"][0]["result"]
+    assert "files-read='def feature():\\n    return 2   # CARRIED\\n'" in seen, \
+        "the round reads the file as the work left it, in its own copy: " + seen
+    assert '["src/feature.py:return 2   # CARRIED", "src/carried.py:carried = 2"]' in seen, \
+        "and the hidden name too: a name the folder hides from its own listing is not hidden from a round's copy, which is what made a round say " \
+        "the fix was never applied though the branch's final commit holds it: " + seen
+    assert "absent" not in seen, "and the round's own reading says nothing of the work's files is absent from its copy: " + seen
+    assert not answer.is_error and answer.review is not None and answer.review.accepted, (answer.text, rounds)
+    assert (project / "src" / "carried.py").read_text() == "carried = 2\n", "the work's change stands in the folder the rounds read through"

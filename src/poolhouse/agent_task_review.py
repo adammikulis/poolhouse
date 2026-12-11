@@ -196,8 +196,8 @@ class Outcome:
 class Before:
     """What the rounds so far leave the next review: the conversation it goes on in (empty for a new reviewer), the findings still open, why the
     last round gave no verdict, why the last verdict given did not hold, what is to be said of each pass that was ended unfinished, whether a review
-    has rejected the work (``narrow``: the next ones check only the findings and what changed since) and the changed files as that review was given
-    them (None where they cannot be told)."""
+    has rejected the work (``narrow``: the next ones check only the findings and what changed since) and what the last round read — the bytes of
+    its own copy, name by name, which is what the next one is shown the change against (None where it cannot be told)."""
 
     session: str = ""
     findings: tuple[dict[str, str], ...] = ()
@@ -456,11 +456,13 @@ def _unfinished(what: str, answer: harness.Answer, limit: int) -> str:
 
 def _read(bench: Bench, found: Sequence[agent_task_candidate.Edit] | None) -> agent_task_candidate.Reviewed | None:
     """What the changed files ``found`` are as the round that reads `Bench.read_in` holds them — the bytes of its own copy, which is all its tools
-    answer from — held for the rounds after it and the fix pass its rejection goes to; None where they cannot be told. Taken from the work's folder
-    or from the state before the work instead, a later round is told its own work is absent: which is how a continued run's rounds came to say a
-    file still holds the old lines while the branch's final commit holds the new."""   # PLUMBING-CARDED
+    answer from — held for the rounds after it and the fix pass its rejection goes to; None where they cannot be told. A name the copy holds nowhere
+    is one the round read nothing of, and no state of it — above all the state before the work — was ever shown to that round, so what stands of it
+    now is carried as what its own passes wrote, which is how a continued run's rounds came to say a file still holds the old lines while the
+    branch's final commit holds the new."""   # PLUMBING-CARDED
     try:
-        return None if found is None else agent_task_candidate.Reviewed(found, Path(bench.read_in()))
+        return None if found is None else agent_task_candidate.Reviewed(found, Path(bench.read_in()))   # `Bench.read_in` raises where no round's
+        # copy was ever taken, for what the folder holds answers for nothing the round was shown — which is where a run's fix went astray
     except (OSError, ValueError):
         return None
 
@@ -491,6 +493,8 @@ def looped(rec: store.AgentTask, bench: Bench, work: Pass, answer: harness.Answe
         reviewed[state] += 1
         found = bench.edits()   # what stands now is what this round's copy was taken from, and what the next is shown only the change since
         mark = _read(bench, found) if found is not None else None   # PLUMBING-CARDED: measured here, of the copy this round is given to read,
+        # which no later round reads any more than this one does: the change of a later round comes from this round's reading and nothing else, for
+        # the work's folder answers nothing of what this round's tools could see of a name it hides from its listing
         shown = _since(bench, before.mark, change) if before.narrow else change   # or a round is told its own work is absent from it
         ask = review(rec, round_, (answer.text, shown, files), bench.window, before)
         began = time.time()
@@ -510,7 +514,8 @@ def looped(rec: store.AgentTask, bench: Bench, work: Pass, answer: harness.Answe
         # no conversation is carried on from a verdict that does not hold, or from a reviewer that failed twice
         fresh = given or (ask.session and ran.answer.is_error)
         before = Before("" if fresh else ran.answer.spent.session_id, findings, why, why if given else "", before.unfinished,
-                        before.narrow or bool(verdict), mark if verdict else before.mark)
+                        before.narrow or bool(verdict), mark)   # PLUMBING-CARDED: the next round and the fix pass are measured against what
+                        # this round's own copy held, whether or not it gave a verdict — none of the work's folder or the state before it
         stuck = "the same work was reviewed twice and still not accepted" if reviewed[state] > 1 else ""
         if verdict and not rec.edit:   # a rewritten answer is always new text: the findings say whether anything came of it
             found = frozenset(" ".join(each["what"].split()).casefold() for each in findings)
