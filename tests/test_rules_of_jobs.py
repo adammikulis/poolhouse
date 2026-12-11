@@ -57,7 +57,10 @@ def inside_functions(path: str) -> int:
 CEILINGS = {"src/poolhouse/fleet/serving.py": 4, "src/poolhouse/fleet/api.py": 0, "src/poolhouse/bench/backends.py": 3,
             "src/poolhouse/graph/absorbing.py": 0, "src/poolhouse/graph/tidy.py": 0, "src/poolhouse/world/check.py": 2,
             "src/poolhouse/world/questions.py": 1, "src/poolhouse/ingest/imports.py": 6, "src/poolhouse/opencode_install.py": 0,
-            "src/poolhouse/board/__init__.py": 0, "src/poolhouse/node_supervise.py": 0, "src/poolhouse/workspace/cli.py": 0,
+            "src/poolhouse/board/__init__.py": 0, "src/poolhouse/node_supervise.py": 0,
+            # cli.py defers its agent and board-serve commands to run time (docs/cards/workspace-cli-lazy-agent.toml rule 2, poolhouse.lazy.load):
+            # two names, one per command handler, and no other file adds an import inside a function.
+            "src/poolhouse/workspace/cli.py": 2,
             "src/poolhouse/workspace/localcli.py": 0, "src/poolhouse/workspace/localoptions.py": 0,
             "tests/test_trees.py": 2, "tests/test_graph_bench_backends.py": 38,
             **{f"tests/{name}.py": 0 for name in (
