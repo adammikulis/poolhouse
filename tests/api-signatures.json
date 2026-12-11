@@ -80,7 +80,7 @@
  "pool.Founding": "(pool: 'Pool', already: 'bool', say: 'str') -> None",
  "pool.Member": "(name: 'str', fingerprint: 'str', active: 'bool', this_device: 'bool', connected: 'bool', address: 'str', last_seen_ms: 'int', last_sync_ms: 'int', last_error: 'str' = '', reach: 'str' = 'unknown', reach_hint: 'str' = '', shared: 'bool' = True, joined_by: 'str' = '', words: 'str' = '') -> None",
  "pool.Nearby": "(words: 'str', fingerprint: 'str', pool: 'str', host: 'str', port: 'int') -> None",
- "pool.Pool": "(id: 'str', project: 'str', policy: 'str', fingerprint: 'str', listening: 'str', joining_open: 'bool', members: 'tuple[Member, ...]' = <factory>, governance: 'str' = 'unfounded', name: 'str' = '', missing: 'str' = '', words: 'str' = '', nearby: 'tuple[Nearby, ...]' = ()) -> None",
+ "pool.Pool": "(id: 'str', project: 'str', policy: 'str', fingerprint: 'str', listening: 'str', joining_open: 'bool', members: 'tuple[Member, ...]' = <factory>, governance: 'str' = 'unfounded', name: 'str' = '', missing: 'str' = '', words: 'str' = '', nearby: 'tuple[Nearby, ...]' = (), owner_claim: 'str' = '') -> None",
  "pool.Refusal": "(say: 'str', *, needs: 'str' = 'none', where: 'str' = '', then: 'str' = 'ask-owner') -> 'None'",
  "pool.add_device": "(ttl_s: 'int' = 300) -> 'dict[str, object]'",
  "pool.capacity": "() -> 'Capacity'",
