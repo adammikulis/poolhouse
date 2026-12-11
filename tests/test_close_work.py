@@ -119,6 +119,16 @@ def test_close_work_does_not_finish_a_tree_another_process_works_in(project, stu
         end(left)
 
 
+def test_close_work_from_outside_stops_nothing_in_a_tree_with_unlanded_work(project, stubs):
+    path = project.work("theirs")
+    left = orphan(path)   # a test's, by the variables it inherited
+    try:
+        done = close(project, project.root, str(path))
+        assert path.exists() and not gone(left), done.stdout + done.stderr
+    finally:
+        end(left)
+
+
 def test_close_work_from_outside_leaves_a_running_helpers_locked_tree(project, stubs):
     path = project.landed("agent-running")
     (path / "app" / "target").mkdir(parents=True)

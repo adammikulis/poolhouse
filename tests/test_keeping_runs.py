@@ -241,13 +241,21 @@ def test_a_marker_for_a_branch_that_is_gone_is_cleared_and_never_logged_again(le
     assert waited(lambda: not marker.exists()) and told == []
 
 
-def test_a_hanging_origin_stalls_no_look_of_the_runner_and_no_decision_to_continue(leading, origin, monkeypatch, tmp_path):
+@pytest.fixture
+def unanswering(tmp_path, monkeypatch):
+    """An origin that never answers: the account's own ssh hangs until the test ends (git is ended at its time limit, the ssh it started is not)."""
+    waiting, hang = tmp_path / "waiting", tmp_path / "hang.sh"
+    waiting.touch()
+    hang.write_text(f"#!/bin/sh\nwhile [ -e '{waiting}' ]; do sleep 0.1; done\n")
+    hang.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(hang))
+    yield
+    waiting.unlink()
+
+
+def test_a_hanging_origin_stalls_no_look_of_the_runner_and_no_decision_to_continue(leading, origin, monkeypatch, unanswering):
     node, lead, project = leading
     ending(monkeypatch, "failed")
-    hang = tmp_path / "hang.sh"
-    hang.write_text("#!/bin/sh\nexec sleep 30\n")
-    hang.chmod(0o755)
-    monkeypatch.setenv("GIT_SSH_COMMAND", str(hang))   # the account's own ssh: an origin that never answers
     monkeypatch.setattr(keeping, "PUSH_S", 8)
     monkeypatch.setattr(keeping, "HOLDS_S", 1)
     git(project, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
