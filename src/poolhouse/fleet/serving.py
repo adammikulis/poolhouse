@@ -193,6 +193,7 @@ class ServeSettings:
     escalate: bool | None = None
     model_identity: tuple = ()
     current: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    engine: str = ""
 
 
 
@@ -240,37 +241,52 @@ def fitted_settings(model_path: Path | str, settings: ServeSettings) -> ServeSet
 def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSettings | None = None,
                 manager: Any = None, serving: Serving | None = None) -> Started:
     """Lease the configured model and optionally register its serving endpoint."""
-    settings = fitted_settings(model_path, settings or ServeSettings())
+    settings = settings or ServeSettings()
+    if not settings.engine:
+        settings = fitted_settings(model_path, settings)
     port = free_port() if settings.port is None else settings.port
     parallel = max(1, int(settings.parallel))
     context = int(settings.context)
     original_path = Path(model_path)
     model_path = str(model_components.effective(original_path))
-    projector = (model_components.linked(original_path, "vision")
-                 or model_components.linked(Path(model_path), "vision"))
-    draft = draft_beside(Path(model_path))
-    kind = ""
-    if draft is not None:
-        found = read_gguf_header(draft)
-        arch = found.get("general.architecture")
-        if found.get(f"{arch}.nextn_predict_layers"):
-            kind = "draft-mtp"
-    _check_context_model(model_path, settings)
-    manager = _own_manager(root) if manager is None else manager
 
-    sizing = estimate(model_path, Setup(context=int(context), parallel=parallel, draft=draft, mmproj=projector,
-                                       draft_cache_type=DEFAULT_KV))
-    if verdict(sizing, machine_memory()) == "red":
-        raise NoRoom(f"{Path(model_path).name}: not enough free memory for the model, head and context")
-    _check_context_model(model_path, settings)
-    spec = ServerSpec(model=model_path, port=port, context=int(context) * parallel,
-                      parallel=parallel, draft=str(draft) if draft else None,
-                      mmproj=str(projector) if projector else None,
-                      cache_type_k=DEFAULT_KV, cache_type_v=DEFAULT_KV,
-                      spec_draft_type_k=DEFAULT_KV if draft else "",
-                      spec_draft_type_v=DEFAULT_KV if draft else "",
-                      spec_type=kind, spec_draft_ngl=99 if draft else None)
-    lease = manager.lease(spec, escalate=bool(settings.escalate), reason=f"fleet serving of {Path(model_path).name}")
+    if settings.engine:
+        # Engine path: no ensure_server, no draft, no projector, no KV cache types, no estimate/verdict.
+        # The engine estimates and fits itself at the lease; a context of 0 stays 0.
+        _check_context_model(model_path, settings)
+        if manager is None:
+            manager = ServerManager()
+        spec = ServerSpec(model=model_path, port=port, context=context * parallel, parallel=parallel,
+                          engine=settings.engine)
+        lease = manager.lease(spec, escalate=False, reason=f"fleet serving of {Path(model_path).name}")
+    else:
+        # llama.cpp path: ensure_server, draft head, projector, KV cache types, estimate/verdict.
+        projector = (model_components.linked(original_path, "vision")
+                     or model_components.linked(Path(model_path), "vision"))
+        draft = draft_beside(Path(model_path))
+        kind = ""
+        if draft is not None:
+            found = read_gguf_header(draft)
+            arch = found.get("general.architecture")
+            if found.get(f"{arch}.nextn_predict_layers"):
+                kind = "draft-mtp"
+        _check_context_model(model_path, settings)
+        manager = _own_manager(root) if manager is None else manager
+
+        sizing = estimate(model_path, Setup(context=int(context), parallel=parallel, draft=draft, mmproj=projector,
+                                           draft_cache_type=DEFAULT_KV))
+        if verdict(sizing, machine_memory()) == "red":
+            raise NoRoom(f"{Path(model_path).name}: not enough free memory for the model, head and context")
+        _check_context_model(model_path, settings)
+        spec = ServerSpec(model=model_path, port=port, context=int(context) * parallel,
+                          parallel=parallel, draft=str(draft) if draft else None,
+                          mmproj=str(projector) if projector else None,
+                          cache_type_k=DEFAULT_KV, cache_type_v=DEFAULT_KV,
+                          spec_draft_type_k=DEFAULT_KV if draft else "",
+                          spec_draft_type_v=DEFAULT_KV if draft else "",
+                          spec_type=kind, spec_draft_ngl=99 if draft else None)
+        lease = manager.lease(spec, escalate=bool(settings.escalate), reason=f"fleet serving of {Path(model_path).name}")
+
     retained = False
     try:
         _check_context_model(model_path, settings)
@@ -305,7 +321,7 @@ class Hosting:
         self.serving = serving
         self.manager = manager
         self.fits = fits
-        self.leases: dict[int, list[Any]] = {}
+        self.leases: dict[int, list[tuple[Any, Any]]] = {}  # port -> [(lease, manager), ...]
         self.specs: dict[int, ServerSpec] = {}
         self._lock = threading.RLock()
 
@@ -339,22 +355,33 @@ class Hosting:
     def start(self, model_path: Path | str, settings: ServeSettings | None = None) -> Served:
         """Serve the configured model, admitting its memory and slot requirements."""
         with self._lock:
-            settings = fitted_settings(model_path, settings or ServeSettings())
+            settings = settings or ServeSettings()
+            if not settings.engine:
+                settings = fitted_settings(model_path, settings)
             name = settings.name or Path(model_path).name
-            why = self.fits_in(name, context=int(settings.context), parallel=int(settings.parallel), room=int(settings.room))
-            if why:
-                raise NoRoom(f"{name} does not fit: {why}")
+            if not settings.engine:
+                why = self.fits_in(name, context=int(settings.context), parallel=int(settings.parallel), room=int(settings.room))
+                if why:
+                    raise NoRoom(f"{name} does not fit: {why}")
             configured = replace(settings, name=name, escalate=True if settings.escalate is None else settings.escalate)
+            # For an engine start, do not pass the manager: the engine path in start_model
+            # does not use ensure_server, and we must not leave a manager behind that a
+            # later llama.cpp start would reuse (rule 4).
+            manager = None if settings.engine else self.manager
             started = start_model(self.root, model_path, settings=configured,
-                                  manager=self.manager, serving=self.serving)
-            self.manager = started.manager
+                                  manager=manager, serving=self.serving)
+            # Only retain the manager for llama.cpp starts; an engine start should not
+            # leave a manager that a later llama.cpp start would reuse.
+            if not settings.engine:
+                self.manager = started.manager
             held = self.leases.setdefault(started.port, [])
             if started.spec is not None:
                 self.specs[started.port] = started.spec
-            if not any(lease is started.lease for lease in held):
-                held.append(started.lease)
+            if not any(lease is started.lease for lease, _ in held):
+                held.append((started.lease, started.manager))
             while len(held) > 1:
-                self.manager.release(held[0])
+                lease, lease_manager = held[0]
+                lease_manager.release(lease)
                 del held[0]
             observed = self.serving.live(force=True) if self.serving is not None else []
             return next((row for row in observed if row.port == started.port), None) or started.served or Served(
@@ -364,8 +391,9 @@ class Hosting:
         """Release only this Hosting's retained handles, then remove its registry entry."""
         with self._lock:
             held = self.leases.get(port, [])
-            while held and self.manager is not None:
-                self.manager.release(held[0])
+            while held:
+                lease, lease_manager = held[0]
+                lease_manager.release(lease)
                 del held[0]
             if not held:
                 self.leases.pop(port, None)
@@ -375,16 +403,16 @@ class Hosting:
         """Let each server held here outlive this process, with what was asked of it written down for the successor to
         lease again (`take_back`): a replacement ends this process, and its exit stops the servers it still guards."""
         with self._lock:
-            held = [port for port, leases in self.leases.items() if leases and port in self.specs]
-            if not held:
+            records = {port: recorded_servers(held[-1][1].state_file).get(port)
+                       for port, held in self.leases.items() if held and port in self.specs}
+            records = {port: record for port, record in records.items() if record}
+            if not records:
                 return
-            records = recorded_servers(self.manager.state_file)
-            held = [port for port in held if port in records]
             write_json(self.root / HANDED_OVER, {
-                str(port): spec_to_json(replace(self.specs[port], context=records[port]["context"],
-                                                parallel=records[port]["parallel"])) for port in held})
-            for port in held:
-                exit_guard.release(records[port]["pid"])
+                str(port): spec_to_json(replace(self.specs[port], context=record["context"], parallel=record["parallel"]))
+                for port, record in records.items()})
+            for record in records.values():
+                exit_guard.release(record["pid"])
 
     def take_back(self) -> None:
         """Lease again each server the daemon this one replaced handed over; it starts none, and one that is gone stays
@@ -399,10 +427,11 @@ class Hosting:
             path.unlink(missing_ok=True)
 
     def _take(self, spec: ServerSpec) -> None:
-        manager = self.manager or _own_manager(self.root)
+        manager = ServerManager() if spec.engine else self.manager or _own_manager(self.root)
         lease = manager.lease(spec, roam=False, adopt_only=True, reason="served by the app before it was replaced")
-        self.manager = manager
-        self.leases.setdefault(lease.port, []).append(lease)
+        if not spec.engine:   # as in `start`: a later llama.cpp start must not reuse an engine's manager
+            self.manager = manager
+        self.leases.setdefault(lease.port, []).append((lease, manager))
         self.specs[lease.port] = spec
         entry = recorded_servers(manager.state_file).get(lease.port, {})
         if manager.stop_on_exit and not inuse.held_by(lease.port, entry, manager.state_file, inuse.Asking(asker=os.getpid())):
@@ -411,9 +440,9 @@ class Hosting:
     def close(self) -> None:
         """Let go of every server held here, as this process ends: each stops unless someone else holds it."""
         with self._lock:
-            for leases in self.leases.values():
-                for lease in leases:
-                    self.manager.release(lease)
+            for held in self.leases.values():
+                for lease, manager in held:
+                    manager.release(lease)
             self.leases.clear()
 
 

@@ -1,0 +1,43 @@
+title = "tests/test_serve_tablestate.py tests what status says of a model's lookup table"
+row = "The local model's jobs never run dry"
+task = """
+Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse-serve status` says of a served model's lookup table: `_within` (line 33)
+counts the bytes of a range that a set of runs covers, once where they overlap; `measure` (line 61) reads the table's tensors off the GGUF header and
+measures what the server maps and what is in memory, each as a number or as a reason it was not measured; `lines` (line 83) words that for the
+screen. serve/status_cli.py and serve/ops.py use it. No test names the module (`git grep -w tablestate tests` finds nothing): tests/test_serve_table_status.py
+reaches it only through `status` on one served model, so the overlap and rounding cases of `_within` and `lines` and the `None` returns of `measure` are
+untested.
+
+Rules.
+1. Write one new file, tests/test_serve_tablestate.py, of at least 9 tests.
+   `_within`: no runs give 0; one run inside the range counts whole; a run that starts before or ends after the range is cut to it; overlapping and
+   repeated runs count once; disjoint runs add; runs given out of order count the same.
+   `lines`: None gives `[]`; a `Table` with `mapped` and `resident` set gives three lines whose percentages are the share of `bytes` to one decimal
+   (read the code for the rounding and pin it); a `Table` with `mapped=None` says `unmeasured: ` and the reason it carries, for each of the two.
+   `measure`: a path with no file, and a file that is not a GGUF, return None (no exception); a real small GGUF written with the `gguf` package
+   (`GGUFWriter`, a table tensor named as `poolhouse.serve.tensors` calls a table: read that module to see which tensors have the role `table`)
+   returns a `Table` whose `bytes` is the tensors' size, and with `pid=None` its `mapped` is None and `mapped_unmeasured` is `no server process is on
+   record`; a GGUF with no table tensor returns None. If this machine cannot make that GGUF, say what stopped it in the report and write the other
+   tests: do not skip the rest.
+2. Import only from `poolhouse.serve.tablestate`, `poolhouse.serve.tensors` where a test needs the role, `gguf` and the standard library; a leading
+   underscore name (`_within`) may be imported by a test of this module.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case). Files come from
+   `tmp_path`. Each test name says the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
+4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
+
+Outcome. tests/test_rules_of_jobs_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_serve_tablestate.py` passes, and so does the rule test in the check, which fails now only because the file is
+not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>:
+tests of unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back. A test you cannot make fail
+by any edit asserts nothing: rewrite it.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["src/poolhouse/serve/tablestate.py", "src/poolhouse/serve/tensors.py", "src/poolhouse/units.py"]
+write = ["tests/test_serve_tablestate.py"]
+creates = ["tests/test_serve_tablestate.py"]
+check = "scripts/test all tests/test_serve_tablestate.py tests/test_rules_of_jobs_more.py::test_table_state_tests_name_every_function_and_the_table tests/test_rules_of_jobs_more.py::test_table_state_tests_fail_when_the_module_is_changed"
+step = 1
+memory = false
