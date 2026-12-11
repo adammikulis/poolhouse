@@ -112,9 +112,11 @@ talk = os.path.join(os.environ["XDG_DATA_HOME"], "conversation.txt")
 said_now, remembered = task, bool(taken_up) and os.path.exists(talk)
 if remembered:
     task = open(talk).read() + task   # as a conversation holds what was said before
+    os.chdir(open(talk + ".folder").read())   # and as OpenCode does: one taken up works in the folder it was first held in
 else:
     os.makedirs(os.path.dirname(talk), exist_ok=True)
     open(talk, "w").write(task)
+    open(talk + ".folder", "w").write(os.getcwd())
 if taken_up and ("mode:no-session" in task or "mode:forgets" in task):
     sys.exit(2)   # as a release that cannot take a conversation up: it ends before any step
 if taken_up and "then-busy" in task and not os.path.exists(talk + ".busy"):
