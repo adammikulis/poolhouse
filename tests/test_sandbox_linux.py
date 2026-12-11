@@ -467,6 +467,24 @@ def test_a_protected_path_below_a_name_that_does_not_exist_holds_that_name(tmp_p
     assert str(root / "gone" / "config") not in args and str(root / "gone" / "other") not in args
 
 
+def test_a_path_to_hide_inside_a_frozen_one_is_mounted_after_it_so_the_freeze_does_not_show_it_again(tmp_path):
+    root = stage(tmp_path)
+    (root / "ctl" / "sub").mkdir()
+    args = protecting(root, deny_write=("ctl",), deny_read=("ctl/config", "ctl/sub", "ctl/gone"))
+    triples = [tuple(args[at:at + 3]) for at in range(len(args) - 2)]
+    frozen = triples.index(("--ro-bind", str(root / "ctl"), str(root / "ctl")))
+    assert frozen < triples.index(("--ro-bind", os.devnull, str(root / "ctl" / "config")))
+    assert frozen < args.index("--remount-ro") and args[args.index("--remount-ro") + 1] == str(root / "ctl" / "sub")
+    assert str(root / "ctl" / "gone") not in args, "nothing is there to hide, and a frozen tree takes no mount point"
+
+
+def test_nothing_is_mounted_below_a_hidden_tree(tmp_path):
+    root = stage(tmp_path)
+    args = protecting(root, deny_write=("ctl/config",), deny_read=("ctl",))
+    assert ("--tmpfs", str(root / "ctl")) in list(pairwise(args))
+    assert str(root / "ctl" / "config") not in args
+
+
 def test_a_protected_path_in_no_writable_tree_adds_nothing(tmp_path):
     root = stage(tmp_path)
     elsewhere = tmp_path / "elsewhere"
@@ -525,6 +543,14 @@ def test_a_process_cannot_replace_a_protected_path_deeper_in_a_writable_tree_by_
     assert all(seen[key] != "done" for key in ("append", "rename", "remove")), seen
     assert seen["create"] == "done" and seen["read"] == "done", seen
     assert (root / "ctl" / "config").read_text() == "kept" and (root / "other").exists() is False
+
+
+def test_a_process_reads_nothing_of_a_hidden_file_inside_a_frozen_tree(bwrap, tmp_path):
+    root = stage(tmp_path)
+    chosen = replace(held(Net.deny()), write=(str(root),), deny_write=(str(root / "ctl"),), deny_read=(str(root / "ctl" / "config"),))
+    done = sandbox.run([os.path.realpath(sys.executable), "-c", "import sys; print(repr(open(sys.argv[1]).read()))",
+                        str(root / "ctl" / "config")], chosen, via=bwrap, diagnose="never")
+    assert "kept" not in done.stdout, done.stdout
 
 
 def test_a_process_in_the_namespace_knows_it_is_confined_and_the_parent_does_not(bwrap):

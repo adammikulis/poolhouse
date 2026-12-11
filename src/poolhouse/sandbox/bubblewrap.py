@@ -63,9 +63,13 @@ def _protected(policy: Policy) -> tuple[list[str], list[str]]:
     device. Nothing below such a path can be written, created, renamed or removed. The first part binds every directory between the
     writable tree and a deeper protected path over itself, shallowest first: it stays writable, and as a mount point it cannot be
     renamed or removed, so the protected name cannot be made again beside the frozen one. Below a name that does not exist, that name
-    is the one held."""
+    is the one held.
+
+    The order of the second part is what keeps a hidden path hidden: a bind takes its source from the host, so one made over or below
+    a hidden path would show it again. Frozen paths come first, then the hidden ones, parents before what is below them, and nothing
+    is mounted below a hidden tree. A name that does not exist below a frozen tree takes no mount: nothing can be made there."""
     writable = (*policy.write, *([policy.cache] if policy.cache else []))
-    hidden, above, frozen = set(policy.deny_read), set(), {}
+    hidden, above, held = set(policy.deny_read), set(), {}
     for path in dict.fromkeys((*policy.deny_read, *policy.deny_write)):
         holders = [root for root in writable if path == root or path.startswith(root + "/")]
         if not holders and not (path in hidden and os.path.lexists(path)):
@@ -80,13 +84,18 @@ def _protected(policy: Policy) -> tuple[list[str], list[str]]:
                     break
                 above.add(step)
         if not os.path.lexists(path):
-            frozen[path] = ["--ro-bind", os.devnull, path]
+            held[path] = (False, ["--ro-bind", os.devnull, path])
         elif path in hidden and Path(path).is_dir():
-            frozen[path] = ["--tmpfs", path, "--remount-ro", path]
+            held[path] = (True, ["--tmpfs", path, "--remount-ro", path])
         else:
-            frozen[path] = ["--ro-bind", os.devnull if path in hidden else path, path]
+            held[path] = (path in hidden, ["--ro-bind", os.devnull if path in hidden else path, path])
+    frozen: list[str] = []
+    for path, (hide, words) in sorted(held.items(), key=lambda item: (item[1][0], item[0])):  # a parent sorts before what is below it
+        over = [held[str(parent)][0] for parent in Path(path).parents if str(parent) in held]
+        if not (any(over) or (over and not os.path.lexists(path))):
+            frozen += words
     mounted = [word for step in sorted(above) for word in ("--bind", step, step)]
-    return mounted, [word for words in frozen.values() for word in words]
+    return mounted, frozen
 
 
 def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
