@@ -196,6 +196,16 @@ def test_a_build_that_fails_says_so_and_leaves_no_binary(site, tmp_path):
     assert not list((tmp_path / "cache" / testnode.FOLDER).glob("?" * testnode.KEY_LENGTH))
 
 
+def test_the_workspace_compiler_wrapper_hands_cargo_s_hyphenated_variables_to_the_compiler(tmp_path):
+    """Cargo names a test's path to a hyphenated binary ``CARGO_BIN_EXE_poolhouse-node``; a wrapper run by ``dash`` (``/bin/sh`` on Linux) dropped
+    it, so every Rust integration test of the node failed to compile there."""
+    testnode.workspace_wrapper(tmp_path)
+    environment = {**os.environ, "CARGO_BIN_EXE_poolhouse-node": "/the/node"}
+    program = "import os; print(os.environ.get('CARGO_BIN_EXE_poolhouse-node'))"
+    done = subprocess.run([str(testnode.wrapper_path(tmp_path)), sys.executable, "-c", program], capture_output=True, text=True, env=environment, check=True)
+    assert done.stdout.strip() == "/the/node"
+
+
 def test_the_node_fixture_uses_the_runners_binary_and_never_runs_cargo(tmp_path, monkeypatch):
     made = tmp_path / "poolhouse-node"
     made.write_text("binary")
@@ -288,7 +298,7 @@ def run_ci_step(script: str, tmp_path: Path, python: str) -> tuple[int, str, str
 
 def test_the_ci_step_that_builds_the_node_fails_when_the_build_fails_and_names_it_otherwise(tmp_path):
     steps = ci_node_steps()
-    assert len(steps) == 4
+    assert len(steps) == 5
     for script in steps:
         code, exported, said = run_ci_step(script, tmp_path, "#!/bin/sh\necho 'testnode: cargo build -p poolhouse-node failed' >&2\nexit 1\n")
         assert code != 0 and exported == "" and "cargo build -p poolhouse-node failed" in said
