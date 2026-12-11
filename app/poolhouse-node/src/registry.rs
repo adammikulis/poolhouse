@@ -321,7 +321,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("projects.json");
         let mut projects = Projects::open(&file).unwrap();
-        fill(&mut projects, dir.path(), "folder", MAX_PROJECTS);
+        fill(&mut projects, dir.path(), MAX_PROJECTS);
         assert_eq!(projects.prune_gone().unwrap(), 0, "nothing is gone yet: every folder `fill` made stands there to a listing");
         // One place that is there and one that is not, at a project of two sources: only when every place of a project is
         // gone is the project gone, so this one keeps its room.
@@ -343,7 +343,7 @@ mod tests {
     fn a_place_that_is_a_name_a_file_took_is_gone_and_frees_its_room() {
         let dir = tempfile::tempdir().unwrap();
         let mut projects = Projects::open(&dir.path().join("projects.json")).unwrap();
-        let places = fill(&mut projects, dir.path(), "folder", MAX_PROJECTS);
+        let places = fill(&mut projects, dir.path(), MAX_PROJECTS);
         // A place now no folder at all, but a name a file took — an unmounted volume's mount point under its own name.
         // A stat answers the name there; a listing of its entries answers no folder, which is gone. The pruner looks at
         // it, finds the project gone, frees its room, and the ask that made it look takes the room itself.
@@ -364,7 +364,7 @@ mod tests {
         // full, and the only room it kept is a folder a listing denies — which is not a folder that is gone.
         let Some(held) = unreadable_folder(dir.path()) else { return };
         projects.add("held", "folder", held.to_str().unwrap()).unwrap();
-        fill(&mut projects, dir.path(), "folder", MAX_PROJECTS - 1);
+        fill(&mut projects, dir.path(), MAX_PROJECTS - 1);
         let more = dir.path().join("more");
         std::fs::create_dir(&more).unwrap();
         let refused = projects.add("more", "folder", more.to_str().unwrap());
@@ -378,11 +378,10 @@ mod tests {
         assert_eq!(projects.get("held").map(|p| p.id.as_str()), Some("held"), "and the project whose folder only cannot be read keeps its room");
     }
 
-    /// Projects of ``kind``, each at an empty folder ``dir``/p{i} it makes and named after it — a folder that is
-    /// there to a listing needs no name within — added through `add`, ``most`` of them beyond what is already there.
-    /// Names a project of another way took are skipped. The folders are canonicalized, as `add` keeps them, and
-    /// stand given a name.
-    fn fill(projects: &mut Projects, dir: &Path, kind: &str, most: usize) -> Vec<PathBuf> {
+    /// Projects at empty folders ``dir``/p{i} it makes and named after it — a folder that is there to a listing
+    /// needs no name within — added through `add`, ``most`` of them beyond what is already there. Names a project
+    /// of another way took are skipped. The folders are canonicalized, as `add` keeps them, and stand given a name.
+    fn fill(projects: &mut Projects, dir: &Path, most: usize) -> Vec<PathBuf> {
         let named: Vec<String> = projects.all().iter().map(|p| p.id.clone()).collect();
         (0..)
             .map(|i| format!("p{i}"))
@@ -391,24 +390,11 @@ mod tests {
             .map(|name| {
                 let place = dir.join(&name);
                 std::fs::create_dir(&place).unwrap();
-                if kind == "git" {
-                    git_repo(&place);
-                }
-                let said = projects.add(&name, kind, place.to_str().unwrap());
+                let said = projects.add(&name, "folder", place.to_str().unwrap());
                 assert!(said.is_ok(), "project {name}: {said:?}");
                 place.canonicalize().unwrap()
             })
             .collect()
-    }
-
-    /// A folder given a repository the way a scratch clone's folder has one: `git init` alone, with no work
-    /// cleaned away in it. `add` keeps a git source at its repository's root, so the place it registers is the
-    /// folder's own name.
-    fn git_repo(dir: &Path) {
-        let done = std::process::Command::new("git").arg("-C").arg(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main", "init", "-q"])
-            .status().unwrap();
-        assert!(done.success());
     }
 
     #[test]
