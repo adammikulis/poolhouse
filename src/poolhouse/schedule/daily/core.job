@@ -1,5 +1,7 @@
 # Poolhouse checks its own core flows every day, when the device allows: the installed host follows the selected runtime, the app answers
-# and its log has no traceback since it started, and the helper that ends a run's processes leaves the others alone. None needs the card.
+# and its log has no traceback since it started, the helper that ends a run's processes leaves the others alone, and no process outlives its owner
+# or runs from an older runtime. None needs the card.
 check host-runtime
 check app-answers
 check kill-helper
+check no-stale-processes

@@ -43,6 +43,7 @@ class Closing:
         self.label, self.tip = branches.landed_tip(primary.path, primary.head)
         self.open: list[str] = []
         self.failed: list[str] = []
+        self.landed = False    # whether development holds every commit and nothing is uncommitted (`commits`)
 
     def say(self, text: str) -> None:
         print(f"close-work: {text}", flush=True)
@@ -101,6 +102,7 @@ class Closing:
             self.say(f"landed: {self.label} holds every commit")
         operations, unsaved = trees.dirt(self.tree.path)
         names = [*operations, *unsaved.changed, *unsaved.ignored, *unsaved.hidden]
+        self.landed = not held and not names
         if names:
             more = f" and {len(names) - SHOWN} more" if len(names) > SHOWN else ""
             self.left(f"{len(names)} uncommitted path{'' if len(names) == 1 else 's'}: {', '.join(names[:SHOWN])}{more}")
@@ -115,12 +117,14 @@ class Closing:
         return trees.occupied(self.tree.path, tidy.working())
 
     def processes(self) -> None:
-        """Cancel the test jobs and stop the processes the tests left; then delete the build output nobody else is using."""
+        """Cancel the test jobs and stop the processes the tests left; then delete the build output nobody else is using. In a tree this does
+        not run in, a process is signalled only when development holds all of it and nothing else works in it or runs from it."""
         if self.inside:
             for job in stop_jobs.cancel(STAGE, str(self.tree.path), self.agent, dict(os.environ)):
                 self.say(f"cancelled test job {job}")
-        for each in leftovers.stop(self.tree.path):
-            self.say(f"stopped a process a test left: {each}")
+        if self.inside or (self.landed and not trees.in_use(self.tree.path, tidy.working())):
+            for each in leftovers.stop(self.tree.path):
+                self.say(f"stopped a process a test left: {each}")
         if self.occupied():
             self.left("another process is still working in the tree")
             return

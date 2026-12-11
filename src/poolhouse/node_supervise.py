@@ -7,6 +7,7 @@ again with a growing delay if it exits. It leaves when no verified binary can be
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import signal
@@ -226,7 +227,7 @@ def _pause(state: Path, seconds: float, seen: tuple[bytes, bytes], stopping: Cal
 
 
 def _note(state: Path, text: str) -> None:
-    with (state / LOG).open("a", encoding="utf-8") as out:
+    with contextlib.suppress(OSError), (state / LOG).open("a", encoding="utf-8") as out:   # a state folder that is gone has no log
         out.write(f"{time.strftime('%FT%T')} supervisor: {text}\n")
 
 
@@ -257,13 +258,18 @@ def _until_parent_gone(stopping: Callable[[], bool], parent: int) -> Callable[[]
     return (lambda: stopping() or not pid_alive(parent)) if parent > 0 else stopping
 
 
+def _until_state_gone(stopping: Callable[[], bool], state: Path) -> Callable[[], bool]:
+    """``stopping``, or true once the state folder is gone: whatever removed it (a test's cleanup, a person) ended what the node was for."""
+    return lambda: stopping() or not state.is_dir()
+
+
 def supervise(state: Path, extra: list[str] | None = None, parent: int = 0) -> int:
     """Keep the node of ``state`` running until stopped, or until the process ``parent`` exits when one is given; 0 on a stop, 1 when it
-    cannot find a verified binary or is already supervised."""
+    cannot find a verified binary or is already supervised. It also stops when its state folder is gone."""
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     _no_core_files()
     stopping, close = _stop_requests(state)
-    stopping = _until_parent_gone(stopping, parent)
+    stopping = _until_state_gone(_until_parent_gone(stopping, parent), state)
     try:
         with only_one(state / LOCK, wait=False, note="node supervisor"):
             if state == state_root("node") and os.environ.get(build_update.OFF_ENV) != "off":

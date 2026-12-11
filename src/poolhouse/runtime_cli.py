@@ -36,12 +36,13 @@ from poolhouse import (
     runtime_host,
     runtime_inputs,
     runtime_launchers,
+    runtime_retire,
     runtime_source,
-    runtime_stale,
     runtime_store,
     runtime_trust,
     runtime_unmerged,
     session_identity,
+    strays,
     worktreerules,
 )
 from poolhouse.board import session as board_session
@@ -167,9 +168,9 @@ def _audited(args: argparse.Namespace, command: str, commit: str, result: str, d
 
 
 def _node_on_selection() -> None:
-    """Start the node again when it advertises another build than the selected runtime's: a node keeps the build it was started
-    with, and a selection that needs no build would otherwise leave it behind its pool."""
-    if node_launch.behind():
+    """Start the node again when it advertises another build than the selected runtime's, or its supervisor runs an older runtime's code: each
+    keeps what it was started with, and a selection that needs no build would otherwise leave it so."""
+    if node_launch.behind() or node_launch.supervisor_behind():
         moved = node_launch.swap()
         say(f"node {moved['action']}: {moved['detail']}")
 
@@ -349,6 +350,7 @@ def _run(args: argparse.Namespace, plan: runtime_deploy.Plan) -> runtime_deploy.
             if plan.allow_unmerged and outcome.commit == plan.commit else ""
         outcome = _with_node(outcome, allowed, plan.boundary_wait_s)
         outcome = _with_broker(outcome)
+        outcome = _with_retired(outcome)
         outcome = _with_host(outcome)
     _audited(args, "ensure", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="ensure")
@@ -381,6 +383,16 @@ def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
     except (OSError, ValueError, broker_wire.BrokerError) as exc:
         said = f"broker not asked to hand over: {exc}"
     return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, said) if part))
+
+
+def _with_retired(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
+    """Retire what still runs on an older runtime (`runtime_retire`): a test's leftovers are stopped, unused runtimes are removed, the rest is named."""
+    prefix = runtime.selection_prefix()
+    try:
+        said = runtime_retire.retire(prefix) if prefix is not None else []
+    except (OSError, ValueError, RuntimeError) as exc:
+        said = [f"older processes not retired: {exc}"]
+    return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, *said) if part))
 
 
 def _rollback(args: argparse.Namespace) -> int:
@@ -462,7 +474,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
     if _building():
         lines.append(f"building     {_building()}")
     if row.get("prefix"):
-        lines += runtime_stale.stale_lines(Path(row["prefix"]), runtime_age.verified_at(Path(row["prefix"])))
+        lines += [f"stray        {stray.line()}" for stray in strays.scan(prefix=Path(row["prefix"]), limits=strays.NOW)]
     foreign = runtime_store.unmanaged(root)
     for tree in foreign:
         lines.append(f"unmanaged    {tree['path']}  {tree['bytes']} bytes  {'process inside' if tree['in_use'] else 'idle'}")
@@ -475,8 +487,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
 def _older_pids(row: dict) -> list[int]:
     if not row.get("prefix"):
         return []
-    prefix = Path(row["prefix"])
-    return [p.pid for p in runtime_stale.older_than(runtime_stale.running(), prefix, runtime_age.verified_at(prefix))]
+    return [stray.pid for stray in strays.scan(prefix=Path(row["prefix"]), limits=strays.NOW) if stray.kind == "older runtime"]
 
 
 def node_line() -> str:

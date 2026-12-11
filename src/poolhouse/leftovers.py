@@ -1,21 +1,24 @@
 """Processes a test run left working in a checkout, and stopping them.
 
-A process is a leftover of a test when its working directory is inside the checkout, a test started it (pytest's variables in its
-environment, or pytest's temporary folder or a test node's state folder in its command line) and no test run owns it any more: no
-test run works in the checkout and none is above the process. This process and those above it are never counted.
+A process is a leftover of a test when a test started it (pytest's variables in its environment, or pytest's temporary folder or a
+test node's state folder in its command line), it works in the checkout or runs a program from inside it (a node built there), and it is
+shown to be an orphan: no test run works in the checkout or is above it, and what started it has ended or is itself such a leftover.
+Nothing else is ever signalled: a process no test started, or whose starter still runs, is somebody's work. This process and those above it
+are never counted.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Collection
 from pathlib import Path
 
 import psutil
 
 from poolhouse import procscan
 
-__all__ = ["found", "own", "stop"]
+__all__ = ["found", "own", "running_from", "stop"]
 
 RUNNERS = ("pytest", "py.test")
 VARIABLES = ("PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_VERSION")
@@ -53,6 +56,12 @@ def _from_a_test(process: psutil.Process, command: list[str]) -> bool:
     return any(name in environment for name in VARIABLES)
 
 
+def _runs_from(info: dict, base: str) -> bool:
+    """Whether the program of a process lies inside ``base``."""
+    command = info.get("cmdline") or []
+    return _inside(info.get("exe"), base) or _inside(command[0] if command else None, base)
+
+
 def _under_a_run(pid: int, table: dict[int, tuple[psutil.Process, dict]]) -> bool:
     """Whether a test run is above the process ``pid``."""
     seen: set[int] = set()
@@ -64,16 +73,40 @@ def _under_a_run(pid: int, table: dict[int, tuple[psutil.Process, dict]]) -> boo
     return False
 
 
+def _orphaned(pid: int, table: dict[int, tuple[psutil.Process, dict]], leftover: Collection[int]) -> bool:
+    """Whether what started ``pid`` has ended: only other leftovers stand between it and the system's first process or a starter that is gone."""
+    seen: set[int] = set()
+    while pid not in seen:
+        seen.add(pid)
+        parent = table[pid][1].get("ppid")
+        if parent is None:    # not readable: nothing is shown about it
+            return False
+        if parent <= 1 or not psutil.pid_exists(parent):
+            return True
+        if parent not in leftover:
+            return False
+        pid = parent
+    return False
+
+
+def running_from(path: Path | str, apart: Collection[int] = ()) -> list[int]:
+    """The processes that run a program from inside the checkout ``path``, but for this one, those above it and ``apart``."""
+    base, mine = str(Path(path).resolve()), own() | set(apart)
+    return [process.pid for process, info in procscan.readable(["cmdline", "exe"]) if process.pid not in mine and _runs_from(info, base)]
+
+
 def found(path: Path | str) -> list[psutil.Process]:
     """The processes test runs left working in the checkout ``path``; none while a test run works in it."""
     base, mine = str(Path(path).resolve()), own()
-    table = {process.pid: (process, info) for process, info in procscan.readable(["pid", "ppid", "cwd", "cmdline"])}
+    table = {process.pid: (process, info) for process, info in procscan.readable(["pid", "ppid", "cwd", "cmdline", "exe"])}
     others = [(process, info) for pid, (process, info) in table.items() if pid not in mine]
     if any(_runs_tests(command := info.get("cmdline") or []) and (_inside(info.get("cwd"), base) or any(base + os.sep in w for w in command))
            for _process, info in others):
         return []
-    return [process for process, info in others
-            if _inside(info.get("cwd"), base) and _from_a_test(process, info.get("cmdline") or []) and not _under_a_run(process.pid, table)]
+    left = {process.pid: process for process, info in others
+            if (_inside(info.get("cwd"), base) or _runs_from(info, base)) and _from_a_test(process, info.get("cmdline") or [])
+            and not _under_a_run(process.pid, table)}
+    return [process for pid, process in left.items() if _orphaned(pid, table, left)]
 
 
 def stop(path: Path | str, grace_s: float = GRACE_S) -> list[str]:
