@@ -222,16 +222,14 @@ fn without_declared_codes(text: &str) -> String {
     text.replace("    #[serde(rename = \"quota\")]\n    Quota(Empty),\n", "\n\n")
 }
 
-/// Where the product code of a file names `Quota` other than as the pattern that holds no value. The file is read
-/// through `product`, as every other scan here reads it: a refusal named inside a test module is no part of the
-/// product code, and a test that binds `Quota` to read what a refusal says stands in no file's way.
+/// Where a file names `Quota` other than as the pattern that holds no value.
 fn quota_name_findings(files: &[(String, String)]) -> Vec<String> {
     let mut wrong = Vec::new();
     for (name, text) in files {
         if name == "error.rs" || name == "limits.rs" {
             continue;
         }
-        let text = product(&without_declared_codes(text));
+        let text = without_declared_codes(text);
         for (at, rest) in mentions(&text, "Quota") {
             if !is_empty_pattern(rest) {
                 wrong.push(format!("{name}:{}: Quota is named other than as the pattern `Quota(_)`", line_of(&text, at)));
