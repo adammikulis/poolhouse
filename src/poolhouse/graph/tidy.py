@@ -51,6 +51,7 @@ second run reports nothing to do.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +83,27 @@ from poolhouse.graph.verdicts import (
 )
 
 __all__ = ["tidy"]
+
+
+@dataclass
+class _Pass:
+    """The state the steps share: the store, the report, the way a line is said, and the
+    maps read once at the top of the pass."""
+
+    store: Any
+    report: Report
+    note: Callable[[str], None]
+    nodes: dict[str, dict[str, Any]]
+    edges: list[dict[str, Any]]
+    decisions: Any
+    merges: Any
+    dry_run: bool
+    established: int
+    judge: Any
+    hierarchy: Iterable[str]
+    rejudge: bool
+    merged_into: dict[str, str] = field(default_factory=dict)
+
 
 def tidy(store: Any, *, dry_run: bool = True, established: int = ESTABLISHED,
          written: Mapping[str, str] | None = None, judge: Any = None,
@@ -123,117 +145,167 @@ def tidy(store: Any, *, dry_run: bool = True, established: int = ESTABLISHED,
         note(f"{report.stale} remembered verdict(s) name a node the store no longer has, and are "
              "left in the decisions document")
 
+    this = _Pass(store=store, report=report, note=note, nodes=nodes, edges=edges,
+                 decisions=decisions, merges=merges, dry_run=dry_run,
+                 established=established, judge=judge, hierarchy=hierarchy, rejudge=rejudge)
+    _step_duplicates(this, written)
+    _step_relations(this)
+    _step_inverses(this)
+    _step_suspects(this)
+    _step_conflicts_orphans_loops(this)
+    _step_cycles(this)
+    if not this.dry_run:
+        _recount(this.store)
+    if not this.dry_run and hasattr(this.store, "check"):
+        # 2026-09-03: a store engine blanked other nodes' strings on a delete, and the
+        # pass reported success over a store that no longer read back by id. Never again:
+        # the store's own check runs after the writes and the report carries what it found
+        report.findings = list(store.check())
+    note(report.said())
+    return report
+
+
+def _step_duplicates(pass_: _Pass, written: Mapping[str, str] | None) -> None:
     # 1. duplicate nodes, within a kind
     by_kind: dict[str, list[dict[str, Any]]] = {}
-    for node in nodes.values():
+    for node in pass_.nodes.values():
         by_kind.setdefault(str(node.get("kind") or ""), []).append(node)
-    merged_into: dict[str, str] = {}
     decided = {str(k).casefold(): str(v) for k, v in (written or {}).items()}
     for kind, group in by_kind.items():
         if kind in NEVER_FOLDED:
             continue
-        # the same name under two ids -- case, spacing, hyphens -- is one node; the
-        # heavier survives
-        by_same: dict[str, dict[str, Any]] = {}
-        for node in sorted(group, key=lambda n: -int(n.get("mentions") or 0)):
-            key = same_name(node.get("label"))
-            if key in by_same:
-                merged_into[node["id"]] = by_same[key]["id"]
-            else:
-                by_same[key] = node
-        survivors = list(by_same.values())
-        by_label = {str(n.get("label") or ""): n for n in survivors}
-        weight = {label: int(n.get("mentions") or 0) for label, n in by_label.items()}
-        # plurals and written decisions join whatever the weights; nothing else does
-        joins = plurals(weight)
-        for low, into in decided.items():
-            source = next((lbl for lbl in by_label if lbl.casefold() == low), None)
-            target = next((lbl for lbl in by_label if lbl.casefold() == into.casefold()), None)
-            if source and target and source != target:
-                joins[source.casefold()] = target
-        for low, into in joins.items():
-            name = next((lbl for lbl in by_label if lbl.casefold() == low), None)
-            if name and into in by_label and name != into:
-                merged_into[by_label[name]["id"]] = by_label[into]["id"]
-        # close spellings: the judge's call when there is one, else a person's
-        labels = [lbl for lbl in by_label if by_label[lbl]["id"] not in merged_into]
-        for i, one in enumerate(labels):
-            for other in labels[i + 1:]:
-                if not close(same_name(one), same_name(other)):
-                    continue
-                a, b = by_label[one], by_label[other]
-                key = pair_key(a["id"], b["id"])
-                decision = remembered(decisions, "pairs", key, rejudge=rejudge, report=report)
-                if decision is None and not rejudge:
-                    decision = pair_remembered(decisions, one, other, kind)
-                report.replayed += int(decision is not None)
-                if decision is None and judge is not None:
-                    decision = judge.decide(a, b)
-                    decision = {**decision, "a": a["id"], "b": b["id"], "kind": kind,
-                                "a_label": one, "b_label": other,
-                                "model": getattr(judge, "model", ""),
-                                "when": now()}
-                    if not decision.get("failed"):
-                        keep_decision(store, decisions, "pairs", key, decision)
-                verdict = str((decision or {}).get("verdict") or "unsure")
-                if verdict == "same":
-                    heavier, lighter = ((a, b) if int(a.get("mentions") or 0)
-                                        >= int(b.get("mentions") or 0) else (b, a))
-                    if lighter["id"] not in merged_into:
-                        merged_into[lighter["id"]] = heavier["id"]
-                    report.judged_same += 1
-                    note(f"judged same ({kind}): {lighter['label']!r} -> {heavier['label']!r}"
-                         f" -- {decision.get('why', '')}"
-                         + (f" (read {len(decision.get('read') or ())} passage(s))"
-                            if decision.get("read") else ""))
-                elif verdict == "different":
-                    report.judged_different += 1
-                    note(f"judged different ({kind}): {one!r} | {other!r}"
-                         f" -- {decision.get('why', '')}")
-                else:
-                    report.possible.append((one, other))
-                    note(f"possible ({kind}): {one!r} ~ {other!r} -- a spelling apart"
-                         + ("; the judge could not settle it" if decision else "")
-                         + "; hand it back as written if they are one")
-    # follow chains a -> b -> c to their end
-    for remove in list(merged_into):
-        keep = merged_into[remove]
-        seen = {remove}
-        while keep in merged_into and keep not in seen:
-            seen.add(keep)
-            keep = merged_into[keep]
-        merged_into[remove] = keep
-    for remove, keep in merged_into.items():
-        if remove == keep or keep not in nodes or remove not in nodes:
-            continue
-        gone_label, gone_kind = nodes[remove]["label"], nodes[remove]["kind"]
-        moved = merge_nodes(store, nodes, edges, keep, remove, dry_run=dry_run, judge=judge,
-                       decisions=decisions, report=report, note=note, merges=merges)
-        report.merged_nodes += 1
-        report.merged_edges += moved
-        note(f"merge: {gone_label!r} -> {nodes[keep]['label']!r} "
-             f"({gone_kind}, {moved} edge(s) moved)")
-    if merged_into:
-        edges = [e for e in edges if e["source"] in nodes and e["target"] in nodes]
+        by_label = _same_names(pass_, kind, group)
+        joins = plurals({label: int(node.get("mentions") or 0) for label, node in by_label.items()})
+        _written_joins(by_label, joins, decided)
+        _apply_joins(pass_, by_label, joins)
+        _close_spelling_pairs(pass_, kind, by_label)
+    _merge_chains(pass_)
 
+
+def _same_names(pass_: _Pass, kind: str, group: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    # the same name under two ids -- case, spacing, hyphens -- is one node; the
+    # heavier survives
+    by_same: dict[str, dict[str, Any]] = {}
+    for node in sorted(group, key=lambda n: -int(n.get("mentions") or 0)):
+        key = same_name(node.get("label"))
+        if key in by_same:
+            pass_.merged_into[node["id"]] = by_same[key]["id"]
+        else:
+            by_same[key] = node
+    return {str(node.get("label") or ""): node for node in by_same.values()}
+
+
+def _written_joins(by_label: Mapping[str, dict[str, Any]], joins: dict[str, str],
+                   decided: Mapping[str, str]) -> None:
+    # plurals and written decisions join whatever the weights; nothing else does
+    for low, into in decided.items():
+        source = next((lbl for lbl in by_label if lbl.casefold() == low), None)
+        target = next((lbl for lbl in by_label if lbl.casefold() == into.casefold()), None)
+        if source and target and source != target:
+            joins[source.casefold()] = target
+
+
+def _apply_joins(pass_: _Pass, by_label: Mapping[str, dict[str, Any]], joins: Mapping[str, str]) -> None:
+    for low, into in joins.items():
+        name = next((lbl for lbl in by_label if lbl.casefold() == low), None)
+        if name and into in by_label and name != into:
+            pass_.merged_into[by_label[name]["id"]] = by_label[into]["id"]
+
+
+def _close_spelling_pairs(pass_: _Pass, kind: str, by_label: Mapping[str, dict[str, Any]]) -> None:
+    # close spellings: the judge's call when there is one, else a person's
+    labels = [lbl for lbl in by_label if by_label[lbl]["id"] not in pass_.merged_into]
+    for i, one in enumerate(labels):
+        for other in labels[i + 1:]:
+            if not close(same_name(one), same_name(other)):
+                continue
+            _judge_pair(pass_, kind, one, other, by_label[one], by_label[other])
+
+
+def _judge_pair(pass_: _Pass, kind: str, one: str, other: str, a: dict[str, Any],
+                b: dict[str, Any]) -> None:
+    report, store, nodes = pass_.report, pass_.store, pass_.nodes
+    key = pair_key(a["id"], b["id"])
+    decision = remembered(pass_.decisions, "pairs", key, rejudge=pass_.rejudge, report=report)
+    if decision is None and not pass_.rejudge:
+        decision = pair_remembered(pass_.decisions, one, other, kind)
+    report.replayed += int(decision is not None)
+    if decision is None and pass_.judge is not None:
+        decision = pass_.judge.decide(a, b)
+        decision = {**decision, "a": a["id"], "b": b["id"], "kind": kind,
+                    "a_label": one, "b_label": other,
+                    "model": getattr(pass_.judge, "model", ""),
+                    "when": now()}
+        if not decision.get("failed"):
+            keep_decision(store, pass_.decisions, "pairs", key, decision)
+    verdict = str((decision or {}).get("verdict") or "unsure")
+    if verdict == "same":
+        heavier, lighter = ((a, b) if int(a.get("mentions") or 0)
+                            >= int(b.get("mentions") or 0) else (b, a))
+        if lighter["id"] not in pass_.merged_into:
+            pass_.merged_into[lighter["id"]] = heavier["id"]
+        report.judged_same += 1
+        pass_.note(f"judged same ({kind}): {lighter['label']!r} -> {heavier['label']!r}"
+                   f" -- {decision.get('why', '')}"
+                   + (f" (read {len(decision.get('read') or ())} passage(s))"
+                      if decision.get("read") else ""))
+    elif verdict == "different":
+        report.judged_different += 1
+        pass_.note(f"judged different ({kind}): {one!r} | {other!r}"
+                   f" -- {decision.get('why', '')}")
+    else:
+        report.possible.append((one, other))
+        pass_.note(f"possible ({kind}): {one!r} ~ {other!r} -- a spelling apart"
+                   + ("; the judge could not settle it" if decision else "")
+                   + "; hand it back as written if they are one")
+
+
+def _merge_chains(pass_: _Pass) -> None:
+    # follow chains a -> b -> c to their end
+    for remove in list(pass_.merged_into):
+        keep = pass_.merged_into[remove]
+        seen = {remove}
+        while keep in pass_.merged_into and keep not in seen:
+            seen.add(keep)
+            keep = pass_.merged_into[keep]
+        pass_.merged_into[remove] = keep
+    for remove, keep in pass_.merged_into.items():
+        if remove == keep or keep not in pass_.nodes or remove not in pass_.nodes:
+            continue
+        gone_label, gone_kind = pass_.nodes[remove]["label"], pass_.nodes[remove]["kind"]
+        moved = merge_nodes(pass_.store, pass_.nodes, pass_.edges, keep, remove,
+                            dry_run=pass_.dry_run, judge=pass_.judge,
+                            decisions=pass_.decisions, report=pass_.report, note=pass_.note,
+                            merges=pass_.merges)
+        pass_.report.merged_nodes += 1
+        pass_.report.merged_edges += moved
+        pass_.note(f"merge: {gone_label!r} -> {pass_.nodes[keep]['label']!r} "
+                   f"({gone_kind}, {moved} edge(s) moved)")
+    if pass_.merged_into:
+        pass_.edges = [e for e in pass_.edges if e["source"] in pass_.nodes and e["target"] in pass_.nodes]
+
+
+def _step_relations(pass_: _Pass) -> None:
     # 2. relation spellings
-    keyed = {(e["source"], e["rel"], e["target"]): dict(e) for e in edges
+    keyed = {(e["source"], e["rel"], e["target"]): dict(e) for e in pass_.edges
              if e["rel"] not in SOURCE_LINKS}
     folded, records = fold_edges(keyed, label="relations", provenance="provenance",
                                  settles="the spelling the store uses more is right")
     for record in records:
-        report.relations_folded += 1
-        note(f"relation: {record.get('from')} -> {record.get('into')}")
-    if records and not dry_run:
+        pass_.report.relations_folded += 1
+        pass_.note(f"relation: {record.get('from')} -> {record.get('into')}")
+    if records and not pass_.dry_run:
         for key in keyed:
             if key not in folded:
-                store.remove_edge(*key)
+                pass_.store.remove_edge(*key)
         for key, edge in folded.items():
-            store.upsert_edge({**edge, "source": key[0], "rel": key[1], "target": key[2]})
-    edges = [e for e in edges if e["rel"] in SOURCE_LINKS] + list(folded.values())
+            pass_.store.upsert_edge({**edge, "source": key[0], "rel": key[1], "target": key[2]})
+    pass_.edges = [e for e in pass_.edges if e["rel"] in SOURCE_LINKS] + list(folded.values())
 
+
+def _step_inverses(pass_: _Pass) -> None:
     # 3. inverse pairs
-    by_triple = {(e["source"], e["rel"], e["target"]): e for e in edges}
+    by_triple = {(e["source"], e["rel"], e["target"]): e for e in pass_.edges}
     for triple, edge in list(by_triple.items()):
         source, rel, target = triple
         keep_rel, flipped = standard_direction(rel)
@@ -245,36 +317,40 @@ def tidy(store: Any, *, dry_run: bool = True, established: int = ESTABLISHED,
                   "weight": int(edge.get("weight") or 0) + int((other or {}).get("weight") or 0),
                   "provenance": union((other or {}).get("provenance"), edge.get("provenance"))}
         kept_spans(merged, other, edge)
-        report.inverses_folded += 1
-        note(f"inverse: {label_of(nodes, source)} {rel} {label_of(nodes, target)} -> "
-             f"{label_of(nodes, target)} {keep_rel} {label_of(nodes, source)}")
-        if not dry_run:
-            store.remove_edge(source, rel, target)
-            store.upsert_edge(merged)
+        pass_.report.inverses_folded += 1
+        pass_.note(f"inverse: {label_of(pass_.nodes, source)} {rel} {label_of(pass_.nodes, target)} -> "
+                   f"{label_of(pass_.nodes, target)} {keep_rel} {label_of(pass_.nodes, source)}")
+        if not pass_.dry_run:
+            pass_.store.remove_edge(source, rel, target)
+            pass_.store.upsert_edge(merged)
         by_triple.pop(triple)
         by_triple[standard_triple] = merged
-    edges = list(by_triple.values())
+    pass_.edges = list(by_triple.values())
 
+
+def _step_suspects(pass_: _Pass) -> None:
     # 4. suspect labels
-    for node in list(nodes.values()):
+    for node in list(pass_.nodes.values()):
         why = suspect(str(node.get("label") or ""))
         if not why:
             continue
-        held = suspect_verdict(decisions, node, rejudge=rejudge, report=report)
-        if judge is not None or held is not None:
-            resolve_suspect(store, nodes, edges, node, why, judge=judge, decisions=decisions,
-                            report=report, note=note, merges=merges, decision=held,
-                            dry_run=dry_run)
+        held = suspect_verdict(pass_.decisions, node, rejudge=pass_.rejudge, report=pass_.report)
+        if pass_.judge is not None or held is not None:
+            resolve_suspect(pass_.store, pass_.nodes, pass_.edges, node, why, judge=pass_.judge,
+                            decisions=pass_.decisions, report=pass_.report, note=pass_.note,
+                            merges=pass_.merges, decision=held, dry_run=pass_.dry_run)
         elif not (node.get("attrs") or {}).get("suspect"):
-            report.flagged += 1
-            note(f"suspect: {node['label']!r} -- {why}")
-            if not dry_run:
-                store.set_attribute(node["id"], "suspect", why)
+            pass_.report.flagged += 1
+            pass_.note(f"suspect: {node['label']!r} -- {why}")
+            if not pass_.dry_run:
+                pass_.store.set_attribute(node["id"], "suspect", why)
 
+
+def _step_conflicts_orphans_loops(pass_: _Pass) -> None:
     # 5. verb conflicts, 6. orphans, 7. self-loops
     by_ends: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     touched: dict[str, int] = {}
-    for edge in edges:
+    for edge in pass_.edges:
         if edge["rel"] in SOURCE_LINKS:
             continue
         ends = (min(edge["source"], edge["target"]), max(edge["source"], edge["target"]))
@@ -282,42 +358,36 @@ def tidy(store: Any, *, dry_run: bool = True, established: int = ESTABLISHED,
         touched[edge["source"]] = touched.get(edge["source"], 0) + 1
         touched[edge["target"]] = touched.get(edge["target"], 0) + 1
         if edge["source"] == edge["target"]:
-            report.self_loops.append((edge["source"], edge["rel"]))
-            note(f"self-loop: {label_of(nodes, edge['source'])} {edge['rel']} itself")
+            pass_.report.self_loops.append((edge["source"], edge["rel"]))
+            pass_.note(f"self-loop: {label_of(pass_.nodes, edge['source'])} {edge['rel']} itself")
     for (a, b), group in by_ends.items():
         rels = sorted(group)
         if len(rels) < 2:
             continue
-        if a in nodes and b in nodes:
-            rels = resolve_conflict(store, nodes, edges, (a, b), group, rels, judge=judge,
-                                     decisions=decisions, report=report, note=note,
-                                     rejudge=rejudge, dry_run=dry_run)
+        if a in pass_.nodes and b in pass_.nodes:
+            rels = resolve_conflict(pass_.store, pass_.nodes, pass_.edges, (a, b), group, rels,
+                                    judge=pass_.judge, decisions=pass_.decisions,
+                                    report=pass_.report, note=pass_.note,
+                                    rejudge=pass_.rejudge, dry_run=pass_.dry_run)
         if len(rels) > 1:
-            report.conflicts.append((a, b, rels[0], rels[1]))
-            note(f"conflict: {label_of(nodes, a)} and {label_of(nodes, b)} are joined by "
-                 + " and ".join(rels))
-    for node_id, node in nodes.items():
+            pass_.report.conflicts.append((a, b, rels[0], rels[1]))
+            pass_.note(f"conflict: {label_of(pass_.nodes, a)} and {label_of(pass_.nodes, b)} are joined by "
+                       + " and ".join(rels))
+    for node_id, node in pass_.nodes.items():
         if node_id not in touched and str(node.get("kind") or "") not in ("figure", "source"):
-            report.orphans.append(node_id)
-    if report.orphans:
-        note(f"orphans: {len(report.orphans)} node(s) with no relation, e.g. "
-             + ", ".join(label_of(nodes, n) for n in report.orphans[:5]))
+            pass_.report.orphans.append(node_id)
+    if pass_.report.orphans:
+        pass_.note(f"orphans: {len(pass_.report.orphans)} node(s) with no relation, e.g. "
+                   + ", ".join(label_of(pass_.nodes, n) for n in pass_.report.orphans[:5]))
 
+
+def _step_cycles(pass_: _Pass) -> None:
     # 8. hierarchy cycles, reported and never broken
-    for rel, ring in cycles(edges, relations=hierarchy):
-        report.cycles.append((rel, ring))
-        note(f"cycle: {rel} runs round "
-             + " -> ".join(label_of(nodes, node_id) for node_id in ring)
-             + f" -> {label_of(nodes, ring[0])}")
-    if not dry_run:
-        _recount(store)
-    if not dry_run and hasattr(store, "check"):
-        # 2026-09-03: a store engine blanked other nodes' strings on a delete, and the
-        # pass reported success over a store that no longer read back by id. Never again:
-        # the store's own check runs after the writes and the report carries what it found
-        report.findings = list(store.check())
-    note(report.said())
-    return report
+    for rel, ring in cycles(pass_.edges, relations=pass_.hierarchy):
+        pass_.report.cycles.append((rel, ring))
+        pass_.note(f"cycle: {rel} runs round "
+                   + " -> ".join(label_of(pass_.nodes, node_id) for node_id in ring)
+                   + f" -> {label_of(pass_.nodes, ring[0])}")
 
 
 def _recheck(path: str | Path, report: Report, log: Callable[[str], None] | None) -> None:
