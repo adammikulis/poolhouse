@@ -1180,8 +1180,8 @@ table shows below the runner of one (`ancestry.UNATTENDED`: the delegate runner 
 launcher, `poolhouse-agent start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
 project and the writing of a project policy (`ancestry.require_attended`), whatever sessions the node finds above it and whatever its environment says. The evidence
 is the command line of each process above the caller (`ancestry.unattended`). The runner is not one it started: it launches the agent it was made to run.
-The refusal is about the runner's setup. A test run (`home.under_test`) whose state root is neither the one the runner's environment names nor the account's acts
-on another setup and is not refused, so an agent runs the tests it was given that start agents; a command that sets another root and loads the test library
+The refusal is about the runner's setup. A test run (`home.under_test`) whose state root is neither the one the runner's environment names nor the account's
+(compared by file identity, so another spelling of a folder is that folder; two roots not made yet cannot be told apart) acts on another setup and is not refused, so an agent runs the tests it was given that start agents; a command that sets another root and loads the test library
 passes too, as it passes every check `home.under_test` redirects. I17 also
 refuses a confined process every widening, registration, removal and policy write, wherever it is in the tree. **The gap:** outside a sandbox (a delegate;
 a process of a local agent that runs unconfined) a process whose parent has already ended has no runner above it: a double fork,

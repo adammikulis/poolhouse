@@ -77,6 +77,22 @@ def _words(process: psutil.Process) -> list[str]:
         return []
 
 
+def _may_be_one(one: Path, other: Path) -> bool:
+    """Whether the two paths may name one folder, by identity (as `os.path.samefile` compares), so another letter case or another way to it is
+    no other folder. A folder that exists is not one that does not; two that are not made yet, or one that cannot be read, cannot be told apart."""
+    found = []
+    for path in (one, other):
+        try:
+            found.append(path.stat())
+        except FileNotFoundError:
+            found.append(None)
+        except OSError:
+            return True
+    if None in found:
+        return found == [None, None]
+    return os.path.samestat(*found)
+
+
 def _apart(runner: psutil.Process) -> bool:
     """Whether this process is a test run on a state of its own, which is not the setup ``runner`` limits: neither the state root ``runner``
     runs on nor the account's. A test run is the one place a root is redirected (`home.under_test`), so an agent runs the tests it was given,
@@ -89,7 +105,8 @@ def _apart(runner: psutil.Process) -> bool:
         return False
     named = theirs.get(home.ROOT_ENV)
     root = home.expand(named) if named else Path(theirs.get("HOME") or home.user_home()) / home.DEFAULT_NAME
-    return home.home().resolve() not in (root.resolve(), home.account_roots()[0])
+    mine = home.home().resolve()   # resolved first: a ``..`` after a folder not made yet would otherwise hide where the path leads
+    return not any(_may_be_one(mine, limited) for limited in (root.resolve(), home.account_roots()[0]))
 
 
 def unattended() -> bool:
