@@ -97,10 +97,12 @@ fn hand(node: &mut Node, board: &str, actor: &str, t: &Task, workers: &[&str]) -
     named.extend(t.list("assignees").iter().cloned());
     named.extend(t.list("reviewers").iter().cloned());
     named.extend(workers.iter().map(|w| w.to_string()));
+    named.extend(t.assigns.iter().map(|a| a.worker.clone()));
     if named.iter().any(|n| !n.is_empty() && n == actor) {
         return Ok(true);
     }
-    for worker in std::iter::once(t.worker.as_str()).chain(workers.iter().copied()).chain(t.list("assignees").iter().map(String::as_str)) {
+    let allocated = t.assigns.iter().map(|a| a.worker.as_str());
+    for worker in std::iter::once(t.worker.as_str()).chain(workers.iter().copied()).chain(t.list("assignees").iter().map(String::as_str)).chain(allocated) {
         if !worker.is_empty() && parent_of(node, board, worker)? == actor {
             return Ok(true);
         }
