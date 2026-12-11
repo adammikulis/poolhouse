@@ -31,6 +31,7 @@ from poolhouse import (
     isolation,
     lead_bridge,
     leasetable,
+    modelid,
     opencode_install,
     provision,
     runtime,
@@ -109,8 +110,8 @@ __all__ = [
 DEFAULT_CTX = 0
 DEFAULT_MODEL = DENSE_27B[0]
 """The model a session gets when the preferred one is not installed or does not fit: the dense 27B."""
-PREFERRED_MODEL = "Qwen3.8-Flash-Next-UD-IQ2_XS"
-"""The owner's coding model: used when it is installed and this machine holds it at `PREFERRED_WINDOW` (the larger Flash-Next quants are not named, so they are never the default)."""
+PREFERRED_MODEL = modelid.STANDARD_BUILD
+"""The owner's coding model: used when it is installed and this machine holds it at `PREFERRED_WINDOW` (no other quant of it is named, so none is the default)."""
 PREFERRED_WINDOW = 262_144
 PARENT = ""
 KV = "q8_0"

@@ -8,7 +8,7 @@ project inside an operating-system sandbox that reaches no network beyond this c
 lighter system prompt and tool list).
 
 ```
-poolhouse-codex                                  # Qwen3.8-Flash-Next-UD-IQ2_XS if installed and it fits, else Qwen3.8-27B-UD-Q3_K_XL; this directory, your own settings
+poolhouse-codex                                  # Qwen4-35B-A3B-UD-Q6_K_XL if installed and it fits, else Qwen3.8-27B-UD-Q3_K_XL; this directory, your own settings
 poolhouse-codex Qwen3.5-2B --permissions yolo --project ~/work/repo -- exec "fix the failing test"
 poolhouse-claude --on http://127.0.0.1:8080 --permissions read-only -- -p "explain this repo"
 poolhouse-claude --sandbox -- -p "fix the failing test"
@@ -78,10 +78,9 @@ needs no install step; a missing SDK is reported as a defective install, never a
    the wired-memory limit cannot hold it at that window, the launcher says what is needed and stops; Poolhouse does not
    change the limit. `poolhouse-serve memory --for Qwen3.8-27B-UD-Q3_K_XL.gguf --ctx
    262144 --kv q8_0` says what the 27B needs (its weights are 13.1 GB). The default model is
-   `Qwen3.8-Flash-Next-UD-IQ2_XS` when it is installed and `suggest.largest_fit` rates it green at 262,144 tokens
-   (`harnessing.default_model()`; measured 2026-11-25 on the 128 GB machine: 56.8 GiB wired, 48 GiB resident, n-gram
-   table on SSD), else the 27B. An install that has the 27B default of an earlier version (`hub.naming.DENSE_27B`)
-   and not this one goes on using it: an upgrade starts no download. The larger Flash-Next quants still do not fit this machine and are never the default.
+   the standard testing model, `Qwen4-35B-A3B-UD-Q6_K_XL` (`poolhouse.modelid`), when it is installed and `suggest.largest_fit` rates it green at 262,144 tokens
+   (`harnessing.default_model()`), else the 27B. An install that has the 27B default of an earlier version (`hub.naming.DENSE_27B`)
+   and not this one goes on using it: an upgrade starts no download.
    `--ctx N` is the total across `--slots` (default 1); `--on URL` uses a server already up.
    A server already up on the same weights is taken as it serves them, whatever its port, window,
    draft head or cache settings (`harnessing.adopted`), when it holds at least 65,536 tokens a slot,
