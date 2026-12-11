@@ -82,12 +82,12 @@ def _seed_torch(seed: int, strict: bool) -> tuple[bool, bool]:
     try:
         torch.use_deterministic_algorithms(True)
         deterministic = True
-    except Exception:
+    except (AttributeError, TypeError, RuntimeError):
         pass
     try:
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
-    except Exception:
+    except AttributeError:
         pass
 
     return True, deterministic

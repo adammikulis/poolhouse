@@ -26,7 +26,7 @@ def template_of(model: str | Path) -> str:
 
     try:
         return str(read_gguf_header(Path(model)).get("tokenizer.chat_template") or "")
-    except Exception:  # noqa: BLE001 - a header that will not read names no template
+    except (OSError, ValueError):  # a header that will not read names no template
         return ""
 
 
@@ -67,5 +67,5 @@ def trained_context(model: str | Path) -> int:
         from poolhouse.serve.layout import layout
 
         return int(getattr(layout(Path(model)), "context_length", 0) or 0)
-    except Exception:  # noqa: BLE001 - a header that will not read names no length
+    except (OSError, ValueError):  # a header that will not read names no length
         return 0
