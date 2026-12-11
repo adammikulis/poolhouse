@@ -486,7 +486,7 @@ def test_with_no_moe_the_best_downloaded_is_used_and_said_not_to_be_one(monkeypa
 def test_with_nothing_downloaded_it_says_what_to_pull(monkeypatch):
     monkeypatch.setattr(suggest, "recommend", lambda **kw: [rec("x.gguf", installed=False)])
     ref, why = chat.default_model()
-    assert ref == "" and "Flash-Next" in why and "poolhouse-models fetch" in why
+    assert ref == "" and "Qwen4-35B-A3B" in why and "Flash-Next" not in why and "poolhouse-models fetch" in why
 
 
 def run_main(argv, stdin: str, out) -> int:

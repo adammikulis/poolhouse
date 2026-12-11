@@ -34,6 +34,7 @@ from poolhouse import (
     home,
     mcp,
     memory,
+    modelid,
     roles,
     rules as saved,
 )
@@ -186,8 +187,8 @@ def default_model() -> tuple[str, str]:
     """``(reference, why)`` of the model to chat with when none is named: the best ranked
     for an agent among those already downloaded, a mixture-of-experts first. The
     reference is empty, and ``why`` says what to pull, when nothing suitable is here."""
-    pull = ("no model is downloaded for this: pull the mixture-of-experts Flash-Next with "
-            "`poolhouse-models find Qwen3.8 Flash Next` then `poolhouse-models fetch <hf: reference>`")
+    pull = (f"no model is downloaded for this: pull the mixture-of-experts {modelid.STANDARD_MODEL} with "
+            f"`poolhouse-models find {modelid.STANDARD_MODEL}` then `poolhouse-models fetch <hf: reference>`")
     try:
         have = [r for r in suggest.recommend(goal="agent") if r.installed]
     except OSError:

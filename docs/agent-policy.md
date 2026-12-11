@@ -912,18 +912,16 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 
 Owner's standing choices; do not ask again.
 
-- **Live tests and demos use the newest Qwen family** (Qwen3.8; look at what
-  `poolhouse-models list` and the Hugging Face cache hold and name the exact id in the report). Large-model tests use
-  the owner's coding model, `Qwen3.8-Flash-Next-UD-IQ2_XS` at 256k context with its n-gram table on SSD (2026-11-25, on
-  the 128 GB machine: wired need 56.8 GiB, resident set 48 GiB; `poolhouse-agent start --model
-  Qwen3.8-Flash-Next-UD-IQ2_XS` solved a read-only review task correctly in 104 s, 49 s of it on the model, where the
-  27B took 91 s and was also correct). It is the default of `poolhouse-agent`, `poolhouse-codex`, `poolhouse-claude`
-  and the pi harness whenever it is installed and `suggest.largest_fit` rates it green at 262,144 tokens on the
-  machine (`harnessing.default_model()`); otherwise the default is the dense Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf`
-  from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on Unsloth's V3.1 benchmarks, as the order quotes
-  them, it is the knee of size against quality, about 96.8 coding recovery at 13.1 GB against 99.5 at 17.7 GB). The larger Flash-Next quants (IQ4_XS, Q4_K_XL) still hold too much memory on this machine and
-  are never the default. Small and day-to-day tests prefer a smaller Qwen3.8 model. Do not use gpt-oss:
-  it is too old. Old results stay as history, not as a matrix row.
+- **The standard testing LLM is Qwen4-35B-A3B** (owner order 2026-12-11), named once in `poolhouse.modelid`
+  (`STANDARD_BUILD`: `Qwen4-35B-A3B-UD-Q6_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`). Live tests, demos and proof use
+  it; name the exact id in the report. It is the card runner's job model and the default of `poolhouse-agent`,
+  `poolhouse-codex`, `poolhouse-claude` and the pi harness whenever it is installed and `suggest.largest_fit` rates it
+  green at 262,144 tokens on the machine (`harnessing.default_model()`); otherwise the default is the dense
+  Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf` from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on
+  Unsloth's V3.1 benchmarks, as the order quotes them, it is the knee of size against quality, about 96.8 coding
+  recovery at 13.1 GB against 99.5 at 17.7 GB). Flash-Next is used where it is the subject (Strata, its own
+  behaviour). Small and day-to-day tests prefer a smaller Qwen model. Do not use gpt-oss: it is too old. Old results
+  stay as history, not as a matrix row.
 - MTP (multi-token prediction) draft heads are on by default when the model has a matching trusted head and the managed
   llama.cpp build supports it; llama.cpp tracks the bleeding edge through the managed head builds, not a pinned stable
   release, and `poolhouse-serve llama-cpp ensure` updates to upstream master whenever the machine is idle.

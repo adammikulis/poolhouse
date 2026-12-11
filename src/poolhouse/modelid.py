@@ -1,12 +1,19 @@
-"""The model an agent runs: its id string, the harness, and how sure the record is."""
+"""The model an agent runs: its id string, the harness, how sure the record is, and the standard model."""
 
 from __future__ import annotations
 
 import re
 
-__all__ = ["CLAIMED", "INHERITED", "UNKNOWN", "VERIFIED", "clean_harness",
-           "clean_model", "describe", "safe"]
+__all__ = ["CLAIMED", "INHERITED", "STANDARD_BUILD", "STANDARD_FILE", "STANDARD_MODEL", "UNKNOWN", "VERIFIED",
+           "clean_harness", "clean_model", "describe", "safe"]
 
+STANDARD_MODEL = "Qwen4-35B-A3B"
+"""The standard testing LLM (owner's order 2026-12-11), by any of its quants: what live proof, the card runner and a coding agent run on. It is
+named here and nowhere else in the code; it shares the `qwen4exp` architecture with Flash-Next, so a name, not an architecture, tells them apart."""
+STANDARD_BUILD = f"{STANDARD_MODEL}-UD-Q6_K_XL"
+"""The quant of `STANDARD_MODEL` asked for when one has to be named (`unsloth/Qwen4-35B-A3B-GGUF`, two shards, its draft head inside)."""
+STANDARD_FILE = f"{STANDARD_BUILD}-00001-of-00002.gguf"
+"""The first shard of `STANDARD_BUILD`, as a command line or a loader names it."""
 VERIFIED, CLAIMED, INHERITED = "verified", "claimed", "inherited"
 UNKNOWN = "model unknown"
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,79}$")
