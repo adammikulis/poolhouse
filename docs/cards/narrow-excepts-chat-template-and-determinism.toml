@@ -1,0 +1,59 @@
+title = "serve/chat_template.py and backend/determinism.py catch the exceptions they mean"
+row = "The local model's jobs never run dry"
+task = """
+Problem. The `broad-excepts` gate (budgets.json: 147) counts `except Exception`. Four of them can name what the call raises, and keep what the code does today:
+- src/poolhouse/serve/chat_template.py:29 (`template_of`): `read_gguf_header(Path(model)).get("tokenizer.chat_template") or ""`, else `return ""`.
+- src/poolhouse/serve/chat_template.py:70 (`trained_context`): `layout(Path(model))` (poolhouse.serve.layout) and `int(getattr(..., "context_length", 0) or 0)`, else `return 0`.
+- src/poolhouse/backend/determinism.py:85 (`_seed_torch`): `torch.use_deterministic_algorithms(True)`, else `pass` with `deterministic` left False.
+- src/poolhouse/backend/determinism.py:90 (`_seed_torch`): `torch.backends.cudnn.deterministic = True; torch.backends.cudnn.benchmark = False`, else `pass`.
+Read poolhouse/serve/preflight.py `read_gguf_header` and poolhouse/serve/layout.py for every exception they raise on a missing file, a file that is not a GGUF and a truncated one:
+`OSError` for the first, and `ValueError` for the others (a truncated tensor list raises `NotAModelFile`, a `ValueError`; `struct.error` cannot come out of them). For torch read what
+`use_deterministic_algorithms` raises (a torch without it: `AttributeError`; an argument it refuses: `TypeError` or `RuntimeError`). Assigning a cudnn flag probably raises
+nothing at all: that cannot be proven here, so the handler at 90 names `AttributeError` (a torch built without cudnn), and your report says it is the one that could occur.
+
+Rules.
+1. Replace each of the four with the exceptions its try body can raise, each handler's tuple holding only names of these lists: for chat_template.py `OSError`, `ValueError`,
+   `KeyError`, `IndexError`, `TypeError`, `AttributeError` (`(OSError, ValueError)` is what the reads can raise, so start from it and add only what a test of yours shows); for
+   determinism.py `AttributeError`, `RuntimeError`, `TypeError`. A handler that lists an exception nothing in the body can raise is sent back. If a call raises something outside
+   the lists, say which in your report and stop at that site: do not widen the lists.
+2. Each handler body stays what it is (`return ""`, `return 0`, `pass`): no `raise`, no logging, no new branch. The text after `# noqa: BLE001 -` in chat_template.py stays as a
+   plain comment, and every `noqa: BLE001` mark of these two files goes: a mark stays only on a handler that is broad, and none of these is any more.
+3. Keep the number of handlers in each file (chat_template.py has 2, determinism.py has 5) and add no import statement inside a function: chat_template.py has two (lines 25 and
+   67) and determinism.py none, and neither may have more.
+4. Change no existing test. Change no other file than the three in `write` (budgets.json is lowered by your lead when it lands: it is not yours).
+
+Outcome. Write tests/test_serve_chat_template_unreadable.py first and watch its last test fail. It holds, in `tmp_path` with real files and no mock: a path that does not exist, an
+empty file, a file of random bytes, and a real GGUF cut short after its magic and version (write the header bytes by hand: `b"GGUF"` and a little-endian version 3) each give
+`template_of(...) == ""` and `trained_context(...) == 0` (these pass before your change as well: they prove the narrow tuple covers every way a real unreadable file fails; say
+`exempt: <test id>: behaviour pinned before a narrowing` for them), and, copied as it is (tests/test_rules_of_jobs_more.py pins it), this head with this test:
+
+    from pathlib import Path
+    import sys
+
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+    from gates import broad_excepts
+
+
+    def broad_in(name):
+        return [f.line for f in broad_excepts.find(ROOT) if str(f.path).replace("\\\\", "/").endswith(name)]
+
+
+    def test_chat_template_and_determinism_have_no_broad_except_and_no_mark_for_one():
+        for name in ("poolhouse/serve/chat_template.py", "poolhouse/backend/determinism.py"):
+            assert broad_in(name) == []
+            assert "BLE001" not in (ROOT / "src" / name).read_text(encoding="utf-8")
+
+tests/test_rules_of_jobs_more.py in the check holds the rules above (the handler counts, each narrowed one naming only the listed exceptions and none raising, a `BLE001` mark only on a
+broad handler, the import counts) and passes now and after. tests/test_serve_chat_template.py and tests/test_backend.py pass unchanged: exempt from fail first.
+
+After you. Your lead (not you) reads your branch, grades it, lowers `broad-excepts` in budgets.json by 4 in the landing change, and lands it by pull request; you push nothing and
+open no pull request. The row of HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["src/poolhouse/serve/chat_template.py", "src/poolhouse/backend/determinism.py:55-93", "src/poolhouse/serve/layout.py:1-60"]
+write = ["src/poolhouse/serve/chat_template.py", "src/poolhouse/backend/determinism.py", "tests/test_serve_chat_template_unreadable.py"]
+creates = ["tests/test_serve_chat_template_unreadable.py"]
+check = "scripts/test all tests/test_serve_chat_template_unreadable.py tests/test_serve_chat_template.py tests/test_backend.py tests/test_rules_of_jobs_more.py::test_chat_template_keeps_its_two_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_determinism_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_the_chat_template_and_determinism_test_is_the_one_the_task_gives"
+step = 1
+memory = false

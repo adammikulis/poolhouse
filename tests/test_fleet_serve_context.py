@@ -250,7 +250,7 @@ def test_repeated_hosting_start_retains_one_owned_lease(model, tmp_path, monkeyp
     hosting = serving.Hosting(tmp_path, registry, manager=manager)
     for _ in range(3):
         assert hosting.start(model).port == 23456
-    assert released == [old] and hosting.leases[23456] == [new]
+    assert released == [old] and [lease for lease, _ in hosting.leases[23456]] == [new]
     hosting.stop(23456)
     hosting.stop(23456)
     assert released == [old, new] and hosting.leases == {}
@@ -273,7 +273,7 @@ def test_displaced_release_failure_keeps_all_owned_handles_tracked(model, tmp_pa
     hosting.start(model)
     with pytest.raises(OSError):
         hosting.start(model)
-    assert hosting.leases[23456] == [old, new]
+    assert [lease for lease, _ in hosting.leases[23456]] == [old, new]
     failing[0] = False
     hosting.stop(23456)
     assert released == [old, new] and hosting.leases == {}
@@ -301,7 +301,7 @@ def test_concurrent_reused_port_starts_preserve_only_current_owned_handle(model,
     for worker in workers:
         worker.join(2)
     assert not errors and all(not worker.is_alive() for worker in workers)
-    assert released == handles[:1] and hosting.leases[23456] == handles[1:]
+    assert released == handles[:1] and [lease for lease, _ in hosting.leases[23456]] == handles[1:]
 
 
 
@@ -321,7 +321,7 @@ def test_failed_new_start_preserves_previous_hosting_lease(model, tmp_path, monk
     hosting.start(model)
     with pytest.raises(PermissionError):
         hosting.start(model)
-    assert hosting.leases[23456] == [old] and released == []
+    assert [lease for lease, _ in hosting.leases[23456]] == [old] and released == []
 
 
 

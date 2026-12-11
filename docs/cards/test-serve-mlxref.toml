@@ -1,0 +1,34 @@
+title = "tests/test_serve_mlxref.py tests how a model reference is told to be MLX weights"
+row = "The local model's jobs never run dry"
+task = """
+Problem. src/poolhouse/serve/mlxref.py (21 lines) holds `is_mlx` (line 15) and `PREFIX = "mlx:"`: a reference names MLX weights when it starts with
+`mlx:` or is a directory (after `~` is expanded by `poolhouse.home.expand`) that holds a `config.json`. The cache-type rules ask it so as not to
+import the MLX backend, and no test names the module (`git grep -w mlxref tests` and `git grep -w is_mlx tests` find nothing).
+
+Rules.
+1. Write one new file, tests/test_serve_mlxref.py, of at least 5 tests: `mlx:owner/repo` is MLX with no file anywhere; `PREFIX` is `mlx:` and a
+   reference that merely contains it later (`owner/mlx:repo`) is not; a directory with a `config.json` is MLX, as a `str` and as a `Path`; a
+   directory without one is not; a path that is a file named `config.json` (not a directory) is not; a name that does not exist is not; a
+   directory reached as `~/NAME` is MLX when `HOME` (and `USERPROFILE` on Windows) is set to `tmp_path` with `monkeypatch.setenv` (the one patch
+   these tests may make: environment, never `.setattr(`).
+2. Import only from `poolhouse.serve.mlxref` and the standard library.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case). Folders come from
+   `tmp_path`. Each test name says the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
+4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
+
+Outcome. tests/test_rules_of_jobs_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_serve_mlxref.py` passes, and so does the rule test in the check, which fails now only because the file is not
+written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>: tests of
+unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back. A test you cannot make fail by any edit
+asserts nothing: rewrite it.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["src/poolhouse/serve/mlxref.py", "src/poolhouse/home.py:55-70"]
+write = ["tests/test_serve_mlxref.py"]
+creates = ["tests/test_serve_mlxref.py"]
+check = "scripts/test all tests/test_serve_mlxref.py tests/test_rules_of_jobs_more.py::test_mlx_reference_tests_name_the_function_and_its_prefix tests/test_rules_of_jobs_more.py::test_mlx_reference_tests_fail_when_the_module_is_changed"
+step = 1
+memory = false
