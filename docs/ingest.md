@@ -7,8 +7,8 @@ The unit that survives being read alone is a **section**: the book itself decide
 idea, it names itself, and it carries its own figures.
 
 ```sh
-python -m poolhouse.ingest textbook.pdf --out ./sources.ladybug --model Qwen3.8-Flash-Next --chapter 2
-python -m poolhouse.ingest ~/texts/*.pdf --out ./sources.ladybug --model Qwen3.8-Flash-Next --resume --detach
+python -m poolhouse.ingest textbook.pdf --out ./sources.ladybug --model Qwen4-35B-A3B --chapter 2
+python -m poolhouse.ingest ~/texts/*.pdf --out ./sources.ladybug --model Qwen4-35B-A3B --resume --detach
 python -m poolhouse.ingest status  --out ./sources.ladybug     # how far, what failed, how long is left
 python -m poolhouse.ingest show    --out ./sources.ladybug     # what each source was read as
 python -m poolhouse.ingest sources --out ./sources.ladybug     # what every source holds together
@@ -166,7 +166,7 @@ so a kill in the middle of one leaves the file that was there.
 ## Whether it does a good job
 
 ```sh
-python -m poolhouse.ingest --gold tests/fixtures/extraction-gold.json --model Qwen3.8-Flash-Next --fail-under 0.7
+python -m poolhouse.ingest --gold tests/fixtures/extraction-gold.json --model Qwen4-35B-A3B --fail-under 0.7
 ```
 
 `--gold FILE` is the measurement, not an opinion. The file holds passages with the triples
