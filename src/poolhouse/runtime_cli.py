@@ -351,6 +351,7 @@ def _run(args: argparse.Namespace, plan: runtime_deploy.Plan) -> runtime_deploy.
         outcome = _with_node(outcome, allowed, plan.boundary_wait_s)
         outcome = _with_broker(outcome)
         outcome = _with_retired(outcome)
+        outcome = _with_host(outcome)
     _audited(args, "ensure", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="ensure")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
@@ -363,6 +364,12 @@ def _with_node(outcome: runtime_deploy.Outcome, allow_unmerged_commit: str | run
     moved = node_launch.swap(allow_unmerged_commit=allow_unmerged_commit, boundary_wait_s=boundary_wait_s)
     detail = "; ".join(part for part in (outcome.detail, f"node {moved['action']}: {moved['detail']}") if part)
     return runtime_deploy.Outcome("failed" if moved["action"] == "failed" else outcome.action, outcome.commit, detail)
+
+
+def _with_host(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
+    """Say where the app's host stands against the new runtime. It follows the selection by itself when nothing is running
+    (`fleet.updates.follow_runtime`), so there is nothing to ask of anyone; this only reports it."""
+    return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, runtime_host.status(HTTP_PORT, default_root()).strip()) if part))
 
 
 def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
@@ -461,6 +468,7 @@ def status_lines(plan: runtime_deploy.Plan) -> list[str]:
         failure = record["last_failure"]
         lines.append(f"last failure {failure.get('commit', '')[:7]}: {failure.get('detail', '')[-300:]}")
     lines.append(node_line())
+    lines.append(runtime_host.status(HTTP_PORT, default_root()))
     pool = node_pool.status()
     lines += [line for line in (node_pool.build_line(pool), build_update.last_line(), *node_pool.reach_lines(pool)) if line]
     if _building():

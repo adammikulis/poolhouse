@@ -211,11 +211,11 @@ class Admitting:
         """A running server on another port that serves ``spec`` as asked, else ``None``."""
         return self._compatible(spec, recorded_servers(self.state_file), on_event)[0]
 
-    def _already_up(self, spec: ServerSpec, *, on_event: Event | None = None) -> ServerInfo:
-        """The running server that serves ``spec``, on its port or another; `ServerFailed` when none does. Nothing is started, grown or
-        stopped."""
+    def _already_up(self, spec: ServerSpec, *, on_event: Event | None = None, roam: bool = True) -> ServerInfo:
+        """The running server that serves ``spec``, on its port or, with ``roam``, another; `ServerFailed` when none does.
+        Nothing is started, grown or stopped."""
         with self._port_lock(spec.port):
-            found = self.adopt(spec) or self._reusable(spec, on_event=on_event)
+            found = self.adopt(spec) or (self._reusable(spec, on_event=on_event) if roam else None)
         if found is None:
             raise ServerFailed(f"no server already up serves what port {spec.port} was asked for, and this lease starts none")
         return found
