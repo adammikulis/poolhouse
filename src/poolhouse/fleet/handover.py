@@ -20,6 +20,7 @@ from poolhouse.lock import only_one
 from poolhouse.log import say, warn
 
 from . import daemon_control
+from .daemon_service import Service, hand_back
 
 START_WAIT_S = 120.0
 """How long a started daemon is given to answer before it is reported as still starting; the wait `restart-host` offers by default."""
@@ -47,16 +48,23 @@ def _answering(words: Sequence[str], probe: Probe, what: str) -> dict:
     return spawned.wait(child, probe, what=what, timeout_s=START_WAIT_S, watch=spawned.Watch(poll_s=0.15))
 
 
-def finish(arguments: Sequence[str], previous: list[str] | None, probe: Probe, release: Callable[[], None]) -> int:
+def finish(arguments: Sequence[str], previous: list[str] | None, probe: Probe, release: Callable[[], None],
+           service: Service | None = None) -> int:
     """Start the successor with the daemon ``arguments`` and prove it; exit status 0 only when it answers.
 
+    With ``service``, the unit of the service manager that owns the daemon (`daemon_service`), the manager starts the successor, so
+    that it stays the manager's job and is not this launcher's child; a manager that refuses leaves the start to this launcher.
     A successor that cannot start is replaced by the predecessor's own command (``previous``), so the port is answered either way;
     that command is a launcher, which asks for the claim, so ``release`` gives it up first.
     One that is still starting when the wait ends is left running, because stopping it would make the wait a decision to leave nothing.
     """
-    say("starting the replacement daemon")
+    say("starting the replacement daemon" + (f" through {service.label}" if service is not None else ""))
     try:
-        health = _answering(command(arguments), probe, "the replacement daemon")
+        health = hand_back(service, probe) if service is not None else None
+        if health is None:
+            if service is not None:
+                warn(f"{service.label} did not start the daemon; starting it from here")
+            health = _answering(command(arguments), probe, "the replacement daemon")
     except spawned.StartFailed as exc:
         warn(f"{exc}")
         if exc.kind == "timeout":

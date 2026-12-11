@@ -19,6 +19,7 @@ from pathlib import Path
 
 import psutil
 import pytest
+from booted_daemon import booted_daemon
 
 from poolhouse import (
     app_bundle,
@@ -285,17 +286,15 @@ def test_binding_twice_changes_nothing_and_a_removed_bundle_is_made_again(tmp_pa
 @pytest.mark.usefixtures("macos")
 @pytest.mark.slow
 def test_the_real_daemon_reports_the_poolhouse_executable_and_its_bundle_id(tmp_path, ad_hoc, monkeypatch):
-    from test_setup import _booted_daemon
-
     chosen = make_runtime(tmp_path)
     executable = runtime_identity.bind(chosen, signer=ad_hoc)
     (next((chosen.prefix / "lib").glob("python*")) / "site-packages" / "tests.pth").write_text(
         "\n".join(entry for entry in sys.path if entry and Path(entry).is_dir()), encoding="utf-8")  # what this suite imports, for the daemon
     monkeypatch.setattr(sys, "executable", str(chosen.python))
-    with _booted_daemon(tmp_path) as (_key, port, _disco, _log):
+    with booted_daemon(tmp_path / "traind") as daemon:
         from poolhouse.fleet.launch import already_running
 
-        said = already_running(port)
+        said = already_running(daemon.port)
     assert said["process"]["bundle_id"] == "app.poolhouse.runtime" and said["process"]["name"] == "Poolhouse"
     assert said["process"]["executable"] == str(Path(os.path.realpath(executable)).relative_to(Path(os.path.realpath(home()))))
     assert str(chosen.prefix) not in json.dumps(said) and str(Path.home()) not in said["process"]["executable"], "no directory of the account is named"
@@ -303,12 +302,10 @@ def test_the_real_daemon_reports_the_poolhouse_executable_and_its_bundle_id(tmp_
 
 @pytest.mark.slow
 def test_the_daemon_of_a_machine_that_is_not_bound_says_which_program_it_is(tmp_path):
-    from test_setup import _booted_daemon
-
     from poolhouse.fleet.launch import already_running
 
-    with _booted_daemon(tmp_path) as (_key, port, _disco, _log):
-        said = already_running(port)
+    with booted_daemon(tmp_path / "traind") as daemon:
+        said = already_running(daemon.port)
     assert said["process"]["executable"] == Path(os.path.realpath(sys.executable)).name
     assert said["process"]["bundle_id"] == "" and said["process"]["name"] == Path(said["process"]["executable"]).name
 
