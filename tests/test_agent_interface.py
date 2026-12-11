@@ -44,7 +44,7 @@ def test_an_unattended_runner_limits_what_it_started_on_its_own_setup_and_not_a_
     out of reach."""
     states = {"a test's own": tmp_path / "mine", "the runner's": tmp_path / "runner", "the account's": home.account_roots()[0]}
     env = {**os.environ, "POOLHOUSE_HOME": str(states["the runner's"]), "PYTHONPATH": str(Path(poolhouse.__file__).parents[1])}
-    said = subprocess.run([sys.executable, "-c", RUNNER, command, str(states[state]), "-m", "poolhouse.agent_task_run"], env=env,
+    said = subprocess.run([sys.executable, "-c", RUNNER, command, str(states[state]), "-m", ancestry.UNATTENDED[0]], env=env,
                           capture_output=True, text=True, timeout=60, check=True).stdout.strip()
     assert said == str(refused)
 

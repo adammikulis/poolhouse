@@ -9,8 +9,7 @@ process that double-forks away from its agent is read as a terminal, which is th
 The environment is read only to narrow: a marked caller the node places in no session is neither. The node's state is the account's own
 (`home.guarded`), so a caller cannot answer for itself with a node of its own.
 
-An unattended agent (an agent task, a board's local agent) launches, widens and registers nothing on its setup, nor does what it starts:
-`unattended`. A test run on a state of its own is another setup.
+An unattended agent (an agent task, a board's local agent) launches, widens and registers nothing on its setup, nor does what it starts.
 """
 
 from __future__ import annotations
