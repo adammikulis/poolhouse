@@ -2,13 +2,15 @@
 //!
 //! A shard rides the node because the node already knows who is in the pool: peer ops reach a
 //! device only over TLS 1.3 pinned to the certificate the pool record holds for it, and a revoked
-//! device is refused at its next request. Nothing runs unless the person at the receiving device
-//! turned shards on (`shard_consent`, written to the pool board), and the receiver builds the
-//! one command it runs. See docs/test-farm.md.
+//! device is refused at its next request. A device takes tests from, and sends them to, every member
+//! a person vouched for (`Pool::vouched`: founded the pool or joined with a code, a tap, a delegate's
+//! window or a handoff, never as `open`), with no grant and no approval, unless the person at it
+//! turned it `off` (`shard_consent`, written to the pool board), and the receiver builds the one
+//! command it runs. See docs/test-farm.md.
 //!
 //! | piece | does |
 //! |---|---|
-//! | `consent` | `<state>/shards.json`: on or off, the Python 3.13 and the checkout that run shards |
+//! | `consent` | `<state>/shards.json`: on or off (`on` by default), the Python 3.13 and the checkout that run shards |
 //! | `spec` | every check on a request before anything is stored or run |
 //! | `host` | the five peer ops, the lease for CPU slots, the run and its kill |
 //! | `proc` | the executor's process group: start, ask to stop, kill |
@@ -26,7 +28,6 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{Error, Result};
 use crate::node::Node;
-use crate::poolapi::authorize;
 use crate::poolops::wall_ms;
 
 pub use host::Shards;
@@ -34,59 +35,26 @@ pub use host::Shards;
 /// The peer ops a pool member may send.
 pub const OPS: [&str; 5] = ["shard_caps", "shard_put", "shard_start", "shard_status", "shard_cancel"];
 
-/// The list of fingerprints a `shard_consent` param holds (empty when absent).
-fn fingerprints(p: &Map<String, Value>, key: &str) -> Result<Vec<String>> {
-    let Some(v) = p.get(key) else { return Ok(Vec::new()) };
-    let list: Vec<String> = serde_json::from_value(v.clone()).map_err(|_| Error::Invalid(format!("{key} is a list of device fingerprints")))?;
-    if list.len() > 64 || list.iter().any(|f| !crate::cert::valid_fingerprint(f)) {
-        return Err(Error::Invalid(format!("{key} is up to 64 device fingerprints, 64 hex digits each")));
-    }
-    Ok(list)
-}
-
-/// `shard_consent`: show the state; with `enabled`, turn shards on or off and write it to the pool board.
+/// `shard_consent`: show the state; with `mode` (`on` or `off`), change it and write it to the pool board. Any registered session may change it: a member
+/// takes tests with no grant, so turning a device off needs none either. A `shards.json` that cannot be read, or that is of an older shape, shows as `off`
+/// and the next change replaces it. What it shows is the mode, the interpreter and checkout the node was started with (nothing here sets them), and
+/// `accepts`: the members whose tests this device takes now.
 pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Value> {
-    let mut saved = consent::load(&node.dir)?;
-    let (allow, deny) = (fingerprints(p, "allow")?, fingerprints(p, "deny")?);
-    let by = if p.contains_key("enabled") || !allow.is_empty() || !deny.is_empty() {
-        let who = authorize(node, token, "shard_consent", "*")?;
-        format!("{}/{}", who.board, who.name)
-    } else {
-        String::new()
-    };
-    if let Some(on) = p.get("enabled") {
-        let on = on.as_bool().ok_or_else(|| Error::Invalid("enabled is true or false".into()))?;
-        let text = |k: &str, old: &str| p.get(k).and_then(Value::as_str).map_or_else(|| old.to_string(), String::from);
-        if on {
-            let (python, repo) = (text("python", &saved.python), text("repo", &saved.repo));
-            consent::check_places(&python, &repo)?;
-            runtime::python_version(&python)?;
-            (saved.python, saved.repo) = (python, repo);
-        }
-        (saved.enabled, saved.by, saved.at_ms) = (on, by.clone(), wall_ms());
+    let mut saved = consent::load_or_off(&node.dir);
+    let mode = p.get("mode").map(|m| m.as_str().ok_or_else(|| Error::Invalid("mode is on or off".into())).and_then(consent::Mode::parse)).transpose()?;
+    if let Some(mode) = mode {
+        let who = crate::poolapi::session(node, token)?;
+        let by = format!("{}/{}", who.board, who.name);
+        saved = consent::Consent { mode, by: by.clone(), at_ms: wall_ms() };
         consent::save(&node.dir, &saved)?;
-        node.record_event("shard_consent", if on { "on" } else { "off" }, &format!("by {}; python {}; repo {}", saved.by, saved.python, saved.repo))?;
+        node.record_event("shard_consent", saved.mode.word(), &format!("by {by}"))?;
     }
-    if !allow.is_empty() || !deny.is_empty() {
-        for fp in &allow {
-            if *fp == node.cert.fingerprint() || !node.members.is_active(fp) {
-                return Err(Error::Invalid("only another active member of this pool is allowed".into()));
-            }
-        }
-        saved.allowed.retain(|a| !deny.contains(a));
-        for fp in &allow {
-            if !saved.allowed.contains(fp) {
-                saved.allowed.push(fp.clone());
-            }
-        }
-        (saved.by, saved.at_ms) = (by.clone(), wall_ms());
-        consent::save(&node.dir, &saved)?;
-        for (word, list) in [("allowed", &allow), ("denied", &deny)] {
-            for fp in list {
-                let name = node.members.get(fp).map(|d| d.name.clone()).unwrap_or_default();
-                node.record_event("shard_allow", fp, &format!("{by} {word} {name}"))?;
-            }
+    let mut accepts = Vec::new();
+    for device in node.members.active() {
+        if saved.reaches(node, &device.fingerprint) && device.fingerprint != node.cert.fingerprint() {
+            accepts.push(device.fingerprint);
         }
     }
-    Ok(json!({"enabled": saved.enabled, "python": saved.python, "repo": saved.repo, "allowed": saved.allowed, "by": saved.by, "at_ms": saved.at_ms}))
+    let places = &node.shard_places;
+    Ok(json!({"mode": saved.mode.word(), "python": places.python, "repo": places.repo, "accepts": accepts, "by": saved.by, "at_ms": saved.at_ms}))
 }

@@ -100,10 +100,6 @@
     {
       "path": "scripts/testreuse_store.py",
       "sha256": "3c964ff13300e5de8ee47ce4e8d0167dfe703960d31d01cd2277c3551d12ec80"
-    },
-    {
-      "path": "contracts/node/retained-features.json",
-      "sha256": "3a99a8d4856851ff01e9082829a6a2a1d9e00177ea8f2595efa279af43e2a592"
     }
   ],
   "version": 1,

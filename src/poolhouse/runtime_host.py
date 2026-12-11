@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from poolhouse import jobs, runtime, runtime_identity, runtime_launchers, spawned
-from poolhouse.fleet import handover, launch
+from poolhouse.fleet import daemon_control, handover, launch
 from poolhouse.runtime_deploy import Outcome
 
 RESTART_WAIT_S = handover.START_WAIT_S
@@ -37,6 +37,27 @@ def _health(port: int) -> dict | None:
         if (said := launch.already_running(port)) is not None:
             return said
     return None
+
+
+def line(said: dict | None, selected: str, port: int) -> str:
+    """Where the host stands against the selected runtime, in a line for `runtime status` and the end of `ensure`. ``said`` is what the
+    host answered on /health, or None. A host not on the selected runtime follows it by itself, when nothing is running (`following`
+    is what it waits for); no one is asked to restart it."""
+    if said is None:
+        return f"host         not running on port {port}; the next start runs the selected runtime"
+    commit = str(said.get("commit") or "")
+    if selected and commit == selected:
+        return f"host         {commit[:7]} on port {port}, the selected runtime"
+    following = str(said.get("following") or "")
+    return f"host         {commit[:7] or '?'} on port {port}" + (f"; {following}" if following else f"; the selected runtime is {selected[:7]}")
+
+
+def status(port: int, root: Path) -> str:
+    """`line` for the host of ``root`` on ``port``; one look, since a host that is slow to answer is not worth a status waiting for it. A
+    port no host of this root holds is not asked."""
+    chosen = runtime.available()
+    said = launch.already_running(port) if daemon_control.controlled(root, port) else None
+    return line(said, chosen.commit if chosen is not None else "", port)
 
 
 class _Target(NamedTuple):

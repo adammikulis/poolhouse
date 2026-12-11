@@ -128,6 +128,7 @@ def test_daemon_wires_shared_update_admission(tmp_path, monkeypatch, tracked):
     daemon.serving = SimpleNamespace(live=lambda: [])
     daemon.environment = SimpleNamespace()
     daemon.managed_alignment = SimpleNamespace(start=lambda *a: None)
+    daemon.keepers = ()
     monkeypatch.setattr("poolhouse.fleet.managed_alignment.idle", lambda *a: contextlib.nullcontext())
     monkeypatch.setattr(updates, 'checkout_here', lambda: tmp_path)
     captured = {}
@@ -183,7 +184,7 @@ def test_unchanged_or_disabled_poll_never_enters_destructive_admission(tmp_path,
     schedule = updates.UpdateSchedule(interval=0, first_after_s=0, rounds=1)
     if kind == 'follow':
         monkeypatch.setattr(updates, 'selected_commit', lambda: OLD)
-        thread = updates.follow_runtime(idle=lambda: True, admission=admission, schedule=schedule)
+        thread = updates.follow_runtime(in_the_way=lambda: '', admission=admission, schedule=schedule)
     elif kind == 'branch':
         monkeypatch.setattr(updates, '_installed_commit', lambda: NEW)
         def same(argv):
@@ -214,7 +215,7 @@ def test_changed_selected_runtime_enters_once_and_rechecks_target(tmp_path, monk
         yield
         calls.append('leave')
 
-    thread = updates.follow_runtime(idle=lambda: True, admission=admission,
+    thread = updates.follow_runtime(in_the_way=lambda: '', admission=admission,
                                     schedule=updates.UpdateSchedule(interval=0, first_after_s=0, rounds=1))
     thread.join(5)
     assert not thread.is_alive()
@@ -293,7 +294,7 @@ def test_actual_code_admission_rechecks_after_lock_before_retiring_broker(tmp_pa
         return managed_alignment.code_update_admission(daemon, ready)
     schedule = updates.UpdateSchedule(interval=0, first_after_s=0, rounds=1)
     if kind == 'follow':
-        thread = updates.follow_runtime(idle=lambda: True, admission=admission, schedule=schedule)
+        thread = updates.follow_runtime(in_the_way=lambda: '', admission=admission, schedule=schedule)
     elif kind == 'release':
         thread = updates.watch(wanted=lambda: wanted[0], idle=lambda: True,
                                admission=admission, schedule=schedule)

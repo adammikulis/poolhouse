@@ -1,0 +1,37 @@
+title = "tests/test_fleet_member_rows.py tests the two functions of fleet/member_rows.py"
+row = "The local model's jobs never run dry"
+task = """
+Problem. src/poolhouse/fleet/member_rows.py (48 lines) holds `named_apart` (line 11: it renames two devices of one name by adding `#` and the
+shortest prefix of four or more characters of their machine id that tells them apart) and `sweep_argv` (line 29: the `python -m poolhouse.bench`
+argument list the fleet page shows, the daemon runs and a person could paste). fleet/ui.py and fleet/routes.py use them, and no test names either
+(`git grep -w named_apart tests` and `git grep -w sweep_argv tests` find nothing).
+
+Rules.
+1. Write one new file, tests/test_fleet_member_rows.py, of at least 8 tests.
+   `named_apart`: one name shared by two machines gets the four-character suffix; two machines whose ids share their first four characters get the
+   shortest longer prefix that separates all of them; a name used once is untouched; a missing or empty `machine` and an id shorter than the width
+   give what the code gives (read it first, then pin it); the rows come back as the same list, changed in place.
+   `sweep_argv`: no models raises `ValueError`; models alone give `["sweep", "--fleet", "--serve", M1, "--serve", M2]`; `members` joins with a comma;
+   `sample` and `label` appear only when set (0 and an empty label add nothing); `extra` comes last with each item made a string; `--detach` is
+   never on the line.
+2. Import only from `poolhouse.fleet.member_rows` and the standard library.
+3. Every test asserts something about the module's result (an `assert` or `pytest.raises`); real values only: no `unittest.mock`, no `MagicMock`, no `.setattr(`, no class, function or variable whose name begins `fake`, `mock` or `stub` (any case). Each test name says
+   the behaviour, and no two share a name. Add no import statement inside a function (the standard library's too), and import nothing but pytest, the standard library and what rule 2 names.
+4. Change no file but the one in `write`. The module is right as it is: a bug you think you found goes in your report, not in an edit.
+
+Outcome. tests/test_rules_of_jobs_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
+copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
+of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_fleet_member_rows.py` passes, and so does the rule test in the check, which fails now only because the file
+is not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>:
+tests of unchanged code` in your report, and name the one edit of the module (a flipped comparison, a dropped branch) that you made, saw it go red
+and put back. A test you cannot make fail by any edit asserts nothing: rewrite it.
+
+After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
+HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
+"""
+read = ["src/poolhouse/fleet/member_rows.py"]
+write = ["tests/test_fleet_member_rows.py"]
+creates = ["tests/test_fleet_member_rows.py"]
+check = "scripts/test all tests/test_fleet_member_rows.py tests/test_rules_of_jobs_more.py::test_member_rows_tests_name_both_functions_and_fake_nothing tests/test_rules_of_jobs_more.py::test_member_rows_tests_fail_when_the_module_is_changed"
+step = 1
+memory = false

@@ -18,6 +18,7 @@ from tests.sandbox_kit import AbsentBackend, require_native_sandbox
 
 SYSTEM_BIN = os.path.realpath("/bin")
 SYSTEM_SHELL = os.path.realpath("/bin/sh")
+SYSTEM_ECHO = os.path.realpath("/bin/echo")
 
 
 def forms(text: str) -> list[str]:
@@ -114,7 +115,7 @@ def test_quote_escapes_quotes_and_backslashes_and_refuses_control_characters():
 def test_the_profile_denies_by_default_and_grants_only_what_the_policy_names(tree):
     pol = Policy("p", read=(str(tree / "a"),), write=(str(tree / "b"),),
                  exec=(SYSTEM_BIN,), env={}).validated()
-    text = profile(pol, "/bin/echo", "tag1")
+    text = profile(pol, SYSTEM_ECHO, "tag1")
     assert forms(text)[1].startswith("(deny default")
     assert f'(subpath "{tree}/a")' in text and f'(subpath "{tree}/b")' in text
     assert str(tree / "c") not in text
@@ -126,24 +127,24 @@ def test_the_profile_denies_by_default_and_grants_only_what_the_policy_names(tre
 
 def test_network_rules_follow_the_mode(tree):
     base = Policy("p")
-    assert "network" not in profile(base.validated(), "/bin/echo", "t")
-    loop = profile(Policy("p", net=Net.loopback()).validated(), "/bin/echo", "t")
+    assert "network" not in profile(base.validated(), SYSTEM_ECHO, "t")
+    loop = profile(Policy("p", net=Net.loopback()).validated(), SYSTEM_ECHO, "t")
     assert '(remote ip "localhost:*")' in loop and "network-bind" not in loop and "network-inbound" not in loop
-    ports = profile(Policy("p", net=Net.only(8123, 8124)).validated(), "/bin/echo", "t")
+    ports = profile(Policy("p", net=Net.only(8123, 8124)).validated(), SYSTEM_ECHO, "t")
     assert '(remote ip "localhost:8123")' in ports and '"localhost:*"' not in ports
     assert "network-bind" not in ports and "network-inbound" not in ports
 
 
 def test_the_gpu_rules_are_added_only_when_asked(tree):
-    off = profile(Policy("p").validated(), "/bin/echo", "t")
-    on = profile(Policy("p", gpu=True).validated(), "/bin/echo", "t")
+    off = profile(Policy("p").validated(), SYSTEM_ECHO, "t")
+    on = profile(Policy("p", gpu=True).validated(), SYSTEM_ECHO, "t")
     assert "(allow iokit" not in off and "MTLCompilerService" not in off
     assert '(iokit-user-client-class "IOGPUDeviceUserClient")' in on
     assert "(allow iokit-open (iokit-user-client-class" in on and "iokit-get-properties" not in on
 
 
 def test_a_cache_directory_is_readable_and_writable(tree):
-    text = profile(Policy("p", cache=str(tree / "c")).validated(), "/bin/echo", "t")
+    text = profile(Policy("p", cache=str(tree / "c")).validated(), SYSTEM_ECHO, "t")
     assert any(f.startswith("(allow file-write*") and str(tree / "c") in f for f in forms(text))
 
 
@@ -158,8 +159,8 @@ def test_a_hostile_path_adds_no_form_to_the_profile(tree, name):
     plain.mkdir()
     hostile = tree / name
     hostile.mkdir()
-    a = profile(Policy("p", read=(str(plain),)).validated(), "/bin/echo", "t")
-    b = profile(Policy("p", read=(str(hostile),)).validated(), "/bin/echo", "t")
+    a = profile(Policy("p", read=(str(plain),)).validated(), SYSTEM_ECHO, "t")
+    b = profile(Policy("p", read=(str(hostile),)).validated(), SYSTEM_ECHO, "t")
     assert len(forms(a)) == len(forms(b))
     assert heads(a) == heads(b)
 
@@ -167,7 +168,7 @@ def test_a_hostile_path_adds_no_form_to_the_profile(tree, name):
 def test_a_tag_must_be_a_plain_token(tree):
     for bad in ('a"b', "a b", "", "a\nb", "x" * 80, 'a") (allow default'):
         with pytest.raises(ProfileError):
-            profile(Policy("p").validated(), "/bin/echo", bad)
+            profile(Policy("p").validated(), SYSTEM_ECHO, bad)
 
 
 def test_the_command_is_found_on_the_policy_path_and_must_exist(tree):

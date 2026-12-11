@@ -57,6 +57,7 @@
   ".env.prod": "data",
   ".env.production": "data",
   ".env.sample": "data",
+  ".env.schema": "data",
   ".env.staging": "data",
   ".env.template": "data",
   ".env.test": "data",
@@ -345,6 +346,7 @@
   "pipfile": "data",
   "pipfile.lock": "data",
   "pixi.lock": "data",
+  "pkg.generated.mbti": "programming",
   "pkgbuild": "programming",
   "podfile": "programming",
   "poetry.lock": "data",
@@ -429,9 +431,9 @@
   "zshrc": "programming"
  },
  "registry": {
-  "digest": "a87d0099ab906235388b32c6d94cc9a25d1e2bd62d332607b5b739fdf53b30ba",
+  "digest": "bd94f41e98cbba24ccd0aa4349fa785a908e0a00dafdca878b14ba3d14f2b0ef",
   "file": "lib/linguist/languages.yml",
   "repository": "https://github.com/github-linguist/linguist",
-  "revision": "60cad80ad84d8b0b7b70c49682983efb707b23e5"
+  "revision": "ebda35ed17a8c60935e25f0a9845507b1417e479"
  }
 }

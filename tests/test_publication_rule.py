@@ -139,6 +139,17 @@ Gamma:
 """
 
 
+@pytest.mark.parametrize(("token", "sent"), [("job-token", "Bearer job-token"), ("", None)])
+def test_the_refresh_script_signs_its_api_read_with_the_jobs_token(monkeypatch, token, sent):
+    """CI's runners share an address, so an unsigned read there meets GitHub's hourly limit."""
+    script, asked = refresher(), {}
+    monkeypatch.setenv("GITHUB_TOKEN", token)
+    monkeypatch.setattr(script.http, "request_json", lambda url, options=script.http.DEFAULT_OPTIONS: asked.update(options.headers) or {"sha": "a" * 40})
+    monkeypatch.setattr(script.http, "request_bytes", lambda url: type("Reply", (), {"body": b"{}"}))
+    assert script.fetch("main") == (b"{}", "a" * 40)
+    assert asked.get("Authorization") == sent
+
+
 def test_the_refresh_script_builds_the_snapshot_from_a_registry_file_and_its_check_names_a_difference(tmp_path, capsys):
     source, output = tmp_path / "languages.yml", tmp_path / "language-kinds.json"
     source.write_text(REGISTRY_FILE)

@@ -50,7 +50,7 @@ def asked(action: str) -> argparse.Namespace:
     return argparse.Namespace(action=action)
 
 
-@pytest.mark.parametrize("action", ["file_delete", "shard_consent", "task_authority", "sync_now"])
+@pytest.mark.parametrize("action", ["file_delete", "task_authority", "sync_now"])
 def test_a_grant_that_reaches_beyond_the_device_is_refused_in_a_pool_before_anything_is_signed(action):
     with pytest.raises(Denied, match="only when an admin key of the pool signed it"):
         grants_cli.grant(asked(action), ctx("governed"))
@@ -109,7 +109,7 @@ def hint(action: str) -> dict[str, Any]:
     return {"board": "demo", "name": "lead-1", "action": action, "resource": "*", "device": "*"}
 
 
-@pytest.mark.parametrize("action", ["file_delete", "shard_consent", "task_authority", "sync_now"])
+@pytest.mark.parametrize("action", ["file_delete", "task_authority", "sync_now"])
 def test_the_devices_key_does_not_sign_a_one_use_grant_a_pool_would_refuse(action, monkeypatch, tmp_path):
     allow, signer, sent = provider_on("governed", monkeypatch, tmp_path)
     assert allow("token", hint(action)) == ""

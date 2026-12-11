@@ -42,7 +42,6 @@ SAFE: dict[str, tuple[str, ...]] = {
     "serve limits": (),
     "serve fit": ("--room", "24G"),
     "speech providers": (),
-    "suite list": (),
 }
 """The invocations that read this machine and change nothing, by the words that reach them."""
 

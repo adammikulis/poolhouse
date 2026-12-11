@@ -6,7 +6,7 @@ import time
 
 from pool_check.device import Device
 from pool_check.report import Skip
-from pool_check.steps_tests import consent, enable_feature, send
+from pool_check.steps_tests import send
 from pool_check.world import SETTLE_S, World, eventually, everyone_holds
 
 
@@ -69,10 +69,7 @@ def tests_on_the_nat_device_say_what_they_need(world: World) -> str:
     """Tests sent to a device nobody can dial either run (over the connection it keeps open) or fail with the reason and the fix; never a hang."""
     nat = _pool_with_nat(world)
     mac = world.first
-    enable_feature(mac)
-    enable_feature(nat)
     nat.prepare_checkout()
-    consent(mac, nat)
     began = time.monotonic()
     done = send(mac, nat)
     took = time.monotonic() - began

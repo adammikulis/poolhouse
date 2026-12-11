@@ -92,10 +92,12 @@ training job starts beside it. The dispatcher counts as a device through `here()
 ## Restarting the daemon
 
 `poolhouse --restart` replaces the running daemon with the code now installed without stopping
-work. The owned daemon refuses only while setup, a download or a benchmark measurement is under
+work. The owned daemon lets the requests in flight finish, refusing new ones meanwhile, and
+refuses the replacement only while setup, a download or a benchmark measurement is under
 way; it then freezes its job runner, writes each job's process ownership to a private record and
 exits. Queued jobs stay queued, a running job keeps running as an independent process, and models
-served by their own workers stay loaded. The replacement restores the records, holds the slots the
+served by their own workers stay loaded. A model the daemon serves itself stays loaded too: its
+successor takes the lease on it again. The replacement restores the records, holds the slots the
 surviving processes use, and never starts a job again that may already have run. A job that
 finishes while the daemon is down keeps its exit code, which the job's own launcher recorded beside
 its log. A process whose identity cannot be verified is reported `interrupted` and keeps holding its slot. `poolhouse` without the option still replaces a daemon only at its idle
@@ -169,13 +171,13 @@ scripts/test all tests/test_x.py tests/test_y.py --on NAME --split     divide th
 
 A member takes tests from the pool's other members once the node authorizes the compute service for it (docs/test-farm.md). It runs them on
 its own Python 3.13 that imports pytest: the one `scripts/setup-wsl-dev` makes (`~/.poolhouse/wsl-dev-venv`), else
-the Python the node recorded when shards were turned on (docs/test-farm.md); with none it says so and what to run. A job on a member records the
+the Python that started the node, or the one a person named (docs/test-farm.md); with none it says so and what to run. A job on a member records the
 device that asked and the agent behind the request (`GET /jobs`, the `by` field), and the reuse record, the exit status and the printed
 report are those of a run on the node's pool. A member that stops answering while its tests run ends the run with a message that says its
 tests did not finish and were not run anywhere else; the other parts of a split run go on and the exit status is 70.
 
-A member can run tests, which is code, on every other member as that member's user. `poolhouse features
-disable remote-tests` on a device stops it taking tests and sending them.
+A member a person let in can run tests, which is code, on every other such member, with nothing turned on and in a fence on macOS
+(docs/test-farm.md); `python -m poolhouse.testfarm.consent off` on a device stops it taking them.
 
 A machine with **nothing installed** cannot be pushed to; `poolhouse pool bootstrap --share DIR` offers the
 wheel on the LAN for ten minutes to somebody who opens the address on it, and `bootstrap --ssh
