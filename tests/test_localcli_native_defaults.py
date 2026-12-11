@@ -1,7 +1,10 @@
 """Existing Codex registrations select task management without manual identity arguments."""
 
+import datetime
+import json
 import os
 import subprocess
+import uuid
 
 import pytest
 from harness_kit import checkouts
@@ -21,7 +24,12 @@ def native(workspace_node, tmp_path, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     project = checkouts(tmp_path).primary
     node.board = place.resolve(node.client, project)
-    actor = node.member('native-cli-owner', harness='codex')
+    thread = str(uuid.uuid4())  # the node registers a Codex thread again only from its own record, so the thread is a UUID with one
+    record = tmp_path / 'codex' / 'sessions' / datetime.datetime.now(datetime.UTC).strftime('%Y/%m/%d') / f'rollout-test-{thread}.jsonl'
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': thread, 'source': 'cli'}}) + '\n')
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
+    actor = node.member(thread, harness='codex')
     monkeypatch.chdir(project)
     monkeypatch.setenv('CODEX_THREAD_ID', actor.session)
     monkeypatch.setattr(node_launch, 'default_state', lambda: node.state)
