@@ -9,7 +9,8 @@ process that double-forks away from its agent is read as a terminal, which is th
 The environment is read only to narrow: a marked caller the node places in no session is neither. The node's state is the account's own
 (`home.guarded`), so a caller cannot answer for itself with a node of its own.
 
-An unattended agent (an agent task, a board's local agent) launches, widens and registers nothing, nor does what it starts: `unattended`.
+An unattended agent (an agent task, a board's local agent) launches, widens and registers nothing on its setup, nor does what it starts:
+`unattended`. A test run on a state of its own is another setup.
 """
 
 from __future__ import annotations
@@ -77,10 +78,26 @@ def _words(process: psutil.Process) -> list[str]:
         return []
 
 
+def _apart(runner: psutil.Process) -> bool:
+    """Whether this process is a test run on a state of its own, which is not the setup ``runner`` limits: neither the state root ``runner``
+    runs on nor the account's. A test run is the one place a root is redirected (`home.under_test`), so an agent runs the tests it was given,
+    those that start agents among them, on state made for them. A runner whose environment cannot be read is taken to run on this state."""
+    if not home.under_test():
+        return False
+    try:
+        theirs = runner.environ()
+    except (psutil.Error, OSError):
+        return False
+    named = theirs.get(home.ROOT_ENV)
+    root = home.expand(named) if named else Path(theirs.get("HOME") or home.user_home()) / home.DEFAULT_NAME
+    return home.home().resolve() not in (root.resolve(), home.account_roots()[0])
+
+
 def unattended() -> bool:
-    """Whether the process table shows the runner of an unattended agent (`UNATTENDED`) above this process, at any depth. A variable changes
-    nothing here. A runner is not something it started itself, so it launches the agent it was made to run. A process whose parent had already
-    ended has no runner above it: the gap of every check of a process tree (8.3)."""
+    """Whether the process table shows, above this process at any depth, the runner of an unattended agent (`UNATTENDED`) whose setup this
+    process acts on. Only a test run on a state of its own acts on another (`_apart`); otherwise a variable changes nothing here. A runner is
+    not something it started itself, so it launches the agent it was made to run. A process whose parent had already ended has no runner above
+    it: the gap of every check of a process tree (8.3)."""
     process = psutil.Process()
     own = _words(process)[1:]
     # on Windows a virtual environment's interpreter starts the interpreter as its child with the same arguments: that parent is the same run
@@ -94,7 +111,8 @@ def unattended() -> bool:
         if process is None or process.pid in seen:
             return False
         words = _words(process)
-        if not (same_run and words[1:] == own) and any(flag == "-m" and module in UNATTENDED for flag, module in pairwise(words)):
+        runs = any(flag == "-m" and module in UNATTENDED for flag, module in pairwise(words))
+        if runs and not (same_run and words[1:] == own) and not _apart(process):
             return True
         same_run = False
         seen.add(process.pid)

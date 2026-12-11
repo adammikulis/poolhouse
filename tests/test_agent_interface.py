@@ -1,11 +1,15 @@
 """Agent command and recorded identity plumbing; no model is called."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import agent_task_record, agent_task_store, agent_tasks
+import poolhouse
+from poolhouse import agent_task_record, agent_task_store, agent_tasks, home
 from poolhouse.cli.registry import registry
 from poolhouse.isolation import ancestry
 
@@ -13,10 +17,36 @@ from poolhouse.isolation import ancestry
 @pytest.mark.parametrize("module", ["poolhouse.agent_task_run", "poolhouse.delegate_run"])
 def test_running_jobs_keep_their_unattended_protection_across_the_public_rename(monkeypatch, module):
     # Process-table plumbing only; no agent or model is launched.
-    parent = SimpleNamespace(pid=2, cmdline=lambda: ["python", "-m", module, "agent-abcdef"], parent=lambda: None)
+    def unreadable():   # a runner whose state cannot be told is taken to run on this one
+        raise ancestry.psutil.AccessDenied(2)
+
+    parent = SimpleNamespace(pid=2, cmdline=lambda: ["python", "-m", module, "agent-abcdef"], parent=lambda: None, environ=unreadable)
     command = SimpleNamespace(pid=3, cmdline=lambda: ["python", "-c", "plumbing"], parent=lambda: parent)
     monkeypatch.setattr(ancestry.psutil, "Process", lambda: command)
     assert ancestry.unattended()
+
+
+RUNNER = """# PLUMBING ONLY: a process the table shows as an unattended agent's runner; it runs one command below itself, and no agent or model
+import os, subprocess, sys
+raise SystemExit(subprocess.run([sys.executable, "-c", sys.argv[1]], env={**os.environ, "POOLHOUSE_HOME": sys.argv[2]}).returncode)
+"""
+ASK = "from poolhouse.isolation import ancestry; print(ancestry.unattended())"
+
+
+@pytest.mark.parametrize(("command", "state", "refused"), [
+    ("import pytest; " + ASK, "a test's own", False),
+    ("import pytest; " + ASK, "the runner's", True),
+    ("import pytest; " + ASK, "the account's", True),
+    (ASK, "a test's own", True),
+], ids=["a test run on a state of its own", "a test run on the runner's state", "a test run on the account's state", "no test run"])
+def test_an_unattended_runner_limits_what_it_started_on_its_own_setup_and_not_a_tests(tmp_path, command, state, refused):
+    """An agent runs the tests it was given, and they start agents on state made for them; what its runner, and the account, run on stays
+    out of reach."""
+    states = {"a test's own": tmp_path / "mine", "the runner's": tmp_path / "runner", "the account's": home.account_roots()[0]}
+    env = {**os.environ, "POOLHOUSE_HOME": str(states["the runner's"]), "PYTHONPATH": str(Path(poolhouse.__file__).parents[1])}
+    said = subprocess.run([sys.executable, "-c", RUNNER, command, str(states[state]), "-m", "poolhouse.agent_task_run"], env=env,
+                          capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+    assert said == str(refused)
 
 
 def test_one_agent_command_exposes_foreground_and_background_tasks():
