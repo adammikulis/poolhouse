@@ -13,10 +13,10 @@ from types import SimpleNamespace
 import pytest
 from conftest import write_gguf
 
-from poolhouse import agent_tasks, harnessing, hub
+from poolhouse import agent_tasks, harnessing, hub, modelid
 from poolhouse.hub.probe import GIB, MachineMemory
 
-FLASH = "Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf"
+STANDARD = modelid.STANDARD_FILE
 
 
 def mac(total_gib: int) -> MachineMemory:
@@ -46,26 +46,31 @@ def installed_models_are_this_folder(monkeypatch, tmp_path):
 
 
 def test_the_preferred_model_is_the_default_when_it_is_installed_and_the_machine_holds_it_at_256k(installed_models_are_this_folder):
-    model_file(installed_models_are_this_folder, FLASH, 40)
+    model_file(installed_models_are_this_folder, STANDARD, 40)
     model_file(installed_models_are_this_folder, harnessing.DEFAULT_MODEL, 17)
-    assert harnessing.default_model(mac(128)) == FLASH
+    assert harnessing.default_model(mac(128)) == STANDARD
 
 
 def test_a_machine_that_cannot_hold_it_gets_the_27b(installed_models_are_this_folder):
-    model_file(installed_models_are_this_folder, FLASH, 40)
+    model_file(installed_models_are_this_folder, STANDARD, 40)
     assert harnessing.default_model(mac(32)) == harnessing.DEFAULT_MODEL
 
 
 def test_without_it_installed_the_default_is_the_27b_and_a_larger_quant_is_never_taken(installed_models_are_this_folder):
     assert harnessing.default_model(mac(128)) == harnessing.DEFAULT_MODEL
-    model_file(installed_models_are_this_folder, "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", 60)
+    model_file(installed_models_are_this_folder, f"{modelid.STANDARD_MODEL}-BF16-00001-of-00002.gguf", 60)
+    assert harnessing.default_model(mac(128)) == harnessing.DEFAULT_MODEL
+
+
+def test_flash_next_installed_is_no_longer_the_default(installed_models_are_this_folder):
+    model_file(installed_models_are_this_folder, "Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.gguf", 40)
     assert harnessing.default_model(mac(128)) == harnessing.DEFAULT_MODEL
 
 
 def test_a_delegate_with_nothing_served_takes_the_same_default(installed_models_are_this_folder, monkeypatch):
-    model_file(installed_models_are_this_folder, FLASH, 40)
+    model_file(installed_models_are_this_folder, STANDARD, 40)
     monkeypatch.setattr("poolhouse.serve.suggest.machine_memory", lambda: mac(128))
-    assert agent_tasks.standing_model() == FLASH
+    assert agent_tasks.standing_model() == STANDARD
     assert agent_tasks.standing_model("named-by-the-lead.gguf") == "named-by-the-lead.gguf"
 
 

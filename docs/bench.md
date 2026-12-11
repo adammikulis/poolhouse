@@ -435,8 +435,8 @@ turn to prove the path.
 
 ```
 python -m poolhouse.world make --kind community --size small --seed 3 --out ./world
-python -m poolhouse.bench extract flash-next --world ./world --serve Qwen3.8-Flash-Next --smoke
-python -m poolhouse.bench extract flash-next --world ./world --serve Qwen3.8-Flash-Next --twice
+python -m poolhouse.bench extract qwen4 --world ./world --serve Qwen4-35B-A3B --smoke
+python -m poolhouse.bench extract qwen4 --world ./world --serve Qwen4-35B-A3B --twice
 python -m poolhouse.bench show --extract
 ```
 
