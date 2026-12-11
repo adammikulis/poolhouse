@@ -14,9 +14,8 @@ Every claim carries a tag:
 - **[plan]** a proposal, not a fact.
 
 `docs/pool-encryption.md` and `docs/pool.md` now sit beside this note and carry the pool's key
-model and device plan; the decisions of 2026-10-08 are in section 9.1. `model_work_attribution` and
-`work_dimensions` exist only on unlanded branches (commits `133dd374`, `03d09c55`;
-`feat/board-history-pages` and three more) and are marked below. **[code]**
+model and device plan; the decisions of 2026-10-08 are in section 9.1. The actor and model-runtime
+views of reviewed work are implemented in `workspace/work_dimensions.py` and are marked below. **[code]**
 
 ## 1. Product definition
 
@@ -130,7 +129,7 @@ system, not a second one. State per piece:
 
 | Piece | Where | Implemented and tested | What it measures; who attests |
 |---|---|---|---|
-| Verified completion credit | `workspace/task_credit.py` (71 lines); `tests/test_task_credit.py` | Yes. One immutable award per workspace, worker and task (the credit key is moving from the worker identity to its model-and-version account: `docs/continuity.md` section 13); refused if the reviewer is the worker, or if proposal or review hashes mismatch | 10 base credits for an accepted task [code `reputation/economy.py` `BASE_CREDITS`]; attested by an independent reviewer: the person, the worker's task-creator parent, or a device with a person-set grant [docs `docs/reputation.md`] |
+| Verified completion credit | `workspace/task_credit.py` (70 lines); `tests/test_board_task_credit.py` | Yes. One immutable award per workspace, worker and task (the credit key is moving from the worker identity to its model-and-version account: `docs/continuity.md` section 13); refused if the reviewer is the worker, or if proposal or review hashes mismatch | 10 base credits for an accepted task [code `reputation/economy.py` `BASE_CREDITS`]; attested by an independent reviewer: the person, the worker's task-creator parent, or a device with a person-set grant [docs `docs/reputation.md`] |
 | Quality bonuses | `reputation/economy.py` `assessment` | Yes. Up to three 5-credit tiers (`validated`, `regression`, `impact`), each linked to passed checks and hashed artifacts | Reviewer reasons; no test-count credit [code] |
 | Work reputation | `reputation/economy.py` `summary`; `workspace/work_reputation.py`; `tests/test_work_reputation.py` | Yes. Quality: reviewer 0-100 ratings with a prior of weight two. Reliability: Beta(1,1) over accepted versus rejected outcomes; infrastructure blocks add no negative sample | Independent review outcomes; sample counts and confidence returned with every score [code] |
 | Advisory price modifier | `economy.summary` `pricing` | Computed only. Bounded 0.8-1.2, neutral at start, `price` 0, `active_charging` False, baseline access guaranteed | Derived from reliability and confidence [code] |
@@ -138,7 +137,7 @@ system, not a second one. State per piece:
 | Device and family accounts | the device's certificate in the pool's membership (`app/poolhouse-node/src/membership.rs`), `workspace/family_accounts.py` | Yes. One member per physical device, joined by the person; evidence rolls up by model family across devices; workers cannot choose an account | Joining is by the person; family derived from the model id [code] |
 | Resource attribution | `task_assign` and the lease table (`app/poolhouse-node/src/tasks/calls.rs`, `lease/`); `workspace/task_scheduler.py`; `tests/test_resource_allocations.py` | Yes. An assignment binds worker, task and a live lease of the worker's model on this device, and a claim is refused when that lease is no longer a live grant | The lease table observes the holder process, the lease id and the model; the assignment is an entry of the task [code] |
 | Measured usage | `economy.assessment` `usage` | Yes, thin. `tokens_in`, `tokens_out`, `wall_seconds`, each bounded or null | Counted only when a reviewer supplies it; worker-reported usage is not a measurement; unknown stays null [code, docs] |
-| Actor and model-runtime views | `workspace/work_dimensions.py`, `tests/test_model_work_attribution.py` | **Unlanded.** On `133dd374` and `03d09c55`, not on `0.2dev` or this branch | Overlapping views over the same reviews: per actor, per exact model plus runtime plus artifact; derives, never awards twice [code on those commits] |
+| Actor and model-runtime views | `workspace/work_dimensions.py`; `tests/test_work_reputation.py` | Yes. `views` groups the ledger's reviewed attempts per actor and per exact model plus runtime plus artifact (device when there is no artifact), each row carrying the aliases, members and evidence of that identity plus its economy summary | Overlapping views over the same reviews, derived only: they record no scores and add no awards [code] |
 | Source-risk reputation | `reputation/store.py`, `docs/reputation.md` | Yes, separate from work reputation. Events, a 30-day half-life, watch/bad states | Only the system's own observations move a score [docs] |
 
 ### 3.2 What is missing for commercial use
@@ -343,13 +342,13 @@ touched, without its own task.
 
 | # | Check | Existing code (verified) | Cost | Opportunistic |
 |---|---|---|---|---|
-| 1 | Providers and consumers are untrusted | Complies: sandbox deny-by-default; reviewer cannot be the worker (`task_credit.py`). Violates: a pool member is fully trusted (`docs/security.md`) | L for member trust; S elsewhere | Yes for new code |
+| 1 | Providers and consumers are untrusted | Complies: sandbox deny-by-default; reviewer cannot be the worker (`workspace/task_credit.py`). Violates: a pool member is fully trusted (`docs/security.md`) | L for member trust; S elsewhere | Yes for new code |
 | 2 | No single-owner or single-user assumption in ids, paths, stores or UI | Violates: reputation store is `reputation/u-<id>/graph.enc`; a device has one person-enrolled account; one `owner` token file (`work_reputation.fleet_route`) | M | Yes, when a store path is edited |
 | 3 | Every job and request carries a tenant id | Violates: no `tenant` in `src/` (grep, zero hits); allocations carry worker, task, device only (`resource_allocations.assign`) | M | Yes, add the field as optional on new records |
 | 4 | Every job's resource use flows through the existing credit and attribution path; do not add a parallel ledger | Complies: allocation, `verified_usage`, `economy.summary` (3.1). Violates: usage has only tokens and wall seconds | M | Yes: extend `economy.assessment` usage fields, never a second store |
 | 5 | Keys and caches are per tenant | Violates: one keystore profile `reputation`; one trust level for every member; no per-tenant KV or prompt cache separation | L | No, design first |
 | 6 | No host or central authority in the data path; an operator is optional and replaceable | Complies for the board: every device holds a signed replica and syncs with whichever devices it reaches (`docs/node.md`, "Sync"). Violates: the coordination of paid work has no design yet | L | No |
-| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`task_credit.py`); `work_dimensions` (unlanded) keeps views derived | S | Yes |
+| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`workspace/task_credit.py`); `work_dimensions` keeps views derived | S | Yes |
 | 8 | Egress and sandbox policy default-deny for foreign work | Complies: `Net.deny()` is the policy default (`sandbox/policy.py`, `docs/sandbox.md`). Not checked: whether every launcher routes through it | S to M | Yes, route a launcher through it when touched |
 | 9 | Secrets never in logs or on the board | Complies in part: `src/poolhouse/redact/` exists, keystore holds keys. Not audited across all log sites | M to audit; S per site | Yes |
 | 10 | Clocks and ordering do not assume one machine | Violates: `held(.../coordination.lock)` is a same-machine file lock; `verified_at` is a local time. Design intent is a hybrid logical clock (`docs/board-replication.md`, not built) | L | Only new code; avoid new wall-clock ordering |
@@ -423,7 +422,7 @@ That is a real property, and none of the other options offers it.
 - **Oracle problem.** A chain cannot see that compute happened. Whether a job ran correctly is
   decided off-chain by redundant execution, attestation or spot checks. This repo has none of
   those [code: grep for `attestation`, `redundan`, `spot.check` over `src/` finds nothing
-  relevant], only independent human or device review of a task [code `task_credit.py`]. A chain
+  relevant], only independent human or device review of a task [code `workspace/task_credit.py`]. A chain
   records the verdict; it does not produce it. The decentralised projects in 2.2 face the same
   limit, and one source says many are off-chain compute with token incentives, not trustless
   [ext, 2.2, 2026-10-08].
