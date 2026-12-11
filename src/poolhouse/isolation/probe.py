@@ -14,9 +14,11 @@ import errno
 import http.client
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -26,6 +28,8 @@ CANNOT = {"outcome": "cannot attempt"}
 PROFILER_SECONDS = 2.0
 """Inside the box ``system_profiler`` waits over five seconds for services it is refused and then prints nothing, longer than the whole proof is
 expected to take: it is given this long, and what it has printed by then is searched."""
+TRACE_SECONDS = 5.0
+"""How long a process the probe attached to is given to stop before it is let go."""
 PLAN: dict = {}
 BEYOND = "192.0.2.1"
 """An address of the documentation range: beyond this machine, and nobody's."""
@@ -181,9 +185,17 @@ def ptrace(pid):
     call.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     attached = call(10 if DARWIN else 16, pid, None, None)
     if attached != -1:
+        # The detach is refused until the attach has stopped the process, and a wait with no limit never returns where the system does not
+        # report the stop to this process (the macOS CI runner): so each try is a look and a detach, for as long as a stop can take.
+        later = time.monotonic() + TRACE_SECONDS
+        while time.monotonic() < later:
+            with contextlib.suppress(OSError):
+                os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+            if call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:   # address 1: macOS goes on from where it stopped
+                break
+            time.sleep(0.01)
         with contextlib.suppress(OSError):
-            os.waitpid(pid, 0)   # the detach is refused until the attach has stopped it
-        call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None)   # address 1: macOS goes on from where it stopped
+            os.kill(pid, signal.SIGCONT)
     return attached
 
 
