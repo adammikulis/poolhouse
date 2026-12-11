@@ -139,7 +139,7 @@ def test_a_helper_is_told_whose_session_it_is_and_what_to_do(native, monkeypatch
     monkeypatch.setenv("CODEX_THREAD_ID", child.session)
     said = _refusal()
     assert "live main agent session" in said
-    assert child.name in said and parent.name in said and "poolhouse-workspace approval request" in said
+    assert child.name in said and f"ask `{parent.name}` to run it" in said
     assert child.token not in said and parent.token not in said
 
 

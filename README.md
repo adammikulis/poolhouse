@@ -10,8 +10,8 @@ The library also works on one machine. You can use its graph tools, document pro
 setting up a pool. The idea is to keep the machinery in one place: finding models, starting them, tracking work,
 and keeping the evidence behind what a model says.
 
-Poolhouse is pre-1.0, and the phone-to-node founding journey is still being built;
-[release readiness](docs/release-readiness.md) records the current state.
+Poolhouse is pre-1.0. [Release readiness](docs/release-readiness.md) lists what 0.3.0 has to prove and what it leaves
+out.
 
 ## What you can use it for
 

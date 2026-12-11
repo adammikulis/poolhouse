@@ -1,8 +1,7 @@
 # Shrinking the surface
 
 A design for taking everything that is not on the first release's path out of the shipped build, in slices that each land
-alone. Nothing here is built or deleted yet. The release is the one `HANDOFF.md` ("Release cut") and
-`docs/release-readiness.md` describe: a person on the desktop or phone app, a developer using the library (`ph.pool`,
+alone. Nothing here is built or deleted yet. The release path is: a person on the desktop or phone app, a developer using the library (`ph.pool`,
 `board`, `leases`, `test`, `models`, `serve`, `client`, `hub`, `decide`), and existing harnesses driven through hooks and
 settings.
 
@@ -13,8 +12,8 @@ Contents: [1 What the inventory found](#1-what-the-inventory-found) | [2 Invento
 
 ## 1 What the inventory found
 
-1. **The Box enforcer, decoys, two-box layering and lab mode have no code in the tree.** `HANDOFF.md` and
-   `docs/release-readiness.md` cite `docs/strands-box.md` "on branch `docs/strands-box-design`"; no such file or branch is in
+1. **The Box enforcer, decoys, two-box layering and lab mode have no code in the tree.** The design they come from,
+   `docs/strands-box.md`, is not in
    the repository (no ref and no commit in any history carries it), and no source, script, test or app file implements them. The
    only "decoy" is the sentinel's decoy endpoint (`src/poolhouse/serve/decoy.py`), a different thing that is a security
    control. There is nothing to isolate for that line of the release cut; the dangling pointers are the only fix (slice 1).
@@ -159,8 +158,7 @@ deletion form, used only after D7.
 
 **Slice 1: dead code and the dangling pointer.**
 `git rm src/poolhouse/workspace/project_history.py`. Edit `HANDOFF.md` ("Not in the first release" drops the path
-`docs/strands-box.md` and says the code is absent) and `docs/release-readiness.md` (the three places that cite the
-file: 4.2, 4.4 and section 6) the same way; `docs/notes/release-backlog-2026-10-15.md` is a dated note and keeps its words. Changes: no
+`docs/strands-box.md` and says the code is absent); `docs/notes/release-backlog-2026-10-15.md` is a dated note and keeps its words. Changes: no
 test, no budget. Check: `scripts/test all tests/test_wiring.py tests/test_layers.py tests/test_documents_name_current_files.py`.
 
 **Slice 2: tools that never ship (redteam, walk, surface).** No cut edges; nothing imports them.

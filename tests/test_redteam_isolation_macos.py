@@ -24,6 +24,8 @@ from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.process_kit import FORKS
 from tests.sandbox_kit import policy, running
 
+ECHO = os.path.realpath("/bin/echo")  # a usr-merged host links /bin, and a policy names real paths
+
 pytest_plugins = ["tests.sandbox_kit"]
 
 SOURCE = str(Path(poolhouse.__file__).resolve().parent.parent)
@@ -123,8 +125,8 @@ def test_no_hardware_identifier_is_readable(tmp_path, seatbelt):
 def test_a_policy_with_a_gpu_leaves_the_property_reads_a_device_may_need_and_any_other_closes_both_channels(tmp_path):
     closed = ("(deny iokit-get-properties)", "(deny syscall-unix (syscall-number SYS_gethostuuid))")
     held = policy()
-    assert all(rule in profiles.profile(held, "/bin/echo", "t") for rule in closed)
-    assert not any(rule in profiles.profile(replace(held, gpu=True), "/bin/echo", "t") for rule in closed)
+    assert all(rule in profiles.profile(held, ECHO, "t") for rule in closed)
+    assert not any(rule in profiles.profile(replace(held, gpu=True), ECHO, "t") for rule in closed)
 
 
 SYSCTLS = """

@@ -9,6 +9,8 @@ import pytest
 from poolhouse import sandbox
 from poolhouse.sandbox.seatbelt import profile
 
+SHELL = os.path.realpath("/bin/sh")  # a usr-merged host links /bin, and a policy names real paths
+
 pytest_plugins = ["tests.sandbox_kit"]
 
 
@@ -86,7 +88,7 @@ def test_final_profile_exclusions_override_allows_and_freeze_read_secrets(tmp_pa
     secret = str(tmp_path / "future")
     held = sandbox.Policy(read=(str(tmp_path),), write=(str(tmp_path),),
                           cache=str(tmp_path), deny_read=(secret,)).validated()
-    text = profile(held, "/bin/sh", "excluded")
+    text = profile(held, SHELL, "excluded")
     assert text.index("(deny file-link)") > text.rindex("(allow ")
     assert f'(deny file-read* (subpath "{secret}"))' in text
     assert f'(deny file-write* (subpath "{secret}"))' in text
@@ -103,7 +105,7 @@ def test_native_exclusions_preserve_sibling_edits_and_deny_secret_reads(tmp_path
     held = replace(policy(write=[tmp_path]), deny_read=(str(protected),))
     denied = sandbox.run(["/bin/cat", str(secret)], held, diagnose="never")
     assert denied.returncode != 0 and "never-show-this" not in denied.stdout
-    good = sandbox.run(["/bin/sh", "-c", 'printf edited > "$1"', "sh", str(tmp_path / "code")],
+    good = sandbox.run([SHELL, "-c", 'printf edited > "$1"', "sh", str(tmp_path / "code")],
                        held, diagnose="never")
     assert good.returncode == 0 and (tmp_path / "code").read_text() == "edited"
     metadata = sandbox.run(["/usr/bin/stat", str(secret)], held, diagnose="never")
@@ -120,12 +122,12 @@ def test_native_protected_write_tree_cannot_be_changed_or_aliased(tmp_path, seat
     original.write_text("original")
     alias = tmp_path / "alias"
     commands = {
-        "overwrite": ["/bin/sh", "-c", 'printf changed > "$1"', "sh", str(original)],
+        "overwrite": [SHELL, "-c", 'printf changed > "$1"', "sh", str(original)],
         "delete": ["/bin/rm", str(original)],
         "rename": ["/bin/mv", str(protected), str(alias)],
         "ancestor": ["/bin/mv", str(protected.parent), str(alias)],
         "link": ["/bin/ln", str(original), str(alias)],
-        "symlink": ["/bin/sh", "-c", f'ln -s {shlex.quote(str(original))} "$1" && printf changed > "$1"',
+        "symlink": [SHELL, "-c", f'ln -s {shlex.quote(str(original))} "$1" && printf changed > "$1"',
                     "sh", str(alias)],
     }
     held = replace(policy(write=[tmp_path]), deny_write=(str(protected),))
@@ -172,7 +174,7 @@ def test_backend_revalidates_aliases_created_after_policy_validation(tmp_path):
     held = sandbox.Policy(deny_write=(str(original),)).validated()
     os.link(original, tmp_path / "alias")
     with pytest.raises(sandbox.PolicyError, match="aliases"):
-        profile(held, "/bin/sh", "alias")
+        profile(held, SHELL, "alias")
 
 
 def test_exclusions_cannot_be_downgraded_to_unsandboxed_execution(tmp_path):

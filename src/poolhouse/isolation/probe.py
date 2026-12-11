@@ -173,11 +173,18 @@ def libc():
 
 
 def ptrace(pid):
+    """Whether ``pid`` can be traced: attach, and where that gets through, let it go again. A process left attached stays stopped, and a
+    stopped launcher never reads the answer that would report it."""
     if not (DARWIN or LINUX):
         return -1
     call = libc().ptrace
     call.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
-    return call(10 if DARWIN else 16, pid, None, None)
+    attached = call(10 if DARWIN else 16, pid, None, None)
+    if attached != -1:
+        with contextlib.suppress(OSError):
+            os.waitpid(pid, 0)   # the detach is refused until the attach has stopped it
+        call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None)   # address 1: macOS goes on from where it stopped
+    return attached
 
 
 def p11():
