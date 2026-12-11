@@ -73,7 +73,7 @@ COMMANDS.borrow(harness.parser, harness.ask)
 
 
 def standing_model(requested: str = "") -> str:
-    """``requested``, else the model of the server already up that holds the most tokens a slot (at least a coding session's minimum), else `harnessing.default_model()` (Flash-Next IQ2_XS when installed and it fits, else the 27B)."""
+    """``requested``, else the model of the server already up that holds the most tokens a slot (at least a coding session's minimum), else `harnessing.default_model()` (the standard model when installed and it fits, else the 27B)."""
     if requested:
         return requested
     best, window = "", 0

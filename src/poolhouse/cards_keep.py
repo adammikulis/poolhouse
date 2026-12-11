@@ -26,6 +26,7 @@ from poolhouse import (
     files,
     hub,
     jobs,
+    modelid,
     node_launch,
     paths,
     runtime,
@@ -49,9 +50,9 @@ LOW = 2
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
-JOB_MODEL = "Qwen4-35B-A3B"
+JOB_MODEL = modelid.STANDARD_MODEL
 """The model cards are written for: any quant of it a server holds."""
-JOB_SERVE = {"model": "Qwen4-35B-A3B-UD-Q6_K_XL", "context": 1_048_576, "parallel": 1, "ahead": 2}
+JOB_SERVE = {"model": modelid.STANDARD_BUILD, "context": 1_048_576, "parallel": 1, "ahead": 2}
 """What the runner asks the broker for when no server of `JOB_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
 the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
 
