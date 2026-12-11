@@ -291,29 +291,35 @@ mod tests {
         assert!(matches!(projects.add("more", "folder", more.to_str().unwrap()), Err(Error::Quota(_))));
     }
 
-    /// A folder that is there but whose entries cannot be read: the place `place_readable` must hold as not gone. On unix
-    /// the hold is a permission bit, which a root process passes; on Windows it is a file whose name the folder's took,
-    /// which `read_dir` answers as no folder. Where nothing can hold, the caller returns.
+    /// A folder that is there but whose entries cannot be read: the place `place_readable` must hold as not gone. The hold
+    /// is a permission bit, which a root process passes and Windows has no equivalent of (a file under the folder's name is
+    /// answered as no folder, which is gone): where nothing can hold, the caller returns.
     fn unreadable_folder(dir: &Path) -> Option<PathBuf> {
-        let held = dir.join("held-unreadable");
         #[cfg(unix)]
         {
-            std::fs::create_dir_all(held.join("inside")).unwrap();
             use std::os::unix::fs::PermissionsExt;
+            let held = dir.join("held-unreadable");
+            std::fs::create_dir_all(held.join("inside")).unwrap();
             std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o000)).unwrap();
             if std::fs::read_dir(&held).is_ok() {
                 // A root process passes the bit: the hold cannot be built here, and a test without it would check nothing.
                 std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o755)).unwrap();
                 return None;
             }
-            assert!(std::fs::metadata(&held).is_ok(), "the folder is there under the hold");
+            Some(held)
         }
         #[cfg(not(unix))]
         {
-            std::fs::File::create(&held).unwrap();
+            let _ = dir;
+            None
         }
-        assert!(std::fs::read_dir(&held).is_err(), "the hold does not hold");
-        Some(held)
+    }
+
+    /// The folder readable again, so that its temporary folder can be removed.
+    #[cfg(unix)]
+    fn let_go(held: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(held, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
@@ -376,6 +382,8 @@ mod tests {
             "the refusal says in one plain sentence what happened and names the limit: {said}");
         assert_eq!(projects.all().len(), MAX_PROJECTS, "a refusal forgets nothing");
         assert_eq!(projects.get("held").map(|p| p.id.as_str()), Some("held"), "and the project whose folder only cannot be read keeps its room");
+        #[cfg(unix)]
+        let_go(&held);
     }
 
     /// Projects at empty folders ``dir``/p{i} it makes and named after it — a folder that is there to a listing
