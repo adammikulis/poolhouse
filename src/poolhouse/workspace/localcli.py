@@ -31,7 +31,7 @@ __all__ = ["ACTIONS", "command", "run"]
 ACTIONS = ("start", "stop", "list", "backlog", "schedule", "supersede-issue", "resume-issue")
 READY_WAIT_S = 180.0
 """The options of this command live in `poolhouse.workspace.localoptions`, so that the workspace cli's
-parser builds without loading this module (docs/cards/workspace-cli-lazy-agent.toml)."""
+parser builds without loading this module."""
 
 
 def _wait(base: Path, name: str, seconds: float) -> int:
