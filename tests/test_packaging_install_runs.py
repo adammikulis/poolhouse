@@ -117,6 +117,7 @@ def test_installer_fixture_uses_the_test_interpreter_with_an_unusable_host_shim(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="install.ps1 is the Windows installer")
+@pytest.mark.real_port   # one health read of the app's port: the installer's last screen differs where the app already runs
 def test_the_headless_installer_leaves_a_machine_that_works(tmp_path):
     done = run_installer(tmp_path, "--headless")
     assert done.returncode == 0, f"install.sh --headless exited {done.returncode}\n{done.stdout}"
@@ -306,32 +307,46 @@ def wheel_of_installed(into: Path, name: str) -> Path:
 
 
 def wheelhouse(into: Path) -> Path:
-    """A directory holding a wheel for every extra a full install has, and for the
-    packaging the library itself asks for."""
-    versions = {"ladybug": "0.20.4", "huggingface_hub": "1.32.0", "ddgs": "9.0.0",
-                "matplotlib": "3.11.2", "numpy": "1.26.0", "trafilatura": "2.0.0", "openai_agents": "0.23.1", "py_machineid": "0.8.0", "keyring": "24.0.0", "pyjwt": "2.10.0"}
-    for module, version in versions.items():
-        stand_in_wheel(into, module.replace("_", "-"), version, {"openai_agents": "agents", "py_machineid": "machineid", "pyjwt": "jwt"}.get(module, module))
-    wheel_of_installed(into, "packaging")
-    # Whatever else the library asks for unconditionally must be on the disk too, or `--no-index`
-    # cannot resolve poolhouse itself (psutil became a core requirement after this was written, and
-    # the offline install then quietly fell back to poolhouse alone). Read from the wheel, not guessed.
-    for requirement in core_requirements(wheel()):
-        if requirement.name not in ("packaging", *(m.replace("_", "-") for m in versions)):
-            floor = next(iter(requirement.specifier)).version
-            stand_in_wheel(into, requirement.name, floor, requirement.name.replace("-", "_"))
+    """A directory holding a wheel for every distribution a full install asks pip for, the library's own
+    requirements and every extra's, each at the lowest version its pin allows.
+
+    Read from the built wheel, not listed here: a list kept by hand went stale each time a pin moved, and
+    `--no-index` then resolved nothing and the install quietly fell back to poolhouse alone.
+    """
+    lowest: dict[str, Version | None] = {}
+    for requirement in full_install_requirements(wheel()):
+        floors = [Version(each.version) for each in requirement.specifier if each.operator in (">=", "==", "~=")]
+        name = requirement.name.lower().replace("_", "-")
+        lowest[name] = max([*floors, *filter(None, [lowest.get(name)])], default=None)
+    for name, version in lowest.items():
+        if name != "packaging":   # a requirement with no floor takes any version
+            stand_in_wheel(into, name, str(version or "1.0"), MODULES.get(name, name.replace("-", "_")))
+    wheel_of_installed(into, "packaging")   # real: `poolhouse.installed` reads the pins with it
     return into
+
+
+# the distributions whose import is not their own name
+MODULES = {"openai-agents": "agents", "py-machineid": "machineid", "pyjwt": "jwt"}
+
+
+def requirements_of(built: Path) -> list[Requirement]:
+    """Every requirement the built wheel declares."""
+    with zipfile.ZipFile(built) as whl:
+        meta = next(n for n in whl.namelist() if n.endswith(".dist-info/METADATA"))
+        text = whl.read(meta).decode("utf-8")
+    return [Requirement(line.split(":", 1)[1].strip())
+            for line in text.splitlines() if line.startswith("Requires-Dist:")]
 
 
 def core_requirements(built: Path) -> list[Requirement]:
     """The requirements the built wheel has no extra for."""
-    with zipfile.ZipFile(built) as whl:
-        meta = next(n for n in whl.namelist() if n.endswith(".dist-info/METADATA"))
-        text = whl.read(meta).decode("utf-8")
-    found = [Requirement(line.split(":", 1)[1].strip())
-             for line in text.splitlines() if line.startswith("Requires-Dist:")]
-    return [r for r in found if r.marker is None]
+    return [r for r in requirements_of(built) if r.marker is None]
 
+
+def full_install_requirements(built: Path) -> list[Requirement]:
+    """What pip is asked for by a full install on this machine: the core and every extra of `STANDARD`."""
+    asked = ["", *(one.extra for one in STANDARD)]
+    return [r for r in requirements_of(built) if r.marker is None or any(r.marker.evaluate({"extra": e}) for e in asked)]
 
 
 def optional_capabilities():
