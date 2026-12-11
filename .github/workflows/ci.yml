@@ -111,6 +111,15 @@ jobs:
       - name: fetch the crates the native tests compile offline
         run: cargo fetch --locked --manifest-path app/Cargo.toml
 
+      # The runner's /tmp is open to every account (mode 1777); a person's temporary folder on a supported system is theirs alone, and
+      # a project folder below a folder others may write to is refused (`setup_projects.directory`). The tests run in a folder that is
+      # the runner's own, as they do on a Mac (tests/README.md).
+      - name: a temporary folder of the runner's own
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          mkdir -m 700 "$HOME/t"
+          echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+
       # This shard's files; a test that outlasts 120 s fails alone and the run goes on. junit.xml
       # holds every test's time, which scripts/ci_shards.py record --junit turns into the durations file.
       - name: tests
@@ -193,6 +202,7 @@ jobs:
           python -m pytest "${args[@]}" --durations=40 --timeout=120 --junitxml=junit.xml
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest || 'tests/ -q --slow' }}
+          PYTHONUNBUFFERED: "1"   # a hang then shows the last test it reached, rather than nothing
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -240,6 +250,8 @@ jobs:
 
       - name: the suite, as an agent runs it
         run: python scripts/agent_task_suite.py -n 3
+        env:
+          PYTHONUNBUFFERED: "1"
 
   # The language registry snapshot (docs/design-isolated-launcher.md, 4.4.2): nightly, the committed `contracts/language-kinds.json` must equal the one
   # generated from GitHub's public registry, so a registry change is a red job and a reviewed diff and never a silent drift; then the oracle runs the
