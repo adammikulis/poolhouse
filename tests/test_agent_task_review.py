@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -20,10 +21,11 @@ import pytest
 from agent_task_kit import agent_names, said, started
 
 from poolhouse import (
-    agent_task_passes,
+    agent_task_candidate as cand,
+    agent_task_passes as passes,
     agent_task_record,
     agent_task_resume,
-    agent_task_review,
+    agent_task_review as check,
     agent_task_run,
     agent_task_store as store,
     agent_task_stream,
@@ -108,6 +110,25 @@ def ended(text):
     sys.exit(0)
 
 
+def read_from(where, name):
+    """What the round this process is reads of the file ``name`` from the folder ``where`` it is given, in place of the work's folder — where its
+    own tools answer from: a round given a copy of the folder as the run found it reads none of what the passes left in the work's folder, whatever
+    it was told. Each round of a run is a process of its own."""
+    path = os.path.join(where, name)
+    return open(path).read() if os.path.exists(path) else "missing"
+
+
+def folder_read(where):
+    """What the folder this round reads, ``where``, holds of what the passes made: the folder copy of the candidate module takes every name from the
+    folder the passes work in, as it stands when the round begins, so what a pass wrote or changed stands here as it stands there — a name a pass
+    made the folder hide from its own listing included. A round given a copy of the folder as the run found it, or one that took hidden names from
+    the held copy or dropped them for standing off the listing, holds none of them. Each name is read back to say what its own reading finds, in a
+    shape no name alone could answer for: the work's file as a pass left it, and the name the run's folder hides, which once no later round's copy
+    held at all."""
+    return json.dumps([f"{{name}}:{{read_from(where, name).splitlines()[-1].strip() if read_from(where, name) != 'missing' else 'absent'}}"
+                       for name in ("src/feature.py", "src/carried.py")])
+
+
 talk = os.path.join(os.environ["XDG_DATA_HOME"], "conversation.txt")
 said_now, remembered = task, bool(taken_up) and os.path.exists(talk)
 if remembered:
@@ -154,6 +175,13 @@ if tokens:
     seen += f" stale={{'the files have changed since this run' in said_now}} unfinished={{'went in circles' in said_now}}"
     seen += f" unknown={{'is not known, so it settles' in said_now}}"
     seen += f" narrow={{'narrower than a first one' in said_now}} untouched={{'UNTOUCHED-WORK' in said_now}}"
+    if "mode:carried" in task:   # a review of a run reads the file it was told to check only from the folder it is given, says what it read, from
+        # where and what that folder holds of what the passes made, and settles on what it read: a round given the folder as the run found it, or a
+        # copy that drops the names the work made the folder hide, reads none of what its passes left there, whatever its message tells it
+        seen += f" files-read={{read_from(cfg['root'], 'src/feature.py')!r}} read-from={{cfg['root']!r}} held={{folder_read(cfg['root'])}}"
+        good = reading(cfg["root"]) == ["src/feature.py:return 2   # CARRIED", "src/carried.py:carried = 2"]
+        ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]) if good else
+              verdict("reject", [{{"what": "the fix is not in the files you read", "evidence": seen}}], []))
     if ("mode:double" in task or "mode:bare" in task) and "verdict did not hold" not in said_now:
         if "gave no verdict" in said_now:
             ended(verdict("accept", [], [{{"what": "asked again", "result": seen}}]))
@@ -170,18 +198,30 @@ if tokens:
     if good and "mode:never" not in task:
         ended(verdict("accept", [], [{{"what": "read the files", "result": seen}}]))
     ended(verdict("reject", [{{"what": "feature returns 0", "evidence": seen}}], []))
+if "mode:carried" in task and "A reviewer rejected" not in task:   # the work, in the folder the worker works in: what it writes stands there at
+    # once, and a round of the self-check must find that in the folder it is given, not the state the run found
+    write("src/feature.py", "def feature():\n    return 2   # CARRIED\n")   # what every pass of the run leaves the work's file to be
+    write(".gitignore", "src/feature.py\nsrc/carried.py\n")   # the pass makes the folder hide the very file it changed, and the second name it
+    # writes: from here no listing answers either, and a held copy or a copy of the folder as the run found it holds neither, which once hid the
+    # fix from every round after it
+    write("src/carried.py", "carried = 2\n")   # and a second change under the hidden name
+    ended("WORKER-WORDS done")
 if "A reviewer rejected" in task:
     if "mode:fix-circles" in task and "went in circles" in said_now:
         ended("state: " + read("src/feature.py"))
     found = f"carried={{'return 0' in read('src/feature.py')}} told={{'feature returns 0' in task}}"
     found += f" shown={{'+    return 0' in task}}"
+    if "mode:carried" in task:   # a fix pass of this mode would find nothing left to fix: its round's copy held every name the work's passes
+        # left, and its verdict says so. It should never start; should one, say where it is rather than end silent
+        found += f" files={{read('src/feature.py')!r}} carried={{'src/carried.py' in task}} told-new={{'return 2   # CARRIED' in task}}"
+        ended("carried-fix-should-not-have-run: " + found)
     if "mode:slow" in task:
         now = int(read("src/feature.py").split()[-1])
         write("src/feature.py", f"def feature():\n    return {{now + 1}}\n")
         ended("fixed: one step")
     if "mode:long" in task:
         many_steps()
-    write("src/feature.py", "def feature():\n    return 1\n")
+    write("src/feature.py", "def feature():\n    return 1\n")   # what every fix pass leaves the file to be
     if "mode:work-circles" in task:
         write("src/rest.py", "rest = 2\n")
     if "mode:fix-circles" in task:
@@ -272,8 +312,8 @@ def checked(lead_node, detached, monkeypatch, tmp_path):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         yield f"http://127.0.0.1:{server.server_port}", SimpleNamespace(serving=SimpleNamespace(slot_context=8192)), "canned.gguf"
 
-    monkeypatch.setattr(agent_task_passes, "leased", leased)
-    monkeypatch.setattr(agent_task_passes.harnessing, "binary_for", lambda _name, **_: str(script.resolve()))
+    monkeypatch.setattr(passes, "leased", leased)
+    monkeypatch.setattr(passes.harnessing, "binary_for", lambda _name, **_: str(script.resolve()))
     monkeypatch.setattr(agent_task_resume.claude, "alias_of", lambda _url, _model: kit.MODEL)
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setenv("POOLHOUSE_HOME", str(node.state.parent))
@@ -490,6 +530,131 @@ def test_work_ended_for_going_in_circles_is_judged_by_a_reviewer_told_that_it_wa
     assert run.status == 0 and (checked.project / "src" / "rest.py").exists(), run.row
 
 
+def test_a_review_reads_the_work_as_it_stands_now_and_no_name_of_it_hides_from_the_next_round(tmp_path):
+    """The reviewer's copy (`Folder.copy`), which every round of a self-check reads, is made when the round begins and holds every name as it
+    stands in the work's folder then — taken from the state before the work instead, it showed a round a file as the run found it while the work
+    had its fix in it, which is what made a rejected round's findings say a file still holds the old lines and the run end for want of progress.
+    A name a later pass made be ignored comes from the folder, where the pass left it. An instruction or settings name comes too, as the work left
+    it: a round pinned to the project's own instructions reads none of what its passes changed under such a name, which is the same fault, and a
+    reviewer reads what stands there as data and answers for its verdict by its own brief. PLUMBING: the folder, its held copy and the copy of it
+    for a reviewer are real files; no model, harness or git is asked."""
+    root, held, into = tmp_path / "root", tmp_path / "held", tmp_path / "into"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "feature.py").write_text("def feature():\n    return 0\n")
+    (root / "AGENTS.md").write_text("the project's own\n")   # an instruction name the run found, which a later pass writes over
+    folder = cand.Folder(root, held)
+    (root / "src" / "feature.py").write_text("def feature():\n    return 1\n")   # what the work changed, in the folder at once
+    (root / ".gitignore").write_text("src/feature.py\n")                          # a later pass makes the file be ignored
+    (root / "src" / ".claude").write_text("a change of the work under a settings name\n")   # and puts one where none was
+    (root / "AGENTS.md").write_text("the fix pass wrote here\n")                   # and writes over the project's own instructions
+    folder.copy(into)
+    assert (into / "src" / "feature.py").read_text() == "def feature():\n    return 1\n", \
+        "a round reads the file as the pass that made it be ignored left it, not as the run found it"
+    assert (into / "src" / ".claude").read_text() == "a change of the work under a settings name\n", \
+        "a change under a settings name the folder hides from its listing stands in the round's copy as the pass left it"
+    assert (into / "AGENTS.md").read_text() == "the fix pass wrote here\n", \
+        "a round reads the instruction file as the work left it: pinned to the run's beginning, it is told the work's lines are absent whatever the " \
+        "pass wrote — the same fault under another name"
+
+
+def test_a_later_review_reads_the_files_as_the_fix_pass_left_them_not_as_the_run_found_them(checked):
+    """What a self-check reads of a run whose work a round cannot see: the work as its passes left it, not the folder as the run found it. The
+    work pass writes in the worker's own folder, where what it changed stands in the files at once, and makes the folder hide both names it wrote
+    from its own listing, as a real continued run did; a round of the self-check must read the folder as it stands when the round begins, which
+    needs the folder copy to take every name from the folder itself — a name a pass made be ignored once came from the state before the work, or
+    nowhere in the copy at all, and every round after the pass made it read the fix as absent, whatever the message it was sent said. A copy taken
+    as the round's pass ran holds every name as its passes left it, so the first round sees the work and accepts. Each round here says exactly what
+    it read, from which folder and what that folder holds, and settles on what it read. PLUMBING: the run's own path (`converse` of `passes`),
+    with the marked stand-in in the harness's place and the kit's canned server in the model's, as every test of a run here has them."""
+    node, lead, project = checked.node, checked.lead, checked.project
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "src" / "feature.py").write_text("def feature():\n    return 0\n")   # what the run finds when it starts
+    name = "carried"   # the hidden names come when the work pass writes `.gitignore`, as a real continued run wrote its fix
+    rec = store.AgentTask(name=name, lead=lead.name, board=node.board, task="mode:carried add the feature", workdir=str(project), model=kit.MODEL,
+                          source=str(project), edit=True, review_rounds=None)   # the self-check runs until a round accepts
+    store.save(rec)
+    answer = passes.converse(   # the run's own path, what `run` of the runner takes from the board
+        rec, SimpleNamespace(name=name), SimpleNamespace(record_model=lambda *_: None), lambda _said: None)
+    rounds = [each for each in store.graded(name)["grades"] if each["kind"] == "self-check"]
+    assert [each["verdict"] for each in rounds] == ["accept"], (rounds, answer.text)
+    seen = rounds[0]["checks"][0]["result"]
+    assert "files-read='def feature():\\n    return 2   # CARRIED\\n'" in seen, \
+        "the round reads the file as the work left it, in its own copy: " + seen
+    assert "['src/feature.py:return 2   # CARRIED', 'src/carried.py:carried = 2']" in seen, \
+        "and the hidden name too: a name the folder hides from its own listing is not hidden from a round's copy, which is what made a round say " \
+        "the fix was never applied though the branch's final commit holds it: " + seen
+    assert "absent" not in seen, "and the round's own reading says nothing of the work's files is absent from its copy: " + seen
+    assert not answer.is_error and answer.review is not None and answer.review.accepted, (answer.text, rounds)
+    assert (project / "src" / "carried.py").read_text() == "carried = 2\n", "the work's change stands in the folder the rounds read through"
+
+
+def test_a_fix_pass_is_shown_only_what_changed_since_the_round_that_rejected_read(tmp_path):
+    """The other half of the same bug, held together: what a rejecting round sends to its fix pass and to the next round is what changed since that
+    round read the work — through the copy it was given (`_read` of the round, taken when its own pass ran) — and the
+    sides of it come from that copy, not from the state before the work. A name no listing of the folder answers — its work wrote a file and made
+    the folder ignore it, so the run's listing takes no note of it and its held copy holds it nowhere — is one no round is shown the branch of:
+    what stands of it, in the folder or in a round's copy of it, comes as added, and a fix pass shown the state before the work instead is told its
+    own work is absent, writes it again, and the rounds end for want of progress. A name the copy does hold is shown against its bytes there, so
+    what is carried of it is the change since the round read, which tells the fix pass what the work wrote over. Here the branch holds one line of
+    one file; the work changes that file, writes a second file and makes the folder ignore its name, after the rejecting round's copy —
+    the folder copy made when its pass ran — was taken. A later round reads a copy of its own, made when its pass ran after the fix,
+    which holds both files as the fix left them, and carries to the fix pass that follows it only what a pass wrote after it read. PLUMBING:
+    `_read`, `_since` and the `fix` message over real files and a marked `Bench` in stand-in; the folder's git is set up by
+    hand, and no model or harness is asked."""
+    work, held, read = tmp_path / "work", tmp_path / "held", tmp_path / "read"
+    (work / "src").mkdir(parents=True)
+    (held / "src").mkdir(parents=True)
+    for words in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *words], cwd=work, check=True, capture_output=True)   # a git project, as a run's folder is
+    (work / "src" / "feature.py").write_text("def feature():\n    return 0\n")   # the branch, as the run finds it
+    subprocess.run(["git", "add", "-A"], cwd=work, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-q", "-m", "before the run"], cwd=work, check=True, capture_output=True)
+    folder = cand.Folder(work, held)   # the held copy, as the run found it
+    folder.copy(read)   # the copy a round reads, taken as its pass ran: none of the work's changes stand in it yet
+    (work / "src" / "feature.py").write_text("def feature():\n    return 1\n")   # what the work changed, in the folder at once
+    (work / "src" / "wanted.py").write_text("wanted = 2\n")   # the work's other change, under a name its pass then makes be ignored
+    (work / ".gitignore").write_text("src/wanted.py\n")   # and a listing of the folder answers none of it, from this pass on
+    bench = SimpleNamespace()
+    bench.edits, bench.read_in = lambda: folder.edits(), lambda: read
+    whole = cand.diff(folder.edits())   # the whole change, as a round that read no copy is shown it
+    assert "-    return 0\n" in whole and "added src/wanted.py (+1 -0)" in whole, whole
+    carried = check._since(bench, check._read(bench, folder.edits()), whole)   # since the round read its copy
+    assert "changed src/feature.py (+1 -1)" in carried and "+    return 1\n" in carried and "-    return 0\n" in carried, \
+        "the file the round read comes as a change from the bytes its copy held: " + carried
+    assert "added src/wanted.py (+1 -0)" in carried and "+wanted = 2\n" in carried and "wanted.py (+1 -1)" not in carried, \
+        "what stands of the name no copy held comes as pure added content, and none of it as the state before the work: " + carried
+    asked = check.fix(store.AgentTask(name="fix-shown", lead="lead", board="board", task="add the feature", workdir=str(work), model="m", edit=True),
+                      check.Pass("work", 0, "", "", (), "yolo"),
+                      (1, ({"what": "w", "evidence": "e"},), carried),   # the round, its findings, and what changed since it read the work — all
+                      ("", whole, ""), 8192)   # the fix pass is given of the verdict, beside the work itself
+    assert "changed src/feature.py (+1 -1)" in asked.message and "+wanted = 2\n" in asked.message, \
+        "and so it is shown to the pass the rejection goes to: its round's file as the change to it, and the name it read nothing of as what \
+        stands now: " + asked.message[-400:]
+    (work / "src" / "feature.py").write_text("def feature():\n    return 3\n")   # what a fix pass wrote after the rejecting round read
+    again = tmp_path / "again"   # a later round reads a copy of its own, made when its pass ran, after the fix
+    folder.copy(again)
+    bench.read_in = lambda: again
+    assert (again / "src" / "wanted.py").read_text() == "wanted = 2\n", \
+        "a name no listing answers stands in a round's copy, where its own reading finds it"
+    mark = check._read(bench, folder.edits())   # the round of the fix: its copy came from the folder as the fix left it
+    assert mark.sides["src/feature.py"][1] == mark.sides["src/feature.py"][0] == ("file", b"def feature():\n    return 3\n"), \
+        "the round reads the file as the fix left it, in its own copy: " + str(mark.sides["src/feature.py"])
+    assert mark.read_nothing == set(), "a name the work made be ignored stands in a copy taken after the pass wrote it, where the round's " \
+        "reading finds it whole: " + str(mark.read_nothing)
+    (work / "src" / "feature.py").write_text("def feature():\n    return 4\n")   # what the next fix pass writes, after this round read
+    (work / "src" / "wanted.py").write_text("wanted = 7\n")   # and what it writes in the name the folder ignores
+    carried = check._since(bench, mark, folder.edits())
+    assert "+    return 4\n" in carried and "-    return 3\n" in carried, \
+        "the fix pass that follows is carried the change since the round read its copy: " + carried
+    assert "+wanted = 7\n" in carried and "+    return 1" not in carried and "return 0" not in carried, \
+        "the round read both files whole in its own copy, so only what was written after it comes on, and none of the branch: " + carried
+    (work / ".gitignore").write_text("src/wanted.py\nsrc/elsewhere.py\n")   # the fix pass writes a third file, under a name it makes the
+    (work / "src" / "elsewhere.py").write_text("elsewhere = 6\n")   # folder ignore, after the round read — a name no copy ever held
+    carried = check._since(bench, mark, folder.edits())
+    assert "+elsewhere = 6\n" in carried and "added src/elsewhere.py (+1 -0)" in carried, \
+        "a name no copy held is carried to the fix pass as added content, never the state before the work: " + carried
+
+
 def test_files_changed_by_no_editing_tool_since_a_test_run_are_said_to_have_changed(checked):
     run = ran(checked, "stale", "--review-rounds", "1")
     found = run.rounds[0]["findings"][0]["evidence"]
@@ -508,7 +673,7 @@ def test_a_verdict_at_odds_with_its_findings_is_not_asked_again_and_a_new_review
 def test_a_reviewer_reads_only_and_its_brief_says_so(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     rec = store.AgentTask("canned-agent_tasks", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
-    asked = agent_task_review.review(rec, 1, ("", "", ""), 8192, agent_task_review.Before())
+    asked = check.review(rec, 1, ("", "", ""), 8192, check.Before())
     assert (asked.tools, asked.tier) == (("read", "glob", "grep"), "read-only")
     flat = " ".join(asked.brief.split())
     assert "You have no shell" in flat and "in one step" in flat and "sandbox" not in flat, flat
@@ -564,7 +729,7 @@ def test_a_held_conversation_changed_after_it_was_kept_is_not_taken_up(tmp_path)
     data, held = tmp_path / "data", tmp_path / "talk" / "review" / "data"
     (data / "storage").mkdir(parents=True)
     (data / "storage" / "session.json").write_text('{"said": "PLUMBING: a held conversation"}')
-    ran = agent_task_review.Ran(harness.Answer("done", harness.Usage()), 0)
+    ran = check.Ran(harness.Answer("done", harness.Usage()), 0)
     agent_task_resume.hold(held, data, ran, lambda _said: None)
     assert agent_task_resume.intact(held)
     (held / "storage" / "session.json").write_text('{"said": "written by a test run outside the box"}')
@@ -578,16 +743,16 @@ def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_
     agent_task_record.append(name, "result", tool="shell", status="completed", command=command, output="E assert 0 == 1\n== 1 failed in 0.1s ==")
     agent_task_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="",
                            files="aaaa1111")
-    shown = agent_task_review.tested(name, "aaaa1111")
+    shown = check.tested(name, "aaaa1111")
     assert command in shown and "exit 1" in shown and "1 failed" in shown and "assert 0 == 1" in shown, shown
     assert "changed since" not in shown and "not known" not in shown, shown
-    assert "the files have changed since this run" in agent_task_review.tested(name, "bbbb2222")
-    unknown = agent_task_review.tested(name, "")
+    assert "the files have changed since this run" in check.tested(name, "bbbb2222")
+    unknown = check.tested(name, "")
     assert "is not known" in unknown and "changed since" not in unknown, unknown
     agent_task_record.append(name, "attempt", phase="review")
     agent_task_record.append(name, "test", command="scripts/test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
-    assert "other.py" not in agent_task_review.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
-    assert agent_task_review.tested("canned-none", "") == ""
+    assert "other.py" not in check.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
+    assert check.tested("canned-none", "") == ""
 
 
 def verdict(**row):
@@ -595,12 +760,12 @@ def verdict(**row):
 
 
 def test_only_the_closing_object_holding_this_reviews_token_is_a_verdict():
-    accepted, why = agent_task_review.verdict_of(f"{CANNED} I looked.\n```json\n{verdict()}\n```\n", "tok")
+    accepted, why = check.verdict_of(f"{CANNED} I looked.\n```json\n{verdict()}\n```\n", "tok")
     assert accepted["verdict"] == "accept" and why == ""
-    rejected = agent_task_review.verdict_of(verdict(verdict="reject", findings=["x is wrong"], checks=[]), "tok")[0]
+    rejected = check.verdict_of(verdict(verdict="reject", findings=["x is wrong"], checks=[]), "tok")[0]
     assert rejected["findings"] == [{"what": "x is wrong", "evidence": ""}]
     for text in ("looks fine, accept", verdict(review="another"), verdict() + "\nbut I did not finish", f"[{verdict()}]",
                  json.dumps({"quoted": json.loads(verdict())}), verdict(findings=["still broken"]), verdict(checks=[]),
                  verdict(verdict="reject"), verdict(verdict="maybe"), verdict(findings="none"), "{" * 5000):
-        assert agent_task_review.verdict_of(text, "tok")[0] is None, text[:80]
-    assert agent_task_review.verdict_of(verdict(review=""), "")[0] is None
+        assert check.verdict_of(text, "tok")[0] is None, text[:80]
+    assert check.verdict_of(verdict(review=""), "")[0] is None

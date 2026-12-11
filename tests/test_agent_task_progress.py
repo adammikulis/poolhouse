@@ -7,6 +7,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -73,6 +74,9 @@ def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progr
 
         def edits(self):
             return None
+
+        def read_in(self):   # PLUMBING-CARDED: the round's own copy, which this marked bench does not take
+            return Path()
 
         def run_pass(self, ask):
             ran.append(ask.phase)

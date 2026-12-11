@@ -280,7 +280,7 @@ class _Passes:
         self.used: list[harness.Usage] = []
         self.tried = False
         self.before: agent_task_candidate.Folder | None = None
-        self.uncompared = "no copy of the folder was taken before the work"
+        self.reading = self.scratch   # the folder the round that runs next reads: its own copy, once `_once` names it for the review it starts
         self.paths: list[list[str]] = []
         self.watches: dict[tuple[str, int], prompt_watch.Watch] = {}
         """What compares the prompts of each pass, by its phase and round: one for every attempt of it."""
@@ -318,6 +318,13 @@ class _Passes:
             return agent_task_candidate.diff(self.before.edits())
         except (OSError, ValueError) as why:
             return f"the change is not shown: {why}"
+
+    def read_in(self) -> Path:
+        """The folder the round that runs next reads: a review is given a copy of the work as it stands when it begins (`_once`), and reads nothing
+        but it — every file as its passes left it, each instruction name the project's own. A change told to that round or carried to the next is
+        told from there, never from the work's folder or the state before the work — which is how a continued run's rounds came to say a file still
+        holds the old lines while the branch's final commit holds the new."""   # PLUMBING-CARDED
+        return self.reading
 
     def edits(self) -> list[agent_task_candidate.Edit] | None:
         """The files that differ from before the work; None where no copy of the folder was taken or it cannot be compared."""
@@ -357,8 +364,9 @@ class _Passes:
             folder = Path(self.rec.workdir)
             if reviewing and self.before is not None:
                 folder = self.scratch / f"review{ask.round}.{ask.attempt}"
-                folder.mkdir()
-                self.before.copy(folder)
+                folder.mkdir(exist_ok=True)
+                self.reading = folder   # what `change` compared and `_read` marks for this round comes from the copy taken now, as it stands now
+                self.before.copy(folder)   # PLUMBING-CARDED: a round reads nothing but this copy, so the change it is told of is measured here
             reached = (f"http://127.0.0.1:{bridge.start()}", alias, window)
             agent_task_recorder.of(self.rec.name).hide(bridge.token, serverkeys.for_url(url) or "")
             _written(self.rec, own, (reached, bridge.token, self.binary), ask, (folder, self.paths))
