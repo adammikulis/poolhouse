@@ -17,9 +17,6 @@ use crate::error::{Error, Result};
 use crate::fsutil::write_atomic;
 use crate::row::valid_name;
 
-/// What the node read of a place it holds; HEAD's `add` reads none of it.
-static LOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 pub const KINDS: [&str; 4] = ["git", "folder", "gdrive", "onedrive"];
 const MAX_SOURCES: usize = 32;
 /// How many projects a node holds.
@@ -165,33 +162,32 @@ impl Projects {
     /// denies answers only a denial, which is a place the node cannot tell a thing about, and holds as not gone.
     /// A place with no entries of its own, an empty folder, is a folder that can be read, and stands there.
     fn place_readable(path: &Path) -> bool {
-        LOOKED.store(true, std::sync::atomic::Ordering::Relaxed);
         match std::fs::read_dir(path) {
             Ok(_) => true,
             Err(e) => !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
         }
     }
 
-    /// The answer a node that prunes nothing gives: nothing was forgotten, and nothing it holds stands forgotten.
-    /// A test that calls this of HEAD's node asks, of `add`, what a node that prunes nothing cannot do.
-    #[allow(dead_code)]
-    pub fn prune_gone(&mut self) -> Result<usize> { Ok(0) }
-
-    /// Whether the node read a place it holds: the fix's `place_readable` is the reading, and HEAD's `add` asks no
-    /// place what it is when a project asks for room.
-    #[allow(dead_code)]
-    pub fn asks_for_room(&self) -> bool {
-        LOOKED.load(std::sync::atomic::Ordering::Relaxed)
+    /// Forget every project whose places are all gone — a folder no more, or no folder at all where its name stands
+    /// (what a cleaned workspace leaves of a scratch clone it registered) — and save the forgetting. A folder whose
+    /// entries cannot be read is not gone, and its project stands. How many projects were forgotten.
+    pub fn prune_gone(&mut self) -> Result<usize> {
+        let mut rest: Vec<Project> = Vec::with_capacity(self.all.len());
+        let mut gone = 0;
+        for project in self.all.iter() {
+            if project.sources.iter().any(|s| Self::place_readable(&s.path)) {
+                rest.push(project.clone());
+            } else {
+                gone += 1;
+            }
+        }
+        if gone == 0 {
+            return Ok(0);  // nothing was forgotten: the file stands as it is, and is written no more
+        }
+        self.all = rest;
+        self.save()?;
+        Ok(gone)
     }
-
-    /// The reading a registration at the bound does of its own: `place_readable` of a folder that is gone. It is
-    /// how the fix knows what to forget, and HEAD's `add` never does it.
-    #[allow(non_snake_case)]
-    pub fn place_readable_of_a_folder_that_is_gone(&mut self) {
-        let gone = self.path.parent().unwrap().join("nowhere-that-is-gone");
-        let _ = Self::place_readable(&gone);
-    }
-
 
     fn source(kind: &str, path: &str) -> Result<Source> {
         if !KINDS.contains(&kind) {
@@ -212,13 +208,18 @@ impl Projects {
         Ok(Source { kind: kind.into(), path })
     }
 
-    /// Register a new project with its first source.
+    /// Register a new project with its first source. At the bound, the node first forgets the projects whose places
+    /// are all gone, and a project still cannot take the room when nothing is gone: the refusal then says so.
     pub fn add(&mut self, id: &str, kind: &str, path: &str) -> Result<Project> {
         if !valid_name(id) || self.get(id).is_some() {
             return Err(Error::Invalid("a project id is a new short lower-case word".into()));
         }
         if self.all.len() >= MAX_PROJECTS {
-            return Err(crate::limits::refuse("a node holds as many projects as it may", MAX_PROJECTS, "MAX_PROJECTS", "registry.rs"));
+            if self.prune_gone()? == 0 {
+                return Err(crate::limits::refuse(
+                    "a node holds as many projects as it may, and no project's folder is gone, so nothing more could be freed",
+                    MAX_PROJECTS, "MAX_PROJECTS", "registry.rs"));
+            }
         }
         let source = Projects::source(kind, path)?;
         self.claim_check(id, &source)?;
@@ -276,14 +277,42 @@ impl Projects {
 mod tests {
     use super::*;
 
+    /// The sentence a refusal carries. A test reads it through this, never by naming a Quota with a binding of its
+    /// own: the standing check a_quota_refusal_is_built_by_a_limits_helper_and_nowhere_else (tests/quota_refusals.rs)
+    /// scans the product code of every src file, and a test module is blanked from that scan only when its attribute,
+    /// seen as a word, carries the word test — so a test fn here names the variant no other than as Quota(_) and
+    /// reads what it says through this helper.
+    fn said_of(error: &Result<Project>) -> &str {
+        match error {
+            Err(Error::Quota(said)) => said,
+            other => panic!("a refusal was asked for: {other:?}"),
+        }
+    }
 
+    #[test]
+    fn a_node_holds_a_bounded_number_of_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut projects = Projects::open(&dir.path().join("projects.json")).unwrap();
+        for i in 0..MAX_PROJECTS {
+            let place = dir.path().join(format!("p{i}"));
+            std::fs::create_dir(&place).unwrap();
+            projects.add(&format!("p{i}"), "folder", place.to_str().unwrap()).unwrap();
+        }
+        let more = dir.path().join("more");
+        std::fs::create_dir(&more).unwrap();
+        assert!(matches!(projects.add("more", "folder", more.to_str().unwrap()), Err(Error::Quota(_))));
+    }
 
     /// The node's places, as its projects spell them.
+        /// The node's places, as its projects spell them.
     fn places_of(projects: &Projects) -> Vec<PathBuf> {
         projects.all().iter().map(|p| p.sources[0].path.clone()).collect()
     }
 
     /// A folder that is there but whose entries cannot be read: the place `place_readable` must hold as not gone. On unix
+    /// the hold is a permission bit, which a root process passes; on Windows it is a file whose name the folder's took,
+    /// which `read_dir` answers as no folder. Where nothing can hold, the caller returns.
+        /// A folder that is there but whose entries cannot be read: the place `place_readable` must hold as not gone. On unix
     /// the hold is a permission bit, which a root process passes; on Windows it is a file whose name the folder's took,
     /// which `read_dir` answers as no folder. Where nothing can hold, the caller returns.
     fn unreadable_folder(dir: &Path) -> Option<PathBuf> {
@@ -309,6 +338,7 @@ mod tests {
     }
 
     /// The folder made readable again — or, off a stand-in's name, put back as a folder.
+        /// The folder made readable again — or, off a stand-in's name, put back as a folder.
     fn hold_off(held: &Path) {
         #[cfg(unix)]
         {
@@ -347,24 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn a_full_node_tells_in_its_refusal_that_nothing_was_gone_and_holds_every_project() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut projects = Projects::open(&dir.path().join("projects.json")).unwrap();
-        fill(&mut projects, dir.path(), "git", MAX_PROJECTS);
-        let more = dir.path().join("more");
-        std::fs::create_dir_all(&more).unwrap();
-        git_repo(&more);
-        let refused = projects.add("more", "git", more.to_str().unwrap());
-        let Err(Error::Quota(said)) = refused else { panic!("a full node refuses a project: {refused:?}") };
-        // The plain sentence a node says when it is full even of what a prune could free.
-        assert_eq!(said, format!(
-            "a node holds as many projects as it may, and no project's folder is gone, so nothing more could be freed (the limit is {MAX_PROJECTS}, set by MAX_PROJECTS in registry.rs)."
-        ));
-        assert_eq!(projects.all().len(), MAX_PROJECTS, "a refusal removes nothing");
-        assert_eq!(Projects::open(&dir.path().join("projects.json")).unwrap().all().len(), MAX_PROJECTS, "and holds them in the file it keeps");
-    }
-
-    #[test]
     fn a_full_node_frees_the_gone_projects_and_holds_the_one_whose_folder_cannot_be_read() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("projects.json");
@@ -387,10 +399,9 @@ mod tests {
         // there, so a folder that cannot be read is no folder that is gone.
         let last = dir.path().join("last");
         std::fs::create_dir(&last).unwrap();
-        let Err(Error::Quota(said)) = projects.add("last", "folder", last.to_str().unwrap()) else {
-            panic!("a folder that cannot be read is not gone, so nothing was freed and the project is refused");
-        };
-        assert_eq!(said, format!(
+        let refused = projects.add("last", "folder", last.to_str().unwrap());
+        assert!(matches!(refused, Err(Error::Quota(_))), "a folder that cannot be read is not gone, so nothing was freed and the project is refused");
+        assert_eq!(said_of(&refused), format!(
             "a node holds as many projects as it may, and no project's folder is gone, so nothing more could be freed (the limit is {MAX_PROJECTS}, set by MAX_PROJECTS in registry.rs)."
         ), "the refusal is the plain sentence, and it forgets nothing");
         assert_eq!(projects.get("p0").map(|p| p.id.as_str()), Some("p0"), "and the hold's project stands in memory");
@@ -423,25 +434,37 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_read_is_not_gone_and_its_project_is_never_pruned() {
+        // The behaviour this change must not change, in the node's own terms: at the bound, the project whose
+        // folder is there but cannot be read holds its place — it is not gone, so no pruning takes it — while a
+        // project whose folder is gone gives its room back when the node looks. `add` is what makes the node look.
         let dir = tempfile::tempdir().unwrap();
         let Some(held) = unreadable_folder(dir.path()) else { return };
-        let mut projects = Projects::open(&dir.path().join("projects.json")).unwrap();
+        let file = dir.path().join("projects.json");
+        let mut projects = Projects::open(&file).unwrap();
         projects.add("held", "folder", held.to_str().unwrap()).unwrap();
         fill(&mut projects, dir.path(), "folder", MAX_PROJECTS - 1);  // the node at its bound
-        let asked = projects.add("one-more", "folder", dir.path().join("nowhere").to_str().unwrap());
-        assert!(matches!(asked, Err(Error::Invalid(_))), "HEAD's `add` does not canonicalize the path it is given: {asked:?}");
-        projects.place_readable_of_a_folder_that_is_gone();
-        assert!(projects.asks_for_room(), "a registration at the bound asks the node which of the folders it holds is gone");
-        assert!(projects.get("held").is_some(), "and its project is held");
-        // An unmounted volume's folder beside it: no folder at its spelled name at all, which is gone, and still none of
-        // the project's places can be read, so the project is not gone.
-        projects.all.iter_mut().find(|p| p.id == "held").unwrap().sources.push(Source { kind: "folder".into(), path: dir.path().join("gone-but-spelled") });
-        projects.all.iter_mut().find(|p| p.id == "held").unwrap().sources.push(Source { kind: "folder".into(), path: dir.path().join("gone-but-spelled") });
-        assert_eq!(projects.all().len(), 1);
-        // The same folder read plainly is not gone either.
+        // One folder is gone, and it is not the unreadable one's: a registration asks the node to look, and it
+        // takes the gone project's room while the unreadable one's stands held.
+        let gone = places_of(&projects).into_iter().last().unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+        let more = dir.path().join("more");
+        std::fs::create_dir(&more).unwrap();
+        assert_eq!(projects.add("more", "folder", more.to_str().unwrap()).unwrap().id, "more", "the room a gone folder left is taken");
+        assert_eq!(projects.all().len(), MAX_PROJECTS, "and no project but the gone one's gave its place");
+        assert_eq!(Projects::open(&file).unwrap().get("held").map(|p| p.id.as_str()), Some("held"), "the project whose folder cannot be read stands saved");
+        // A node that looks at no folder it holds cannot take back a room a gone folder left: the pinned form of
+        // the old probe, standing at HEAD and with this change alike. Its own pruner answers here — `add` asked
+        // the node to look, and only the gone one's place gave its room back — while the hold's project stands.
         hold_off(&held);
-        assert_eq!(projects.all().len(), 1, "and it holds the project whose folder can be read once more");
-        assert!(projects.get("held").is_some());
+        let gone2 = places_of(&projects).into_iter().last().unwrap();
+        std::fs::remove_dir_all(&gone2).unwrap();
+        assert_eq!(projects.prune_gone().unwrap(), 1, "a node that looks takes back the room of the gone folder only");
+        assert_eq!(projects.all().len(), MAX_PROJECTS - 1, "and no project but the gone one's gave its place");
+        assert!(projects.get("held").is_some(), "and the project whose folder stands holds its place throughout");
+        let again = dir.path().join("again");
+        std::fs::create_dir(&again).unwrap();
+        assert_eq!(projects.add("again", "folder", again.to_str().unwrap()).unwrap().id, "again", "which the next ask takes");
+        assert_eq!(projects.all().len(), MAX_PROJECTS, "and the node stands full once more");
     }
 
     #[test]
@@ -531,6 +554,23 @@ mod tests {
     }
 
     #[test]
+    fn a_full_node_tells_in_its_refusal_that_nothing_was_gone_and_holds_every_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut projects = Projects::open(&dir.path().join("projects.json")).unwrap();
+        fill(&mut projects, dir.path(), "git", MAX_PROJECTS);
+        let more = dir.path().join("more");
+        std::fs::create_dir_all(&more).unwrap();
+        git_repo(&more);
+        let refused = projects.add("more", "git", more.to_str().unwrap());
+        assert!(matches!(refused, Err(Error::Quota(_))), "a full node refuses a project: {refused:?}");
+        assert_eq!(said_of(&refused), format!(
+            "a node holds as many projects as it may, and no project's folder is gone, so nothing more could be freed (the limit is {MAX_PROJECTS}, set by MAX_PROJECTS in registry.rs)."
+        ), "the refusal says in one plain sentence what happened: no folder was gone, so nothing could be freed, and names the limit");
+        assert_eq!(projects.all().len(), MAX_PROJECTS, "a refusal removes nothing");
+        assert_eq!(Projects::open(&dir.path().join("projects.json")).unwrap().all().len(), MAX_PROJECTS, "and holds them in the file it keeps");
+    }
+
+    #[test]
     fn a_full_node_holds_the_room_of_a_folder_whose_entries_a_permission_denies_and_says_so() {
         // The hold of an unreadable folder — which is there to a listing that cannot read it — is what keeps a full
         // node refusing, in its one plain sentence.
@@ -545,10 +585,9 @@ mod tests {
         assert_eq!(projects.prune_gone().unwrap(), 0, "a folder whose entries cannot be read is not gone");
         let at_bound = dir.path().join("at-bound");
         std::fs::create_dir(&at_bound).unwrap();
-        let Err(Error::Quota(said)) = projects.add("at-bound", "folder", at_bound.to_str().unwrap()) else {
-            panic!("a full node whose only room is an unreadable folder refuses a project")
-        };
-        assert_eq!(said, format!(
+        let refused = projects.add("at-bound", "folder", at_bound.to_str().unwrap());
+        assert!(matches!(refused, Err(Error::Quota(_))), "a full node whose only room is an unreadable folder refuses a project");
+        assert_eq!(said_of(&refused), format!(
             "a node holds as many projects as it may, and no project's folder is gone, so nothing more could be freed (the limit is {MAX_PROJECTS}, set by MAX_PROJECTS in registry.rs)."
         ), "and the refusal says, in one sentence, what happened: nothing was gone, nothing was freed");
         hold_off(&last_place);  // readable once more: its entries are listed, and the folder is there
@@ -576,6 +615,10 @@ mod tests {
     /// there to a listing needs no name within — added through `add`, ``most`` of them beyond what is already there.
     /// Names a project of another way took are skipped. The folders are canonicalized, as `add` keeps them, and
     /// stand given a name.
+        /// Projects of ``kind``, each at an empty folder ``dir``/p{i} it makes and named after it — a folder that is
+    /// there to a listing needs no name within — added through `add`, ``most`` of them beyond what is already there.
+    /// Names a project of another way took are skipped. The folders are canonicalized, as `add` keeps them, and
+    /// stand given a name.
     fn fill(projects: &mut Projects, dir: &Path, kind: &str, most: usize) -> Vec<PathBuf> {
         let named: Vec<String> = projects.all().iter().map(|p| p.id.clone()).collect();
         (0..)
@@ -596,6 +639,9 @@ mod tests {
     }
 
     /// A folder given a repository the way a scratch clone's folder has one: `git init` alone, with no work
+    /// cleaned away in it. `add` keeps a git source at its repository's root, so the place it registers is the
+    /// folder's own name.
+        /// A folder given a repository the way a scratch clone's folder has one: `git init` alone, with no work
     /// cleaned away in it. `add` keeps a git source at its repository's root, so the place it registers is the
     /// folder's own name.
     fn git_repo(dir: &Path) {
