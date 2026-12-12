@@ -214,8 +214,9 @@ jobs:
             [ "${{ matrix.shard }}" = 1 ] || { echo "a selection was asked for; shard 1 runs it"; exit 0; }
             read -ra files <<< "$MACOS_PYTEST"
           else
-            mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
+            files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
           fi
+          [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
           python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest }}
@@ -276,7 +277,8 @@ jobs:
       - name: the suite, as an agent runs it
         timeout-minutes: 35
         run: |
-          mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
+          files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
+          [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
           python scripts/agent_task_suite.py -n 3 --deadline 25 "${files[@]}"
         env:
           PYTHONUNBUFFERED: "1"
