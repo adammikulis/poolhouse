@@ -296,3 +296,24 @@ def test_a_tree_that_was_not_followed_from_the_start_is_not_clean_though_every_m
     proc.wait()
     ended = process_tree.end(process_tree.follow(proc.pid), stalled=1.0)
     assert ended.survivors == () and ended.unseen and not ended.clean
+
+
+def test_the_process_that_ends_a_tree_and_those_above_it_are_never_members_and_never_signalled(monkeypatch):
+    """A box that attaches to its launcher makes the kernel list the launcher as the box's own child, and ending the tree then stopped the
+    process doing the ending, so that it never sent the kill (the macOS jobs of the full run hung on it)."""
+    child = subprocess.Popen(["/bin/sleep", "600"])
+    attached = [os.getpid(), os.getppid()]
+    follower = process_tree._FOLLOWER
+    listed = follower._children
+    monkeypatch.setattr(follower, "_children", lambda pid: [*(listed(pid) or []), *attached] if pid == child.pid else listed(pid))
+    sent: list[tuple[int, int]] = []
+    kill = os.kill
+    monkeypatch.setattr(process_tree.os, "kill", lambda pid, number: sent.append((pid, number)) if pid in attached else kill(pid, number))
+    try:
+        tree = process_tree.follow(child.pid)
+        assert not tree.holds_any(attached)
+        process_tree.end(tree, stalled=5.0)
+        assert sent == [] and not running(child.pid)
+    finally:
+        child.kill()
+        child.wait()

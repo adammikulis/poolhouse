@@ -181,6 +181,7 @@ class _Follower:
         self._queue: select.kqueue | None = None
         self._libproc: ctypes.CDLL | None = None
         self._ready = False
+        self._above: tuple[int, frozenset[int]] = (0, frozenset())
 
     def follow(self, root: int) -> Tree:
         """A `Tree` that grows with the descendants of ``root`` from now on."""
@@ -347,14 +348,17 @@ class _Follower:
         if children is None:
             tree.complete = False
             return
+        ours = self._ours()
         for child in children:
+            if child in ours:
+                continue
             began = self._began(child)
             if began is not None and tree.began(child) != began and tree.add(child):
                 tree.begin(child, began)
 
     def _signal(self, pid: int, tree: Tree, which: signal.Signals) -> bool:
         """Send ``which`` to ``pid`` if it is still the process the tree noted; whether it was delivered."""
-        if not self._alive(pid, tree):
+        if pid in self._ours() or not self._alive(pid, tree):
             return False
         try:
             os.kill(pid, which)
@@ -383,6 +387,22 @@ class _Follower:
             return True
         return any(words[word] for word in CHILD_WORDS)
 
+    def _ours(self) -> frozenset[int]:
+        """The pid of this process and of each process above it. A process the box attached to is listed by the kernel as the box's child
+        for as long as it is attached, so the launcher and what it started would be taken into the tree, and ending the tree would stop the
+        process that is ending it: none of these is ever a member, nor signalled. Read once for each process this runs in."""
+        me = os.getpid()
+        if self._above[0] != me:
+            found, pid = set(), me
+            while pid > 1 and pid not in found:
+                found.add(pid)
+                info = self._info(pid)
+                if info is None:
+                    break
+                pid = info.ids[PARENT_WORD]
+            self._above = (me, frozenset(found))
+        return self._above[1]
+
     def _children(self, pid: int) -> list[int] | None:
         """The processes whose parent is ``pid``; None when the list was cut short."""
         found = (ctypes.c_int * LISTED)()
@@ -397,7 +417,7 @@ class _Follower:
 
     def _scan(self, parent: int, tree: Tree) -> bool:
         """Follow ``parent``'s children and theirs; False when a list was cut short."""
-        work, whole = [parent], True
+        work, whole, ours = [parent], True, self._ours()
         while work:
             listed = self._children(work.pop())
             if listed is None:
@@ -406,7 +426,7 @@ class _Follower:
             if listed:
                 tree.forked()
             for child in listed:
-                if not self._following(child, tree) and tree.add(child) and self._register(child, tree):
+                if child not in ours and not self._following(child, tree) and tree.add(child) and self._register(child, tree):
                     work.append(child)
         return whole
 
